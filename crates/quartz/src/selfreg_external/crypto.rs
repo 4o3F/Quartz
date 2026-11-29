@@ -1,0 +1,47 @@
+use snafu::Snafu;
+use std::{
+    fmt,
+    sync::atomic::{Ordering, compiler_fence},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Snafu)]
+#[snafu(display("credential protection failed"))]
+pub(crate) struct CryptoError;
+
+pub(crate) struct SecretKey([u8; 32]);
+impl SecretKey {
+    pub(crate) fn empty() -> Self {
+        Self([0; 32])
+    }
+    pub(crate) fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+    pub(crate) fn bytes_mut(&mut self) -> &mut [u8; 32] {
+        &mut self.0
+    }
+    pub(crate) fn hex(&self) -> String {
+        quartz_domain::text::encode_hex(&self.0)
+    }
+}
+impl fmt::Debug for SecretKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SecretKey([redacted])")
+    }
+}
+impl Drop for SecretKey {
+    fn drop(&mut self) {
+        wipe(&mut self.0);
+    }
+}
+pub(crate) fn wipe(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: byte 是切片内独占且有效的单字节地址。
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+pub(crate) trait SecretProvider {
+    fn generate(&mut self) -> Result<SecretKey, CryptoError>;
+    fn protect(&self, key: &SecretKey) -> Result<Vec<u8>, CryptoError>;
+    fn unprotect(&self, protected: &[u8]) -> Result<SecretKey, CryptoError>;
+}

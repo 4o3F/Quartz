@@ -2,6 +2,7 @@
 
 mod autostart;
 mod browser_hosts;
+pub(crate) mod dpapi;
 pub(crate) mod foreground;
 mod handle;
 mod instance;

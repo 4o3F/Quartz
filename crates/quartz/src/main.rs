@@ -19,6 +19,8 @@ mod platform;
 mod query;
 mod rules;
 mod rules_check;
+#[cfg(any(windows, test))]
+mod selfreg_external;
 mod simulation;
 #[cfg_attr(
     not(windows),
