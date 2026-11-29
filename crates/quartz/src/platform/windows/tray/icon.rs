@@ -160,8 +160,20 @@ impl TrayMenuItem {
 
 #[derive(Clone, PartialEq, Eq)]
 struct Presentation {
+    badge: crate::tray_tooltip::SelfregBadge,
     icon: super::TrayIconState,
     tooltip: TrayTooltipText,
+}
+pub(super) enum MenuSelection {
+    Standard(TrayMenuItem),
+    Selfreg(super::selfreg_menu::Command),
+}
+fn selected_badge(state: super::TrayState) -> crate::tray_tooltip::SelfregBadge {
+    if state.icon == super::TrayIconState::Normal {
+        state.badge
+    } else {
+        crate::tray_tooltip::SelfregBadge::None
+    }
 }
 #[derive(Default)]
 struct PresentationCache(Option<Presentation>);
@@ -289,28 +301,36 @@ impl TrayIcon {
     /// # Errors
     /// Returns tooltip encoding or Shell update failures.
     pub(super) fn update(&mut self, state: super::TrayState) -> Result<(), UpdateTrayTooltipError> {
+        let now = jiff::Timestamp::now().as_millisecond();
         let text = match (&self.content.summary, state.tooltip) {
-            (Some(summary), crate::tray_tooltip::TrayTooltip::Ready) => summary.tooltip(
-                self.content.foreground.as_ref(),
-                jiff::Timestamp::now().as_millisecond(),
-                self.language,
-            ),
+            (Some(summary), crate::tray_tooltip::TrayTooltip::Ready) => {
+                summary.tooltip(self.content.foreground.as_ref(), now, self.language)
+            }
             _ => state.tooltip.text(self.language),
         };
+        let text = super::selfreg_menu::indicator(self.content.selfreg.as_ref()).prepend(
+            &text,
+            now,
+            self.language,
+        );
         let tooltip = TrayTooltipText::try_from(text.as_str()).context(FormatTooltipSnafu)?;
         let presentation = Presentation {
+            badge: selected_badge(state),
             icon: state.icon,
             tooltip,
         };
         let update = NOTIFYICONDATAW {
             uFlags: NIF_ICON | NIF_TIP | NIF_SHOWTIP,
             szTip: presentation.tooltip.clone().into_buffer(),
-            hIcon: match state.icon {
-                super::TrayIconState::Grey => self.variants.grey(),
-                super::TrayIconState::Private => self.variants.private(),
-                super::TrayIconState::Normal => self.normal,
-                super::TrayIconState::Warning => self.warning,
-            },
+            hIcon: self
+                .variants
+                .badge(presentation.badge)
+                .unwrap_or_else(|| match state.icon {
+                    super::TrayIconState::Grey => self.variants.grey(),
+                    super::TrayIconState::Private => self.variants.private(),
+                    super::TrayIconState::Normal => self.normal,
+                    super::TrayIconState::Warning => self.warning,
+                }),
             ..self.registration.data
         };
         self.presentation.apply(presentation, || {
@@ -331,13 +351,19 @@ impl TrayIcon {
     pub(super) fn menu(
         &self,
         timed: quartz_protocol::TimedPolicies,
-    ) -> Result<Option<TrayMenuItem>, ShowTrayMenuError> {
+    ) -> Result<Option<MenuSelection>, ShowTrayMenuError> {
         // SAFETY: Creates an empty, uniquely owned menu without pointer arguments.
         let menu =
             Menu(unsafe { WindowsAndMessaging::CreatePopupMenu() }.context(CreatePopupMenuSnafu)?);
         menu.append_summary(&self.content, self.language)?;
         menu.append(TrayMenuItem::Open, self.language)?;
         menu.set_default(TrayMenuItem::Open)?;
+        let selfreg = super::selfreg_menu::Model::build(
+            self.content.selfreg.as_ref(),
+            jiff::Timestamp::now().as_millisecond(),
+            self.language,
+        );
+        let commands = selfreg.append(&menu)?;
         menu.append_annotation(self.content.idle, self.language)?;
         menu.append_timed(timed, self.language)?;
         menu.append_browser_status(self.content.browser_count, self.language)?;
@@ -368,7 +394,9 @@ impl TrayIcon {
             }
             usize::try_from(command.0).context(MenuCommandSnafu)?
         };
-        Ok(TrayMenuItem::from_command(command))
+        Ok(super::selfreg_menu::Model::selected(&commands, command)
+            .map(MenuSelection::Selfreg)
+            .or_else(|| TrayMenuItem::from_command(command).map(MenuSelection::Standard)))
     }
 }
 
@@ -393,6 +421,38 @@ impl Drop for Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selfreg_badges_keep_existing_grey_private_and_warning_icons() {
+        use crate::tray_tooltip::SelfregBadge;
+        for badge in [
+            SelfregBadge::None,
+            SelfregBadge::Review,
+            SelfregBadge::Reserved,
+            SelfregBadge::Focus,
+        ] {
+            for icon in [
+                super::super::TrayIconState::Normal,
+                super::super::TrayIconState::Grey,
+                super::super::TrayIconState::Private,
+                super::super::TrayIconState::Warning,
+            ] {
+                let state = super::super::TrayState {
+                    icon,
+                    badge,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    selected_badge(state),
+                    if icon == super::super::TrayIconState::Normal {
+                        badge
+                    } else {
+                        SelfregBadge::None
+                    }
+                );
+            }
+        }
+    }
 
     #[test]
     fn presentation_update_preserves_callback_registration_for_explorer_readd() {
@@ -424,6 +484,7 @@ mod tests {
     fn unchanged_successful_presentations_skip_native_notifications_and_failures_retry() {
         let mut cache = PresentationCache::default();
         let presentation = Presentation {
+            badge: Default::default(),
             icon: super::super::TrayIconState::Normal,
             tooltip: TrayTooltipText::try_from("").expect("empty tooltip"),
         };

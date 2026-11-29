@@ -28,7 +28,7 @@ impl TrayMenuItem {
     }
 }
 impl Menu {
-    fn append_text(
+    pub(super) fn append_text(
         &self,
         item: MenuItemLabel,
         text: &str,

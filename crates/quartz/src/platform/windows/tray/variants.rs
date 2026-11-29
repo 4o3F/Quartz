@@ -1,4 +1,4 @@
-//! In-memory grey and private variants derived from the current application icon.
+//! Static tray icon variants generated once from the current application icon.
 
 use windows::Win32::{
     Graphics::Gdi::{
@@ -75,6 +75,9 @@ impl Drop for OwnedIcon {
 pub(super) struct IconVariants {
     grey: OwnedIcon,
     private: OwnedIcon,
+    review: OwnedIcon,
+    reserved: OwnedIcon,
+    focus: OwnedIcon,
 }
 impl IconVariants {
     pub(super) fn new(source: HICON) -> Result<Self, GenerateTrayIconsError> {
@@ -102,7 +105,66 @@ impl IconVariants {
         }
         let grey = canvas.icon(&Self::grey_pixels(&pixels))?;
         let private = canvas.icon(&Self::private_pixels(&pixels))?;
-        Ok(Self { grey, private })
+        let review = canvas.icon(&Self::badge_pixels(
+            &pixels,
+            crate::tray_tooltip::SelfregBadge::Review,
+        ))?;
+        let reserved = canvas.icon(&Self::badge_pixels(
+            &pixels,
+            crate::tray_tooltip::SelfregBadge::Reserved,
+        ))?;
+        let focus = canvas.icon(&Self::badge_pixels(
+            &pixels,
+            crate::tray_tooltip::SelfregBadge::Focus,
+        ))?;
+        Ok(Self {
+            grey,
+            private,
+            review,
+            reserved,
+            focus,
+        })
+    }
+    pub(super) fn badge(&self, badge: crate::tray_tooltip::SelfregBadge) -> Option<HICON> {
+        use crate::tray_tooltip::SelfregBadge;
+        match badge {
+            SelfregBadge::None => None,
+            SelfregBadge::Review => Some(self.review.0),
+            SelfregBadge::Reserved => Some(self.reserved.0),
+            SelfregBadge::Focus => Some(self.focus.0),
+        }
+    }
+    fn badge_pixels(pixels: &[u32], badge: crate::tray_tooltip::SelfregBadge) -> Vec<u32> {
+        use crate::tray_tooltip::SelfregBadge;
+        const CAUTION: u32 = 0xff9d_5d00;
+        const SUCCESS: u32 = 0xff0f_7b0f;
+        let mut marked = pixels.to_vec();
+        for y in 0..ICON_SIDE {
+            for x in 0..ICON_SIDE {
+                let dx = x - DOT_CENTER;
+                let dy = y - DOT_CENTER;
+                let distance = dx * dx + dy * dy;
+                let (rim, fill) = match badge {
+                    SelfregBadge::None => (false, None),
+                    SelfregBadge::Review => {
+                        let diamond = dx.abs() + dy.abs();
+                        (
+                            (3..=7).contains(&diamond),
+                            (4..=6).contains(&diamond).then_some(CAUTION),
+                        )
+                    }
+                    SelfregBadge::Reserved => (
+                        (9..=49).contains(&distance),
+                        (16..=36).contains(&distance).then_some(CAUTION),
+                    ),
+                    SelfregBadge::Focus => (distance <= 36, (distance <= 16).then_some(SUCCESS)),
+                };
+                if rim {
+                    marked[y as usize * PIXEL_SIDE + x as usize] = fill.unwrap_or(DOT_RIM);
+                }
+            }
+        }
+        marked
     }
     pub(super) fn grey(&self) -> HICON {
         self.grey.0
@@ -230,6 +292,29 @@ impl Drop for Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selfreg_pixels_have_distinct_shapes_and_preserve_hollow_centers_and_alpha() {
+        use crate::tray_tooltip::SelfregBadge;
+        let original = vec![0xff12_3456; PIXEL_COUNT];
+        let diamond = IconVariants::badge_pixels(&original, SelfregBadge::Review);
+        let ring = IconVariants::badge_pixels(&original, SelfregBadge::Reserved);
+        let dot = IconVariants::badge_pixels(&original, SelfregBadge::Focus);
+        let center = DOT_CENTER as usize * PIXEL_SIDE + DOT_CENTER as usize;
+        assert_eq!(diamond[center], original[center]);
+        assert_eq!(ring[center], original[center]);
+        assert_ne!(dot[center], original[center]);
+        assert_ne!(diamond, ring);
+        assert_ne!(ring, dot);
+        for pixels in [diamond, ring, dot] {
+            assert_eq!(pixels[0], original[0]);
+            assert!(pixels.iter().all(|pixel| pixel & OPAQUE_ALPHA != 0));
+            assert!(pixels.contains(&DOT_RIM));
+        }
+        assert_eq!(
+            IconVariants::badge_pixels(&original, SelfregBadge::None),
+            original
+        );
+    }
     #[test]
     fn failed_gdi_calls_identify_operation_without_an_extended_error_source() {
         use std::error::Error as _;

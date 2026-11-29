@@ -10,6 +10,93 @@ pub(crate) const TOOLTIP_TEXT_UNITS: usize = TOOLTIP_BUFFER_UNITS - 1;
 /// Clock periods each span twelve civil hours.
 const HOURS_PER_PERIOD: i8 = 12;
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SelfregBadge {
+    #[default]
+    None,
+    Review,
+    Reserved,
+    Focus,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SelfregIndicator {
+    #[default]
+    None,
+    Pending {
+        count: usize,
+    },
+    Reserved {
+        deadline: Option<i64>,
+    },
+    Focus {
+        deadline: Option<i64>,
+        started: i64,
+    },
+}
+pub(crate) fn remaining_minutes(deadline: i64, now: i64) -> u64 {
+    ((i128::from(deadline) - i128::from(now)).max(0) as u128).div_ceil(60_000) as u64
+}
+pub(crate) fn elapsed_minutes(started: i64, now: i64) -> u64 {
+    ((i128::from(now) - i128::from(started)).max(0) / 60_000) as u64
+}
+impl SelfregIndicator {
+    pub(crate) fn badge(self) -> SelfregBadge {
+        match self {
+            Self::None => SelfregBadge::None,
+            Self::Pending { .. } => SelfregBadge::Review,
+            Self::Reserved { .. } => SelfregBadge::Reserved,
+            Self::Focus { .. } => SelfregBadge::Focus,
+        }
+    }
+    pub(crate) fn text(self, now: i64, language: quartz_i18n::Language) -> Option<String> {
+        use quartz_i18n::{MessageArgument, MessageKey};
+        let (key, argument, value) = match self {
+            Self::None => return None,
+            Self::Pending { count } => ("tray.selfreg.pending", "count", count.to_string()),
+            Self::Reserved {
+                deadline: Some(deadline),
+            } => (
+                "tray.selfreg.reserved",
+                "minutes",
+                remaining_minutes(deadline, now).to_string(),
+            ),
+            Self::Reserved { deadline: None } => {
+                ("tray.selfreg.reserved_soon", "minutes", String::new())
+            }
+            Self::Focus {
+                deadline: Some(deadline),
+                ..
+            } => (
+                "tray.selfreg.focus",
+                "minutes",
+                remaining_minutes(deadline, now).to_string(),
+            ),
+            Self::Focus {
+                deadline: None,
+                started,
+            } => (
+                "tray.selfreg.elapsed",
+                "minutes",
+                elapsed_minutes(started, now).to_string(),
+            ),
+        };
+        Some(MessageKey::new(key).format(language, &[MessageArgument::new(argument, &value)]))
+    }
+    pub(crate) fn prepend(
+        self,
+        original: &str,
+        now: i64,
+        language: quartz_i18n::Language,
+    ) -> String {
+        match self.text(now, language) {
+            Some(prefix) => {
+                crate::tray_summary::TrayText::truncate(&format!("{prefix} · {original}"))
+            }
+            None => original.to_owned(),
+        }
+    }
+}
+
 /// All shell tooltip templates, shared with catalog verification on Linux.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TrayTooltip {
@@ -171,6 +258,53 @@ impl TryFrom<&str> for TrayTooltipText {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selfreg_prefix_uses_refresh_time_and_truncates_at_complete_utf16_characters() {
+        use quartz_i18n::Language;
+        assert_eq!(remaining_minutes(60000, 0), 1);
+        assert_eq!(remaining_minutes(60001, 0), 2);
+        assert_eq!(remaining_minutes(1, 0), 1);
+        assert_eq!(remaining_minutes(0, 0), 0);
+        assert_eq!(remaining_minutes(0, 1), 0);
+        assert_eq!(elapsed_minutes(60000, 0), 0);
+        assert!(remaining_minutes(i64::MAX, i64::MIN) > 0);
+        for language in [Language::English, Language::SimplifiedChinese] {
+            for indicator in [
+                SelfregIndicator::Pending { count: 99 },
+                SelfregIndicator::Reserved {
+                    deadline: Some(60001),
+                },
+                SelfregIndicator::Reserved { deadline: None },
+                SelfregIndicator::Focus {
+                    deadline: Some(60001),
+                    started: 0,
+                },
+                SelfregIndicator::Focus {
+                    deadline: None,
+                    started: 0,
+                },
+            ] {
+                let original = "Quartz · 😀 ".repeat(40);
+                let text = indicator.prepend(&original, 0, language);
+                assert!(text.encode_utf16().count() <= TOOLTIP_TEXT_UNITS);
+                assert!(text.ends_with('…'));
+                assert!(!text.contains("tray.selfreg."));
+                TrayTooltipText::try_from(text.as_str()).expect("encoded prefix");
+            }
+            let indicator = SelfregIndicator::Focus {
+                deadline: Some(60001),
+                started: 0,
+            };
+            assert_ne!(
+                indicator.prepend("Quartz", 0, language),
+                indicator.prepend("Quartz", 60001, language)
+            );
+            assert_eq!(
+                SelfregIndicator::None.prepend("Quartz", 0, language),
+                "Quartz"
+            );
+        }
+    }
 
     #[test]
     fn unresolved_resume_timezone_displays_localized_unknown_time() {

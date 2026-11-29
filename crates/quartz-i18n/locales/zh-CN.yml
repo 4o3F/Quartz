@@ -1319,3 +1319,37 @@ selfreg.adjudicate.btn_fail:
   zh-CN: "判失败"
 selfreg.adjudicate.btn_allow_preview:
   zh-CN: "判允许：查看判例与预览"
+tray.selfreg.section:
+  zh-CN: "自控"
+tray.selfreg.pending:
+  zh-CN: "待裁决：%{count} 条疑似违规…"
+tray.selfreg.reserved:
+  zh-CN: "预约中 · 剩 %{minutes} 分钟"
+tray.selfreg.reserved_soon:
+  zh-CN: "预约中 · 请尽快开始"
+tray.selfreg.focus:
+  zh-CN: "专注中 · 剩 %{minutes} 分钟"
+tray.selfreg.elapsed:
+  zh-CN: "专注中 · 已 %{minutes} 分钟"
+tray.selfreg.ready:
+  zh-CN: "未开始"
+tray.selfreg.reserve:
+  zh-CN: "预约"
+tray.selfreg.reserve_one:
+  zh-CN: "预约（1 个单元）"
+tray.selfreg.start:
+  zh-CN: "开始任务"
+tray.selfreg.start_now:
+  zh-CN: "直接开始"
+tray.selfreg.immediate:
+  zh-CN: "发出即时信号"
+tray.selfreg.complete:
+  zh-CN: "完成并记录节点"
+tray.selfreg.report:
+  zh-CN: "主动报告偏离"
+tray.selfreg.more:
+  zh-CN: "更多…"
+tray.selfreg.no_chains:
+  zh-CN: "尚无专注链"
+tray.selfreg.review_required:
+  zh-CN: "请先裁决待处理记录"

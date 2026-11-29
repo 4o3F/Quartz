@@ -157,6 +157,10 @@ pub struct DeadlineCommand {
 /// 用户操作、信号与调度通知保持独立。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
+    TrayComplete {
+        request_uuid: RequestId,
+        object: ObjectId,
+    },
     User(UserCommand),
     Signal(Signal),
     Deadline(DeadlineCommand),
@@ -422,6 +426,23 @@ pub(super) fn metadata(
 pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec<Event>, Error> {
     context.validate()?;
     let events = match command {
+        Command::TrayComplete {
+            request_uuid,
+            object,
+        } => {
+            let chain = state.chain(object)?;
+            vec![Event::SessionCompleted {
+                metadata: metadata(
+                    object,
+                    chain.configuration_version,
+                    request_uuid,
+                    SignalSource::Tray,
+                    None,
+                    context,
+                ),
+                node: next(chain.nodes)?,
+            }]
+        }
         Command::User(command) => user_events(state, command, context)?,
         Command::Signal(signal) => signal_events(state, signal, context, None)?,
         Command::Deadline(command) => deadline_events(state, command, context)?,
@@ -845,7 +866,11 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
                 .phase = ChainPhase::Running(session.clone());
         }
         Event::SessionCompleted { node, .. } => {
-            user(metadata)?;
+            if !matches!(metadata.source, SignalSource::User | SignalSource::Tray)
+                || metadata.signal_at.is_some()
+            {
+                return Err(Error::InvalidEvent);
+            }
             let chain = state.chain(id)?;
             version(metadata, chain.configuration_version)?;
             let ChainPhase::Running(session) = &chain.phase else {

@@ -759,6 +759,40 @@ impl CoreProcess {
         runtime: &CoreRuntime,
     ) -> Result<Option<CoreExit>, WaitCoreEventsError> {
         match event {
+            TrayCommand::Selfreg(command) => {
+                use tray::selfreg_menu::Command;
+                match command {
+                    Command::Review(activation) => {
+                        if let Err(error) = runtime.selfreg().toast(activation) {
+                            tracing::warn!(kind = ?error.kind, "tray review request was not admitted");
+                        }
+                    }
+                    Command::Write(target) => {
+                        match windows::core::GUID::new()
+                            .map(|guid| format!("{guid:?}").to_ascii_lowercase())
+                        {
+                            Ok(uuid) => {
+                                let request = crate::core::app::selfreg::tray::TrayRequest {
+                                    target,
+                                    uuid: uuid.parse().expect("canonical request uuid"),
+                                };
+                                if let Err(error) =
+                                    runtime
+                                        .selfreg()
+                                        .submit(crate::core::app::SelfregAction::Tray(Box::new(
+                                            request,
+                                        )))
+                                {
+                                    tracing::warn!(%error, "tray selfreg request was not admitted");
+                                }
+                            }
+                            Err(error) => {
+                                tracing::warn!(%error, "could not create tray request identity")
+                            }
+                        }
+                    }
+                }
+            }
             TrayCommand::Hotkey(message) => {
                 match windows::core::GUID::new().and_then(|guid| {
                     format!("{guid:?}")
@@ -868,6 +902,10 @@ impl CoreProcess {
     fn refresh_tray(&self, tray: &mut Tray, status: &StatusPublisher, refresh: TrayRefresh) {
         let snapshot = status.subscribe().borrow().snapshot();
         tray.set_content(tray::TrayContent {
+            selfreg: self
+                .selfreg
+                .clone()
+                .filter(|p| p.settings.enabled == quartz_protocol::SelfregEnabled::Enabled),
             summary: self.summary.as_ref().and_then(|summary| summary.latest()),
             foreground: snapshot.foreground,
             browser_count: snapshot.browser_streams.len(),
@@ -888,6 +926,7 @@ impl CoreProcess {
         if self.hooks == foreground::HookHealth::Degraded {
             state.icon = TrayIconState::Warning;
         }
+        state.badge = tray::selfreg_menu::indicator(self.selfreg.as_ref()).badge();
         if let Err(error) = tray.update(state) {
             match refresh {
                 TrayRefresh::Startup => tracing::error!(?error, "could not update tray state"),
@@ -979,6 +1018,7 @@ impl TrayState {
                 | StopReason::Ended,
             ) => {
                 return Self {
+                    badge: Default::default(),
                     icon: if matches!(
                         reason,
                         Some(
@@ -998,6 +1038,7 @@ impl TrayState {
             }
         };
         Self {
+            badge: Default::default(),
             icon: TrayIconState::Warning,
             tooltip,
             timed: quartz_protocol::TimedPolicies::default(),

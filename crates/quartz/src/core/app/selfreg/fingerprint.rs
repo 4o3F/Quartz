@@ -34,6 +34,9 @@ pub(super) fn encode(request: &Request) -> Result<Vec<u8>, serde_json::Error> {
 }
 fn ctdp(command: &ctdp::Command) -> Value {
     match command {
+        ctdp::Command::TrayComplete { object, .. } => {
+            json!({"protocol":"ctdp", "tray_complete":object})
+        }
         ctdp::Command::User(command) => {
             json!({ "protocol": "ctdp", "user": ctdp_action(&command.action) })
         }

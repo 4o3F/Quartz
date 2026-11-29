@@ -1,6 +1,7 @@
 //! Shell tray state, native callbacks and semantic commands.
 
 mod icon;
+pub(super) mod selfreg_menu;
 mod summary_menu;
 mod timed_menu;
 mod variants;
@@ -20,6 +21,7 @@ pub(super) enum TrayIconState {
 pub(super) use crate::tray_tooltip::TrayTooltip;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct TrayState {
+    pub badge: crate::tray_tooltip::SelfregBadge,
     pub icon: TrayIconState,
     pub tooltip: TrayTooltip,
     pub timed: quartz_protocol::TimedPolicies,
@@ -27,14 +29,16 @@ pub(super) struct TrayState {
 impl Default for TrayState {
     fn default() -> Self {
         Self {
+            badge: Default::default(),
             icon: TrayIconState::Normal,
             tooltip: TrayTooltip::Ready,
             timed: quartz_protocol::TimedPolicies::default(),
         }
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum TrayCommand {
+    Selfreg(selfreg_menu::Command),
     Hotkey(super::hotkeys::Message),
     CalendarChanged,
     Fatal(window::CallbackFailure),
@@ -65,6 +69,7 @@ pub(super) struct UpdateTrayStateError {
 
 #[derive(Default)]
 pub(super) struct TrayContent {
+    pub selfreg: Option<crate::core::app::SelfregPublication>,
     pub summary: Option<std::sync::Arc<crate::tray_summary::TraySummary>>,
     pub foreground: Option<quartz_protocol::ForegroundState>,
     pub browser_count: usize,
@@ -183,19 +188,28 @@ impl Tray {
                 CoreEvent::ShowTrayMenu => {
                     self.refresh_summary();
                     match self.icon.menu(self.state.timed) {
-                        Ok(Some(TrayMenuItem::Open | TrayMenuItem::Settings)) => {
-                            commands.push(TrayCommand::OpenUi)
+                        Ok(Some(icon::MenuSelection::Selfreg(command))) => {
+                            commands.push(TrayCommand::Selfreg(command))
                         }
-                        Ok(Some(TrayMenuItem::Exit)) => commands.push(TrayCommand::Exit),
-                        Ok(Some(item)) if item.annotation_choice().is_some() => {
+                        Ok(Some(icon::MenuSelection::Standard(
+                            TrayMenuItem::Open | TrayMenuItem::Settings,
+                        ))) => commands.push(TrayCommand::OpenUi),
+                        Ok(Some(icon::MenuSelection::Standard(TrayMenuItem::Exit))) => {
+                            commands.push(TrayCommand::Exit)
+                        }
+                        Ok(Some(icon::MenuSelection::Standard(item)))
+                            if item.annotation_choice().is_some() =>
+                        {
                             commands.push(TrayCommand::Annotate(
                                 item.annotation_choice().expect("annotation item"),
                             ))
                         }
-                        Ok(Some(item)) => commands.push(TrayCommand::Timed(
-                            item.timed_command()
-                                .expect("remaining menu items are timed commands"),
-                        )),
+                        Ok(Some(icon::MenuSelection::Standard(item))) => {
+                            commands.push(TrayCommand::Timed(
+                                item.timed_command()
+                                    .expect("remaining menu items are timed commands"),
+                            ))
+                        }
                         Ok(None) => {}
                         Err(error) => tracing::error!(?error, "could not show tray menu"),
                     }

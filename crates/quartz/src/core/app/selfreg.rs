@@ -34,6 +34,7 @@ pub(crate) mod hotkeys;
 pub(crate) mod monitor;
 pub(crate) mod policy;
 pub(crate) mod toast;
+pub(crate) mod tray;
 
 pub(crate) const REPLAY_VERSION: u32 = 1;
 
@@ -54,6 +55,9 @@ pub(crate) enum Command {
 impl Command {
     fn identity(&self) -> (RequestId, SignalSource) {
         match self {
+            Self::Ctdp(ctdp::Command::TrayComplete { request_uuid, .. }) => {
+                (request_uuid.clone(), SignalSource::Tray)
+            }
             Self::Focus(request) => (
                 request
                     .identity()

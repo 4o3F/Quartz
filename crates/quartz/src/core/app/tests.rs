@@ -625,6 +625,87 @@ mod selfreg_wiring {
     }
 
     #[test]
+    fn tray_requests_persist_all_action_sources_and_complete_open_tasks() {
+        use quartz_protocol as wire;
+        use selfreg::tray::{Action, Target, TrayRequest};
+        let runtime = runtime(Enablement::Enabled);
+        send(
+            &runtime,
+            command(9100, 0, ctdp::UserAction::CreateChain(definition(1))),
+        )
+        .expect("chain");
+        send(
+            &runtime,
+            command(
+                9101,
+                1,
+                ctdp::UserAction::CreateReservation(ctdp::ReservationDefinition::two_stage(
+                    object(2),
+                    object(1),
+                )),
+            ),
+        )
+        .expect("reservation");
+        let mut version = 2;
+        for (index, (id, action)) in [
+            (2, Action::Reserve { count: None }),
+            (2, Action::Immediate),
+            (1, Action::Start),
+            (1, Action::Complete),
+            (1, Action::Start),
+            (1, Action::Report),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let response = send(
+                &runtime,
+                SelfregAction::Tray(Box::new(TrayRequest {
+                    target: Target {
+                        action,
+                        object: object(id),
+                        generation: 0,
+                        version,
+                    },
+                    uuid: uuid(9200 + index as u64),
+                })),
+            )
+            .expect("tray action");
+            let SelfregResponse::Receipt(receipt) = response else {
+                panic!("receipt");
+            };
+            version = receipt.state_version;
+        }
+        let publication = publication(&runtime);
+        assert_eq!(publication.pending_count, 1);
+        let snapshot = publication.snapshot.expect("snapshot");
+        assert_eq!(snapshot.ctdp.nodes(&object(1)).expect("node"), 1);
+        let history = runtime
+            .workers
+            .selfreg
+            .read(crate::ipc::selfreg::ReadRequest::FocusHistory(
+                wire::FocusHistoryRequest {
+                    object: None,
+                    after: None,
+                    limit: None,
+                },
+            ))
+            .expect("history")
+            .blocking_recv()
+            .expect("reply")
+            .expect("history");
+        let history: wire::SelfregHistoryResponse =
+            serde_json::from_value(history).expect("decode");
+        assert_eq!(
+            history
+                .events
+                .iter()
+                .filter(|e| e.source == wire::SelfregSignalSource::Tray)
+                .count(),
+            7
+        );
+    }
+    #[test]
     fn hotkey_requests_use_the_configured_chain_and_preserve_the_hotkey_source() {
         use quartz_protocol as wire;
         let runtime = hotkey_runtime(Some(object(1).to_string().parse().expect("id")));
@@ -1108,6 +1189,7 @@ mod selfreg_wiring {
             .expect("load");
         for (index, command) in actions.into_iter().enumerate() {
             let id = match &command {
+                ctdp::Command::TrayComplete { request_uuid, .. } => request_uuid.clone(),
                 ctdp::Command::User(command) => command.request_uuid.clone(),
                 ctdp::Command::Signal(signal) => signal.request_uuid.clone(),
                 ctdp::Command::Deadline(command) => command.request_uuid.clone(),

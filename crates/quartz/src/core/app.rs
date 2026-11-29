@@ -237,6 +237,7 @@ impl MonitorPublisher {
     expect(dead_code, reason = "reserved for selfreg IPC and tray requests")
 )]
 pub(crate) enum SelfregAction {
+    Tray(Box<selfreg::tray::TrayRequest>),
     Toast(Box<selfreg::toast::Call>),
     Focus(Box<crate::ipc::selfreg::focus::WriteCall>),
     FocusPreview(Box<crate::ipc::selfreg::focus::PreviewCall>),

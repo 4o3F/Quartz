@@ -5,6 +5,32 @@ use crate::signal::{
 };
 use std::{num::NonZeroU32, time::Duration};
 
+#[test]
+fn tray_completion_replays_with_tray_source_and_rejects_external_event_sources() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 0);
+    let before = harness.state.clone();
+    let mut events = harness.execute(
+        Command::TrayComplete {
+            request_uuid: request(99),
+            object: object(1),
+        },
+        1,
+    );
+    assert_eq!(events[0].metadata().source, SignalSource::Tray);
+    assert_eq!(replay(&harness.events).expect("replay"), harness.state);
+    let Event::SessionCompleted { metadata, .. } = &mut events[0] else {
+        panic!("completion");
+    };
+    metadata.source = SignalSource::External(
+        "00000000-0000-0000-0000-000000000099"
+            .parse()
+            .expect("source"),
+    );
+    assert!(apply(&before, &events[0]).is_err());
+}
+
 #[path = "hierarchy_tests.rs"]
 mod hierarchy_tests;
 

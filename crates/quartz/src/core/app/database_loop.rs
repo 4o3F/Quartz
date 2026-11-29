@@ -490,6 +490,16 @@ impl DatabaseLoop {
         use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
         use crate::store::selfreg::Enablement;
         match action {
+            SelfregAction::Tray(request) => {
+                let snapshot = self
+                    .selfreg
+                    .as_ref()
+                    .ok_or(selfreg::Error::Disabled)?
+                    .snapshot()?;
+                let context = self.selfreg_context()?;
+                let request = request.prepare(&snapshot, &context)?;
+                self.execute_selfreg(SelfregAction::Execute(Box::new(request)))
+            }
             SelfregAction::Toast(call) => {
                 let result = self.activate_toast(call.activation);
                 if let Some(reply) = call.reply {

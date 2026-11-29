@@ -1319,3 +1319,37 @@ selfreg.adjudicate.btn_fail:
   en: "Judge as failed"
 selfreg.adjudicate.btn_allow_preview:
   en: "Allow: review precedent"
+tray.selfreg.section:
+  en: "Self-regulation"
+tray.selfreg.pending:
+  en: "Pending review: %{count}…"
+tray.selfreg.reserved:
+  en: "Reserved · %{minutes} min left"
+tray.selfreg.reserved_soon:
+  en: "Reserved · Start when ready"
+tray.selfreg.focus:
+  en: "Focus · %{minutes} min left"
+tray.selfreg.elapsed:
+  en: "Focus · %{minutes} min elapsed"
+tray.selfreg.ready:
+  en: "Ready"
+tray.selfreg.reserve:
+  en: "Reserve"
+tray.selfreg.reserve_one:
+  en: "Reserve (1 unit)"
+tray.selfreg.start:
+  en: "Start task"
+tray.selfreg.start_now:
+  en: "Start now"
+tray.selfreg.immediate:
+  en: "Send immediate signal"
+tray.selfreg.complete:
+  en: "Complete node"
+tray.selfreg.report:
+  en: "Report deviation"
+tray.selfreg.more:
+  en: "More…"
+tray.selfreg.no_chains:
+  en: "No focus chains"
+tray.selfreg.review_required:
+  en: "Review pending records first"
