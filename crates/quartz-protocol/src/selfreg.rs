@@ -877,6 +877,8 @@ pub struct SelfregPolicySummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 
 pub struct SelfregSnapshot {
+    #[serde(default)]
+    pub hotkey_status: Vec<crate::HotkeyRegistration>,
     pub instance_id: InstanceId,
     pub version: SelfregVersion,
     pub enabled: bool,

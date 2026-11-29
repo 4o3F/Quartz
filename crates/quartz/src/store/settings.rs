@@ -29,6 +29,8 @@ pub(crate) enum SettingKey {
     UiHourCycle,
     UiFirstDayOfWeek,
     SelfregEnabled,
+    SelfregHotkeyChain,
+    SelfregHotkeys,
 }
 impl SettingKey {
     pub(crate) fn as_str(self) -> &'static str {
@@ -49,6 +51,8 @@ impl SettingKey {
             Self::UiHourCycle => "ui.hour_cycle",
             Self::UiFirstDayOfWeek => "ui.first_day_of_week",
             Self::SelfregEnabled => "selfreg.enabled",
+            Self::SelfregHotkeyChain => "selfreg.hotkey_chain",
+            Self::SelfregHotkeys => "selfreg.hotkeys",
         }
     }
     pub(crate) fn deadline(owner: SchedulerKind) -> Self {
@@ -130,6 +134,33 @@ impl Settings<'_> {
         Ok(self.get(SettingKey::SelfregEnabled)?.unwrap_or(false))
     }
 
+    fn selfreg(&mut self) -> Result<quartz_protocol::SelfregSettings, AccessSettingError> {
+        Ok(quartz_protocol::SelfregSettings {
+            enabled: self.selfreg_enabled()?.into(),
+            hotkey_chain: self
+                .get::<Option<quartz_protocol::ProtocolObjectId>>(SettingKey::SelfregHotkeyChain)?
+                .flatten(),
+            hotkeys: self.get(SettingKey::SelfregHotkeys)?.unwrap_or_default(),
+            hotkey_status: Vec::new(),
+        })
+    }
+    fn update_selfreg(
+        &mut self,
+        update: &quartz_protocol::SelfregUpdate,
+    ) -> Result<(), AccessSettingError> {
+        if let Some(value) = update.enabled {
+            self.put(SettingKey::SelfregEnabled, &bool::from(value))?;
+        }
+        if let Some(value) = &update.hotkey_chain {
+            self.put(SettingKey::SelfregHotkeyChain, value)?;
+        }
+        if let Some(value) = update.hotkeys {
+            let mut bindings = self.selfreg()?.hotkeys;
+            bindings.update(value);
+            self.put(SettingKey::SelfregHotkeys, &bindings)?;
+        }
+        Ok(())
+    }
     fn get<T: DeserializeOwned>(
         &mut self,
         key: SettingKey,
@@ -312,7 +343,7 @@ impl Settings<'_> {
     }
     pub(super) fn update_ui(
         &mut self,
-        request: SettingsSetRequest,
+        request: &SettingsSetRequest,
     ) -> Result<UiSettings, AccessSettingError> {
         if let Some(value) = request.resident.and_then(|resident| resident.enabled) {
             self.put(SettingKey::UiResidentEnabled, &value)?;
@@ -383,19 +414,29 @@ impl Store {
             settings.title_retention()
         })
     }
+    pub(crate) fn selfreg_settings(
+        &mut self,
+    ) -> Result<quartz_protocol::SelfregSettings, AccessSettingError> {
+        Settings::new(&mut self.writer).selfreg()
+    }
     pub(crate) fn update_settings(
         &mut self,
         request: SettingsSetRequest,
     ) -> Result<UpdatedSettings, AccessSettingError> {
         self.write(|tx| {
+            let before_selfreg = Settings::new(tx.connection).selfreg()?;
             let before_ui = Settings::new(tx.connection).ui()?;
             let before_retention = Settings::new(tx.connection).title_retention()?;
-            let updated_ui = Settings::new(tx.connection).update_ui(request)?;
+            let updated_ui = Settings::new(tx.connection).update_ui(&request)?;
+            if let Some(update) = &request.selfreg {
+                Settings::new(tx.connection).update_selfreg(update)?;
+            }
+            let updated_selfreg = Settings::new(tx.connection).selfreg()?;
             if let Some(retention) = request.title_retention {
                 Settings::new(tx.connection).put_title_retention(retention)?;
             }
             let updated_retention = Settings::new(tx.connection).title_retention()?;
-            if updated_ui != before_ui {
+            if updated_ui != before_ui || updated_selfreg != before_selfreg {
                 tx.effects.bump_metadata(tx.connection).map_err(|source| {
                     AccessSettingError::Version {
                         source: Box::new(source),
@@ -437,7 +478,7 @@ impl Store {
     ) -> Result<UiSettings, AccessSettingError> {
         self.write(|tx| {
             let before = Settings::new(tx.connection).ui()?;
-            let updated = Settings::new(tx.connection).update_ui(request)?;
+            let updated = Settings::new(tx.connection).update_ui(&request)?;
             if updated != before {
                 tx.effects.bump_metadata(tx.connection).map_err(|source| {
                     AccessSettingError::Version {
@@ -511,7 +552,7 @@ mod tests {
             UiLanguageSetting::En,
         ] {
             let ui = settings
-                .update_ui(SettingsSetRequest {
+                .update_ui(&SettingsSetRequest {
                     language: Some(language),
                     ..Default::default()
                 })
@@ -524,7 +565,7 @@ mod tests {
             HourCycleSetting::H24,
         ] {
             let ui = settings
-                .update_ui(SettingsSetRequest {
+                .update_ui(&SettingsSetRequest {
                     hour_cycle: Some(hour_cycle),
                     ..Default::default()
                 })
@@ -542,7 +583,7 @@ mod tests {
             FirstDayOfWeekSetting::Sunday,
         ] {
             let ui = settings
-                .update_ui(SettingsSetRequest {
+                .update_ui(&SettingsSetRequest {
                     first_day_of_week: Some(first_day_of_week),
                     ..Default::default()
                 })
@@ -670,7 +711,7 @@ mod tests {
             ..Default::default()
         };
         let saved = store
-            .update_ui_settings(update)
+            .update_ui_settings(update.clone())
             .expect("save disabled prewarm");
         assert_eq!(saved.prewarm.enabled, PrewarmEnabled::Disabled);
         assert_eq!(saved.prewarm.on_battery, PrewarmOnBattery::Blocked);
@@ -762,7 +803,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        store.update_ui_settings(request).expect("update");
+        store.update_ui_settings(request.clone()).expect("update");
         store.update_ui_settings(request).expect("idempotent");
         assert_eq!(
             Settings::new(&mut store.writer)
@@ -840,5 +881,51 @@ mod tests {
             reopened.title_retention().expect("repaired"),
             TitleRetention::Forever
         );
+    }
+    #[test]
+    fn hotkey_settings_persist_partial_updates_and_explicit_clearing() {
+        let directory = tempfile::tempdir().expect("directory");
+        let mut store = Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
+            .expect("store");
+        let id = "10000000-0000-0000-0000-000000000001";
+        assert_eq!(
+            store.selfreg_settings().expect("defaults"),
+            quartz_protocol::SelfregSettings::default()
+        );
+        let request = serde_json::from_value(serde_json::json!({
+            "selfreg": {
+                "enabled": true,
+                "hotkey_chain": id,
+                "hotkeys": {
+                    "reserve": null,
+                    "start": { "modifiers": 3, "key": 112 }
+                }
+            }
+        }))
+        .expect("update");
+        store.update_settings(request).expect("save");
+        drop(store);
+        let mut store = Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
+            .expect("reopen");
+        let settings = store.selfreg_settings().expect("settings");
+        assert_eq!(settings.hotkey_chain.expect("chain").to_string(), id);
+        assert!(settings.hotkeys.reserve.is_none());
+        assert_eq!(settings.hotkeys.start.expect("start").key, 112);
+        assert_eq!(settings.enabled, quartz_protocol::SelfregEnabled::Enabled);
+        store
+            .update_settings(
+                serde_json::from_value(
+                    serde_json::json!({"selfreg":{"hotkey_chain":null,"hotkeys":{"start":null}}}),
+                )
+                .expect("clear"),
+            )
+            .expect("save clear");
+        let settings = store.selfreg_settings().expect("settings");
+        assert!(
+            settings.hotkey_chain.is_none()
+                && settings.hotkeys.start.is_none()
+                && settings.hotkeys.reserve.is_none()
+        );
+        assert!(settings.hotkeys.immediate.is_some());
     }
 }

@@ -724,7 +724,7 @@ pub(crate) mod tests {
             .await
             .expect("write admitted without awaiting prior reply");
             assert!(
-                matches!(command.request, crate::persistence::dispatch::WriteRequest::SettingsSet(update) if update.resident.is_some_and(|resident| resident.enabled == Some(expected)))
+                matches!(&command.request, crate::persistence::dispatch::WriteRequest::SettingsSet(update) if update.resident.is_some_and(|resident| resident.enabled == Some(expected)))
             );
             admitted.push(command);
         }

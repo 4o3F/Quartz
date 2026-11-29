@@ -443,6 +443,7 @@ pub(super) fn summary(
     instance_id: wire::InstanceId,
 ) -> Result<wire::SelfregSnapshot, wire::ProtocolError> {
     let mut summary = wire::SelfregSnapshot {
+        hotkey_status: Vec::new(),
         instance_id,
         version: wire::SelfregVersion(0),
         enabled: snapshot.is_some(),

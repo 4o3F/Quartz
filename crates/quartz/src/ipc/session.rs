@@ -299,6 +299,12 @@ impl ConnectionSession {
             }
             State::Ready(role) => {
                 let role = role.role();
+                if request.op == Op::SettingsSet
+                    && role != Role::Ui
+                    && request.body.get("selfreg").is_some()
+                {
+                    return Action::error(Some(id), ErrorKind::Forbidden);
+                }
                 if request.op == Op::Unknown {
                     return Action::error(Some(id), ErrorKind::UnknownOp);
                 }
@@ -841,6 +847,40 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn hotkey_settings_updates_are_ui_only() {
+        let publisher = super::super::StatusPublisher::new(quartz_protocol::InstanceId(
+            "hotkey-settings-role".into(),
+        ));
+        let request = || {
+            Envelope::Request(quartz_protocol::Request {
+                id: RequestId(2),
+                op: Op::SettingsSet,
+                body: serde_json::json!({"selfreg":{"hotkeys":{"start":null}}}),
+            })
+        };
+        assert!(matches!(
+            ready(ReadyRole::Ui {
+                state: UiState::Visible
+            })
+            .receive(request(), &publisher.subscribe().borrow().status),
+            Action::Write { .. }
+        ));
+        let action =
+            ready(ReadyRole::Cli).receive(request(), &publisher.subscribe().borrow().status);
+        assert!(matches!(
+            action,
+            Action::Reply(Response {
+                outcome: ResponseOutcome::Err {
+                    error: ProtocolError {
+                        kind: ErrorKind::Forbidden,
+                        ..
+                    }
+                },
+                ..
+            })
+        ));
+    }
     #[test]
     fn executable_roles_cannot_be_promoted() {
         for role in [Role::Ui, Role::Cli, Role::External] {

@@ -35,6 +35,7 @@ impl Default for TrayState {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TrayCommand {
+    Hotkey(super::hotkeys::Message),
     CalendarChanged,
     Fatal(window::CallbackFailure),
     OpenUi,
@@ -74,6 +75,7 @@ pub(super) struct Tray {
     icon: TrayIcon,
     summary: Option<crate::ipc::summary::SummaryPort>,
     state: TrayState,
+    hotkeys: super::hotkeys::Hotkeys<super::hotkeys::WindowsPort>,
     window: Window,
 }
 impl Tray {
@@ -88,6 +90,7 @@ impl Tray {
             icon,
             summary: None,
             state,
+            hotkeys: super::hotkeys::Hotkeys::new(super::hotkeys::WindowsPort::new(window.raw())),
             window,
         })
     }
@@ -112,6 +115,24 @@ impl Tray {
     }
     pub(super) fn set_content(&mut self, content: TrayContent) {
         self.icon.content = content;
+    }
+    pub(super) fn sync_hotkeys(
+        &mut self,
+        settings: &quartz_protocol::SelfregSettings,
+        snapshot: Option<&crate::core::app::selfreg::Snapshot>,
+    ) -> Vec<quartz_protocol::HotkeyRegistration> {
+        self.hotkeys.sync(settings, snapshot)
+    }
+    pub(super) fn clear_hotkeys(&mut self) {
+        self.hotkeys.clear();
+    }
+    pub(super) fn dispatch_hotkey(
+        &self,
+        message: super::hotkeys::Message,
+        uuid: quartz_protocols::signal::RequestId,
+        port: &crate::core::app::SelfregPort,
+    ) -> Result<(), crate::core::app::SelfregAdmissionError> {
+        self.hotkeys.dispatch(message, uuid, port)
     }
     pub(super) fn raw_window(&self) -> windows::Win32::Foundation::HWND {
         self.window.raw()
@@ -143,6 +164,7 @@ impl Tray {
         let mut commands = Vec::new();
         for event in self.window.drain_events() {
             match event {
+                CoreEvent::Hotkey(message) => commands.push(TrayCommand::Hotkey(message)),
                 CoreEvent::Fatal(failure) => commands.push(TrayCommand::Fatal(failure)),
                 CoreEvent::CalendarChanged => commands.push(TrayCommand::CalendarChanged),
                 CoreEvent::EndSession => commands.push(TrayCommand::EndSession),

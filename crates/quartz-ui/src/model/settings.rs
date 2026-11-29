@@ -448,7 +448,7 @@ pub(crate) enum DeleteRangeConfirm {
 }
 
 /// Side effect emitted by [`SettingsPage`] state transitions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SettingsEffect {
     None,
     LoadSettings {
@@ -1316,7 +1316,7 @@ mod tests {
             wire::PrewarmEnabled::Enabled,
             wire::PrewarmOnBattery::Blocked,
         );
-        page.apply_loaded(generation, Ok(initial));
+        page.apply_loaded(generation, Ok(initial.clone()));
         assert!(matches!(page.state(), SettingsLoadState::Ready(_)));
 
         assert_eq!(

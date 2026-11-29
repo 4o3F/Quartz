@@ -39,7 +39,7 @@ pub(crate) use workers::{JoinWorkersError, RequestShutdownError, StartWorkersErr
 /// Bounds final database settlement and worker joining, including SQLite's busy timeout.
 const WORKER_COUNT: usize = 2;
 const CONTROL_CAPACITY: usize = 1;
-const SELFREG_REQUEST_CAPACITY: usize = 32;
+pub(crate) const SELFREG_REQUEST_CAPACITY: usize = 32;
 /// Bounds database and capture notifications waiting for the main thread.
 const MAIN_NOTIFICATION_CAPACITY: usize = 1024;
 pub(crate) const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
@@ -109,10 +109,12 @@ pub(crate) enum SelfregIntent {
     Notify,
     OpenReview,
     TaskReady,
+    HotkeyChainMissing,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct SelfregPublication {
+    pub settings: quartz_protocol::SelfregSettings,
     pub version: i64,
     pub snapshot: Option<Arc<selfreg::Snapshot>>,
     pub pending_count: usize,
@@ -136,6 +138,10 @@ impl SelfregPublication {
             })
             .map_err(|source| selfreg::Error::Ctdp { source })?;
         Ok(Self {
+            settings: quartz_protocol::SelfregSettings {
+                enabled: quartz_protocol::SelfregEnabled::Enabled,
+                ..Default::default()
+            },
             version: snapshot.last_event_id,
             snapshot: Some(snapshot),
             pending_count,
@@ -144,6 +150,7 @@ impl SelfregPublication {
     }
     fn disabled(version: i64) -> Self {
         Self {
+            settings: Default::default(),
             version,
             snapshot: None,
             pending_count: 0,
@@ -152,17 +159,24 @@ impl SelfregPublication {
     }
     fn merge_intent(&mut self, previous: &Self) {
         if self.intent == SelfregIntent::Snapshot
-            && previous.intent == SelfregIntent::TaskReady
+            && matches!(
+                previous.intent,
+                SelfregIntent::TaskReady | SelfregIntent::HotkeyChainMissing
+            )
             && self.snapshot.is_some()
         {
-            self.intent = SelfregIntent::TaskReady;
+            self.intent = previous.intent;
         }
         if self.pending_count > 0 {
             self.intent = match (previous.intent, self.intent) {
+                (SelfregIntent::HotkeyChainMissing, _) | (_, SelfregIntent::HotkeyChainMissing) => {
+                    SelfregIntent::HotkeyChainMissing
+                }
                 (SelfregIntent::OpenReview, _) | (_, SelfregIntent::OpenReview) => {
                     SelfregIntent::OpenReview
                 }
                 (SelfregIntent::Notify, _) | (_, SelfregIntent::Notify) => SelfregIntent::Notify,
+
                 _ => SelfregIntent::Snapshot,
             };
         }
@@ -216,6 +230,8 @@ pub(crate) enum SelfregAction {
     Policy(Box<crate::ipc::selfreg::policy::WriteCall>),
     PolicyEvaluate(Box<crate::ipc::selfreg::policy::EvaluateCall>),
     External(Box<crate::ipc::selfreg::signal::Call>),
+    Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
+    HotkeyHint,
     Read(Box<crate::ipc::selfreg::ReadCall>),
     Execute(Box<selfreg::Request>),
     SetEnabled(crate::store::selfreg::Enablement),
@@ -254,11 +270,14 @@ impl SelfregAdmissionError {
         }
     }
 }
+pub(super) type HotkeyStatus = Arc<std::sync::Mutex<Vec<quartz_protocol::HotkeyRegistration>>>;
+
 #[derive(Clone)]
 pub(crate) struct SelfregPort {
     sender: Sender<SelfregRequest>,
     life: CaptureLife,
     updates: tokio::sync::watch::Sender<()>,
+    hotkey_status: HotkeyStatus,
 }
 impl std::fmt::Debug for SelfregPort {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -266,6 +285,17 @@ impl std::fmt::Debug for SelfregPort {
     }
 }
 impl SelfregPort {
+    pub(crate) fn record_hotkeys(&self, status: Vec<quartz_protocol::HotkeyRegistration>) {
+        let mut previous = self
+            .hotkey_status
+            .lock()
+            .expect("bounded hotkey status lock");
+        if *previous != status {
+            *previous = status;
+            drop(previous);
+            self.updates.send_replace(());
+        }
+    }
     #[cfg(test)]
     pub(crate) fn test_focus(
         mut read: impl FnMut(
@@ -306,6 +336,7 @@ impl SelfregPort {
             sender,
             life: CaptureLife::default(),
             updates: tokio::sync::watch::channel(()).0,
+            hotkey_status: Default::default(),
         }
     }
 
@@ -349,6 +380,7 @@ impl SelfregPort {
             sender,
             life: CaptureLife::default(),
             updates: tokio::sync::watch::channel(()).0,
+            hotkey_status: Default::default(),
         }
     }
 
@@ -392,6 +424,7 @@ impl SelfregPort {
             sender,
             life: CaptureLife::default(),
             updates: tokio::sync::watch::channel(()).0,
+            hotkey_status: Default::default(),
         }
     }
 
@@ -416,6 +449,7 @@ impl SelfregPort {
             sender,
             life: CaptureLife::default(),
             updates: tokio::sync::watch::channel(()).0,
+            hotkey_status: Default::default(),
         }
     }
     #[cfg(test)]

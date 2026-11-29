@@ -315,13 +315,147 @@ impl From<SelfregEnabled> for bool {
         value == SelfregEnabled::Enabled
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HotkeyAction {
+    Reserve,
+    Start,
+    Immediate,
+    Report,
+}
+impl HotkeyAction {
+    pub const ALL: [Self; 4] = [Self::Reserve, Self::Start, Self::Immediate, Self::Report];
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct HotkeyBinding {
+    pub modifiers: u8,
+    pub key: u8,
+}
+impl<'de> Deserialize<'de> for HotkeyBinding {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Binding {
+            modifiers: u8,
+            key: u8,
+        }
+        let value = Binding::deserialize(d)?;
+        if value.modifiers & !15 != 0 || value.key == 0 {
+            return Err(serde::de::Error::custom("invalid hotkey binding"));
+        }
+        Ok(Self {
+            modifiers: value.modifiers,
+            key: value.key,
+        })
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeyBindings {
+    pub reserve: Option<HotkeyBinding>,
+    pub start: Option<HotkeyBinding>,
+    pub immediate: Option<HotkeyBinding>,
+    pub report: Option<HotkeyBinding>,
+}
+impl Default for HotkeyBindings {
+    fn default() -> Self {
+        let chord = |key| Some(HotkeyBinding { modifiers: 7, key });
+        Self {
+            reserve: chord(b'R'),
+            start: chord(b'S'),
+            immediate: chord(b'I'),
+            report: chord(b'P'),
+        }
+    }
+}
+impl HotkeyBindings {
+    pub fn binding(self, action: HotkeyAction) -> Option<HotkeyBinding> {
+        match action {
+            HotkeyAction::Reserve => self.reserve,
+            HotkeyAction::Start => self.start,
+            HotkeyAction::Immediate => self.immediate,
+            HotkeyAction::Report => self.report,
+        }
+    }
+    pub fn update(&mut self, update: HotkeyBindingsUpdate) {
+        if let Some(value) = update.reserve {
+            self.reserve = value;
+        }
+        if let Some(value) = update.start {
+            self.start = value;
+        }
+        if let Some(value) = update.immediate {
+            self.immediate = value;
+        }
+        if let Some(value) = update.report {
+            self.report = value;
+        }
+    }
+}
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotkeyBindingsUpdate {
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reserve: Option<Option<HotkeyBinding>>,
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub start: Option<Option<HotkeyBinding>>,
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub immediate: Option<Option<HotkeyBinding>>,
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub report: Option<Option<HotkeyBinding>>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum HotkeyRegistrationResult {
+    Registered,
+    Failed { code: u32 },
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotkeyRegistration {
+    pub action: HotkeyAction,
+    pub binding: HotkeyBinding,
+    pub result: HotkeyRegistrationResult,
+}
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelfregSettings {
     #[serde(default)]
     pub enabled: SelfregEnabled,
+    #[serde(default)]
+    pub hotkey_chain: Option<crate::ProtocolObjectId>,
+    #[serde(default)]
+    pub hotkeys: HotkeyBindings,
+    #[serde(default)]
+    pub hotkey_status: Vec<HotkeyRegistration>,
 }
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelfregUpdate {
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hotkey_chain: Option<Option<crate::ProtocolObjectId>>,
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hotkeys: Option<HotkeyBindingsUpdate>,
     #[serde(
         default,
         deserialize_with = "present_value",
@@ -330,7 +464,7 @@ pub struct SelfregUpdate {
     pub enabled: Option<SelfregEnabled>,
 }
 /// Partial settings.set body with typed preferences and nested prewarm updates.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsSetRequest {
     #[serde(
         default,
@@ -394,7 +528,7 @@ fn present_value<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 /// Reply for both settings operations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selfreg: Option<SelfregSettings>,
@@ -538,6 +672,73 @@ mod tests {
         assert_eq!(
             UiLanguageSetting::En.resolve(UiLanguage::SimplifiedChinese),
             UiLanguage::English
+        );
+    }
+    #[test]
+    fn hotkey_defaults_partial_updates_clearing_and_status_round_trip() {
+        let mut bindings = HotkeyBindings::default();
+        for (action, key) in HotkeyAction::ALL.into_iter().zip(*b"RSIP") {
+            assert_eq!(
+                bindings.binding(action),
+                Some(HotkeyBinding { modifiers: 7, key })
+            );
+        }
+        let update: SettingsSetRequest = serde_json::from_value(serde_json::json!({
+            "selfreg": {
+                "hotkey_chain": null,
+                "hotkeys": {
+                    "reserve": null,
+                    "report": null,
+                    "start": { "modifiers": 3, "key": 112 }
+                }
+            }
+        }))
+        .expect("update");
+        let update = update.selfreg.expect("selfreg");
+        assert_eq!(update.hotkey_chain, Some(None));
+        bindings.update(update.hotkeys.expect("bindings"));
+        assert!(bindings.reserve.is_none() && bindings.report.is_none());
+        assert_eq!(bindings.start.expect("start").key, 112);
+        let status = HotkeyRegistration {
+            action: HotkeyAction::Start,
+            binding: HotkeyBinding {
+                modifiers: 7,
+                key: b'S',
+            },
+            result: HotkeyRegistrationResult::Failed { code: 1409 },
+        };
+        assert_eq!(
+            serde_json::from_value::<HotkeyRegistration>(
+                serde_json::to_value(status).expect("encode")
+            )
+            .expect("decode"),
+            status
+        );
+        let legacy: SelfregSettings =
+            serde_json::from_value(serde_json::json!({"enabled":true})).expect("legacy");
+        assert_eq!(legacy.hotkeys, HotkeyBindings::default());
+        assert!(legacy.hotkey_chain.is_none() && legacy.hotkey_status.is_empty());
+    }
+    #[test]
+    fn hotkey_settings_reject_invalid_modifiers_keys_and_chain_identities() {
+        for value in [
+            serde_json::json!({"modifiers":16,"key":82}),
+            serde_json::json!({"modifiers":7,"key":0}),
+            serde_json::json!({"modifiers":7,"key":256}),
+        ] {
+            assert!(serde_json::from_value::<HotkeyBinding>(value).is_err());
+        }
+        assert!(
+            serde_json::from_value::<SettingsSetRequest>(
+                serde_json::json!({"selfreg":{"hotkey_chain":"not-a-uuid"}})
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<SettingsSetRequest>(
+                serde_json::json!({"selfreg":{"hotkeys":null}})
+            )
+            .is_err()
         );
     }
 }

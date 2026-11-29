@@ -30,6 +30,7 @@ use std::sync::Arc;
 pub(crate) mod external;
 mod fingerprint;
 pub(crate) mod focus;
+pub(crate) mod hotkeys;
 pub(crate) mod monitor;
 pub(crate) mod policy;
 

@@ -132,9 +132,6 @@ impl WriteRequest {
                 let ports = settings.ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
                 match self {
                     Self::SettingsSet(update) => {
-                        if update.selfreg.is_some() {
-                            return Err(ProtocolError::new(ErrorKind::BadRequest));
-                        }
                         let autostart = match update.autostart {
                             Some(desired) => ports.autostart.set(desired),
                             None => ports.autostart.state(),
@@ -158,7 +155,9 @@ impl WriteRequest {
                             }
                         }
                         return Ok(WriteResponse::Settings(quartz_protocol::SettingsResponse {
-                            selfreg: None,
+                            selfreg: Some(store.selfreg_settings().map_err(|error| {
+                                WriteFailure::setting(&error).into_protocol_error()
+                            })?),
                             ui: updated.ui,
                             effective: updated.ui.resolve(ports.system),
                             autostart,
@@ -173,7 +172,9 @@ impl WriteRequest {
                             .app_settings()
                             .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
                         return Ok(WriteResponse::Settings(quartz_protocol::SettingsResponse {
-                            selfreg: None,
+                            selfreg: Some(store.selfreg_settings().map_err(|error| {
+                                WriteFailure::setting(&error).into_protocol_error()
+                            })?),
                             ui: stored.ui,
                             effective: stored.ui.resolve(ports.system),
                             autostart,

@@ -283,10 +283,6 @@ impl CoreRuntime {
     pub(crate) fn writes(&self) -> crate::persistence::dispatch::WritePort {
         self.workers().writes.clone()
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "reserved for selfreg IPC and tray integration")
-    )]
     pub(crate) fn selfreg(&self) -> super::SelfregPort {
         self.workers().selfreg.clone()
     }

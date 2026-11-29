@@ -65,6 +65,7 @@ pub(in crate::platform::windows) enum CallbackFailure {
 pub(in crate::platform::windows) enum CoreEvent {
     Fatal(CallbackFailure),
     OpenUi,
+    Hotkey(super::super::hotkeys::Message),
     ShowTrayMenu,
     Hover,
     RestoreTray,
@@ -159,6 +160,12 @@ impl WindowState {
             return;
         }
         // Semantic actions are deduplicated; the one-shot timer has at most one pending deadline.
+        if matches!(event, CoreEvent::Hotkey(_)) {
+            if events.len() < crate::core::app::SELFREG_REQUEST_CAPACITY {
+                events.push_back(event);
+            }
+            return;
+        }
         if !events.contains(&event) {
             if event == CoreEvent::Quit {
                 events.push_front(event);
@@ -441,8 +448,15 @@ impl CallbackWindow {
                     }
                     return LRESULT(0);
                 }
-                if let Some(event) = CoreEvent::from_message(message, lparam, state.taskbar_created)
+                let event = if message == WindowsAndMessaging::WM_HOTKEY
+                    && matches!(state.role, WindowRole::Tray)
                 {
+                    super::super::hotkeys::Message::from_raw(wparam.0, lparam.0)
+                        .map(CoreEvent::Hotkey)
+                } else {
+                    CoreEvent::from_message(message, lparam, state.taskbar_created)
+                };
+                if let Some(event) = event {
                     state.enqueue(event);
                     // SAFETY: The callback's live HWND receives a pointer-free wake message after
                     // enqueue() has released its RefCell borrow, allowing nested message dispatch.
@@ -654,5 +668,22 @@ mod tests {
         first.enqueue(CoreEvent::RestoreTray);
         assert!(second.drain_events().is_empty());
         assert_eq!(first.drain_events(), [CoreEvent::RestoreTray]);
+    }
+    #[test]
+    fn hotkey_messages_preserve_distinct_presses_and_keep_the_queue_bounded() {
+        let state = WindowState::new(WM_APP + 100);
+        let message =
+            super::super::super::hotkeys::Message::from_raw(0x5a11, 7 | ((b'S' as isize) << 16))
+                .expect("constructed hotkey");
+        state.enqueue(CoreEvent::Hotkey(message));
+        state.enqueue(CoreEvent::Hotkey(message));
+        assert_eq!(state.drain_events().len(), 2);
+        for _ in 0..crate::core::app::SELFREG_REQUEST_CAPACITY + 10 {
+            state.enqueue(CoreEvent::Hotkey(message));
+        }
+        assert_eq!(
+            state.drain_events().len(),
+            crate::core::app::SELFREG_REQUEST_CAPACITY
+        );
     }
 }

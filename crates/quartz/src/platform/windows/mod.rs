@@ -5,6 +5,7 @@ mod browser_hosts;
 pub(crate) mod dpapi;
 pub(crate) mod foreground;
 mod handle;
+mod hotkeys;
 mod instance;
 pub(crate) mod ipc;
 mod language;
@@ -183,6 +184,7 @@ pub(crate) struct CoreProcess {
     ui_open_started: Option<std::time::Instant>,
     capture: Option<CaptureState>,
     selfreg: Option<crate::core::app::SelfregPublication>,
+    hotkey_port: Option<crate::core::app::SelfregPort>,
     persistence: PersistenceState,
     untriggered_changes: u64,
     summary: Option<crate::ipc::summary::SummaryPort>,
@@ -207,6 +209,7 @@ impl CoreProcess {
             ui_open_started: None,
             capture: None,
             selfreg: None,
+            hotkey_port: None,
             persistence: PersistenceState::Ready,
             untriggered_changes: 0,
             summary: None,
@@ -285,6 +288,7 @@ impl CoreProcess {
         if let Err(error) = tray.set_language(runtime.status.ui_settings().ui_language) {
             tracing::error!(%error, "could not apply initial tray language");
         }
+        self.hotkey_port = Some(runtime.selfreg());
         self.summary = Some(runtime.summary.clone());
         self.versions = Some(runtime.versions());
         tray.attach_summary(runtime.summary.clone());
@@ -300,6 +304,7 @@ impl CoreProcess {
         );
         tracing::info!(?autostart, "core message loop started");
         let result = self.message_loop(&mut tray, &mut runtime, &mut sources, &wake);
+        tray.clear_hotkeys();
         self.ui.begin_shutdown();
         let exit = CoreExit::from_loop(&result).runtime_exit();
         let stopped = runtime.shutdown(exit);
@@ -596,6 +601,14 @@ impl CoreProcess {
                     .as_ref()
                     .is_none_or(|previous| publication.version >= previous.version)
                 {
+                    if let Some(port) = &self.hotkey_port {
+                        port.record_hotkeys(
+                            tray.sync_hotkeys(
+                                &publication.settings,
+                                publication.snapshot.as_deref(),
+                            ),
+                        );
+                    }
                     self.selfreg = Some(publication);
                 }
             }
@@ -702,6 +715,28 @@ impl CoreProcess {
         runtime: &CoreRuntime,
     ) -> Result<Option<CoreExit>, WaitCoreEventsError> {
         match event {
+            TrayCommand::Hotkey(message) => {
+                match windows::core::GUID::new().and_then(|guid| {
+                    format!("{guid:?}")
+                        .to_ascii_lowercase()
+                        .parse()
+                        .map_err(|_| {
+                            windows::core::Error::from_hresult(windows::core::HRESULT(
+                                0x80070057u32 as i32,
+                            ))
+                        })
+                }) {
+                    Ok(uuid) => {
+                        if let Err(error) = tray.dispatch_hotkey(message, uuid, &runtime.selfreg())
+                        {
+                            tracing::warn!(%error, "hotkey request was not admitted");
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "could not create hotkey request identity")
+                    }
+                }
+            }
             TrayCommand::CalendarChanged => {
                 self.refresh_logical_day(status, RefreshLogicalDay::ResetZone)
             }

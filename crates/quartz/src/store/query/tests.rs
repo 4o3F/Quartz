@@ -2169,7 +2169,7 @@ impl QueryFixture {
     }
     fn set_first_weekday(&mut self, first: quartz_protocol::FirstDayOfWeekSetting) {
         crate::store::settings::Settings::new(&mut self.store.writer)
-            .update_ui(quartz_protocol::SettingsSetRequest {
+            .update_ui(&quartz_protocol::SettingsSetRequest {
                 first_day_of_week: Some(first),
                 ..Default::default()
             })

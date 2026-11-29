@@ -104,6 +104,7 @@ pub(super) struct DatabaseLoop {
         Option<crate::selfreg_external::Registry<crate::selfreg_external::PlatformSecrets>>,
     pub selfreg_requests: Receiver<super::SelfregRequest>,
     pub selfreg_updates: tokio::sync::watch::Sender<()>,
+    pub hotkey_status: super::HotkeyStatus,
     pub monitor: super::MonitorPublisher,
     // Release any active read snapshot before closing the writer connection.
     pub runner: crate::query::runner::QueryRunner,
@@ -247,8 +248,16 @@ impl DatabaseLoop {
     }
     fn publish_selfreg(
         &mut self,
-        publication: super::SelfregPublication,
+        mut publication: super::SelfregPublication,
     ) -> Result<(), RunDatabaseLoopError> {
+        publication.settings =
+            self.store
+                .selfreg_settings()
+                .map_err(|source| RunDatabaseLoopError::Selfreg {
+                    source: Box::new(super::selfreg::Error::Storage {
+                        source: crate::store::selfreg::Error::Setting { source },
+                    }),
+                })?;
         let deadlines = if publication.snapshot.is_some() {
             match &self.selfreg {
                 Some(service) => self
@@ -391,6 +400,51 @@ impl DatabaseLoop {
         use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
         use crate::store::selfreg::Enablement;
         match action {
+            SelfregAction::Hotkey(request) => {
+                let settings =
+                    self.store
+                        .selfreg_settings()
+                        .map_err(|source| selfreg::Error::Storage {
+                            source: crate::store::selfreg::Error::Setting { source },
+                        })?;
+                let snapshot = self
+                    .selfreg
+                    .as_ref()
+                    .ok_or(selfreg::Error::Disabled)?
+                    .snapshot()?;
+                let object = request
+                    .chain
+                    .to_string()
+                    .parse()
+                    .expect("canonical chain uuid");
+                if settings.hotkey_chain.as_ref() != Some(&request.chain)
+                    || !snapshot.ctdp.chains().get(&object).is_some_and(|chain| {
+                        chain.status == quartz_protocols::ctdp::DefinitionStatus::Active
+                    })
+                {
+                    return self.execute_selfreg(SelfregAction::HotkeyHint);
+                }
+                let context = self.selfreg_context()?;
+                let command = request.prepare(&snapshot, &context)?;
+                self.execute_selfreg(SelfregAction::Execute(Box::new(command)))
+            }
+            SelfregAction::HotkeyHint => {
+                let snapshot = self
+                    .selfreg
+                    .as_ref()
+                    .ok_or(selfreg::Error::Disabled)?
+                    .snapshot()?;
+                let version = snapshot.last_event_id;
+                let publication =
+                    SelfregPublication::enabled(snapshot, SelfregIntent::HotkeyChainMissing)?;
+                Ok((
+                    SelfregResponse::State {
+                        mode: Enablement::Enabled,
+                        version,
+                    },
+                    Some(publication),
+                ))
+            }
             SelfregAction::Focus(call) => {
                 let _ = call.reply.send(Err(crate::ipc::selfreg::error(
                     quartz_protocol::ErrorKind::BadRequest,
@@ -502,7 +556,19 @@ impl DatabaseLoop {
                             .map(selfreg::Selfreg::snapshot)
                             .transpose()
                             .map_err(crate::ipc::selfreg::internal)?;
-                        request.execute(&mut self.store, snapshot, &context)
+                        let is_snapshot =
+                            matches!(&request, crate::ipc::selfreg::ReadRequest::Snapshot(_));
+                        let mut result = request.execute(&mut self.store, snapshot, &context)?;
+                        if is_snapshot {
+                            result["hotkey_status"] = serde_json::to_value(
+                                self.hotkey_status
+                                    .lock()
+                                    .expect("bounded hotkey status lock")
+                                    .clone(),
+                            )
+                            .map_err(crate::ipc::selfreg::internal)?;
+                        }
+                        Ok(result)
                     });
                 let _ = reply.send(result);
                 Ok((
@@ -1239,6 +1305,7 @@ impl DatabaseLoop {
         }
         // Lock contention must return to capture settlement within its commit headroom.
         self.store.limit_write_wait(COMMIT_HEADROOM);
+        let hotkeys_changed = matches!(&command.request, crate::persistence::dispatch::WriteRequest::SettingsSet(update) if update.selfreg.is_some());
         let settings_changed = matches!(
             command.request,
             crate::persistence::dispatch::WriteRequest::SettingsSet(_)
@@ -1278,6 +1345,30 @@ impl DatabaseLoop {
                 quartz_protocol::ErrorKind::Internal,
             ));
         }
+        if hotkeys_changed && result.is_ok() {
+            self.sync_selfreg()?;
+            let publication = match &self.selfreg {
+                Some(service) => super::SelfregPublication::enabled(
+                    service
+                        .snapshot()
+                        .map_err(|source| RunDatabaseLoopError::Selfreg {
+                            source: Box::new(source),
+                        })?,
+                    super::SelfregIntent::Snapshot,
+                )
+                .map_err(|source| RunDatabaseLoopError::Selfreg {
+                    source: Box::new(source),
+                })?,
+                None => super::SelfregPublication::disabled(
+                    self.store
+                        .with_selfreg_writer(crate::store::selfreg::last_event_id)
+                        .map_err(|source| RunDatabaseLoopError::Selfreg {
+                            source: Box::new(source.into()),
+                        })?,
+                ),
+            };
+            self.publish_selfreg(publication)?;
+        }
         let _ = command.reply.send(result);
         if let Some(wake) = &command.completion {
             wake.wake();
@@ -1315,7 +1406,18 @@ impl DatabaseLoop {
         let now = self.now().map_err(|_| {
             quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)
         })?;
-        request.execute(&mut self.store, now.utc, settings, &mut self.registry)
+        let mut response =
+            request.execute(&mut self.store, now.utc, settings, &mut self.registry)?;
+        if let crate::persistence::dispatch::WriteResponse::Settings(response) = &mut response
+            && let Some(selfreg) = &mut response.selfreg
+        {
+            selfreg.hotkey_status = self
+                .hotkey_status
+                .lock()
+                .expect("bounded hotkey status lock")
+                .clone();
+        }
+        Ok(response)
     }
     fn registry_command(
         &mut self,
@@ -2500,6 +2602,7 @@ mod tests {
                     external: None,
                     selfreg_requests: crossbeam_channel::never(),
                     selfreg_updates: tokio::sync::watch::channel(()).0,
+                    hotkey_status: Default::default(),
                     monitor: super::super::MonitorPublisher::channel().0,
                     registry,
                     queries: crossbeam_channel::never(),

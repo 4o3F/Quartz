@@ -272,8 +272,10 @@ impl Workers {
             clock: Arc::clone(&clock),
         };
         let selfreg_updates = tokio::sync::watch::channel(()).0;
+        let hotkey_status: super::HotkeyStatus = Default::default();
         let database = DatabaseLoop {
             selfreg_updates: selfreg_updates.clone(),
+            hotkey_status: hotkey_status.clone(),
             deadline_requests,
             capture_committed: super::selfreg::CaptureBarrier {
                 run: startup.next_run,
@@ -311,6 +313,7 @@ impl Workers {
             versions: version_updates,
             selfreg: super::SelfregPort {
                 updates: selfreg_updates,
+                hotkey_status,
                 sender: channels.selfreg.sender.clone(),
                 life: channels.main.receiver.capture_life(),
             },

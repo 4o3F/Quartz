@@ -292,6 +292,221 @@ mod selfreg_wiring {
         assert_eq!(snapshot["version"], 1);
     }
 
+    fn hotkey_runtime(chain: Option<quartz_protocol::ProtocolObjectId>) -> RuntimeFixture {
+        let directory = tempfile::tempdir().expect("directory");
+        let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        store
+            .update_settings(quartz_protocol::SettingsSetRequest {
+                selfreg: Some(quartz_protocol::SelfregUpdate {
+                    enabled: Some(quartz_protocol::SelfregEnabled::Enabled),
+                    hotkey_chain: Some(chain),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .expect("settings");
+        drop(store);
+        start(directory)
+    }
+    #[test]
+    fn hotkey_settings_updates_refresh_the_main_thread_configuration() {
+        use quartz_protocol as wire;
+        let runtime = runtime(Enablement::Disabled);
+        let (autostart, _) =
+            crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe");
+        let writes = runtime.workers.writes.clone().with_settings(
+            wire::EffectiveUiSettings {
+                resident: Default::default(),
+                prewarm: Default::default(),
+                ui_language: wire::UiLanguage::English,
+                locale: None,
+            },
+            Arc::new(|_| Ok(())),
+            autostart,
+        );
+        let set = |body| {
+            writes
+                .submit(crate::persistence::dispatch::WriteRequest::SettingsSet(
+                    serde_json::from_value(body).expect("settings request"),
+                ))
+                .expect("admit settings")
+                .blocking_recv()
+                .expect("reply")
+                .expect("save settings")
+        };
+        set(serde_json::json!({"selfreg":{"enabled":true,"hotkey_chain":object(1)}}));
+        let enabled = publication(&runtime);
+        assert!(enabled.snapshot.is_some());
+        assert_eq!(
+            enabled.settings.hotkey_chain.expect("target").to_string(),
+            object(1).to_string()
+        );
+        set(serde_json::json!({"selfreg":{"hotkeys":{"start":{"modifiers":7,"key":84}}}}));
+        assert_eq!(
+            publication(&runtime)
+                .settings
+                .hotkeys
+                .start
+                .expect("new binding")
+                .key,
+            b'T'
+        );
+        let status = wire::HotkeyRegistration {
+            action: wire::HotkeyAction::Start,
+            binding: wire::HotkeyBinding {
+                modifiers: 7,
+                key: b'T',
+            },
+            result: wire::HotkeyRegistrationResult::Failed { code: 1409 },
+        };
+        runtime.workers.selfreg.record_hotkeys(vec![status]);
+        let response = writes
+            .submit(crate::persistence::dispatch::WriteRequest::SettingsGet)
+            .expect("get")
+            .blocking_recv()
+            .expect("reply")
+            .expect("settings");
+        let crate::persistence::dispatch::WriteResponse::Settings(response) = response else {
+            panic!("settings response");
+        };
+        assert_eq!(
+            response.selfreg.expect("selfreg").hotkey_status,
+            vec![status]
+        );
+        set(
+            serde_json::json!({"selfreg":{"enabled":false,"hotkey_chain":null,"hotkeys":{"start":null}}}),
+        );
+        let disabled = publication(&runtime);
+        assert!(disabled.snapshot.is_none());
+        assert!(
+            disabled.settings.hotkey_chain.is_none() && disabled.settings.hotkeys.start.is_none()
+        );
+        let directory = runtime.shutdown();
+        assert_eq!(count(&directory, "protocol_events"), 0);
+    }
+
+    #[test]
+    fn hotkey_requests_use_the_configured_chain_and_preserve_the_hotkey_source() {
+        use quartz_protocol as wire;
+        let runtime = hotkey_runtime(Some(object(1).to_string().parse().expect("id")));
+        send(
+            &runtime,
+            command(8000, 0, ctdp::UserAction::CreateChain(definition(1))),
+        )
+        .expect("chain");
+        send(
+            &runtime,
+            command(
+                8001,
+                1,
+                ctdp::UserAction::CreateReservation(ctdp::ReservationDefinition::two_stage(
+                    object(2),
+                    object(1),
+                )),
+            ),
+        )
+        .expect("reservation");
+        for (n, action) in [
+            (8002, wire::HotkeyAction::Reserve),
+            (8003, wire::HotkeyAction::Immediate),
+            (8004, wire::HotkeyAction::Start),
+            (8005, wire::HotkeyAction::Report),
+        ] {
+            send(
+                &runtime,
+                SelfregAction::Hotkey(Box::new(selfreg::hotkeys::HotkeyRequest {
+                    action,
+                    chain: object(1).to_string().parse().expect("id"),
+                    uuid: uuid(n),
+                })),
+            )
+            .expect("hotkey");
+        }
+        let body = runtime
+            .workers
+            .selfreg
+            .read(crate::ipc::selfreg::ReadRequest::FocusHistory(
+                wire::FocusHistoryRequest {
+                    object: None,
+                    after: None,
+                    limit: None,
+                },
+            ))
+            .expect("history")
+            .blocking_recv()
+            .expect("reply")
+            .expect("history");
+        let history: wire::SelfregHistoryResponse =
+            serde_json::from_value(body).expect("history response");
+        assert_eq!(
+            history
+                .events
+                .iter()
+                .filter(|e| e.source == wire::SelfregSignalSource::Hotkey)
+                .count(),
+            5
+        );
+        assert_eq!(publication(&runtime).pending_count, 1);
+        let registration = wire::HotkeyRegistration {
+            action: wire::HotkeyAction::Start,
+            binding: wire::HotkeyBinding {
+                modifiers: 7,
+                key: b'S',
+            },
+            result: wire::HotkeyRegistrationResult::Failed { code: 1409 },
+        };
+        runtime.workers.selfreg.record_hotkeys(vec![registration]);
+        let snapshot = runtime
+            .workers
+            .selfreg
+            .read(crate::ipc::selfreg::ReadRequest::Snapshot(
+                wire::InstanceId("hotkey-status".into()),
+            ))
+            .expect("snapshot")
+            .blocking_recv()
+            .expect("reply")
+            .expect("snapshot");
+        assert_eq!(snapshot["hotkey_status"][0]["result"]["code"], 1409);
+    }
+    #[test]
+    fn missing_or_archived_hotkey_chain_publishes_a_hint_without_protocol_writes() {
+        let runtime = hotkey_runtime(None);
+        send(&runtime, SelfregAction::HotkeyHint).expect("hint");
+        assert_eq!(
+            publication(&runtime).intent,
+            SelfregIntent::HotkeyChainMissing
+        );
+        let directory = runtime.shutdown();
+        for table in ["protocol_objects", "protocol_events", "protocol_requests"] {
+            assert_eq!(count(&directory, table), 0);
+        }
+        let runtime = hotkey_runtime(Some(object(1).to_string().parse().expect("id")));
+        send(
+            &runtime,
+            command(8100, 0, ctdp::UserAction::CreateChain(definition(1))),
+        )
+        .expect("chain");
+        send(
+            &runtime,
+            command(8101, 1, ctdp::UserAction::ArchiveChain(object(1))),
+        )
+        .expect("archive");
+        send(
+            &runtime,
+            SelfregAction::Hotkey(Box::new(selfreg::hotkeys::HotkeyRequest {
+                action: quartz_protocol::HotkeyAction::Start,
+                chain: object(1).to_string().parse().expect("id"),
+                uuid: uuid(8102),
+            })),
+        )
+        .expect("archived hint");
+        let publication = publication(&runtime);
+        assert_eq!(publication.intent, SelfregIntent::HotkeyChainMissing);
+        assert_eq!(publication.version, 2);
+        let directory = runtime.shutdown();
+        assert_eq!(count(&directory, "protocol_requests"), 2);
+    }
+
     #[test]
     fn selfreg_ipc_reads_use_the_database_cache_and_report_disabled() {
         let runtime = runtime(Enablement::Disabled);
@@ -484,6 +699,7 @@ mod selfreg_wiring {
         let life = app::CaptureLife::default();
         let port = app::SelfregPort {
             updates: tokio::sync::watch::channel(()).0,
+            hotkey_status: Default::default(),
             sender,
             life: life.clone(),
         };
@@ -519,6 +735,7 @@ mod selfreg_wiring {
             .expect("ordinary queue full");
         for version in 1..=3 {
             port.send(MainCommand::Selfreg(app::SelfregPublication {
+                settings: Default::default(),
                 version,
                 snapshot: Some(Arc::new(selfreg::Snapshot::default())),
                 pending_count: version as usize,
