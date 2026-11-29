@@ -13,6 +13,7 @@ pub use jiff::civil::Date as LocalDate;
 pub enum Topic {
     /// Current recording and application state.
     State,
+    Selfreg,
     /// Data-change notifications for a logical local date.
     Day(LocalDate),
     /// UI and browser control notifications.
@@ -48,6 +49,7 @@ impl FromStr for Topic {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "state" => Ok(Self::State),
+            "selfreg" => Ok(Self::Selfreg),
             "control" => Ok(Self::Control),
             _ => {
                 let date = value
@@ -77,6 +79,7 @@ impl fmt::Display for Topic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::State => f.write_str("state"),
+            Self::Selfreg => f.write_str("selfreg"),
             Self::Day(date) => write!(f, "day:{date}"),
             Self::Control => f.write_str("control"),
         }
@@ -128,7 +131,13 @@ mod tests {
 
     #[test]
     fn topics_round_trip_with_calendar_validation() {
-        for text in ["state", "day:2026-11-16", "control", "day:2024-02-29"] {
+        for text in [
+            "state",
+            "selfreg",
+            "day:2026-11-16",
+            "control",
+            "day:2024-02-29",
+        ] {
             let topic: Topic = text.parse().expect("known topic");
             assert_eq!(topic.to_string(), text);
             assert_eq!(

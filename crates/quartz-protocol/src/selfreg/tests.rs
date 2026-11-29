@@ -1,0 +1,400 @@
+use super::*;
+use crate::{ErrorKind, Hello, HelloRole, Role, Topic};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use strum::VariantArray;
+
+const ID: &str = "00000000-0000-0000-0000-000000000001";
+fn round_trip<T: Serialize + DeserializeOwned + PartialEq + fmt::Debug>(value: Value) -> T {
+    let parsed: T = serde_json::from_value(value).expect("decode");
+    let copy: T =
+        serde_json::from_value(serde_json::to_value(&parsed).expect("encode")).expect("round trip");
+    assert_eq!(parsed, copy);
+    parsed
+}
+fn write(mut value: Value) -> Value {
+    let fields = value.as_object_mut().expect("request object");
+    fields.insert("request_uuid".to_owned(), json!(ID));
+    fields.insert("expected_version".to_owned(), json!(0));
+    value
+}
+fn target() -> Value {
+    json!({"kind":"task","object":ID,"generation":0,"session_uuid":ID})
+}
+fn suspect() -> Value {
+    json!({"object":ID,"generation":0,"event_id":3})
+}
+fn day() -> Value {
+    json!({"date":"2026-11-28","start_utc_ms":0,"end_utc_ms":86400000})
+}
+fn chain() -> Value {
+    json!({"kind":"chain","definition":{"version":1,"id":ID,"name":"Desk","marker":"Desk","task":{"kind":"open"},"observability":"on_computer","default_unit_type":null,"hierarchy":{"version":1,"arities":[3,3],"requirements":[]},"monitor":{"version":1,"grace_ms":15000,"conditions":[{"kind":"distraction"},{"kind":"locked","after_ms":300000}]}}})
+}
+fn precedent() -> Value {
+    json!({"kind":"new","id":ID,"text":"Allow this task","machine_condition":{"id":"allowed","label":"Allowed","priority":0,"mode":"all","when":[{"field":"app.exe_name","op":"equals","value":"editor.exe"}]}})
+}
+fn policy() -> Value {
+    json!({"version":1,"id":ID,"name":"Walk","description":"Daily walk","kind":"active","evaluation":{"kind":"automatic_suggestion","check":{"full_name":"user.check/one","version":1}}})
+}
+fn signed() -> Value {
+    json!({"source_id":ID,"timestamp":"1795824000","request_uuid":ID,"body":"{ \"kind\": \"heartbeat\", \"message\": \"\\u4e2d\" }\n","signature":"a".repeat(64)})
+}
+
+#[test]
+fn every_new_operation_has_a_typed_round_trip_request_and_response_binding() {
+    let mut tested = std::collections::HashSet::new();
+    macro_rules! request {
+        ($ty:ty,$op:ident,$value:expr) => {{
+            let request = round_trip::<$ty>($value);
+            assert_eq!(<$ty>::OP, Op::$op);
+            assert_eq!(
+                request.body().expect("body"),
+                serde_json::to_value(&request).expect("value")
+            );
+            tested.insert(Op::$op);
+        }};
+    }
+    request!(FocusChainsRequest, FocusChains, json!({}));
+    request!(FocusGetRequest, FocusGet, json!({"object":ID}));
+    request!(
+        FocusHistoryRequest,
+        FocusHistory,
+        json!({"object":ID,"after":1,"limit":20})
+    );
+    request!(
+        FocusCreateRequest,
+        FocusCreate,
+        write(json!({"definition":chain()}))
+    );
+    request!(
+        FocusUpdateRequest,
+        FocusUpdate,
+        write(
+            json!({"definition":{"kind":"reservation","definition":{"version":1,"id":ID,"target_chain":ID,"stages":[{"signal":"immediate","within_ms":870000},{"signal":"start_task","within_ms":null}],"per_count_ms":300000}}})
+        )
+    );
+    request!(
+        FocusArchiveRequest,
+        FocusArchive,
+        write(json!({"object":ID}))
+    );
+    request!(
+        FocusStartRequest,
+        FocusStart,
+        write(
+            json!({"object":ID,"goal":"Review","unit_type":"custom","history_choice":"start_new_generation"})
+        )
+    );
+    request!(
+        FocusReserveRequest,
+        FocusReserve,
+        write(json!({"object":ID,"count":5,"stage":0}))
+    );
+    request!(
+        FocusImmediateRequest,
+        FocusImmediate,
+        write(json!({"object":ID,"generation":0,"stage":0}))
+    );
+    request!(
+        FocusCompleteRequest,
+        FocusComplete,
+        write(json!({"target":target()}))
+    );
+    request!(
+        FocusAbandonRequest,
+        FocusAbandon,
+        write(json!({"target":target()}))
+    );
+    request!(
+        FocusReportRequest,
+        FocusReport,
+        write(
+            json!({"target":target(),"explanation":"Review","evidence":{"kind":"facts","fact_kind":"foreground","first":1,"last":2}})
+        )
+    );
+    request!(
+        FocusJudgeFailRequest,
+        FocusJudgeFail,
+        write(json!({"suspect":suspect()}))
+    );
+    request!(
+        FocusPreviewAllowRequest,
+        FocusPreviewAllow,
+        json!({"expected_version":1,"suspect":suspect(),"precedent":precedent(),"scope":"application"})
+    );
+    request!(
+        FocusJudgeAllowRequest,
+        FocusJudgeAllow,
+        write(
+            json!({"suspect":suspect(),"precedent":{"kind":"existing","id":ID},"scope":"text_only","preview_token":"opaque-token"})
+        )
+    );
+    request!(PolicyLibraryRequest, PolicyLibrary, json!({}));
+    request!(PolicyTreeRequest, PolicyTree, json!({}));
+    request!(PolicyHistoryRequest, PolicyHistory, json!({}));
+    request!(
+        PolicyReviewRequest,
+        PolicyReview,
+        json!({"logical_day":day()})
+    );
+    request!(
+        PolicyCreateRequest,
+        PolicyCreate,
+        write(json!({"definition":policy()}))
+    );
+    request!(
+        PolicyUpdateRequest,
+        PolicyUpdate,
+        write(json!({"definition":policy()}))
+    );
+    request!(
+        PolicyArchiveRequest,
+        PolicyArchive,
+        write(json!({"object":ID}))
+    );
+    request!(
+        PolicyLightRequest,
+        PolicyLight,
+        write(json!({"object":ID,"parent":null,"explanation":"Ready"}))
+    );
+    request!(
+        PolicyPreviewExtinguishRequest,
+        PolicyPreviewExtinguish,
+        json!({"object":ID,"expected_version":1})
+    );
+    request!(
+        PolicyExtinguishRequest,
+        PolicyExtinguish,
+        write(json!({"object":ID,"preview_token":"token","confirmation":"confirmed"}))
+    );
+    request!(
+        PolicyEvaluateRequest,
+        PolicyEvaluate,
+        json!({"logical_day":day()})
+    );
+    request!(
+        PolicySettleRequest,
+        PolicySettle,
+        write(
+            json!({"object":ID,"logical_day":day(),"result":"unknown","confirmation":"confirmed","history_choice":"keep_unknown"})
+        )
+    );
+    request!(SignalSourcesListRequest, SignalSourcesList, json!({}));
+    request!(
+        SignalSourcesCreateRequest,
+        SignalSourcesCreate,
+        write(
+            json!({"name":"Detector","scopes":{"kinds":["start","report"],"objects":[ID]},"rate":{"max_requests":10,"window_seconds":60}})
+        )
+    );
+    request!(
+        SignalSourcesUpdateRequest,
+        SignalSourcesUpdate,
+        write(json!({"source_id":ID,"expected_generation":1,"enabled":false}))
+    );
+    request!(
+        SignalSourcesRotateRequest,
+        SignalSourcesRotate,
+        write(json!({"source_id":ID,"expected_generation":1}))
+    );
+    request!(
+        SignalSourcesDeleteRequest,
+        SignalSourcesDelete,
+        write(json!({"source_id":ID,"expected_generation":1}))
+    );
+    request!(SignalStartRequest, SignalStart, signed());
+    request!(SignalReserveRequest, SignalReserve, signed());
+    request!(SignalImmediateRequest, SignalImmediate, signed());
+    request!(SignalReportRequest, SignalReport, signed());
+    request!(SignalPolicyEvidenceRequest, SignalPolicyEvidence, signed());
+    request!(SignalHeartbeatRequest, SignalHeartbeat, signed());
+    let expected = Op::VARIANTS
+        .iter()
+        .filter(|op| {
+            matches!(
+                op.family(),
+                crate::OpFamily::Focus
+                    | crate::OpFamily::Policy
+                    | crate::OpFamily::Signal
+                    | crate::OpFamily::SignalSources
+            )
+        })
+        .copied()
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(tested, expected);
+    round_trip::<SelfregReceipt>(json!({"request_uuid":ID,"event_ids":[1,2],"state_version":2}));
+}
+
+#[test]
+fn roles_cover_each_selfreg_prefix_and_sources_never_authorize_external() {
+    for role in [Role::Ui, Role::Cli, Role::External, Role::Browser] {
+        for (op, ui, cli, external) in [
+            (Op::FocusGet, true, true, false),
+            (Op::FocusStart, true, true, false),
+            (Op::FocusJudgeFail, true, true, false),
+            (Op::FocusJudgeAllow, true, false, false),
+            (Op::FocusCreate, true, false, false),
+            (Op::FocusAbandon, true, false, false),
+            (Op::PolicyTree, true, true, false),
+            (Op::PolicyEvaluate, true, true, false),
+            (Op::PolicySettle, true, false, false),
+            (Op::SignalStart, true, false, true),
+            (Op::SignalSourcesList, true, false, false),
+            (Op::SignalSourcesCreate, true, false, false),
+        ] {
+            let expected = match role {
+                Role::Ui => ui,
+                Role::Cli => cli,
+                Role::External => external,
+                Role::Browser => false,
+            };
+            assert_eq!(role.authorize(op).is_ok(), expected, "{role:?} {op:?}");
+        }
+        assert_eq!(
+            role.authorize_topic(&Topic::Selfreg).is_ok(),
+            role == Role::Ui
+        );
+    }
+    let hello = round_trip::<Hello>(
+        json!({"proto":{"min":1,"max":1},"client_version":"test","role":"external"}),
+    );
+    assert_eq!(hello.role, HelloRole::External);
+    assert!(serde_json::from_value::<Hello>(json!({"proto":{"min":1,"max":1},"client_version":"test","role":"external","browser":null})).is_err());
+}
+
+#[test]
+fn signed_body_keeps_every_byte_and_debug_output_redacts_credentials() {
+    let input = signed();
+    let expected = input["body"].as_str().expect("text").to_owned();
+    let request = round_trip::<SignalStartRequest>(input);
+    assert_eq!(request.0.body.as_bytes(), expected.as_bytes());
+    assert!(!format!("{request:?}").contains(&expected));
+    assert!(!format!("{request:?}").contains(&"a".repeat(64)));
+    assert!(
+        !format!("{:?}", OneTimeSourceSecret("secret-value".to_owned())).contains("secret-value")
+    );
+    for text in ["01", "+1", "-0", "1.0", "1e3", ""] {
+        assert!(SignalTimestamp::try_from(text.to_owned()).is_err());
+    }
+    for text in ["A".repeat(64), "g".repeat(64), "a".repeat(63)] {
+        assert!(SignalSignature::try_from(text).is_err());
+    }
+    for &op in Op::VARIANTS {
+        assert_eq!(
+            op.signal_path().is_some(),
+            op.family() == crate::OpFamily::Signal
+        );
+    }
+}
+
+#[test]
+fn external_signal_kinds_exclude_adjudication_and_evidence_excludes_titles() {
+    for kind in [
+        "start",
+        "reserve",
+        "immediate",
+        "report",
+        "policy_evidence",
+        "heartbeat",
+    ] {
+        let mut value = json!({"kind":kind,"source_id":ID,"request_uuid":ID,"expected_version":0,"object":ID,"at":1,"evidence":{"kind":"present"}});
+        match kind {
+            "immediate" => {
+                value["generation"] = json!(0);
+                value["stage"] = json!(0);
+            }
+            "report" => value["target"] = target(),
+            "policy_evidence" => value["suggestion"] = json!("unsatisfied"),
+            "heartbeat" => value["object"] = Value::Null,
+            _ => {}
+        }
+        round_trip::<ExternalSignal>(value.clone());
+        value["evidence"]["title"] = json!("not allowed");
+        assert!(serde_json::from_value::<ExternalSignal>(value).is_err());
+    }
+    for kind in ["judge_fail", "judge_allow", "complete", "extinguish"] {
+        assert!(serde_json::from_value::<ExternalSignal>(json!({"kind":kind})).is_err());
+    }
+}
+fn additive(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            for child in object.values_mut() {
+                additive(child);
+            }
+            object.insert("future_field".to_owned(), json!(true));
+        }
+        Value::Array(items) => {
+            for item in items {
+                additive(item);
+            }
+        }
+        _ => {}
+    }
+}
+#[test]
+fn requests_are_strict_and_response_views_accept_nested_additive_fields() {
+    let mut request = write(json!({"definition":chain()}));
+    request["future_field"] = json!(true);
+    assert!(serde_json::from_value::<FocusCreateRequest>(request).is_err());
+    let mut request = write(json!({"definition":chain()}));
+    request["definition"]["definition"]["future_field"] = json!(true);
+    assert!(serde_json::from_value::<FocusCreateRequest>(request).is_err());
+    for text in ["", "  ", "\n\t"] {
+        assert!(serde_json::from_value::<PrecedentText>(json!(text)).is_err());
+    }
+    let mut view = chain();
+    additive(&mut view);
+    round_trip::<FocusDefinitionView>(view);
+    let mut response = json!({"instance_id":"core","version":1,"enabled":true,"focus":[{"object":ID,"generation":0,"node_number":1,"deadline":null,"pending_count":0}],"policies":[],"pending_count":0,"logical_day":day()});
+    additive(&mut response);
+    round_trip::<SelfregSnapshot>(response);
+    let mut policy = policy();
+    additive(&mut policy);
+    round_trip::<PolicyDefinitionView>(policy);
+    let response:SignalSourcesSecretResponse=serde_json::from_value(json!({"source":{"id":ID,"name":"Detector","scopes":{"kinds":[],"objects":[]},"rate":{"max_requests":1,"window_seconds":60},"enabled":false,"generation":2,"created_at":0,"rotated_at":1,"last_seen":null},"receipt":{"request_uuid":ID,"event_ids":[],"state_version":2}})).expect("retry without secret");
+    assert!(response.secret.is_none());
+    assert!(
+        serde_json::to_value(response)
+            .expect("response")
+            .get("secret")
+            .is_none()
+    );
+}
+#[test]
+fn new_error_codes_round_trip_without_disclosing_source_state() {
+    for kind in [
+        ErrorKind::SignalRejected,
+        ErrorKind::SignalRateLimited,
+        ErrorKind::RequestConflict,
+        ErrorKind::RequestDeleted,
+        ErrorKind::SelfregDisabled,
+        ErrorKind::SelfregPreviewStale,
+        ErrorKind::SelfregStale {
+            current_version: SelfregVersion(3),
+        },
+        ErrorKind::VersionConflict {
+            expected_version: SelfregVersion(2),
+            current_version: SelfregVersion(3),
+        },
+    ] {
+        let code = kind.code();
+        let value = serde_json::to_value(&kind).expect("error");
+        assert_eq!(value["code"], code);
+        round_trip::<ErrorKind>(value);
+    }
+    assert_eq!(
+        serde_json::to_value(ErrorKind::SignalRejected).expect("rejected"),
+        json!({"code":"signal_rejected"})
+    );
+    let update = round_trip::<crate::SettingsSetRequest>(
+        json!({"selfreg":{"enabled":true},"future_setting":1}),
+    );
+    assert_eq!(
+        update.selfreg.expect("update").enabled,
+        Some(crate::SelfregEnabled::Enabled)
+    );
+    for value in [json!({"selfreg":null}), json!({"selfreg":{"enabled":null}})] {
+        assert!(serde_json::from_value::<crate::SettingsSetRequest>(value).is_err());
+    }
+}

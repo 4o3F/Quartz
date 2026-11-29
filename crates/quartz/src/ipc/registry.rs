@@ -677,7 +677,7 @@ impl ConnectionRegistry {
                                         self.reconciliation = ReconcileVersions::Required;
                                     }
                                 }
-                                Topic::Control => {}
+                                Topic::Control | Topic::Selfreg => {}
                             }
                             connection.outbox.unsubscribe(topic);
                         }

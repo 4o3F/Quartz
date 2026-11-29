@@ -565,6 +565,7 @@ impl AppShell {
         self.settings.apply_loaded(
             generation,
             Ok(wire::SettingsResponse {
+                selfreg: None,
                 ui,
                 effective: ui.resolve(system),
                 autostart,

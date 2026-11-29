@@ -225,7 +225,7 @@ impl OutboxHandle {
                 latest.days.remove(&date);
                 latest.day_clocks.remove(&date);
             }
-            Topic::Control => {}
+            Topic::Control | Topic::Selfreg => {}
         });
     }
     pub(crate) fn state(&self, snapshot: StateSnapshot) {

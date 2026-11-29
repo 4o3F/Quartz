@@ -62,6 +62,14 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 | `busy` | 核心队列满或暂时过载，稍后重试 | 无 |
 | `backup_exists` | 手动备份目标文件已存在，拒绝覆盖 | 无 |
 | `internal` | 核心内部错误 | 无 |
+| `signal_rejected` | 外部信号鉴权、时间窗或作用域校验未通过 | 无 |
+| `signal_rate_limited` | 已鉴权的信号超过来源速率限制 | 无 |
+| `request_conflict` | 同 UUID 对应不同业务内容 | 无 |
+| `request_deleted` | 请求对应的协议历史已删除 | 无 |
+| `version_conflict` | 请求的预期状态版本不匹配 | `expected_version`、`current_version` |
+| `selfreg_stale` | 自控状态版本已变化 | `current_version` |
+| `selfreg_preview_stale` | 判例或熄灭预览依赖已变化 | 无 |
+| `selfreg_disabled` | 自控协议未启用 | 无 |
 
 管道建立前的核心启动致命错误通过 `quartz.exe ui --core-error <code> [--backup-path <路径>...]` 传递给 UI，代码定义在 `crates/quartz-protocol/src/startup_error.rs`（`newer_database`、`migration_failed`、`other_session`、`core_start_failed`）。
 
@@ -87,7 +95,7 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 | 角色 | 允许的操作 |
 |---|---|
-| `ui` | 全部已实现操作：`hello`、`subscribe`/`unsubscribe`、`core.*`、`ui.*`、`query.*`、`rule_sets.*`、`rules.*`、`rules_text.*`、`categories.*`、`annotations.*`、`settings.*`、`tracking.*`、`privacy_mode.*`、`data.*`、`browser_hosts.*`；M7 增加 `focus.*`、`policy.*` 与外部源管理 |
+| `ui` | 全部已实现操作：`hello`、`subscribe`/`unsubscribe`、`core.*`、`ui.*`、`query.*`、`rule_sets.*`、`rules.*`、`rules_text.*`、`categories.*`、`annotations.*`、`settings.*`、`tracking.*`、`privacy_mode.*`、`data.*`、`browser_hosts.*`；M7 增加 `focus.*`、`policy.*`、签名 `signal.*` 与外部源管理 |
 | `cli` | `hello`、`core.status`、`ui.open`、`query.*`、`settings.get`、`settings.set`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export`；M7 增加专注与国策读取、专注预约/即时信号/开始/完成/报告/判失败（第 6.4、6.5 节） |
 | `browser` | `hello`、`browser.state` |
 | `external`（M7） | `hello` 仅握手；业务操作只放行 `signal.start`、`signal.reserve`、`signal.immediate`、`signal.report`、`signal.policy_evidence`、`signal.heartbeat`，每次均校验签名及作用域 |
@@ -181,6 +189,7 @@ M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户
 | `focus.create`、`focus.update`、`focus.archive` | UI | 定义包含标志说明、任务规格、可观测性、单元类型、分组及预约阶段；返回提交回执 |
 | `focus.reserve`、`focus.immediate` | UI/CLI | 链 UUID、阶段及预约参数；返回回执 |
 | `focus.start`、`focus.complete` | UI/CLI | 链 UUID、目标声明、单元类型或进行中任务引用；固定时长与开放式任务均按定义校验，历史不完整时开启新代次须用户显式确认 |
+| `focus.abandon` | UI | 进行中任务引用；返回放弃回执 |
 | `focus.report` | UI/CLI | 任务或预约引用、用户说明与可选证据范围；返回待裁决事件引用 |
 | `focus.judge_fail` | UI/CLI | 疑似事件、链代次及预期状态版本；返回裁决与对应链清零回执 |
 | `focus.preview_allow` | UI | 疑似事件、文字判例或已有判例引用、可选机器条件；返回文字确认内容、30 天机器放行预览及版本绑定令牌 |
@@ -213,11 +222,11 @@ M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户
 | `signal.sources.update` | UI | 源 ID、预期密钥代次、名称/启停/作用域/速率；返回更新状态 |
 | `signal.sources.rotate` | UI | 源 ID 与预期代次；返回新代次与仅本次可读取的新密钥，旧凭据立即失效 |
 | `signal.sources.delete` | UI | 源 ID 与预期代次；删除凭据和配置，历史引用按 03 第 2.10 节置空 |
-| `signal.start` | external | 触发对象链的任务标志，可带获准的任务参数；返回回执 |
-| `signal.reserve`、`signal.immediate` | external | 预约或即时信号，按对象定义校验阶段及参数；返回回执 |
-| `signal.report` | external | 任务或预约阶段、结构化证据；返回待裁决引用 |
-| `signal.policy_evidence` | external | 国策、逻辑日或锚点、满足/未满足建议及证据；返回证据回执 |
-| `signal.heartbeat` | external | 来源活动报告；只更新最近活动，不进行周期探测 |
+| `signal.start` | UI/external | 触发对象链的任务标志，可带获准的任务参数；返回回执 |
+| `signal.reserve`、`signal.immediate` | UI/external | 预约或即时信号，按对象定义校验阶段及参数；返回回执 |
+| `signal.report` | UI/external | 任务或预约阶段、结构化证据；返回待裁决引用 |
+| `signal.policy_evidence` | UI/external | 国策、逻辑日或锚点、满足/未满足建议及证据；返回证据回执 |
+| `signal.heartbeat` | UI/external | 来源活动报告；只更新最近活动，不进行周期探测 |
 
 源管理写入同样使用请求 UUID 幂等；创建和轮换的重试回执只返回源 ID、代次与提交结果，不重复返回明文密钥，未保存密钥时由用户再次轮换。源管理权限不能通过修改 `Signal.source` 获得。外部接口不提供任务完成、用户裁决、链清零或国策熄灭操作。证据字段约束见 06 第 6.1 节。
 

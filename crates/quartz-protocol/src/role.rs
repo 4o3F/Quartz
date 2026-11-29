@@ -11,10 +11,11 @@ use crate::{Op, OpFamily};
 pub enum Role {
     /// Interactive UI and its privileged management operations.
     Ui,
-    /// Command-line diagnostics limited to the explicit read-only list.
+    /// Command-line reads and explicitly permitted focus actions.
     Cli,
     /// Native Messaging host forwarding browser extension state.
     Browser,
+    External,
 }
 
 impl Role {
@@ -42,13 +43,20 @@ impl Role {
                 | OpFamily::Tracking
                 | OpFamily::PrivacyMode
                 | OpFamily::Data
-                | OpFamily::BrowserHosts => true,
+                | OpFamily::BrowserHosts
+                | OpFamily::Focus
+                | OpFamily::Policy
+                | OpFamily::Signal
+                | OpFamily::SignalSources => true,
             },
             Self::Cli => match op.family() {
                 OpFamily::Hello | OpFamily::Query | OpFamily::Core | OpFamily::Settings => true,
-                OpFamily::Ui | OpFamily::RuleSets | OpFamily::Rules | OpFamily::RulesText => {
-                    op.cli_individual_permission()
-                }
+                OpFamily::Ui
+                | OpFamily::RuleSets
+                | OpFamily::Rules
+                | OpFamily::RulesText
+                | OpFamily::Focus
+                | OpFamily::Policy => op.cli_individual_permission(),
                 OpFamily::Subscribe
                 | OpFamily::Categories
                 | OpFamily::Annotations
@@ -57,9 +65,12 @@ impl Role {
                 | OpFamily::Data
                 | OpFamily::Browser
                 | OpFamily::BrowserHosts
+                | OpFamily::Signal
+                | OpFamily::SignalSources
                 | OpFamily::Unknown => false,
             },
             Self::Browser => matches!(op.family(), OpFamily::Hello | OpFamily::Browser),
+            Self::External => matches!(op.family(), OpFamily::Hello | OpFamily::Signal),
         };
         if allowed {
             Ok(())
@@ -72,7 +83,21 @@ impl Role {
 impl Op {
     fn cli_individual_permission(self) -> bool {
         match self {
-            Self::UiOpen
+            Self::FocusChains
+            | Self::FocusGet
+            | Self::FocusHistory
+            | Self::FocusReserve
+            | Self::FocusImmediate
+            | Self::FocusStart
+            | Self::FocusComplete
+            | Self::FocusReport
+            | Self::FocusJudgeFail
+            | Self::PolicyLibrary
+            | Self::PolicyTree
+            | Self::PolicyHistory
+            | Self::PolicyReview
+            | Self::PolicyEvaluate
+            | Self::UiOpen
             | Self::RuleSetsGet
             | Self::RuleSetsTree
             | Self::RulesTextValidate
@@ -117,6 +142,30 @@ impl Op {
             | Self::DataDeleteRange
             | Self::BrowserState
             | Self::BrowserHostsStatus
+            | Self::FocusCreate
+            | Self::FocusUpdate
+            | Self::FocusArchive
+            | Self::FocusAbandon
+            | Self::FocusPreviewAllow
+            | Self::FocusJudgeAllow
+            | Self::PolicyCreate
+            | Self::PolicyUpdate
+            | Self::PolicyArchive
+            | Self::PolicyLight
+            | Self::PolicyPreviewExtinguish
+            | Self::PolicyExtinguish
+            | Self::PolicySettle
+            | Self::SignalSourcesList
+            | Self::SignalSourcesCreate
+            | Self::SignalSourcesUpdate
+            | Self::SignalSourcesRotate
+            | Self::SignalSourcesDelete
+            | Self::SignalStart
+            | Self::SignalReserve
+            | Self::SignalImmediate
+            | Self::SignalReport
+            | Self::SignalPolicyEvidence
+            | Self::SignalHeartbeat
             | Self::Unknown => false,
         }
     }
@@ -140,14 +189,16 @@ mod tests {
     #[test]
     fn every_role_and_operation_matches_the_independent_permission_table() {
         // Written as wire-name lists, independently of the production family helper.
-        let ui = "hello subscribe unsubscribe core.status ui.open ui.first_frame ui.hidden query.facts query.day query.timeline query.range query.segment_detail query.entity_detail query.unclassified query.pending_away query.annotations rule_sets.tree rule_sets.get rule_sets.set_enabled rule_sets.delete rule_sets.edit rules.preview rules_text.validate rules_text.import rules_text.export categories.list categories.create categories.update categories.archive categories.reorder annotations.create annotations.update annotations.delete settings.get settings.set tracking.pause tracking.resume tracking.keep_alive privacy_mode.set data.info data.backup data.compact data.delete_range browser_hosts.status";
-        let cli = "hello settings.get settings.set ui.open query.facts query.day query.timeline query.range query.segment_detail query.entity_detail query.unclassified query.pending_away query.annotations core.status rules_text.validate rules_text.export rule_sets.tree rule_sets.get";
+        let ui = "hello subscribe unsubscribe core.status ui.open ui.first_frame ui.hidden query.facts query.day query.timeline query.range query.segment_detail query.entity_detail query.unclassified query.pending_away query.annotations rule_sets.tree rule_sets.get rule_sets.set_enabled rule_sets.delete rule_sets.edit rules.preview rules_text.validate rules_text.import rules_text.export categories.list categories.create categories.update categories.archive categories.reorder annotations.create annotations.update annotations.delete settings.get settings.set tracking.pause tracking.resume tracking.keep_alive privacy_mode.set data.info data.backup data.compact data.delete_range browser_hosts.status focus.chains focus.get focus.history focus.create focus.update focus.archive focus.start focus.reserve focus.immediate focus.complete focus.abandon focus.report focus.judge_fail focus.preview_allow focus.judge_allow policy.library policy.tree policy.history policy.review policy.create policy.update policy.archive policy.light policy.preview_extinguish policy.extinguish policy.evaluate policy.settle signal.sources.list signal.sources.create signal.sources.update signal.sources.rotate signal.sources.delete signal.start signal.reserve signal.immediate signal.report signal.policy_evidence signal.heartbeat";
+        let cli = "hello settings.get settings.set ui.open query.facts query.day query.timeline query.range query.segment_detail query.entity_detail query.unclassified query.pending_away query.annotations core.status rules_text.validate rules_text.export rule_sets.tree rule_sets.get focus.chains focus.get focus.history focus.reserve focus.immediate focus.start focus.complete focus.report focus.judge_fail policy.library policy.tree policy.history policy.review policy.evaluate";
         let browser = "hello browser.state";
-        for role in [Role::Ui, Role::Cli, Role::Browser] {
+        let external = "hello signal.start signal.reserve signal.immediate signal.report signal.policy_evidence signal.heartbeat";
+        for role in [Role::Ui, Role::Cli, Role::Browser, Role::External] {
             let expected = match role {
                 Role::Ui => ui,
                 Role::Cli => cli,
                 Role::Browser => browser,
+                Role::External => external,
             };
             let expected: std::collections::BTreeSet<_> = expected.split_whitespace().collect();
             let mut actual = std::collections::BTreeSet::new();
@@ -182,4 +233,23 @@ mod tests {
             assert!(role.authorize(Op::Unknown).is_err());
         }
     }
+}
+
+impl Role {
+    pub fn authorize_topic(self, topic: &crate::Topic) -> Result<(), AuthorizeTopicError> {
+        if self == Self::Ui {
+            Ok(())
+        } else {
+            Err(AuthorizeTopicError {
+                role: self,
+                topic: topic.clone(),
+            })
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Snafu)]
+#[snafu(display("role {role:?} cannot subscribe to {topic}"))]
+pub struct AuthorizeTopicError {
+    pub role: Role,
+    pub topic: crate::Topic,
 }

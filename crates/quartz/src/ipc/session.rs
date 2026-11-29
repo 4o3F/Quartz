@@ -51,6 +51,7 @@ enum ReadyRole {
     Ui { state: UiState },
     Cli,
     Browser,
+    External,
 }
 impl ReadyRole {
     fn role(&self) -> Role {
@@ -58,6 +59,7 @@ impl ReadyRole {
             Self::Ui { .. } => Role::Ui,
             Self::Cli => Role::Cli,
             Self::Browser => Role::Browser,
+            Self::External => Role::External,
         }
     }
     fn peer(&self, pid: ProcessId) -> Option<ConnectionPeer> {
@@ -65,7 +67,7 @@ impl ReadyRole {
             Self::Ui { state } => Some(ConnectionPeer::Ui(UiPeer { pid, state: *state })),
             Self::Cli => Some(ConnectionPeer::Cli),
             // Browser connections register explicitly after upserting `browser_streams`.
-            Self::Browser => None,
+            Self::Browser | Self::External => None,
         }
     }
 }
@@ -75,6 +77,7 @@ impl From<HelloRole> for ReadyRole {
             HelloRole::Ui { ui } => Self::Ui { state: ui.state },
             HelloRole::Cli => Self::Cli,
             HelloRole::Browser { .. } => Self::Browser,
+            HelloRole::External => Self::External,
         }
     }
 }
@@ -320,6 +323,12 @@ impl ConnectionSession {
                         else {
                             return Action::error(Some(id), ErrorKind::BadRequest);
                         };
+                        if subscription
+                            .topics
+                            .contains(&quartz_protocol::Topic::Selfreg)
+                        {
+                            return Action::error(Some(id), ErrorKind::UnknownOp);
+                        }
                         Action::Subscribe { id, subscription }
                     }
                     Op::Unsubscribe => {
@@ -397,7 +406,45 @@ impl ConnectionSession {
                         Action::BrowserHostsStatus { id }
                     }
                     Op::Hello => Action::error(Some(id), ErrorKind::BadRequest),
-                    Op::Unknown => Action::error(Some(id), ErrorKind::UnknownOp),
+                    Op::FocusChains
+                    | Op::FocusGet
+                    | Op::FocusHistory
+                    | Op::FocusCreate
+                    | Op::FocusUpdate
+                    | Op::FocusArchive
+                    | Op::FocusStart
+                    | Op::FocusReserve
+                    | Op::FocusImmediate
+                    | Op::FocusComplete
+                    | Op::FocusAbandon
+                    | Op::FocusReport
+                    | Op::FocusJudgeFail
+                    | Op::FocusPreviewAllow
+                    | Op::FocusJudgeAllow
+                    | Op::PolicyLibrary
+                    | Op::PolicyTree
+                    | Op::PolicyHistory
+                    | Op::PolicyReview
+                    | Op::PolicyCreate
+                    | Op::PolicyUpdate
+                    | Op::PolicyArchive
+                    | Op::PolicyLight
+                    | Op::PolicyPreviewExtinguish
+                    | Op::PolicyExtinguish
+                    | Op::PolicyEvaluate
+                    | Op::PolicySettle
+                    | Op::SignalSourcesList
+                    | Op::SignalSourcesCreate
+                    | Op::SignalSourcesUpdate
+                    | Op::SignalSourcesRotate
+                    | Op::SignalSourcesDelete
+                    | Op::SignalStart
+                    | Op::SignalReserve
+                    | Op::SignalImmediate
+                    | Op::SignalReport
+                    | Op::SignalPolicyEvidence
+                    | Op::SignalHeartbeat
+                    | Op::Unknown => Action::error(Some(id), ErrorKind::UnknownOp),
                 }
             }
             State::Closing => Action::error(Some(id), ErrorKind::BadRequest),

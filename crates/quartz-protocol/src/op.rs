@@ -37,6 +37,10 @@ pub enum OpFamily {
     Browser,
     /// The `browser_hosts` operation family.
     BrowserHosts,
+    Focus,
+    Policy,
+    Signal,
+    SignalSources,
     /// An unrecognized operation; no role may authorize it.
     Unknown,
 }
@@ -182,6 +186,82 @@ pub enum Op {
     /// The `browser_hosts.status` request.
     #[serde(rename = "browser_hosts.status")]
     BrowserHostsStatus,
+    #[serde(rename = "focus.chains")]
+    FocusChains,
+    #[serde(rename = "focus.get")]
+    FocusGet,
+    #[serde(rename = "focus.history")]
+    FocusHistory,
+    #[serde(rename = "focus.create")]
+    FocusCreate,
+    #[serde(rename = "focus.update")]
+    FocusUpdate,
+    #[serde(rename = "focus.archive")]
+    FocusArchive,
+    #[serde(rename = "focus.start")]
+    FocusStart,
+    #[serde(rename = "focus.reserve")]
+    FocusReserve,
+    #[serde(rename = "focus.immediate")]
+    FocusImmediate,
+    #[serde(rename = "focus.complete")]
+    FocusComplete,
+    #[serde(rename = "focus.abandon")]
+    FocusAbandon,
+    #[serde(rename = "focus.report")]
+    FocusReport,
+    #[serde(rename = "focus.judge_fail")]
+    FocusJudgeFail,
+    #[serde(rename = "focus.preview_allow")]
+    FocusPreviewAllow,
+    #[serde(rename = "focus.judge_allow")]
+    FocusJudgeAllow,
+    #[serde(rename = "policy.library")]
+    PolicyLibrary,
+    #[serde(rename = "policy.tree")]
+    PolicyTree,
+    #[serde(rename = "policy.history")]
+    PolicyHistory,
+    #[serde(rename = "policy.review")]
+    PolicyReview,
+    #[serde(rename = "policy.create")]
+    PolicyCreate,
+    #[serde(rename = "policy.update")]
+    PolicyUpdate,
+    #[serde(rename = "policy.archive")]
+    PolicyArchive,
+    #[serde(rename = "policy.light")]
+    PolicyLight,
+    #[serde(rename = "policy.preview_extinguish")]
+    PolicyPreviewExtinguish,
+    #[serde(rename = "policy.extinguish")]
+    PolicyExtinguish,
+    #[serde(rename = "policy.evaluate")]
+    PolicyEvaluate,
+    #[serde(rename = "policy.settle")]
+    PolicySettle,
+    #[serde(rename = "signal.sources.list")]
+    SignalSourcesList,
+    #[serde(rename = "signal.sources.create")]
+    SignalSourcesCreate,
+    #[serde(rename = "signal.sources.update")]
+    SignalSourcesUpdate,
+    #[serde(rename = "signal.sources.rotate")]
+    SignalSourcesRotate,
+    #[serde(rename = "signal.sources.delete")]
+    SignalSourcesDelete,
+    #[serde(rename = "signal.start")]
+    SignalStart,
+    #[serde(rename = "signal.reserve")]
+    SignalReserve,
+    #[serde(rename = "signal.immediate")]
+    SignalImmediate,
+    #[serde(rename = "signal.report")]
+    SignalReport,
+    #[serde(rename = "signal.policy_evidence")]
+    SignalPolicyEvidence,
+    #[serde(rename = "signal.heartbeat")]
+    SignalHeartbeat,
     /// A future or invalid request name; respond with `unknown_op`.
     #[serde(other, skip_serializing)]
     Unknown,
@@ -232,7 +312,56 @@ impl Op {
             }
             Self::BrowserState => OpFamily::Browser,
             Self::BrowserHostsStatus => OpFamily::BrowserHosts,
+            Self::FocusChains
+            | Self::FocusGet
+            | Self::FocusHistory
+            | Self::FocusCreate
+            | Self::FocusUpdate
+            | Self::FocusArchive
+            | Self::FocusStart
+            | Self::FocusReserve
+            | Self::FocusImmediate
+            | Self::FocusComplete
+            | Self::FocusAbandon
+            | Self::FocusReport
+            | Self::FocusJudgeFail
+            | Self::FocusPreviewAllow
+            | Self::FocusJudgeAllow => OpFamily::Focus,
+            Self::PolicyLibrary
+            | Self::PolicyTree
+            | Self::PolicyHistory
+            | Self::PolicyReview
+            | Self::PolicyCreate
+            | Self::PolicyUpdate
+            | Self::PolicyArchive
+            | Self::PolicyLight
+            | Self::PolicyPreviewExtinguish
+            | Self::PolicyExtinguish
+            | Self::PolicyEvaluate
+            | Self::PolicySettle => OpFamily::Policy,
+            Self::SignalStart
+            | Self::SignalReserve
+            | Self::SignalImmediate
+            | Self::SignalReport
+            | Self::SignalPolicyEvidence
+            | Self::SignalHeartbeat => OpFamily::Signal,
+            Self::SignalSourcesList
+            | Self::SignalSourcesCreate
+            | Self::SignalSourcesUpdate
+            | Self::SignalSourcesRotate
+            | Self::SignalSourcesDelete => OpFamily::SignalSources,
             Self::Unknown => OpFamily::Unknown,
+        }
+    }
+    pub const fn signal_path(self) -> Option<&'static str> {
+        match self {
+            Self::SignalStart => Some("/signal/start"),
+            Self::SignalReserve => Some("/signal/reserve"),
+            Self::SignalImmediate => Some("/signal/immediate"),
+            Self::SignalReport => Some("/signal/report"),
+            Self::SignalPolicyEvidence => Some("/signal/policy_evidence"),
+            Self::SignalHeartbeat => Some("/signal/heartbeat"),
+            _ => None,
         }
     }
 }

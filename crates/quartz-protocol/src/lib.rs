@@ -37,7 +37,9 @@ mod op;
 mod query;
 mod role;
 mod rules;
+mod selfreg;
 mod settings;
+pub use selfreg::*;
 mod startup_error;
 mod state;
 mod status;
@@ -65,7 +67,7 @@ pub use handshake::{
     ProtoVersion, UiHello, UiState, Uuid,
 };
 pub use op::{ControlBody, ControlOp, Op, OpFamily};
-pub use role::{AuthorizeOpError, Role};
+pub use role::{AuthorizeOpError, AuthorizeTopicError, Role};
 pub use rules::{
     MAX_RULE_DIAGNOSTICS, MAX_RULE_TEXT_BYTES, MutatedRuleSet, PREVIEW_MAX_DAYS,
     PREVIEW_MAX_SAMPLES, PreviewCategoryRank, RULE_SETS_GET_MAX_ENTRIES, RULE_SETS_TREE_MAX_NODES,
@@ -126,6 +128,6 @@ pub use annotations::{
 pub use settings::{
     AutostartEnabled, EffectiveUiSettings, FirstDayOfWeekSetting, HourCycleSetting, PrewarmEnabled,
     PrewarmOnBattery, PrewarmSettings, PrewarmUpdate, ResidentEnabled, ResidentSettings,
-    ResidentUpdate, SettingsGetRequest, SettingsResponse, SettingsSetRequest, TitleRetention,
-    UiLanguageSetting, UiSettings,
+    ResidentUpdate, SelfregEnabled, SelfregSettings, SelfregUpdate, SettingsGetRequest,
+    SettingsResponse, SettingsSetRequest, TitleRetention, UiLanguageSetting, UiSettings,
 };

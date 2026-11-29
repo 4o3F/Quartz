@@ -258,6 +258,7 @@ impl SettingsCommand {
                 resident_enabled,
                 prewarm_on_battery,
             } => Some(quartz_protocol::SettingsSetRequest {
+                selfreg: None,
                 autostart: None,
                 title_retention: None,
                 language: language.map(Into::into),

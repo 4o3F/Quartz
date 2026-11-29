@@ -1190,6 +1190,7 @@ mod tests {
             }),
         };
         wire::SettingsResponse {
+            selfreg: None,
             ui,
             effective: ui.resolve(system),
             autostart: wire::AutostartEnabled::Disabled,

@@ -298,9 +298,46 @@ pub struct EffectiveUiSettings {
 /// Empty settings.get body.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsGetRequest {}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "bool", into = "bool")]
+pub enum SelfregEnabled {
+    Enabled,
+    #[default]
+    Disabled,
+}
+impl From<bool> for SelfregEnabled {
+    fn from(value: bool) -> Self {
+        if value { Self::Enabled } else { Self::Disabled }
+    }
+}
+impl From<SelfregEnabled> for bool {
+    fn from(value: SelfregEnabled) -> Self {
+        value == SelfregEnabled::Enabled
+    }
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelfregSettings {
+    #[serde(default)]
+    pub enabled: SelfregEnabled,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelfregUpdate {
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub enabled: Option<SelfregEnabled>,
+}
 /// Partial settings.set body with typed preferences and nested prewarm updates.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsSetRequest {
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub selfreg: Option<SelfregUpdate>,
     /// Optional Windows autostart update; explicit null is rejected.
     #[serde(
         default,
@@ -359,6 +396,8 @@ fn present_value<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 /// Reply for both settings operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selfreg: Option<SelfregSettings>,
     /// Stored preferences.
     pub ui: UiSettings,
     /// Effective presentation values.

@@ -195,6 +195,7 @@ pub enum HelloRole {
     },
     /// Command-line clients have no role-specific payload.
     Cli,
+    External,
     /// Browser host clients must declare their browser family and profile identity.
     Browser {
         /// Payload carried in the `browser` object.
@@ -209,6 +210,7 @@ impl HelloRole {
         match self {
             Self::Ui { .. } => crate::Role::Ui,
             Self::Cli => crate::Role::Cli,
+            Self::External => crate::Role::External,
             Self::Browser { .. } => crate::Role::Browser,
         }
     }
@@ -283,11 +285,15 @@ impl TryFrom<HelloWire> for Hello {
                 let ui = value.ui.ok_or(ParseHelloError::MissingUiPayload)?;
                 HelloRole::Ui { ui }
             }
-            crate::Role::Cli => {
+            crate::Role::Cli | crate::Role::External => {
                 if matches!(value.browser, HelloJsonField::Present(_)) {
                     return Err(ParseHelloError::UnexpectedBrowserPayload);
                 }
-                HelloRole::Cli
+                if value.role == crate::Role::External {
+                    HelloRole::External
+                } else {
+                    HelloRole::Cli
+                }
             }
             crate::Role::Browser => {
                 let HelloJsonField::Present(raw) = value.browser else {

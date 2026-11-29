@@ -44,15 +44,21 @@ pub enum ErrorKind {
         current_version: RuleSetVersion,
     },
     /// The selected rule set does not exist.
-    RuleSetNotFound { key: String },
+    RuleSetNotFound {
+        key: String,
+    },
     /// The targeted category does not exist.
     CategoryNotFound,
     /// The targeted annotation does not exist.
     AnnotationNotFound,
     /// Builtin rule sets can only be changed by embedded upgrades.
-    RuleSetReadOnly { key: String },
+    RuleSetReadOnly {
+        key: String,
+    },
     /// A set with active children cannot be deleted.
-    RuleSetHasChildren { key: String },
+    RuleSetHasChildren {
+        key: String,
+    },
     /// An existing key cannot change its family or parent.
     RuleSetIdentity {
         key: String,
@@ -71,6 +77,19 @@ pub enum ErrorKind {
     Busy,
     /// The manual backup target file already exists.
     BackupExists,
+    SignalRejected,
+    SignalRateLimited,
+    RequestConflict,
+    RequestDeleted,
+    VersionConflict {
+        expected_version: crate::SelfregVersion,
+        current_version: crate::SelfregVersion,
+    },
+    SelfregStale {
+        current_version: crate::SelfregVersion,
+    },
+    SelfregDisabled,
+    SelfregPreviewStale,
     /// An unrecognized future code; additional fields are ignored by this client.
     #[serde(other, skip_serializing)]
     Unknown,
@@ -102,6 +121,14 @@ impl ErrorKind {
             Self::Busy => "busy",
             Self::BackupExists => "backup_exists",
             Self::VersionExhausted => "version_exhausted",
+            Self::SignalRejected => "signal_rejected",
+            Self::SignalRateLimited => "signal_rate_limited",
+            Self::RequestConflict => "request_conflict",
+            Self::RequestDeleted => "request_deleted",
+            Self::VersionConflict { .. } => "version_conflict",
+            Self::SelfregStale { .. } => "selfreg_stale",
+            Self::SelfregDisabled => "selfreg_disabled",
+            Self::SelfregPreviewStale => "selfreg_preview_stale",
             Self::Unknown => "unknown",
         }
     }

@@ -620,6 +620,7 @@ impl Worker {
             }
             IncomingFrame::Event(event) => {
                 let event = match event.topic {
+                    Topic::Selfreg => return Ok(()),
                     Topic::State => serde_json::from_value(event.body).map(LinkEvent::State),
                     Topic::Day(_) => serde_json::from_value(event.body).map(LinkEvent::Day),
                     Topic::Control => serde_json::from_value::<ControlBody>(event.body)
