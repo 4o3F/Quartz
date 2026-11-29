@@ -73,6 +73,30 @@
 - Rust 枚举通过 `IntegerCode` 显式声明编码与标签，单元测试校验其与迁移写入的 `enum_labels` 完全一致；读到未知编码直接报错。
 - 迁移提供的 `intervals_v`、`availability_intervals_v`、`web_intervals_v`、`capture_gaps_v`、`annotations_v` 仅作人工排查只读视图，核心代码不读取视图。
 
+### 2.10 自控协议与外部源（M7）
+
+协议规则见 12。下表列出定稿字段；整数主键、枚举、代次、时间戳与布尔值使用 `INTEGER`，UUID、名称、哈希及 JSON 使用 `TEXT`。除注明可空外均为 `NOT NULL`；归档、启用值仅取 0/1，JSON 含 `version` 并校验对应结构。
+
+| 表 | 字段、关联与约束 |
+|---|---|
+| `protocol_objects` | `id` 主键，`uuid` 唯一，`kind`（1 主链、2 预约链、3 国策），`name/config/created_utc_ms`，`archived` 默认 0；可空 `parent_id` 引用本表，预约链归属主链，国策形成无环树 |
+| `protocol_events` | `id` 为 `INTEGER PRIMARY KEY AUTOINCREMENT`，`uuid` 唯一；`request_uuid` 引用请求表，`object_id` 引用对象表；`kind/at_utc_ms/created_utc_ms/source/payload`；可空 `external_source_id` 引用外部源、`ref_event_id` 引用本表，均 `ON DELETE SET NULL`；可空 `logical_date` 为固定格式日期文本 |
+| `protocol_requests` | `uuid` 主键，`request_hash/receipt/created_utc_ms`；可空 `external_source_id` 引用外部源，`ON DELETE SET NULL`；回执仅存结果标识、事件序号与状态版本，不复制证据、目标声明或判例正文 |
+| `external_sources` | `id` 主键，`source_id` 唯一，`name/secret_hash/key_generation/scopes/rate_limit/enabled/created_utc_ms`；`key_generation` 从 1 递增，`enabled` 默认 1；可空 `last_seen_utc_ms`；作用域与速率配置为版本化 JSON |
+| `rule_sets` 增列 | 可空 `chain_generation`；kind 4 必填 `chain_id` 和非负代次，组合唯一且归属主链或预约链；其他 kind 的 `chain_generation` 为空，所有权在写入时校验 |
+
+`protocol_objects.config` 保存自定义标志、任务规格与可观测性、单元类型、分组元数与有限组级要求、合成目标；预约阶段与参数规则属于预约链配置。创建、修改与归档同时追加定义事件，历史回放使用事件中的配置快照，不依赖对象表当前值。
+
+`protocol_events.source` 为来源枚举：用户、热键、托盘、CLI、监视器、外部源；外部信号记录获验证的源，源删除后保留来源类型。事件按 `id` 回放，不按可回拨的 UTC 排序。索引为 `(object_id,id)` 与 `(at_utc_ms,id)`；`policy_lit` 在 `logical_date` 上全局唯一，`policy_settled` 在 `(object_id,logical_date)` 上唯一，这两类事件的日期必填。闭集编码与 `enum_labels` 一同维护。
+
+文字判例在 `judged_allow.payload` 中，包含文字及复用引用；可选机器条件写入所属链、所属代次的 kind 4 `precedent` 规则集。清零推进该链代次；旧代次的判例仅用于历史解释。kind 4 只允许裁决入口追加条目；kind 5 `policy_check` 供国策引用。两类规则沿用版本、哈希与不可变快照。
+
+数据库线程在一个事务中写请求、协议事件、对象定义和可选判例版本，成功后才发布内存状态与规则快照。`request_hash` 绑定操作、稳定来源及业务内容；鉴权时间戳和签名不进入业务摘要，以便重新签名重试。相同 UUID 与摘要返回原回执，异内容拒绝；当前源鉴权、作用域和启停状态须先校验。
+
+外部源随机密钥仅首次展示，表中只存哈希；HMAC 验签密钥保存方案在 04 第 6.7 节列为实施前待定项。轮换提升密钥代次并立即撤销旧凭据；删除源清除其密钥哈希与配置，协议事件和回执中的源外键置空。
+
+派生状态仅保存在内存，以最后事件序号和回放版本标识；重启、删除与回放版本改变时重建，不建立派生缓存表。`selfreg.enabled` 默认 false，未启用时不创建协议对象、事件、请求或外部源记录。
+
 ## 3. 索引与扫描边界
 
 完整索引定义见 `crates/quartz/migrations/`。核心不变量：
@@ -184,6 +208,7 @@
 | 前台区间、可用状态、采集缺口、域名、标注 | 永久 | —（标注不受自动保留期影响） |
 | 窗口标题与网页标签标题 | 永久（可选 `forever` / `30d` / `90d` / `365d`，存 `settings` 的 `capture.title_retention`） | 置空 `title_id`/`tab_title_id`、写 `purged`，删除无引用 `titles` |
 | `ingest_receipts`、`deletion_barriers` | 14 天 | 按时间清理已到期且不再被任务占用的记录 |
+| 协议对象、事件、请求回执与外部源 | 永久 | 按范围删除协议事件；外部源由用户停用、轮换或删除，请求保留防重放标志 |
 | 迁移前备份 | 最近 2 份 | 自动删除更旧迁移备份；手动备份由用户管理 |
 
 **标题保留期自动清理（`capture.title_retention`）：** 取值 `forever`（默认，不清理）、`30d`、`90d`、`365d`；截止点（cutoff）为当前逻辑日往前推 N 个逻辑日的逻辑日起点（UTC），沿用与查询一致的 `day.start_offset_min` 与当前系统时区。清理采用整行粒度：仅处理已结束且 `end_utc_ms <= cutoff` 且仍引用标题的 `intervals` 与 `web_intervals`，置空 `title_id`/`tab_title_id` 并写 `title_status`/`tab_title_status = purged`；跨越截止点的行与开放行均保持不变，不改变采集期隐私行为。随后删除无引用 `titles`，仅推进受影响 UTC 日的 `intervals`/`web` 版本号（大跨度历史按固定 UTC 天数分批提交以控制写锁时长），提交后执行 `PRAGMA wal_checkpoint(TRUNCATE)` 并发布版本以刷新托盘与日期订阅。触发时机仅为：（1）核心启动后执行一次；（2）逻辑日跨日（复用现有逻辑日边界唤醒，不新增周期定时器）；（3）通过 `settings.set` 修改保留期提交后立即执行一次。已有手动备份与迁移前备份不会被改写。
@@ -196,6 +221,10 @@
 - **备份隔离**：手动备份（`backups\manual-<UTC yyyymmddThhmmssZ>.db`，不覆盖已有文件且永不自动清理）与迁移前备份均不随删除改写，可能仍包含已删除数据，由界面在删除前明确提示用户。
 - **不写 `deletion_barriers`**：由于仅允许删除已结束的完整逻辑日，正常采集不会再向该范围写入；仅系统时钟大幅回拨时才可能写入已删范围，该极端情况予以接受。
 - **执行时长**：`data.compact`（`VACUUM` + `wal_checkpoint(TRUNCATE)`）与大范围删除在数据库写线程串行执行前先等待在途只读快照结束，大库上可能阻塞其他写入数秒；采集写入队列会继续缓冲并在忙时重试，不丢数据。
+
+**M7 协议删除：** `data.delete_range` 在同一删除事务中按 `at_utc_ms` 删除范围内的协议事件，保留对象定义与规则配置；尚存事件对被删事件的引用置空。相关请求回执清除已删事件引用并标记 `request_deleted`，保留 UUID 与业务摘要；重试返回已删除结果，不能重新生成历史事件。删除事务另记不含原文与证据的 `history_redacted` 事件，保存受影响对象及删除范围；迟到信号落入已删范围时拒绝接纳。
+
+仅电脑事实被删时，协议证据显示“已删除”，已保留的裁决结果继续有效；协议事件被删导致回放依赖缺失时，清空相关内存缓存并重放剩余事件，将状态标为历史不完整，不补算缺失节点或恢复被删证据。链的后续新代次须用户明确确认；国策保留未知项，由用户确认当日结算结果。删除、请求标志与历史缺失事件原子提交，随后执行既有物理清理与订阅刷新。
 
 历史隐私清理仍留待以后（见 [06 第 4.2 节](06-privacy.md#42-历史隐私清理)）。
 

@@ -1,6 +1,6 @@
 # 04 IPC 协议
 
-核心是唯一的服务端，界面与 CLI（以及后续 M5 的 `quartz-host.exe`）均为客户端。所有 wire 消息类型、错误码、操作名与常量以 `crates/quartz-protocol/src/` 为准；本文仅记录传输与安全边界、协议不变量、角色权限和已实现操作清单。
+核心是唯一的服务端，界面与 CLI（以及后续 M5 的 `quartz-host.exe`）均为客户端。所有 wire 消息类型、错误码、操作名与常量以 `crates/quartz-protocol/src/` 为准；本文记录传输与安全边界、协议不变量、角色权限、已实现操作及 M7 新增接口规范。
 
 ## 1. 传输
 
@@ -8,7 +8,7 @@
 - **模式与实例**：字节模式、双向，最多 8 个连接槽位；首个实例设置 `FILE_FLAG_FIRST_PIPE_INSTANCE` 防止抢注，所有实例设置 `PIPE_REJECT_REMOTE_CLIENTS`。
 - **安全描述符**：`D:P(A;;GA;;;SY)(A;;GA;;;<用户 SID>)`，仅授予 SYSTEM 与当前用户访问权限，不继承默认 DACL。
 - **双向身份校验**（实现见 `crates/quartz-pipe/` 与 `crates/quartz/src/platform/windows/ipc/`）：
-  - 服务端通过 `GetNamedPipeClientProcessId` 检查对端与核心同用户、同 Windows 会话，且经 `canonicalize` 规范化并忽略大小写序数比较（`CompareStringOrdinal`）后的完整可执行路径等于核心自身的 `current_exe()`（允许 `ui` / `cli` 角色）或同目录的 `quartz-host.exe`（仅允许 `host` 角色）。
+  - 服务端通过 `GetNamedPipeClientProcessId` 检查对端与核心同用户、同 Windows 会话，且经 `canonicalize` 规范化并忽略大小写序数比较（`CompareStringOrdinal`）后的完整可执行路径等于核心自身的 `current_exe()`（允许 `ui` / `cli`，M7 另允许经逐请求签名鉴权的 `external` 角色）或同目录的 `quartz-host.exe`（仅允许 `host` 角色）。
   - 客户端通过 `GetNamedPipeServerProcessId` 反向验证服务端同用户、同会话且路径为自身 `current_exe()`。
   - 路径或身份查询失败直接关闭连接，日志只记 PID 与失败原因。路径校验用于排除误连；真正的安全边界是 Windows 用户账户。
 - **认证隔离**：对端身份校验在核心阻塞线程池中最多占用 1 个线程（为已认证连接的规则读取保留至少 1 个线程），并与完整 `hello` 共用连接后 5 秒期限。
@@ -87,11 +87,14 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 | 角色 | 允许的操作 |
 |---|---|
-| `ui` | 全部已实现操作：`hello`、`subscribe`/`unsubscribe`、`core.*`、`ui.*`、`query.*`、`rule_sets.*`、`rules.*`、`rules_text.*`、`categories.*`、`annotations.*`、`settings.*`、`tracking.*`、`privacy_mode.*`、`data.*`、`browser_hosts.*` |
-| `cli` | `hello`、`core.status`、`ui.open`、`query.*`、`settings.get`、`settings.set`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export` |
+| `ui` | 全部已实现操作：`hello`、`subscribe`/`unsubscribe`、`core.*`、`ui.*`、`query.*`、`rule_sets.*`、`rules.*`、`rules_text.*`、`categories.*`、`annotations.*`、`settings.*`、`tracking.*`、`privacy_mode.*`、`data.*`、`browser_hosts.*`；M7 增加 `focus.*`、`policy.*` 与外部源管理 |
+| `cli` | `hello`、`core.status`、`ui.open`、`query.*`、`settings.get`、`settings.set`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export`；M7 增加专注与国策读取、专注预约/即时信号/开始/完成/报告/判失败（第 6.4、6.5 节） |
 | `browser` | `hello`、`browser.state` |
+| `external`（M7） | `hello` 仅握手；业务操作只放行 `signal.start`、`signal.reserve`、`signal.immediate`、`signal.report`、`signal.policy_evidence`、`signal.heartbeat`，每次均校验签名及作用域 |
 
-`browser` 角色只接受同目录 `quartz-host.exe` 的连接，帧上限 256 KiB，握手 `hello` 须带 `browser {browser, profile_instance_id}`（见 05-browser.md）。后续模块使用独立前缀与主题（M7 自控模块使用 `focus.*`、`policy.*` 与 `selfreg` 主题，见 12 第 7 节）。
+`browser` 角色只接受同目录 `quartz-host.exe` 的连接，帧上限 256 KiB，握手 `hello` 须带 `browser {browser, profile_instance_id}`（见 05-browser.md）。M7 的 `focus.*`、`policy.*` 与 `selfreg` 主题不向 `browser` 开放。`external` 业务权限为信号种类与对象作用域的交集，不能调用裁决、清零、熄灭或源管理；用户裁决入口只接受 `ui` 或明确列入白名单的 `cli` 操作。
+
+M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户、会话和可执行文件路径校验；脚本与第三方检测器通过该适配器接入，不放宽现有进程身份边界。普通用户 CLI 操作继续使用 `cli` 角色。
 
 ## 6. 消息清单
 
@@ -168,6 +171,82 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 **数据维护前提与耗时**：`data.delete_range` 要求 `start_date < end_date <= 当前逻辑日`（仅允许已结束的完整逻辑日，不可删除今天或未来）且跨度 ≤ 366 天（`RANGE_MAX_DAYS`），不满足返回 `bad_request`；`data.*` 在数据库写线程串行执行，`data.compact` 与大范围 `data.delete_range` 在大库上可能阻塞其他写入数秒（采集写入队列会缓冲并按忙重试，不丢数据）。历史隐私清理留待以后；M5 浏览器扩展协议见 [05-browser.md](05-browser.md)。
 
+### 6.4 自控专注（M7）
+
+所有协议写请求携带 `request_uuid` 和预期状态版本；创建使用创建哨兵版本。成功回执返回请求 UUID、事件序号与新版本；状态冲突返回 `selfreg_stale`。相同请求重试返回原回执，同 UUID 异业务内容返回 `request_conflict`。读取按对象与事件游标分页，遵守单帧预算；禁用协议时返回 `selfreg_disabled`。
+
+| op | 角色 | 请求与响应 |
+|---|---|---|
+| `focus.chains`、`focus.get`、`focus.history` | UI/CLI | 筛选、链 UUID 或事件游标；返回定义、当前代次与状态、分组完成度或历史页 |
+| `focus.create`、`focus.update`、`focus.archive` | UI | 定义包含标志说明、任务规格、可观测性、单元类型、分组及预约阶段；返回提交回执 |
+| `focus.reserve`、`focus.immediate` | UI/CLI | 链 UUID、阶段及预约参数；返回回执 |
+| `focus.start`、`focus.complete` | UI/CLI | 链 UUID、目标声明、单元类型或进行中任务引用；固定时长与开放式任务均按定义校验，历史不完整时开启新代次须用户显式确认 |
+| `focus.report` | UI/CLI | 任务或预约引用、用户说明与可选证据范围；返回待裁决事件引用 |
+| `focus.judge_fail` | UI/CLI | 疑似事件、链代次及预期状态版本；返回裁决与对应链清零回执 |
+| `focus.preview_allow` | UI | 疑似事件、文字判例或已有判例引用、可选机器条件；返回文字确认内容、30 天机器放行预览及版本绑定令牌 |
+| `focus.judge_allow` | UI | 文字判例、可选机器条件与确认令牌；裁决和可选规则追加同事务提交 |
+
+任务时长由定义与预约参数决定；短任务通过自定义类型或独立链表达。预览覆盖当前链、当前代次已保留的任务，缺失事实单列；仅文字判例也必须确认适用范围，添加机器条件才生成放行片段。依赖变化返回 `selfreg_preview_stale`。
+
+### 6.5 国策（M7）
+
+| op | 角色 | 请求与响应 |
+|---|---|---|
+| `policy.library`、`policy.tree`、`policy.history`、`policy.review` | UI/CLI | 对象、逻辑日期或游标；返回国策库、当前树、事件页或每日复盘 |
+| `policy.create`、`policy.update`、`policy.archive` | UI | 定义、父节点、评估方式、kind 5 检查引用；返回回执 |
+| `policy.light` | UI | 当日满足说明与目标父节点；校验每天最多新增一个，返回点亮回执 |
+| `policy.preview_extinguish` | UI | 国策与状态版本；返回级联子树清单和确认令牌 |
+| `policy.extinguish` | UI | 用户确认及令牌；同事务追加递归熄灭事件 |
+| `policy.evaluate` | UI/CLI | 指定逻辑日；分批返回满足、未满足或未知的建议与证据 |
+| `policy.settle` | UI | 指定逻辑日及用户确认结果；历史不完整时保留未知项并由用户确认当日结果，单国策单日只结算一次，返回回执 |
+
+自动检查或外部“未满足”证据不会调用 `policy.extinguish`。结算记录逻辑日边界与输入版本，历史回放不受随后时区设置影响。
+
+### 6.6 外部源与信号（M7）
+
+信号来源统一为用户、热键、托盘、CLI、监视器或 `external(source_id)`，来源由核心根据入口设置。外部信号对象字段为获授权链或国策 UUID；心跳无对象。外部源注册、修改与删除不属于 `external` 权限。
+
+| op | 角色 | 请求与响应 |
+|---|---|---|
+| `signal.sources.list` | UI | 返回源 ID、名称、作用域、速率、启停、密钥代次与最近活动，不返回密钥或哈希 |
+| `signal.sources.create` | UI | 名称、信号种类与对象作用域、速率；返回 `source_id` 与仅本次可读取的随机密钥 |
+| `signal.sources.update` | UI | 源 ID、预期密钥代次、名称/启停/作用域/速率；返回更新状态 |
+| `signal.sources.rotate` | UI | 源 ID 与预期代次；返回新代次与仅本次可读取的新密钥，旧凭据立即失效 |
+| `signal.sources.delete` | UI | 源 ID 与预期代次；删除凭据和配置，历史引用按 03 第 2.10 节置空 |
+| `signal.start` | external | 触发对象链的任务标志，可带获准的任务参数；返回回执 |
+| `signal.reserve`、`signal.immediate` | external | 预约或即时信号，按对象定义校验阶段及参数；返回回执 |
+| `signal.report` | external | 任务或预约阶段、结构化证据；返回待裁决引用 |
+| `signal.policy_evidence` | external | 国策、逻辑日或锚点、满足/未满足建议及证据；返回证据回执 |
+| `signal.heartbeat` | external | 来源活动报告；只更新最近活动，不进行周期探测 |
+
+源管理写入同样使用请求 UUID 幂等；创建和轮换的重试回执只返回源 ID、代次与提交结果，不重复返回明文密钥，未保存密钥时由用户再次轮换。源管理权限不能通过修改 `Signal.source` 获得。外部接口不提供任务完成、用户裁决、链清零或国策熄灭操作。证据字段约束见 06 第 6.1 节。
+
+### 6.7 外部信号签名规范（M7）
+
+M7 使用命名管道；未来 HTTP 适配器复用下列签名输入，不改变鉴权、作用域与幂等语义。
+
+| 字段 | 规范 |
+|---|---|
+| `source_id` | 注册返回的稳定源 UUID；与被签名正文中的源 ID 一致 |
+| `timestamp` | 规范十进制 Unix 秒，无前导零或正号；与核心接收时间相差最多 300 秒，含边界 |
+| `request_uuid` | 规范 UUID；与正文中的请求 UUID 一致，进入 `protocol_requests` 幂等表 |
+| `method` | 固定大写 `POST`；命名管道使用相同逻辑方法 |
+| `path` | 由操作唯一映射，如 `signal.start` 对应 `/signal/start`；不接受查询参数、别名路径或重定向 |
+| `body` | UTF-8 JSON 正文原始字节，包含 `source_id/request_uuid/kind/object/at/evidence` 及允许的业务参数；`at` 为业务发生的 UTC 毫秒，独立于鉴权时间 |
+| `signature` | HMAC-SHA256 结果编码为 64 个小写十六进制字符（32 字节） |
+
+待签名内容依次为方法、换行、路径、换行、时间戳十进制文本、换行、正文原始字节；分隔符为单个 LF，无额外尾换行。方法和路径使用上述固定 ASCII 文本。签名覆盖的正文同时绑定源 ID、请求 UUID、对象、信号种类、业务时间与证据。
+
+命名管道请求的 body 封装包含 `source_id/timestamp/request_uuid/body/signature`，其中内层 `body` 为保留正文原始文本的 JSON 字符串；验证正文与外层标识一致、`kind` 与操作一致后才解析业务信号，不重新序列化正文验签。未来 HTTP 适配器直接使用收到的原始正文，不将转发地址或代理头作为信任来源。
+
+处理顺序为：帧与正文上限 → 时间窗及签名校验 → 当前启停、种类与对象作用域 → 按源速率限制 → 幂等及业务处理。签名比较使用常量时间比较。未知源、停用或删除的源、无效签名、过期时间戳与越权请求统一返回 `signal_rejected`，响应正文不包含源是否存在、名称或状态；源管理仅 UI 可读。鉴权成功后限速返回 `signal_rate_limited`，同 UUID 异内容返回 `request_conflict`，已删除历史返回 `request_deleted`。
+
+每次重试仍须通过当前鉴权和时间窗，可换用新鉴权时间戳重新签名相同业务正文；业务摘要不含签名及鉴权时间。相同请求只执行一次，重复心跳也不重复更新时间。轮换后旧密钥签名失效；来源或作用域变化后不以旧回执绕过权限。
+
+**实施前待定：验签密钥保存。** 当前约束要求数据库只存随机密钥的不可逆哈希；HMAC 验证需要原始密钥或等价的验签密钥，单凭该哈希无法验证用原始密钥生成的 HMAC。E1 实施前须决定增加受 Windows DPAPI 保护的验签密钥存储，或调整认证方案；定稿前不启用外部信号接纳。将哈希直接用作 HMAC 密钥会使数据库中的哈希成为可签名凭据，不能按普通校验哈希处理。
+
+HTTP webhook 监听器留待以后，默认关闭、默认仅绑定 `127.0.0.1`；局域网绑定需用户显式确认与风险提示，签名校验始终强制，局域网接入还须使用 HTTPS。监听器只把请求转换为同一 `signal.*` 调用，不做出站请求；纳入构建和启用前更新 06 隐私审计与 08 资源预算。
+
 ## 7. 订阅
 
 `subscribe` 与 `unsubscribe` 接受 `{topics}` 并返回 `{}`（权威定义：`crates/quartz-protocol/src/topic.rs`）；非法主题返回 `bad_request`。
@@ -177,13 +256,16 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 | `state` | 已清洗的前台状态、记录/停止原因、限时策略、逻辑日期、语言与区域设置、`ui_resident` | 订阅后立即推快照；此后每连接 ≥250 ms，仅保留最新值 |
 | `day:<YYYY-MM-DD>` | 指定逻辑日的数据版本摘要 `{date, versions}` | 订阅后立即推快照；此后每日期 ≥5 s，仅保留最新值 |
 | `control` | `body.op` 指定的界面生命周期控制事件 | 不节流、不合并；对已握手 `ui` 连接隐式发送 |
+| `selfreg`（M7，仅 UI） | 协议启停、状态版本、多链与国策摘要、待裁决及逻辑日结算状态；无密钥或证据原文 | 订阅后立即推完整快照；此后每连接 ≥250 ms，仅保留最新值，不推秒级倒计时 |
 
 **慢客户端与 Outbox 不变量**（实现见 `crates/quartz/src/ipc/outbox.rs`、`registry.rs`）：
 
 - **发送预算**：每个连接固定 1 MiB 总发送预算（含 4 字节帧头、排队帧与正在写出的帧）。
-- **可靠与可覆盖分离**：请求响应与 `control` 共用 FIFO 可靠队列，入队前预留预算；可靠消息超出预算时直接断开该慢连接。`state` 与每个已订阅 `day:` 各自使用未编码的最新值槽，新值覆盖旧值；仅在可靠队列为空时编码发送，并按实际写入完成时刻起算 250 ms / 5 s 间隔，避免恢复后突发补发。
+- **可靠与可覆盖分离**：请求响应与 `control` 共用 FIFO 可靠队列，入队前预留预算；可靠消息超出预算时直接断开该慢连接。`state`、M7 的 `selfreg` 与每个已订阅 `day:` 各自使用未编码的最新值槽，新值覆盖旧值；仅在可靠队列为空时编码发送，并按实际写入完成时刻起算 250 ms / 5 s 间隔，避免恢复后突发补发。
 - **隔离保证**：连接注册表扇出仅做非阻塞投递，慢客户端绝不阻塞采集线程、数据库线程或其他连接；无订阅者时不构造推送载荷。
 - **顺序与轻量**：`subscribe` 的 `{}` 响应先于首个快照写出；客户端根据 `state` 的区间起点自行推算已持续时长，核心不发秒级推送。
+
+M7 的 `selfreg` 快照在协议事务提交后发布，携带核心实例 ID 与单调状态版本；缺失详情由 `focus.*`、`policy.*` 读取补齐。新会话重新订阅时取得当前完整快照，协议不要求重放每条推送。倒计时由截止 UTC 推算，托盘仅悬停时计算。
 
 ## 8. 连接恢复
 
@@ -194,6 +276,8 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 ## 9. 测试
 
 - **分帧编解码**：边界长度（0 与 1 MiB）、超限拒绝不预分配、短读与半帧、非 UTF-8、深层嵌套 JSON。
-- **身份与权限**：非 Quartz 可执行文件、跨用户/跨会话连接被拒；`cli` 调用写操作返回 `forbidden`；未知操作先于权限返回 `unknown_op`。
+- **身份与权限**：非 Quartz 可执行文件、跨用户/跨会话连接被拒；`cli` 调用非白名单写操作返回 `forbidden`；未知操作先于权限返回 `unknown_op`。
 - **幂等与并发**：UUID 创建提交后断线重试不重复；`rule_sets.*` 过期 `base_version` 返回 `rule_set_stale`。
 - **慢客户端隔离**：单一连接停止读取时发送预算不超过 1 MiB，可靠消息溢出后仅断开该连接，采集写入与其他连接响应不受影响。
+
+- **M7 外部信号**：签名字段逐项篡改、时间窗边界、重复 UUID、轮换及停用、跨对象作用域、限速、错误响应一致；外部源调用裁决、源管理与订阅均拒绝；源管理回执不重复展示密钥。
