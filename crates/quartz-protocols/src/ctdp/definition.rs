@@ -1,0 +1,82 @@
+//! 链定义与配置校验。
+
+use super::Error;
+use crate::signal::ObjectId;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+pub(super) const CONFIG_VERSION: u32 = 1;
+
+/// 每次任务的完成要求。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TaskSpec {
+    Fixed { duration: Duration },
+    Open,
+}
+
+impl TaskSpec {
+    pub(super) fn validate(&self) -> Result<(), Error> {
+        if let Self::Fixed { duration } = self {
+            validate_duration(*duration)?;
+        }
+        Ok(())
+    }
+}
+
+/// 是否使用电脑事实进行自动监视。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Observability {
+    OnComputer,
+    OffComputer,
+}
+
+/// 一条主链的版本化配置。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChainDefinition {
+    pub version: u32,
+    pub id: ObjectId,
+    pub name: String,
+    pub marker: String,
+    pub task: TaskSpec,
+    pub observability: Observability,
+    pub default_unit_type: Option<String>,
+}
+
+impl ChainDefinition {
+    /// 校验配置版本、文字与时长。
+    ///
+    /// # Errors
+    /// 不支持的版本、空白定义或无效时长返回错误。
+    pub fn validate(&self) -> Result<(), Error> {
+        validate_version(self.version)?;
+        if self.name.trim().is_empty()
+            || self.marker.trim().is_empty()
+            || self
+                .default_unit_type
+                .as_ref()
+                .is_some_and(|label| label.trim().is_empty())
+        {
+            return Err(Error::InvalidDefinition);
+        }
+        self.task.validate()
+    }
+}
+
+pub(super) fn validate_version(version: u32) -> Result<(), Error> {
+    if version != CONFIG_VERSION {
+        return Err(Error::UnsupportedVersion { version });
+    }
+    Ok(())
+}
+
+pub(super) fn validate_duration(duration: Duration) -> Result<(), Error> {
+    if duration.is_zero()
+        || !duration.subsec_nanos().is_multiple_of(1_000_000)
+        || i64::try_from(duration.as_millis()).is_err()
+    {
+        return Err(Error::InvalidDuration);
+    }
+    Ok(())
+}

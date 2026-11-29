@@ -5218,6 +5218,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "quartz-protocols"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "serde",
+ "serde_json",
+ "snafu",
+]
+
+[[package]]
 name = "quartz-ui"
 version = "0.0.0"
 dependencies = [
