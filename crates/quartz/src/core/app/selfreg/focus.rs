@@ -1,0 +1,635 @@
+use super::{Command, Error, Selfreg, Snapshot, storage};
+use crate::ipc::selfreg::focus::WriteRequest;
+use quartz_domain::rules::{
+    self, Content, ParseContext, Rule, RuleBody, RuleKind, RuleOrigin, RuleSet, SetHeader,
+    registry::RuleSnapshot,
+};
+use quartz_protocol as wire;
+use quartz_protocols::{
+    ctdp,
+    signal::{Evidence, FactId, ObjectId, RequestId, Signal, SignalKind, SignalSource},
+};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+fn reject() -> Error {
+    Error::Focus {
+        kind: wire::ErrorKind::BadRequest,
+    }
+}
+fn stale() -> Error {
+    Error::Focus {
+        kind: wire::ErrorKind::SelfregPreviewStale,
+    }
+}
+fn decode<T: serde::de::DeserializeOwned>(value: &impl serde::Serialize) -> Result<T, Error> {
+    serde_json::from_value(serde_json::to_value(value)?).map_err(|_| reject())
+}
+fn object(value: &wire::ProtocolObjectId) -> ObjectId {
+    value.to_string().parse().expect("canonical uuid")
+}
+fn uuid(value: &wire::SelfregRequestUuid) -> RequestId {
+    value.to_string().parse().expect("canonical uuid")
+}
+fn duration(value: std::num::NonZeroU64) -> Duration {
+    Duration::from_millis(value.get())
+}
+fn task(value: &wire::FocusTaskSpec) -> ctdp::TaskSpec {
+    match value {
+        wire::FocusTaskSpec::Fixed { duration_ms } => ctdp::TaskSpec::Fixed {
+            duration: duration(*duration_ms),
+        },
+        wire::FocusTaskSpec::Open {} => ctdp::TaskSpec::Open,
+    }
+}
+fn definition(
+    value: wire::FocusDefinition,
+    operation: DefinitionOperation,
+) -> Result<ctdp::UserAction, Error> {
+    Ok(match value {
+        wire::FocusDefinition::Chain { definition: d } => {
+            let value = ctdp::ChainDefinition {
+                version: d.version,
+                id: object(&d.id),
+                name: d.name,
+                marker: d.marker,
+                task: task(&d.task),
+                observability: decode(&d.observability)?,
+                default_unit_type: d.default_unit_type,
+                hierarchy: d
+                    .hierarchy
+                    .map(|h| {
+                        if h.version != 1 {
+                            return Err(reject());
+                        }
+                        decode(&h)
+                    })
+                    .transpose()?,
+                monitor: ctdp::MonitorSettings {
+                    version: d.monitor.version,
+                    grace: duration(d.monitor.grace_ms),
+                    conditions: d
+                        .monitor
+                        .conditions
+                        .into_iter()
+                        .map(|c| match c {
+                            wire::FocusMonitorCondition::Distraction {} => {
+                                ctdp::MonitorCondition::Distraction
+                            }
+                            wire::FocusMonitorCondition::Locked { after_ms } => {
+                                ctdp::MonitorCondition::Locked {
+                                    after: Duration::from_millis(after_ms),
+                                }
+                            }
+                            wire::FocusMonitorCondition::Away { after_ms } => {
+                                ctdp::MonitorCondition::Away {
+                                    after: Duration::from_millis(after_ms),
+                                }
+                            }
+                        })
+                        .collect(),
+                },
+            };
+            match operation {
+                DefinitionOperation::Create => ctdp::UserAction::CreateChain(value),
+                DefinitionOperation::Update => ctdp::UserAction::UpdateChain(value),
+            }
+        }
+        wire::FocusDefinition::Reservation { definition: d } => {
+            let value = ctdp::ReservationDefinition {
+                version: d.version,
+                id: object(&d.id),
+                target_chain: object(&d.target_chain),
+                stages: d
+                    .stages
+                    .into_iter()
+                    .map(|s| {
+                        Ok(ctdp::ReservationStage {
+                            signal: decode(&s.signal)?,
+                            within: s.within_ms.map(duration),
+                        })
+                    })
+                    .collect::<Result<_, Error>>()?,
+                per_count: d.per_count_ms.map(duration),
+            };
+            match operation {
+                DefinitionOperation::Create => ctdp::UserAction::CreateReservation(value),
+                DefinitionOperation::Update => ctdp::UserAction::UpdateReservation(value),
+            }
+        }
+    })
+}
+enum DefinitionOperation {
+    Create,
+    Update,
+}
+fn active(snapshot: &Snapshot, target: &wire::FocusActivityRef) -> Result<ObjectId, Error> {
+    match target {
+        wire::FocusActivityRef::Task {
+            object: id,
+            generation,
+            session_uuid,
+        } => {
+            let id = object(id);
+            let chain = snapshot.ctdp.chains().get(&id).ok_or_else(reject)?;
+            if chain.generation != generation.0 {
+                return Err(stale());
+            }
+            let session = match &chain.phase {
+                ctdp::ChainPhase::Running(s) | ctdp::ChainPhase::AwaitingJudgment(s) => s,
+                ctdp::ChainPhase::Ready => return Err(stale()),
+            };
+            if session.request_uuid != uuid(session_uuid) {
+                return Err(stale());
+            }
+            Ok(id)
+        }
+        wire::FocusActivityRef::Reservation {
+            object: id,
+            generation,
+            stage,
+        } => {
+            let id = object(id);
+            let chain = snapshot.ctdp.reservations().get(&id).ok_or_else(reject)?;
+            let reservation = match &chain.phase {
+                ctdp::ReservationPhase::Waiting(s)
+                | ctdp::ReservationPhase::AwaitingJudgment(s) => s,
+                ctdp::ReservationPhase::Ready => return Err(stale()),
+            };
+            if chain.generation != generation.0 || reservation.stage != *stage as usize {
+                return Err(stale());
+            }
+            Ok(id)
+        }
+    }
+}
+fn target(
+    connection: &mut diesel::SqliteConnection,
+    value: &wire::FocusSuspectRef,
+) -> Result<ctdp::JudgmentTarget, Error> {
+    let target = storage::suspect_target(
+        connection,
+        value.event_id.0.try_into().map_err(|_| reject())?,
+    )
+    .map_err(|_| stale())?;
+    if target.object != object(&value.object) || target.generation != value.generation.0 {
+        return Err(stale());
+    }
+    Ok(target)
+}
+pub(crate) fn machine(
+    value: &wire::PrecedentMachineRule,
+    snapshot: &RuleSnapshot,
+    generation: u64,
+) -> Result<Rule, Error> {
+    let priority = value.priority.unwrap_or(500);
+    if !(0..=1000).contains(&priority) {
+        return Err(reject());
+    }
+    let rule = Rule {
+        id: value.id.clone(),
+        label: Some(value.label.clone()),
+        priority: priority as u16,
+        builtin: None,
+        body: RuleBody::Precedent {
+            mode: decode(&value.mode)?,
+            when: value
+                .when
+                .iter()
+                .map(|c| {
+                    Ok(rules::Condition {
+                        field: decode(&c.field)?,
+                        op: decode(&c.op)?,
+                        value: c.value.clone(),
+                        case: if c.case_sensitive {
+                            rules::CaseSensitivity::Sensitive
+                        } else {
+                            rules::CaseSensitivity::Folded
+                        },
+                        negate: c.negate,
+                    })
+                })
+                .collect::<Result<_, Error>>()?,
+        },
+    };
+    let set = RuleSet {
+        header: SetHeader {
+            key: "user.preview".to_owned(),
+            kind: RuleKind::Precedent,
+            name: "Preview".to_owned(),
+            parent: None,
+            description: None,
+            precedent: Some(
+                rules::registry::PrecedentBinding::new(
+                    1,
+                    generation.try_into().map_err(|_| reject())?,
+                )
+                .map_err(|_| reject())?,
+            ),
+        },
+        content: Content {
+            rule: vec![rule],
+            order: vec![rules::EntryPosition::Rule(0)],
+            ..Default::default()
+        },
+        locations: Default::default(),
+    };
+    let parsed = RuleSet::parse(
+        "precedent.toml",
+        &set.canonical_text(),
+        ParseContext {
+            origin: RuleOrigin::User,
+            references: &snapshot.state().references,
+        },
+    )
+    .map_err(|_| reject())?;
+    parsed.content.rule.into_iter().next().ok_or_else(reject)
+}
+#[derive(Debug)]
+struct Ticket {
+    binding: String,
+    range: crate::query::input::QueryRange,
+    dependencies: String,
+    epoch: u64,
+    issued: i64,
+    ready: Arc<AtomicBool>,
+}
+#[derive(Debug, Default)]
+pub(crate) struct Tickets {
+    entries: BTreeMap<String, Ticket>,
+    sequence: u64,
+}
+impl Selfreg {
+    pub(crate) fn wire_request(request: WriteRequest) -> Result<super::Request, Error> {
+        let (id, version) = request.identity();
+        Ok(super::Request {
+            uuid: uuid(id),
+            expected_version: version.0.try_into().map_err(|_| reject())?,
+            command: Command::Focus(Box::new(request)),
+        })
+    }
+    fn check_ticket(
+        &self,
+        connection: &mut diesel::SqliteConnection,
+        registry: &crate::rules::registry::RegistryShell,
+        request: &wire::FocusJudgeAllowRequest,
+        context: &ctdp::Context,
+    ) -> Result<(), Error> {
+        let token = request.preview_token.as_ref().ok_or_else(reject)?;
+        let ticket = self.previews.entries.get(&token.0).ok_or_else(stale)?;
+        let binding = binding(
+            request.expected_version,
+            &request.suspect,
+            &request.precedent,
+            request.scope,
+        )?;
+        if !ticket.ready.load(Ordering::Acquire)
+            || binding != ticket.binding
+            || context.at.get() < ticket.issued
+            || context.at.get().saturating_sub(ticket.issued) > 600_000
+            || registry.snapshots().load().epoch().get() != ticket.epoch
+            || storage::preview_dependencies(connection, ticket.range)? != ticket.dependencies
+        {
+            return Err(stale());
+        }
+        Ok(())
+    }
+    pub(super) fn prepare_focus(
+        &self,
+        connection: &mut diesel::SqliteConnection,
+        registry: &crate::rules::registry::RegistryShell,
+        request: WriteRequest,
+        current: &Snapshot,
+        context: &ctdp::Context,
+    ) -> Result<Command, Error> {
+        let request_uuid = uuid(request.identity().0);
+        let signal = |object, kind, evidence| {
+            Command::Ctdp(ctdp::Command::Signal(Signal {
+                source: SignalSource::User,
+                kind,
+                object: Some(object),
+                at: context.at,
+                request_uuid: request_uuid.clone(),
+                evidence,
+            }))
+        };
+        let action = match request {
+            WriteRequest::Create(r) => definition(r.definition, DefinitionOperation::Create)?,
+            WriteRequest::Update(r) => definition(r.definition, DefinitionOperation::Update)?,
+            WriteRequest::Archive(r) => {
+                let id = object(&r.object);
+                if current.ctdp.chains().contains_key(&id) {
+                    ctdp::UserAction::ArchiveChain(id)
+                } else {
+                    ctdp::UserAction::ArchiveReservation(id)
+                }
+            }
+            WriteRequest::Start(r) => ctdp::UserAction::Start {
+                object: object(&r.object),
+                goal: r.goal,
+                unit_type: r.unit_type,
+            },
+            WriteRequest::Reserve(r) => {
+                if r.stage.is_some_and(|s| s != 0) {
+                    return Err(reject());
+                }
+                return Ok(signal(
+                    object(&r.object),
+                    SignalKind::Reserve { count: r.count },
+                    Evidence::None,
+                ));
+            }
+            WriteRequest::Immediate(r) => {
+                let id = object(&r.object);
+                let state = current.ctdp.reservations().get(&id).ok_or_else(reject)?;
+                let ctdp::ReservationPhase::Waiting(active) = &state.phase else {
+                    return Err(stale());
+                };
+                if state.generation != r.generation.0 || active.stage != r.stage as usize {
+                    return Err(stale());
+                }
+                return Ok(signal(id, SignalKind::Immediate, Evidence::None));
+            }
+            WriteRequest::Complete(r) => {
+                if !matches!(r.target, wire::FocusActivityRef::Task { .. }) {
+                    return Err(reject());
+                }
+                ctdp::UserAction::Complete(active(current, &r.target)?)
+            }
+            WriteRequest::Abandon(r) => {
+                if !matches!(r.target, wire::FocusActivityRef::Task { .. }) {
+                    return Err(reject());
+                }
+                ctdp::UserAction::Abandon(active(current, &r.target)?)
+            }
+            WriteRequest::Report(r) => {
+                let evidence = match r.evidence {
+                    None | Some(wire::SelfregEvidence::None {}) => Evidence::None,
+                    Some(wire::SelfregEvidence::Facts {
+                        fact_kind,
+                        first,
+                        last,
+                    }) => {
+                        if first == 0 || first > last {
+                            return Err(reject());
+                        }
+                        match fact_kind {
+                            wire::SelfregFactKind::Foreground => Evidence::FactRange {
+                                first: FactId::new(first),
+                                last: FactId::new(last),
+                            },
+                            wire::SelfregFactKind::Availability => Evidence::AvailabilityRange {
+                                first: FactId::new(first),
+                                last: FactId::new(last),
+                            },
+                        }
+                    }
+                    Some(wire::SelfregEvidence::External { .. }) => return Err(reject()),
+                };
+                return Ok(signal(
+                    active(current, &r.target)?,
+                    SignalKind::ReportSuspected,
+                    evidence,
+                ));
+            }
+            WriteRequest::JudgeFail(r) => {
+                ctdp::UserAction::JudgeFail(target(connection, &r.suspect)?)
+            }
+            WriteRequest::JudgeAllow(r) => {
+                let target = target(connection, &r.suspect)?;
+                let precedent = match &r.precedent {
+                    wire::PrecedentChoice::Existing { id } => ctdp::PrecedentChoice::Existing(
+                        ctdp::PrecedentId::new(id.to_string().parse().map_err(|_| reject())?),
+                    ),
+                    wire::PrecedentChoice::New {
+                        id,
+                        text,
+                        machine_condition,
+                    } => {
+                        let precedent = ctdp::PrecedentChoice::New(ctdp::Precedent {
+                            id: ctdp::PrecedentId::new(
+                                id.to_string().parse().map_err(|_| reject())?,
+                            ),
+                            text: text.as_str().to_owned(),
+                            machine_condition: None,
+                        });
+                        if let Some(candidate) = machine_condition {
+                            self.check_ticket(connection, registry, &r, context)?;
+                            return Ok(Command::AllowWithRule {
+                                command: ctdp::UserCommand {
+                                    request_uuid,
+                                    action: ctdp::UserAction::JudgeAllow { target, precedent },
+                                },
+                                rule: Box::new(machine(
+                                    candidate,
+                                    &registry.snapshots().load(),
+                                    r.suspect.generation.0,
+                                )?),
+                            });
+                        }
+                        precedent
+                    }
+                };
+                ctdp::UserAction::JudgeAllow { target, precedent }
+            }
+        };
+        Ok(Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+            request_uuid,
+            action,
+        })))
+    }
+    pub(crate) fn preview_focus(
+        &mut self,
+        store: &mut crate::store::Store,
+        registry: &crate::rules::registry::RegistryShell,
+        request: wire::FocusPreviewAllowRequest,
+        context: &ctdp::Context,
+    ) -> Result<crate::query::selfreg_preview::Input, Error> {
+        let current = self.snapshot()?;
+        if request.expected_version.0 != current.last_event_id as u64 {
+            return Err(Error::VersionConflict {
+                expected: request
+                    .expected_version
+                    .0
+                    .try_into()
+                    .map_err(|_| reject())?,
+                actual: current.last_event_id,
+            });
+        }
+        let target = store.with_selfreg_writer(|conn| target(conn, &request.suspect))?;
+        if !current
+            .ctdp
+            .pending(&target.object)
+            .map_err(|source| Error::Ctdp { source })?
+            .iter()
+            .any(|p| p.id == target.suspect && p.generation == target.generation)
+        {
+            return Err(stale());
+        }
+        let rules = registry.snapshots().load();
+        let (text, rule) = match &request.precedent {
+            wire::PrecedentChoice::New {
+                text,
+                machine_condition,
+                ..
+            } => (
+                text.as_str().to_owned(),
+                machine_condition
+                    .as_ref()
+                    .map(|c| machine(c, &rules, target.generation))
+                    .transpose()?,
+            ),
+            wire::PrecedentChoice::Existing { id } => {
+                let records = current
+                    .ctdp
+                    .precedents(&target.object)
+                    .map_err(|source| Error::Ctdp { source })?;
+                let record = records
+                    .into_iter()
+                    .find(|p| p.precedent.id.as_str() == id.to_string())
+                    .ok_or_else(reject)?;
+                (record.precedent.text.clone(), None)
+            }
+        };
+        if rule.is_some() && request.scope == wire::PrecedentScope::TextOnly {
+            return Err(reject());
+        }
+        let range = crate::query::input::QueryRange {
+            start: context
+                .at
+                .get()
+                .checked_sub(30 * 86_400_000)
+                .ok_or_else(reject)?,
+            end: context.at.get(),
+        };
+        let windows = store.with_selfreg_writer(|conn| {
+            storage::task_windows(conn, &target.object, range.start, range.end)
+        })?;
+        let dependencies =
+            store.with_selfreg_writer(|conn| storage::preview_dependencies(conn, range))?;
+        let binding = binding(
+            request.expected_version,
+            &request.suspect,
+            &request.precedent,
+            request.scope,
+        )?;
+        self.previews.sequence = self.previews.sequence.checked_add(1).ok_or_else(reject)?;
+        let token = quartz_domain::text::encode_hex(&Sha256::digest(serde_json::to_vec(&(
+            &binding,
+            context.at,
+            self.previews.sequence,
+        ))?));
+        let ready = Arc::new(AtomicBool::new(false));
+        if self.previews.entries.len() >= 128
+            && let Some(old) = self
+                .previews
+                .entries
+                .iter()
+                .min_by_key(|(_, v)| v.issued)
+                .map(|(k, _)| k.clone())
+        {
+            self.previews.entries.remove(&old);
+        }
+        self.previews.entries.insert(
+            token.clone(),
+            Ticket {
+                binding,
+                range,
+                dependencies,
+                epoch: rules.epoch().get(),
+                issued: context.at.get(),
+                ready: ready.clone(),
+            },
+        );
+        Ok(crate::query::selfreg_preview::Input {
+            rule,
+            rules,
+            range,
+            windows,
+            ready,
+            response: wire::FocusPreviewAllowResponse {
+                token: wire::SelfregPreviewToken(token),
+                version: request.expected_version,
+                generation: request.suspect.generation,
+                text,
+                scope: request.scope,
+                days: 30,
+                matched_duration_ms: 0,
+                matched_tasks: 0,
+                matched_segments: 0,
+                missing_facts: 0,
+                applications: vec![],
+                domains: vec![],
+                application_summaries: vec![],
+                domain_summaries: vec![],
+                samples: vec![],
+                truncated: false,
+            },
+        })
+    }
+}
+fn binding(
+    version: wire::SelfregVersion,
+    target: &wire::FocusSuspectRef,
+    precedent: &wire::PrecedentChoice,
+    scope: wire::PrecedentScope,
+) -> Result<String, Error> {
+    Ok(quartz_domain::text::encode_hex(&Sha256::digest(
+        serde_json::to_vec(&(version, target, precedent, scope))?,
+    )))
+}
+
+pub(crate) fn response(
+    request: &WriteRequest,
+    receipt: &super::Receipt,
+) -> Result<serde_json::Value, wire::ProtocolError> {
+    let wire = wire::SelfregReceipt {
+        request_uuid: receipt
+            .request_uuid
+            .to_string()
+            .parse()
+            .map_err(crate::ipc::selfreg::internal)?,
+        event_ids: receipt
+            .event_ids
+            .iter()
+            .map(|id| {
+                Ok(wire::SelfregEventId(
+                    (*id).try_into().map_err(crate::ipc::selfreg::internal)?,
+                ))
+            })
+            .collect::<Result<_, wire::ProtocolError>>()?,
+        state_version: wire::SelfregVersion(
+            receipt
+                .state_version
+                .try_into()
+                .map_err(crate::ipc::selfreg::internal)?,
+        ),
+    };
+    if let WriteRequest::Report(r) = request {
+        let (wire::FocusActivityRef::Task {
+            object, generation, ..
+        }
+        | wire::FocusActivityRef::Reservation {
+            object, generation, ..
+        }) = &r.target;
+        return crate::ipc::selfreg::json(wire::FocusReportResponse {
+            suspect: wire::FocusSuspectRefView {
+                object: object.clone(),
+                generation: *generation,
+                event_id: *wire
+                    .event_ids
+                    .first()
+                    .ok_or_else(|| crate::ipc::selfreg::error(wire::ErrorKind::Internal))?,
+            },
+            receipt: wire,
+        });
+    }
+    crate::ipc::selfreg::json(wire)
+}

@@ -1,0 +1,466 @@
+use super::*;
+use crate::ipc::selfreg::focus::{WriteRequest, protocol_error};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+fn write(
+    data: &mut Data,
+    request: WriteRequest,
+    at: i64,
+) -> Result<serde_json::Value, wire::ProtocolError> {
+    let mut ctx = context();
+    ctx.at = UtcMillis::new(at);
+    let prepared = Selfreg::wire_request(request.clone()).map_err(protocol_error)?;
+    let outcome = data
+        .store
+        .with_selfreg_writer(|conn| data.service.handle(conn, &mut data.rules, prepared, &ctx))
+        .map_err(protocol_error)?;
+    crate::core::app::selfreg::focus::response(&request, &outcome.receipt)
+}
+fn preview(
+    data: &mut Data,
+    request: wire::FocusPreviewAllowRequest,
+    at: i64,
+) -> Result<serde_json::Value, wire::ProtocolError> {
+    let mut ctx = context();
+    ctx.at = UtcMillis::new(at);
+    let input = data
+        .service
+        .preview_focus(&mut data.store, &data.rules, request, &ctx)
+        .map_err(protocol_error)?;
+    let mut reader = data.store.take_query_reader();
+    let mut job = crate::query::selfreg_preview::Job::start(&mut reader, input)
+        .map_err(|e| error(e.kind()))?;
+    let ready = job.ready();
+    let result = loop {
+        if let Some(result) = job.advance().map_err(|e| error(e.kind()))? {
+            break result;
+        }
+    };
+    data.store
+        .return_query_reader(job.finish().map_err(|e| error(e.kind()))?);
+    ready.store(true, Ordering::Release);
+    json(result)
+}
+fn focus_port(data: Arc<Mutex<Data>>, clock: Arc<AtomicI64>) -> SelfregPort {
+    let read_data = data.clone();
+    let write_data = data.clone();
+    let write_clock = clock.clone();
+    SelfregPort::test_focus(
+        move |request| read_data.lock().expect("data").read(request),
+        move |request| {
+            write(
+                &mut write_data.lock().expect("data"),
+                request,
+                write_clock.load(Ordering::Relaxed),
+            )
+        },
+        move |request| {
+            preview(
+                &mut data.lock().expect("data"),
+                request,
+                clock.load(Ordering::Relaxed),
+            )
+        },
+    )
+}
+fn version(data: &Arc<Mutex<Data>>) -> u64 {
+    data.lock()
+        .expect("data")
+        .service
+        .snapshot()
+        .expect("snapshot")
+        .last_event_id as u64
+}
+fn task_target(object: u64, session: u64) -> serde_json::Value {
+    json!({"kind":"task","object":id(object),"generation":0,"session_uuid":request(session)})
+}
+fn chain(object: u64) -> serde_json::Value {
+    json!({"kind":"chain","definition":{"version":1,"id":id(object),"name":"Chain","marker":"Seat","task":{"kind":"open"},"observability":"on_computer","monitor":{"version":1,"grace_ms":15000,"conditions":[]}}})
+}
+async fn execute(
+    client: &mut MemoryClient,
+    data: &Arc<Mutex<Data>>,
+    request_id: u64,
+    op: wire::Op,
+    fields: serde_json::Value,
+) -> serde_json::Value {
+    let mut body = fields;
+    body["request_uuid"] = json!(request(request_id));
+    body["expected_version"] = json!(if op == wire::Op::FocusCreate {
+        0
+    } else {
+        version(data)
+    });
+    ok(rpc(client, request_id, op, body).await)
+}
+fn precedent(machine: Option<serde_json::Value>) -> serde_json::Value {
+    json!({"kind":"new","id":id(50),"text":"Allowed work","machine_condition":machine})
+}
+fn machine() -> serde_json::Value {
+    json!({"id":"allowed","label":"Allowed work","mode":"all","when":[{"field":"app.exe_name","op":"equals","value":"code.exe"}]})
+}
+async fn report(client: &mut MemoryClient, data: &Arc<Mutex<Data>>, n: u64) -> serde_json::Value {
+    execute(
+        client,
+        data,
+        n,
+        wire::Op::FocusReport,
+        json!({"target":task_target(1,103)}),
+    )
+    .await["suspect"]
+        .clone()
+}
+
+#[tokio::test]
+async fn every_focus_write_round_trips_and_retries_return_the_original_receipt() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(1000));
+    let status = StatusPublisher::new(wire::InstanceId("focus-writes".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(focus_port(data.clone(), clock), &status, &database),
+        ui(),
+    )
+    .await;
+    let create = json!({"request_uuid":request(900),"expected_version":0,"definition":chain(3)});
+    let mut invalid_creation = create.clone();
+    invalid_creation["request_uuid"] = json!(request(899));
+    invalid_creation["expected_version"] = json!(version(&data));
+    rejected(
+        rpc(&mut client, 899, wire::Op::FocusCreate, invalid_creation).await,
+        wire::ErrorKind::BadRequest,
+    );
+    let original = ok(rpc(&mut client, 900, wire::Op::FocusCreate, create.clone()).await);
+    assert_eq!(
+        ok(rpc(&mut client, 900, wire::Op::FocusCreate, create.clone()).await),
+        original
+    );
+    let mut conflicting = create;
+    conflicting["definition"]["definition"]["name"] = json!("Changed");
+    rejected(
+        rpc(&mut client, 900, wire::Op::FocusCreate, conflicting).await,
+        wire::ErrorKind::RequestConflict,
+    );
+    execute(
+        &mut client,
+        &data,
+        901,
+        wire::Op::FocusUpdate,
+        json!({"definition":chain(3)}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        902,
+        wire::Op::FocusStart,
+        json!({"object":id(3),"goal":"Task"}),
+    )
+    .await;
+    let reported = execute(
+        &mut client,
+        &data,
+        903,
+        wire::Op::FocusReport,
+        json!({"target":task_target(3,902),"explanation":"User reported context"}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        904,
+        wire::Op::FocusJudgeAllow,
+        json!({"suspect":reported["suspect"],"precedent":precedent(None),"scope":"text_only"}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        905,
+        wire::Op::FocusComplete,
+        json!({"target":task_target(3,902)}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        906,
+        wire::Op::FocusComplete,
+        json!({"target":task_target(1,103)}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        907,
+        wire::Op::FocusReserve,
+        json!({"object":id(2)}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        908,
+        wire::Op::FocusImmediate,
+        json!({"object":id(2),"generation":0,"stage":0}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        909,
+        wire::Op::FocusStart,
+        json!({"object":id(1)}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        910,
+        wire::Op::FocusStart,
+        json!({"object":id(3)}),
+    )
+    .await;
+    let abandoned = execute(
+        &mut client,
+        &data,
+        911,
+        wire::Op::FocusAbandon,
+        json!({"target":task_target(3,910)}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        912,
+        wire::Op::FocusJudgeFail,
+        json!({"suspect":{"object":id(3),"generation":0,"event_id":abandoned["event_ids"][0]}}),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        913,
+        wire::Op::FocusArchive,
+        json!({"object":id(3)}),
+    )
+    .await;
+    let state = ok(rpc(
+        &mut client,
+        914,
+        wire::Op::FocusGet,
+        json!({"object":id(3)}),
+    )
+    .await);
+    assert_eq!(state["state"]["generation"], 1);
+    assert_eq!(state["state"]["node_number"], 0);
+    assert_eq!(state["state"]["archived"], true);
+    let history = ok(rpc(
+        &mut client,
+        915,
+        wire::Op::FocusHistory,
+        json!({"object":id(3)}),
+    )
+    .await);
+    assert!(history.to_string().contains("User reported context"));
+}
+
+#[tokio::test]
+async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(1000));
+    let status = StatusPublisher::new(wire::InstanceId("preview-token".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(focus_port(data.clone(), clock.clone()), &status, &database),
+        ui(),
+    )
+    .await;
+    let suspect = report(&mut client, &data, 920).await;
+    let mut allow = json!({"request_uuid":request(921),"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(machine())),"scope":"application"});
+    rejected(
+        rpc(&mut client, 921, wire::Op::FocusJudgeAllow, allow.clone()).await,
+        wire::ErrorKind::BadRequest,
+    );
+    let response=ok(rpc(&mut client,922,wire::Op::FocusPreviewAllow,json!({"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(machine())),"scope":"application"})).await);
+    allow["preview_token"] = response["token"].clone();
+    let mut changed = allow.clone();
+    changed["precedent"]["machine_condition"]["when"][0]["value"] = json!("other.exe");
+    rejected(
+        rpc(&mut client, 923, wire::Op::FocusJudgeAllow, changed).await,
+        wire::ErrorKind::SelfregPreviewStale,
+    );
+    let mut generation = allow.clone();
+    generation["suspect"]["generation"] = json!(1);
+    rejected(
+        rpc(&mut client, 924, wire::Op::FocusJudgeAllow, generation).await,
+        wire::ErrorKind::SelfregPreviewStale,
+    );
+    clock.store(601_001, Ordering::Relaxed);
+    rejected(
+        rpc(&mut client, 925, wire::Op::FocusJudgeAllow, allow.clone()).await,
+        wire::ErrorKind::SelfregPreviewStale,
+    );
+    clock.store(1000, Ordering::Relaxed);
+    let receipt = ok(rpc(&mut client, 926, wire::Op::FocusJudgeAllow, allow.clone()).await);
+    clock.store(601_001, Ordering::Relaxed);
+    assert_eq!(
+        ok(rpc(&mut client, 927, wire::Op::FocusJudgeAllow, allow).await),
+        receipt
+    );
+    let state = ok(rpc(
+        &mut client,
+        928,
+        wire::Op::FocusGet,
+        json!({"object":id(1)}),
+    )
+    .await);
+    assert!(state["state"]["precedents"][0]["machine_condition"].is_object());
+    assert_eq!(state["state"]["pending"], json!([]));
+}
+
+#[tokio::test]
+async fn cli_cannot_allow_or_modify_definitions_and_disabled_writes_fail() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(1000));
+    let status = StatusPublisher::new(wire::InstanceId("focus-roles".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let port = focus_port(data.clone(), clock);
+    let mut cli = MemoryClient::connect(
+        connection(port.clone(), &status, &database),
+        wire::HelloRole::Cli,
+    )
+    .await;
+    for (n, op) in [
+        (930, wire::Op::FocusJudgeAllow),
+        (931, wire::Op::FocusCreate),
+        (932, wire::Op::FocusUpdate),
+        (933, wire::Op::FocusArchive),
+        (934, wire::Op::FocusPreviewAllow),
+        (936, wire::Op::FocusComplete),
+    ] {
+        rejected(
+            rpc(&mut cli, n, op, json!({})).await,
+            wire::ErrorKind::Forbidden,
+        );
+    }
+    let mut client = MemoryClient::connect(connection(port, &status, &database), ui()).await;
+    data.lock()
+        .expect("data")
+        .store
+        .set_selfreg_enabled(crate::store::selfreg::Enablement::Disabled)
+        .expect("disable");
+    rejected(
+        rpc(
+            &mut client,
+            935,
+            wire::Op::FocusStart,
+            json!({"request_uuid":request(935),"expected_version":version(&data),"object":id(3)}),
+        )
+        .await,
+        wire::ErrorKind::SelfregDisabled,
+    );
+}
+
+#[tokio::test]
+async fn fact_dependencies_invalidate_previews_and_website_rules_can_be_saved() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(1000));
+    let status = StatusPublisher::new(wire::InstanceId("preview-facts".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(focus_port(data.clone(), clock), &status, &database),
+        ui(),
+    )
+    .await;
+    let suspect = report(&mut client, &data, 940).await;
+    let mut candidate = machine();
+    candidate["when"][0] = json!({"field":"web.domain","op":"domain_suffix","value":"example.com"});
+    let preview_request = json!({"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(candidate)),"scope":"website"});
+    let first = ok(rpc(
+        &mut client,
+        941,
+        wire::Op::FocusPreviewAllow,
+        preview_request.clone(),
+    )
+    .await);
+    let mut allow = json!({"request_uuid":request(942),"expected_version":version(&data),"suspect":suspect,"precedent":preview_request["precedent"],"scope":"website","preview_token":first["token"]});
+    data.lock()
+        .expect("data")
+        .store
+        .test_metadata_write(crate::store::versions::TestCommit::Commit)
+        .expect("changed query inputs");
+    rejected(
+        rpc(&mut client, 942, wire::Op::FocusJudgeAllow, allow.clone()).await,
+        wire::ErrorKind::SelfregPreviewStale,
+    );
+    let second = ok(rpc(
+        &mut client,
+        943,
+        wire::Op::FocusPreviewAllow,
+        preview_request,
+    )
+    .await);
+    allow["preview_token"] = second["token"].clone();
+    ok(rpc(&mut client, 944, wire::Op::FocusJudgeAllow, allow).await);
+}
+
+#[test]
+fn task_windows_include_only_the_requested_chain_and_current_generation() {
+    let mut data = Data::new();
+    for (n, op, at, mut body) in [
+        (
+            950,
+            wire::Op::FocusCreate,
+            2000,
+            json!({"definition":chain(3)}),
+        ),
+        (951, wire::Op::FocusStart, 3000, json!({"object":id(3)})),
+        (
+            952,
+            wire::Op::FocusComplete,
+            5000,
+            json!({"target":task_target(3,951)}),
+        ),
+        (953, wire::Op::FocusStart, 6000, json!({"object":id(3)})),
+    ] {
+        body["request_uuid"] = json!(request(n));
+        body["expected_version"] = json!(if op == wire::Op::FocusCreate {
+            0
+        } else {
+            data.service.snapshot().expect("snapshot").last_event_id
+        });
+        write(
+            &mut data,
+            WriteRequest::decode(op, body).expect("request"),
+            at,
+        )
+        .expect("write");
+    }
+    let windows = data
+        .store
+        .with_selfreg_writer(|conn| storage::task_windows(conn, &id(3), 0, 7000))
+        .expect("windows");
+    assert_eq!(
+        windows
+            .iter()
+            .map(|window| (window.start, window.end))
+            .collect::<Vec<_>>(),
+        vec![(3000, 5000), (6000, 7000)]
+    );
+    let other = data
+        .store
+        .with_selfreg_writer(|conn| storage::task_windows(conn, &id(1), 0, 7000))
+        .expect("other chain");
+    assert_eq!((other[0].start, other[0].end), (1000, 7000));
+    let current = data.service.snapshot().expect("snapshot").last_event_id;
+    let report=write(&mut data,WriteRequest::decode(wire::Op::FocusReport,json!({"request_uuid":request(954),"expected_version":current,"target":task_target(3,953)})).expect("report request"),7000).expect("report");
+    let current = data.service.snapshot().expect("snapshot").last_event_id;
+    write(&mut data,WriteRequest::decode(wire::Op::FocusJudgeFail,json!({"request_uuid":request(955),"expected_version":current,"suspect":report["suspect"]})).expect("judgment request"),8000).expect("reset");
+    assert!(
+        data.store
+            .with_selfreg_writer(|conn| storage::task_windows(conn, &id(3), 0, 9000))
+            .expect("new generation")
+            .is_empty()
+    );
+}

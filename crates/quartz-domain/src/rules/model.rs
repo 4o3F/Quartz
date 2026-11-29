@@ -73,7 +73,10 @@ impl Field {
     }
     pub(super) const fn allows(self, kind: RuleKind) -> bool {
         match kind {
-            RuleKind::Precedent => self.allows(RuleKind::Classification),
+            RuleKind::Precedent => {
+                self.allows(RuleKind::Classification)
+                    || matches!(self, Self::Domain | Self::Category)
+            }
             RuleKind::PolicyCheck => {
                 self.allows(RuleKind::Classification)
                     || matches!(self, Self::Category | Self::Tendency | Self::Activity)

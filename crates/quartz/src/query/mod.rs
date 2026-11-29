@@ -23,6 +23,8 @@ mod range;
 #[cfg(any(windows, test))]
 pub(crate) mod runner;
 pub(crate) mod selfreg;
+#[cfg(any(windows, test))]
+pub(crate) mod selfreg_preview;
 #[cfg(test)]
 mod tests;
 pub(crate) mod timing;

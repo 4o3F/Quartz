@@ -6,6 +6,11 @@ use quartz_protocol::{ErrorKind, ProtocolError};
 #[derive(Default)]
 pub(crate) struct QueryRunner {
     running: Option<RunningQuery>,
+    focus: Option<RunningFocus>,
+}
+struct RunningFocus {
+    job: super::selfreg_preview::Job,
+    reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
 }
 struct RunningQuery {
     job: RunningJob,
@@ -35,7 +40,36 @@ impl RunningJob {
 }
 impl QueryRunner {
     pub(crate) fn is_running(&self) -> bool {
-        self.running.is_some()
+        self.running.is_some() || self.focus.is_some()
+    }
+    pub(crate) fn start_focus(
+        &mut self,
+        store: &mut Store,
+        input: super::selfreg_preview::Input,
+        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+    ) -> Result<(), RunQueryError> {
+        if self.is_running() {
+            let _ = reply.send(Err(ProtocolError::new(ErrorKind::Busy)));
+            return Ok(());
+        }
+        let mut reader = store.take_query_reader();
+        match super::selfreg_preview::Job::start(&mut reader, input) {
+            Ok(job) => self.focus = Some(RunningFocus { job, reply }),
+            Err(error) => {
+                if let Some(reader) = reader {
+                    store.return_query_reader(reader);
+                }
+                let kind = error.kind();
+                let _ = reply.send(Err(ProtocolError::new(kind)));
+                if matches!(
+                    error,
+                    RunQueryError::Cleanup { .. } | RunQueryError::ReaderUnavailable
+                ) {
+                    return Err(error.recover_reader(store));
+                }
+            }
+        }
+        Ok(())
     }
     pub(crate) fn start(
         &mut self,
@@ -101,6 +135,39 @@ impl QueryRunner {
         Ok(())
     }
     pub(crate) fn step(&mut self, store: &mut Store) -> Result<(), RunQueryError> {
+        if let Some(mut focus) = self.focus.take() {
+            let result = if focus.reply.is_closed() {
+                Some(Err(ProtocolError::new(ErrorKind::Internal)))
+            } else {
+                match focus.job.advance() {
+                    Ok(Some(response)) => Some(
+                        serde_json::to_value(response)
+                            .map_err(|_| ProtocolError::new(ErrorKind::Internal)),
+                    ),
+                    Ok(None) => None,
+                    Err(error) => Some(Err(ProtocolError::new(error.kind()))),
+                }
+            };
+            if let Some(result) = result {
+                let ready = focus.job.ready();
+                match focus.job.finish() {
+                    Ok(reader) => store.return_query_reader(reader),
+                    Err(error) => {
+                        let _ = focus
+                            .reply
+                            .send(Err(ProtocolError::new(ErrorKind::Internal)));
+                        return Err(error.recover_reader(store));
+                    }
+                }
+                if result.is_ok() {
+                    ready.store(true, std::sync::atomic::Ordering::Release);
+                }
+                let _ = focus.reply.send(result);
+            } else {
+                self.focus = Some(focus);
+            }
+            return Ok(());
+        }
         let Some(mut active) = self.running.take() else {
             return Ok(());
         };

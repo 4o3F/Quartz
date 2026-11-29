@@ -717,11 +717,24 @@ pub struct FocusPreviewAllowResponse {
     pub days: u32,
     pub matched_duration_ms: u64,
     pub matched_tasks: u64,
+    #[serde(default)]
+    pub matched_segments: u64,
     pub missing_facts: u64,
     pub applications: Vec<String>,
     pub domains: Vec<String>,
+    #[serde(default)]
+    pub application_summaries: Vec<PrecedentEntitySummary>,
+    #[serde(default)]
+    pub domain_summaries: Vec<PrecedentEntitySummary>,
     pub samples: Vec<FocusPreviewSample>,
     pub truncated: bool,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrecedentEntitySummary {
+    pub name: String,
+    pub duration_ms: u64,
+    pub segments: u64,
+    pub explicitly_mentioned: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 
@@ -1042,7 +1055,8 @@ pub struct FocusJudgeAllowRequest {
     pub suspect: FocusSuspectRef,
     pub precedent: PrecedentChoice,
     pub scope: PrecedentScope,
-    pub preview_token: SelfregPreviewToken,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_token: Option<SelfregPreviewToken>,
 }
 impl CoreRequest for FocusJudgeAllowRequest {
     type Response = SelfregReceipt;

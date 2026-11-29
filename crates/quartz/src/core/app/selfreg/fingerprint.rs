@@ -9,6 +9,7 @@ pub(super) fn encode(request: &Request) -> Result<Vec<u8>, serde_json::Error> {
         );
     }
     let command = match &request.command {
+        Command::Focus(request) => json!({ "focus":request }),
         Command::Deadline(deadline) => json!({ "deadline": deadline }),
         Command::Monitor(candidate) => {
             json!({ "protocol": "ctdp", "monitor": candidate.signal, "fact_kind": candidate.kind, "task": candidate.task,

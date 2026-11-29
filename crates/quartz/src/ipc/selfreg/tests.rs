@@ -1,3 +1,4 @@
+mod focus_writes;
 use super::*;
 use crate::{
     core::app::selfreg::{Command, Request, Selfreg},
@@ -345,7 +346,7 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
         },
     );
     rejected(
-        rpc(&mut client, 23, wire::Op::FocusCreate, json!({})).await,
+        rpc(&mut client, 23, wire::Op::PolicyCreate, json!({})).await,
         wire::ErrorKind::UnknownOp,
     );
 }

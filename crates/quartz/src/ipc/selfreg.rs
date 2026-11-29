@@ -1,3 +1,4 @@
+pub(crate) mod focus;
 #[cfg(test)]
 mod tests;
 mod view;

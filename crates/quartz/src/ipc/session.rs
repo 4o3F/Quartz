@@ -117,6 +117,14 @@ pub(crate) enum Action {
         id: RequestId,
         subscription: quartz_protocol::Unsubscribe,
     },
+    Focus {
+        id: RequestId,
+        request: super::selfreg::focus::WriteRequest,
+    },
+    FocusPreview {
+        id: RequestId,
+        request: quartz_protocol::FocusPreviewAllowRequest,
+    },
     Selfreg {
         id: RequestId,
         request: super::selfreg::ReadRequest,
@@ -442,9 +450,18 @@ impl ConnectionSession {
                     | Op::FocusAbandon
                     | Op::FocusReport
                     | Op::FocusJudgeFail
-                    | Op::FocusPreviewAllow
-                    | Op::FocusJudgeAllow
-                    | Op::PolicyCreate
+                    | Op::FocusJudgeAllow => {
+                        match super::selfreg::focus::WriteRequest::decode(request.op, request.body)
+                        {
+                            Ok(request) => Action::Focus { id, request },
+                            Err(error) => Action::Reply(Action::error_response(Some(id), error)),
+                        }
+                    }
+                    Op::FocusPreviewAllow => match serde_json::from_value(request.body) {
+                        Ok(request) => Action::FocusPreview { id, request },
+                        Err(_) => Action::error(Some(id), ErrorKind::BadRequest),
+                    },
+                    Op::PolicyCreate
                     | Op::PolicyUpdate
                     | Op::PolicyArchive
                     | Op::PolicyLight

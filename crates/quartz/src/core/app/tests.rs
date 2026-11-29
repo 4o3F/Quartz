@@ -131,6 +131,44 @@ mod selfreg_wiring {
     }
 
     #[test]
+    fn focus_ipc_writes_preview_and_publish_on_the_database_thread() {
+        use quartz_protocol as wire;
+        use serde_json::json;
+        let runtime = runtime(Enablement::Enabled);
+        let port = runtime.workers.selfreg.clone();
+        let call = |op, body| {
+            port.focus(crate::ipc::selfreg::focus::WriteRequest::decode(op, body).expect("decode"))
+                .expect("admit")
+                .blocking_recv()
+                .expect("reply")
+                .expect("write")
+        };
+        call(
+            wire::Op::FocusCreate,
+            json!({"request_uuid":uuid(501),"expected_version":0,"definition":{"kind":"chain","definition":{"version":1,"id":object(1),"name":"Desk","marker":"Seat","task":{"kind":"open"},"observability":"on_computer","monitor":{"version":1,"grace_ms":15000,"conditions":[]}}}}),
+        );
+        call(
+            wire::Op::FocusStart,
+            json!({"request_uuid":uuid(502),"expected_version":1,"object":object(1)}),
+        );
+        let report = call(
+            wire::Op::FocusReport,
+            json!({"request_uuid":uuid(503),"expected_version":2,"target":{"kind":"task","object":object(1),"generation":0,"session_uuid":uuid(502)}}),
+        );
+        let precedent = json!({"kind":"new","id":object(50),"text":"Allowed","machine_condition":{"id":"allowed","label":"Allowed","mode":"all","when":[{"field":"app.exe_name","op":"equals","value":"code.exe"}]}});
+        let preview=port.preview_focus(serde_json::from_value(json!({"expected_version":3,"suspect":report["suspect"],"precedent":precedent,"scope":"application"})).expect("preview request")).expect("admit preview").blocking_recv().expect("preview reply").expect("preview");
+        assert_eq!(preview["days"], 30);
+        let receipt = call(
+            wire::Op::FocusJudgeAllow,
+            json!({"request_uuid":uuid(504),"expected_version":3,"suspect":report["suspect"],"precedent":precedent,"scope":"application","preview_token":preview["token"]}),
+        );
+        assert_eq!(receipt["state_version"], 4);
+        let publication = publication(&runtime);
+        assert_eq!(publication.version, 4);
+        assert_eq!(publication.pending_count, 0);
+    }
+
+    #[test]
     fn selfreg_ipc_reads_use_the_database_cache_and_report_disabled() {
         let runtime = runtime(Enablement::Disabled);
         let port = runtime.workers.selfreg.clone();

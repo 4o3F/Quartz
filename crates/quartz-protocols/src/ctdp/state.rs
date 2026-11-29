@@ -236,6 +236,8 @@ pub enum Event {
     ViolationSuspected {
         metadata: EventMetadata,
         evidence: Evidence,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        explanation: Option<String>,
     },
     JudgedFail {
         metadata: EventMetadata,
@@ -602,6 +604,7 @@ fn signal_events(
                 state.reservation(id)?.configuration_version
             };
             Event::ViolationSuspected {
+                explanation: None,
                 metadata: make(id, version),
                 evidence: signal.evidence.clone(),
             }

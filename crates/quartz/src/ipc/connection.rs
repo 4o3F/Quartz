@@ -309,6 +309,28 @@ impl Connection {
                             .map(PendingReply::Query)
                     })
                 }
+                Action::Focus { id, request } => {
+                    self.admit_request(id, &outbox, &mut requests, &tracker, || {
+                        self.services
+                            .writes
+                            .selfreg
+                            .as_ref()
+                            .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
+                            .focus(request)
+                            .map(PendingReply::Selfreg)
+                    })
+                }
+                Action::FocusPreview { id, request } => {
+                    self.admit_request(id, &outbox, &mut requests, &tracker, || {
+                        self.services
+                            .writes
+                            .selfreg
+                            .as_ref()
+                            .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
+                            .preview_focus(request)
+                            .map(PendingReply::Selfreg)
+                    })
+                }
                 Action::Selfreg { id, request } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services

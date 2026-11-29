@@ -385,6 +385,40 @@ impl DatabaseLoop {
         use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
         use crate::store::selfreg::Enablement;
         match action {
+            SelfregAction::Focus(call) => {
+                let _ = call.reply.send(Err(crate::ipc::selfreg::error(
+                    quartz_protocol::ErrorKind::BadRequest,
+                )));
+                Err(selfreg::Error::Focus {
+                    kind: quartz_protocol::ErrorKind::BadRequest,
+                })
+            }
+            SelfregAction::FocusPreview(call) => {
+                let crate::ipc::selfreg::focus::PreviewCall { request, reply } = *call;
+                let result = self.selfreg_context().and_then(|context| {
+                    self.selfreg
+                        .as_mut()
+                        .ok_or(selfreg::Error::Disabled)?
+                        .preview_focus(&mut self.store, &self.registry, request, &context)
+                });
+                match result {
+                    Ok(input) => {
+                        self.runner
+                            .start_focus(&mut self.store, input, reply)
+                            .map_err(|source| selfreg::Error::PolicyQuery { source })?;
+                    }
+                    Err(error) => {
+                        let _ = reply.send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                    }
+                }
+                Ok((
+                    SelfregResponse::State {
+                        mode: Enablement::Enabled,
+                        version: 0,
+                    },
+                    None,
+                ))
+            }
             SelfregAction::Read(call) => {
                 let crate::ipc::selfreg::ReadCall { request, reply } = *call;
                 let result = self
@@ -616,6 +650,26 @@ impl DatabaseLoop {
                 return Ok(());
             }
         }
+        let focus = match request.action {
+            super::SelfregAction::Focus(call) => {
+                match super::selfreg::Selfreg::wire_request(call.request.clone()) {
+                    Ok(command) => {
+                        request.action = super::SelfregAction::Execute(Box::new(command))
+                    }
+                    Err(error) => {
+                        let _ = call
+                            .reply
+                            .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                        return Ok(());
+                    }
+                }
+                Some(call)
+            }
+            other => {
+                request.action = other;
+                None
+            }
+        };
         self.store.limit_write_wait(COMMIT_HEADROOM);
         let result = self.execute_selfreg(request.action);
         self.store.limit_write_wait(Duration::MAX);
@@ -627,13 +681,30 @@ impl DatabaseLoop {
                 } else {
                     Ok(())
                 };
+                if let Some(call) = focus {
+                    let value = match &response {
+                        super::SelfregResponse::Receipt(receipt) if published.is_ok() => {
+                            super::selfreg::focus::response(&call.request, receipt)
+                        }
+                        _ => Err(crate::ipc::selfreg::error(
+                            quartz_protocol::ErrorKind::Internal,
+                        )),
+                    };
+                    let _ = call.reply.send(value);
+                }
                 let _ = request.reply.try_send(Ok(response));
                 published?;
             }
             Err(error) => {
                 let committed_failure =
                     matches!(error, super::selfreg::Error::PublishCommitted { .. });
-                let _ = request.reply.try_send(Err(error));
+                if let Some(call) = focus {
+                    let _ = call
+                        .reply
+                        .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                } else {
+                    let _ = request.reply.try_send(Err(error));
+                }
                 if committed_failure {
                     return Err(RunDatabaseLoopError::SelfregPublication);
                 }

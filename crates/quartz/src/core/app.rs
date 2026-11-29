@@ -211,6 +211,8 @@ impl MonitorPublisher {
     expect(dead_code, reason = "reserved for selfreg IPC and tray requests")
 )]
 pub(crate) enum SelfregAction {
+    Focus(Box<crate::ipc::selfreg::focus::WriteCall>),
+    FocusPreview(Box<crate::ipc::selfreg::focus::PreviewCall>),
     Read(Box<crate::ipc::selfreg::ReadCall>),
     Execute(Box<selfreg::Request>),
     SetEnabled(crate::store::selfreg::Enablement),
@@ -261,6 +263,49 @@ impl std::fmt::Debug for SelfregPort {
     }
 }
 impl SelfregPort {
+    #[cfg(test)]
+    pub(crate) fn test_focus(
+        mut read: impl FnMut(
+            crate::ipc::selfreg::ReadRequest,
+        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        + Send
+        + 'static,
+        mut write: impl FnMut(
+            crate::ipc::selfreg::focus::WriteRequest,
+        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        + Send
+        + 'static,
+        mut preview: impl FnMut(
+            quartz_protocol::FocusPreviewAllowRequest,
+        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        + Send
+        + 'static,
+    ) -> Self {
+        let (sender, receiver) =
+            crossbeam_channel::bounded::<SelfregRequest>(SELFREG_REQUEST_CAPACITY);
+        std::thread::spawn(move || {
+            while let Ok(request) = receiver.recv() {
+                match request.action {
+                    SelfregAction::Read(call) => {
+                        let _ = call.reply.send(read(call.request));
+                    }
+                    SelfregAction::Focus(call) => {
+                        let _ = call.reply.send(write(call.request));
+                    }
+                    SelfregAction::FocusPreview(call) => {
+                        let _ = call.reply.send(preview(call.request));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        Self {
+            sender,
+            life: CaptureLife::default(),
+            updates: tokio::sync::watch::channel(()).0,
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn test_reader(
         mut read: impl FnMut(

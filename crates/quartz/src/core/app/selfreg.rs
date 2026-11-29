@@ -28,12 +28,14 @@ use snafu::Snafu;
 use std::sync::Arc;
 
 mod fingerprint;
+pub(crate) mod focus;
 pub(crate) mod monitor;
 
 pub(crate) const REPLAY_VERSION: u32 = 1;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Command {
+    Focus(Box<crate::ipc::selfreg::focus::WriteRequest>),
     Deadline(ProtocolDeadline),
     Monitor(Box<MonitorCandidate>),
     Ctdp(ctdp::Command),
@@ -46,6 +48,15 @@ pub(crate) enum Command {
 impl Command {
     fn identity(&self) -> (RequestId, SignalSource) {
         match self {
+            Self::Focus(request) => (
+                request
+                    .identity()
+                    .0
+                    .to_string()
+                    .parse()
+                    .expect("canonical uuid"),
+                SignalSource::User,
+            ),
             Self::Deadline(deadline) => (deadline.request_uuid(), SignalSource::Monitor),
             Self::Monitor(candidate) => {
                 (candidate.signal.request_uuid.clone(), SignalSource::Monitor)
@@ -187,6 +198,8 @@ pub(crate) enum Error {
     MonitorCategories {
         source: crate::store::categories::ExecuteCategoryCommandError,
     },
+    #[snafu(display("focus request rejected"))]
+    Focus { kind: quartz_protocol::ErrorKind },
     #[snafu(display("busy"))]
     Busy,
     #[snafu(display("selfreg is disabled"))]
@@ -254,6 +267,7 @@ impl From<serde_json::Error> for Error {
 #[derive(Debug)]
 pub(crate) struct Selfreg {
     cache: Option<Arc<Snapshot>>,
+    previews: focus::Tickets,
 }
 
 impl Selfreg {
@@ -367,6 +381,7 @@ impl Selfreg {
         })?;
         Ok(Self {
             cache: Some(Arc::new(cache)),
+            previews: Default::default(),
         })
     }
 
@@ -412,14 +427,30 @@ impl Selfreg {
                     actual: persisted_version,
                 });
             }
-            if request.expected_version != persisted_version {
+            let creation = matches!(&request.command, Command::Focus(request) if matches!(request.as_ref(), crate::ipc::selfreg::focus::WriteRequest::Create(_)));
+            if creation && request.expected_version != 0 {
+                return Err(Error::Focus { kind: quartz_protocol::ErrorKind::BadRequest });
+            }
+            if !creation && request.expected_version != persisted_version {
                 return Err(Error::VersionConflict {
                     expected: request.expected_version,
                     actual: persisted_version,
                 });
             }
+            let explanation = match &request.command {
+                Command::Focus(request) => match request.as_ref() {
+                    crate::ipc::selfreg::focus::WriteRequest::Report(report) => report.explanation.clone(),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let command = match request.command {
+                Command::Focus(request) => self.prepare_focus(connection, registry, *request, &current, context)?,
+                other => other,
+            };
             let mut prepared = None;
-            let events: Vec<Event> = match request.command {
+            let mut events: Vec<Event> = match command {
+                Command::Focus(_) => return Err(Error::Focus { kind: quartz_protocol::ErrorKind::BadRequest }),
                 Command::Deadline(deadline) => {
                     if !deadline.is_current(&current.ctdp) { return Err(Error::StaleDeadline); }
                     if context.at < deadline.at { return Err(Error::NotDue); }
@@ -512,6 +543,13 @@ impl Selfreg {
                         .collect()
                 }
             };
+            if let Some(text) = explanation {
+                for event in &mut events {
+                    if let Event::Ctdp(ctdp::Event::ViolationSuspected { explanation, .. }) = event {
+                        *explanation = Some(text.clone());
+                    }
+                }
+            }
             let mut candidate = current.apply(&events)?;
             storage::save_objects(connection, &candidate.ctdp, &candidate.rsip, context.at)?;
             storage::insert_request(

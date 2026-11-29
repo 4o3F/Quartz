@@ -860,3 +860,116 @@ pub(crate) fn reservation_request(
         .select(protocol_events::request_uuid)
         .first(connection)?)
 }
+
+#[derive(Debug, Clone)]
+pub(crate) struct TaskWindow {
+    pub start: i64,
+    pub end: i64,
+    pub task: String,
+}
+pub(crate) fn task_windows(
+    connection: &mut SqliteConnection,
+    object: &ObjectId,
+    start: i64,
+    end: i64,
+) -> Result<Vec<TaskWindow>, Error> {
+    let object = object_id(connection, object)?;
+    let reset = protocol_events::table
+        .filter(protocol_events::object_id.eq(object))
+        .filter(protocol_events::kind.eq(ProtocolEventKind::ChainReset))
+        .select(diesel::dsl::max(protocol_events::id))
+        .first::<Option<i64>>(connection)?
+        .unwrap_or(0);
+    let rows = protocol_events::table
+        .filter(protocol_events::object_id.eq(object))
+        .filter(protocol_events::id.gt(reset))
+        .order(protocol_events::id.asc())
+        .select(ProtocolEventsRow::as_select())
+        .load::<ProtocolEventsRow>(connection)?;
+    let mut active: Option<ctdp::Session> = None;
+    let mut windows = Vec::new();
+    for row in rows {
+        match decode::<Event>(&row.payload)? {
+            Event::Ctdp(ctdp::Event::SessionStarted { session, .. }) => active = Some(session),
+            Event::Ctdp(
+                ctdp::Event::SessionCompleted { metadata, .. }
+                | ctdp::Event::JudgedFail { metadata, .. },
+            ) => {
+                if let Some(session) = active.take() {
+                    let from = session.started_at.get().max(start);
+                    let until = metadata.context.at.get().min(end);
+                    if from < until {
+                        windows.push(TaskWindow {
+                            start: from,
+                            end: until,
+                            task: session.request_uuid.to_string(),
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(session) = active {
+        let from = session.started_at.get().max(start);
+        if from < end {
+            windows.push(TaskWindow {
+                start: from,
+                end,
+                task: session.request_uuid.to_string(),
+            });
+        }
+    }
+    Ok(windows)
+}
+pub(crate) fn suspect_target(
+    connection: &mut SqliteConnection,
+    id: i64,
+) -> Result<ctdp::JudgmentTarget, Error> {
+    let row = protocol_events::table
+        .filter(protocol_events::id.eq(id))
+        .select(ProtocolEventsRow::as_select())
+        .first::<ProtocolEventsRow>(connection)?;
+    if !matches!(
+        row.kind,
+        ProtocolEventKind::ViolationSuspected
+            | ProtocolEventKind::ReservationExpired
+            | ProtocolEventKind::SessionAbandoned
+    ) {
+        return Err(Error::InvalidRecord);
+    }
+    let resets = protocol_events::table
+        .filter(protocol_events::object_id.eq(row.object_id))
+        .filter(protocol_events::id.lt(id))
+        .filter(protocol_events::kind.eq(ProtocolEventKind::ChainReset))
+        .count()
+        .get_result::<i64>(connection)?;
+    let event: Event = decode(&row.payload)?;
+    Ok(ctdp::JudgmentTarget {
+        object: event.metadata().object.clone(),
+        generation: resets.try_into().map_err(|_| Error::InvalidRecord)?,
+        suspect: ctdp::SuspectId::new(row.request_uuid.parse().map_err(|_| Error::InvalidRecord)?),
+    })
+}
+pub(crate) fn preview_dependencies(
+    connection: &mut SqliteConnection,
+    range: crate::query::input::QueryRange,
+) -> Result<String, Error> {
+    use super::schema::data_day_versions as rows;
+    let versions = rows::table
+        .filter(rows::utc_date.ge(range.start.div_euclid(86_400_000)))
+        .filter(rows::utc_date.le((range.end - 1).div_euclid(86_400_000)))
+        .order((rows::source, rows::utc_date))
+        .select(super::rows::DataDayVersionsRow::as_select())
+        .load::<super::rows::DataDayVersionsRow>(connection)?;
+    let versions: Vec<_> = versions
+        .into_iter()
+        .map(|row| (row.source, row.utc_date, row.version))
+        .collect();
+    let metadata = Settings::new(connection)
+        .metadata_version()
+        .map_err(|source| Error::Setting { source })?;
+    Ok(quartz_domain::text::encode_hex(&Sha256::digest(
+        serde_json::to_vec(&(metadata, versions))?,
+    )))
+}
