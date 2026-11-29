@@ -10,6 +10,7 @@ use std::{
 struct Pending {
     commands: VecDeque<MainCommand>,
     fatal: Option<super::Worker>,
+    selfreg: Option<super::SelfregPublication>,
     capacity: usize,
     life: super::CaptureLife,
 }
@@ -32,6 +33,7 @@ impl MainChannel {
         let pending = Arc::new(Mutex::new(Pending {
             commands: VecDeque::new(),
             fatal: None,
+            selfreg: None,
             capacity,
             life: super::CaptureLife::default(),
         }));
@@ -91,6 +93,11 @@ impl MainCommand {
     }
 }
 impl MainSender {
+    pub(super) fn is_stopped(&self) -> bool {
+        self.pending
+            .upgrade()
+            .is_none_or(|pending| pending.lock().expect("main mailbox lock").life.is_stopped())
+    }
     pub(super) fn send(&self, command: MainCommand) -> Result<(), SendMainCommandError> {
         let shared = self
             .pending
@@ -102,6 +109,11 @@ impl MainSender {
         if let MainCommand::Fatal(worker) = command {
             pending.life.stop();
             pending.fatal.get_or_insert(worker);
+        } else if let MainCommand::Selfreg(mut publication) = command {
+            if let Some(previous) = &pending.selfreg {
+                publication.merge_intent(previous);
+            }
+            pending.selfreg = Some(publication);
         } else {
             // Append replacements at the tail to retain order relative to intervening effects.
             if let Some(index) = pending
@@ -159,6 +171,9 @@ impl MainReceiver {
         if let Some(worker) = pending.fatal.take() {
             return Ok(MainCommand::Fatal(worker));
         }
+        if let Some(publication) = pending.selfreg.take() {
+            return Ok(MainCommand::Selfreg(publication));
+        }
         if let Some(command) = pending.commands.pop_front() {
             return Ok(command);
         }
@@ -201,7 +216,7 @@ impl MainReceiver {
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
         let pending = self.pending.lock().expect("main mailbox lock");
-        pending.fatal.is_none() && pending.commands.is_empty()
+        pending.fatal.is_none() && pending.selfreg.is_none() && pending.commands.is_empty()
     }
 }
 

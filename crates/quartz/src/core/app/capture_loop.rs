@@ -69,12 +69,15 @@ pub(super) enum Settlement {
     },
 }
 enum CaptureWork {
+    Monitor(super::MonitorPlan),
     Shutdown(Shutdown),
     Observation(Observation),
     Feedback(Feedback),
 }
 
 pub(super) struct CaptureLoop {
+    pub monitor: Receiver<super::MonitorPlan>,
+    pub monitor_plan: Option<super::MonitorPlan>,
     pub core: CaptureCore,
     pub run: RunId,
     pub at: Timestamp,
@@ -133,6 +136,19 @@ impl CaptureLoop {
                     self.observe(observation, foreground.as_mut())?
                 }
                 CaptureWork::Feedback(feedback) => self.feedback(feedback)?,
+                CaptureWork::Monitor(plan) => {
+                    if self
+                        .monitor_plan
+                        .as_ref()
+                        .is_none_or(|previous| plan.version >= previous.version)
+                    {
+                        self.monitor_plan = if plan.snapshot.is_some() {
+                            Some(plan)
+                        } else {
+                            None
+                        };
+                    }
+                }
             }
         }
     }
@@ -147,6 +163,7 @@ impl CaptureLoop {
         select_biased! {
             recv(self.stop) -> stop => stop.map(CaptureWork::Shutdown).map_err(|_| RunCaptureLoopError::Receive { source: crossbeam_channel::RecvError }),
             recv(self.replies) -> reply => reply.map(CaptureWork::Feedback).map_err(|_| RunCaptureLoopError::Receive { source: crossbeam_channel::RecvError }),
+            recv(self.monitor) -> plan => plan.map(CaptureWork::Monitor).map_err(|_| RunCaptureLoopError::Receive { source: crossbeam_channel::RecvError }),
             recv(self.observed) -> observation => observation.map(CaptureWork::Observation).map_err(|_| RunCaptureLoopError::Receive { source: crossbeam_channel::RecvError }),
         }
     }
@@ -668,6 +685,8 @@ mod tests {
         let main = channel.sender;
         let commands = channel.receiver;
         let mut capture = CaptureLoop {
+            monitor: crossbeam_channel::never(),
+            monitor_plan: None,
             pending_control: None,
             discard_remaining: 0,
             core: started.core,
@@ -777,6 +796,8 @@ mod tests {
             .expect("rules")
             .snapshots();
         let mut capture = CaptureLoop {
+            monitor: crossbeam_channel::never(),
+            monitor_plan: None,
             pending_control: None,
             discard_remaining: 0,
             core: started.core,
@@ -959,6 +980,8 @@ mod tests {
         let main = channel.sender;
         let commands = channel.receiver;
         let mut capture = CaptureLoop {
+            monitor: crossbeam_channel::never(),
+            monitor_plan: None,
             core: started.core,
             run,
             at: at(20),
@@ -1052,6 +1075,8 @@ mod tests {
         let main = channel.sender;
         let _commands = channel.receiver;
         let mut capture = CaptureLoop {
+            monitor: crossbeam_channel::never(),
+            monitor_plan: None,
             core: started.core,
             run,
             at: at(0),
@@ -1154,6 +1179,8 @@ mod tests {
         let channel = crate::core::app::MainChannel::new(limits::MAIN_QUEUE_CAPACITY);
         let _commands = channel.receiver;
         let mut capture = CaptureLoop {
+            monitor: crossbeam_channel::never(),
+            monitor_plan: None,
             core: started.core,
             run,
             at: at(0),

@@ -109,6 +109,8 @@ pub(crate) struct Outcome {
 #[derive(Debug, Snafu)]
 #[snafu(module)]
 pub(crate) enum Error {
+    #[snafu(display("busy"))]
+    Busy,
     #[snafu(display("selfreg is disabled"))]
     Disabled,
     #[snafu(display("request_conflict"))]
@@ -138,6 +140,12 @@ pub(crate) enum Error {
     #[snafu(display("protocol clock is outside supported range"))]
     Clock {
         source: quartz_domain::capture::AdvanceTimeError,
+    },
+    #[snafu(display("could not resolve protocol logical day"))]
+    Context { source: crate::query::RunQueryError },
+    #[snafu(display("could not read protocol clock"))]
+    ReadClock {
+        source: crate::core::sources::ReadClockError,
     },
     #[snafu(display("protocol generation is outside storage range"))]
     Generation,

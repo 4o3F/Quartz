@@ -39,6 +39,7 @@ pub(crate) use workers::{JoinWorkersError, RequestShutdownError, StartWorkersErr
 /// Bounds final database settlement and worker joining, including SQLite's busy timeout.
 const WORKER_COUNT: usize = 2;
 const CONTROL_CAPACITY: usize = 1;
+const SELFREG_REQUEST_CAPACITY: usize = 32;
 /// Bounds database and capture notifications waiting for the main thread.
 const MAIN_NOTIFICATION_CAPACITY: usize = 1024;
 pub(crate) const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
@@ -65,6 +66,7 @@ impl From<ObservedEvent> for Observation {
 
 #[derive(Debug)]
 pub(crate) enum MainCommand {
+    Selfreg(SelfregPublication),
     ClockChanged,
     DayOffsetChanged {
         offset: crate::query::calendar::DayStartOffset,
@@ -99,6 +101,166 @@ enum Feedback {
     Events(Vec<CaptureEvent>),
     RulesChanged,
     Ended,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SelfregIntent {
+    Snapshot,
+    Notify,
+    OpenReview,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct SelfregPublication {
+    pub version: i64,
+    pub snapshot: Option<Arc<selfreg::Snapshot>>,
+    pub pending_count: usize,
+    pub intent: SelfregIntent,
+}
+impl SelfregPublication {
+    fn enabled(
+        snapshot: Arc<selfreg::Snapshot>,
+        intent: SelfregIntent,
+    ) -> Result<Self, selfreg::Error> {
+        let pending_count = snapshot
+            .ctdp
+            .chains()
+            .keys()
+            .chain(snapshot.ctdp.reservations().keys())
+            .try_fold(0, |count, id| {
+                snapshot
+                    .ctdp
+                    .pending(id)
+                    .map(|pending| count + pending.len())
+            })
+            .map_err(|source| selfreg::Error::Ctdp { source })?;
+        Ok(Self {
+            version: snapshot.last_event_id,
+            snapshot: Some(snapshot),
+            pending_count,
+            intent,
+        })
+    }
+    fn disabled(version: i64) -> Self {
+        Self {
+            version,
+            snapshot: None,
+            pending_count: 0,
+            intent: SelfregIntent::Snapshot,
+        }
+    }
+    fn merge_intent(&mut self, previous: &Self) {
+        if self.pending_count > 0 {
+            self.intent = match (previous.intent, self.intent) {
+                (SelfregIntent::OpenReview, _) | (_, SelfregIntent::OpenReview) => {
+                    SelfregIntent::OpenReview
+                }
+                (SelfregIntent::Notify, _) | (_, SelfregIntent::Notify) => SelfregIntent::Notify,
+                _ => SelfregIntent::Snapshot,
+            };
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct MonitorPlan {
+    pub version: i64,
+    pub snapshot: Option<Arc<selfreg::Snapshot>>,
+}
+struct MonitorPublisher {
+    sender: Sender<MonitorPlan>,
+    replace: Receiver<MonitorPlan>,
+}
+impl MonitorPublisher {
+    fn channel() -> (Self, Receiver<MonitorPlan>) {
+        let (sender, receiver) = crossbeam_channel::bounded(CONTROL_CAPACITY);
+        (
+            Self {
+                sender,
+                replace: receiver.clone(),
+            },
+            receiver,
+        )
+    }
+    fn publish(&self, plan: MonitorPlan) -> Result<(), SelfregAdmissionError> {
+        match self.sender.try_send(plan) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Disconnected(_)) => Err(SelfregAdmissionError::Disconnected),
+            Err(TrySendError::Full(plan)) => {
+                let _ = self.replace.try_recv();
+                self.sender
+                    .try_send(plan)
+                    .map_err(SelfregAdmissionError::from_send)
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "reserved for selfreg IPC and tray requests")
+)]
+pub(crate) enum SelfregAction {
+    Execute(Box<selfreg::Request>),
+    SetEnabled(crate::store::selfreg::Enablement),
+    OpenReview,
+}
+#[derive(Debug)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "reserved for selfreg IPC and tray replies")
+)]
+pub(crate) enum SelfregResponse {
+    Receipt(selfreg::Receipt),
+    State {
+        mode: crate::store::selfreg::Enablement,
+        version: i64,
+    },
+}
+struct SelfregRequest {
+    action: SelfregAction,
+    reply: Sender<Result<SelfregResponse, selfreg::Error>>,
+}
+#[derive(Debug, snafu::Snafu)]
+#[snafu(module)]
+pub(crate) enum SelfregAdmissionError {
+    #[snafu(display("busy"))]
+    Busy,
+    #[snafu(display("selfreg worker disconnected"))]
+    Disconnected,
+}
+impl SelfregAdmissionError {
+    fn from_send<T>(error: TrySendError<T>) -> Self {
+        match error {
+            TrySendError::Full(_) => Self::Busy,
+            TrySendError::Disconnected(_) => Self::Disconnected,
+        }
+    }
+}
+#[derive(Clone)]
+pub(crate) struct SelfregPort {
+    sender: Sender<SelfregRequest>,
+    life: CaptureLife,
+}
+impl SelfregPort {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "reserved for selfreg IPC and tray requests")
+    )]
+    pub(crate) fn submit(
+        &self,
+        action: SelfregAction,
+    ) -> Result<Receiver<Result<SelfregResponse, selfreg::Error>>, SelfregAdmissionError> {
+        if self.life.is_stopped() {
+            return Err(SelfregAdmissionError::Busy);
+        }
+        let (reply, receiver) = crossbeam_channel::bounded(CONTROL_CAPACITY);
+        self.sender
+            .try_send(SelfregRequest { action, reply })
+            .map_err(SelfregAdmissionError::from_send)?;
+        Ok(receiver)
+    }
 }
 #[derive(Debug)]
 struct Shutdown {

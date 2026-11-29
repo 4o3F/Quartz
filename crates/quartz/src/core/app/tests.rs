@@ -10,6 +10,449 @@ use crate::{
 use quartz_domain::capture::*;
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+mod selfreg_wiring {
+    use super::*;
+    use crate::core::app::{
+        self, MainCommand, SelfregAction, SelfregIntent, SelfregResponse, selfreg,
+    };
+    use crate::store::selfreg::Enablement;
+    use diesel::{QueryableByName, RunQueryDsl, sql_types::BigInt};
+    use quartz_protocols::{
+        ctdp,
+        signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis},
+    };
+
+    fn object(number: u64) -> ObjectId {
+        format!("00000000-0000-0000-0000-{number:012x}")
+            .parse()
+            .expect("object uuid")
+    }
+    fn uuid(number: u64) -> RequestId {
+        format!("00000000-0000-0000-0000-{number:012x}")
+            .parse()
+            .expect("request uuid")
+    }
+    fn definition(number: u64) -> ctdp::ChainDefinition {
+        ctdp::ChainDefinition {
+            version: 1,
+            id: object(number),
+            name: format!("Chain {number}"),
+            marker: "Desk".to_owned(),
+            task: ctdp::TaskSpec::Open,
+            observability: ctdp::Observability::OnComputer,
+            default_unit_type: None,
+            hierarchy: None,
+        }
+    }
+    fn command(number: u64, version: i64, action: ctdp::UserAction) -> SelfregAction {
+        SelfregAction::Execute(Box::new(selfreg::Request {
+            uuid: uuid(number),
+            expected_version: version,
+            command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+                request_uuid: uuid(number),
+                action,
+            })),
+        }))
+    }
+    fn start(directory: tempfile::TempDir) -> RuntimeFixture {
+        let store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        let clock = Arc::new(RuntimeClock::new());
+        let workers = app::Workers::start(
+            store,
+            metadata(),
+            clock.clone(),
+            Arc::new(|| {}),
+            create_foreground(),
+        )
+        .expect("workers");
+        RuntimeFixture {
+            directory,
+            workers,
+            clock,
+        }
+    }
+    fn runtime(mode: Enablement) -> RuntimeFixture {
+        let directory = tempfile::tempdir().expect("data directory");
+        let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        if mode == Enablement::Enabled {
+            store.set_selfreg_enabled(mode).expect("enable");
+        }
+        drop(store);
+        start(directory)
+    }
+    fn send(
+        runtime: &RuntimeFixture,
+        action: SelfregAction,
+    ) -> Result<SelfregResponse, selfreg::Error> {
+        runtime
+            .workers
+            .selfreg
+            .submit(action)
+            .expect("admitted")
+            .recv_timeout(app::SHUTDOWN_TIMEOUT)
+            .expect("database reply")
+    }
+    fn publication(runtime: &RuntimeFixture) -> app::SelfregPublication {
+        let deadline = std::time::Instant::now() + app::SHUTDOWN_TIMEOUT;
+        loop {
+            match runtime
+                .workers
+                .commands
+                .recv_deadline(deadline)
+                .expect("main publication")
+            {
+                MainCommand::Selfreg(publication) => return publication,
+                MainCommand::Fatal(worker) => panic!("{worker} failed"),
+                _ => {}
+            }
+        }
+    }
+    #[derive(QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = BigInt)]
+        count: i64,
+    }
+    fn count(directory: &tempfile::TempDir, table: &str) -> i64 {
+        use diesel::Connection;
+        let mut connection = diesel::SqliteConnection::establish(
+            DataDirectory::new(directory.path())
+                .database()
+                .to_str()
+                .expect("path"),
+        )
+        .expect("inspection");
+        diesel::sql_query(format!("SELECT count(*) AS count FROM {table}"))
+            .get_result::<Count>(&mut connection)
+            .expect("row count")
+            .count
+    }
+
+    #[test]
+    fn disabled_startup_creates_no_protocol_data_or_publication() {
+        let runtime = runtime(Enablement::Disabled);
+        assert!(matches!(
+            send(
+                &runtime,
+                command(101, 0, ctdp::UserAction::CreateChain(definition(1)))
+            ),
+            Err(selfreg::Error::Disabled)
+        ));
+        assert!(
+            !runtime
+                .workers
+                .commands
+                .try_iter()
+                .any(|command| matches!(command, MainCommand::Selfreg(_) | MainCommand::Fatal(_)))
+        );
+        let directory = runtime.shutdown();
+        for table in [
+            "protocol_objects",
+            "protocol_events",
+            "protocol_requests",
+            "external_sources",
+        ] {
+            assert_eq!(count(&directory, table), 0);
+        }
+    }
+
+    #[test]
+    fn runtime_exposes_selfreg_port_through_fake_platform_ports() {
+        run_runtime_test(|| {
+            let directory = tempfile::tempdir().expect("isolated runtime");
+            let ports = RuntimePortsFixture::new(StartTestPipe::Succeed).ports;
+            let runtime = app::CoreRuntime::start(&DataDirectory::new(directory.path()), ports)
+                .expect("runtime");
+            let response = runtime
+                .selfreg()
+                .submit(SelfregAction::SetEnabled(Enablement::Enabled))
+                .expect("admit")
+                .recv_timeout(app::SHUTDOWN_TIMEOUT)
+                .expect("reply")
+                .expect("enable");
+            assert!(matches!(
+                response,
+                SelfregResponse::State {
+                    mode: Enablement::Enabled,
+                    version: 0
+                }
+            ));
+            runtime
+                .shutdown(app::RuntimeExit::Shutdown)
+                .expect("shutdown");
+        });
+    }
+
+    #[test]
+    fn requests_publish_and_runtime_enablement_preserves_history() {
+        let runtime = runtime(Enablement::Disabled);
+        assert!(matches!(
+            send(&runtime, SelfregAction::SetEnabled(Enablement::Enabled)).expect("enable"),
+            SelfregResponse::State {
+                mode: Enablement::Enabled,
+                version: 0
+            }
+        ));
+        assert_eq!(publication(&runtime).version, 0);
+        let response = send(
+            &runtime,
+            command(101, 0, ctdp::UserAction::CreateChain(definition(1))),
+        )
+        .expect("create");
+        let SelfregResponse::Receipt(receipt) = response else {
+            panic!("receipt");
+        };
+        assert_eq!(receipt.state_version, 1);
+        let enabled = publication(&runtime);
+        assert!(
+            enabled
+                .snapshot
+                .expect("snapshot")
+                .ctdp
+                .chains()
+                .contains_key(&object(1))
+        );
+        send(&runtime, SelfregAction::SetEnabled(Enablement::Disabled)).expect("disable");
+        assert!(publication(&runtime).snapshot.is_none());
+        assert!(matches!(
+            send(
+                &runtime,
+                command(102, 1, ctdp::UserAction::CreateChain(definition(2)))
+            ),
+            Err(selfreg::Error::Disabled)
+        ));
+        send(&runtime, SelfregAction::SetEnabled(Enablement::Enabled)).expect("reenable");
+        let reloaded = publication(&runtime);
+        assert_eq!(reloaded.version, 1);
+        assert_eq!(reloaded.snapshot.expect("reloaded").ctdp.chains().len(), 1);
+        send(
+            &runtime,
+            command(103, 1, ctdp::UserAction::CreateChain(definition(2))),
+        )
+        .expect("new command");
+        assert_eq!(publication(&runtime).version, 2);
+        let directory = runtime.shutdown();
+        assert_eq!(count(&directory, "protocol_events"), 2);
+        assert_eq!(count(&directory, "protocol_requests"), 2);
+    }
+
+    #[test]
+    fn enabled_startup_replays_and_disabled_startup_does_not_read_event_payloads() {
+        let runtime = runtime(Enablement::Enabled);
+        assert_eq!(publication(&runtime).version, 0);
+        send(
+            &runtime,
+            command(101, 0, ctdp::UserAction::CreateChain(definition(1))),
+        )
+        .expect("create");
+        publication(&runtime);
+        let runtime = start(runtime.shutdown());
+        assert_eq!(publication(&runtime).version, 1);
+        let directory = runtime.shutdown();
+        let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        store
+            .set_selfreg_enabled(Enablement::Disabled)
+            .expect("disable");
+        store.with_selfreg_writer(|connection| {
+            diesel::sql_query("UPDATE protocol_events SET payload=json_set(payload,'$.version',2)")
+                .execute(connection)
+                .expect("future payload");
+        });
+        drop(store);
+        let runtime = start(directory);
+        assert!(matches!(
+            send(
+                &runtime,
+                command(102, 1, ctdp::UserAction::CreateChain(definition(2)))
+            ),
+            Err(selfreg::Error::Disabled)
+        ));
+        let directory = runtime.shutdown();
+        assert_eq!(count(&directory, "protocol_events"), 1);
+    }
+
+    #[test]
+    fn full_request_queue_and_stopped_port_return_busy_without_waiting() {
+        let (sender, receiver) = crossbeam_channel::bounded(app::SELFREG_REQUEST_CAPACITY);
+        let life = app::CaptureLife::default();
+        let port = app::SelfregPort {
+            sender,
+            life: life.clone(),
+        };
+        let replies: Vec<_> = (0..app::SELFREG_REQUEST_CAPACITY)
+            .map(|_| port.submit(SelfregAction::OpenReview).expect("space"))
+            .collect();
+        assert!(matches!(
+            port.submit(SelfregAction::OpenReview),
+            Err(app::SelfregAdmissionError::Busy)
+        ));
+        assert_eq!(receiver.len(), app::SELFREG_REQUEST_CAPACITY);
+        drop(receiver);
+        assert!(matches!(
+            port.submit(SelfregAction::OpenReview),
+            Err(app::SelfregAdmissionError::Disconnected)
+        ));
+        life.stop();
+        assert!(matches!(
+            port.submit(SelfregAction::OpenReview),
+            Err(app::SelfregAdmissionError::Busy)
+        ));
+        assert!(replies.into_iter().all(|reply| reply.try_recv().is_err()));
+    }
+
+    #[test]
+    fn full_main_queue_coalesces_latest_snapshot_and_retains_review_intent() {
+        let channel = app::MainChannel::new(1);
+        let port = app::MainPort {
+            sender: channel.sender,
+            wake: Arc::new(|| {}),
+        };
+        port.send(MainCommand::ClockChanged)
+            .expect("ordinary queue full");
+        for version in 1..=3 {
+            port.send(MainCommand::Selfreg(app::SelfregPublication {
+                version,
+                snapshot: Some(Arc::new(selfreg::Snapshot::default())),
+                pending_count: version as usize,
+                intent: if version == 1 {
+                    SelfregIntent::OpenReview
+                } else {
+                    SelfregIntent::Snapshot
+                },
+            }))
+            .expect("reserved coalescing slot");
+        }
+        let MainCommand::Selfreg(publication) = channel.receiver.try_recv().expect("publication")
+        else {
+            panic!("selfreg");
+        };
+        assert_eq!(publication.version, 3);
+        assert_eq!(publication.pending_count, 3);
+        assert_eq!(publication.intent, SelfregIntent::OpenReview);
+        assert!(matches!(
+            channel.receiver.try_recv(),
+            Ok(MainCommand::ClockChanged)
+        ));
+        assert!(channel.receiver.is_empty());
+    }
+
+    #[test]
+    fn coalesced_publication_contains_every_pending_judgment() {
+        use crate::core::sources::ClockReader;
+        let runtime = runtime(Enablement::Enabled);
+        publication(&runtime);
+        send(
+            &runtime,
+            command(101, 0, ctdp::UserAction::CreateChain(definition(1))),
+        )
+        .expect("create");
+        send(
+            &runtime,
+            command(
+                102,
+                1,
+                ctdp::UserAction::Start {
+                    object: object(1),
+                    goal: None,
+                    unit_type: None,
+                },
+            ),
+        )
+        .expect("start");
+        for (number, version) in [(103, 2), (104, 3)] {
+            let at = runtime
+                .clock
+                .read()
+                .expect("clock")
+                .utc
+                .get()
+                .as_millisecond();
+            let request = selfreg::Request {
+                uuid: uuid(number),
+                expected_version: version,
+                command: selfreg::Command::Ctdp(ctdp::Command::Signal(Signal {
+                    source: SignalSource::User,
+                    kind: SignalKind::ReportSuspected,
+                    object: Some(object(1)),
+                    at: UtcMillis::new(at),
+                    request_uuid: uuid(number),
+                    evidence: Evidence::None,
+                })),
+            };
+            send(&runtime, SelfregAction::Execute(Box::new(request))).expect("report");
+        }
+        let latest = publication(&runtime);
+        assert_eq!(latest.version, 4);
+        assert_eq!(latest.pending_count, 2);
+        assert_eq!(latest.intent, SelfregIntent::Notify);
+        assert_eq!(
+            latest
+                .snapshot
+                .expect("snapshot")
+                .ctdp
+                .pending(&object(1))
+                .expect("pending")
+                .len(),
+            2
+        );
+        send(&runtime, SelfregAction::OpenReview).expect("open review");
+        assert_eq!(publication(&runtime).intent, SelfregIntent::OpenReview);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn monitor_plan_is_bounded_replaceable_and_cleared_on_disable() {
+        let (publisher, receiver) = app::MonitorPublisher::channel();
+        for version in 1..=20 {
+            publisher
+                .publish(app::MonitorPlan {
+                    version,
+                    snapshot: Some(Arc::new(selfreg::Snapshot::default())),
+                })
+                .expect("latest plan");
+            assert_eq!(receiver.len(), 1);
+        }
+        assert_eq!(receiver.try_recv().expect("latest").version, 20);
+        publisher
+            .publish(app::MonitorPlan {
+                version: 20,
+                snapshot: None,
+            })
+            .expect("clear");
+        assert!(receiver.try_recv().expect("disabled").snapshot.is_none());
+    }
+
+    #[test]
+    fn shutdown_finishes_with_pending_selfreg_requests_and_a_stalled_main_thread() {
+        use crate::core::sources::ClockReader;
+        let runtime = runtime(Enablement::Enabled);
+        let port = runtime.workers.selfreg.clone();
+        let mut replies = Vec::new();
+        for _ in 0..app::SELFREG_REQUEST_CAPACITY {
+            match port.submit(SelfregAction::OpenReview) {
+                Ok(reply) => replies.push(reply),
+                Err(app::SelfregAdmissionError::Busy) => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
+        runtime
+            .workers
+            .request_shutdown(runtime.clock.read().expect("clock"), RunEndReason::UserExit)
+            .expect("shutdown");
+        assert!(matches!(
+            port.submit(SelfregAction::OpenReview),
+            Err(app::SelfregAdmissionError::Busy)
+        ));
+        runtime.workers.join().expect("bounded shutdown");
+        for reply in replies {
+            assert!(!matches!(
+                reply.try_recv(),
+                Err(crossbeam_channel::TryRecvError::Empty)
+            ));
+        }
+    }
+}
+
 /// Real worker threads use this clock while scripted sources advance capture time.
 struct RuntimeClock {
     origin: std::time::Instant,
@@ -392,6 +835,8 @@ fn resume_notifications_create_only_one_clock_segment() {
         .expect("rules")
         .snapshots();
     let mut capture = CaptureLoop {
+        monitor: crossbeam_channel::never(),
+        monitor_plan: None,
         pending_control: None,
         discard_remaining: 0,
         core: started.core,

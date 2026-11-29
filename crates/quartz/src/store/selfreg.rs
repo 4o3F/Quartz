@@ -23,6 +23,45 @@ use snafu::Snafu;
 
 pub(crate) const PAYLOAD_VERSION: u32 = 1;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Enablement {
+    Enabled,
+    Disabled,
+}
+
+impl super::Store {
+    pub(crate) fn with_selfreg_writer<T>(
+        &mut self,
+        execute: impl FnOnce(&mut SqliteConnection) -> T,
+    ) -> T {
+        execute(&mut self.writer)
+    }
+
+    pub(crate) fn selfreg_enabled(&mut self) -> Result<bool, Error> {
+        enabled(&mut self.writer)
+    }
+
+    pub(crate) fn set_selfreg_enabled(&mut self, mode: Enablement) -> Result<(), Error> {
+        use super::{schema::settings, settings::SettingKey};
+        self.writer.immediate_transaction(|connection| {
+            let value = match mode {
+                Enablement::Enabled => "true",
+                Enablement::Disabled => "false",
+            };
+            diesel::insert_into(settings::table)
+                .values((
+                    settings::key.eq(SettingKey::SelfregEnabled.as_str()),
+                    settings::value.eq(value),
+                ))
+                .on_conflict(settings::key)
+                .do_update()
+                .set(settings::value.eq(value))
+                .execute(connection)?;
+            Ok(())
+        })
+    }
+}
+
 #[derive(Debug, Snafu)]
 #[snafu(module)]
 pub(crate) enum Error {

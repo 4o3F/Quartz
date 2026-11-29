@@ -181,6 +181,7 @@ pub(crate) struct CoreProcess {
     power: process::PowerChecks,
     ui_open_started: Option<std::time::Instant>,
     capture: Option<CaptureState>,
+    selfreg: Option<crate::core::app::SelfregPublication>,
     persistence: PersistenceState,
     untriggered_changes: u64,
     summary: Option<crate::ipc::summary::SummaryPort>,
@@ -204,6 +205,7 @@ impl CoreProcess {
             power: Default::default(),
             ui_open_started: None,
             capture: None,
+            selfreg: None,
             persistence: PersistenceState::Ready,
             untriggered_changes: 0,
             summary: None,
@@ -587,6 +589,15 @@ impl CoreProcess {
         sources: &mut Sources,
     ) -> Result<(), WaitCoreEventsError> {
         match command {
+            MainCommand::Selfreg(publication) => {
+                if self
+                    .selfreg
+                    .as_ref()
+                    .is_none_or(|previous| publication.version >= previous.version)
+                {
+                    self.selfreg = Some(publication);
+                }
+            }
             MainCommand::ClockChanged => {
                 self.refresh_logical_day(status, RefreshLogicalDay::ResetZone)
             }

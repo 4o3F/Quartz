@@ -77,6 +77,7 @@ pub(crate) struct Workers {
     pub writes: crate::persistence::dispatch::WritePort,
     pub queries: crate::query::dispatch::QueryPort,
     pub versions: crate::query::versions::VersionPort,
+    pub selfreg: super::SelfregPort,
     shutdown: Sender<Shutdown>,
     finished: Receiver<()>,
     completed: Receiver<Result<(), RunWorkerError>>,
@@ -96,6 +97,7 @@ struct WorkerChannels {
     observations: Channel<Observation>,
     database: Channel<DatabaseCommand>,
     feedback: Channel<Feedback>,
+    selfreg: Channel<super::SelfregRequest>,
     main: super::MainChannel,
     shutdown: Channel<Shutdown>,
     completed: Channel<Result<(), RunWorkerError>>,
@@ -108,6 +110,7 @@ impl WorkerChannels {
             observations: Channel::bounded(limits::MAIN_QUEUE_CAPACITY),
             database: Channel::bounded(CONTROL_CAPACITY),
             feedback: Channel::bounded(limits::WRITE_QUEUE_CAPACITY),
+            selfreg: Channel::bounded(super::SELFREG_REQUEST_CAPACITY),
             main: super::MainChannel::new(super::MAIN_NOTIFICATION_CAPACITY),
             shutdown: Channel::bounded(CONTROL_CAPACITY),
             completed: Channel::bounded(WORKER_COUNT),
@@ -237,6 +240,7 @@ impl Workers {
             clock,
         } = startup;
         let queries = crate::query::dispatch::QueryChannel::new();
+        let (monitor, monitor_plans) = super::MonitorPublisher::channel();
         let user_writes = crate::persistence::dispatch::WriteChannel::new();
         let crate::query::versions::VersionChannel {
             publisher: versions,
@@ -244,6 +248,8 @@ impl Workers {
         } = crate::query::versions::VersionPublisher::open(&mut store, registry.snapshots())
             .map_err(|source| StartWorkersError::Query { source })?;
         let capture = CaptureLoop {
+            monitor: monitor_plans,
+            monitor_plan: None,
             pending_control: None,
             discard_remaining: 0,
             core: started.core,
@@ -260,6 +266,9 @@ impl Workers {
             clock: Arc::clone(&clock),
         };
         let database = DatabaseLoop {
+            selfreg: None,
+            selfreg_requests: channels.selfreg.receiver.clone(),
+            monitor,
             store,
             runner: Default::default(),
             persistence,
@@ -285,6 +294,10 @@ impl Workers {
             queries: queries.port,
             writes: user_writes.port,
             versions: version_updates,
+            selfreg: super::SelfregPort {
+                sender: channels.selfreg.sender.clone(),
+                life: channels.main.receiver.capture_life(),
+            },
             shutdown: channels.shutdown.sender.clone(),
             finished: channels.finished.receiver.clone(),
             completed: channels.completed.receiver.clone(),

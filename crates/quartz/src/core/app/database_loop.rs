@@ -44,6 +44,16 @@ pub(crate) enum RunDatabaseLoopError {
     Query { source: crate::query::RunQueryError },
     #[snafu(display("could not shut down database worker"))]
     Shutdown { source: Box<ShutdownDatabaseError> },
+    #[snafu(display("could not initialize selfreg state"))]
+    Selfreg {
+        source: Box<crate::core::app::selfreg::Error>,
+    },
+    #[snafu(display("could not publish monitor plan"))]
+    Monitor {
+        source: crate::core::app::SelfregAdmissionError,
+    },
+    #[snafu(display("committed selfreg rule publication failed"))]
+    SelfregPublication,
 }
 impl From<SendMainCommandError> for RunDatabaseLoopError {
     fn from(source: SendMainCommandError) -> Self {
@@ -86,6 +96,9 @@ pub(super) enum StartupPurge {
 }
 
 pub(super) struct DatabaseLoop {
+    pub selfreg: Option<super::selfreg::Selfreg>,
+    pub selfreg_requests: Receiver<super::SelfregRequest>,
+    pub monitor: super::MonitorPublisher,
     // Release any active read snapshot before closing the writer connection.
     pub runner: crate::query::runner::QueryRunner,
     pub store: Store,
@@ -102,6 +115,7 @@ pub(super) struct DatabaseLoop {
     pub title_purge_queued: Arc<std::sync::atomic::AtomicBool>,
 }
 enum DatabaseInput {
+    Selfreg(super::SelfregRequest),
     Write(Option<DatabaseCommand>),
     Query(crate::query::dispatch::QueryCommand),
     UserWrite(crate::persistence::dispatch::WriteCommand),
@@ -116,6 +130,230 @@ enum DrainProgress {
     Waiting,
 }
 impl DatabaseLoop {
+    fn publish_selfreg(
+        &self,
+        publication: super::SelfregPublication,
+    ) -> Result<(), RunDatabaseLoopError> {
+        self.monitor
+            .publish(super::MonitorPlan {
+                version: publication.version,
+                snapshot: publication.snapshot.clone(),
+            })
+            .map_err(|source| RunDatabaseLoopError::Monitor { source })?;
+        self.main.send(MainCommand::Selfreg(publication))?;
+        Ok(())
+    }
+
+    fn refresh_selfreg(
+        &mut self,
+    ) -> Result<Option<super::SelfregPublication>, super::selfreg::Error> {
+        if self.store.selfreg_enabled()? {
+            if self.selfreg.is_none() {
+                let service = self
+                    .store
+                    .with_selfreg_writer(super::selfreg::Selfreg::load)?;
+                let snapshot = service.snapshot()?;
+                let mut publication =
+                    super::SelfregPublication::enabled(snapshot, super::SelfregIntent::Snapshot)?;
+                if publication.pending_count > 0 {
+                    publication.intent = super::SelfregIntent::Notify;
+                }
+                self.selfreg = Some(service);
+                return Ok(Some(publication));
+            }
+        } else if let Some(service) = self.selfreg.take() {
+            return Ok(Some(super::SelfregPublication::disabled(
+                service.snapshot()?.last_event_id,
+            )));
+        }
+        Ok(None)
+    }
+
+    fn sync_selfreg(&mut self) -> Result<(), RunDatabaseLoopError> {
+        if let Some(publication) =
+            self.refresh_selfreg()
+                .map_err(|source| RunDatabaseLoopError::Selfreg {
+                    source: Box::new(source),
+                })?
+        {
+            self.publish_selfreg(publication)?;
+        }
+        Ok(())
+    }
+
+    fn selfreg_context(
+        &mut self,
+    ) -> Result<quartz_protocols::ctdp::Context, super::selfreg::Error> {
+        use crate::query::{RunQueryError, calendar::DayCalendar};
+        use quartz_protocols::{ctdp, signal::UtcMillis};
+        let at = self
+            .now()
+            .map_err(|source| super::selfreg::Error::ReadClock { source })?
+            .utc
+            .get();
+        let offset =
+            self.store
+                .day_start_offset()
+                .map_err(|source| super::selfreg::Error::Storage {
+                    source: crate::store::selfreg::Error::Setting { source },
+                })?;
+        let zone = RunQueryError::system_time_zone(jiff::tz::TimeZone::try_system)
+            .map_err(|source| super::selfreg::Error::Context { source })?;
+        let date = DayCalendar::current_date_in_zone(at, offset, zone.clone())
+            .map_err(|source| super::selfreg::Error::Context { source })?;
+        let range = DayCalendar::range_in_zone(date, offset, zone)
+            .map_err(|source| super::selfreg::Error::Context { source })?;
+        Ok(ctdp::Context {
+            at: UtcMillis::new(at.as_millisecond()),
+            logical_day: ctdp::LogicalDay {
+                date: date.to_string(),
+                start: UtcMillis::new(range.start),
+                end: UtcMillis::new(range.end),
+            },
+        })
+    }
+
+    fn execute_selfreg(
+        &mut self,
+        action: super::SelfregAction,
+    ) -> Result<(super::SelfregResponse, Option<super::SelfregPublication>), super::selfreg::Error>
+    {
+        use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
+        use crate::store::selfreg::Enablement;
+        match action {
+            SelfregAction::SetEnabled(mode) => {
+                let publication = match mode {
+                    Enablement::Enabled => {
+                        let loaded = if self.selfreg.is_none() {
+                            Some(self.store.with_selfreg_writer(selfreg::Selfreg::load)?)
+                        } else {
+                            None
+                        };
+                        self.store.set_selfreg_enabled(mode)?;
+                        if let Some(service) = loaded {
+                            let snapshot = service.snapshot()?;
+                            self.selfreg = Some(service);
+                            let mut publication =
+                                SelfregPublication::enabled(snapshot, SelfregIntent::Snapshot)?;
+                            if publication.pending_count > 0 {
+                                publication.intent = SelfregIntent::Notify;
+                            }
+                            Some(publication)
+                        } else {
+                            None
+                        }
+                    }
+                    Enablement::Disabled => {
+                        self.store.set_selfreg_enabled(mode)?;
+                        self.selfreg
+                            .take()
+                            .map(|service| {
+                                service.snapshot().map(|snapshot| {
+                                    SelfregPublication::disabled(snapshot.last_event_id)
+                                })
+                            })
+                            .transpose()?
+                    }
+                };
+                let version = match &publication {
+                    Some(publication) => publication.version,
+                    None => self
+                        .store
+                        .with_selfreg_writer(crate::store::selfreg::last_event_id)?,
+                };
+                Ok((SelfregResponse::State { mode, version }, publication))
+            }
+            SelfregAction::Execute(request) => {
+                if self.selfreg.is_none() {
+                    return Err(selfreg::Error::Disabled);
+                }
+                let context = self.selfreg_context()?;
+                let service = self.selfreg.as_mut().ok_or(selfreg::Error::Disabled)?;
+                let outcome = self.store.with_selfreg_writer(|connection| {
+                    service.handle(connection, &mut self.registry, *request, &context)
+                })?;
+                let publication = outcome
+                    .publication
+                    .map(|publication| {
+                        let mut publication = SelfregPublication::enabled(
+                            publication.snapshot,
+                            SelfregIntent::Snapshot,
+                        )?;
+                        if publication.pending_count > 0 {
+                            publication.intent = SelfregIntent::Notify;
+                        }
+                        Ok::<_, selfreg::Error>(publication)
+                    })
+                    .transpose()?;
+                Ok((SelfregResponse::Receipt(outcome.receipt), publication))
+            }
+            SelfregAction::OpenReview => {
+                let snapshot = self
+                    .selfreg
+                    .as_ref()
+                    .ok_or(selfreg::Error::Disabled)?
+                    .snapshot()?;
+                let publication = SelfregPublication::enabled(snapshot, SelfregIntent::OpenReview)?;
+                Ok((
+                    SelfregResponse::State {
+                        mode: Enablement::Enabled,
+                        version: publication.version,
+                    },
+                    Some(publication),
+                ))
+            }
+        }
+    }
+
+    fn selfreg_command(
+        &mut self,
+        request: super::SelfregRequest,
+    ) -> Result<(), RunDatabaseLoopError> {
+        loop {
+            if self.main.sender.is_stopped()
+                || self.persistence.writer().shutdown().is_some()
+                || matches!(self.persistence.state(), PersistenceState::Failed { .. })
+            {
+                let _ = request.reply.try_send(Err(super::selfreg::Error::Busy));
+                return Ok(());
+            }
+            if self.persistence.state() == PersistenceState::Ready {
+                break;
+            }
+            let now = self
+                .now()
+                .map_err(|source| RunDatabaseLoopError::Clock { source })?;
+            self.flush_and_publish(now)?;
+        }
+        if !matches!(&request.action, super::SelfregAction::SetEnabled(_)) {
+            self.sync_selfreg()?;
+        }
+        self.store.limit_write_wait(COMMIT_HEADROOM);
+        let result = self.execute_selfreg(request.action);
+        self.store.limit_write_wait(Duration::MAX);
+        match result {
+            Ok((response, publication)) => {
+                let published = if let Some(publication) = publication {
+                    self.publish_selfreg(publication)
+                        .and_then(|()| self.publish_versions())
+                } else {
+                    Ok(())
+                };
+                let _ = request.reply.try_send(Ok(response));
+                published?;
+            }
+            Err(error) => {
+                let committed_failure =
+                    matches!(error, super::selfreg::Error::PublishCommitted { .. });
+                let _ = request.reply.try_send(Err(error));
+                if committed_failure {
+                    return Err(RunDatabaseLoopError::SelfregPublication);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn version_command(
         &mut self,
         command: crate::query::versions::VersionCommand,
@@ -204,6 +442,10 @@ impl DatabaseLoop {
         }
     }
     pub(super) fn run(&mut self) -> Result<(), RunDatabaseLoopError> {
+        if let Some(request) = self.persistence.writer().shutdown() {
+            return self.shutdown(request);
+        }
+        self.sync_selfreg()?;
         loop {
             if let Some(request) = self.persistence.writer().shutdown() {
                 return self.shutdown(request);
@@ -233,6 +475,10 @@ impl DatabaseLoop {
                 self.version_command(command)?;
                 continue;
             }
+            if let Ok(request) = self.selfreg_requests.try_recv() {
+                self.selfreg_command(request)?;
+                continue;
+            }
             if self.runner.is_running() {
                 self.runner
                     .step(&mut self.store)
@@ -247,6 +493,7 @@ impl DatabaseLoop {
                 continue;
             }
             match self.wait_for_input()? {
+                DatabaseInput::Selfreg(request) => self.selfreg_command(request)?,
                 DatabaseInput::Write(command) => {
                     if let DatabaseProgress::Ended = self.handle_command(command)? {
                         return Ok(());
@@ -306,6 +553,7 @@ impl DatabaseLoop {
             recv(self.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.user_writes) -> command => command.map(DatabaseInput::UserWrite).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.versions.requests) -> command => command.map(DatabaseInput::Versions).map_err(|_| RunDatabaseLoopError::Receive),
+            recv(self.selfreg_requests) -> request => request.map(DatabaseInput::Selfreg).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.queries) -> command => match command { Ok(command) => Ok(DatabaseInput::Query(command)), Err(_) => self.wait_for_writes() },
             default(wait) => Ok(DatabaseInput::Write(None)),
         }
@@ -319,6 +567,7 @@ impl DatabaseLoop {
             recv(self.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.user_writes) -> command => command.map(DatabaseInput::UserWrite).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.versions.requests) -> command => command.map(DatabaseInput::Versions).map_err(|_| RunDatabaseLoopError::Receive),
+            recv(self.selfreg_requests) -> request => request.map(DatabaseInput::Selfreg).map_err(|_| RunDatabaseLoopError::Receive),
             default(wait) => Ok(DatabaseInput::Write(None)),
         }
     }
@@ -459,6 +708,9 @@ impl DatabaseLoop {
         if let Some(wake) = &command.completion {
             wake.wake();
         }
+        if settings_changed {
+            self.sync_selfreg()?;
+        }
         Ok(())
     }
     fn run_startup_title_purge(&mut self) -> Result<(), RunDatabaseLoopError> {
@@ -510,6 +762,10 @@ impl DatabaseLoop {
         Ok(())
     }
     fn shutdown(&mut self, request: QueueShutdown) -> Result<(), RunDatabaseLoopError> {
+        while let Ok(request) = self.selfreg_requests.try_recv() {
+            let _ = request.reply.try_send(Err(super::selfreg::Error::Busy));
+        }
+        self.selfreg = None;
         self.flush_shutdown(request)
             .map_err(|source| RunDatabaseLoopError::Shutdown {
                 source: Box::new(source),
@@ -1403,6 +1659,9 @@ mod tests {
             Self {
                 _versions: port,
                 database: DatabaseLoop {
+                    selfreg: None,
+                    selfreg_requests: crossbeam_channel::never(),
+                    monitor: super::super::MonitorPublisher::channel().0,
                     registry,
                     queries: crossbeam_channel::never(),
                     user_writes: crossbeam_channel::never(),
