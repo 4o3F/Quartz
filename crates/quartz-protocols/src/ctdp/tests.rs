@@ -41,6 +41,7 @@ fn chain(id: u64, task: TaskSpec) -> ChainDefinition {
         observability: Observability::OnComputer,
         default_unit_type: Some("阅读".to_owned()),
         hierarchy: None,
+        monitor: Default::default(),
     }
 }
 
@@ -1323,4 +1324,38 @@ fn deterministic_random_sequences_replay_and_failed_commands_preserve_state() {
             harness.state
         );
     }
+}
+
+#[test]
+fn monitor_settings_default_for_old_definitions_and_validate_configured_durations() {
+    let definition = chain(1, TaskSpec::Open);
+    let mut legacy = serde_json::to_value(&definition).expect("definition");
+    legacy.as_object_mut().expect("object").remove("monitor");
+    assert_eq!(
+        serde_json::from_value::<ChainDefinition>(legacy).expect("legacy"),
+        definition
+    );
+    let mut configured = definition;
+    configured.monitor.grace = Duration::from_secs(2);
+    configured.monitor.conditions = vec![MonitorCondition::Away {
+        after: Duration::from_secs(9),
+    }];
+    configured.validate().expect("settings");
+    assert_eq!(
+        serde_json::from_str::<ChainDefinition>(
+            &serde_json::to_string(&configured).expect("serialize")
+        )
+        .expect("deserialize"),
+        configured
+    );
+    configured.monitor.grace = Duration::ZERO;
+    assert!(configured.validate().is_err());
+    configured.monitor.grace = Duration::from_secs(1);
+    configured.monitor.conditions.push(MonitorCondition::Away {
+        after: Duration::ZERO,
+    });
+    assert!(configured.validate().is_err());
+    configured.monitor.conditions.clear();
+    configured.monitor.version = 99;
+    assert!(configured.validate().is_err());
 }

@@ -674,7 +674,8 @@ fn deadline_events(
 }
 
 fn validate_evidence(source: &SignalSource, evidence: &Evidence) -> Result<(), Error> {
-    if let Evidence::FactRange { first, last } = evidence
+    if let Evidence::FactRange { first, last } | Evidence::AvailabilityRange { first, last } =
+        evidence
         && (first.get() == 0 || first > last || matches!(source, SignalSource::External(_)))
     {
         return Err(Error::InvalidSignal);

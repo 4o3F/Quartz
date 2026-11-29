@@ -255,6 +255,7 @@ impl Workers {
             committed_sequence: 0,
             monitor: monitor_plans,
             monitor_plan: None,
+            task_monitor: None,
             pending_control: None,
             discard_remaining: 0,
             core: started.core,

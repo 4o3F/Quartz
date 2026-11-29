@@ -257,7 +257,8 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             if *result == SettlementResult::Pending {
                 return Err(Error::InvalidSignal);
             }
-            if let Evidence::FactRange { first, last } = evidence
+            if let Evidence::FactRange { first, last } | Evidence::AvailabilityRange { first, last } =
+                evidence
                 && (first.get() == 0
                     || first > last
                     || matches!(metadata.source, SignalSource::External(_)))

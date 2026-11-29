@@ -147,6 +147,23 @@ pub(crate) struct Persistence {
     metadata: RunMetadata,
 }
 impl Persistence {
+    pub(crate) fn enable_monitor_evidence(&mut self) {
+        self.keys.enable_monitor_evidence();
+    }
+    pub(crate) fn disable_monitor_evidence(&mut self) {
+        self.keys.disable_monitor_evidence();
+    }
+    pub(crate) fn availability_evidence(
+        &self,
+        run: RunId,
+        first: quartz_domain::capture::RowId,
+        last: quartz_domain::capture::RowId,
+    ) -> Option<(u64, u64)> {
+        Some((
+            u64::try_from(self.keys.committed_availability(run, first)?).ok()?,
+            u64::try_from(self.keys.committed_availability(run, last)?).ok()?,
+        ))
+    }
     #[cfg(test)]
     pub(crate) fn window_count(&self) -> usize {
         self.keys.window_count()

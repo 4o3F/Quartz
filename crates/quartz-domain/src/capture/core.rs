@@ -17,7 +17,28 @@ use super::{
     limits,
 };
 use crate::rules::registry::{RuleSnapshot, SnapshotEpoch};
+use crate::{
+    rules::{Field, FieldSnapshot},
+    text::NfcText,
+};
 use std::collections::BTreeSet;
+
+pub struct MonitoringInput {
+    pub trusted: bool,
+    pub required_batch: u64,
+    pub interval: Option<RowId>,
+    pub fields: Option<FieldSnapshot>,
+    pub availability: Vec<super::OpenAvailability>,
+}
+impl std::fmt::Debug for MonitoringInput {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MonitoringInput")
+            .field("interval", &self.interval)
+            .field("availability", &self.availability.len())
+            .finish_non_exhaustive()
+    }
+}
 
 use super::{
     AdvanceTimeError,
@@ -93,6 +114,60 @@ pub struct CaptureCore {
     persisted_deadlines: BTreeSet<SchedulerKind>,
 }
 impl CaptureCore {
+    pub fn monitoring_input(&self) -> MonitoringInput {
+        let mut input = MonitoringInput {
+            trusted: !matches!(
+                self.phase,
+                Phase::Gap(_) | Phase::Ended | Phase::AwaitingSession { .. }
+            ),
+            required_batch: self.ledger.emitted.get(),
+            interval: None,
+            fields: None,
+            availability: self.availability.monitor_rows(),
+        };
+        let Some(row) = self.phase.interval() else {
+            return input;
+        };
+        let IntervalFact::Window { fields, .. } = row.fact else {
+            return input;
+        };
+        if fields.level == super::CaptureLevel::Excluded {
+            input.trusted = false;
+            return input;
+        }
+        let Some(Foreground::Window { facts, .. }) = self.tracker.current() else {
+            return input;
+        };
+        let mut snapshot = FieldSnapshot::default();
+        if let Some(exe) = facts.exe_name {
+            snapshot.text.insert(Field::ExeName, NfcText::new(&exe));
+        }
+        snapshot
+            .text
+            .insert(Field::IdentityKey, NfcText::new(&facts.app.key()));
+        snapshot
+            .text
+            .insert(Field::DisplayName, NfcText::new(&facts.display_name));
+        snapshot
+            .text
+            .insert(Field::WindowClass, NfcText::new(&facts.class));
+        if let Some(title) = fields.title {
+            snapshot.text.insert(Field::RawTitle, NfcText::new(&title));
+        }
+        if let Some(web) = &self.open_web {
+            snapshot.domain = web
+                .fields
+                .domain
+                .as_deref()
+                .and_then(|domain| crate::domain_name::DomainName::parse(domain).ok());
+            if let Some(title) = &web.fields.tab_title {
+                snapshot.text.insert(Field::TabTitle, NfcText::new(title));
+            }
+        }
+        input.interval = Some(row.id);
+        input.fields = Some(snapshot);
+        input
+    }
     /// Starts a run and its first segment, requesting session initialization before foreground capture.
     pub fn start(run: RunId, at: Timestamp) -> Result<StartedCapture, StartCaptureError> {
         at.validate_capture()

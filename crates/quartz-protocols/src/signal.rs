@@ -136,6 +136,7 @@ pub enum Observation {
 pub enum Evidence {
     None,
     FactRange { first: FactId, last: FactId },
+    AvailabilityRange { first: FactId, last: FactId },
     External { observation: Observation },
 }
 

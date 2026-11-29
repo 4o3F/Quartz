@@ -163,6 +163,34 @@ impl DatabaseLoop {
             if !deadline.is_current(&snapshot.ctdp) {
                 continue;
             }
+            if let super::deadlines::DeadlineOccurrence::Monitor(due) = &deadline.occurrence {
+                use quartz_protocols::signal::{Evidence, Signal, SignalKind, SignalSource};
+                let (reply, _receiver) = crossbeam_channel::bounded(1);
+                self.selfreg_command(super::SelfregRequest {
+                    action: super::SelfregAction::Monitor(Box::new(selfreg::MonitorCandidate {
+                        kind: due.kind,
+                        task: Some(due.task.clone()),
+                        committed_ids: None,
+                        barrier: selfreg::CaptureBarrier {
+                            run: quartz_domain::capture::RunId::new(due.run),
+                            sequence: due.sequence,
+                        },
+                        first: quartz_domain::capture::RowId::from_persisted(due.first),
+                        last: quartz_domain::capture::RowId::from_persisted(due.last),
+                        signal: Signal {
+                            source: SignalSource::Monitor,
+                            kind: SignalKind::ReportSuspected,
+                            object: Some(deadline.uuid.clone()),
+                            at: due.at,
+                            request_uuid: due.request_uuid.clone(),
+                            evidence: Evidence::None,
+                        },
+                        expected_version: snapshot.last_event_id,
+                    })),
+                    reply,
+                })?;
+                continue;
+            }
             let context =
                 self.selfreg_context()
                     .map_err(|source| RunDatabaseLoopError::Selfreg {
@@ -184,6 +212,7 @@ impl DatabaseLoop {
             let intent = match deadline.occurrence {
                 super::deadlines::DeadlineOccurrence::Task { .. } => SelfregIntent::TaskReady,
                 super::deadlines::DeadlineOccurrence::Reservation { .. } => SelfregIntent::Notify,
+                super::deadlines::DeadlineOccurrence::Monitor(_) => SelfregIntent::Notify,
             };
             let publication = match result {
                 Ok(outcome) => outcome
@@ -226,14 +255,54 @@ impl DatabaseLoop {
         } else {
             Vec::new()
         };
+        let monitoring = publication
+            .snapshot
+            .as_ref()
+            .map(|snapshot| {
+                super::selfreg::monitor::Plan::build(
+                    &mut self.store,
+                    snapshot,
+                    self.registry.snapshots().load(),
+                )
+            })
+            .transpose()
+            .map_err(|source| RunDatabaseLoopError::Selfreg {
+                source: Box::new(source),
+            })?;
+        if monitoring
+            .as_ref()
+            .is_some_and(super::selfreg::monitor::Plan::is_active)
+        {
+            self.persistence.enable_monitor_evidence();
+        } else {
+            self.persistence.disable_monitor_evidence();
+        }
         self.monitor
             .publish(super::MonitorPlan {
+                monitoring,
                 version: publication.version,
                 snapshot: publication.snapshot.clone(),
                 deadlines,
             })
             .map_err(|source| RunDatabaseLoopError::Monitor { source })?;
         self.main.send(MainCommand::Selfreg(publication))?;
+        Ok(())
+    }
+
+    fn refresh_monitoring(&mut self) -> Result<(), RunDatabaseLoopError> {
+        if let Some(service) = &self.selfreg {
+            let snapshot = service
+                .snapshot()
+                .map_err(|source| RunDatabaseLoopError::Selfreg {
+                    source: Box::new(source),
+                })?;
+            let publication =
+                super::SelfregPublication::enabled(snapshot, super::SelfregIntent::Snapshot)
+                    .map_err(|source| RunDatabaseLoopError::Selfreg {
+                        source: Box::new(source),
+                    })?;
+            self.publish_selfreg(publication)?;
+        }
         Ok(())
     }
 
@@ -411,7 +480,7 @@ impl DatabaseLoop {
 
     fn selfreg_command(
         &mut self,
-        request: super::SelfregRequest,
+        mut request: super::SelfregRequest,
     ) -> Result<(), RunDatabaseLoopError> {
         loop {
             if self.main.sender.is_stopped()
@@ -432,7 +501,7 @@ impl DatabaseLoop {
         if !matches!(&request.action, super::SelfregAction::SetEnabled(_)) {
             self.sync_selfreg()?;
         }
-        if let super::SelfregAction::Monitor(candidate) = &request.action {
+        if let super::SelfregAction::Monitor(candidate) = &mut request.action {
             let validation = candidate.validate().and_then(|()| {
                 if self.selfreg.is_none() {
                     Err(super::selfreg::Error::Disabled)
@@ -446,15 +515,65 @@ impl DatabaseLoop {
                 let _ = request.reply.try_send(Err(error));
                 return Ok(());
             }
+            if let Some(task) = &candidate.task {
+                let snapshot = self
+                    .selfreg
+                    .as_ref()
+                    .ok_or(RunDatabaseLoopError::Selfreg {
+                        source: Box::new(super::selfreg::Error::Disabled),
+                    })?
+                    .snapshot()
+                    .map_err(|source| RunDatabaseLoopError::Selfreg {
+                        source: Box::new(source),
+                    })?;
+                let current = candidate.signal.object.as_ref().and_then(|id| snapshot.ctdp.chains().get(id))
+                    .is_some_and(|chain| chain.generation == task.generation && matches!(&chain.phase,
+                        quartz_protocols::ctdp::ChainPhase::Running(session) if session.request_uuid == task.session));
+                let metadata_version = self.store.selfreg_metadata_version().map_err(|source| {
+                    RunDatabaseLoopError::Selfreg {
+                        source: Box::new(source.into()),
+                    }
+                })?;
+                if !current
+                    || task.rule_epoch != self.registry.snapshots().load().epoch().get()
+                    || task.metadata_version != metadata_version
+                {
+                    let _ = request
+                        .reply
+                        .try_send(Err(super::selfreg::Error::StaleMonitor));
+                    return Ok(());
+                }
+                candidate.expected_version = snapshot.last_event_id;
+            }
+            if candidate.kind == super::selfreg::CaptureFactKind::Availability {
+                candidate.committed_ids = self.persistence.availability_evidence(
+                    candidate.barrier.run,
+                    candidate.first,
+                    candidate.last,
+                );
+            }
             let facts = self
                 .store
-                .with_selfreg_writer(|connection| {
-                    crate::store::selfreg::capture_evidence(
-                        connection,
-                        candidate.barrier.run,
-                        candidate.first,
-                        candidate.last,
-                    )
+                .with_selfreg_writer(|connection| match candidate.kind {
+                    super::selfreg::CaptureFactKind::Interval => {
+                        crate::store::selfreg::capture_evidence(
+                            connection,
+                            candidate.barrier.run,
+                            candidate.first,
+                            candidate.last,
+                        )
+                    }
+                    super::selfreg::CaptureFactKind::Availability => {
+                        match candidate.committed_ids {
+                            Some((first, last)) => crate::store::selfreg::availability_evidence(
+                                connection,
+                                candidate.barrier.run,
+                                first,
+                                last,
+                            ),
+                            None => Ok(None),
+                        }
+                    }
                 })
                 .map_err(|source| RunDatabaseLoopError::Selfreg {
                     source: Box::new(source.into()),
@@ -515,7 +634,8 @@ impl DatabaseLoop {
         Ok(())
     }
     fn publish_versions(&mut self) -> Result<(), RunDatabaseLoopError> {
-        if self.store.has_committed_metadata() {
+        let metadata_changed = self.store.has_committed_metadata();
+        if metadata_changed {
             self.registry
                 .refresh_category_references(&mut self.store)
                 .map_err(|source| RunDatabaseLoopError::RefreshReferences { source })?;
@@ -526,6 +646,9 @@ impl DatabaseLoop {
             .map_err(|source| RunDatabaseLoopError::Query { source })?
         {
             self.main.send(MainCommand::DayOffsetChanged { offset })?;
+        }
+        if metadata_changed {
+            self.refresh_monitoring()?;
         }
         Ok(())
     }
@@ -851,6 +974,7 @@ impl DatabaseLoop {
                 result,
                 Ok(crate::persistence::dispatch::WriteResponse::Rules(_))
             ) {
+                self.refresh_monitoring()?;
                 self.feedback
                     .send(Feedback::RulesChanged)
                     .map_err(|_| RunDatabaseLoopError::Feedback)?;
@@ -917,6 +1041,7 @@ impl DatabaseLoop {
         let result = self.registry.run(&mut self.store, now.utc, command);
         self.publish_versions()?;
         if result.as_ref().is_ok_and(|result| result.event.is_some()) {
+            self.refresh_monitoring()?;
             self.feedback
                 .send(Feedback::RulesChanged)
                 .map_err(|_| RunDatabaseLoopError::Feedback)?;
@@ -1066,6 +1191,7 @@ mod tests {
                 observability: ctdp::Observability::OnComputer,
                 default_unit_type: None,
                 hierarchy: None,
+                monitor: Default::default(),
             }),
             ctdp::UserAction::Start {
                 object: object.clone(),
@@ -1091,6 +1217,9 @@ mod tests {
             .parse()
             .expect("request");
         let candidate = selfreg::MonitorCandidate {
+            kind: selfreg::CaptureFactKind::Interval,
+            task: None,
+            committed_ids: None,
             barrier: selfreg::CaptureBarrier {
                 run: RunId::new(1),
                 sequence: 2,
@@ -1143,6 +1272,147 @@ mod tests {
                 first: FactId::new(41),
                 last: FactId::new(41)
             }
+        );
+    }
+
+    #[test]
+    fn automatic_monitor_deadlines_use_the_barrier_and_reject_old_rule_plans() {
+        use super::super::{
+            SelfregAction,
+            deadlines::{DeadlineOccurrence, ProtocolDeadline},
+            selfreg,
+        };
+        use diesel::connection::SimpleConnection;
+        use quartz_protocols::{
+            ctdp,
+            signal::{Evidence, FactId, ObjectId, RequestId, UtcMillis},
+        };
+        let mut fixture = Fixture::new();
+        let db = &mut fixture.database;
+        db.store
+            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .expect("enable");
+        db.sync_selfreg().expect("load");
+        let object: ObjectId = "00000000-0000-0000-0000-000000000001"
+            .parse()
+            .expect("object");
+        let session: RequestId = "00000000-0000-0000-0000-000000000011"
+            .parse()
+            .expect("session");
+        for (index, action) in [
+            ctdp::UserAction::CreateChain(ctdp::ChainDefinition {
+                version: 1,
+                id: object.clone(),
+                name: "Desk".to_owned(),
+                marker: "Desk".to_owned(),
+                task: ctdp::TaskSpec::Open,
+                observability: ctdp::Observability::OnComputer,
+                default_unit_type: None,
+                hierarchy: None,
+                monitor: Default::default(),
+            }),
+            ctdp::UserAction::Start {
+                object: object.clone(),
+                goal: None,
+                unit_type: None,
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let uuid = if index == 1 {
+                session.clone()
+            } else {
+                "00000000-0000-0000-0000-000000000010"
+                    .parse()
+                    .expect("request")
+            };
+            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+                uuid: uuid.clone(),
+                expected_version: index as i64,
+                command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+                    request_uuid: uuid,
+                    action,
+                })),
+            })))
+            .expect("task");
+        }
+        let epoch = db.registry.snapshots().load().epoch().get();
+        let metadata = db.store.selfreg_metadata_version().expect("metadata");
+        let mut due = selfreg::monitor::Due {
+            task: selfreg::MonitorTaskRef {
+                session,
+                generation: 0,
+                rule_epoch: epoch + 1,
+                metadata_version: metadata,
+            },
+            run: 1,
+            sequence: 2,
+            kind: selfreg::CaptureFactKind::Interval,
+            first: 7,
+            last: 7,
+            at: UtcMillis::new(0),
+            request_uuid: "00000000-0000-0000-0000-000000000020"
+                .parse()
+                .expect("request"),
+        };
+        let ticket = |due: selfreg::monitor::Due| {
+            ProtocolDeadline::new(
+                1,
+                object.clone(),
+                0,
+                UtcMillis::new(0),
+                DeadlineOccurrence::Monitor(Box::new(due)),
+            )
+        };
+        db.deadline_commands(vec![ticket(due.clone())])
+            .expect("reject stale rules");
+        assert!(db.deferred_monitors.is_empty());
+        assert!(
+            db.selfreg
+                .as_ref()
+                .expect("service")
+                .snapshot()
+                .expect("snapshot")
+                .ctdp
+                .pending(&object)
+                .expect("pending")
+                .is_empty()
+        );
+        due.task.rule_epoch = epoch;
+        db.deadline_commands(vec![ticket(due.clone())])
+            .expect("defer until commit");
+        assert_eq!(db.deferred_monitors.len(), 1);
+        db.store.with_selfreg_writer(|connection| connection.batch_execute(
+            "INSERT INTO capture_runs(id,device_id,win_session_id,app_version,started_utc_ms,confirmed_utc_ms) VALUES(1,'test',7,'test',0,0);
+             INSERT INTO clock_segments(id,run_id,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(1,1,0,0,0,0);
+             INSERT INTO intervals(id,run_id,sequence,clock_segment_id,kind,no_foreground_reason,title_status,capture_level,session_key,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(41,1,7,1,2,1,2,1,7,0,0,0,0);"
+        )).expect("committed fact");
+        db.capture_committed.sequence = 2;
+        db.release_monitors().expect("write suspicion");
+        let snapshot = db
+            .selfreg
+            .as_ref()
+            .expect("service")
+            .snapshot()
+            .expect("snapshot");
+        assert_eq!(snapshot.ctdp.pending(&object).expect("pending").len(), 1);
+        assert_eq!(
+            snapshot.ctdp.pending(&object).expect("pending")[0].evidence,
+            Evidence::FactRange {
+                first: FactId::new(41),
+                last: FactId::new(41)
+            }
+        );
+        db.deadline_commands(vec![ticket(due)])
+            .expect("duplicate discarded");
+        assert_eq!(
+            db.selfreg
+                .as_ref()
+                .expect("service")
+                .snapshot()
+                .expect("snapshot"),
+            snapshot
         );
     }
 

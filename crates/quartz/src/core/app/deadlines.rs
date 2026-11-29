@@ -48,6 +48,7 @@ pub(super) enum SelfregPurpose {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum DeadlineOccurrence {
+    Monitor(Box<super::selfreg::monitor::Due>),
     Task { started_by: RequestId },
     Reservation { chain_generation: u64, stage: usize },
 }
@@ -70,6 +71,7 @@ impl ProtocolDeadline {
         occurrence: DeadlineOccurrence,
     ) -> Self {
         let purpose = match occurrence {
+            DeadlineOccurrence::Monitor(_) => SelfregPurpose::MonitorGrace,
             DeadlineOccurrence::Task { .. } => SelfregPurpose::TaskCompletion,
             DeadlineOccurrence::Reservation { .. } => SelfregPurpose::ReservationStage,
         };
@@ -90,6 +92,9 @@ impl ProtocolDeadline {
         }
     }
     pub(super) fn request_uuid(&self) -> RequestId {
+        if let DeadlineOccurrence::Monitor(due) = &self.occurrence {
+            return due.request_uuid.clone();
+        }
         let encoded = serde_json::to_vec(self).expect("deadline fields are json-safe");
         let digest = quartz_domain::text::encode_hex(&Sha256::digest(encoded));
         format!(
@@ -105,6 +110,13 @@ impl ProtocolDeadline {
     }
     pub(super) fn is_current(&self, state: &ctdp::State) -> bool {
         match &self.occurrence {
+            DeadlineOccurrence::Monitor(due) => {
+                state.chains().get(&self.uuid).is_some_and(|chain| {
+                    chain.generation == due.task.generation
+                        && matches!(&chain.phase,
+                    ctdp::ChainPhase::Running(session) if session.request_uuid == due.task.session)
+                })
+            }
             DeadlineOccurrence::Task { started_by } => {
                 state.chains().get(&self.uuid).is_some_and(|chain| {
                     let session = match &chain.phase {

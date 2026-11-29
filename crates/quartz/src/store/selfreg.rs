@@ -23,6 +23,65 @@ use snafu::Snafu;
 
 pub(crate) const PAYLOAD_VERSION: u32 = 1;
 
+pub(crate) fn availability_evidence(
+    connection: &mut SqliteConnection,
+    run: quartz_domain::capture::RunId,
+    first: u64,
+    last: u64,
+) -> Result<Option<quartz_protocols::signal::Evidence>, Error> {
+    use super::schema::availability_intervals as rows;
+    use quartz_protocols::signal::{Evidence, FactId};
+    let run = i64::try_from(run.get()).map_err(|_| Error::InvalidRecord)?;
+    let mut exists = |id: u64| -> Result<bool, Error> {
+        let id = i64::try_from(id).map_err(|_| Error::InvalidRecord)?;
+        Ok(rows::table
+            .filter(rows::run_id.eq(run))
+            .filter(rows::id.eq(id))
+            .select(rows::id.assume_not_null())
+            .first::<i64>(connection)
+            .optional()?
+            .is_some())
+    };
+    Ok(
+        if first > 0 && first <= last && exists(first)? && exists(last)? {
+            Some(Evidence::AvailabilityRange {
+                first: FactId::new(first),
+                last: FactId::new(last),
+            })
+        } else {
+            None
+        },
+    )
+}
+
+pub(crate) fn last_suspected_report(
+    connection: &mut SqliteConnection,
+    object: i64,
+    session: &RequestId,
+) -> Result<Option<RequestId>, Error> {
+    let start = protocol_events::table
+        .filter(protocol_events::object_id.eq(object))
+        .filter(protocol_events::request_uuid.eq(session.as_str()))
+        .filter(protocol_events::kind.eq(ProtocolEventKind::SessionStarted))
+        .select(protocol_events::id.assume_not_null())
+        .first::<i64>(connection)
+        .optional()?;
+    let Some(start) = start else {
+        return Ok(None);
+    };
+    let report = protocol_events::table
+        .filter(protocol_events::object_id.eq(object))
+        .filter(protocol_events::id.gt(start))
+        .filter(protocol_events::kind.eq(ProtocolEventKind::ViolationSuspected))
+        .order(protocol_events::id.desc())
+        .select(protocol_events::request_uuid)
+        .first::<String>(connection)
+        .optional()?;
+    report
+        .map(|uuid| uuid.parse().map_err(|_| Error::InvalidRecord))
+        .transpose()
+}
+
 pub(crate) fn capture_evidence(
     connection: &mut SqliteConnection,
     run: quartz_domain::capture::RunId,
@@ -71,6 +130,12 @@ impl super::Store {
 
     pub(crate) fn selfreg_enabled(&mut self) -> Result<bool, Error> {
         enabled(&mut self.writer)
+    }
+
+    pub(crate) fn selfreg_metadata_version(&mut self) -> Result<i64, Error> {
+        Settings::new(&mut self.writer)
+            .metadata_version()
+            .map_err(|source| Error::Setting { source })
     }
 
     pub(crate) fn set_selfreg_enabled(&mut self, mode: Enablement) -> Result<(), Error> {

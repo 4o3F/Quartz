@@ -28,6 +28,7 @@ use snafu::Snafu;
 use std::sync::Arc;
 
 mod fingerprint;
+pub(crate) mod monitor;
 
 pub(crate) const REPLAY_VERSION: u32 = 1;
 
@@ -78,11 +79,26 @@ impl CaptureBarrier {
 }
 #[derive(Debug, Clone)]
 pub(crate) struct MonitorCandidate {
+    pub kind: CaptureFactKind,
+    pub task: Option<MonitorTaskRef>,
+    pub(super) committed_ids: Option<(u64, u64)>,
     pub barrier: CaptureBarrier,
     pub first: RowId,
     pub last: RowId,
     pub signal: Signal,
     pub expected_version: i64,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum CaptureFactKind {
+    Interval,
+    Availability,
+}
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct MonitorTaskRef {
+    pub session: RequestId,
+    pub generation: u64,
+    pub rule_epoch: u64,
+    pub metadata_version: i64,
 }
 impl MonitorCandidate {
     pub(super) fn validate(&self) -> Result<(), Error> {
@@ -165,6 +181,12 @@ pub(crate) enum Error {
     StaleCapture,
     #[snafu(display("invalid monitor candidate"))]
     InvalidMonitor,
+    #[snafu(display("monitor plan is stale"))]
+    StaleMonitor,
+    #[snafu(display("could not read monitor categories"))]
+    MonitorCategories {
+        source: crate::store::categories::ExecuteCategoryCommandError,
+    },
     #[snafu(display("busy"))]
     Busy,
     #[snafu(display("selfreg is disabled"))]
@@ -370,6 +392,7 @@ impl Selfreg {
                     if !deadline.is_current(&current.ctdp) { return Err(Error::StaleDeadline); }
                     if context.at < deadline.at { return Err(Error::NotDue); }
                     match &deadline.occurrence {
+                        DeadlineOccurrence::Monitor(_) => return Err(Error::InvalidMonitor),
                         DeadlineOccurrence::Task { .. } => Vec::new(),
                         DeadlineOccurrence::Reservation { stage, .. } => {
                             ctdp::decide(&current.ctdp, &ctdp::Command::Deadline(ctdp::DeadlineCommand {
@@ -381,7 +404,13 @@ impl Selfreg {
                 Command::Monitor(candidate) => {
                     candidate.validate()?;
                     let mut signal = candidate.signal;
-                    signal.evidence = storage::capture_evidence(connection, candidate.barrier.run, candidate.first, candidate.last)?.ok_or(Error::BarrierPending)?;
+                    signal.evidence = match candidate.kind {
+                        CaptureFactKind::Interval => storage::capture_evidence(connection, candidate.barrier.run, candidate.first, candidate.last)?,
+                        CaptureFactKind::Availability => match candidate.committed_ids {
+                            Some((first, last)) => storage::availability_evidence(connection, candidate.barrier.run, first, last)?,
+                            None => None,
+                        },
+                    }.ok_or(Error::BarrierPending)?;
                     ctdp::decide(&current.ctdp, &ctdp::Command::Signal(signal), context)
                         .map_err(|source| Error::Ctdp { source })?.into_iter().map(Event::Ctdp).collect()
                 }

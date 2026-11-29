@@ -144,6 +144,9 @@ pub(super) struct AvailabilitySet {
     idle: IdleSuppression,
 }
 impl AvailabilitySet {
+    pub(super) fn monitor_rows(&self) -> Vec<OpenAvailability> {
+        self.rows.values().cloned().collect()
+    }
     pub(super) fn new(at: Timestamp) -> Self {
         Self {
             rows: BTreeMap::new(),

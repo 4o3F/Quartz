@@ -89,6 +89,7 @@ pub(super) struct CaptureLoop {
     pub committed_sequence: u64,
     pub monitor: Receiver<super::MonitorPlan>,
     pub monitor_plan: Option<super::MonitorPlan>,
+    pub task_monitor: Option<super::selfreg::monitor::Monitor>,
     pub core: CaptureCore,
     pub run: RunId,
     pub at: Timestamp,
@@ -147,7 +148,7 @@ impl CaptureLoop {
                     self.observe(observation, foreground.as_mut())?
                 }
                 CaptureWork::Feedback(feedback) => self.feedback(feedback)?,
-                CaptureWork::Monitor(plan) => {
+                CaptureWork::Monitor(mut plan) => {
                     if self
                         .monitor_plan
                         .as_ref()
@@ -161,11 +162,28 @@ impl CaptureLoop {
                         self.deadlines
                             .replace_protocol(plan.deadlines.clone())
                             .map_err(|source| RunCaptureLoopError::Deadline { source })?;
+                        match plan.monitoring.take() {
+                            Some(plan) => match &mut self.task_monitor {
+                                Some(monitor) => monitor.configure(plan, &mut self.deadlines),
+                                None => {
+                                    self.task_monitor = Some(super::selfreg::monitor::Monitor::new(
+                                        plan,
+                                        &mut self.deadlines,
+                                    ))
+                                }
+                            },
+                            None => {
+                                if let Some(monitor) = self.task_monitor.take() {
+                                    monitor.stop(&mut self.deadlines);
+                                }
+                            }
+                        }
                         self.monitor_plan = if plan.snapshot.is_some() {
                             Some(plan)
                         } else {
                             None
                         };
+                        self.monitor_turn(now)?;
                         self.protocol_turn(now)?;
                     }
                 }
@@ -397,6 +415,13 @@ impl CaptureLoop {
                 | CaptureEvent::SetTimedState(_)
                 | CaptureEvent::CancelTimedPolicy(_)
         );
+        let monitor_changed = !matches!(
+            observation.event,
+            CaptureEvent::Committed(_)
+                | CaptureEvent::BatchDiscarded(_)
+                | CaptureEvent::RegisterDeadline { .. }
+                | CaptureEvent::CancelDeadline(_)
+        );
         let followup = self.followup(&observation.event, observation.at);
         let event = self.normalize(observation.event);
         let step = self
@@ -409,6 +434,9 @@ impl CaptureLoop {
             .map_err(|source| RunCaptureLoopError::Step { source })?;
         self.at = observation.at;
         self.publish(step, observation.at, settlement)?;
+        if monitor_changed {
+            self.monitor_turn(observation.at)?;
+        }
         if self.monitor_plan.is_some() {
             self.protocol_turn(observation.at)?;
         }
@@ -568,10 +596,28 @@ impl CaptureLoop {
         }
         self.schedule_timer(now)
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "reserved for M monitor candidates")
-    )]
+    fn monitor_turn(&mut self, now: Timestamp) -> Result<(), RunCaptureLoopError> {
+        if self
+            .task_monitor
+            .as_ref()
+            .is_none_or(|monitor| !monitor.is_active())
+        {
+            return Ok(());
+        }
+        let input = self.core.monitoring_input();
+        let barrier = self.capture_barrier();
+        if let Some(monitor) = &mut self.task_monitor {
+            let due = monitor
+                .observe(input, now, barrier, &mut self.deadlines)
+                .map_err(|source| RunCaptureLoopError::Deadline { source })?;
+            if !due.is_empty() {
+                self.deadline_requests
+                    .publish(due)
+                    .map_err(|source| RunCaptureLoopError::ProtocolDeadline { source })?;
+            }
+        }
+        Ok(())
+    }
     pub(super) fn capture_barrier(&self) -> super::selfreg::CaptureBarrier {
         super::selfreg::CaptureBarrier {
             run: self.run,
@@ -760,6 +806,7 @@ mod tests {
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
+            task_monitor: None,
             pending_control: None,
             discard_remaining: 0,
             core: started.core,
@@ -875,6 +922,7 @@ mod tests {
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
+            task_monitor: None,
             pending_control: None,
             discard_remaining: 0,
             core: started.core,
@@ -1062,6 +1110,7 @@ mod tests {
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
+            task_monitor: None,
             core: started.core,
             run,
             at: at(20),
@@ -1160,6 +1209,7 @@ mod tests {
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
+            task_monitor: None,
             core: started.core,
             run,
             at: at(0),
@@ -1267,6 +1317,7 @@ mod tests {
             committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
+            task_monitor: None,
             core: started.core,
             run,
             at: at(0),

@@ -28,7 +28,7 @@ pub use browser::{
     BrowserStreamRef, BrowserTab, BrowserWindowState, WebLevel, link_browser_window,
     strip_browser_title_suffix,
 };
-pub use core::{CaptureCore, StartCaptureError, StartedCapture, StepCaptureError};
+pub use core::{CaptureCore, MonitoringInput, StartCaptureError, StartedCapture, StepCaptureError};
 pub use deadlines::{Deadline, DeadlineKind, DeadlineScheduler, SchedulerKind};
 pub use idle::{
     ExceptionGrant, IdleDecision, IdleException, IdlePolicy, IdleRecord, IdleSample, IdleStatus,

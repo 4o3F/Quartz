@@ -99,6 +99,28 @@ pub(crate) struct RunMetadata {
 pub(crate) struct CaptureKeys {
     runs: BTreeMap<RunId, RunKeys>,
     original_runs: Option<BTreeMap<RunId, Option<RunKeys>>>,
+    monitor_evidence: bool,
+}
+impl CaptureKeys {
+    pub(crate) fn enable_monitor_evidence(&mut self) {
+        self.monitor_evidence = true;
+    }
+    pub(crate) fn disable_monitor_evidence(&mut self) {
+        self.monitor_evidence = false;
+        for run in self.runs.values_mut() {
+            run.retired_availability.clear();
+        }
+    }
+    pub(crate) fn committed_availability(&self, run: RunId, row: RowId) -> Option<i64> {
+        if self.original_runs.is_some() {
+            return None;
+        }
+        let run = self.runs.get(&run)?;
+        run.availability
+            .get(&row)
+            .or_else(|| run.retired_availability.get(&row))
+            .map(|id| id.get())
+    }
 }
 #[derive(Debug, Clone, Default)]
 struct RunKeys {
@@ -108,6 +130,7 @@ struct RunKeys {
     intervals: BTreeMap<RowId, DbRowId>,
     web_intervals: BTreeMap<RowId, DbRowId>,
     availability: BTreeMap<RowId, DbRowId>,
+    retired_availability: BTreeMap<RowId, DbRowId>,
 }
 
 /// Borrowed transaction view. No mapping changes survive a failed transaction.

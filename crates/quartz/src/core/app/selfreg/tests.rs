@@ -34,6 +34,7 @@ fn chain(id: u64) -> ctdp::ChainDefinition {
         observability: ctdp::Observability::OnComputer,
         default_unit_type: None,
         hierarchy: None,
+        monitor: Default::default(),
     }
 }
 

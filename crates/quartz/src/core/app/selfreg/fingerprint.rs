@@ -10,17 +10,23 @@ pub(super) fn encode(request: &Request) -> Result<Vec<u8>, serde_json::Error> {
     }
     let command = match &request.command {
         Command::Deadline(deadline) => json!({ "deadline": deadline }),
-        Command::Monitor(candidate) => json!({ "protocol": "ctdp", "monitor": candidate.signal,
+        Command::Monitor(candidate) => {
+            json!({ "protocol": "ctdp", "monitor": candidate.signal, "fact_kind": candidate.kind, "task": candidate.task,
             "run": candidate.barrier.run.get(), "after": candidate.barrier.sequence,
-            "first": candidate.first.get(), "last": candidate.last.get() }),
+            "first": candidate.first.get(), "last": candidate.last.get() })
+        }
         Command::Ctdp(command) => ctdp(command),
         Command::Rsip(command) => rsip(command),
         Command::AllowWithRule { command, rule } => {
             json!({ "protocol": "ctdp", "user": ctdp_action(&command.action), "machine_rule": rule })
         }
     };
+    let expected_version = match &request.command {
+        Command::Monitor(candidate) if candidate.task.is_some() => None,
+        _ => Some(request.expected_version),
+    };
     serde_json::to_vec(
-        &json!({ "version": 1, "expected_version": request.expected_version, "command": command }),
+        &json!({ "version": 1, "expected_version": expected_version, "command": command }),
     )
 }
 fn ctdp(command: &ctdp::Command) -> Value {

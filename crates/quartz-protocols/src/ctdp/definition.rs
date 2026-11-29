@@ -32,6 +32,57 @@ pub enum Observability {
     OffComputer,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MonitorCondition {
+    Distraction,
+    Locked { after: Duration },
+    Away { after: Duration },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorSettings {
+    pub version: u32,
+    pub grace: Duration,
+    pub conditions: Vec<MonitorCondition>,
+}
+impl Default for MonitorSettings {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            grace: Duration::from_secs(15),
+            conditions: vec![
+                MonitorCondition::Distraction,
+                MonitorCondition::Locked {
+                    after: Duration::from_secs(300),
+                },
+                MonitorCondition::Away {
+                    after: Duration::from_secs(300),
+                },
+            ],
+        }
+    }
+}
+impl MonitorSettings {
+    fn validate(&self) -> Result<(), Error> {
+        validate_version(self.version)?;
+        validate_duration(self.grace)?;
+        for (index, condition) in self.conditions.iter().enumerate() {
+            if self.conditions[..index].iter().any(|previous| {
+                std::mem::discriminant(previous) == std::mem::discriminant(condition)
+            }) {
+                return Err(Error::InvalidDefinition);
+            }
+            if let MonitorCondition::Locked { after } | MonitorCondition::Away { after } = condition
+                && !after.is_zero()
+            {
+                validate_duration(*after)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// 一条主链的版本化配置。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainDefinition {
@@ -44,6 +95,8 @@ pub struct ChainDefinition {
     pub default_unit_type: Option<String>,
     #[serde(default)]
     pub hierarchy: Option<Hierarchy>,
+    #[serde(default)]
+    pub monitor: MonitorSettings,
 }
 
 impl ChainDefinition {
@@ -63,6 +116,7 @@ impl ChainDefinition {
             return Err(Error::InvalidDefinition);
         }
         self.task.validate()?;
+        self.monitor.validate()?;
         if let Some(hierarchy) = &self.hierarchy {
             hierarchy.validate()?;
         }

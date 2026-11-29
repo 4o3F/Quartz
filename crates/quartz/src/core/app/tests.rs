@@ -44,6 +44,7 @@ mod selfreg_wiring {
             observability: ctdp::Observability::OnComputer,
             default_unit_type: None,
             hierarchy: None,
+            monitor: Default::default(),
         }
     }
     fn command(number: u64, version: i64, action: ctdp::UserAction) -> SelfregAction {
@@ -407,6 +408,7 @@ mod selfreg_wiring {
         for version in 1..=20 {
             publisher
                 .publish(app::MonitorPlan {
+                    monitoring: None,
                     deadlines: Vec::new(),
                     version,
                     snapshot: Some(Arc::new(selfreg::Snapshot::default())),
@@ -417,6 +419,7 @@ mod selfreg_wiring {
         assert_eq!(receiver.try_recv().expect("latest").version, 20);
         publisher
             .publish(app::MonitorPlan {
+                monitoring: None,
                 deadlines: Vec::new(),
                 version: 20,
                 snapshot: None,
@@ -993,6 +996,7 @@ fn resume_notifications_create_only_one_clock_segment() {
         committed_sequence: 0,
         monitor: crossbeam_channel::never(),
         monitor_plan: None,
+        task_monitor: None,
         pending_control: None,
         discard_remaining: 0,
         core: started.core,

@@ -171,6 +171,7 @@ impl SelfregPublication {
 
 #[derive(Debug, Clone)]
 pub(crate) struct MonitorPlan {
+    pub(super) monitoring: Option<selfreg::monitor::Plan>,
     pub version: i64,
     pub snapshot: Option<Arc<selfreg::Snapshot>>,
     pub(super) deadlines: Vec<deadlines::ProtocolDeadline>,

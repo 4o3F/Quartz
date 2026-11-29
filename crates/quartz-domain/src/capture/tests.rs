@@ -3814,3 +3814,40 @@ fn backlog_coalesces_checkpoints_only_when_web_target_matches() {
     let distinct = backlog.push(different_web, at(10_200));
     assert!(distinct.coalesced.is_empty());
 }
+
+#[test]
+fn monitoring_input_retains_only_privacy_filtered_fields_and_committed_sequence_requirement() {
+    let mut fixture = Fixture::active();
+    fixture.policy(
+        &rule(
+            "title_hidden",
+            "{field='app.exe_name',op='equals',value='app.exe'}",
+        ),
+        0,
+    );
+    let step = fixture.hook(at(10), window(1, "PRIVATE TITLE"));
+    let input = fixture.core.monitoring_input();
+    assert!(input.trusted);
+    assert!(input.interval.is_some());
+    assert!(
+        !input
+            .fields
+            .expect("fields")
+            .text
+            .contains_key(&crate::rules::Field::RawTitle)
+    );
+    assert_eq!(input.required_batch, step.batch.expect("batch").get());
+    fixture.policy(
+        &rule(
+            "excluded",
+            "{field='app.exe_name',op='equals',value='app.exe'}",
+        ),
+        1,
+    );
+    let _ = fixture.hook(at(20), window(1, "PRIVATE TITLE"));
+    let excluded = fixture.core.monitoring_input();
+    assert!(!excluded.trusted);
+    assert!(excluded.fields.is_none());
+    assert!(excluded.interval.is_none());
+    assert!(!format!("{excluded:?}").contains("PRIVATE TITLE"));
+}

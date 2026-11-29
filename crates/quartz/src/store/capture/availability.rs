@@ -93,6 +93,13 @@ impl Capture<'_> {
         }
         self.insert_availability_pieces(&remaining)?;
         self.run_keys(run).availability.remove(&logical);
+        if self.keys.monitor_evidence {
+            let retired = &mut self.run_keys(run).retired_availability;
+            retired.insert(logical, id);
+            while retired.len() > quartz_domain::capture::limits::WRITE_QUEUE_CAPACITY {
+                retired.pop_first();
+            }
+        }
         self.bump_days(enums::DataSource::Availability, range)
     }
     fn close_first_availability(
