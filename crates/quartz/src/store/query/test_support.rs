@@ -145,6 +145,47 @@ impl QueryFixture {
             .execute(connection)?;
         Ok(())
     }
+    pub(crate) fn fill_policy_inactive_tail(&mut self) {
+        let end = clock_segments::table
+            .select(clock_segments::end_utc_ms)
+            .first::<Option<i64>>(&mut self.store.writer)
+            .expect("clock")
+            .expect("closed clock");
+        let start = self.start + self.count * FACT_MS;
+        diesel::insert_into(intervals::table)
+            .values(IntervalsRow {
+                id: Some(self.count + 1),
+                run_id: 1,
+                sequence: self.count + 1,
+                clock_segment_id: 1,
+                kind: IntervalKind::NoForeground,
+                no_foreground_reason: Some(enums::NoForegroundReason::Empty),
+                app_id: None,
+                window_instance_id: None,
+                title_id: None,
+                title_status: TitleStatus::Empty,
+                capture_level: enums::CaptureLevel::Full,
+                privacy_rule_id: None,
+                privacy_label_key: None,
+                privacy_label: None,
+                session_key: self.count + 1,
+                start_utc_ms: start,
+                start_mono_ms: start - self.start,
+                end_utc_ms: Some(end),
+                end_mono_ms: Some(end - self.start),
+                confirmed_utc_ms: None,
+                confirmed_mono_ms: None,
+                duration_ms: Some(end - start),
+                end_reason: Some(IntervalEndReason::Switch),
+            })
+            .execute(&mut self.store.writer)
+            .expect("inactive tail");
+    }
+    pub(crate) fn delete_policy_fact(&mut self, id: i64) {
+        diesel::delete(intervals::table.filter(intervals::id.eq(id)))
+            .execute(&mut self.store.writer)
+            .expect("delete fact");
+    }
     pub(crate) fn request_day(&self) -> QueryRequest {
         QueryRequest::Day(QueryDayRequest {
             local_date: FIXTURE_DATE.parse().expect("fixture date"),

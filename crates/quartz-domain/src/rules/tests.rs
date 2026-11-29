@@ -1413,6 +1413,7 @@ fn precedent_bindings_and_overlays_have_fixed_validation_codes() {
 #[test]
 fn policy_predicate_shapes_validate_and_remain_pending_without_a_query() {
     let predicates = [
+        "{kind='duration_limit',start='23:00',end='01:00',max_duration_ms=1}",
         "{kind='duration_limit',start='00:00',end='23:59',max_duration_ms=0}",
         "{kind='anchor_absence',anchor='wake',within_minutes=30}",
         "{kind='active_time',edge='first',comparison='before',time='09:30'}",
@@ -1435,7 +1436,7 @@ fn policy_predicate_shapes_validate_and_remain_pending_without_a_query() {
     let set = user(&protocol_source("policy_check", entry));
     assert_eq!(user(&set.canonical_text()).content, set.content);
     for predicate in [
-        "{kind='duration_limit',start='17:00',end='09:00',max_duration_ms=1}",
+        "{kind='duration_limit',start='09:00',end='09:00',max_duration_ms=1}",
         "{kind='duration_limit',start='9:00',end='17:00',max_duration_ms=1}",
         "{kind='duration_limit',start='09:00',end='17:00',max_duration_ms=-1}",
         "{kind='anchor_absence',anchor='wake',within_minutes=0}",

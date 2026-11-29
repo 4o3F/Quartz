@@ -225,6 +225,8 @@ pub(crate) enum Error {
     ReadClock {
         source: crate::core::sources::ReadClockError,
     },
+    #[snafu(display("could not evaluate policy checks"))]
+    PolicyQuery { source: crate::query::RunQueryError },
     #[snafu(display("protocol generation is outside storage range"))]
     Generation,
     #[snafu(display("protocol committed but rule publication failed"))]
@@ -255,6 +257,36 @@ pub(crate) struct Selfreg {
 }
 
 impl Selfreg {
+    pub(crate) fn begin_policy_checks(
+        &self,
+        reader: &mut Option<crate::store::ReadOnlyStore>,
+        day: rsip::LogicalDay,
+        zone: jiff::tz::TimeZone,
+        rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
+    ) -> Result<crate::query::selfreg::PolicyCheckJob, Error> {
+        let snapshot = self.snapshot()?;
+        let requests = snapshot
+            .rsip
+            .settlements_on(&day)
+            .map_err(|source| Error::Rsip { source })?
+            .into_iter()
+            .filter_map(|status| {
+                let policy = status.policy;
+                let check = match &policy.definition.evaluation {
+                    rsip::EvaluationMode::Manual => return None,
+                    rsip::EvaluationMode::Automatic { check }
+                    | rsip::EvaluationMode::AutomaticSuggestion { check } => check.clone(),
+                };
+                Some(crate::query::selfreg::PolicyCheck {
+                    policy: policy.definition.id.clone(),
+                    configuration_version: policy.configuration_version,
+                    check,
+                })
+            })
+            .collect();
+        crate::query::selfreg::PolicyCheckJob::start(reader, day, zone, rules, requests)
+            .map_err(|source| Error::PolicyQuery { source })
+    }
     pub(super) fn deadlines(
         &self,
         connection: &mut SqliteConnection,

@@ -22,6 +22,7 @@ pub(crate) mod progress;
 mod range;
 #[cfg(any(windows, test))]
 pub(crate) mod runner;
+pub(crate) mod selfreg;
 #[cfg(test)]
 mod tests;
 pub(crate) mod timing;

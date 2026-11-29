@@ -251,11 +251,11 @@ preset = "title_hidden"            # 与下面三项二选一
 
 | `predicate.kind` | 字段 | 约束 |
 |---|---|---|
-| `duration_limit` | `start`、`end`、`max_duration_ms` | 时间为 `HH:MM`，起点早于终点；时长为非负整数毫秒，能表示为有符号 64 位整数；跨午夜窗口拆成两条规则 |
+| `duration_limit` | `start`、`end`、`max_duration_ms` | 时间为 `HH:MM`，起止时刻不同，可跨午夜；窗口与所评估的逻辑日取交集；时长为非负整数毫秒，能表示为有符号 64 位整数 |
 | `anchor_absence` | `anchor`、`within_minutes` | 锚点名称非空，最长 4,096 个 UTF-16 单元；分钟数为正整数，最大为 u32 上限 |
 | `active_time` | `edge`、`comparison`、`time` | `edge` 为 `first` 或 `last`，`comparison` 为 `before` 或 `after`；时间为 `HH:MM`；可省略 `when` |
 
-例如 `predicate = { kind = "duration_limit", start = "09:00", end = "17:00", max_duration_ms = 1800000 }` 表示该窗口内命中条件的活跃时长最多 30 分钟。`anchor_absence` 表示锚点后指定分钟内不出现命中活动；`active_time` 比较当天首次或末次活跃的时间。
+例如 `predicate = { kind = "duration_limit", start = "09:00", end = "17:00", max_duration_ms = 1800000 }` 表示该窗口内命中条件的活跃时长最多 30 分钟。`anchor_absence` 表示锚点后指定分钟内不出现命中活动，`first_active` 使用逻辑日内第一次活跃作为锚点，未支持或缺失的锚点返回无法判断；`active_time` 比较当天首次或末次命中条件的活跃时刻，`before` / `after` 使用严格比较，恰等于边界时不满足。
 
 规则引擎负责校验、规范化和编译活动条件，并保留谓词规格。每日满足、未满足或未知的查询求值由 Q1–Q3 实现；普通条件匹配结果保持待查询状态，不生成国策结算或熄灭动作。
 

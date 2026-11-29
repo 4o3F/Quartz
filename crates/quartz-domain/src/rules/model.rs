@@ -525,7 +525,7 @@ impl From<PrecedentBinding> for RawPrecedentBinding {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PolicyPredicate {
-    /// Upper bound on matched active milliseconds in a same-day clock window.
+    /// Upper bound on matched active milliseconds in a possibly overnight clock window.
     DurationLimit {
         /// Inclusive HH:MM local window start.
         start: String,
@@ -593,7 +593,7 @@ impl PolicyPredicate {
                 end,
                 max_duration_ms,
             } => match (clock(start), clock(end)) {
-                (Some(start), Some(end)) => start < end && i64::try_from(*max_duration_ms).is_ok(),
+                (Some(start), Some(end)) => start != end && i64::try_from(*max_duration_ms).is_ok(),
                 _ => false,
             },
             Self::AnchorAbsence {
