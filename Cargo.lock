@@ -5140,6 +5140,7 @@ dependencies = [
  "quartz-i18n",
  "quartz-pipe",
  "quartz-protocol",
+ "quartz-protocols",
  "quartz-ui",
  "serde",
  "serde_json",

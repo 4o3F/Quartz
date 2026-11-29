@@ -30,6 +30,7 @@ jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzd
 clap.workspace = true
 quartz-protocol = { workspace = true, features = ["codec"] }
 quartz-domain.workspace = true
+quartz-protocols = { path = "../quartz-protocols" }
 serde_json.workspace = true
 serde.workspace = true
 snafu.workspace = true

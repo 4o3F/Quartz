@@ -1,0 +1,470 @@
+#![cfg_attr(
+    not(test),
+    expect(dead_code, reason = "reserved for C1 selfreg integration")
+)]
+
+use super::{
+    enums::{ProtocolEventKind, ProtocolEventSource, ProtocolObjectKind},
+    rows::{ProtocolEventsRow, ProtocolObjectsRow, ProtocolRequestsRow},
+    schema::{external_sources, protocol_events, protocol_objects, protocol_requests},
+    settings::{AccessSettingError, Settings},
+};
+use diesel::{
+    ExpressionMethods, NullableExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl,
+    SelectableHelper, SqliteConnection,
+};
+use quartz_protocols::{
+    ctdp, rsip,
+    signal::{ObjectId, RequestId, SignalSource, UtcMillis},
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sha2::{Digest, Sha256};
+use snafu::Snafu;
+
+pub(crate) const PAYLOAD_VERSION: u32 = 1;
+
+#[derive(Debug, Snafu)]
+#[snafu(module)]
+pub(crate) enum Error {
+    #[snafu(display("could not access protocol storage"))]
+    Database { source: diesel::result::Error },
+    #[snafu(display("invalid protocol json"))]
+    Json { source: serde_json::Error },
+    #[snafu(display("unsupported protocol payload version {version}"))]
+    UnsupportedVersion { version: u32 },
+    #[snafu(display("protocol columns do not match payload"))]
+    InvalidRecord,
+    #[snafu(display("external source does not exist or is disabled"))]
+    ExternalSource,
+    #[snafu(display("could not read selfreg setting"))]
+    Setting { source: AccessSettingError },
+}
+impl From<diesel::result::Error> for Error {
+    fn from(source: diesel::result::Error) -> Self {
+        Self::Database { source }
+    }
+}
+impl From<serde_json::Error> for Error {
+    fn from(source: serde_json::Error) -> Self {
+        Self::Json { source }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Envelope<T> {
+    version: u32,
+    data: T,
+}
+
+pub(crate) fn encode<T: Serialize>(data: &T) -> Result<String, Error> {
+    Ok(serde_json::to_string(&Envelope {
+        version: PAYLOAD_VERSION,
+        data,
+    })?)
+}
+
+pub(crate) fn decode<T: DeserializeOwned>(json: &str) -> Result<T, Error> {
+    #[derive(Deserialize)]
+    struct Header {
+        version: u32,
+    }
+    let header: Header = serde_json::from_str(json)?;
+    if header.version != PAYLOAD_VERSION {
+        return Err(Error::UnsupportedVersion {
+            version: header.version,
+        });
+    }
+    Ok(serde_json::from_str::<Envelope<T>>(json)?.data)
+}
+
+pub(crate) fn enabled(connection: &mut SqliteConnection) -> Result<bool, Error> {
+    Settings::new(connection)
+        .selfreg_enabled()
+        .map_err(|source| Error::Setting { source })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "protocol", content = "event", rename_all = "snake_case")]
+pub(crate) enum Event {
+    Ctdp(ctdp::Event),
+    Rsip(rsip::Event),
+}
+
+#[derive(Debug)]
+pub(crate) struct Metadata<'event> {
+    pub object: &'event ObjectId,
+    pub request_uuid: &'event RequestId,
+    pub source: &'event SignalSource,
+    pub at: UtcMillis,
+    pub logical_date: &'event str,
+}
+impl Event {
+    pub(crate) fn metadata(&self) -> Metadata<'_> {
+        match self {
+            Self::Ctdp(event) => {
+                let metadata = event.metadata();
+                Metadata {
+                    object: &metadata.object,
+                    request_uuid: &metadata.request_uuid,
+                    source: &metadata.source,
+                    at: metadata.context.at,
+                    logical_date: &metadata.context.logical_day.date,
+                }
+            }
+            Self::Rsip(event) => {
+                let metadata = event.metadata();
+                Metadata {
+                    object: &metadata.object,
+                    request_uuid: &metadata.request_uuid,
+                    source: &metadata.source,
+                    at: metadata.context.at,
+                    logical_date: match event {
+                        rsip::Event::PolicySettled { day, .. }
+                        | rsip::Event::SettlementDeferred { day, .. } => &day.date,
+                        _ => &metadata.context.logical_day.date,
+                    },
+                }
+            }
+        }
+    }
+    fn kind(&self) -> ProtocolEventKind {
+        use ProtocolEventKind as K;
+        match self {
+            Self::Ctdp(event) => match event {
+                ctdp::Event::ChainCreated { .. } => K::ChainCreated,
+                ctdp::Event::ChainUpdated { .. } => K::ChainUpdated,
+                ctdp::Event::ChainArchived { .. } => K::ChainArchived,
+                ctdp::Event::ReservationCreated { .. } => K::ReservationCreated,
+                ctdp::Event::ReservationUpdated { .. } => K::ReservationUpdated,
+                ctdp::Event::ReservationArchived { .. } => K::ReservationArchived,
+                ctdp::Event::SessionStarted { .. } => K::SessionStarted,
+                ctdp::Event::SessionCompleted { .. } => K::SessionCompleted,
+                ctdp::Event::SessionAbandoned { .. } => K::SessionAbandoned,
+                ctdp::Event::ReservationMade { .. } => K::ReservationMade,
+                ctdp::Event::ReservationAdvanced { .. } => K::ReservationAdvanced,
+                ctdp::Event::ReservationFulfilled { .. } => K::ReservationFulfilled,
+                ctdp::Event::ReservationExpired { .. } => K::ReservationExpired,
+                ctdp::Event::ViolationSuspected { .. } => K::ViolationSuspected,
+                ctdp::Event::JudgedFail { .. } => K::JudgedFail,
+                ctdp::Event::JudgedAllow { .. } => K::JudgedAllow,
+                ctdp::Event::ChainReset { .. } => K::ChainReset,
+            },
+            Self::Rsip(event) => match event {
+                rsip::Event::PolicyCreated { .. } => K::PolicyCreated,
+                rsip::Event::PolicyUpdated { .. } => K::PolicyUpdated,
+                rsip::Event::PolicyLit { .. } => K::PolicyLit,
+                rsip::Event::PoliciesExtinguished { .. } => K::PoliciesExtinguished,
+                rsip::Event::EvidenceRecorded { .. } => K::EvidenceRecorded,
+                rsip::Event::SettlementDeferred { .. } => K::SettlementDeferred,
+                rsip::Event::PolicySettled { .. } => K::PolicySettled,
+            },
+        }
+    }
+    fn reference_request(&self) -> Option<&str> {
+        match self {
+            Self::Ctdp(
+                ctdp::Event::JudgedFail { target, .. }
+                | ctdp::Event::JudgedAllow { target, .. }
+                | ctdp::Event::ChainReset { target, .. },
+            ) => Some(target.suspect.as_str()),
+            _ => None,
+        }
+    }
+}
+fn source_code(source: &SignalSource) -> ProtocolEventSource {
+    match source {
+        SignalSource::User => ProtocolEventSource::User,
+        SignalSource::Hotkey => ProtocolEventSource::Hotkey,
+        SignalSource::Tray => ProtocolEventSource::Tray,
+        SignalSource::Cli => ProtocolEventSource::Cli,
+        SignalSource::Monitor => ProtocolEventSource::Monitor,
+        SignalSource::External(_) => ProtocolEventSource::External,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StoredEvent {
+    pub id: i64,
+    pub object_id: i64,
+    pub event: Event,
+}
+
+pub(crate) fn load_events(connection: &mut SqliteConnection) -> Result<Vec<StoredEvent>, Error> {
+    let rows = protocol_events::table
+        .order((protocol_events::object_id.asc(), protocol_events::id.asc()))
+        .select(ProtocolEventsRow::as_select())
+        .load(connection)?;
+    rows.into_iter()
+        .map(|row| {
+            let event: Event = decode(&row.payload)?;
+            let metadata = event.metadata();
+            let uuid: String = protocol_objects::table
+                .filter(protocol_objects::id.eq(row.object_id))
+                .select(protocol_objects::uuid)
+                .first(connection)?;
+            if uuid != metadata.object.as_str()
+                || row.kind != event.kind()
+                || row.source != source_code(metadata.source)
+                || row.at_utc_ms != metadata.at.get()
+                || row.request_uuid != metadata.request_uuid.as_str()
+                || row.logical_date.as_deref() != Some(metadata.logical_date)
+            {
+                return Err(Error::InvalidRecord);
+            }
+            Ok(StoredEvent {
+                id: row.id.ok_or(Error::InvalidRecord)?,
+                object_id: row.object_id,
+                event,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn last_event_id(connection: &mut SqliteConnection) -> Result<i64, Error> {
+    Ok(protocol_events::table
+        .select(diesel::dsl::max(protocol_events::id))
+        .first::<Option<i64>>(connection)?
+        .unwrap_or(0))
+}
+
+pub(crate) fn object_id(connection: &mut SqliteConnection, uuid: &ObjectId) -> Result<i64, Error> {
+    Ok(protocol_objects::table
+        .filter(protocol_objects::uuid.eq(uuid.as_str()))
+        .select(protocol_objects::id.assume_not_null())
+        .first(connection)?)
+}
+
+pub(crate) fn external_source_id(
+    connection: &mut SqliteConnection,
+    source: &SignalSource,
+) -> Result<Option<i64>, Error> {
+    let SignalSource::External(source) = source else {
+        return Ok(None);
+    };
+    external_sources::table
+        .filter(external_sources::uuid.eq(source.as_str()))
+        .filter(external_sources::enabled.eq(1))
+        .filter(external_sources::deleted_utc_ms.is_null())
+        .select(external_sources::id.assume_not_null())
+        .first(connection)
+        .optional()?
+        .map(Some)
+        .ok_or(Error::ExternalSource)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StoredRequest {
+    pub hash: String,
+    pub receipt: String,
+}
+
+pub(crate) fn request(
+    connection: &mut SqliteConnection,
+    uuid: &RequestId,
+) -> Result<Option<StoredRequest>, Error> {
+    Ok(protocol_requests::table
+        .find(uuid.as_str())
+        .select(ProtocolRequestsRow::as_select())
+        .first(connection)
+        .optional()?
+        .map(|row| StoredRequest {
+            hash: row.request_hash,
+            receipt: row.receipt,
+        }))
+}
+
+pub(crate) fn insert_request(
+    connection: &mut SqliteConnection,
+    uuid: &RequestId,
+    hash: &str,
+    at: UtcMillis,
+    source: Option<i64>,
+) -> Result<(), Error> {
+    let row = ProtocolRequestsRow {
+        uuid: uuid.to_string(),
+        request_hash: hash.to_owned(),
+        receipt: encode(&())?,
+        created_utc_ms: at.get(),
+        external_source_id: source,
+    };
+    diesel::insert_into(protocol_requests::table)
+        .values(row)
+        .execute(connection)?;
+    Ok(())
+}
+
+pub(crate) fn save_receipt<T: Serialize>(
+    connection: &mut SqliteConnection,
+    uuid: &RequestId,
+    receipt: &T,
+) -> Result<(), Error> {
+    diesel::update(protocol_requests::table.find(uuid.as_str()))
+        .set(protocol_requests::receipt.eq(encode(receipt)?))
+        .execute(connection)?;
+    Ok(())
+}
+
+pub(crate) fn insert_event(
+    connection: &mut SqliteConnection,
+    event: &Event,
+    index: usize,
+    source: Option<i64>,
+) -> Result<i64, Error> {
+    let metadata = event.metadata();
+    let object = object_id(connection, metadata.object)?;
+    let reference = event
+        .reference_request()
+        .map(|uuid| {
+            protocol_events::table
+                .filter(protocol_events::request_uuid.eq(uuid))
+                .filter(protocol_events::object_id.eq(object))
+                .filter(protocol_events::kind.eq_any([
+                    ProtocolEventKind::ViolationSuspected,
+                    ProtocolEventKind::ReservationExpired,
+                    ProtocolEventKind::SessionAbandoned,
+                ]))
+                .order(protocol_events::id.asc())
+                .select(protocol_events::id.assume_not_null())
+                .first(connection)
+                .optional()
+        })
+        .transpose()?
+        .flatten();
+    let digest = quartz_domain::text::encode_hex(&Sha256::digest(format!(
+        "quartz-protocol-event/1:{}:{index}",
+        metadata.request_uuid
+    )));
+    let uuid = format!(
+        "{}-{}-{}-{}-{}",
+        &digest[..8],
+        &digest[8..12],
+        &digest[12..16],
+        &digest[16..20],
+        &digest[20..32]
+    );
+    let row = ProtocolEventsRow {
+        id: None,
+        uuid: uuid.clone(),
+        request_uuid: metadata.request_uuid.to_string(),
+        object_id: object,
+        kind: event.kind(),
+        at_utc_ms: metadata.at.get(),
+        created_utc_ms: metadata.at.get(),
+        source: source_code(metadata.source),
+        external_source_id: source,
+        ref_event_id: reference,
+        logical_date: Some(metadata.logical_date.to_owned()),
+        payload: encode(event)?,
+    };
+    diesel::insert_into(protocol_events::table)
+        .values(row)
+        .execute(connection)?;
+    Ok(protocol_events::table
+        .filter(protocol_events::uuid.eq(uuid))
+        .select(protocol_events::id.assume_not_null())
+        .first(connection)?)
+}
+
+pub(crate) fn save_objects(
+    connection: &mut SqliteConnection,
+    ctdp: &ctdp::State,
+    rsip: &rsip::State,
+    at: UtcMillis,
+) -> Result<(), Error> {
+    for chain in ctdp.chains().values() {
+        save_object(
+            connection,
+            &chain.definition.id,
+            ProtocolObjectKind::Chain,
+            &chain.definition.name,
+            &serde_json::to_string(&chain.definition)?,
+            None,
+            (chain.status, at),
+        )?;
+    }
+    for reservation in ctdp.reservations().values() {
+        let parent = object_id(connection, &reservation.definition.target_chain)?;
+        let name = format!(
+            "{} reservation",
+            ctdp.chains()[&reservation.definition.target_chain]
+                .definition
+                .name
+        );
+        save_object(
+            connection,
+            &reservation.definition.id,
+            ProtocolObjectKind::Reservation,
+            &name,
+            &serde_json::to_string(&reservation.definition)?,
+            Some(parent),
+            (reservation.status, at),
+        )?;
+    }
+    for policy in rsip
+        .tree()
+        .into_iter()
+        .map(|entry| entry.policy)
+        .chain(rsip.library())
+    {
+        let parent = match &policy.placement {
+            rsip::Placement::Lit {
+                parent: Some(parent),
+            } => Some(object_id(connection, parent)?),
+            _ => None,
+        };
+        save_object(
+            connection,
+            &policy.definition.id,
+            ProtocolObjectKind::Policy,
+            &policy.definition.name,
+            &serde_json::to_string(&policy.definition)?,
+            parent,
+            (ctdp::DefinitionStatus::Active, at),
+        )?;
+    }
+    Ok(())
+}
+
+fn save_object(
+    connection: &mut SqliteConnection,
+    uuid: &ObjectId,
+    kind: ProtocolObjectKind,
+    name: &str,
+    config: &str,
+    parent_id: Option<i64>,
+    status: (ctdp::DefinitionStatus, UtcMillis),
+) -> Result<(), Error> {
+    let existing = protocol_objects::table
+        .filter(protocol_objects::uuid.eq(uuid.as_str()))
+        .select(protocol_objects::kind)
+        .first::<ProtocolObjectKind>(connection)
+        .optional()?;
+    if existing.is_some_and(|existing| existing != kind) {
+        return Err(Error::InvalidRecord);
+    }
+    let row = ProtocolObjectsRow {
+        id: None,
+        uuid: uuid.to_string(),
+        kind,
+        name: name.to_owned(),
+        config: config.to_owned(),
+        parent_id,
+        created_utc_ms: status.1.get(),
+        archived: i32::from(status.0 == ctdp::DefinitionStatus::Archived),
+    };
+    diesel::insert_into(protocol_objects::table)
+        .values(&row)
+        .on_conflict(protocol_objects::uuid)
+        .do_update()
+        .set((
+            protocol_objects::name.eq(&row.name),
+            protocol_objects::config.eq(&row.config),
+            protocol_objects::parent_id.eq(row.parent_id),
+            protocol_objects::archived.eq(row.archived),
+        ))
+        .execute(connection)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

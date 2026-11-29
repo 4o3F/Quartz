@@ -16,6 +16,7 @@ mod restore;
 mod rows;
 pub(crate) mod rules;
 mod schema;
+pub(crate) mod selfreg;
 pub(crate) mod settings;
 pub(crate) mod versions;
 

@@ -28,6 +28,7 @@ pub(crate) enum SettingKey {
     UiLanguage,
     UiHourCycle,
     UiFirstDayOfWeek,
+    SelfregEnabled,
 }
 impl SettingKey {
     pub(crate) fn as_str(self) -> &'static str {
@@ -47,6 +48,7 @@ impl SettingKey {
             Self::UiLanguage => "ui.language",
             Self::UiHourCycle => "ui.hour_cycle",
             Self::UiFirstDayOfWeek => "ui.first_day_of_week",
+            Self::SelfregEnabled => "selfreg.enabled",
         }
     }
     pub(crate) fn deadline(owner: SchedulerKind) -> Self {
@@ -124,6 +126,10 @@ pub(crate) const DEFAULT_DAY_START_OFFSET_MIN: i64 = DayStartOffset::MIDNIGHT.mi
 #[cfg(test)]
 pub(crate) const MAX_DAY_START_OFFSET_MIN: i64 = DayStartOffset::MAX_MINUTES;
 impl Settings<'_> {
+    pub(super) fn selfreg_enabled(&mut self) -> Result<bool, AccessSettingError> {
+        Ok(self.get(SettingKey::SelfregEnabled)?.unwrap_or(false))
+    }
+
     fn get<T: DeserializeOwned>(
         &mut self,
         key: SettingKey,

@@ -1,0 +1,368 @@
+#![cfg_attr(
+    not(test),
+    expect(dead_code, reason = "reserved for C1 selfreg integration")
+)]
+
+use crate::{
+    rules::{
+        registry::{RegistryResult, RegistryShell, RunRegistryCommandError},
+        selfreg::PreparePrecedentError,
+    },
+    store::{
+        rules::{ExecutePrecedentWritesError, RuleSetTransaction},
+        selfreg::{self as storage, Event},
+    },
+};
+use diesel::{Connection, SqliteConnection};
+use quartz_domain::{capture::UtcInstant, rules::Rule};
+use quartz_protocols::{
+    ctdp, rsip,
+    signal::{RequestId, SignalSource},
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use snafu::Snafu;
+use std::sync::Arc;
+
+mod fingerprint;
+
+pub(crate) const REPLAY_VERSION: u32 = 1;
+
+#[derive(Debug, Clone)]
+pub(crate) enum Command {
+    Ctdp(ctdp::Command),
+    Rsip(rsip::Command),
+    AllowWithRule {
+        command: ctdp::UserCommand,
+        rule: Box<Rule>,
+    },
+}
+impl Command {
+    fn identity(&self) -> (&RequestId, SignalSource) {
+        match self {
+            Self::Ctdp(ctdp::Command::User(command)) | Self::AllowWithRule { command, .. } => {
+                (&command.request_uuid, SignalSource::User)
+            }
+            Self::Ctdp(ctdp::Command::Deadline(command)) => {
+                (&command.request_uuid, SignalSource::Monitor)
+            }
+            Self::Ctdp(ctdp::Command::Signal(signal))
+            | Self::Rsip(rsip::Command::Signal(signal)) => {
+                (&signal.request_uuid, signal.source.clone())
+            }
+            Self::Rsip(rsip::Command::User(command)) => (&command.request_uuid, SignalSource::User),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Request {
+    pub uuid: RequestId,
+    pub expected_version: i64,
+    pub command: Command,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Receipt {
+    pub request_uuid: RequestId,
+    pub event_ids: Vec<i64>,
+    pub state_version: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Snapshot {
+    pub ctdp: ctdp::State,
+    pub rsip: rsip::State,
+    pub last_event_id: i64,
+    pub replay_version: u32,
+}
+impl Snapshot {
+    fn apply(&self, events: &[Event]) -> Result<Self, Error> {
+        let mut candidate = self.clone();
+        for event in events {
+            match event {
+                Event::Ctdp(event) => {
+                    candidate.ctdp = ctdp::apply(&candidate.ctdp, event)
+                        .map_err(|source| Error::Ctdp { source })?
+                }
+                Event::Rsip(event) => {
+                    candidate.rsip = rsip::apply(&candidate.rsip, event)
+                        .map_err(|source| Error::Rsip { source })?
+                }
+            }
+        }
+        Ok(candidate)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Publication {
+    pub snapshot: Arc<Snapshot>,
+    pub rules: Option<RegistryResult>,
+}
+#[derive(Debug)]
+pub(crate) struct Outcome {
+    pub receipt: Receipt,
+    pub publication: Option<Publication>,
+}
+
+#[derive(Debug, Snafu)]
+#[snafu(module)]
+pub(crate) enum Error {
+    #[snafu(display("selfreg is disabled"))]
+    Disabled,
+    #[snafu(display("request_conflict"))]
+    RequestConflict,
+    #[snafu(display("version_conflict: expected {expected}, actual {actual}"))]
+    VersionConflict { expected: i64, actual: i64 },
+    #[snafu(display("request uuid does not match command"))]
+    RequestIdentity,
+    #[snafu(display("machine condition must use the dedicated user append command"))]
+    MachineCondition,
+    #[snafu(display("selfreg cache must be rebuilt"))]
+    NotLoaded,
+    #[snafu(display("protocol storage failed"))]
+    Storage { source: storage::Error },
+    #[snafu(display("protocol transaction failed"))]
+    Database { source: diesel::result::Error },
+    #[snafu(display("ctdp command or replay failed"))]
+    Ctdp { source: ctdp::Error },
+    #[snafu(display("rsip command or replay failed"))]
+    Rsip { source: rsip::Error },
+    #[snafu(display("could not encode protocol request"))]
+    Json { source: serde_json::Error },
+    #[snafu(display("could not prepare machine precedent"))]
+    PrepareRule { source: PreparePrecedentError },
+    #[snafu(display("could not persist machine precedent"))]
+    ExecuteRule { source: ExecutePrecedentWritesError },
+    #[snafu(display("protocol clock is outside supported range"))]
+    Clock {
+        source: quartz_domain::capture::AdvanceTimeError,
+    },
+    #[snafu(display("protocol generation is outside storage range"))]
+    Generation,
+    #[snafu(display("protocol committed but rule publication failed"))]
+    PublishCommitted {
+        receipt: Receipt,
+        source: RunRegistryCommandError,
+    },
+}
+impl From<diesel::result::Error> for Error {
+    fn from(source: diesel::result::Error) -> Self {
+        Self::Database { source }
+    }
+}
+impl From<storage::Error> for Error {
+    fn from(source: storage::Error) -> Self {
+        Self::Storage { source }
+    }
+}
+impl From<serde_json::Error> for Error {
+    fn from(source: serde_json::Error) -> Self {
+        Self::Json { source }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Selfreg {
+    cache: Option<Arc<Snapshot>>,
+}
+
+impl Selfreg {
+    pub(crate) fn load(connection: &mut SqliteConnection) -> Result<Self, Error> {
+        let cache = connection.transaction::<_, Error, _>(|connection| {
+            let mut events = storage::load_events(connection)?;
+            events.sort_by_key(|event| event.id);
+            let ctdp = ctdp::replay(events.iter().filter_map(|stored| match &stored.event {
+                Event::Ctdp(event) => Some(event),
+                Event::Rsip(_) => None,
+            }))
+            .map_err(|source| Error::Ctdp { source })?;
+            let rsip = rsip::replay(events.iter().filter_map(|stored| match &stored.event {
+                Event::Rsip(event) => Some(event),
+                Event::Ctdp(_) => None,
+            }))
+            .map_err(|source| Error::Rsip { source })?;
+            Ok(Snapshot {
+                ctdp,
+                rsip,
+                last_event_id: events.last().map_or(0, |event| event.id),
+                replay_version: REPLAY_VERSION,
+            })
+        })?;
+        Ok(Self {
+            cache: Some(Arc::new(cache)),
+        })
+    }
+
+    pub(crate) fn snapshot(&self) -> Result<Arc<Snapshot>, Error> {
+        self.cache.clone().ok_or(Error::NotLoaded)
+    }
+
+    pub(crate) fn rebuild(&mut self, connection: &mut SqliteConnection) -> Result<(), Error> {
+        self.cache = None;
+        *self = Self::load(connection)?;
+        Ok(())
+    }
+
+    pub(crate) fn handle(
+        &mut self,
+        connection: &mut SqliteConnection,
+        registry: &mut RegistryShell,
+        request: Request,
+        context: &ctdp::Context,
+    ) -> Result<Outcome, Error> {
+        if request.command.identity().0 != &request.uuid {
+            return Err(Error::RequestIdentity);
+        }
+        let hash = quartz_domain::text::encode_hex(&Sha256::digest(fingerprint::encode(&request)?));
+        let transaction = connection.immediate_transaction::<_, Error, _>(|connection| {
+            if !storage::enabled(connection)? {
+                return Err(Error::Disabled);
+            }
+            let (_, source) = request.command.identity();
+            let external_source = storage::external_source_id(connection, &source)?;
+            if let Some(stored) = storage::request(connection, &request.uuid)? {
+                if stored.hash != hash {
+                    return Err(Error::RequestConflict);
+                }
+                let receipt = storage::decode(&stored.receipt)?;
+                return Ok((receipt, None));
+            }
+            let current = self.snapshot()?;
+            let persisted_version = storage::last_event_id(connection)?;
+            if current.last_event_id != persisted_version {
+                return Err(Error::VersionConflict {
+                    expected: current.last_event_id,
+                    actual: persisted_version,
+                });
+            }
+            if request.expected_version != persisted_version {
+                return Err(Error::VersionConflict {
+                    expected: request.expected_version,
+                    actual: persisted_version,
+                });
+            }
+            let mut prepared = None;
+            let events: Vec<Event> = match request.command {
+                Command::Ctdp(command) => {
+                    if let ctdp::Command::User(ctdp::UserCommand {
+                        action:
+                            ctdp::UserAction::JudgeAllow {
+                                precedent: ctdp::PrecedentChoice::New(precedent),
+                                ..
+                            },
+                        ..
+                    }) = &command
+                        && precedent.machine_condition.is_some()
+                    {
+                        return Err(Error::MachineCondition);
+                    }
+                    ctdp::decide(&current.ctdp, &command, context)
+                        .map_err(|source| Error::Ctdp { source })?
+                        .into_iter()
+                        .map(Event::Ctdp)
+                        .collect()
+                }
+                Command::AllowWithRule { mut command, rule } => {
+                    let ctdp::UserAction::JudgeAllow {
+                        target,
+                        precedent: ctdp::PrecedentChoice::New(precedent),
+                    } = &mut command.action
+                    else {
+                        return Err(Error::MachineCondition);
+                    };
+                    if precedent.machine_condition.is_some() {
+                        return Err(Error::MachineCondition);
+                    }
+                    let object = storage::object_id(connection, &target.object)?;
+                    let generation =
+                        i64::try_from(target.generation).map_err(|_| Error::Generation)?;
+                    let append = registry
+                        .append_precedent_rule(object, generation, *rule)
+                        .map_err(|source| Error::PrepareRule { source })?;
+                    let reference = append.reference();
+                    precedent.machine_condition = Some(ctdp::MachineConditionRef {
+                        full_name: reference.target.to_string(),
+                        version: reference.version.get(),
+                    });
+                    let events =
+                        ctdp::decide(&current.ctdp, &ctdp::Command::User(command), context)
+                            .map_err(|source| Error::Ctdp { source })?;
+                    prepared = Some(append);
+                    events.into_iter().map(Event::Ctdp).collect()
+                }
+                Command::Rsip(command) => {
+                    let context = rsip::Context {
+                        at: context.at,
+                        logical_day: rsip::LogicalDay {
+                            date: context.logical_day.date.clone(),
+                            start: context.logical_day.start,
+                            end: context.logical_day.end,
+                        },
+                    };
+                    rsip::decide(&current.rsip, &command, &context)
+                        .map_err(|source| Error::Rsip { source })?
+                        .into_iter()
+                        .map(Event::Rsip)
+                        .collect()
+                }
+            };
+            let mut candidate = current.apply(&events)?;
+            storage::save_objects(connection, &candidate.ctdp, &candidate.rsip, context.at)?;
+            storage::insert_request(
+                connection,
+                &request.uuid,
+                &hash,
+                context.at,
+                external_source,
+            )?;
+            let rules = prepared
+                .map(|prepared| {
+                    let at = UtcInstant::try_from(context.at.get())
+                        .map_err(|source| Error::Clock { source })?;
+                    prepared
+                        .execute(&mut RuleSetTransaction::new(connection), at)
+                        .map_err(|source| Error::ExecuteRule { source })
+                })
+                .transpose()?;
+            let event_ids: Vec<_> = events
+                .iter()
+                .enumerate()
+                .map(|(index, event)| {
+                    storage::insert_event(connection, event, index, external_source)
+                })
+                .collect::<Result<_, _>>()?;
+            candidate.last_event_id = event_ids.last().copied().unwrap_or(current.last_event_id);
+            let receipt = Receipt {
+                request_uuid: request.uuid,
+                event_ids,
+                state_version: candidate.last_event_id,
+            };
+            storage::save_receipt(connection, &receipt.request_uuid, &receipt)?;
+            Ok((receipt, Some((candidate, rules))))
+        })?;
+        let (receipt, committed) = transaction;
+        let publication = if let Some((candidate, rules)) = committed {
+            let snapshot = Arc::new(candidate);
+            self.cache = Some(snapshot.clone());
+            let rules = rules
+                .map(|rules| rules.publish())
+                .transpose()
+                .map_err(|source| Error::PublishCommitted {
+                    receipt: receipt.clone(),
+                    source,
+                })?;
+            Some(Publication { snapshot, rules })
+        } else {
+            None
+        };
+        Ok(Outcome {
+            receipt,
+            publication,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

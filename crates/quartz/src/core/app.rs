@@ -8,6 +8,7 @@ mod main_queue;
 pub(crate) use main_queue::MainReceiver;
 use main_queue::{MainChannel, MainSender};
 mod runtime;
+pub(crate) mod selfreg;
 #[cfg(test)]
 mod tests;
 mod timed;
