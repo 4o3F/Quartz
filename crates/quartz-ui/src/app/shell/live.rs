@@ -315,6 +315,7 @@ impl AppShell {
             load_task: None,
             resume_task: None,
         });
+        self.load_selfreg_settings(cx);
         if self.page == super::Page::Rules {
             self.open_rules_page(cx);
         }

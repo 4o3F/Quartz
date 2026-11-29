@@ -407,6 +407,16 @@ impl LaunchWindow {
                     self.set_connection(state, cx);
                 }
             }
+            LinkEvent::Selfreg(snapshot) => {
+                if let Some(shell) = &self.shell {
+                    shell.update(cx, |shell, cx| shell.selfreg_changed(snapshot, cx));
+                }
+            }
+            LinkEvent::SelfregConflict => {
+                if let Some(shell) = &self.shell {
+                    shell.update(cx, |shell, cx| shell.selfreg_conflict(cx));
+                }
+            }
             LinkEvent::State(snapshot) => self.apply_snapshot(snapshot, window, cx),
             LinkEvent::DetailLoading { generation } => {
                 if let Some(shell) = &self.shell {
@@ -814,7 +824,9 @@ impl UiSession {
             LinkEvent::Disconnected | LinkEvent::Control(ControlOp::UiShutdown) => {
                 self.lifecycle = SessionLifecycle::Stopping
             }
-            LinkEvent::Day(_)
+            LinkEvent::Selfreg(_)
+            | LinkEvent::SelfregConflict
+            | LinkEvent::Day(_)
             | LinkEvent::DayLoading { .. }
             | LinkEvent::DayLoaded { .. }
             | LinkEvent::DetailLoading { .. }

@@ -1,0 +1,178 @@
+use super::{Link, LoadDataError, RequestCoreError};
+use quartz_pipe::CallCoreError;
+use quartz_protocol as wire;
+
+pub(super) fn decode_snapshot(
+    body: wire::JsonValue,
+) -> Result<super::LinkEvent, serde_json::Error> {
+    serde_json::from_value(body).map(super::LinkEvent::Selfreg)
+}
+
+pub(super) fn is_version_conflict(error: &RequestCoreError) -> bool {
+    matches!(
+        error,
+        RequestCoreError::Call {
+            source: CallCoreError::Protocol {
+                kind: wire::ErrorKind::VersionConflict { .. }
+            }
+        }
+    )
+}
+macro_rules! requests {
+    ($($method:ident: $request:ident),+ $(,)?) => {impl Link {$ (
+        pub(crate) async fn $method(&self, request:wire::$request) -> Result<<wire::$request as wire::CoreRequest>::Response, LoadDataError> {
+            self.selfreg_request(request).await
+        }
+    )+}};
+}
+impl Link {
+    async fn selfreg_request<R: wire::CoreRequest>(
+        &self,
+        request: R,
+    ) -> Result<R::Response, LoadDataError> {
+        let result = self.request(request).await;
+        if result.as_ref().is_err_and(is_version_conflict) {
+            let _ = self.unsubscribe(vec![wire::Topic::Selfreg]).await;
+            let _ = self.subscribe(vec![wire::Topic::Selfreg]).await;
+        }
+        result.map_err(LoadDataError::from)
+    }
+    pub(crate) async fn subscribe_selfreg(&self) -> Result<(), LoadDataError> {
+        self.subscribe(vec![wire::Topic::Selfreg])
+            .await
+            .map_err(LoadDataError::from)
+    }
+    pub(crate) async fn unsubscribe_selfreg(&self) -> Result<(), LoadDataError> {
+        self.unsubscribe(vec![wire::Topic::Selfreg])
+            .await
+            .map_err(LoadDataError::from)
+    }
+}
+requests! {
+    focus_chains:FocusChainsRequest,
+    focus_get:FocusGetRequest,
+    focus_history:FocusHistoryRequest,
+    focus_create:FocusCreateRequest,
+    focus_update:FocusUpdateRequest,
+    focus_archive:FocusArchiveRequest,
+    focus_start:FocusStartRequest,
+    focus_reserve:FocusReserveRequest,
+    focus_immediate:FocusImmediateRequest,
+    focus_complete:FocusCompleteRequest,
+    focus_abandon:FocusAbandonRequest,
+    focus_report:FocusReportRequest,
+    focus_judge_fail:FocusJudgeFailRequest,
+    focus_preview_allow:FocusPreviewAllowRequest,
+    focus_judge_allow:FocusJudgeAllowRequest,
+    policy_library:PolicyLibraryRequest,
+    policy_tree:PolicyTreeRequest,
+    policy_history:PolicyHistoryRequest,
+    policy_review:PolicyReviewRequest,
+    policy_create:PolicyCreateRequest,
+    policy_update:PolicyUpdateRequest,
+    policy_archive:PolicyArchiveRequest,
+    policy_light:PolicyLightRequest,
+    policy_preview_extinguish:PolicyPreviewExtinguishRequest,
+    policy_extinguish:PolicyExtinguishRequest,
+    policy_evaluate:PolicyEvaluateRequest,
+    policy_settle:PolicySettleRequest,
+    signal_sources_list:SignalSourcesListRequest,
+    signal_sources_create:SignalSourcesCreateRequest,
+    signal_sources_update:SignalSourcesUpdateRequest,
+    signal_sources_rotate:SignalSourcesRotateRequest,
+    signal_sources_delete:SignalSourcesDeleteRequest,
+}
+#[cfg(test)]
+mod tests {
+    use super::super::{Command, TopicChange};
+    use super::*;
+    use tokio::sync::mpsc;
+    #[tokio::test]
+    async fn request_preserves_uuid_and_expected_version_without_a_pipe() {
+        let (commands, mut receiver) = mpsc::channel(4);
+        let link = Link { commands };
+        let request = wire::FocusArchiveRequest {
+            request_uuid: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
+            expected_version: wire::SelfregVersion(7),
+            object: "00000000-0000-4000-8000-000000000002".parse().expect("id"),
+        };
+        let expected = serde_json::to_value(&request).expect("json");
+        let send = tokio::spawn(async move { link.focus_archive(request).await });
+        let Some(Command::Request {
+            op, body, reply, ..
+        }) = receiver.recv().await
+        else {
+            panic!("request")
+        };
+        assert_eq!(op, wire::Op::FocusArchive);
+        assert_eq!(body, expected);
+        reply.send(Ok(serde_json::json!({"request_uuid":expected.get("request_uuid").expect("request_uuid"),"event_ids":[8],"state_version":8}))).expect("reply");
+        assert_eq!(
+            send.await.expect("task").expect("receipt").state_version,
+            wire::SelfregVersion(8)
+        );
+    }
+    #[tokio::test]
+    async fn conflict_refreshes_subscription_and_returns_original_error() {
+        let (commands, mut receiver) = mpsc::channel(4);
+        let link = Link { commands };
+        let send = tokio::spawn(async move { link.policy_tree(wire::PolicyTreeRequest {}).await });
+        let Some(Command::Request { reply, .. }) = receiver.recv().await else {
+            panic!("request")
+        };
+        reply
+            .send(Err(RequestCoreError::Call {
+                source: CallCoreError::Protocol {
+                    kind: wire::ErrorKind::VersionConflict {
+                        expected_version: wire::SelfregVersion(1),
+                        current_version: wire::SelfregVersion(2),
+                    },
+                },
+            }))
+            .expect("reply");
+        for expected in [TopicChange::Unsubscribe, TopicChange::Subscribe] {
+            let Some(Command::Topics {
+                change,
+                topics,
+                reply,
+            }) = receiver.recv().await
+            else {
+                panic!("topics")
+            };
+            assert_eq!(
+                std::mem::discriminant(&change),
+                std::mem::discriminant(&expected)
+            );
+            assert_eq!(topics, vec![wire::Topic::Selfreg]);
+            reply.send(Ok(wire::JsonValue::Null)).expect("reply");
+        }
+        assert!(matches!(
+            send.await.expect("task").expect_err("conflict").code(),
+            super::super::LoadDataErrorCode::Protocol(wire::ErrorKind::VersionConflict { .. })
+        ));
+    }
+    #[test]
+    fn subscription_snapshot_is_typed_and_does_not_activate_the_window() {
+        let body = serde_json::json!({
+            "instance_id": "run1",
+            "version": 3,
+            "enabled": true,
+            "focus": [],
+            "policies": [],
+            "pending_count": 2,
+            "logical_day": {
+                "date": "2026-11-29",
+                "start_utc_ms": 0,
+                "end_utc_ms": 86400000
+            }
+        });
+        let event = decode_snapshot(body).expect("snapshot");
+        assert_eq!(event.window_action(), super::super::WindowAction::Observe);
+        let super::super::LinkEvent::Selfreg(snapshot) = event else {
+            panic!("snapshot event")
+        };
+        assert_eq!(snapshot.pending_count, 2);
+        assert_eq!(snapshot.version, wire::SelfregVersion(3));
+        assert!(decode_snapshot(wire::JsonValue::Null).is_err());
+    }
+}

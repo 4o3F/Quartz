@@ -620,7 +620,7 @@ impl Worker {
             }
             IncomingFrame::Event(event) => {
                 let event = match event.topic {
-                    Topic::Selfreg => return Ok(()),
+                    Topic::Selfreg => super::selfreg::decode_snapshot(event.body),
                     Topic::State => serde_json::from_value(event.body).map(LinkEvent::State),
                     Topic::Day(_) => serde_json::from_value(event.body).map(LinkEvent::Day),
                     Topic::Control => serde_json::from_value::<ControlBody>(event.body)
@@ -681,6 +681,12 @@ impl Worker {
     ) -> Result<(), CallCoreError> {
         match completion {
             Completion::Request { op, reply, .. } => {
+                if result
+                    .as_ref()
+                    .is_err_and(super::selfreg::is_version_conflict)
+                {
+                    let _ = self.emit(LinkEvent::SelfregConflict).await;
+                }
                 if result.is_ok()
                     && matches!(
                         op,

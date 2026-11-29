@@ -62,7 +62,7 @@ fluent_icons! {
     Close,
     Clock,
     Check,
-    Shield,
+    Shield => filled,
     Trash,
     Code,
     Globe,
@@ -318,6 +318,7 @@ mod tests {
             IconName::CalendarRange,
             IconName::Tag,
             IconName::Settings,
+            IconName::Shield,
         ] {
             for density in [Density::Compact, Density::Standard] {
                 let path = AppAssets::icon_path(name, density, IconVariant::Selected);

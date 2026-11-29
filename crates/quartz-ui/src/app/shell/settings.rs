@@ -1,6 +1,8 @@
 //! Settings page: left-aligned single column of group cards in order General, Recording, Data,
 //! Browser, and About (07 section 7, 03 section 6, 05 section 2.1).
 
+pub(super) mod selfreg;
+
 use std::path::Path;
 
 use gpui_kit::{
@@ -259,6 +261,7 @@ impl AppShell {
     /// Loads settings, data info, browser host status, and core status whenever the Settings page opens.
     pub(super) fn open_settings_page(&mut self, cx: &mut Context<Self>) {
         self.settings_calendar = None;
+        self.load_selfreg_settings(cx);
         let settings_effect = self.settings.open();
         let data_effect = self.settings.load_data_info();
         let browser_effect = self.settings.load_browser_hosts();
@@ -773,6 +776,7 @@ impl AppShell {
                 if let Some(recording) = recording_card {
                     all.push(recording);
                 }
+                all.extend(self.render_selfreg_cards(ui, cx));
                 all.push(data_card);
                 all.push(browser_card);
                 all.push(about_card);
@@ -786,6 +790,7 @@ impl AppShell {
             if let Some(recording) = recording_card {
                 all.push(recording);
             }
+            all.extend(self.render_selfreg_cards(ui, cx));
             all.push(data_card);
             all.push(browser_card);
             all.push(about_card);

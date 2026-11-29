@@ -28,7 +28,9 @@ impl PrewarmGate {
                 }
                 Self::Opened => PrewarmAction::Wait,
             },
-            LinkEvent::State(_)
+            LinkEvent::Selfreg(_)
+            | LinkEvent::SelfregConflict
+            | LinkEvent::State(_)
             | LinkEvent::Day(_)
             | LinkEvent::Connection(
                 ConnectionState::Connecting | ConnectionState::Connected { .. },

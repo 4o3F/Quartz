@@ -306,10 +306,24 @@
     },
     {
       "name": "Shield",
+      "size": 16,
+      "style": "filled",
+      "file": "Shield-16-filled.svg",
+      "source": "assets/Shield/SVG/ic_fluent_shield_16_filled.svg"
+    },
+    {
+      "name": "Shield",
       "size": 20,
       "style": "regular",
       "file": "Shield-20-regular.svg",
       "source": "assets/Shield/SVG/ic_fluent_shield_20_regular.svg"
+    },
+    {
+      "name": "Shield",
+      "size": 20,
+      "style": "filled",
+      "file": "Shield-20-filled.svg",
+      "source": "assets/Shield/SVG/ic_fluent_shield_20_filled.svg"
     },
     {
       "name": "Trash",

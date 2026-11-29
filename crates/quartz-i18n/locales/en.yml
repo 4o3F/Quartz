@@ -1353,3 +1353,161 @@ tray.selfreg.no_chains:
   en: "No focus chains"
 tray.selfreg.review_required:
   en: "Review pending records first"
+settings.selfreg.title:
+  en: "Self-regulation"
+settings.selfreg.description:
+  en: "Record commitments and review possible deviations yourself."
+settings.selfreg.enabled:
+  en: "Enable self-regulation"
+settings.selfreg.hotkeys:
+  en: "Global shortcuts"
+settings.selfreg.reserve:
+  en: "Reserve"
+settings.selfreg.start:
+  en: "Start"
+settings.selfreg.immediate:
+  en: "Immediate signal"
+settings.selfreg.report:
+  en: "Report a deviation"
+settings.selfreg.change:
+  en: "Change"
+settings.selfreg.clear:
+  en: "Clear"
+settings.selfreg.press:
+  en: "Press a shortcut; Esc cancels"
+settings.selfreg.no_shortcut:
+  en: "Not assigned"
+settings.selfreg.chain:
+  en: "Shortcut chain"
+settings.selfreg.chain_help:
+  en: "All four shortcuts act on the selected chain."
+settings.selfreg.no_chain:
+  en: "No chain selected"
+settings.selfreg.hotkey_conflict:
+  en: "Shortcut unavailable. Choose another shortcut."
+selfreg.version_conflict:
+  en: "The state changed. Review the refreshed state and try again."
+settings.selfreg.failed:
+  en: "Could not load or save self-regulation settings"
+settings.selfreg.sources.title:
+  en: "External sources"
+settings.selfreg.sources.help:
+  en: "Allow scripts and scheduled tasks to send scoped signals. Sources cannot judge deviations."
+settings.selfreg.sources.disabled:
+  en: "Enable self-regulation to manage sources."
+settings.selfreg.sources.empty:
+  en: "No external sources"
+settings.selfreg.sources.add:
+  en: "Add source"
+settings.selfreg.sources.enable:
+  en: "Enable"
+settings.selfreg.sources.disable:
+  en: "Disable"
+settings.selfreg.sources.rotate:
+  en: "Rotate key"
+settings.selfreg.sources.delete:
+  en: "Delete"
+settings.selfreg.sources.name:
+  en: "Source name"
+settings.selfreg.sources.kinds:
+  en: "Allowed signals"
+settings.selfreg.sources.objects:
+  en: "Allowed chains and policies"
+settings.selfreg.sources.rate:
+  en: "Maximum requests per minute"
+settings.selfreg.sources.generation:
+  en: "Key generation"
+settings.selfreg.sources.last_seen:
+  en: "Last seen"
+settings.selfreg.sources.never:
+  en: "No signals yet"
+settings.selfreg.sources.on:
+  en: "Enabled"
+settings.selfreg.sources.off:
+  en: "Disabled"
+settings.selfreg.sources.confirm_disable:
+  en: "Disable this source? Its signals will be rejected."
+settings.selfreg.sources.confirm_rotate:
+  en: "Rotate this key? The old key stops working immediately."
+settings.selfreg.sources.confirm_delete:
+  en: "Delete this source? Its stored key will be cleared."
+settings.selfreg.sources.secret_title:
+  en: "Save your key now"
+settings.selfreg.sources.secret_help:
+  en: "This key appears once. Closing this dialog discards it. Keep it in a private file and pass --secret-file to quartz signal."
+settings.selfreg.sources.copy:
+  en: "Copy key"
+settings.selfreg.sources.save:
+  en: "Create source"
+selfreg.action.cancel:
+  en: "Cancel"
+selfreg.action.confirm:
+  en: "Confirm"
+selfreg.action.close:
+  en: "Close"
+settings.selfreg.sources.heartbeat:
+  en: "Heartbeat"
+settings.selfreg.sources.policy_evidence:
+  en: "Policy evidence"
+selfreg.loading:
+  en: "Loading…"
+selfreg.retry:
+  en: "Retry"
+nav.selfreg:
+  en: "Self-regulation"
+selfreg.tab.focus:
+  en: "Focus"
+selfreg.tab.review:
+  en: "Review"
+selfreg.tab.policies:
+  en: "Policies"
+selfreg.focus.ready:
+  en: "Ready"
+selfreg.focus.running:
+  en: "In progress"
+selfreg.focus.reserved:
+  en: "Reserved"
+selfreg.focus.pending:
+  en: "Awaiting judgment"
+selfreg.adjudicate.text:
+  en: "Explain why this is allowed"
+selfreg.adjudicate.reuse:
+  en: "Reuse a precedent"
+selfreg.adjudicate.machine:
+  en: "Also match future activity automatically"
+selfreg.adjudicate.preview:
+  en: "Preview the past 30 days"
+selfreg.adjudicate.preview_expired:
+  en: "Preview expired. Preview again before saving."
+selfreg.adjudicate.preview_unmentioned:
+  en: "Includes apps or domains not explicitly mentioned in the condition"
+selfreg.ladder.title:
+  en: "Same title"
+selfreg.ladder.document:
+  en: "Same document"
+selfreg.ladder.website:
+  en: "Same website"
+selfreg.ladder.application:
+  en: "Same application"
+selfreg.ladder.category:
+  en: "Same category"
+selfreg.ladder.text_only:
+  en: "Text precedent only"
+selfreg.policy.daily_limit:
+  en: "One policy has already been lit today"
+selfreg.policy.extinguish_preview:
+  en: "Review the policies to extinguish"
+selfreg.policy.satisfied:
+  en: "Satisfied"
+selfreg.policy.unsatisfied:
+  en: "Unsatisfied"
+selfreg.policy.unknown:
+  en: "Unknown"
+selfreg.policy.suggestion:
+  en: "Suggestion; awaiting your confirmation"
+selfreg.review.empty:
+  en: "Nothing to review"
+settings.selfreg.sources.confirm_enable:
+  en: "Enable this source? It will accept signals within its allowed scope."
+settings.selfreg.sources.rate_status:
+  en: "Rate limit: %{count} requests / %{value} s"

@@ -308,6 +308,9 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     unclassified_query_task: Option<gpui_kit::Task<()>>,
     week: crate::model::WeekPage,
     settings: crate::model::SettingsPage,
+    selfreg: crate::model::selfreg::SelfRegPage,
+    selfreg_settings: crate::model::selfreg::settings::SelfregSettingsCard,
+    selfreg_inputs: settings::selfreg::SelfregInputs,
     settings_language_select: Option<
         Entity<
             gpui_kit::component::select::SelectState<
@@ -421,6 +424,9 @@ impl AppShell {
             unclassified_query_task: None,
             week: crate::model::WeekPage::new(),
             settings: crate::model::SettingsPage::new(),
+            selfreg: Default::default(),
+            selfreg_settings: Default::default(),
+            selfreg_inputs: Default::default(),
             settings_language_select: None,
             settings_hour_cycle_select: None,
             settings_first_weekday_select: None,
@@ -710,6 +716,10 @@ impl Render for AppShell {
             .size_full()
             .track_focus(&self.root_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if this.handle_selfreg_key(event, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if event.keystroke.key == "escape" {
                     if this.dismiss_timeline_transient(cx) {
                         cx.stop_propagation();
@@ -770,6 +780,7 @@ impl Render for AppShell {
             .children(overlay.map(|panel| deferred(self.overlay_layer(&ui, panel, cx))))
             .children(tooltip.map(deferred))
             .children(segment_menu.map(deferred))
+            .children(self.render_source_dialog(&ui, cx).map(deferred))
     }
 }
 

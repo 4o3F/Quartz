@@ -1353,3 +1353,161 @@ tray.selfreg.no_chains:
   zh-CN: "尚无专注链"
 tray.selfreg.review_required:
   zh-CN: "请先裁决待处理记录"
+settings.selfreg.title:
+  zh-CN: "自控协议"
+settings.selfreg.description:
+  zh-CN: "记录约定，由你裁决疑似偏离。"
+settings.selfreg.enabled:
+  zh-CN: "启用自控协议"
+settings.selfreg.hotkeys:
+  zh-CN: "全局热键"
+settings.selfreg.reserve:
+  zh-CN: "预约"
+settings.selfreg.start:
+  zh-CN: "开始"
+settings.selfreg.immediate:
+  zh-CN: "即时信号"
+settings.selfreg.report:
+  zh-CN: "报告偏离"
+settings.selfreg.change:
+  zh-CN: "改键"
+settings.selfreg.clear:
+  zh-CN: "清空"
+settings.selfreg.press:
+  zh-CN: "请按热键，Esc 取消"
+settings.selfreg.no_shortcut:
+  zh-CN: "未设置"
+settings.selfreg.chain:
+  zh-CN: "热键链"
+settings.selfreg.chain_help:
+  zh-CN: "四个热键均作用于所选链。"
+settings.selfreg.no_chain:
+  zh-CN: "未指定热键链"
+settings.selfreg.hotkey_conflict:
+  zh-CN: "热键注册失败，请更换按键。"
+selfreg.version_conflict:
+  zh-CN: "状态已更新，请查看刷新后的状态再操作。"
+settings.selfreg.failed:
+  zh-CN: "无法加载或保存自控设置"
+settings.selfreg.sources.title:
+  zh-CN: "外部信号源"
+settings.selfreg.sources.help:
+  zh-CN: "允许脚本和计划任务发送指定范围的信号。外部源不能裁决。"
+settings.selfreg.sources.disabled:
+  zh-CN: "启用自控协议后可管理外部源。"
+settings.selfreg.sources.empty:
+  zh-CN: "暂无外部源"
+settings.selfreg.sources.add:
+  zh-CN: "添加外部源"
+settings.selfreg.sources.enable:
+  zh-CN: "启用"
+settings.selfreg.sources.disable:
+  zh-CN: "停用"
+settings.selfreg.sources.rotate:
+  zh-CN: "轮换密钥"
+settings.selfreg.sources.delete:
+  zh-CN: "删除"
+settings.selfreg.sources.name:
+  zh-CN: "外部源名称"
+settings.selfreg.sources.kinds:
+  zh-CN: "允许的信号"
+settings.selfreg.sources.objects:
+  zh-CN: "允许的链与国策"
+settings.selfreg.sources.rate:
+  zh-CN: "每分钟最多请求数"
+settings.selfreg.sources.generation:
+  zh-CN: "密钥代次"
+settings.selfreg.sources.last_seen:
+  zh-CN: "上次信号"
+settings.selfreg.sources.never:
+  zh-CN: "尚未收到信号"
+settings.selfreg.sources.on:
+  zh-CN: "已启用"
+settings.selfreg.sources.off:
+  zh-CN: "已停用"
+settings.selfreg.sources.confirm_disable:
+  zh-CN: "停用此外部源？后续信号将被拒绝。"
+settings.selfreg.sources.confirm_rotate:
+  zh-CN: "轮换密钥？旧密钥将立即失效。"
+settings.selfreg.sources.confirm_delete:
+  zh-CN: "删除此外部源？保存的密钥将被清除。"
+settings.selfreg.sources.secret_title:
+  zh-CN: "请立即保存密钥"
+settings.selfreg.sources.secret_help:
+  zh-CN: "密钥只显示一次，关闭此对话框后即丢弃。请保存到私密文件，通过 quartz signal 的 --secret-file 参数读取。"
+settings.selfreg.sources.copy:
+  zh-CN: "复制密钥"
+settings.selfreg.sources.save:
+  zh-CN: "创建外部源"
+selfreg.action.cancel:
+  zh-CN: "取消"
+selfreg.action.confirm:
+  zh-CN: "确认"
+selfreg.action.close:
+  zh-CN: "关闭"
+settings.selfreg.sources.heartbeat:
+  zh-CN: "心跳"
+settings.selfreg.sources.policy_evidence:
+  zh-CN: "国策证据"
+selfreg.loading:
+  zh-CN: "加载中…"
+selfreg.retry:
+  zh-CN: "重试"
+nav.selfreg:
+  zh-CN: "自控"
+selfreg.tab.focus:
+  zh-CN: "专注"
+selfreg.tab.review:
+  zh-CN: "复盘"
+selfreg.tab.policies:
+  zh-CN: "国策树"
+selfreg.focus.ready:
+  zh-CN: "待开始"
+selfreg.focus.running:
+  zh-CN: "专注中"
+selfreg.focus.reserved:
+  zh-CN: "预约中"
+selfreg.focus.pending:
+  zh-CN: "待裁决"
+selfreg.adjudicate.text:
+  zh-CN: "写下允许的理由"
+selfreg.adjudicate.reuse:
+  zh-CN: "复用判例"
+selfreg.adjudicate.machine:
+  zh-CN: "同时用机器条件放行后续活动"
+selfreg.adjudicate.preview:
+  zh-CN: "预览过去 30 天"
+selfreg.adjudicate.preview_expired:
+  zh-CN: "预览已过期，请重新预览后保存。"
+selfreg.adjudicate.preview_unmentioned:
+  zh-CN: "包括条件未明确提及的应用或域名"
+selfreg.ladder.title:
+  zh-CN: "相同标题"
+selfreg.ladder.document:
+  zh-CN: "相同文档"
+selfreg.ladder.website:
+  zh-CN: "相同网站"
+selfreg.ladder.application:
+  zh-CN: "相同应用"
+selfreg.ladder.category:
+  zh-CN: "相同分类"
+selfreg.ladder.text_only:
+  zh-CN: "仅文字判例"
+selfreg.policy.daily_limit:
+  zh-CN: "今日已点亮一个国策"
+selfreg.policy.extinguish_preview:
+  zh-CN: "预览将熄灭的国策"
+selfreg.policy.satisfied:
+  zh-CN: "满足"
+selfreg.policy.unsatisfied:
+  zh-CN: "未满足"
+selfreg.policy.unknown:
+  zh-CN: "无法判断"
+selfreg.policy.suggestion:
+  zh-CN: "建议结果，等待你确认"
+selfreg.review.empty:
+  zh-CN: "暂无复盘事项"
+settings.selfreg.sources.confirm_enable:
+  zh-CN: "启用此外部源？它将接受允许范围内的信号。"
+settings.selfreg.sources.rate_status:
+  zh-CN: "速率上限：%{value} 秒内 %{count} 次请求"

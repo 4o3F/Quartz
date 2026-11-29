@@ -9,6 +9,12 @@ mod details;
 #[cfg(windows)]
 mod rules;
 #[cfg(windows)]
+#[expect(
+    dead_code,
+    reason = "focus and policy pages consume the remaining typed requests in F4 and F5"
+)]
+mod selfreg;
+#[cfg(windows)]
 mod settings;
 #[cfg(windows)]
 mod week;
@@ -67,6 +73,8 @@ pub enum LinkEvent {
         generation: DetailGeneration,
         result: Result<DetailData, LoadDataError>,
     },
+    Selfreg(quartz_protocol::SelfregSnapshot),
+    SelfregConflict,
     State(StateSnapshot),
     Day(DayChanged),
     Control(ControlOp),
@@ -96,6 +104,8 @@ impl LinkEvent {
             | Self::DetailLoaded { .. }
             | Self::DayLoading { .. }
             | Self::DayLoaded { .. }
+            | Self::Selfreg(_)
+            | Self::SelfregConflict
             | Self::State(_)
             | Self::Day(_)
             | Self::Connection(_) => WindowAction::Observe,

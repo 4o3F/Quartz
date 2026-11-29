@@ -8,6 +8,8 @@ mod day;
 mod details;
 pub(crate) mod live_details;
 mod palette;
+#[expect(dead_code, reason = "policy page rendering is delivered in F4")]
+pub(crate) mod policies;
 mod progress;
 mod ranking;
 mod rule;
@@ -15,6 +17,11 @@ pub(crate) mod rule_editor;
 pub(crate) mod rule_import;
 pub(crate) mod rules;
 mod segment;
+#[expect(
+    dead_code,
+    reason = "self-regulation page and adjudication rendering are delivered in F4 and F5"
+)]
+pub(crate) mod selfreg;
 pub(crate) mod settings;
 mod state;
 mod summary;
