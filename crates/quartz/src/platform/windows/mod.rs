@@ -13,6 +13,7 @@ pub(crate) mod locale;
 mod ports;
 mod process;
 mod sources;
+mod toast;
 mod tray;
 
 use crate::{
@@ -185,6 +186,8 @@ pub(crate) struct CoreProcess {
     capture: Option<CaptureState>,
     selfreg: Option<crate::core::app::SelfregPublication>,
     hotkey_port: Option<crate::core::app::SelfregPort>,
+    toasts: toast::WindowsToasts,
+    embedding: bool,
     persistence: PersistenceState,
     untriggered_changes: u64,
     summary: Option<crate::ipc::summary::SummaryPort>,
@@ -210,6 +213,8 @@ impl CoreProcess {
             capture: None,
             selfreg: None,
             hotkey_port: None,
+            toasts: Default::default(),
+            embedding: false,
             persistence: PersistenceState::Ready,
             untriggered_changes: 0,
             summary: None,
@@ -229,6 +234,20 @@ impl CoreProcess {
             ),
         }
     }
+    pub(crate) fn run_embedding(mut self) -> ExitCode {
+        self.embedding = true;
+        self.run(Autostart::Enabled)
+    }
+    fn resident_policy(
+        &self,
+        desired: quartz_protocol::ResidentEnabled,
+    ) -> quartz_protocol::ResidentEnabled {
+        if self.embedding {
+            quartz_protocol::ResidentEnabled::Disabled
+        } else {
+            desired
+        }
+    }
     fn report_startup_failure<E: std::error::Error>(
         &self,
         error: &RunCoreError,
@@ -239,6 +258,9 @@ impl CoreProcess {
         tracing::error!(?error, code = %report.code, "core failed");
         if self.log.is_none() {
             bootstrap(error);
+        }
+        if self.embedding {
+            return ExitCode::FAILURE;
         }
         if let Err(error) = launch(&report) {
             tracing::error!(?error, "could not launch core error UI");
@@ -261,6 +283,12 @@ impl CoreProcess {
             .context(AcquireInstanceSnafu)?
         {
             AcquireInstance::SameSession => {
+                if self.embedding {
+                    if let Err(error) = toast::activation::forward_embedding() {
+                        tracing::warn!(%error, "could not forward toast activation to existing core");
+                    }
+                    return Ok(());
+                }
                 if matches!(autostart, Autostart::Disabled)
                     && let Err(error) =
                         quartz_pipe::CoreClient::connect().and_then(|mut client| client.open_ui())
@@ -289,6 +317,11 @@ impl CoreProcess {
             tracing::error!(%error, "could not apply initial tray language");
         }
         self.hotkey_port = Some(runtime.selfreg());
+        if self.embedding
+            && let Err(error) = self.toasts.enable_activation(runtime.selfreg())
+        {
+            tracing::warn!(%error, "could not register cold-start toast activation");
+        }
         self.summary = Some(runtime.summary.clone());
         self.versions = Some(runtime.versions());
         tray.attach_summary(runtime.summary.clone());
@@ -298,12 +331,12 @@ impl CoreProcess {
         let mut sources = Sources::start(tray.raw_window(), ingress).context(ObserveSystemSnafu)?;
         self.hooks = sources.hook_health();
         self.refresh_tray(&mut tray, &runtime.status, TrayRefresh::Startup);
-        self.ui.configure_resident(
-            runtime.status.ui_settings().resident.enabled,
-            std::time::Instant::now(),
-        );
+        let resident = self.resident_policy(runtime.status.ui_settings().resident.enabled);
+        self.ui
+            .configure_resident(resident, std::time::Instant::now());
         tracing::info!(?autostart, "core message loop started");
         let result = self.message_loop(&mut tray, &mut runtime, &mut sources, &wake);
+        self.toasts.shutdown();
         tray.clear_hotkeys();
         self.ui.begin_shutdown();
         let exit = CoreExit::from_loop(&result).runtime_exit();
@@ -369,7 +402,14 @@ impl CoreProcess {
                 self.handle_ui_command(command, tray, runtime);
             }
             while let Ok(command) = runtime.commands().try_recv() {
+                let open_review = matches!(&command, MainCommand::Selfreg(publication)
+                    if publication.intent == crate::core::app::SelfregIntent::OpenReview
+                        && publication.review.is_some()
+                        && self.selfreg.as_ref().is_none_or(|previous| publication.version >= previous.version));
                 self.handle_main_command(command, tray, status, sources)?;
+                if open_review {
+                    self.open_ui(tray, status, runtime);
+                }
             }
             self.hooks = sources.hook_health();
             self.poll_annotation();
@@ -395,9 +435,10 @@ impl CoreProcess {
                 // Native dispatch can enqueue another batch of semantic commands.
             }
             let now = std::time::Instant::now();
-            if let Err(error) = self
-                .ui
-                .ensure_resident(now, || process::UiProcess::launch(LaunchIntent::Resident))
+            if !self.embedding
+                && let Err(error) = self
+                    .ui
+                    .ensure_resident(now, || process::UiProcess::launch(LaunchIntent::Resident))
             {
                 tracing::error!(%error, "could not launch resident UI; retry scheduled");
             }
@@ -563,9 +604,10 @@ impl CoreProcess {
                 self.refresh_tray(tray, status, TrayRefresh::Capture);
             }
             UiCommand::SettingsChanged(effective) => {
+                let resident = self.resident_policy(effective.resident.enabled);
                 if let Some(control) = self
                     .ui
-                    .configure_resident(effective.resident.enabled, std::time::Instant::now())
+                    .configure_resident(resident, std::time::Instant::now())
                 {
                     Self::send_ui(control, runtime);
                 }
@@ -608,6 +650,8 @@ impl CoreProcess {
                                 publication.snapshot.as_deref(),
                             ),
                         );
+                        self.toasts
+                            .publish(&publication, status.ui_settings().ui_language, port);
                     }
                     self.selfreg = Some(publication);
                 }
@@ -872,6 +916,15 @@ impl CoreProcess {
         runtime.target_ui(control.connection, control.op);
     }
     fn open_ui(&mut self, tray: &mut Tray, status: &StatusPublisher, runtime: &CoreRuntime) {
+        if self.embedding {
+            self.embedding = false;
+            if let Some(control) = self.ui.configure_resident(
+                status.ui_settings().resident.enabled,
+                std::time::Instant::now(),
+            ) {
+                Self::send_ui(control, runtime);
+            }
+        }
         self.ui_open_started
             .get_or_insert_with(std::time::Instant::now);
         match self.ui.open(std::time::Instant::now(), || {
@@ -1110,6 +1163,41 @@ mod tests {
         assert_eq!(CoreExit::UserExit.runtime_exit(), RuntimeExit::UserExit);
     }
 
+    #[test]
+    fn toast_embedding_startup_failure_reports_without_launching_error_ui() {
+        let mut process = CoreProcess::new();
+        process.embedding = true;
+        let mut diagnostics = 0;
+        let exit = process.report_startup_failure(
+            &RunCoreError::OtherSession,
+            |_| -> Result<(), std::io::Error> {
+                panic!("background activation must not launch UI")
+            },
+            |_| diagnostics += 1,
+        );
+        assert_eq!(exit, ExitCode::FAILURE);
+        assert_eq!(diagnostics, 1);
+    }
+    #[test]
+    fn toast_embedding_has_no_resident_launch_deadline_until_explicit_open() {
+        let mut process = CoreProcess::new();
+        process.embedding = true;
+        let now = std::time::Instant::now();
+        let resident = process.resident_policy(quartz_protocol::ResidentEnabled::Enabled);
+        process.ui.configure_resident(resident, now);
+        assert!(process.ui.resident_wait(now).is_none());
+        process
+            .ui
+            .ensure_resident(now, || -> Result<process::UiProcess, std::io::Error> {
+                panic!("background activation must not launch resident UI")
+            })
+            .expect("no launch");
+        process.embedding = false;
+        assert_eq!(
+            process.resident_policy(quartz_protocol::ResidentEnabled::Enabled),
+            quartz_protocol::ResidentEnabled::Enabled
+        );
+    }
     #[test]
     fn failures_before_core_logging_report_startup_and_error_ui_causes() {
         let errors = [

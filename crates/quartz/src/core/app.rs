@@ -110,10 +110,12 @@ pub(crate) enum SelfregIntent {
     OpenReview,
     TaskReady,
     HotkeyChainMissing,
+    ToastExpired,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct SelfregPublication {
+    pub review: Option<selfreg::toast::Activation>,
     pub settings: quartz_protocol::SelfregSettings,
     pub version: i64,
     pub snapshot: Option<Arc<selfreg::Snapshot>>,
@@ -138,6 +140,7 @@ impl SelfregPublication {
             })
             .map_err(|source| selfreg::Error::Ctdp { source })?;
         Ok(Self {
+            review: None,
             settings: quartz_protocol::SelfregSettings {
                 enabled: quartz_protocol::SelfregEnabled::Enabled,
                 ..Default::default()
@@ -150,6 +153,7 @@ impl SelfregPublication {
     }
     fn disabled(version: i64) -> Self {
         Self {
+            review: None,
             settings: Default::default(),
             version,
             snapshot: None,
@@ -158,10 +162,15 @@ impl SelfregPublication {
         }
     }
     fn merge_intent(&mut self, previous: &Self) {
+        if self.review.is_none() && self.snapshot.is_some() {
+            self.review = previous.review.clone();
+        }
         if self.intent == SelfregIntent::Snapshot
             && matches!(
                 previous.intent,
-                SelfregIntent::TaskReady | SelfregIntent::HotkeyChainMissing
+                SelfregIntent::TaskReady
+                    | SelfregIntent::HotkeyChainMissing
+                    | SelfregIntent::ToastExpired
             )
             && self.snapshot.is_some()
         {
@@ -176,6 +185,9 @@ impl SelfregPublication {
                     SelfregIntent::OpenReview
                 }
                 (SelfregIntent::Notify, _) | (_, SelfregIntent::Notify) => SelfregIntent::Notify,
+                (SelfregIntent::ToastExpired, _) | (_, SelfregIntent::ToastExpired) => {
+                    SelfregIntent::ToastExpired
+                }
 
                 _ => SelfregIntent::Snapshot,
             };
@@ -225,6 +237,7 @@ impl MonitorPublisher {
     expect(dead_code, reason = "reserved for selfreg IPC and tray requests")
 )]
 pub(crate) enum SelfregAction {
+    Toast(Box<selfreg::toast::Call>),
     Focus(Box<crate::ipc::selfreg::focus::WriteCall>),
     FocusPreview(Box<crate::ipc::selfreg::focus::PreviewCall>),
     Policy(Box<crate::ipc::selfreg::policy::WriteCall>),

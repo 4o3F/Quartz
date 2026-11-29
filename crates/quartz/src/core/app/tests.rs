@@ -308,6 +308,245 @@ mod selfreg_wiring {
         drop(store);
         start(directory)
     }
+    fn toast_target(runtime: &RuntimeFixture) -> selfreg::toast::Activation {
+        send(
+            runtime,
+            command(9000, 0, ctdp::UserAction::CreateChain(definition(1))),
+        )
+        .expect("chain");
+        send(
+            runtime,
+            command(
+                9001,
+                1,
+                ctdp::UserAction::Start {
+                    object: object(1),
+                    goal: None,
+                    unit_type: None,
+                },
+            ),
+        )
+        .expect("start");
+        let at = UtcMillis::new(
+            runtime
+                .clock
+                .read()
+                .expect("clock")
+                .utc
+                .get()
+                .as_millisecond(),
+        );
+        send(
+            runtime,
+            SelfregAction::Execute(Box::new(selfreg::Request {
+                uuid: uuid(9002),
+                expected_version: 2,
+                command: selfreg::Command::Ctdp(ctdp::Command::Signal(Signal {
+                    source: SignalSource::User,
+                    kind: SignalKind::ReportSuspected,
+                    object: Some(object(1)),
+                    at,
+                    request_uuid: uuid(9002),
+                    evidence: Evidence::None,
+                })),
+            })),
+        )
+        .expect("report");
+        let publication = publication(runtime);
+        assert_eq!(publication.pending_count, 1);
+        selfreg::toast::Activation {
+            action: selfreg::toast::Action::OpenReview,
+            event: uuid(9002),
+            chain: object(1),
+            generation: 0,
+            version: publication.version,
+        }
+    }
+    fn toast_snapshot(runtime: &RuntimeFixture) -> serde_json::Value {
+        runtime
+            .workers
+            .selfreg
+            .read(crate::ipc::selfreg::ReadRequest::Snapshot(
+                quartz_protocol::InstanceId("toast-test".into()),
+            ))
+            .expect("read")
+            .blocking_recv()
+            .expect("reply")
+            .expect("snapshot")
+    }
+    #[test]
+    fn toast_review_and_notification_survive_publication_coalescing_after_expired_click() {
+        let channel = app::main_queue::MainChannel::new(1);
+        let port = app::MainPort {
+            sender: channel.sender,
+            wake: Arc::new(|| {}),
+        };
+        let target = selfreg::toast::Activation {
+            action: selfreg::toast::Action::OpenReview,
+            event: uuid(1),
+            chain: object(1),
+            generation: 0,
+            version: 1,
+        };
+        for (intent, review) in [
+            (SelfregIntent::ToastExpired, None),
+            (SelfregIntent::OpenReview, Some(target.clone())),
+            (SelfregIntent::Snapshot, None),
+        ] {
+            port.send(MainCommand::Selfreg(app::SelfregPublication {
+                review,
+                settings: quartz_protocol::SelfregSettings {
+                    enabled: quartz_protocol::SelfregEnabled::Enabled,
+                    ..Default::default()
+                },
+                version: 1,
+                snapshot: Some(Arc::new(selfreg::Snapshot::default())),
+                pending_count: 1,
+                intent,
+            }))
+            .expect("publish");
+        }
+        let MainCommand::Selfreg(publication) = channel.receiver.try_recv().expect("merged") else {
+            panic!("publication");
+        };
+        assert_eq!(publication.intent, SelfregIntent::OpenReview);
+        assert_eq!(publication.review, Some(target));
+        assert_eq!(publication.pending_count, 1);
+        for intent in [SelfregIntent::Notify, SelfregIntent::ToastExpired] {
+            port.send(MainCommand::Selfreg(app::SelfregPublication {
+                review: None,
+                settings: Default::default(),
+                version: 1,
+                snapshot: Some(Arc::new(selfreg::Snapshot::default())),
+                pending_count: 1,
+                intent,
+            }))
+            .expect("publish");
+        }
+        let MainCommand::Selfreg(publication) = channel.receiver.try_recv().expect("merged") else {
+            panic!("publication");
+        };
+        assert_eq!(publication.intent, SelfregIntent::Notify);
+        assert_eq!(publication.pending_count, 1);
+    }
+    #[test]
+    fn toast_judge_fail_is_user_sourced_and_idempotent_and_open_review_only_publishes() {
+        let runtime = runtime(Enablement::Enabled);
+        let mut target = toast_target(&runtime);
+        let before = count(&runtime.directory, "protocol_events");
+        let reply = runtime
+            .workers
+            .selfreg
+            .toast(target.clone())
+            .expect("open")
+            .blocking_recv()
+            .expect("reply")
+            .expect("accepted");
+        assert_eq!(reply["accepted"], true);
+        let review = publication(&runtime);
+        assert_eq!(review.intent, SelfregIntent::OpenReview);
+        assert_eq!(review.review.expect("target"), target);
+        assert_eq!(count(&runtime.directory, "protocol_events"), before);
+        target.action = selfreg::toast::Action::JudgeFail;
+        runtime
+            .workers
+            .selfreg
+            .toast(target.clone())
+            .expect("fail")
+            .blocking_recv()
+            .expect("reply")
+            .expect("accepted");
+        let failed = publication(&runtime);
+        assert_eq!(failed.pending_count, 0);
+        assert_eq!(
+            failed
+                .snapshot
+                .expect("snapshot")
+                .ctdp
+                .generation(&object(1))
+                .expect("generation"),
+            1
+        );
+        let events = count(&runtime.directory, "protocol_events");
+        let requests = count(&runtime.directory, "protocol_requests");
+        runtime
+            .workers
+            .selfreg
+            .toast(target)
+            .expect("repeat")
+            .blocking_recv()
+            .expect("reply")
+            .expect("accepted");
+        assert_eq!(count(&runtime.directory, "protocol_events"), events);
+        assert_eq!(count(&runtime.directory, "protocol_requests"), requests);
+        assert_eq!(toast_snapshot(&runtime)["toast_feedback"], "handled");
+        let history = runtime
+            .workers
+            .selfreg
+            .read(crate::ipc::selfreg::ReadRequest::FocusHistory(
+                quartz_protocol::FocusHistoryRequest {
+                    object: None,
+                    after: None,
+                    limit: None,
+                },
+            ))
+            .expect("history")
+            .blocking_recv()
+            .expect("reply")
+            .expect("history");
+        let history: quartz_protocol::SelfregHistoryResponse =
+            serde_json::from_value(history).expect("history");
+        assert!(
+            history
+                .events
+                .iter()
+                .all(|event| event.source == quartz_protocol::SelfregSignalSource::User)
+        );
+    }
+    #[test]
+    fn toast_stale_version_and_generation_do_not_write_and_disabled_activation_is_ignored() {
+        let runtime = runtime(Enablement::Enabled);
+        let mut target = toast_target(&runtime);
+        target.action = selfreg::toast::Action::JudgeFail;
+        let mut old_generation = target.clone();
+        old_generation.generation = 1;
+        runtime
+            .workers
+            .selfreg
+            .toast(old_generation)
+            .expect("old generation")
+            .blocking_recv()
+            .expect("reply")
+            .expect("ignored");
+        assert_eq!(toast_snapshot(&runtime)["toast_feedback"], "expired");
+        send(
+            &runtime,
+            command(9003, 3, ctdp::UserAction::CreateChain(definition(2))),
+        )
+        .expect("update");
+        let events = count(&runtime.directory, "protocol_events");
+        runtime
+            .workers
+            .selfreg
+            .toast(target.clone())
+            .expect("old version")
+            .blocking_recv()
+            .expect("reply")
+            .expect("ignored");
+        assert_eq!(toast_snapshot(&runtime)["pending_count"], 1);
+        assert_eq!(count(&runtime.directory, "protocol_events"), events);
+        send(&runtime, SelfregAction::SetEnabled(Enablement::Disabled)).expect("disable");
+        runtime
+            .workers
+            .selfreg
+            .toast(target)
+            .expect("disabled")
+            .blocking_recv()
+            .expect("reply")
+            .expect("ignored");
+        assert_eq!(count(&runtime.directory, "protocol_events"), events);
+        assert_eq!(toast_snapshot(&runtime)["enabled"], false);
+    }
     #[test]
     fn hotkey_settings_updates_refresh_the_main_thread_configuration() {
         use quartz_protocol as wire;
@@ -735,6 +974,7 @@ mod selfreg_wiring {
             .expect("ordinary queue full");
         for version in 1..=3 {
             port.send(MainCommand::Selfreg(app::SelfregPublication {
+                review: None,
                 settings: Default::default(),
                 version,
                 snapshot: Some(Arc::new(selfreg::Snapshot::default())),

@@ -121,6 +121,10 @@ pub(crate) enum Action {
         id: RequestId,
         request: super::selfreg::focus::WriteRequest,
     },
+    Toast {
+        id: RequestId,
+        activation: crate::core::app::selfreg::toast::Activation,
+    },
     Policy {
         id: RequestId,
         request: super::selfreg::policy::WriteRequest,
@@ -335,6 +339,17 @@ impl ConnectionSession {
                     }
                     Op::UiOpen | Op::UiFirstFrame => {
                         let command = if request.op == Op::UiOpen {
+                            if request.body.get("toast").is_some() {
+                                let parsed = serde_json::from_value::<
+                                    crate::core::app::selfreg::toast::ForwardRequest,
+                                >(request.body)
+                                .ok()
+                                .and_then(|request| request.toast.parse().ok());
+                                return match parsed {
+                                    Some(activation) => Action::Toast { id, activation },
+                                    None => Action::error(Some(id), ErrorKind::BadRequest),
+                                };
+                            }
                             if serde_json::from_value::<UiOpenRequest>(request.body).is_err() {
                                 return Action::error(Some(id), ErrorKind::BadRequest);
                             }
@@ -847,6 +862,59 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn toast_handoff_is_cli_or_ui_only_and_rejects_invalid_arguments() {
+        let publisher =
+            super::super::StatusPublisher::new(quartz_protocol::InstanceId("toast-role".into()));
+        let status = publisher.subscribe();
+        let args = "action=open_adjudicate&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7";
+        for role in [
+            ReadyRole::Cli,
+            ReadyRole::Ui {
+                state: UiState::Visible,
+            },
+        ] {
+            assert!(matches!(
+                ready(role).receive(
+                    request(2, Op::UiOpen, serde_json::json!({"toast":args})),
+                    &status.borrow().status
+                ),
+                Action::Toast { .. }
+            ));
+        }
+        for role in [ReadyRole::Browser, ReadyRole::External] {
+            assert!(matches!(
+                ready(role).receive(
+                    request(2, Op::UiOpen, serde_json::json!({"toast":args})),
+                    &status.borrow().status
+                ),
+                Action::Reply(Response {
+                    outcome: ResponseOutcome::Err {
+                        error: ProtocolError {
+                            kind: ErrorKind::Forbidden,
+                            ..
+                        }
+                    },
+                    ..
+                })
+            ));
+        }
+        assert!(matches!(
+            ready(ReadyRole::Cli).receive(
+                request(2, Op::UiOpen, serde_json::json!({"toast":"invalid"})),
+                &status.borrow().status
+            ),
+            Action::Reply(Response {
+                outcome: ResponseOutcome::Err {
+                    error: ProtocolError {
+                        kind: ErrorKind::BadRequest,
+                        ..
+                    }
+                },
+                ..
+            })
+        ));
+    }
     #[test]
     fn hotkey_settings_updates_are_ui_only() {
         let publisher = super::super::StatusPublisher::new(quartz_protocol::InstanceId(

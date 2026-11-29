@@ -353,6 +353,17 @@ impl Connection {
                             .map(PendingReply::Selfreg)
                     })
                 }
+                Action::Toast { id, activation } => {
+                    self.admit_request(id, &outbox, &mut requests, &tracker, || {
+                        self.services
+                            .writes
+                            .selfreg
+                            .as_ref()
+                            .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
+                            .toast(activation)
+                            .map(PendingReply::Selfreg)
+                    })
+                }
                 Action::FocusPreview { id, request } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services

@@ -276,6 +276,7 @@ impl Workers {
         let database = DatabaseLoop {
             selfreg_updates: selfreg_updates.clone(),
             hotkey_status: hotkey_status.clone(),
+            toast_feedback: None,
             deadline_requests,
             capture_committed: super::selfreg::CaptureBarrier {
                 run: startup.next_run,

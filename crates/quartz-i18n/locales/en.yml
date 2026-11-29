@@ -1309,3 +1309,13 @@ settings.about.open:
 settings.about.local_only:
   en: "All data stays on this device. Quartz makes no network connections."
 
+toast.selfreg.violation.title:
+  en: "A record needs your review"
+toast.selfreg.violation.summary:
+  en: "Choose how to judge this record."
+toast.selfreg.violation.duration:
+  en: "Task elapsed: %{seconds} seconds. Review this record."
+selfreg.adjudicate.btn_fail:
+  en: "Judge as failed"
+selfreg.adjudicate.btn_allow_preview:
+  en: "Allow: review precedent"

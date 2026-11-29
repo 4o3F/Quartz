@@ -1309,3 +1309,13 @@ settings.about.open:
 settings.about.local_only:
   zh-CN: "所有记录仅保存在本机，Quartz 不会发起网络连接。"
 
+toast.selfreg.violation.title:
+  zh-CN: "有一项记录待裁决"
+toast.selfreg.violation.summary:
+  zh-CN: "请选择如何裁决这项记录。"
+toast.selfreg.violation.duration:
+  zh-CN: "任务已进行 %{seconds} 秒。请裁决这项记录。"
+selfreg.adjudicate.btn_fail:
+  zh-CN: "判失败"
+selfreg.adjudicate.btn_allow_preview:
+  zh-CN: "判允许：查看判例与预览"

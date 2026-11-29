@@ -409,6 +409,10 @@ impl CliCommand {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if embedding_arguments(std::env::args_os().skip(1)) {
+        return platform::CoreProcess::new().run_embedding();
+    }
     let args = match Args::try_parse() {
         Ok(args) => args,
         Err(error) => {
@@ -474,6 +478,15 @@ fn main() -> ExitCode {
             }
         }
     }
+}
+
+#[cfg(any(windows, test))]
+fn embedding_arguments(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> bool {
+    let arguments: Vec<_> = arguments.into_iter().collect();
+    !arguments.is_empty()
+        && arguments
+            .iter()
+            .all(|argument| argument.eq_ignore_ascii_case("-Embedding"))
 }
 
 #[cfg(windows)]
@@ -545,6 +558,25 @@ mod tests {
         assert!(output.is_empty());
     }
 
+    #[test]
+    fn embedding_entry_accepts_only_com_launch_arguments() {
+        let args = |values: &[&str]| {
+            values
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+        };
+        assert!(embedding_arguments(args(&["-Embedding"])));
+        assert!(embedding_arguments(args(&["-Embedding", "-embedding"])));
+        for values in [
+            vec![],
+            vec!["--Embedding"],
+            vec!["-Embedding", "ui"],
+            vec!["-Embedding", "--autostart"],
+        ] {
+            assert!(!embedding_arguments(args(&values)));
+        }
+    }
     #[test]
     fn parses_every_command_and_key_flags() {
         for (args, expected) in [

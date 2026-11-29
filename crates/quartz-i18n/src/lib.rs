@@ -209,6 +209,26 @@ mod tests {
     use super::translations::_rust_i18n_backend;
     use super::*;
 
+    #[test]
+    fn selfreg_toast_messages_exist_in_both_languages_with_matching_placeholders() {
+        for key in [
+            "toast.selfreg.violation.title",
+            "toast.selfreg.violation.summary",
+            "toast.selfreg.violation.duration",
+            "selfreg.adjudicate.btn_fail",
+            "selfreg.adjudicate.btn_allow_preview",
+        ] {
+            let key = MessageKey::new(key);
+            for language in [Language::English, Language::SimplifiedChinese] {
+                assert!(key.is_in_catalog(language), "{}: {key}", language.code());
+            }
+            assert_eq!(
+                placeholders(&key.in_language(Language::English)),
+                placeholders(&key.in_language(Language::SimplifiedChinese))
+            );
+        }
+    }
+
     fn placeholders(text: &str) -> BTreeSet<&str> {
         let mut names = BTreeSet::new();
         let mut rest = text;

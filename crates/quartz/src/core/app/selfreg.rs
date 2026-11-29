@@ -33,6 +33,7 @@ pub(crate) mod focus;
 pub(crate) mod hotkeys;
 pub(crate) mod monitor;
 pub(crate) mod policy;
+pub(crate) mod toast;
 
 pub(crate) const REPLAY_VERSION: u32 = 1;
 

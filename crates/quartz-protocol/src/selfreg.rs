@@ -878,6 +878,8 @@ pub struct SelfregPolicySummary {
 
 pub struct SelfregSnapshot {
     #[serde(default)]
+    pub toast_feedback: Option<ToastFeedback>,
+    #[serde(default)]
     pub hotkey_status: Vec<crate::HotkeyRegistration>,
     pub instance_id: InstanceId,
     pub version: SelfregVersion,
@@ -886,6 +888,12 @@ pub struct SelfregSnapshot {
     pub policies: Vec<SelfregPolicySummary>,
     pub pending_count: u64,
     pub logical_day: SelfregLogicalDayView,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToastFeedback {
+    Handled,
+    Expired,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

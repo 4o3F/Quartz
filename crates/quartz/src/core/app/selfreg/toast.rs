@@ -1,0 +1,228 @@
+use super::{Error, Request, Selfreg, Snapshot};
+use quartz_protocol as wire;
+use quartz_protocols::signal::{ObjectId, RequestId};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, str::FromStr};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ForwardRequest {
+    pub toast: String,
+}
+impl wire::CoreRequest for ForwardRequest {
+    type Response = wire::AcceptedBody;
+    const OP: wire::Op = wire::Op::UiOpen;
+}
+
+#[derive(Debug)]
+pub(crate) struct Call {
+    pub activation: Activation,
+    pub reply: Option<tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>>,
+}
+
+impl crate::core::app::SelfregPort {
+    pub(crate) fn toast(
+        &self,
+        activation: Activation,
+    ) -> Result<crate::ipc::selfreg::Reply, wire::ProtocolError> {
+        let (reply, receiver) = tokio::sync::oneshot::channel();
+        self.submit(crate::core::app::SelfregAction::Toast(Box::new(Call {
+            activation,
+            reply: Some(reply),
+        })))
+        .map_err(|_| wire::ProtocolError::new(wire::ErrorKind::Busy))?;
+        Ok(receiver)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Action {
+    JudgeFail,
+    OpenReview,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Activation {
+    pub action: Action,
+    pub event: RequestId,
+    pub chain: ObjectId,
+    pub generation: u64,
+    pub version: i64,
+}
+
+#[derive(Debug, snafu::Snafu)]
+#[snafu(display("invalid toast activation arguments"))]
+pub(crate) struct ParseActivationError;
+
+impl Activation {
+    pub(crate) fn fail_request(&self, event_id: i64) -> Result<Request, Error> {
+        Selfreg::wire_request(crate::ipc::selfreg::focus::WriteRequest::JudgeFail(
+            wire::FocusJudgeFailRequest {
+                request_uuid: self
+                    .request_uuid()
+                    .as_str()
+                    .parse()
+                    .expect("canonical request uuid"),
+                expected_version: wire::SelfregVersion(self.version as u64),
+                suspect: wire::FocusSuspectRef {
+                    object: self.chain.as_str().parse().expect("canonical chain uuid"),
+                    generation: wire::ChainGeneration(self.generation),
+                    event_id: wire::SelfregEventId(event_id as u64),
+                },
+            },
+        ))
+    }
+
+    pub(crate) fn is_pending(&self, snapshot: &Snapshot) -> bool {
+        self.version == snapshot.last_event_id
+            && snapshot.ctdp.pending(&self.chain).is_ok_and(|pending| {
+                pending.iter().any(|item| {
+                    item.generation == self.generation && item.id.as_str() == self.event.as_str()
+                })
+            })
+    }
+    pub(crate) fn arguments(&self) -> String {
+        let action = match self.action {
+            Action::JudgeFail => "judge_fail",
+            Action::OpenReview => "open_adjudicate",
+        };
+        let mut arguments = format!(
+            "action={action}&v=1&vid={}&cid={}&gen={}&ver={}",
+            self.event, self.chain, self.generation, self.version
+        );
+        if self.action == Action::JudgeFail {
+            arguments.push_str(&format!("&req={}", self.request_uuid()));
+        }
+        arguments
+    }
+
+    pub(crate) fn request_uuid(&self) -> RequestId {
+        let bytes = Sha256::digest(format!(
+            "quartz.toast.fail.v1:{}:{}:{}:{}",
+            self.event, self.chain, self.generation, self.version
+        ));
+        let mut uuid = bytes[..16].to_vec();
+        uuid[6] = (uuid[6] & 15) | 0x80;
+        uuid[8] = (uuid[8] & 63) | 0x80;
+        let hex: String = uuid.iter().map(|b| format!("{b:02x}")).collect();
+        format!(
+            "{}-{}-{}-{}-{}",
+            &hex[..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..]
+        )
+        .parse()
+        .expect("formatted request uuid")
+    }
+}
+
+impl FromStr for Activation {
+    type Err = ParseActivationError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if value.len() > 512 || !value.is_ascii() {
+            return Err(ParseActivationError);
+        }
+        let mut fields = BTreeMap::new();
+        for field in value.split('&') {
+            let (key, value) = field.split_once('=').ok_or(ParseActivationError)?;
+            if fields.insert(key, value).is_some() {
+                return Err(ParseActivationError);
+            }
+        }
+        let field = |name| fields.get(name).copied().ok_or(ParseActivationError);
+        if field("v")? != "1" {
+            return Err(ParseActivationError);
+        }
+        let action = match field("action")? {
+            "judge_fail" => Action::JudgeFail,
+            "open_adjudicate" => Action::OpenReview,
+            _ => return Err(ParseActivationError),
+        };
+        let parsed = Self {
+            action,
+            event: field("vid")?.parse().map_err(|_| ParseActivationError)?,
+            chain: field("cid")?.parse().map_err(|_| ParseActivationError)?,
+            generation: field("gen")?.parse().map_err(|_| ParseActivationError)?,
+            version: field("ver")?.parse().map_err(|_| ParseActivationError)?,
+        };
+        if parsed.version <= 0
+            || fields.len() != if action == Action::JudgeFail { 7 } else { 6 }
+            || field("gen")? != parsed.generation.to_string()
+            || field("ver")? != parsed.version.to_string()
+        {
+            return Err(ParseActivationError);
+        }
+        if action == Action::JudgeFail && field("req")? != parsed.request_uuid().as_str() {
+            return Err(ParseActivationError);
+        }
+        Ok(parsed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn sample(action: Action) -> Activation {
+        Activation {
+            action,
+            event: "10000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("event"),
+            chain: "20000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("chain"),
+            generation: 2,
+            version: 7,
+        }
+    }
+
+    #[test]
+    fn arguments_round_trip_and_reject_missing_duplicate_unknown_and_modified_fields() {
+        for action in [Action::JudgeFail, Action::OpenReview] {
+            let value = sample(action);
+            assert_eq!(
+                value.arguments().parse::<Activation>().expect("parse"),
+                value
+            );
+            for invalid in [
+                value.arguments().replace("&v=1", "&v=2"),
+                value.arguments().replace("&vid=", "&missing="),
+                format!("{}&extra=1", value.arguments()),
+                format!("{}&gen=2", value.arguments()),
+                value.arguments().replace("&ver=7", "&ver=-1"),
+            ] {
+                assert!(invalid.parse::<Activation>().is_err(), "{invalid}");
+            }
+        }
+        let value = sample(Action::JudgeFail).arguments();
+        assert!(
+            value
+                .replace("&gen=2", "&gen=3")
+                .parse::<Activation>()
+                .is_err()
+        );
+        assert!(
+            value
+                .replace("&ver=7", "&ver=8")
+                .parse::<Activation>()
+                .is_err()
+        );
+        assert!(
+            value
+                .replace("10000000", "10000001")
+                .parse::<Activation>()
+                .is_err()
+        );
+        assert!(
+            value
+                .replace("20000000", "20000001")
+                .parse::<Activation>()
+                .is_err()
+        );
+    }
+}

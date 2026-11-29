@@ -105,6 +105,7 @@ pub(super) struct DatabaseLoop {
     pub selfreg_requests: Receiver<super::SelfregRequest>,
     pub selfreg_updates: tokio::sync::watch::Sender<()>,
     pub hotkey_status: super::HotkeyStatus,
+    pub toast_feedback: Option<quartz_protocol::ToastFeedback>,
     pub monitor: super::MonitorPublisher,
     // Release any active read snapshot before closing the writer connection.
     pub runner: crate::query::runner::QueryRunner,
@@ -392,6 +393,95 @@ impl DatabaseLoop {
         })
     }
 
+    fn activate_toast(
+        &mut self,
+        activation: super::selfreg::toast::Activation,
+    ) -> Result<(super::SelfregResponse, Option<super::SelfregPublication>), super::selfreg::Error>
+    {
+        use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
+        use crate::store::selfreg::Enablement;
+        let Some(service) = &self.selfreg else {
+            tracing::info!("ignored toast activation while selfreg is disabled");
+            return Ok((
+                SelfregResponse::State {
+                    mode: Enablement::Disabled,
+                    version: 0,
+                },
+                None,
+            ));
+        };
+        let snapshot = service.snapshot()?;
+        match activation.action {
+            selfreg::toast::Action::JudgeFail => {
+                let event_id = self.store.with_selfreg_writer(|connection| {
+                    crate::store::selfreg::suspect_event_id(
+                        connection,
+                        &activation.chain,
+                        activation.event.as_str(),
+                    )
+                });
+                let request = event_id
+                    .map_err(selfreg::Error::from)
+                    .and_then(|id| activation.fail_request(id));
+                let result = request.and_then(|request| {
+                    self.execute_selfreg(SelfregAction::Execute(Box::new(request)))
+                });
+                match result {
+                    Ok((response, publication)) => {
+                        self.toast_feedback = Some(quartz_protocol::ToastFeedback::Handled);
+                        let publication = match publication {
+                            Some(publication) => publication,
+                            None => SelfregPublication::enabled(
+                                self.selfreg
+                                    .as_ref()
+                                    .ok_or(selfreg::Error::Disabled)?
+                                    .snapshot()?,
+                                SelfregIntent::Snapshot,
+                            )?,
+                        };
+                        return Ok((response, Some(publication)));
+                    }
+                    Err(
+                        selfreg::Error::VersionConflict { .. }
+                        | selfreg::Error::Ctdp { .. }
+                        | selfreg::Error::Focus {
+                            kind:
+                                quartz_protocol::ErrorKind::BadRequest
+                                | quartz_protocol::ErrorKind::SelfregPreviewStale
+                                | quartz_protocol::ErrorKind::VersionConflict { .. },
+                        },
+                    ) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            selfreg::toast::Action::OpenReview if activation.is_pending(&snapshot) => {
+                let mut publication =
+                    SelfregPublication::enabled(snapshot, SelfregIntent::OpenReview)?;
+                let version = publication.version;
+                publication.review = Some(activation);
+                return Ok((
+                    SelfregResponse::State {
+                        mode: Enablement::Enabled,
+                        version,
+                    },
+                    Some(publication),
+                ));
+            }
+            selfreg::toast::Action::OpenReview => {}
+        }
+        tracing::info!("ignored handled or expired toast activation");
+        self.toast_feedback = Some(quartz_protocol::ToastFeedback::Expired);
+        let version = snapshot.last_event_id;
+        let publication = SelfregPublication::enabled(snapshot, SelfregIntent::ToastExpired)?;
+        Ok((
+            SelfregResponse::State {
+                mode: Enablement::Enabled,
+                version,
+            },
+            Some(publication),
+        ))
+    }
+
     fn execute_selfreg(
         &mut self,
         action: super::SelfregAction,
@@ -400,6 +490,21 @@ impl DatabaseLoop {
         use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
         use crate::store::selfreg::Enablement;
         match action {
+            SelfregAction::Toast(call) => {
+                let result = self.activate_toast(call.activation);
+                if let Some(reply) = call.reply {
+                    let body = result
+                        .as_ref()
+                        .map(|_| serde_json::json!({"accepted":true}))
+                        .map_err(|_| {
+                            quartz_protocol::ProtocolError::new(
+                                quartz_protocol::ErrorKind::Internal,
+                            )
+                        });
+                    let _ = reply.send(body);
+                }
+                result
+            }
             SelfregAction::Hotkey(request) => {
                 let settings =
                     self.store
@@ -567,6 +672,8 @@ impl DatabaseLoop {
                                     .clone(),
                             )
                             .map_err(crate::ipc::selfreg::internal)?;
+                            result["toast_feedback"] = serde_json::to_value(self.toast_feedback)
+                                .map_err(crate::ipc::selfreg::internal)?;
                         }
                         Ok(result)
                     });
@@ -2603,6 +2710,7 @@ mod tests {
                     selfreg_requests: crossbeam_channel::never(),
                     selfreg_updates: tokio::sync::watch::channel(()).0,
                     hotkey_status: Default::default(),
+                    toast_feedback: None,
                     monitor: super::super::MonitorPublisher::channel().0,
                     registry,
                     queries: crossbeam_channel::never(),

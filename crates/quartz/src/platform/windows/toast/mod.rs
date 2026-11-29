@@ -1,0 +1,228 @@
+pub(super) mod activation;
+mod registration;
+#[cfg(test)]
+mod tests;
+mod xml;
+
+use crate::core::app::{SelfregIntent, SelfregPort, SelfregPublication};
+use activation::{Action, Activation};
+use quartz_i18n::Language;
+use quartz_protocol::SelfregEnabled;
+use quartz_protocols::{
+    ctdp,
+    signal::{ObjectId, RequestId},
+};
+use registration::Registry;
+use std::{
+    collections::BTreeSet,
+    marker::PhantomData,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+use windows::{
+    Data::Xml::Dom::XmlDocument,
+    UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager},
+    Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize},
+    core::{HSTRING, Result},
+};
+
+pub(super) const AUMID: &str = "4o3F.Quartz";
+pub(super) const CLSID: &str = "{9C725CAD-5D03-4C8E-9FD1-62E3D241A078}";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    Sent,
+    Suppressed,
+}
+
+trait Notifier {
+    fn show(&mut self, xml: &str) -> Result<Delivery>;
+}
+
+struct Apartment(PhantomData<Rc<()>>);
+impl Apartment {
+    fn initialize() -> Result<Self> {
+        // SAFETY: This non-Send guard confines the initialized apartment to its creating thread.
+        unsafe { RoInitialize(RO_INIT_SINGLETHREADED) }?;
+        Ok(Self(PhantomData))
+    }
+}
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        // SAFETY: This non-Send guard balances initialization on its owning main thread.
+        unsafe { RoUninitialize() };
+    }
+}
+#[derive(Default)]
+struct WindowsNotifier {
+    apartment: Option<Apartment>,
+}
+impl Notifier for WindowsNotifier {
+    fn show(&mut self, xml: &str) -> Result<Delivery> {
+        if self.apartment.is_none() {
+            self.apartment = Some(Apartment::initialize()?);
+        }
+        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?;
+        if notifier.Setting()? != NotificationSetting::Enabled {
+            return Ok(Delivery::Suppressed);
+        }
+        let document = XmlDocument::new()?;
+        document.LoadXml(&HSTRING::from(xml))?;
+        let toast = ToastNotification::CreateToastNotification(&document)?;
+        notifier.Show(&toast)?;
+        Ok(Delivery::Sent)
+    }
+}
+
+struct Toasts<R, N> {
+    registry: R,
+    notifier: N,
+    registered: Option<PathBuf>,
+    seen: BTreeSet<(ObjectId, RequestId)>,
+}
+impl<R: Registry, N: Notifier> Toasts<R, N> {
+    fn new(registry: R, notifier: N) -> Self {
+        Self {
+            registry,
+            notifier,
+            registered: None,
+            seen: BTreeSet::new(),
+        }
+    }
+    fn publish(
+        &mut self,
+        publication: &SelfregPublication,
+        language: Language,
+        executable: &Path,
+    ) -> Result<()> {
+        if publication.settings.enabled != SelfregEnabled::Enabled || publication.snapshot.is_none()
+        {
+            self.seen.clear();
+            return Ok(());
+        }
+        if self.registered.as_deref() != Some(executable) {
+            registration::repair(&mut self.registry, executable)?;
+            self.registered = Some(executable.into());
+        }
+        let snapshot = publication
+            .snapshot
+            .as_ref()
+            .expect("checked enabled snapshot");
+        let mut pending = BTreeSet::new();
+        for object in snapshot
+            .ctdp
+            .chains()
+            .keys()
+            .chain(snapshot.ctdp.reservations().keys())
+        {
+            for violation in snapshot
+                .ctdp
+                .pending(object)
+                .expect("known protocol object")
+            {
+                let event: RequestId = violation
+                    .id
+                    .as_str()
+                    .parse()
+                    .expect("validated suspect uuid");
+                let key = (object.clone(), event.clone());
+                pending.insert(key.clone());
+                if publication.intent == SelfregIntent::Notify && !self.seen.contains(&key) {
+                    let duration =
+                        snapshot
+                            .ctdp
+                            .chains()
+                            .get(object)
+                            .and_then(|chain| match &chain.phase {
+                                ctdp::ChainPhase::Running(task)
+                                | ctdp::ChainPhase::AwaitingJudgment(task) => violation
+                                    .metadata
+                                    .context
+                                    .at
+                                    .get()
+                                    .checked_sub(task.started_at.get())
+                                    .filter(|duration| *duration >= 0)
+                                    .map(|duration| duration as u64 / 1000),
+                                ctdp::ChainPhase::Ready => None,
+                            });
+                    let target = Activation {
+                        action: Action::OpenReview,
+                        event,
+                        chain: object.clone(),
+                        generation: violation.generation,
+                        version: snapshot.last_event_id,
+                    };
+                    let payload = xml::violation(&target, duration, language);
+                    self.notifier.show(&payload)?;
+                    self.seen.insert(key);
+                } else {
+                    self.seen.insert(key);
+                }
+            }
+        }
+        self.seen.retain(|key| pending.contains(key));
+        Ok(())
+    }
+}
+
+pub(super) struct WindowsToasts {
+    notifications: Toasts<registration::WindowsRegistry, WindowsNotifier>,
+    server: Option<activation::Server>,
+}
+impl std::fmt::Debug for WindowsToasts {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WindowsToasts")
+            .finish_non_exhaustive()
+    }
+}
+impl Default for WindowsToasts {
+    fn default() -> Self {
+        Self {
+            notifications: Toasts::new(registration::WindowsRegistry, WindowsNotifier::default()),
+            server: None,
+        }
+    }
+}
+impl WindowsToasts {
+    pub(super) fn shutdown(&mut self) {
+        self.server = None;
+    }
+    pub(super) fn enable_activation(&mut self, port: SelfregPort) -> Result<()> {
+        if self.server.is_none() {
+            self.server = Some(activation::Server::core(port)?);
+        }
+        Ok(())
+    }
+    pub(super) fn publish(
+        &mut self,
+        publication: &SelfregPublication,
+        language: quartz_protocol::UiLanguage,
+        port: &SelfregPort,
+    ) {
+        if publication.settings.enabled != SelfregEnabled::Enabled {
+            self.notifications.seen.clear();
+            return;
+        }
+        let language = match language {
+            quartz_protocol::UiLanguage::English => Language::English,
+            quartz_protocol::UiLanguage::SimplifiedChinese => Language::SimplifiedChinese,
+        };
+        let result = self.enable_activation(port.clone()).and_then(|()| {
+            std::env::current_exe()
+                .map_err(|error| {
+                    windows::core::Error::new(
+                        windows::core::HRESULT(0x80004005u32 as i32),
+                        error.to_string(),
+                    )
+                })
+                .and_then(|executable| {
+                    self.notifications
+                        .publish(publication, language, &executable)
+                })
+        });
+        if let Err(error) = result {
+            tracing::warn!(%error, "could not deliver selfreg notification");
+        }
+    }
+}
