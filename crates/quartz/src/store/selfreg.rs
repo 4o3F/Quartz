@@ -255,7 +255,8 @@ impl Event {
                     source: &metadata.source,
                     at: metadata.context.at,
                     logical_date: match event {
-                        rsip::Event::PolicySettled { day, .. }
+                        rsip::Event::EvidenceRecorded { day: Some(day), .. }
+                        | rsip::Event::PolicySettled { day, .. }
                         | rsip::Event::SettlementDeferred { day, .. } => &day.date,
                         _ => &metadata.context.logical_day.date,
                     },

@@ -10,6 +10,31 @@ pub(crate) struct CryptoError;
 
 pub(crate) struct SecretKey([u8; 32]);
 impl SecretKey {
+    pub(crate) fn from_hex(value: &str) -> Result<Self, CryptoError> {
+        if value.len() != 64
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(CryptoError);
+        }
+        let mut key = Self::empty();
+        let digit = |b: u8| {
+            if b.is_ascii_digit() {
+                b - b'0'
+            } else {
+                b - b'a' + 10
+            }
+        };
+        for (b, pair) in key
+            .bytes_mut()
+            .iter_mut()
+            .zip(value.as_bytes().as_chunks::<2>().0)
+        {
+            *b = digit(pair[0]) * 16 + digit(pair[1]);
+        }
+        Ok(key)
+    }
     pub(crate) fn empty() -> Self {
         Self([0; 32])
     }

@@ -104,6 +104,9 @@ enum CliCommand {
         #[arg(long)]
         offline: bool,
     },
+    #[cfg(windows)]
+    /// Submit an authenticated external signal using a secret file or stdin.
+    Signal(Box<commands::signal::SignalCommand>),
     /// Show core status.
     Status,
     /// Read or update UI preferences.
@@ -327,6 +330,9 @@ enum DispatchCommandError {
     Restore {
         source: commands::RestoreBackupCommandError,
     },
+    #[cfg(windows)]
+    #[snafu(display("{source}"))]
+    Signal { source: commands::signal::Error },
 }
 
 impl DispatchCommandError {
@@ -341,6 +347,8 @@ impl CliCommand {
     fn dispatch(self) -> Result<(), DispatchCommandError> {
         use snafu::ResultExt as _;
         match self {
+            #[cfg(windows)]
+            Self::Signal(command) => (*command).run().context(SignalSnafu),
             #[cfg(windows)]
             Self::Settings { command } => command
                 .run(quartz_pipe::CoreClient::connect().context(SettingsSnafu)?)

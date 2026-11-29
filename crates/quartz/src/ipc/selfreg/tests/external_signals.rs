@@ -1,0 +1,484 @@
+use super::*;
+use crate::{
+    ipc::selfreg::{focus::protocol_error, signal::Request as ExternalRequest},
+    selfreg_external::{self as external, crypto::SecretKey},
+};
+use quartz_domain::capture::MonoInstant;
+
+struct Harness {
+    data: Data,
+    registry: external::Registry<external::PlatformSecrets>,
+    now: i64,
+}
+impl Harness {
+    fn new() -> Self {
+        let mut data = Data::new();
+        data.ctdp(ctdp::UserAction::CreateChain(definition(3)));
+        let mut reservation = ctdp::ReservationDefinition::two_stage(id(4), id(3));
+        reservation.per_count = Some(Duration::from_secs(300));
+        data.ctdp(ctdp::UserAction::CreateReservation(reservation));
+        Self {
+            data,
+            registry: external::Registry::new(external::PlatformSecrets::default())
+                .expect("registry"),
+            now: 1000,
+        }
+    }
+    fn version(&self) -> u64 {
+        self.data
+            .service
+            .snapshot()
+            .expect("snapshot")
+            .last_event_id as u64
+    }
+    fn receive(
+        &mut self,
+        request: ExternalRequest,
+    ) -> Result<serde_json::Value, wire::ProtocolError> {
+        match &request {
+            ExternalRequest::Sources(source) => {
+                if !self.data.enabled {
+                    return Err(error(wire::ErrorKind::SelfregDisabled));
+                }
+                self.data
+                    .store
+                    .with_selfreg_writer(|conn| source.execute(conn, &mut self.registry, self.now))
+            }
+            ExternalRequest::Signal { op, envelope } => {
+                let verified = self
+                    .data
+                    .store
+                    .with_selfreg_writer(|conn| {
+                        self.registry.verify(
+                            conn,
+                            *op,
+                            envelope,
+                            external::AuthTime {
+                                utc_ms: self.now,
+                                mono: MonoInstant::from_millis(self.now as u64),
+                            },
+                        )
+                    })
+                    .map_err(|e| e.protocol_error())?;
+                if !self.data.enabled {
+                    return Err(error(wire::ErrorKind::SelfregDisabled));
+                }
+                let command = crate::core::app::selfreg::external::request(verified)
+                    .map_err(protocol_error)?;
+                let mut context = context();
+                context.at = UtcMillis::new(self.now);
+                let result = self
+                    .data
+                    .store
+                    .with_selfreg_writer(|conn| {
+                        self.data
+                            .service
+                            .handle(conn, &mut self.data.rules, command, &context)
+                    })
+                    .map_err(protocol_error)?;
+                crate::ipc::selfreg::signal::response(&request, &result.receipt)
+            }
+        }
+    }
+    fn focus(
+        &mut self,
+        request: crate::ipc::selfreg::focus::WriteRequest,
+    ) -> Result<serde_json::Value, wire::ProtocolError> {
+        let command = Selfreg::wire_request(request.clone()).map_err(protocol_error)?;
+        let result = self
+            .data
+            .store
+            .with_selfreg_writer(|conn| {
+                self.data
+                    .service
+                    .handle(conn, &mut self.data.rules, command, &context())
+            })
+            .map_err(protocol_error)?;
+        crate::core::app::selfreg::focus::response(&request, &result.receipt)
+    }
+}
+fn port(data: Arc<Mutex<Harness>>) -> SelfregPort {
+    let read = data.clone();
+    let signal = data.clone();
+    SelfregPort::test_external(
+        move |r| read.lock().expect("data").data.read(r),
+        move |r| signal.lock().expect("data").receive(r),
+        move |r| data.lock().expect("data").focus(r),
+    )
+}
+fn signature(
+    source: &serde_json::Value,
+    n: u64,
+    at: i64,
+    body: serde_json::Value,
+) -> wire::SignedSignal {
+    let mut value = body;
+    value["source_id"] = source["source"]["id"].clone();
+    value["request_uuid"] = json!(request(n));
+    value["at"] = json!(at);
+    value["evidence"] = json!({"kind":"count","value":1});
+    let payload: wire::ExternalSignal = serde_json::from_value(value).expect("payload");
+    let key =
+        SecretKey::from_hex(source["secret"].as_str().expect("one-time secret")).expect("key");
+    let kind = payload.signal_kind();
+    let op = match kind {
+        wire::ExternalSignalKind::Start => wire::Op::SignalStart,
+        wire::ExternalSignalKind::Reserve => wire::Op::SignalReserve,
+        wire::ExternalSignalKind::Immediate => wire::Op::SignalImmediate,
+        wire::ExternalSignalKind::Report => wire::Op::SignalReport,
+        wire::ExternalSignalKind::PolicyEvidence => wire::Op::SignalPolicyEvidence,
+        wire::ExternalSignalKind::Heartbeat => wire::Op::SignalHeartbeat,
+    };
+    crate::commands::signal::sign(op, &payload, at, &key).expect("signature")
+}
+async fn create(client: &mut MemoryClient, n: u64, rate: u32) -> serde_json::Value {
+    ok(rpc(client,n,wire::Op::SignalSourcesCreate,json!({"request_uuid":request(n),"expected_version":0,"name":"Automation","scopes":{"kinds":["start","reserve","immediate","report","policy_evidence","heartbeat"],"objects":[id(1),id(2),id(3),id(4),id(10)]},"rate":{"max_requests":rate,"window_seconds":60}})).await)
+}
+async fn send(
+    client: &mut MemoryClient,
+    n: u64,
+    op: wire::Op,
+    envelope: &wire::SignedSignal,
+) -> wire::ResponseOutcome {
+    rpc(client, n, op, json!(envelope)).await
+}
+fn version(data: &Arc<Mutex<Harness>>) -> u64 {
+    data.lock().expect("data").version()
+}
+
+#[tokio::test]
+async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgment() {
+    let data = Arc::new(Mutex::new(Harness::new()));
+    let status = StatusPublisher::new(wire::InstanceId("external-e2e".into()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let port = port(data.clone());
+    let mut ui_client =
+        MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
+    let mut client = MemoryClient::connect(
+        connection(port, &status, &database),
+        wire::HelloRole::External,
+    )
+    .await;
+    let source = create(&mut ui_client, 3000, 100).await;
+    for (n, op, body) in [
+        (
+            3001,
+            wire::Op::SignalReserve,
+            json!({"kind":"reserve","object":id(4),"count":2}),
+        ),
+        (
+            3002,
+            wire::Op::SignalImmediate,
+            json!({"kind":"immediate","object":id(4),"generation":0,"stage":0}),
+        ),
+        (
+            3003,
+            wire::Op::SignalStart,
+            json!({"kind":"start","object":id(3),"goal":"Practice","unit_type":"running"}),
+        ),
+    ] {
+        let mut body = body;
+        body["expected_version"] = json!(version(&data));
+        let signed = signature(&source, n, 1000, body);
+        ok(send(&mut client, n, op, &signed).await);
+    }
+    let body = json!({"kind":"report","object":id(3),"expected_version":version(&data),"target":{"kind":"task","object":id(3),"generation":0,"session_uuid":request(3003)}});
+    let signed = signature(&source, 3004, 1000, body);
+    let report = ok(send(&mut client, 3004, wire::Op::SignalReport, &signed).await);
+    assert_eq!(
+        ok(send(&mut client, 3005, wire::Op::SignalReport, &signed).await),
+        report
+    );
+    {
+        let data = data.lock().expect("data");
+        let snapshot = data.data.service.snapshot().expect("snapshot");
+        assert_eq!(snapshot.ctdp.generation(&id(3)).expect("generation"), 0);
+        assert_eq!(snapshot.ctdp.pending(&id(3)).expect("pending").len(), 1);
+        assert!(
+            matches!(&snapshot.ctdp.chains()[&id(3)].phase,ctdp::ChainPhase::AwaitingJudgment(s) if s.unit_type.as_deref()==Some("running"))
+        );
+    }
+    rejected(
+        rpc(&mut client, 3006, wire::Op::FocusJudgeFail, json!({})).await,
+        wire::ErrorKind::Forbidden,
+    );
+    ok(rpc(&mut ui_client,3007,wire::Op::FocusJudgeFail,json!({"request_uuid":request(3007),"expected_version":version(&data),"suspect":report["suspect"]})).await);
+    let body = json!({"kind":"policy_evidence","object":id(10),"expected_version":version(&data),"logical_day":{"date":"1970-01-01","start_utc_ms":0,"end_utc_ms":86400000},"anchor":"first_active","suggestion":"unsatisfied"});
+    let signed = signature(&source, 3008, 1000, body);
+    ok(send(&mut client, 3008, wire::Op::SignalPolicyEvidence, &signed).await);
+    let before = version(&data);
+    data.lock().expect("data").now = 2000;
+    let signed = signature(
+        &source,
+        3009,
+        2000,
+        json!({"kind":"heartbeat","expected_version":before}),
+    );
+    let first = ok(send(&mut client, 3009, wire::Op::SignalHeartbeat, &signed).await);
+    data.lock().expect("data").now = 3000;
+    assert_eq!(
+        ok(send(&mut client, 3010, wire::Op::SignalHeartbeat, &signed).await),
+        first
+    );
+    assert_eq!(version(&data), before);
+    let mut data = data.lock().expect("data");
+    let snapshot = data.data.service.snapshot().expect("snapshot");
+    assert_eq!(snapshot.ctdp.generation(&id(3)).expect("generation"), 1);
+    assert_eq!(snapshot.rsip.tree().len(), 1);
+    assert_eq!(snapshot.rsip.internalized_days(&id(10)).expect("days"), 0);
+    let events = data
+        .data
+        .store
+        .with_selfreg_writer(storage::load_events)
+        .expect("events");
+    let expected = quartz_protocols::signal::SignalSource::External(
+        source["source"]["id"]
+            .as_str()
+            .expect("source")
+            .parse()
+            .expect("uuid"),
+    );
+    let external: Vec<_> = events
+        .iter()
+        .filter(|e| e.event.metadata().source == &expected)
+        .collect();
+    assert_eq!(external.len(), 6);
+    assert!(external.iter().any(|e| matches!(&e.event,storage::Event::Rsip(rsip::Event::EvidenceRecorded { day:Some(day),anchor:Some(anchor),.. }) if day.date=="1970-01-01" && anchor=="first_active")));
+    let row = data
+        .data
+        .store
+        .with_selfreg_writer(|conn| {
+            storage::load_external_source(conn, source["source"]["id"].as_str().expect("id"))
+        })
+        .expect("source")
+        .expect("row");
+    assert_eq!(row.last_seen, Some(2000));
+}
+#[tokio::test]
+async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
+    let data = Arc::new(Mutex::new(Harness::new()));
+    let status = StatusPublisher::new(wire::InstanceId("sources".into()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let port = port(data.clone());
+    let mut ui_client =
+        MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
+    let mut client = MemoryClient::connect(
+        connection(port, &status, &database),
+        wire::HelloRole::External,
+    )
+    .await;
+    let source = create(&mut ui_client, 3100, 100).await;
+    let retry = create(&mut ui_client, 3100, 100).await;
+    assert!(retry.get("secret").is_none());
+    assert_eq!(retry["receipt"], source["receipt"]);
+    let list = ok(rpc(&mut ui_client, 3101, wire::Op::SignalSourcesList, json!({})).await);
+    assert!(
+        !list
+            .to_string()
+            .contains(source["secret"].as_str().expect("secret"))
+    );
+    assert!(!list.to_string().contains("protected"));
+    rejected(
+        rpc(&mut client, 3102, wire::Op::SignalSourcesList, json!({})).await,
+        wire::ErrorKind::Forbidden,
+    );
+    for (n, enabled) in [(3103, false), (3105, true)] {
+        ok(rpc(&mut ui_client,n,wire::Op::SignalSourcesUpdate,json!({"request_uuid":request(n),"expected_version":version(&data),"source_id":source["source"]["id"],"expected_generation":1,"enabled":enabled,"name":"Updated"})).await);
+        if !enabled {
+            let signed = signature(
+                &source,
+                3104,
+                1000,
+                json!({"kind":"heartbeat","expected_version":version(&data)}),
+            );
+            rejected(
+                send(&mut client, 3104, wire::Op::SignalHeartbeat, &signed).await,
+                wire::ErrorKind::SignalRejected,
+            );
+        }
+    }
+    let rotate = json!({"request_uuid":request(3106),"expected_version":version(&data),"source_id":source["source"]["id"],"expected_generation":1});
+    let newer = ok(rpc(
+        &mut ui_client,
+        3106,
+        wire::Op::SignalSourcesRotate,
+        rotate.clone(),
+    )
+    .await);
+    assert_eq!(newer["source"]["generation"], 2);
+    assert!(
+        ok(rpc(&mut ui_client, 3107, wire::Op::SignalSourcesRotate, rotate).await)
+            .get("secret")
+            .is_none()
+    );
+    let old = signature(
+        &source,
+        3108,
+        1000,
+        json!({"kind":"heartbeat","expected_version":version(&data)}),
+    );
+    rejected(
+        send(&mut client, 3108, wire::Op::SignalHeartbeat, &old).await,
+        wire::ErrorKind::SignalRejected,
+    );
+    let signed = signature(
+        &newer,
+        3109,
+        1000,
+        json!({"kind":"heartbeat","expected_version":version(&data)}),
+    );
+    ok(send(&mut client, 3109, wire::Op::SignalHeartbeat, &signed).await);
+    ok(rpc(&mut ui_client,3110,wire::Op::SignalSourcesDelete,json!({"request_uuid":request(3110),"expected_version":version(&data),"source_id":newer["source"]["id"],"expected_generation":2})).await);
+    rejected(
+        send(&mut client, 3111, wire::Op::SignalHeartbeat, &signed).await,
+        wire::ErrorKind::SignalRejected,
+    );
+}
+#[tokio::test]
+async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order() {
+    let data = Arc::new(Mutex::new(Harness::new()));
+    let status = StatusPublisher::new(wire::InstanceId("signal-security".into()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let port = port(data.clone());
+    let mut ui_client =
+        MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
+    let mut client = MemoryClient::connect(
+        connection(port, &status, &database),
+        wire::HelloRole::External,
+    )
+    .await;
+    let source = create(&mut ui_client, 3200, 1).await;
+    let signed = signature(
+        &source,
+        3201,
+        1000,
+        json!({"kind":"heartbeat","expected_version":version(&data)}),
+    );
+    let mut tampered = signed.clone();
+    tampered.body.push(' ');
+    rejected(
+        send(&mut client, 3201, wire::Op::SignalHeartbeat, &tampered).await,
+        wire::ErrorKind::SignalRejected,
+    );
+    rejected(
+        send(&mut client, 3202, wire::Op::SignalStart, &signed).await,
+        wire::ErrorKind::SignalRejected,
+    );
+    let outside = signature(
+        &source,
+        3203,
+        1000,
+        json!({"kind":"start","object":id(99),"expected_version":version(&data)}),
+    );
+    rejected(
+        send(&mut client, 3203, wire::Op::SignalStart, &outside).await,
+        wire::ErrorKind::SignalRejected,
+    );
+    let key = SecretKey::from_hex(source["secret"].as_str().expect("secret")).expect("key");
+    let forged_body = signed.body.replace("heartbeat", "judge_fail");
+    let mut forbidden = signed.clone();
+    forbidden.body = forged_body;
+    {
+        use hmac::Mac;
+        forbidden.signature = quartz_domain::text::encode_hex(
+            &external::auth::mac(
+                &key,
+                "/signal/heartbeat",
+                forbidden.timestamp.as_str(),
+                &forbidden.body,
+            )
+            .finalize()
+            .into_bytes(),
+        )
+        .try_into()
+        .expect("signature");
+    }
+    rejected(
+        send(&mut client, 3204, wire::Op::SignalHeartbeat, &forbidden).await,
+        wire::ErrorKind::SignalRejected,
+    );
+    let mut expired = signed.clone();
+    expired.timestamp = "-301".to_owned().try_into().expect("timestamp");
+    rejected(
+        send(&mut client, 3205, wire::Op::SignalHeartbeat, &expired).await,
+        wire::ErrorKind::SignalRejected,
+    );
+    ok(send(&mut client, 3206, wire::Op::SignalHeartbeat, &signed).await);
+    rejected(
+        send(&mut client, 3207, wire::Op::SignalHeartbeat, &signed).await,
+        wire::ErrorKind::SignalRateLimited,
+    );
+    let second = create(&mut ui_client, 3208, 10).await;
+    let before = version(&data);
+    {
+        let mut data = data.lock().expect("data");
+        data.data.enabled = false;
+        data.data
+            .store
+            .set_selfreg_enabled(crate::store::selfreg::Enablement::Disabled)
+            .expect("disable");
+    }
+    let valid = signature(
+        &second,
+        3209,
+        1000,
+        json!({"kind":"heartbeat","expected_version":before}),
+    );
+    rejected(
+        send(&mut client, 3209, wire::Op::SignalHeartbeat, &valid).await,
+        wire::ErrorKind::SelfregDisabled,
+    );
+    let mut unknown = valid.clone();
+    unknown.source_id = id(99).to_string().parse().expect("source");
+    rejected(
+        send(&mut client, 3210, wire::Op::SignalHeartbeat, &unknown).await,
+        wire::ErrorKind::SignalRejected,
+    );
+    assert_eq!(version(&data), before);
+}
+
+#[test]
+fn a_failed_last_seen_write_rolls_back_signal_events_receipt_and_cache() {
+    let mut harness = Harness::new();
+    let source_request=ExternalRequest::decode(wire::Op::SignalSourcesCreate,json!({"request_uuid":request(3300),"expected_version":0,"name":"Atomic","scopes":{"kinds":["start"],"objects":[id(3)]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
+    let source = harness.receive(source_request).expect("source");
+    let signed = signature(
+        &source,
+        3301,
+        1000,
+        json!({"kind":"start","object":id(3),"expected_version":harness.version()}),
+    );
+    let before = harness.data.service.snapshot().expect("snapshot");
+    harness.data.store.with_selfreg_writer(|conn| conn.batch_execute("CREATE TRIGGER fail_last_seen BEFORE UPDATE ON external_sources BEGIN SELECT RAISE(ABORT,'fail last seen'); END;")).expect("trigger");
+    let command = ExternalRequest::decode(wire::Op::SignalStart, json!(signed)).expect("signal");
+    assert_eq!(
+        harness.receive(command.clone()).expect_err("rollback"),
+        error(wire::ErrorKind::Internal)
+    );
+    assert_eq!(
+        harness.data.service.snapshot().expect("unchanged cache"),
+        before
+    );
+    assert!(
+        harness
+            .data
+            .store
+            .with_selfreg_writer(|conn| storage::request(conn, &request(3301)))
+            .expect("request lookup")
+            .is_none()
+    );
+    assert_eq!(
+        harness
+            .data
+            .store
+            .with_selfreg_writer(storage::last_event_id)
+            .expect("event version"),
+        before.last_event_id
+    );
+    harness
+        .data
+        .store
+        .with_selfreg_writer(|conn| conn.batch_execute("DROP TRIGGER fail_last_seen;"))
+        .expect("remove trigger");
+    harness.receive(command).expect("retry succeeds");
+}

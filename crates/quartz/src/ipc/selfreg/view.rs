@@ -563,7 +563,8 @@ pub(super) fn history(
                 let m = event.metadata();
                 (
                     policy_day(match event {
-                        rsip::Event::PolicySettled { day, .. }
+                        rsip::Event::EvidenceRecorded { day: Some(day), .. }
+                        | rsip::Event::PolicySettled { day, .. }
                         | rsip::Event::SettlementDeferred { day, .. } => day,
                         _ => &m.context.logical_day,
                     })?,

@@ -1,8 +1,3 @@
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "reserved for E2 external admission")
-)]
-
 use crate::selfreg_external::crypto::{CryptoError, SecretKey, SecretProvider, wipe};
 use windows::{
     Win32::{

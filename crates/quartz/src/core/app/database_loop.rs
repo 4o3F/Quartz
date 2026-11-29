@@ -100,6 +100,8 @@ pub(super) struct DatabaseLoop {
     pub capture_committed: super::selfreg::CaptureBarrier,
     pub deferred_monitors: std::collections::VecDeque<super::SelfregRequest>,
     pub selfreg: Option<super::selfreg::Selfreg>,
+    pub external:
+        Option<crate::selfreg_external::Registry<crate::selfreg_external::PlatformSecrets>>,
     pub selfreg_requests: Receiver<super::SelfregRequest>,
     pub selfreg_updates: tokio::sync::watch::Sender<()>,
     pub monitor: super::MonitorPublisher,
@@ -117,6 +119,10 @@ pub(super) struct DatabaseLoop {
     pub clock: Arc<dyn ClockReader>,
     pub startup_purge: StartupPurge,
     pub title_purge_queued: Arc<std::sync::atomic::AtomicBool>,
+}
+enum ExternalAdmission {
+    Execute(Box<super::selfreg::Request>),
+    Reply(serde_json::Value),
 }
 enum DatabaseInput {
     Deadlines(Vec<super::deadlines::ProtocolDeadline>),
@@ -394,6 +400,14 @@ impl DatabaseLoop {
                 })
             }
             SelfregAction::Policy(call) => {
+                let _ = call.reply.send(Err(crate::ipc::selfreg::error(
+                    quartz_protocol::ErrorKind::BadRequest,
+                )));
+                Err(selfreg::Error::Focus {
+                    kind: quartz_protocol::ErrorKind::BadRequest,
+                })
+            }
+            SelfregAction::External(call) => {
                 let _ = call.reply.send(Err(crate::ipc::selfreg::error(
                     quartz_protocol::ErrorKind::BadRequest,
                 )));
@@ -707,6 +721,24 @@ impl DatabaseLoop {
                 return Ok(());
             }
         }
+        let mut external_call = None;
+        if let super::SelfregAction::External(call) = request.action {
+            let result = self.prepare_external(&call.request);
+            match result {
+                Ok(ExternalAdmission::Execute(command)) => {
+                    request.action = super::SelfregAction::Execute(command);
+                    external_call = Some(call);
+                }
+                Ok(ExternalAdmission::Reply(body)) => {
+                    let _ = call.reply.send(Ok(body));
+                    return Ok(());
+                }
+                Err(error) => {
+                    let _ = call.reply.send(Err(error));
+                    return Ok(());
+                }
+            }
+        }
         let (focus, policy) = match request.action {
             super::SelfregAction::Focus(call) => {
                 match super::selfreg::Selfreg::wire_request(call.request.clone()) {
@@ -774,6 +806,17 @@ impl DatabaseLoop {
                     };
                     let _ = call.reply.send(value);
                 }
+                if let Some(call) = external_call {
+                    let value = match &response {
+                        super::SelfregResponse::Receipt(receipt) if published.is_ok() => {
+                            crate::ipc::selfreg::signal::response(&call.request, receipt)
+                        }
+                        _ => Err(crate::ipc::selfreg::error(
+                            quartz_protocol::ErrorKind::Internal,
+                        )),
+                    };
+                    let _ = call.reply.send(value);
+                }
                 let _ = request.reply.try_send(Ok(response));
                 published?;
             }
@@ -788,6 +831,10 @@ impl DatabaseLoop {
                     let _ = call
                         .reply
                         .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                } else if let Some(call) = external_call {
+                    let _ = call
+                        .reply
+                        .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
                 } else {
                     let _ = request.reply.try_send(Err(error));
                 }
@@ -797,6 +844,60 @@ impl DatabaseLoop {
             }
         }
         Ok(())
+    }
+
+    fn prepare_external(
+        &mut self,
+        request: &crate::ipc::selfreg::signal::Request,
+    ) -> Result<ExternalAdmission, quartz_protocol::ProtocolError> {
+        use crate::ipc::selfreg::{error, internal};
+        let now = self.now().map_err(internal)?;
+        if self.external.is_none() {
+            self.external = Some(
+                crate::selfreg_external::Registry::new(
+                    crate::selfreg_external::PlatformSecrets::default(),
+                )
+                .map_err(|e| e.protocol_error())?,
+            );
+        }
+        let registry = self
+            .external
+            .as_mut()
+            .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?;
+        match request {
+            crate::ipc::selfreg::signal::Request::Signal { op, envelope } => {
+                let verified = self
+                    .store
+                    .with_selfreg_writer(|conn| {
+                        registry.verify(
+                            conn,
+                            *op,
+                            envelope,
+                            crate::selfreg_external::AuthTime {
+                                utc_ms: now.utc.get().as_millisecond(),
+                                mono: now.mono,
+                            },
+                        )
+                    })
+                    .map_err(|e| e.protocol_error())?;
+                if self.selfreg.is_none() {
+                    return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
+                }
+                super::selfreg::external::request(verified)
+                    .map(|request| ExternalAdmission::Execute(Box::new(request)))
+                    .map_err(crate::ipc::selfreg::focus::protocol_error)
+            }
+            crate::ipc::selfreg::signal::Request::Sources(request) => {
+                if self.selfreg.is_none() {
+                    return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
+                }
+                self.store
+                    .with_selfreg_writer(|conn| {
+                        request.execute(conn, registry, now.utc.get().as_millisecond())
+                    })
+                    .map(ExternalAdmission::Reply)
+            }
+        }
     }
 
     fn version_command(
@@ -2396,6 +2497,7 @@ mod tests {
                     },
                     deferred_monitors: Default::default(),
                     selfreg: None,
+                    external: None,
                     selfreg_requests: crossbeam_channel::never(),
                     selfreg_updates: tokio::sync::watch::channel(()).0,
                     monitor: super::super::MonitorPublisher::channel().0,

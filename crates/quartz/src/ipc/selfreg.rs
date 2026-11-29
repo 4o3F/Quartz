@@ -1,5 +1,6 @@
 pub(crate) mod focus;
 pub(crate) mod policy;
+pub(crate) mod signal;
 #[cfg(test)]
 mod tests;
 mod view;

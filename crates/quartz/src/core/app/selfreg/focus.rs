@@ -130,7 +130,10 @@ enum DefinitionOperation {
     Create,
     Update,
 }
-fn active(snapshot: &Snapshot, target: &wire::FocusActivityRef) -> Result<ObjectId, Error> {
+pub(super) fn active(
+    snapshot: &Snapshot,
+    target: &wire::FocusActivityRef,
+) -> Result<ObjectId, Error> {
     match target {
         wire::FocusActivityRef::Task {
             object: id,

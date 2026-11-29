@@ -1,9 +1,4 @@
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "reserved for E2 external admission")
-)]
-
-mod auth;
+pub(crate) mod auth;
 pub(crate) mod crypto;
 mod rate;
 #[cfg(test)]
@@ -183,7 +178,7 @@ fn load(
     }
     Ok(source)
 }
-fn public(source: ExternalSourceRecord) -> Result<wire::ExternalSource, Error> {
+pub(crate) fn public(source: ExternalSourceRecord) -> Result<wire::ExternalSource, Error> {
     Ok(wire::ExternalSource {
         id: source.uuid.parse().map_err(|_| Error::InvalidRequest)?,
         name: source.name,
@@ -208,6 +203,7 @@ impl<C: SecretProvider> Registry<C> {
             buckets: BTreeMap::new(),
         })
     }
+    #[cfg(test)]
     pub(crate) fn list(
         &self,
         connection: &mut SqliteConnection,
@@ -388,6 +384,7 @@ impl<C: SecretProvider> Registry<C> {
         self.buckets.remove(&request.source_id);
         Ok(outcome)
     }
+    #[cfg(test)]
     pub(crate) fn heartbeat(
         &mut self,
         connection: &mut SqliteConnection,
@@ -432,4 +429,32 @@ pub(crate) fn list_sources(
         next,
         version: wire::SelfregVersion(version(connection)?),
     })
+}
+
+#[cfg(windows)]
+pub(crate) type PlatformSecrets = crate::platform::windows::dpapi::WindowsSecrets;
+#[cfg(all(not(windows), test))]
+#[derive(Debug, Default)]
+pub(crate) struct PlatformSecrets(u8);
+#[cfg(all(not(windows), test))]
+impl SecretProvider for PlatformSecrets {
+    fn generate(&mut self) -> Result<crypto::SecretKey, CryptoError> {
+        self.0 = self.0.wrapping_add(1);
+        let mut key = crypto::SecretKey::empty();
+        key.bytes_mut().fill(self.0);
+        Ok(key)
+    }
+    fn protect(&self, key: &crypto::SecretKey) -> Result<Vec<u8>, CryptoError> {
+        Ok(key.bytes().iter().map(|b| b ^ 0xa5).collect())
+    }
+    fn unprotect(&self, protected: &[u8]) -> Result<crypto::SecretKey, CryptoError> {
+        if protected.len() != 32 {
+            return Err(CryptoError);
+        }
+        let mut key = crypto::SecretKey::empty();
+        for (b, p) in key.bytes_mut().iter_mut().zip(protected) {
+            *b = p ^ 0xa5;
+        }
+        Ok(key)
+    }
 }

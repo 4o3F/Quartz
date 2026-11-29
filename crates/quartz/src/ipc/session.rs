@@ -22,7 +22,7 @@ impl AllowedRoles {
     pub(crate) fn permits(self, role: Role) -> bool {
         matches!(
             (self, role),
-            (Self::Quartz, Role::Ui | Role::Cli) | (Self::Host, Role::Browser)
+            (Self::Quartz, Role::Ui | Role::Cli | Role::External) | (Self::Host, Role::Browser)
         )
     }
 }
@@ -124,6 +124,10 @@ pub(crate) enum Action {
     Policy {
         id: RequestId,
         request: super::selfreg::policy::WriteRequest,
+    },
+    External {
+        id: RequestId,
+        request: super::selfreg::signal::Request,
     },
     PolicyEvaluate {
         id: RequestId,
@@ -494,8 +498,13 @@ impl ConnectionSession {
                     | Op::SignalImmediate
                     | Op::SignalReport
                     | Op::SignalPolicyEvidence
-                    | Op::SignalHeartbeat
-                    | Op::Unknown => Action::error(Some(id), ErrorKind::UnknownOp),
+                    | Op::SignalHeartbeat => {
+                        match super::selfreg::signal::Request::decode(request.op, request.body) {
+                            Ok(request) => Action::External { id, request },
+                            Err(error) => Action::Reply(Action::error_response(Some(id), error)),
+                        }
+                    }
+                    Op::Unknown => Action::error(Some(id), ErrorKind::UnknownOp),
                 }
             }
             State::Closing => Action::error(Some(id), ErrorKind::BadRequest),
@@ -834,7 +843,7 @@ mod tests {
 
     #[test]
     fn executable_roles_cannot_be_promoted() {
-        for role in [Role::Ui, Role::Cli] {
+        for role in [Role::Ui, Role::Cli, Role::External] {
             assert!(AllowedRoles::Quartz.permits(role));
             assert!(!AllowedRoles::Host.permits(role));
         }

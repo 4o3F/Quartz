@@ -309,6 +309,17 @@ impl Connection {
                             .map(PendingReply::Query)
                     })
                 }
+                Action::External { id, request } => {
+                    self.admit_request(id, &outbox, &mut requests, &tracker, || {
+                        self.services
+                            .writes
+                            .selfreg
+                            .as_ref()
+                            .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
+                            .signal(request)
+                            .map(PendingReply::Selfreg)
+                    })
+                }
                 Action::Policy { id, request } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services

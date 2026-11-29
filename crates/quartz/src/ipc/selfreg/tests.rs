@@ -1,3 +1,5 @@
+#[cfg(windows)]
+mod external_signals;
 mod focus_writes;
 mod policy_writes;
 use super::*;
@@ -357,7 +359,7 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
     );
     rejected(
         rpc(&mut client, 23, wire::Op::SignalSourcesCreate, json!({})).await,
-        wire::ErrorKind::UnknownOp,
+        wire::ErrorKind::BadRequest,
     );
 }
 

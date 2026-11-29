@@ -215,6 +215,7 @@ pub(crate) enum SelfregAction {
     FocusPreview(Box<crate::ipc::selfreg::focus::PreviewCall>),
     Policy(Box<crate::ipc::selfreg::policy::WriteCall>),
     PolicyEvaluate(Box<crate::ipc::selfreg::policy::EvaluateCall>),
+    External(Box<crate::ipc::selfreg::signal::Call>),
     Read(Box<crate::ipc::selfreg::ReadCall>),
     Execute(Box<selfreg::Request>),
     SetEnabled(crate::store::selfreg::Enablement),
@@ -339,6 +340,49 @@ impl SelfregPort {
                     }
                     SelfregAction::PolicyEvaluate(call) => {
                         let _ = call.reply.send(preview(call.request));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        Self {
+            sender,
+            life: CaptureLife::default(),
+            updates: tokio::sync::watch::channel(()).0,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_external(
+        mut read: impl FnMut(
+            crate::ipc::selfreg::ReadRequest,
+        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        + Send
+        + 'static,
+        mut signal: impl FnMut(
+            crate::ipc::selfreg::signal::Request,
+        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        + Send
+        + 'static,
+        mut focus: impl FnMut(
+            crate::ipc::selfreg::focus::WriteRequest,
+        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        + Send
+        + 'static,
+    ) -> Self {
+        let (sender, receiver) =
+            crossbeam_channel::bounded::<SelfregRequest>(SELFREG_REQUEST_CAPACITY);
+        std::thread::spawn(move || {
+            while let Ok(request) = receiver.recv() {
+                match request.action {
+                    SelfregAction::Read(call) => {
+                        let _ = call.reply.send(read(call.request));
+                    }
+                    SelfregAction::External(call) => {
+                        let _ = call.reply.send(signal(call.request));
+                    }
+                    SelfregAction::Focus(call) => {
+                        let _ = call.reply.send(focus(call.request));
                     }
                     _ => {}
                 }

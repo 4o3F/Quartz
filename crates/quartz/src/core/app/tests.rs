@@ -227,6 +227,71 @@ mod selfreg_wiring {
         assert_eq!(call(wire::Op::PolicyExtinguish, body), receipt);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn external_signals_use_the_database_writer_and_publish_after_commit() {
+        use quartz_protocol as wire;
+        use serde_json::json;
+        let runtime = runtime(Enablement::Enabled);
+        let port = runtime.workers.selfreg.clone();
+        send(
+            &runtime,
+            command(7000, 0, ctdp::UserAction::CreateChain(definition(1))),
+        )
+        .expect("chain");
+        let call = |op, body| {
+            port.signal(crate::ipc::selfreg::signal::Request::decode(op, body).expect("request"))
+                .expect("admit")
+                .blocking_recv()
+                .expect("reply")
+        };
+        let source = call(wire::Op::SignalSourcesCreate,json!({"request_uuid":uuid(7001),"expected_version":0,"name":"Core test","scopes":{"kinds":["start","heartbeat"],"objects":[object(1)]},"rate":{"max_requests":100,"window_seconds":60}})).expect("source");
+        let snapshot = port
+            .read(crate::ipc::selfreg::ReadRequest::Snapshot(
+                wire::InstanceId("external-core".into()),
+            ))
+            .expect("read")
+            .blocking_recv()
+            .expect("reply")
+            .expect("snapshot");
+        let now = runtime
+            .clock
+            .read()
+            .expect("clock")
+            .utc
+            .get()
+            .as_millisecond();
+        let payload:wire::ExternalSignal=serde_json::from_value(json!({"kind":"start","source_id":source["source"]["id"],"request_uuid":uuid(7002),"expected_version":1,"object":object(1),"at":now,"evidence":{"kind":"present"},"unit_type":"practice"})).expect("payload");
+        let key = crate::selfreg_external::crypto::SecretKey::from_hex(
+            source["secret"].as_str().expect("key"),
+        )
+        .expect("secret");
+        let envelope = crate::commands::signal::sign(wire::Op::SignalStart, &payload, now, &key)
+            .expect("signed");
+        let receipt = call(wire::Op::SignalStart, json!(envelope)).expect("start");
+        assert_eq!(receipt["state_version"], 2);
+        assert_eq!(publication(&runtime).version, 2);
+        assert_eq!(
+            call(wire::Op::SignalStart, json!(envelope)).expect("retry"),
+            receipt
+        );
+        send(&runtime, SelfregAction::SetEnabled(Enablement::Disabled)).expect("disable");
+        let heartbeat:wire::ExternalSignal=serde_json::from_value(json!({"kind":"heartbeat","source_id":source["source"]["id"],"request_uuid":uuid(7003),"expected_version":2,"at":now,"evidence":{"kind":"present"}})).expect("heartbeat");
+        let mut envelope =
+            crate::commands::signal::sign(wire::Op::SignalHeartbeat, &heartbeat, now, &key)
+                .expect("signed");
+        assert_eq!(
+            call(wire::Op::SignalHeartbeat, json!(envelope)).expect_err("disabled"),
+            wire::ProtocolError::new(wire::ErrorKind::SelfregDisabled)
+        );
+        envelope.body.push(' ');
+        assert_eq!(
+            call(wire::Op::SignalHeartbeat, json!(envelope)).expect_err("auth first"),
+            wire::ProtocolError::new(wire::ErrorKind::SignalRejected)
+        );
+        assert_eq!(snapshot["version"], 1);
+    }
+
     #[test]
     fn selfreg_ipc_reads_use_the_database_cache_and_report_disabled() {
         let runtime = runtime(Enablement::Disabled);

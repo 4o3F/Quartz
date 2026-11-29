@@ -1,5 +1,7 @@
 //! Offline backup restoration with confirmation and instance exclusion.
 
+pub(crate) mod signal;
+
 use crate::{
     data_directory::{self, DataDirectory},
     platform, store,

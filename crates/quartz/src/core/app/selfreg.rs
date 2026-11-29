@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 use snafu::Snafu;
 use std::sync::Arc;
 
+pub(crate) mod external;
 mod fingerprint;
 pub(crate) mod focus;
 pub(crate) mod monitor;
@@ -38,6 +39,7 @@ pub(crate) const REPLAY_VERSION: u32 = 1;
 pub(crate) enum Command {
     Focus(Box<crate::ipc::selfreg::focus::WriteRequest>),
     Policy(Box<crate::ipc::selfreg::policy::WriteRequest>),
+    External(Box<crate::selfreg_external::VerifiedSignal>),
     Deadline(ProtocolDeadline),
     Monitor(Box<MonitorCandidate>),
     Ctdp(ctdp::Command),
@@ -68,6 +70,14 @@ impl Command {
                     .expect("canonical uuid"),
                 SignalSource::User,
             ),
+            Self::External(verified) => (
+                verified
+                    .request_uuid()
+                    .to_string()
+                    .parse()
+                    .expect("canonical request uuid"),
+                verified.source(),
+            ),
             Self::Deadline(deadline) => (deadline.request_uuid(), SignalSource::Monitor),
             Self::Monitor(candidate) => {
                 (candidate.signal.request_uuid.clone(), SignalSource::Monitor)
@@ -79,7 +89,8 @@ impl Command {
                 (command.request_uuid.clone(), SignalSource::Monitor)
             }
             Self::Ctdp(ctdp::Command::Signal(signal))
-            | Self::Rsip(rsip::Command::Signal(signal)) => {
+            | Self::Rsip(rsip::Command::Signal(signal))
+            | Self::Rsip(rsip::Command::Evidence { signal, .. }) => {
                 (signal.request_uuid.clone(), signal.source.clone())
             }
             Self::Rsip(rsip::Command::User(command)) => {
@@ -233,6 +244,10 @@ pub(crate) enum Error {
     Ctdp { source: ctdp::Error },
     #[snafu(display("rsip command or replay failed"))]
     Rsip { source: rsip::Error },
+    #[snafu(display("external signal failed"))]
+    External {
+        source: crate::selfreg_external::Error,
+    },
     #[snafu(display("could not encode protocol request"))]
     Json { source: serde_json::Error },
     #[snafu(display("could not prepare machine precedent"))]
@@ -418,11 +433,15 @@ impl Selfreg {
         if request.command.identity().0 != request.uuid {
             return Err(Error::RequestIdentity);
         }
-        let hash = quartz_domain::text::encode_hex(&Sha256::digest(fingerprint::encode(&request)?));
+        let hash = match &request.command {
+            Command::External(verified) => verified.hash().to_owned(),
+            _ => quartz_domain::text::encode_hex(&Sha256::digest(fingerprint::encode(&request)?)),
+        };
         let transaction = connection.immediate_transaction::<_, Error, _>(|connection| {
             if !storage::enabled(connection)? {
                 return Err(Error::Disabled);
             }
+            if let Command::External(verified) = &request.command { verified.validate(connection).map_err(|source| Error::External { source })?; }
             let (_, source) = request.command.identity();
             let external_source = storage::external_source_id(connection, &source)?;
             if let Some(stored) = storage::request(connection, &request.uuid)? {
@@ -473,9 +492,15 @@ impl Selfreg {
                 Command::Policy(request) => self.prepare_policy(registry, *request, &current, context)?,
                 other => other,
             };
+            let mut external = None;
             let mut prepared = None;
             let mut events: Vec<Event> = match command {
                 Command::Focus(_) | Command::Policy(_) => return Err(Error::Focus { kind: quartz_protocol::ErrorKind::BadRequest }),
+                Command::External(verified) => {
+                    let events = external::events(&current, &verified, context)?;
+                    external = Some(verified);
+                    events
+                }
                 Command::Deadline(deadline) => {
                     if !deadline.is_current(&current.ctdp) { return Err(Error::StaleDeadline); }
                     if context.at < deadline.at { return Err(Error::NotDue); }
@@ -588,7 +613,7 @@ impl Selfreg {
                 }
             }
             let mut candidate = current.apply(&events)?;
-            storage::save_objects(connection, &candidate.ctdp, &candidate.rsip, context.at)?;
+            if !events.is_empty() { storage::save_objects(connection, &candidate.ctdp, &candidate.rsip, context.at)?; }
             storage::insert_request(
                 connection,
                 &request.uuid,
@@ -619,6 +644,8 @@ impl Selfreg {
                 state_version: candidate.last_event_id,
             };
             storage::save_receipt(connection, &receipt.request_uuid, &receipt)?;
+            if let Some(verified) = &external { verified.touch(connection).map_err(|source| Error::External { source })?; }
+            if external.as_ref().is_some_and(|v| matches!(v.payload(), quartz_protocol::ExternalSignal::Heartbeat { .. })) { return Ok((receipt, None)); }
             Ok((receipt, Some((candidate, rules))))
         })?;
         let (receipt, committed) = transaction;

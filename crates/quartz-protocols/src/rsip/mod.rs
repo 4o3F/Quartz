@@ -154,6 +154,11 @@ pub struct UserCommand {
 pub enum Command {
     User(UserCommand),
     Signal(Signal),
+    Evidence {
+        signal: Signal,
+        day: Option<LogicalDay>,
+        anchor: Option<String>,
+    },
 }
 
 impl From<Signal> for Command {
@@ -203,6 +208,10 @@ pub enum Event {
         metadata: EventMetadata,
         result: SettlementResult,
         evidence: Evidence,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        day: Option<LogicalDay>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        anchor: Option<String>,
     },
     SettlementDeferred {
         metadata: EventMetadata,
@@ -263,7 +272,7 @@ pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec
     context.validate()?;
     let request = match command {
         Command::User(command) => &command.request_uuid,
-        Command::Signal(signal) => &signal.request_uuid,
+        Command::Signal(signal) | Command::Evidence { signal, .. } => &signal.request_uuid,
     };
     if state.requests.contains(request) {
         return Err(Error::DuplicateRequest);
@@ -282,6 +291,23 @@ pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec
             }
         }
         Command::Signal(signal) => settlement::signal_event(state, signal, context)?,
+        Command::Evidence {
+            signal,
+            day,
+            anchor,
+        } => {
+            let mut event = settlement::signal_event(state, signal, context)?;
+            if let Event::EvidenceRecorded {
+                day: saved_day,
+                anchor: saved_anchor,
+                ..
+            } = &mut event
+            {
+                *saved_day = day.clone();
+                *saved_anchor = anchor.clone();
+            }
+            event
+        }
     };
     apply(state, &event)?;
     Ok(vec![event])

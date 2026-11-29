@@ -926,3 +926,52 @@ fn archive_requires_explicit_extinguish_and_old_events_remain_readable() {
     harness.user(UserAction::Archive(object(1)), &context(0, 13));
     assert_eq!(replay(&harness.events).expect("replay"), harness.state);
 }
+
+#[test]
+fn external_evidence_can_replay_an_explicit_logical_day_and_anchor() {
+    let mut harness = Harness::default();
+    harness.create(1);
+    harness.light(1, None, 0);
+    harness.settle(1, 1, SettlementDecision::Satisfied, &context(1, 30));
+    let Command::Signal(signal) = harness.evidence(
+        1,
+        external(),
+        PolicySuggestion::Unsatisfied,
+        &context(0, 20),
+    ) else {
+        panic!("signal");
+    };
+    let command = Command::Evidence {
+        signal,
+        day: Some(context(0, 0).logical_day.clone()),
+        anchor: Some("first_active".into()),
+    };
+    let event = decide(&harness.state, &command, &context(1, 40))
+        .expect("backdated evidence after today's settlement")
+        .remove(0);
+    let state = apply(&harness.state, &event).expect("explicit evidence day");
+    let suggestions = state
+        .suggestions(&object(1), &context(0, 0).logical_day)
+        .expect("suggestions");
+    assert_eq!(suggestions.len(), 1);
+    assert_eq!(
+        state
+            .settlement(&object(1), &context(0, 0).logical_day)
+            .expect("result"),
+        SettlementResult::Pending
+    );
+    harness.events.push(event);
+    assert_eq!(replay(&harness.events).expect("replay"), state);
+    let mut old =
+        serde_json::to_value(harness.events.last().expect("evidence event")).expect("json");
+    old.as_object_mut().expect("object").remove("day");
+    old.as_object_mut().expect("object").remove("anchor");
+    assert!(matches!(
+        serde_json::from_value::<Event>(old).expect("legacy evidence"),
+        Event::EvidenceRecorded {
+            day: None,
+            anchor: None,
+            ..
+        }
+    ));
+}

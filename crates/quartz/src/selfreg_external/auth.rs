@@ -1,8 +1,11 @@
 use super::crypto::SecretKey;
-use super::{Error, Registry, SecretProvider, storage, uuid};
+#[cfg(test)]
+use super::uuid;
+use super::{Error, Registry, SecretProvider, storage};
 use hmac::{Hmac, KeyInit, Mac};
 use quartz_domain::capture::MonoInstant;
 use quartz_protocol as wire;
+#[cfg(test)]
 use quartz_protocols::signal::UtcMillis;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -12,6 +15,7 @@ pub(crate) struct AuthTime {
     pub utc_ms: i64,
     pub mono: MonoInstant,
 }
+#[derive(Clone)]
 pub(crate) struct VerifiedSignal {
     payload: wire::ExternalSignal,
     pub(super) request_uuid: wire::SelfregRequestUuid,
@@ -29,15 +33,72 @@ impl std::fmt::Debug for VerifiedSignal {
     }
 }
 impl VerifiedSignal {
+    pub(crate) fn source(&self) -> quartz_protocols::signal::SignalSource {
+        quartz_protocols::signal::SignalSource::External(
+            self.source_uuid
+                .to_string()
+                .parse()
+                .expect("canonical source uuid"),
+        )
+    }
+    pub(crate) fn request_uuid(&self) -> &wire::SelfregRequestUuid {
+        &self.request_uuid
+    }
+    pub(crate) fn hash(&self) -> &str {
+        &self.hash
+    }
+    pub(crate) fn touch(&self, connection: &mut diesel::SqliteConnection) -> Result<(), Error> {
+        storage::touch_external_source(connection, self.source_id, self.accepted_at)?;
+        Ok(())
+    }
+    pub(crate) fn validate(&self, connection: &mut diesel::SqliteConnection) -> Result<(), Error> {
+        let source = storage::load_external_source(connection, &self.source_uuid.to_string())?
+            .filter(|source| {
+                source.enabled && source.deleted.is_none() && source.generation == self.generation
+            })
+            .ok_or(Error::Rejected)?;
+        let scopes: wire::ExternalSourceScope =
+            storage::decode(&source.scopes).map_err(|_| Error::Rejected)?;
+        if !scopes.kinds.contains(&self.payload.signal_kind())
+            || scope(&self.payload).is_some_and(|object| !scopes.objects.contains(object))
+        {
+            return Err(Error::Rejected);
+        }
+        Ok(())
+    }
+    pub(crate) fn expected_version(&self) -> wire::SelfregVersion {
+        match &self.payload {
+            wire::ExternalSignal::Start {
+                expected_version, ..
+            }
+            | wire::ExternalSignal::Reserve {
+                expected_version, ..
+            }
+            | wire::ExternalSignal::Immediate {
+                expected_version, ..
+            }
+            | wire::ExternalSignal::Report {
+                expected_version, ..
+            }
+            | wire::ExternalSignal::PolicyEvidence {
+                expected_version, ..
+            }
+            | wire::ExternalSignal::Heartbeat {
+                expected_version, ..
+            } => *expected_version,
+        }
+    }
     pub(crate) fn payload(&self) -> &wire::ExternalSignal {
         &self.payload
     }
+    #[cfg(test)]
     pub(crate) fn previous_receipt(
         &self,
         connection: &mut diesel::SqliteConnection,
     ) -> Result<Option<wire::SelfregReceipt>, Error> {
         super::previous(connection, &self.request_uuid, &self.hash)
     }
+    #[cfg(test)]
     pub(crate) fn record(
         &self,
         connection: &mut diesel::SqliteConnection,
@@ -75,7 +136,7 @@ struct Identity<'a> {
     source_id: &'a str,
     request_uuid: &'a str,
 }
-pub(super) fn mac(key: &SecretKey, path: &str, timestamp: &str, body: &str) -> Hmac<Sha256> {
+pub(crate) fn mac(key: &SecretKey, path: &str, timestamp: &str, body: &str) -> Hmac<Sha256> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key.bytes()).expect("32-byte hmac key");
     for part in [
         b"POST\n".as_slice(),

@@ -1,0 +1,351 @@
+use crate::selfreg_external::{
+    auth::mac,
+    crypto::{SecretKey, SecretProvider, wipe},
+};
+use clap::{Args, ValueEnum};
+use hmac::Mac;
+use quartz_protocol as wire;
+use serde_json::json;
+use snafu::Snafu;
+use std::{
+    io::{Read, Write},
+    path::PathBuf,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Kind {
+    Start,
+    Reserve,
+    Immediate,
+    Report,
+    PolicyEvidence,
+    Heartbeat,
+}
+impl Kind {
+    fn op(self) -> wire::Op {
+        match self {
+            Self::Start => wire::Op::SignalStart,
+            Self::Reserve => wire::Op::SignalReserve,
+            Self::Immediate => wire::Op::SignalImmediate,
+            Self::Report => wire::Op::SignalReport,
+            Self::PolicyEvidence => wire::Op::SignalPolicyEvidence,
+            Self::Heartbeat => wire::Op::SignalHeartbeat,
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Suggestion {
+    Satisfied,
+    Unsatisfied,
+}
+#[derive(Debug, PartialEq, Eq, Args)]
+#[command(
+    after_help = "AutoHotkey: run quartz.exe signal start --source <ID> --chain <ID> --secret-file C:\\Quartz\\source.key\nTask Scheduler: use quartz.exe as the program and the same arguments; keep the key in the file.\nUse --secret-file - to read the key from stdin. No plaintext secret argument is accepted."
+)]
+pub(crate) struct SignalCommand {
+    #[arg(value_enum)]
+    pub kind: Kind,
+    #[arg(long)]
+    pub source: wire::ExternalSourceId,
+    #[arg(long)]
+    pub secret_file: PathBuf,
+    #[arg(long, conflicts_with = "policy", required_if_eq_any([("kind", "start"), ("kind", "reserve"), ("kind", "immediate"), ("kind", "report")]))]
+    pub chain: Option<wire::ProtocolObjectId>,
+    #[arg(long, required_if_eq("kind", "policy-evidence"))]
+    pub policy: Option<wire::ProtocolObjectId>,
+    /// Business occurrence time as Unix milliseconds; defaults to now.
+    #[arg(long)]
+    pub at: Option<i64>,
+    #[arg(long, default_value = "{\"kind\":\"present\"}")]
+    pub evidence_json: String,
+    /// Reuse this UUID and the same business fields when retrying.
+    #[arg(long)]
+    pub request_uuid: Option<wire::SelfregRequestUuid>,
+    /// Use a known version instead of reading the current version.
+    #[arg(long)]
+    pub expected_version: Option<u64>,
+    #[arg(long)]
+    pub goal: Option<String>,
+    #[arg(long)]
+    pub unit_type: Option<String>,
+    #[arg(long)]
+    pub count: Option<std::num::NonZeroU32>,
+    #[arg(long, value_enum, required_if_eq("kind", "policy-evidence"))]
+    pub suggestion: Option<Suggestion>,
+}
+#[derive(Debug, Snafu)]
+#[snafu(module)]
+pub(crate) enum Error {
+    #[snafu(display("could not read secret file or stdin"))]
+    Read { source: std::io::Error },
+    #[snafu(display("secret must contain 64 lowercase hexadecimal characters"))]
+    InvalidSecret,
+    #[snafu(display("invalid signal arguments or inactive target"))]
+    Arguments,
+    #[snafu(display("invalid structured signal evidence"))]
+    Json { source: serde_json::Error },
+    #[snafu(display("could not submit signal: {source}"))]
+    Core { source: quartz_pipe::CallCoreError },
+    #[snafu(display("could not generate signal request identity"))]
+    Random {
+        source: crate::selfreg_external::crypto::CryptoError,
+    },
+    #[snafu(display("could not read current time"))]
+    Clock,
+    #[snafu(display("could not print signal receipt"))]
+    Output { source: std::io::Error },
+}
+pub(crate) struct BuildContext {
+    pub now_ms: i64,
+    pub uuid: wire::SelfregRequestUuid,
+    pub version: wire::SelfregVersion,
+    pub target: Option<wire::FocusActivityRef>,
+}
+pub(crate) fn sign(
+    op: wire::Op,
+    payload: &wire::ExternalSignal,
+    now_ms: i64,
+    key: &SecretKey,
+) -> Result<wire::SignedSignal, Error> {
+    let body = serde_json::to_string(payload).map_err(|source| Error::Json { source })?;
+    let value = serde_json::to_value(payload).map_err(|source| Error::Json { source })?;
+    let timestamp: wire::SignalTimestamp = now_ms
+        .div_euclid(1000)
+        .to_string()
+        .try_into()
+        .map_err(|_| Error::Clock)?;
+    let signature = quartz_domain::text::encode_hex(
+        &mac(
+            key,
+            op.signal_path().ok_or(Error::Arguments)?,
+            timestamp.as_str(),
+            &body,
+        )
+        .finalize()
+        .into_bytes(),
+    );
+    Ok(wire::SignedSignal {
+        source_id: serde_json::from_value(value["source_id"].clone())
+            .map_err(|source| Error::Json { source })?,
+        request_uuid: serde_json::from_value(value["request_uuid"].clone())
+            .map_err(|source| Error::Json { source })?,
+        body,
+        timestamp,
+        signature: signature.try_into().map_err(|_| Error::Arguments)?,
+    })
+}
+pub(crate) fn read_secret(input: impl Read) -> Result<SecretKey, Error> {
+    let mut bytes = Vec::new();
+    let result = (|| {
+        input
+            .take(129)
+            .read_to_end(&mut bytes)
+            .map_err(|source| Error::Read { source })?;
+        if bytes.len() > 128 {
+            return Err(Error::InvalidSecret);
+        }
+        let text = std::str::from_utf8(&bytes)
+            .map_err(|_| Error::InvalidSecret)?
+            .trim();
+        SecretKey::from_hex(text).map_err(|_| Error::InvalidSecret)
+    })();
+    wipe(&mut bytes);
+    result
+}
+impl SignalCommand {
+    pub(crate) fn build(&self, context: &BuildContext) -> Result<wire::ExternalSignal, Error> {
+        if self.kind == Kind::Heartbeat && (self.chain.is_some() || self.policy.is_some())
+            || self.kind != Kind::Start && (self.goal.is_some() || self.unit_type.is_some())
+            || self.kind != Kind::Reserve && self.count.is_some()
+            || self.kind != Kind::PolicyEvidence && self.suggestion.is_some()
+        {
+            return Err(Error::Arguments);
+        }
+        let observation: wire::ExternalObservation =
+            serde_json::from_str(&self.evidence_json).map_err(|source| Error::Json { source })?;
+        let mut body = json!({"source_id":self.source,"request_uuid":context.uuid,"expected_version":context.version,"at":self.at.unwrap_or(context.now_ms),"evidence":observation});
+        if let Some(object) = self.chain.as_ref().or(self.policy.as_ref()) {
+            body["object"] = json!(object);
+        }
+        body["kind"] = json!(match self.kind {
+            Kind::Start => "start",
+            Kind::Reserve => "reserve",
+            Kind::Immediate => "immediate",
+            Kind::Report => "report",
+            Kind::PolicyEvidence => "policy_evidence",
+            Kind::Heartbeat => "heartbeat",
+        });
+        match self.kind {
+            Kind::Start => {
+                body["goal"] = json!(self.goal);
+                body["unit_type"] = json!(self.unit_type);
+            }
+            Kind::Reserve => body["count"] = json!(self.count),
+            Kind::Immediate => {
+                let Some(wire::FocusActivityRef::Reservation {
+                    generation, stage, ..
+                }) = &context.target
+                else {
+                    return Err(Error::Arguments);
+                };
+                body["generation"] = json!(generation);
+                body["stage"] = json!(stage);
+            }
+            Kind::Report => {
+                body["target"] = json!(context.target.as_ref().ok_or(Error::Arguments)?)
+            }
+            Kind::PolicyEvidence => {
+                body["suggestion"] = json!(match self.suggestion.ok_or(Error::Arguments)? {
+                    Suggestion::Satisfied => "satisfied",
+                    Suggestion::Unsatisfied => "unsatisfied",
+                })
+            }
+            Kind::Heartbeat => {}
+        }
+        serde_json::from_value(body).map_err(|source| Error::Json { source })
+    }
+    pub(crate) fn run(self) -> Result<(), Error> {
+        let key = if self.secret_file == std::path::Path::new("-") {
+            read_secret(std::io::stdin().lock())?
+        } else {
+            read_secret(
+                std::fs::File::open(&self.secret_file).map_err(|source| Error::Read { source })?,
+            )?
+        };
+        let mut version = self.expected_version.map(wire::SelfregVersion);
+        let mut target = None;
+        if version.is_none() || matches!(self.kind, Kind::Report | Kind::Immediate) {
+            let mut client =
+                quartz_pipe::CoreClient::connect().map_err(|source| Error::Core { source })?;
+            if let Some(object) = &self.chain {
+                let view = client
+                    .call(&wire::FocusGetRequest {
+                        object: object.clone(),
+                    })
+                    .map_err(|source| Error::Core { source })?;
+                version = version.or(Some(view.version));
+                target = activity(&view.state);
+            } else {
+                let view = client
+                    .call(&wire::FocusChainsRequest {
+                        archived: None,
+                        after: None,
+                        limit: std::num::NonZeroU32::new(1),
+                    })
+                    .map_err(|source| Error::Core { source })?;
+                version = version.or(Some(view.version));
+            }
+        }
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| Error::Clock)?
+            .as_millis()
+            .try_into()
+            .map_err(|_| Error::Clock)?;
+        let uuid = match &self.request_uuid {
+            Some(id) => id.clone(),
+            None => random_uuid()?,
+        };
+        let payload = self.build(&BuildContext {
+            now_ms,
+            uuid,
+            version: version.ok_or(Error::Arguments)?,
+            target,
+        })?;
+        let envelope = sign(self.kind.op(), &payload, now_ms, &key)?;
+        let mut client = quartz_pipe::CoreClient::open(
+            async {
+                quartz_pipe::PipeClient::connect()
+                    .await
+                    .map(quartz_pipe::PipeClient::into_inner)
+                    .map_err(|source| quartz_pipe::CallCoreError::Open { source })
+            },
+            Some(wire::HelloRole::External),
+        )
+        .map_err(|source| Error::Core { source })?;
+        let result = match self.kind {
+            Kind::Start => serde_json::to_value(
+                client
+                    .call(&wire::SignalStartRequest(envelope))
+                    .map_err(|source| Error::Core { source })?,
+            ),
+            Kind::Reserve => serde_json::to_value(
+                client
+                    .call(&wire::SignalReserveRequest(envelope))
+                    .map_err(|source| Error::Core { source })?,
+            ),
+            Kind::Immediate => serde_json::to_value(
+                client
+                    .call(&wire::SignalImmediateRequest(envelope))
+                    .map_err(|source| Error::Core { source })?,
+            ),
+            Kind::Report => serde_json::to_value(
+                client
+                    .call(&wire::SignalReportRequest(envelope))
+                    .map_err(|source| Error::Core { source })?,
+            ),
+            Kind::PolicyEvidence => serde_json::to_value(
+                client
+                    .call(&wire::SignalPolicyEvidenceRequest(envelope))
+                    .map_err(|source| Error::Core { source })?,
+            ),
+            Kind::Heartbeat => serde_json::to_value(
+                client
+                    .call(&wire::SignalHeartbeatRequest(envelope))
+                    .map_err(|source| Error::Core { source })?,
+            ),
+        }
+        .map_err(|source| Error::Json { source })?;
+        let mut out = std::io::stdout().lock();
+        serde_json::to_writer(&mut out, &result).map_err(|source| Error::Json { source })?;
+        writeln!(out).map_err(|source| Error::Output { source })
+    }
+}
+fn random_uuid() -> Result<wire::SelfregRequestUuid, Error> {
+    let key = crate::platform::windows::dpapi::WindowsSecrets
+        .generate()
+        .map_err(|source| Error::Random { source })?;
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&key.bytes()[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let s = quartz_domain::text::encode_hex(&bytes);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &s[..8],
+        &s[8..12],
+        &s[12..16],
+        &s[16..20],
+        &s[20..]
+    )
+    .parse()
+    .map_err(|_| Error::Arguments)
+}
+fn activity(state: &wire::FocusObjectState) -> Option<wire::FocusActivityRef> {
+    let object = match &state.definition {
+        wire::FocusDefinitionView::Chain { definition } => &definition.id,
+        wire::FocusDefinitionView::Reservation { definition } => &definition.id,
+    };
+    let task = |task: &wire::FocusTaskState| wire::FocusActivityRef::Task {
+        object: object.clone(),
+        generation: state.generation,
+        session_uuid: task.session_uuid.clone(),
+    };
+    let reservation = |r: &wire::FocusReservationState| wire::FocusActivityRef::Reservation {
+        object: object.clone(),
+        generation: r.generation,
+        stage: r.stage,
+    };
+    match &state.phase {
+        wire::FocusPhase::Running { task: t } => Some(task(t)),
+        wire::FocusPhase::Waiting { reservation: r } => Some(reservation(r)),
+        wire::FocusPhase::AwaitingJudgment { active } => Some(match active {
+            wire::FocusActivity::Task { task: t } => task(t),
+            wire::FocusActivity::Reservation { reservation: r } => reservation(r),
+        }),
+        wire::FocusPhase::Ready => None,
+    }
+}
+
+#[cfg(test)]
+mod tests;

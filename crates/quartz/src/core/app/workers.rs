@@ -281,6 +281,7 @@ impl Workers {
             },
             deferred_monitors: Default::default(),
             selfreg: None,
+            external: None,
             selfreg_requests: channels.selfreg.receiver.clone(),
             monitor,
             store,

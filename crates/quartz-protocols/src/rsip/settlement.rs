@@ -219,6 +219,8 @@ pub(super) fn signal_event(
         },
         result,
         evidence: signal.evidence.clone(),
+        day: None,
+        anchor: None,
     })
 }
 
@@ -226,7 +228,9 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
     let metadata = event.metadata();
     let object = &metadata.object;
     let day = match event {
-        Event::EvidenceRecorded { .. } => &metadata.context.logical_day,
+        Event::EvidenceRecorded { day, .. } => {
+            day.as_ref().unwrap_or(&metadata.context.logical_day)
+        }
         Event::SettlementDeferred { day, .. } | Event::PolicySettled { day, .. } => day,
         _ => return Err(Error::InvalidEvent),
     };
@@ -242,8 +246,20 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
     let key = (object.clone(), day.date.clone());
     match event {
         Event::EvidenceRecorded {
-            result, evidence, ..
+            result,
+            evidence,
+            anchor,
+            ..
         } => {
+            if anchor.as_ref().is_some_and(|s| {
+                s.is_empty()
+                    || s.len() > 128
+                    || !s
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-.:".contains(&b))
+            }) {
+                return Err(Error::InvalidSignal);
+            }
             if metadata.generation != state.active_generation(object)? {
                 return Err(Error::StaleActivation);
             }
