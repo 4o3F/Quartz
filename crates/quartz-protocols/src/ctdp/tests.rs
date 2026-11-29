@@ -5,6 +5,9 @@ use crate::signal::{
 };
 use std::{num::NonZeroU32, time::Duration};
 
+#[path = "hierarchy_tests.rs"]
+mod hierarchy_tests;
+
 fn object(value: u64) -> ObjectId {
     format!("00000000-0000-0000-0000-{value:012x}")
         .parse()
@@ -37,6 +40,7 @@ fn chain(id: u64, task: TaskSpec) -> ChainDefinition {
         task,
         observability: Observability::OnComputer,
         default_unit_type: Some("阅读".to_owned()),
+        hierarchy: None,
     }
 }
 

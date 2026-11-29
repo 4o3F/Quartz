@@ -1,6 +1,6 @@
 //! 链定义与配置校验。
 
-use super::Error;
+use super::{Error, Hierarchy};
 use crate::signal::ObjectId;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -42,6 +42,8 @@ pub struct ChainDefinition {
     pub task: TaskSpec,
     pub observability: Observability,
     pub default_unit_type: Option<String>,
+    #[serde(default)]
+    pub hierarchy: Option<Hierarchy>,
 }
 
 impl ChainDefinition {
@@ -60,7 +62,11 @@ impl ChainDefinition {
         {
             return Err(Error::InvalidDefinition);
         }
-        self.task.validate()
+        self.task.validate()?;
+        if let Some(hierarchy) = &self.hierarchy {
+            hierarchy.validate()?;
+        }
+        Ok(())
     }
 }
 

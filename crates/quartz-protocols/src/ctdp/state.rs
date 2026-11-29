@@ -5,6 +5,7 @@ use super::{
     ReservationDefinition, ReservationPhase, ReservationState, StageSignal, SuspectId,
     SuspicionReason, TaskSpec,
     adjudication::{self, Adjudications},
+    hierarchy::{self, UnitHistory},
 };
 use crate::signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis};
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,12 @@ pub enum Error {
     UnsupportedVersion { version: u32 },
     #[snafu(display("invalid protocol definition"))]
     InvalidDefinition,
+    #[snafu(display("invalid hierarchy configuration"))]
+    InvalidHierarchy,
+    #[snafu(display("unit type must not be blank"))]
+    InvalidUnitType,
+    #[snafu(display("completed node {node} does not exist"))]
+    UnknownNode { node: u64 },
     #[snafu(display("duration must be positive whole milliseconds within range"))]
     InvalidDuration,
     #[snafu(display("invalid reservation count"))]
@@ -117,6 +124,11 @@ pub enum UserAction {
     CreateReservation(ReservationDefinition),
     UpdateReservation(ReservationDefinition),
     ArchiveReservation(ObjectId),
+    Start {
+        object: ObjectId,
+        goal: Option<String>,
+        unit_type: Option<String>,
+    },
     Complete(ObjectId),
     Abandon(ObjectId),
     JudgeFail(JudgmentTarget),
@@ -312,6 +324,7 @@ pub struct State {
     pub(super) chains: BTreeMap<ObjectId, ChainState>,
     pub(super) reservations: BTreeMap<ObjectId, ReservationState>,
     pub(super) adjudications: BTreeMap<ObjectId, Adjudications>,
+    pub(super) unit_history: BTreeMap<ObjectId, UnitHistory>,
 }
 
 impl State {
@@ -408,7 +421,7 @@ pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec
     context.validate()?;
     let events = match command {
         Command::User(command) => user_events(state, command, context)?,
-        Command::Signal(signal) => signal_events(state, signal, context)?,
+        Command::Signal(signal) => signal_events(state, signal, context, None)?,
         Command::Deadline(command) => deadline_events(state, command, context)?,
     };
     let mut projected = state.clone();
@@ -462,6 +475,21 @@ fn user_events(
         UserAction::ArchiveReservation(id) => Event::ReservationArchived {
             metadata: make(id, next(state.reservation(id)?.configuration_version)?),
         },
+        UserAction::Start {
+            object,
+            goal,
+            unit_type,
+        } => {
+            let signal = Signal {
+                source: SignalSource::User,
+                kind: SignalKind::Start { goal: goal.clone() },
+                object: Some(object.clone()),
+                at: context.at,
+                request_uuid: command.request_uuid.clone(),
+                evidence: Evidence::None,
+            };
+            return signal_events(state, &signal, context, unit_type.as_deref());
+        }
         UserAction::Complete(id) => {
             let chain = state.chain(id)?;
             Event::SessionCompleted {
@@ -479,7 +507,12 @@ fn user_events(
     Ok(vec![event])
 }
 
-fn signal_events(state: &State, signal: &Signal, context: &Context) -> Result<Vec<Event>, Error> {
+fn signal_events(
+    state: &State,
+    signal: &Signal,
+    context: &Context,
+    unit_type: Option<&str>,
+) -> Result<Vec<Event>, Error> {
     validate_evidence(&signal.source, &signal.evidence)?;
     if signal.at > context.at {
         return Err(Error::TimeOrder);
@@ -497,6 +530,9 @@ fn signal_events(state: &State, signal: &Signal, context: &Context) -> Result<Ve
     };
     let event = match &signal.kind {
         SignalKind::Start { goal } => {
+            if unit_type.is_some_and(|label| label.trim().is_empty()) {
+                return Err(Error::InvalidUnitType);
+            }
             let chain = state.chain_ready(id)?;
             let reservation = state.reservation_for(id);
             let task = start_task(chain, reservation, context.at)?;
@@ -512,7 +548,9 @@ fn signal_events(state: &State, signal: &Signal, context: &Context) -> Result<Ve
                 deadline,
                 task,
                 goal: goal.clone(),
-                unit_type: chain.definition.default_unit_type.clone(),
+                unit_type: unit_type
+                    .map(str::to_owned)
+                    .or_else(|| chain.definition.default_unit_type.clone()),
                 configuration_version: chain.configuration_version,
                 reservation: reservation.map(|state| state.definition.id.clone()),
             };
@@ -787,7 +825,11 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
                 || session.configuration_version != metadata.configuration_version
                 || session.task != task
                 || session.deadline != deadline
-                || session.unit_type != chain.definition.default_unit_type
+                || session
+                    .unit_type
+                    .as_ref()
+                    .is_some_and(|label| label.trim().is_empty())
+                || (session.unit_type.is_none() && chain.definition.default_unit_type.is_some())
                 || session.reservation.as_ref() != reservation.map(|state| &state.definition.id)
             {
                 return Err(Error::InvalidEvent);
@@ -817,6 +859,7 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
             let chain = updated.chains.get_mut(id).ok_or(Error::UnknownObject)?;
             chain.nodes = *node;
             chain.phase = ChainPhase::Ready;
+            hierarchy::record_completion(&mut updated, id, *node, session.unit_type.clone())?;
         }
         Event::SessionAbandoned { .. } => {
             user(metadata)?;
@@ -865,6 +908,7 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
                 .ok_or(Error::UnknownObject)?;
             reservation.last_generation = active.generation;
             reservation.phase = ReservationPhase::Waiting(active.clone());
+            hierarchy::record_reservation(&mut updated, &active.definition.target_chain)?;
         }
         Event::ReservationAdvanced {
             reservation: advanced,
@@ -990,7 +1034,11 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
             )?;
         }
         Event::JudgedFail { .. } | Event::JudgedAllow { .. } | Event::ChainReset { .. } => {
-            return adjudication::apply(state, event);
+            let mut judged = adjudication::apply(state, event)?;
+            if matches!(event, Event::ChainReset { .. }) {
+                judged.unit_history.remove(id);
+            }
+            return Ok(judged);
         }
     }
     Ok(updated)

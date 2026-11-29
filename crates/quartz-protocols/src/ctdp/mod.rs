@@ -2,6 +2,7 @@
 
 mod adjudication;
 mod definition;
+mod hierarchy;
 mod precedent;
 mod replay;
 mod reservation;
@@ -9,6 +10,10 @@ mod state;
 
 pub use adjudication::{JudgmentTarget, PendingViolation, SuspectId, SuspicionReason};
 pub use definition::{ChainDefinition, Observability, TaskSpec};
+pub use hierarchy::{
+    GroupProgress, GroupRequirement, Hierarchy, LevelCoordinate, LevelRequirements,
+    RequirementProgress, RequirementStatus, ReservationPositionProgress,
+};
 pub use precedent::{
     MachineConditionRef, Precedent, PrecedentChoice, PrecedentId, PrecedentRecord,
 };
