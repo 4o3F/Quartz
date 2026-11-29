@@ -121,6 +121,10 @@ pub(crate) enum CompactDatabaseError {
 pub(crate) enum DeleteRangeError {
     #[snafu(display("delete range must be non-empty"))]
     EmptyRange,
+    #[snafu(display("could not redact protocol history"))]
+    Selfreg {
+        source: crate::store::selfreg::Error,
+    },
     #[snafu(display("stored row in {table} violated time or identity invariants"))]
     InvalidStoredRow { table: &'static str },
     #[snafu(display("stored annotation UUID is invalid: {source}"))]
@@ -655,6 +659,8 @@ fn delete_range_in_tx(
     range: QueryRange,
     now: UtcInstant,
 ) -> Result<DeleteRangeSummary, DeleteRangeError> {
+    super::selfreg::redaction::redact_evidence(tx.connection, range)
+        .map_err(|source| DeleteRangeError::Selfreg { source })?;
     let mut affected: BTreeMap<DataSource, BTreeSet<UtcDay>> = BTreeMap::new();
     // Clip web_intervals before intervals because web_intervals.interval_id references intervals(id).
     delete_web_intervals(tx, range, &mut affected)?;
@@ -662,6 +668,8 @@ fn delete_range_in_tx(
     delete_availability_intervals(tx, range, &mut affected)?;
     delete_capture_gaps(tx, range, &mut affected)?;
     delete_annotations(tx, range, now, &mut affected)?;
+    super::selfreg::redaction::delete_range(tx.connection, range, now)
+        .map_err(|source| DeleteRangeError::Selfreg { source })?;
     let removed_titles = ConnectionSql::new(tx.connection).delete_unreferenced_titles()?;
     let removed_domains = ConnectionSql::new(tx.connection).delete_unreferenced_domains()?;
     for (source, days) in affected {

@@ -745,6 +745,9 @@ pub(super) fn focus_available(
     action: FocusAction,
     at: i64,
 ) -> bool {
+    if state.requires_confirmation {
+        return false;
+    }
     match action {
         FocusAction::Start => {
             matches!(state.definition, wire::FocusDefinitionView::Chain { .. })

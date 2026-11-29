@@ -191,9 +191,17 @@ fn reservation(
     })
 }
 fn evidence(
+    store: &mut Store,
+    request: &quartz_protocols::signal::RequestId,
     value: &Evidence,
     source: &SignalSource,
 ) -> Result<wire::SelfregEvidenceView, wire::ProtocolError> {
+    if !store
+        .with_selfreg_writer(|conn| storage::redaction::evidence_available(conn, request, value))
+        .map_err(internal)?
+    {
+        return Ok(wire::SelfregEvidenceView::Deleted);
+    }
     Ok(match value {
         Evidence::None => wire::SelfregEvidenceView::None,
         Evidence::FactRange { first, last } => wire::SelfregEvidenceView::Facts {
@@ -297,7 +305,12 @@ pub(super) fn focus(
                     generation: wire::ChainGeneration(p.generation),
                     event_id: wire::SelfregEventId(event_id.try_into().map_err(internal)?),
                 },
-                evidence: evidence(&p.evidence, &p.metadata.source)?,
+                evidence: evidence(
+                    store,
+                    &p.metadata.request_uuid,
+                    &p.evidence,
+                    &p.metadata.source,
+                )?,
                 at: p.metadata.context.at.get(),
             })
         })
@@ -372,6 +385,7 @@ pub(super) fn focus(
         })
         .collect();
     Ok(wire::FocusObjectState {
+        requires_confirmation: !snapshot.operable(id),
         definition,
         generation: wire::ChainGeneration(snapshot.ctdp.generation(id).map_err(internal)?),
         node_number: snapshot.ctdp.nodes(id).map_err(internal)?,
@@ -380,7 +394,7 @@ pub(super) fn focus(
         pending,
         precedents,
         hierarchy,
-        history_complete: true,
+        history_complete: !snapshot.incomplete.contains(id),
     })
 }
 pub(super) fn policy(value: &rsip::PolicyState) -> Result<wire::PolicyState, wire::ProtocolError> {
@@ -511,11 +525,15 @@ pub(super) fn summary(
             summary.policies.push(wire::SelfregPolicySummary {
                 object: object(&p.definition.id)?,
                 internalized_days: p.internalized_days,
-                result: snapshot
-                    .rsip
-                    .settlement(&p.definition.id, &rsip_day(&context.logical_day))
-                    .map(result)
-                    .unwrap_or(wire::PolicyCheckResult::Unknown),
+                result: if !snapshot.operable(&p.definition.id) {
+                    wire::PolicyCheckResult::Unknown
+                } else {
+                    snapshot
+                        .rsip
+                        .settlement(&p.definition.id, &rsip_day(&context.logical_day))
+                        .map(result)
+                        .unwrap_or(wire::PolicyCheckResult::Unknown)
+                },
             });
         }
     }
@@ -532,6 +550,22 @@ pub(super) fn history(
     protocol: storage::HistoryProtocol,
 ) -> Result<serde_json::Value, wire::ProtocolError> {
     let (id, after, size) = request;
+    let relevant: Vec<_> = match protocol {
+        storage::HistoryProtocol::Focus => snapshot
+            .ctdp
+            .chains()
+            .keys()
+            .chain(snapshot.ctdp.reservations().keys())
+            .collect(),
+        storage::HistoryProtocol::Policy => snapshot.rsip.policies().keys().collect(),
+    };
+    let history_complete = relevant
+        .into_iter()
+        .filter(|object| {
+            id.as_ref()
+                .is_none_or(|id| id.to_string() == object.as_str())
+        })
+        .all(|object| !snapshot.incomplete.contains(object));
     let after = after
         .map(|id| i64::try_from(id.0))
         .transpose()
@@ -553,6 +587,15 @@ pub(super) fn history(
         let e = &value["event"];
         let metadata = row.event.metadata();
         let (context, configuration_version, generation) = match &row.event {
+            storage::Event::HistoryRedacted {
+                metadata,
+                generation,
+                ..
+            } => (
+                day(&metadata.context.logical_day)?,
+                metadata.configuration_version,
+                *generation,
+            ),
             storage::Event::Ctdp(event) => {
                 let m = event.metadata();
                 (
@@ -606,7 +649,12 @@ pub(super) fn history(
             configuration_version,
             generation: wire::ChainGeneration(generation),
             source,
-            evidence: evidence(&evidence_value, metadata.source)?,
+            evidence: evidence(
+                store,
+                metadata.request_uuid,
+                &evidence_value,
+                metadata.source,
+            )?,
             payload: wire::SelfregEventPayload {
                 version: storage::PAYLOAD_VERSION,
                 data: value,
@@ -623,6 +671,6 @@ pub(super) fn history(
         events,
         next,
         version: version(snapshot)?,
-        history_complete: true,
+        history_complete,
     })
 }

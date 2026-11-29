@@ -540,6 +540,7 @@ pub enum ExternalObservationView {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SelfregEvidenceView {
     None,
+    Deleted,
     Facts {
         fact_kind: SelfregFactKind,
         first: u64,
@@ -683,6 +684,8 @@ pub struct FocusLevelProgress {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 
 pub struct FocusObjectState {
+    #[serde(default)]
+    pub requires_confirmation: bool,
     pub definition: FocusDefinitionView,
     pub generation: ChainGeneration,
     pub node_number: u64,

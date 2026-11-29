@@ -793,6 +793,7 @@ pub(super) enum ProtocolEventKind {
     EvidenceRecorded = 22,
     SettlementDeferred = 23,
     PolicySettled = 24,
+    HistoryRedacted = 25,
 }
 
 impl EnumColumn for ProtocolEventKind {

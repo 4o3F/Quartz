@@ -274,7 +274,11 @@ fn migration_failure_rolls_back_its_transaction_and_backup_restores() {
             .applied_versions()
             .expect("applied migrations")
             .len(),
-        4
+        Migrations
+            .migrations()
+            .expect("registered migrations")
+            .len()
+            + 1
     );
     drop(failed);
     DataDirectory::new(directory.path())
@@ -1067,6 +1071,12 @@ fn selfreg_migration_preserves_existing_rule_sets_and_versions() {
         ))
     })
     .expect("selfreg migration");
+    conn.transaction::<_, diesel::result::Error, _>(|conn| {
+        conn.batch_execute(include_str!(
+            "../../migrations/20261129000000_selfreg_redaction/up.sql"
+        ))
+    })
+    .expect("redaction migration");
     let rule = schema::rule_sets::table
         .select(rows::RuleSetsRow::as_select())
         .first::<rows::RuleSetsRow>(&mut conn)

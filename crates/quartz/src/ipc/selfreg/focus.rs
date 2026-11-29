@@ -89,6 +89,8 @@ pub(crate) fn protocol_error(error: crate::core::app::selfreg::Error) -> wire::P
     use crate::core::app::selfreg::Error as E;
     wire::ProtocolError::new(match error {
         E::External { source } => return source.protocol_error(),
+        E::RequestDeleted => wire::ErrorKind::RequestDeleted,
+        E::HistoryIncomplete => wire::ErrorKind::BadRequest,
         E::Disabled => wire::ErrorKind::SelfregDisabled,
         E::Busy => wire::ErrorKind::Busy,
         E::RequestConflict => wire::ErrorKind::RequestConflict,

@@ -27,6 +27,7 @@ fn loaded() -> Loaded {
     };
     Loaded {
         state: wire::FocusObjectState {
+            requires_confirmation: false,
             definition: selfreg::decode(&wire::FocusDefinition::Chain {
                 definition: form.definition().expect("definition"),
             })

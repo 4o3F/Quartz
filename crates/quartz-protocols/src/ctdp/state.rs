@@ -1072,3 +1072,59 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
     }
     Ok(updated)
 }
+
+impl State {
+    /// Restores retained configuration after historical events were removed, preserving known facts.
+    pub fn restore_chain_definition(
+        &mut self,
+        definition: ChainDefinition,
+        revision: u64,
+        generation: u64,
+        status: DefinitionStatus,
+    ) -> Result<(), Error> {
+        definition.validate()?;
+        if revision == 0 {
+            return Err(Error::InvalidDefinition);
+        }
+        let chain = self
+            .chains
+            .get_mut(&definition.id)
+            .ok_or(Error::UnknownObject)?;
+        if chain.generation < generation {
+            self.unit_history.remove(&definition.id);
+            chain.generation = generation;
+            chain.nodes = 0;
+            chain.phase = ChainPhase::Ready;
+        }
+        chain.definition = definition;
+        chain.configuration_version = revision;
+        chain.status = status;
+        Ok(())
+    }
+    /// Restores retained reservation configuration without reconstructing nodes or active attempts.
+    pub fn restore_reservation_definition(
+        &mut self,
+        definition: ReservationDefinition,
+        revision: u64,
+        generation: u64,
+        status: DefinitionStatus,
+    ) -> Result<(), Error> {
+        definition.validate()?;
+        if revision == 0 || !self.chains.contains_key(&definition.target_chain) {
+            return Err(Error::InvalidDefinition);
+        }
+        let reservation = self
+            .reservations
+            .get_mut(&definition.id)
+            .ok_or(Error::UnknownObject)?;
+        if reservation.generation < generation {
+            reservation.generation = generation;
+            reservation.nodes = 0;
+            reservation.phase = super::reservation::ReservationPhase::Ready;
+        }
+        reservation.definition = definition;
+        reservation.configuration_version = revision;
+        reservation.status = status;
+        Ok(())
+    }
+}

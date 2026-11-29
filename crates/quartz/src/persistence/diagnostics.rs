@@ -213,6 +213,7 @@ impl WriteFailure {
     }
     pub(crate) fn data_delete(error: &DeleteRangeError) -> Self {
         match error {
+            DeleteRangeError::Selfreg { .. } => Self::Data(DataFailure::StoredRow),
             DeleteRangeError::EmptyRange => Self::Version(VersionFailure::InvalidRange),
             DeleteRangeError::InvalidStoredRow { .. } => Self::Data(DataFailure::StoredRow),
             DeleteRangeError::InvalidAnnotationUuid { .. } => Self::Identity,

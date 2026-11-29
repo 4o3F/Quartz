@@ -424,3 +424,31 @@ pub(super) fn extinguish(
     }
     Ok(())
 }
+
+impl State {
+    /// Restores retained configuration after historical events were removed, preserving known facts.
+    pub fn restore_definition(
+        &mut self,
+        definition: super::PolicyDefinition,
+        revision: u64,
+        generation: u64,
+        status: PolicyStatus,
+    ) -> Result<(), Error> {
+        definition.validate()?;
+        if revision == 0 {
+            return Err(Error::InvalidDefinition);
+        }
+        let policy = self
+            .policies
+            .get_mut(&definition.id)
+            .ok_or(Error::UnknownPolicy)?;
+        if policy.generation < generation {
+            policy.generation = generation;
+            policy.placement = Placement::Library;
+        }
+        policy.definition = definition;
+        policy.configuration_version = revision;
+        policy.status = status;
+        Ok(())
+    }
+}

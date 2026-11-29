@@ -76,6 +76,9 @@ impl Plan {
             sessions: BTreeMap::new(),
         };
         for (object, chain) in snapshot.ctdp.chains() {
+            if !snapshot.operable(object) {
+                continue;
+            }
             if chain.definition.observability != ctdp::Observability::OnComputer {
                 continue;
             }

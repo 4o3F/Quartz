@@ -192,6 +192,7 @@ messages! {
     SelfregChainHelp => "settings.selfreg.chain_help",
     SelfregNoChain => "settings.selfreg.no_chain",
     SelfregConflict => "settings.selfreg.hotkey_conflict",
+    SelfregHistoryIncomplete => "selfreg.history_incomplete",
     SelfregStale => "selfreg.version_conflict",
     SelfregFailed => "settings.selfreg.failed",
     SelfregSources => "settings.selfreg.sources.title",

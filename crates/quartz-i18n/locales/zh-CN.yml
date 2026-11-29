@@ -1745,3 +1745,6 @@ selfreg.adjudicate.scope_application:
   zh-CN: "4 · 这个应用"
 selfreg.adjudicate.scope_category:
   zh-CN: "5 · 这个分类"
+
+selfreg.history_incomplete:
+  zh-CN: "部分历史已删除。请处理保留的待裁决事项，或新建链继续；缺失节点不会补算。"

@@ -195,7 +195,7 @@ impl ReadRequest {
             }),
             Self::Review(request) => {
                 let day = view::parse_day(request.logical_day)?;
-                let policies = snapshot
+                let mut policies: Vec<wire::PolicyReviewEntry> = snapshot
                     .rsip
                     .settlements_on(&day)
                     .map_err(bad)?
@@ -203,7 +203,11 @@ impl ReadRequest {
                     .map(|entry| {
                         Ok(wire::PolicyReviewEntry {
                             policy: view::policy(entry.policy)?,
-                            result: view::result(entry.result),
+                            result: if !snapshot.operable(&entry.policy.definition.id) {
+                                wire::PolicyCheckResult::Unknown
+                            } else {
+                                view::result(entry.result)
+                            },
                             suggestions: snapshot
                                 .rsip
                                 .suggestions(&entry.policy.definition.id, &day)
@@ -214,11 +218,31 @@ impl ReadRequest {
                         })
                     })
                     .collect::<Result<_, wire::ProtocolError>>()?;
+                for policy in snapshot
+                    .rsip
+                    .policies()
+                    .values()
+                    .filter(|p| snapshot.incomplete.contains(&p.definition.id))
+                {
+                    if !policies.iter().any(|entry| {
+                        entry.policy.definition.id.to_string() == policy.definition.id.as_str()
+                    }) {
+                        policies.push(wire::PolicyReviewEntry {
+                            policy: view::policy(policy)?,
+                            result: wire::PolicyCheckResult::Unknown,
+                            suggestions: Vec::new(),
+                        });
+                    }
+                }
                 json(wire::PolicyReviewResponse {
                     logical_day: view::policy_day(&day)?,
                     policies,
                     version,
-                    history_complete: true,
+                    history_complete: snapshot
+                        .rsip
+                        .policies()
+                        .keys()
+                        .all(|id| !snapshot.incomplete.contains(id)),
                 })
             }
             Self::Preview(_) => Err(error(wire::ErrorKind::BadRequest)),

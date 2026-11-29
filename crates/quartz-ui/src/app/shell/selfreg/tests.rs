@@ -25,6 +25,7 @@ fn chain() -> wire::FocusObjectState {
     form.marker = "At desk".into();
     form.task = TaskMode::Open;
     wire::FocusObjectState {
+        requires_confirmation: false,
         definition: decode(&wire::FocusDefinition::Chain {
             definition: form.definition().expect("definition"),
         })
@@ -295,4 +296,23 @@ fn policy_tree_keyboard_navigation_opens_and_closes_the_selected_review() {
     assert!(shell.selfreg_tree_key("escape"));
     assert!(shell.selfreg_view.panel.is_none());
     assert!(shell.selfreg_view.parent.is_none());
+}
+
+#[test]
+fn incomplete_chain_blocks_task_actions_until_user_confirmation() {
+    let mut state = chain();
+    state.history_complete = false;
+    state.requires_confirmation = true;
+    for action in [
+        FocusAction::Start,
+        FocusAction::Reserve,
+        FocusAction::Immediate,
+        FocusAction::Complete,
+        FocusAction::Abandon,
+        FocusAction::Report,
+    ] {
+        assert!(!focus_available(&state, action, 0));
+    }
+    state.requires_confirmation = false;
+    assert!(focus_available(&state, FocusAction::Start, 0));
 }

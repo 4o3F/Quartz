@@ -147,7 +147,10 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
         .iter()
         .find(|event| event.id == pending.target.event_id);
     let source = event.map(|e| &e.source);
-    let mut evidence = Evidence::default();
+    let mut evidence = Evidence {
+        deleted: matches!(pending.evidence, wire::SelfregEvidenceView::Deleted),
+        ..Default::default()
+    };
     evidence.source = match source {
         Some(wire::SelfregSignalSource::Monitor) => Source::Monitor,
         Some(wire::SelfregSignalSource::External { source_id }) => {

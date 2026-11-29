@@ -27,16 +27,19 @@ use sha2::{Digest, Sha256};
 use snafu::Snafu;
 use std::sync::Arc;
 
+#[cfg(test)]
+mod acceptance;
 pub(crate) mod external;
 mod fingerprint;
 pub(crate) mod focus;
 pub(crate) mod hotkeys;
 pub(crate) mod monitor;
 pub(crate) mod policy;
+mod recovery;
 pub(crate) mod toast;
 pub(crate) mod tray;
 
-pub(crate) const REPLAY_VERSION: u32 = 1;
+pub(crate) const REPLAY_VERSION: u32 = 2;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Command {
@@ -174,17 +177,43 @@ pub(crate) struct Snapshot {
     pub rsip: rsip::State,
     pub last_event_id: i64,
     pub replay_version: u32,
+    pub incomplete: std::collections::BTreeSet<quartz_protocols::signal::ObjectId>,
+    pub confirmed: std::collections::BTreeSet<quartz_protocols::signal::ObjectId>,
 }
 impl Snapshot {
+    pub(crate) fn operable(&self, object: &quartz_protocols::signal::ObjectId) -> bool {
+        !self.incomplete.contains(object) || self.confirmed.contains(object)
+    }
     fn apply(&self, events: &[Event]) -> Result<Self, Error> {
         let mut candidate = self.clone();
         for event in events {
             match event {
+                Event::HistoryRedacted {
+                    metadata, affected, ..
+                } => {
+                    if *affected {
+                        candidate.incomplete.insert(metadata.object.clone());
+                        candidate.confirmed.remove(&metadata.object);
+                    }
+                }
                 Event::Ctdp(event) => {
+                    if matches!(event, ctdp::Event::ChainReset { .. })
+                        && candidate.incomplete.contains(&event.metadata().object)
+                    {
+                        candidate.confirmed.insert(event.metadata().object.clone());
+                    }
                     candidate.ctdp = ctdp::apply(&candidate.ctdp, event)
                         .map_err(|source| Error::Ctdp { source })?
                 }
                 Event::Rsip(event) => {
+                    if candidate.incomplete.contains(&event.metadata().object)
+                        && matches!(
+                            event,
+                            rsip::Event::PolicyLit { .. } | rsip::Event::PolicySettled { .. }
+                        )
+                    {
+                        candidate.confirmed.insert(event.metadata().object.clone());
+                    }
                     candidate.rsip = rsip::apply(&candidate.rsip, event)
                         .map_err(|source| Error::Rsip { source })?
                 }
@@ -210,6 +239,10 @@ pub(crate) struct Outcome {
 pub(crate) enum Error {
     #[snafu(display("stale protocol deadline"))]
     StaleDeadline,
+    #[snafu(display("protocol request was deleted"))]
+    RequestDeleted,
+    #[snafu(display("protocol history requires user confirmation"))]
+    HistoryIncomplete,
     #[snafu(display("protocol deadline has not elapsed"))]
     NotDue,
     #[snafu(display("monitor report requires a capture barrier"))]
@@ -319,6 +352,9 @@ impl Selfreg {
             .into_iter()
             .filter_map(|status| {
                 let policy = status.policy;
+                if !snapshot.operable(&policy.definition.id) {
+                    return None;
+                }
                 let check = match &policy.definition.evaluation {
                     rsip::EvaluationMode::Manual => return None,
                     rsip::EvaluationMode::Automatic { check }
@@ -341,6 +377,9 @@ impl Selfreg {
         let snapshot = self.snapshot()?;
         let mut deadlines = Vec::new();
         for (id, chain) in snapshot.ctdp.chains() {
+            if !snapshot.operable(id) {
+                continue;
+            }
             let session = match &chain.phase {
                 ctdp::ChainPhase::Running(session)
                 | ctdp::ChainPhase::AwaitingJudgment(session) => session,
@@ -359,6 +398,9 @@ impl Selfreg {
             }
         }
         for (id, chain) in snapshot.ctdp.reservations() {
+            if !snapshot.operable(id) {
+                continue;
+            }
             let active = match &chain.phase {
                 ctdp::ReservationPhase::Waiting(active)
                 | ctdp::ReservationPhase::AwaitingJudgment(active) => active,
@@ -393,24 +435,8 @@ impl Selfreg {
     }
     pub(crate) fn load(connection: &mut SqliteConnection) -> Result<Self, Error> {
         let cache = connection.transaction::<_, Error, _>(|connection| {
-            let mut events = storage::load_events(connection)?;
-            events.sort_by_key(|event| event.id);
-            let ctdp = ctdp::replay(events.iter().filter_map(|stored| match &stored.event {
-                Event::Ctdp(event) => Some(event),
-                Event::Rsip(_) => None,
-            }))
-            .map_err(|source| Error::Ctdp { source })?;
-            let rsip = rsip::replay(events.iter().filter_map(|stored| match &stored.event {
-                Event::Rsip(event) => Some(event),
-                Event::Ctdp(_) => None,
-            }))
-            .map_err(|source| Error::Rsip { source })?;
-            Ok(Snapshot {
-                ctdp,
-                rsip,
-                last_event_id: events.last().map_or(0, |event| event.id),
-                replay_version: REPLAY_VERSION,
-            })
+            let events = storage::load_events(connection)?;
+            recovery::replay(connection, events)
         })?;
         Ok(Self {
             cache: Some(Arc::new(cache)),
@@ -454,6 +480,7 @@ impl Selfreg {
                 if stored.hash != hash {
                     return Err(Error::RequestConflict);
                 }
+                if stored.deleted { return Err(Error::RequestDeleted); }
                 let receipt = storage::decode(&stored.receipt)?;
                 return Ok((receipt, None));
             }
@@ -479,6 +506,7 @@ impl Selfreg {
                     actual: persisted_version,
                 });
             }
+            if storage::redaction::contains(connection, context.at)? { return Err(Error::RequestDeleted); }
             let explanation = match &request.command {
                 Command::Focus(request) => match request.as_ref() {
                     crate::ipc::selfreg::focus::WriteRequest::Report(report) => report.explanation.clone(),
@@ -618,8 +646,29 @@ impl Selfreg {
                     if let Event::Rsip(rsip::Event::PolicyLit { explanation, .. }) = event { *explanation = Some(text.clone()); }
                 }
             }
+            let resetting = events.iter().any(|e| matches!(e, Event::Ctdp(ctdp::Event::ChainReset { .. })));
+            for event in &events {
+                let metadata = event.metadata();
+                let signal_at = match event {
+                    Event::Ctdp(e) => e.metadata().signal_at,
+                    Event::Rsip(e) => e.metadata().signal_at,
+                    Event::HistoryRedacted { .. } => None,
+                };
+                if storage::redaction::contains(connection, signal_at.unwrap_or(metadata.at))? {
+                    return Err(Error::RequestDeleted);
+                }
+                let explicit_policy = matches!(event, Event::Rsip(rsip::Event::PolicyLit { .. } | rsip::Event::PolicySettled { .. } | rsip::Event::SettlementDeferred { .. } | rsip::Event::PoliciesExtinguished { .. } | rsip::Event::PolicyUpdated { .. }));
+                let definition = matches!(event, Event::Ctdp(ctdp::Event::ChainUpdated { .. } | ctdp::Event::ChainArchived { .. } | ctdp::Event::ReservationUpdated { .. } | ctdp::Event::ReservationArchived { .. }));
+                if !current.operable(metadata.object) && !resetting && !explicit_policy && !definition {
+                    return Err(Error::HistoryIncomplete);
+                }
+            }
             let mut candidate = current.apply(&events)?;
-            if !events.is_empty() { storage::save_objects(connection, &candidate.ctdp, &candidate.rsip, context.at)?; }
+            if !events.is_empty() {
+                let touched: std::collections::BTreeSet<_> = events.iter().map(|e| e.metadata().object.clone()).collect();
+                let excluded = candidate.incomplete.iter().filter(|id| !candidate.operable(id) && !touched.contains(*id)).cloned().collect();
+                storage::save_objects(connection, &candidate.ctdp, &candidate.rsip, context.at, &excluded)?;
+            }
             storage::insert_request(
                 connection,
                 &request.uuid,

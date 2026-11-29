@@ -1528,6 +1528,25 @@ impl DatabaseLoop {
         })?;
         let mut response =
             request.execute(&mut self.store, now.utc, settings, &mut self.registry)?;
+        if matches!(
+            &response,
+            crate::persistence::dispatch::WriteResponse::DataDeleteRange(_)
+        ) && let Some(service) = &mut self.selfreg
+        {
+            self.store
+                .with_selfreg_writer(|conn| service.rebuild(conn))
+                .map_err(crate::ipc::selfreg::focus::protocol_error)?;
+            let publication = super::SelfregPublication::enabled(
+                service
+                    .snapshot()
+                    .map_err(crate::ipc::selfreg::focus::protocol_error)?,
+                super::SelfregIntent::Snapshot,
+            )
+            .map_err(crate::ipc::selfreg::focus::protocol_error)?;
+            self.publish_selfreg(publication).map_err(|_| {
+                quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)
+            })?;
+        }
         if let crate::persistence::dispatch::WriteResponse::Settings(response) = &mut response
             && let Some(selfreg) = &mut response.selfreg
         {
@@ -2925,6 +2944,82 @@ mod tests {
             "shutdown owns the final capture drain"
         );
         assert!(fixture._commands.is_empty());
+    }
+
+    #[test]
+    fn selfreg_cache_and_publication_refresh_after_data_delete_commits() {
+        use quartz_protocols::{
+            ctdp,
+            signal::{ObjectId, RequestId, UtcMillis},
+        };
+        let mut fixture = Fixture::new();
+        fixture.database.clock = Arc::new(TestClock(Timestamp {
+            utc: UtcInstant::try_from(3 * 86_400_000 + 12 * 3_600_000).expect("clock"),
+            mono: MonoInstant::from_millis(0),
+        }));
+        fixture
+            .database
+            .store
+            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .expect("enable");
+        fixture.database.sync_selfreg().expect("load");
+        let object: ObjectId = "00000000-0000-4000-8000-000000000001"
+            .parse()
+            .expect("object");
+        let uuid: RequestId = "10000000-0000-4000-8000-000000000001"
+            .parse()
+            .expect("request");
+        let definition: ctdp::ChainDefinition = serde_json::from_value(serde_json::json!({"version":1,"id":object,"name":"Retained","marker":"Desk","task":{"kind":"open"},"observability":"on_computer"})).expect("definition");
+        let context = ctdp::Context {
+            at: UtcMillis::new(0),
+            logical_day: ctdp::LogicalDay {
+                date: "1970-01-01".into(),
+                start: UtcMillis::new(0),
+                end: UtcMillis::new(86_400_000),
+            },
+        };
+        let request = super::super::selfreg::Request {
+            uuid: uuid.clone(),
+            expected_version: 0,
+            command: super::super::selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+                request_uuid: uuid,
+                action: ctdp::UserAction::CreateChain(definition),
+            })),
+        };
+        let db = &mut fixture.database;
+        db.store
+            .with_selfreg_writer(|conn| {
+                db.selfreg.as_mut().expect("service").handle(
+                    conn,
+                    &mut db.registry,
+                    request,
+                    &context,
+                )
+            })
+            .expect("create");
+        let before = db
+            .selfreg
+            .as_ref()
+            .expect("service")
+            .snapshot()
+            .expect("snapshot")
+            .last_event_id;
+        fixture
+            .ipc(
+                quartz_protocol::Op::DataDeleteRange,
+                serde_json::json!({"start_date":"1970-01-01","end_date":"1970-01-03"}),
+            )
+            .expect("delete");
+        let after = fixture
+            .database
+            .selfreg
+            .as_ref()
+            .expect("service")
+            .snapshot()
+            .expect("snapshot");
+        assert!(after.last_event_id > before);
+        assert!(after.incomplete.contains(&object));
+        assert!(fixture._commands.try_iter().any(|command| matches!(command, MainCommand::Selfreg(publication) if publication.version == after.last_event_id)));
     }
 
     #[test]

@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use snafu::Snafu;
 
+pub(crate) mod redaction;
+
 pub(crate) const PAYLOAD_VERSION: u32 = 1;
 
 pub(crate) fn availability_evidence(
@@ -224,6 +226,13 @@ pub(crate) fn enabled(connection: &mut SqliteConnection) -> Result<bool, Error> 
 pub(crate) enum Event {
     Ctdp(ctdp::Event),
     Rsip(rsip::Event),
+    HistoryRedacted {
+        metadata: ctdp::EventMetadata,
+        start: i64,
+        end: i64,
+        affected: bool,
+        generation: u64,
+    },
 }
 
 #[derive(Debug)]
@@ -247,6 +256,13 @@ impl Event {
                     logical_date: &metadata.context.logical_day.date,
                 }
             }
+            Self::HistoryRedacted { metadata, .. } => Metadata {
+                object: &metadata.object,
+                request_uuid: &metadata.request_uuid,
+                source: &metadata.source,
+                at: metadata.context.at,
+                logical_date: &metadata.context.logical_day.date,
+            },
             Self::Rsip(event) => {
                 let metadata = event.metadata();
                 Metadata {
@@ -267,6 +283,7 @@ impl Event {
     fn kind(&self) -> ProtocolEventKind {
         use ProtocolEventKind as K;
         match self {
+            Self::HistoryRedacted { .. } => K::HistoryRedacted,
             Self::Ctdp(event) => match event {
                 ctdp::Event::ChainCreated { .. } => K::ChainCreated,
                 ctdp::Event::ChainUpdated { .. } => K::ChainUpdated,
@@ -295,6 +312,13 @@ impl Event {
                 rsip::Event::SettlementDeferred { .. } => K::SettlementDeferred,
                 rsip::Event::PolicySettled { .. } => K::PolicySettled,
             },
+        }
+    }
+    pub(crate) fn configuration_version(&self) -> u64 {
+        match self {
+            Self::Ctdp(e) => e.metadata().configuration_version,
+            Self::Rsip(e) => e.metadata().configuration_version,
+            Self::HistoryRedacted { metadata, .. } => metadata.configuration_version,
         }
     }
     fn reference_request(&self) -> Option<&str> {
@@ -391,6 +415,7 @@ pub(crate) fn external_source_id(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredRequest {
+    pub deleted: bool,
     pub hash: String,
     pub receipt: String,
 }
@@ -405,6 +430,10 @@ pub(crate) fn request(
         .first(connection)
         .optional()?
         .map(|row| StoredRequest {
+            deleted: serde_json::from_str::<serde_json::Value>(&row.receipt)
+                .ok()
+                .and_then(|v| v.pointer("/data/deleted").and_then(|v| v.as_bool()))
+                .unwrap_or(false),
             hash: row.request_hash,
             receipt: row.receipt,
         }))
@@ -507,8 +536,12 @@ pub(crate) fn save_objects(
     ctdp: &ctdp::State,
     rsip: &rsip::State,
     at: UtcMillis,
+    excluded: &std::collections::BTreeSet<ObjectId>,
 ) -> Result<(), Error> {
     for chain in ctdp.chains().values() {
+        if excluded.contains(&chain.definition.id) {
+            continue;
+        }
         save_object(
             connection,
             &chain.definition.id,
@@ -520,6 +553,9 @@ pub(crate) fn save_objects(
         )?;
     }
     for reservation in ctdp.reservations().values() {
+        if excluded.contains(&reservation.definition.id) {
+            continue;
+        }
         let parent = object_id(connection, &reservation.definition.target_chain)?;
         let name = format!(
             "{} reservation",
@@ -543,6 +579,9 @@ pub(crate) fn save_objects(
         .map(|entry| entry.policy)
         .chain(rsip.library())
     {
+        if excluded.contains(&policy.definition.id) {
+            continue;
+        }
         let parent = match &policy.placement {
             rsip::Placement::Lit {
                 parent: Some(parent),
@@ -804,14 +843,28 @@ pub(crate) fn history_page(
             }
             let generation = match &event {
                 Event::Rsip(event) => event.metadata().generation,
-                Event::Ctdp(_) => protocol_events::table
-                    .filter(protocol_events::object_id.eq(row.object_id))
-                    .filter(protocol_events::id.le(id))
-                    .filter(protocol_events::kind.eq(ProtocolEventKind::ChainReset))
-                    .count()
-                    .get_result::<i64>(connection)?
-                    .try_into()
-                    .map_err(|_| Error::InvalidRecord)?,
+                Event::HistoryRedacted { generation, .. } => *generation,
+                Event::Ctdp(_) => {
+                    let payloads = protocol_events::table
+                        .filter(protocol_events::object_id.eq(row.object_id))
+                        .filter(protocol_events::id.le(id))
+                        .filter(protocol_events::kind.eq_any([
+                            ProtocolEventKind::ChainReset,
+                            ProtocolEventKind::HistoryRedacted,
+                        ]))
+                        .select(protocol_events::payload)
+                        .load::<String>(connection)?;
+                    let mut latest = 0;
+                    for payload in payloads {
+                        let event: Event = decode(&payload)?;
+                        if let Event::Ctdp(ctdp::Event::ChainReset { generation, .. })
+                        | Event::HistoryRedacted { generation, .. } = event
+                        {
+                            latest = latest.max(generation);
+                        }
+                    }
+                    latest
+                }
             };
             let source_uuid = row
                 .external_source_id

@@ -240,6 +240,9 @@ impl AppShell {
                 .w_full()
                 .p(space.l)
                 .gap(space.s);
+            if !state.history_complete {
+                card = card.child(self.formatter.text(Msg::SelfregHistoryIncomplete));
+            }
             card = card.child(self.formatter.text(match state.phase {
                 wire::FocusPhase::Ready => Msg::SelfregPhaseReady,
                 wire::FocusPhase::Running { .. } => Msg::SelfregPhaseRunning,
@@ -267,7 +270,11 @@ impl AppShell {
                             .flex()
                             .flex_wrap()
                             .gap(space.s)
-                            .child(format!("#{}", state.node_number))
+                            .child(if state.requires_confirmation {
+                                "—".to_owned()
+                            } else {
+                                format!("#{}", state.node_number)
+                            })
                             .child(task)
                             .child(self.formatter.text(match definition.observability {
                                 wire::FocusObservability::OnComputer => Msg::SelfregOnComputer,
@@ -277,7 +284,11 @@ impl AppShell {
                     if let Some(label) = &definition.default_unit_type {
                         card = card.child(label.clone());
                     }
-                    for level in &state.hierarchy {
+                    for level in state
+                        .hierarchy
+                        .iter()
+                        .filter(|_| !state.requires_confirmation)
+                    {
                         card = card.child(self.formatter.text_with(
                             Msg::SelfregHierarchyProgress,
                             &[

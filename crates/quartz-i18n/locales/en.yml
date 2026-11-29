@@ -1745,3 +1745,6 @@ selfreg.adjudicate.scope_application:
   en: "4 · This application"
 selfreg.adjudicate.scope_category:
   en: "5 · This category"
+
+selfreg.history_incomplete:
+  en: "Some history was deleted. Handle remaining judgments or create a new chain; missing nodes are not reconstructed."
