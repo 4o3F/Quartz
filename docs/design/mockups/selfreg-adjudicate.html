@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Quartz — Self-regulation Adjudication Panel (M7)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockup.css">
+<!--
+  Self-regulation Violation Adjudication & Precedent Ladder mockup (M7, CTDP v2).
+  Query parameters:
+    ?state=reuse-text | new-text | machine-ladder | no-title |
+           preview-loading | preview-ready | preview-stale |
+           evidence-deleted | submitting
+    &theme=light | dark
+    &lang=zh-CN | en | en-XA
+    &size=min          (optional: 640x480 minimum window; panel mounts as 360px right overlay)
+-->
+<style>
+html[data-size="min"],
+html[data-size="min"] body,
+html[data-size="min"] .window{width:640px;height:480px}
+
+.wrap{position:relative;overflow:hidden}
+.main-wrap{position:relative;flex:1;min-width:0;display:flex}
+.main{position:relative;padding:var(--space-xl) var(--space-l) var(--space-l);gap:var(--space-m);overflow-y:auto;overflow-x:hidden}
+html[data-size="min"] .main{padding:var(--space-l)}
+
+.scroll-track{
+  display:none;
+  position:absolute;top:var(--space-xs);right:var(--space-xs);bottom:var(--space-xs);
+  width:6px;pointer-events:none;z-index:8;
+}
+.scrollable > .scroll-track{display:block}
+.scroll-thumb{
+  position:absolute;left:1px;right:1px;top:0;
+  border-radius:var(--radius-control);
+  background:var(--text-tertiary);
+}
+.nav-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.page-head{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-s);min-height:40px}
+.page-head .h-title{flex:1;min-width:140px}
+.pivot{height:auto;min-height:32px;gap:var(--space-l);row-gap:var(--space-xs);flex-wrap:wrap}
+.pivot div{height:32px;white-space:nowrap}
+
+.btn{min-height:var(--h-control-standard);height:auto;padding:4px 12px}
+.btn.compact{min-height:var(--h-control-compact);height:auto;padding:2px 10px}
+.btn.icon{width:var(--h-control-standard);height:var(--h-control-standard);padding:0}
+.btn.compact.icon{width:var(--h-control-compact);height:var(--h-control-compact);padding:0}
+
+/* Underlying context list */
+.src-tag{
+  display:inline-flex;align-items:center;gap:4px;
+  height:18px;padding:0 6px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-control);background:var(--fill-control);
+  font:var(--type-caption);color:var(--text-secondary);white-space:nowrap;
+}
+.node-pill{
+  display:inline-flex;align-items:center;height:20px;padding:0 7px;
+  border-radius:var(--radius-control);
+  background:color-mix(in srgb,var(--accent-fill) 14%,transparent);
+  color:var(--accent-text);font:var(--type-caption);font-weight:600;white-space:nowrap;
+}
+.ctx-row{
+  display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-s);
+  padding:10px 12px;border-radius:var(--radius-overlay);
+  border:1px solid var(--stroke-card);background:var(--fill-card);
+}
+.ctx-row.sel{
+  border-color:var(--accent-fill);
+  background:color-mix(in srgb,var(--accent-fill) 7%,var(--fill-card));
+}
+
+/* Right-hand 360px adjudication panel: beside on Expanded, overlay on Compact (07 §2.2) */
+.panel-scrim{
+  display:none;position:absolute;inset:0;
+  background:color-mix(in srgb,var(--fill-smoke) 42%,transparent);
+  z-index:15;
+}
+.details{
+  width:var(--w-details);flex:none;
+  border-left:1px solid var(--stroke-divider);
+  padding:0;gap:0;
+  display:flex;flex-direction:column;overflow:hidden;background:transparent;
+}
+html[data-size="min"] .panel-scrim{display:block}
+html[data-size="min"] .details{
+  position:absolute;top:0;right:0;bottom:0;
+  width:360px;max-width:calc(100% - 16px);
+  background:linear-gradient(var(--fill-layer),var(--fill-layer)),var(--bg-base);
+  border-left:1px solid var(--stroke-divider);
+  box-shadow:var(--shadow-28);
+  z-index:20;
+}
+
+.ed-head{
+  flex:none;padding:10px var(--space-l);
+  border-bottom:1px solid var(--stroke-divider);
+  display:flex;align-items:flex-start;gap:var(--space-s);
+}
+.ed-head-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ed-head-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+.ed-body-wrap{position:relative;flex:1;min-height:0;display:flex}
+.ed-body{
+  flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;
+  padding:10px var(--space-l);
+  display:flex;flex-direction:column;gap:10px;
+}
+
+/* Strictly single-row pinned footer */
+.ed-foot{
+  flex:none;padding:10px var(--space-l);
+  border-top:1px solid var(--stroke-divider);
+  display:flex;flex-direction:column;gap:6px;
+}
+.ed-foot-row{display:flex;align-items:center;gap:var(--space-s);flex-wrap:nowrap}
+.ed-foot-row .btn{min-width:0}
+.ed-foot-copy{margin-left:auto;flex:none}
+.ed-foot-note{font:var(--type-caption);color:var(--text-tertiary);overflow-wrap:anywhere}
+
+/* Evidence box */
+.ev-card{
+  padding:8px 10px;border-radius:var(--radius-overlay);
+  border:1px solid var(--stroke-card);background:var(--fill-card-secondary);
+  display:flex;flex-direction:column;gap:4px;
+}
+.ev-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.ev-line{font:var(--type-caption);color:var(--text-primary);overflow-wrap:anywhere}
+.ev-sub{font:var(--type-caption);color:var(--text-secondary);overflow-wrap:anywhere}
+
+/* Section label */
+.sec-lbl{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  font:var(--type-caption);color:var(--text-secondary);font-weight:600;
+}
+
+/* Radio options for text precedents & scope ladder */
+.opt-list{display:flex;flex-direction:column;gap:5px}
+.opt-card{
+  padding:7px 9px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-card);background:var(--fill-card);
+  display:flex;align-items:flex-start;gap:8px;
+}
+.opt-card.sel{
+  border-color:var(--accent-fill);
+  background:color-mix(in srgb,var(--accent-fill) 8%,var(--fill-card));
+}
+.opt-card.disabled{opacity:.55;background:var(--fill-card-secondary)}
+.rdot{
+  width:14px;height:14px;margin-top:2px;flex:none;border-radius:50%;
+  border:1.5px solid var(--text-secondary);position:relative;
+}
+.opt-card.sel .rdot{border-color:var(--accent-fill)}
+.opt-card.sel .rdot::after{
+  content:"";position:absolute;inset:3px;border-radius:50%;background:var(--accent-fill);
+}
+.opt-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.opt-title{font:var(--type-caption);color:var(--text-primary);font-weight:600;overflow-wrap:anywhere}
+.opt-desc{font:var(--type-caption);color:var(--text-secondary);overflow-wrap:anywhere}
+
+/* Textarea for new text precedent */
+.textarea{
+  min-height:56px;padding:7px 9px;border-radius:var(--radius-control);
+  background:var(--fill-control);
+  border:1px solid var(--stroke-control);border-bottom:2px solid var(--accent-fill);
+  font:var(--type-caption);color:var(--text-primary);line-height:18px;
+  overflow-wrap:anywhere;
+}
+.textarea.disabled{
+  background:var(--fill-control-disabled);border-bottom:1px solid var(--stroke-control);color:var(--text-disabled);
+}
+.caret{display:inline-block;width:1.5px;height:13px;background:var(--accent-fill);vertical-align:middle;margin-left:1px}
+
+/* Optional machine condition disclosure */
+.disclosure{
+  border-radius:var(--radius-overlay);
+  border:1px solid var(--stroke-card);
+  background:var(--fill-card-secondary);
+  display:flex;flex-direction:column;
+}
+.disc-head{
+  padding:8px 10px;display:flex;align-items:center;gap:6px;
+  font:var(--type-caption);font-weight:600;color:var(--text-primary);
+}
+.disc-head.disabled{color:var(--text-disabled)}
+.disc-body{
+  padding:0 10px 10px;display:flex;flex-direction:column;gap:8px;
+  border-top:1px solid var(--stroke-divider);padding-top:8px;
+}
+
+.cap-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cap-row .input{width:76px;justify-content:space-between}
+
+/* 30-day preview card */
+.prev-card{
+  padding:8px 10px;border-radius:var(--radius-overlay);
+  border:1px solid var(--stroke-card);background:var(--fill-card);
+  display:flex;flex-direction:column;gap:6px;
+}
+.prev-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.prev-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.prev-tile{
+  padding:5px 7px;border-radius:var(--radius-control);
+  background:var(--fill-card-secondary);border:1px solid var(--stroke-divider);
+  display:flex;flex-direction:column;gap:1px;min-width:0;
+}
+.prev-tile .pv{font:var(--type-body-strong);color:var(--text-primary)}
+.prev-tile .pl{font:var(--type-caption);color:var(--text-secondary)}
+.prev-content.stale{opacity:.5}
+
+.unmentioned{
+  padding:6px 8px;border-radius:var(--radius-control);
+  background:var(--status-caution-bg);
+  border:1px solid color-mix(in srgb,var(--status-caution) 28%,transparent);
+  display:flex;flex-direction:column;gap:4px;
+}
+.unmentioned-pills{display:flex;flex-wrap:wrap;gap:4px}
+.unmentioned-pills .chip{background:var(--fill-card);border:1px solid var(--stroke-card)}
+
+.sample-row{
+  display:flex;align-items:center;gap:6px;min-height:22px;padding:1px 2px;
+  font:var(--type-caption);
+}
+.sample-row .t{color:var(--text-tertiary);flex:none;white-space:nowrap}
+.sample-row .d{flex:1;min-width:0;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.infobar-sm{
+  padding:6px 8px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-card);background:var(--fill-card-secondary);
+  display:flex;align-items:flex-start;gap:6px;
+  font:var(--type-caption);color:var(--text-secondary);overflow-wrap:anywhere;
+}
+.infobar-sm.caution{
+  background:var(--status-caution-bg);
+  border-color:color-mix(in srgb,var(--status-caution) 28%,transparent);
+  color:var(--text-primary);
+}
+.skel{
+  display:inline-block;border-radius:var(--radius-control);
+  background:color-mix(in srgb,var(--text-tertiary) 18%,transparent);
+}
+/* Static SVG progress ring (zero looping animation per 07 §9) */
+.ring14{width:14px;height:14px;flex:none}
+</style>
+<script>
+const __p = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = __p.get('theme') || 'light';
+if (__p.get('size') === 'min') document.documentElement.dataset.size = 'min';
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="today" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 9.5h16M8 3.5v3M16 3.5v3"/><circle cx="12" cy="14.5" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="week" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 9.5h16M8 3.5v3M16 3.5v3M8 13h8M8 16.5h5"/></symbol>
+  <symbol id="tag" viewBox="0 0 24 24"><path d="M4 4h8l8.5 8.5a1.5 1.5 0 0 1 0 2.1l-5.9 5.9a1.5 1.5 0 0 1-2.1 0L4 12z"/><circle cx="8.3" cy="8.3" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="shield-f" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.5c0 4-2.8 7.2-7 9-4.2-1.8-7-5-7-9V6z" fill="currentColor"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><path d="M10.29 4.59L10.47 2.32L13.53 2.32L13.71 4.59L16.03 5.55L17.76 4.07L19.93 6.24L18.45 7.97L19.41 10.29L21.68 10.47L21.68 13.53L19.41 13.71L18.45 16.03L19.93 17.76L17.76 19.93L16.03 18.45L13.71 19.41L13.53 21.68L10.47 21.68L10.29 19.41L7.97 18.45L6.24 19.93L4.07 17.76L5.55 16.03L4.59 13.71L2.32 13.53L2.32 10.47L4.59 10.29L5.55 7.97L4.07 6.24L6.24 4.07L7.97 5.55Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="chev-r" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="chev-d" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></g></symbol>
+  <symbol id="ring" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--stroke-control-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="logo" viewBox="0 0 24 24"><path d="M12 2.5l8 4.5v10l-8 4.5-8-4.5V7z" fill="var(--accent-fill)" stroke="none"/><path d="M12 2.5v19M4 7l16 10M20 7L4 17" stroke="var(--text-on-accent)" stroke-width="1" opacity=".7"/></symbol>
+</defs></svg>
+
+<div class="window">
+  <div class="titlebar">
+    <div class="app"><svg class="ic s16"><use href="#logo"/></svg><span>Quartz</span></div>
+    <div class="btns">
+      <div><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></div>
+      <div><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></div>
+      <div><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></div>
+    </div>
+  </div>
+  <div class="body">
+    <nav class="nav rail" id="nav"></nav>
+    <div class="wrap">
+      <div class="main-wrap" id="main-wrap">
+        <main class="main" id="main"></main>
+        <div class="scroll-track" aria-hidden="true"><div class="scroll-thumb" id="main-thumb"></div></div>
+      </div>
+      <div class="panel-scrim"></div>
+      <aside class="details" id="details" aria-label="Adjudication panel"></aside>
+    </div>
+  </div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const rawLang = params.get('lang') || 'zh-CN';
+const lang = (rawLang === 'en' || rawLang === 'en-XA') ? rawLang : 'zh-CN';
+const stateKey = params.get('state') || 'reuse-text';
+const isMin = params.get('size') === 'min';
+document.documentElement.lang = lang === 'en-XA' ? 'en' : lang;
+
+const ACCENT_MAP = {
+  A:'À',B:'Ɓ',C:'Ç',D:'Ď',E:'É',F:'Ƒ',G:'Ĝ',H:'Ĥ',I:'Î',J:'Ĵ',K:'Ķ',L:'Ļ',M:'Ḿ',
+  N:'Ñ',O:'Ö',P:'Ƥ',Q:'Ǫ',R:'Ŕ',S:'Š',T:'Ţ',U:'Û',V:'Ṽ',W:'Ŵ',X:'Ẋ',Y:'Ý',Z:'Ž',
+  a:'à',b:'ƀ',c:'ç',d:'đ',e:'é',f:'ƒ',g:'ĝ',h:'ĥ',i:'î',j:'ĵ',k:'ķ',l:'ļ',m:'ɱ',
+  n:'ñ',o:'ö',p:'ƥ',q:'ǫ',r:'ŕ',s:'š',t:'ţ',u:'û',v:'ṽ',w:'ŵ',x:'ẋ',y:'ý',z:'ž',
+};
+function pseudoStr(s) {
+  if (!s || typeof s !== 'string') return s;
+  return '[' + [...s].map(ch => ACCENT_MAP[ch] || ch).join('') + '~'.repeat(Math.ceil((s.length * 2) / 5)) + ']';
+}
+function pseudoObj(val, skipKeys = new Set(['time', 'expr', 'entity', 'lvl'])) {
+  if (typeof val === 'string') return pseudoStr(val);
+  if (Array.isArray(val)) return val.map(v => pseudoObj(v, skipKeys));
+  if (val && typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) out[k] = skipKeys.has(k) ? v : pseudoObj(v, skipKeys);
+    return out;
+  }
+  return val;
+}
+
+const COPY = {
+  'zh-CN': {
+    nav: { today: '今天', week: '本周', rules: '分类与规则', selfreg: '自控', settings: '设置' },
+    pageTitle: '自控',
+    tabs: { focus: '专注与复盘', policies: '国策树' },
+    ctxTitle: '待裁决候选（2）',
+    ctxItems: [
+      { chain: '深度学习 · 第 3 代', src: '来源：监视器', time: '19:22–19:25（3 分钟）', detail: 'msedge.exe · docs.rs' },
+      { chain: '晚间跑步 · 第 1 代', src: '来源：外部源 · HomeSensor', time: '19:28', detail: '结构化事件：预约期限前未离开玄关' },
+    ],
+    panelTitle: '裁决疑似违规',
+    chainBadge: '深度学习 · 第 3 代（当前 #14）',
+    evNormal: {
+      src: '来源：监视器', time: '19:22–19:25（3 分钟）',
+      line: 'msedge.exe · docs.rs — windows::Win32::UI - Rust',
+      sub: '分类：系统与工具 · 已过 15 秒宽限期',
+    },
+    evNoTitle: {
+      src: '来源：监视器', time: '19:22–19:25（3 分钟）',
+      line: 'msedge.exe · zhihu.com',
+      sub: '窗口标题已按隐私规则丢弃 · 分类：娱乐',
+    },
+    evDeleted: {
+      src: '来源：你报告', time: '19:08（约 4 分钟）',
+      badge: '证据已删除',
+      line: '关联的原始活动记录已按日期范围删除',
+      sub: '仍可依据记忆写文字判例或判失败；裁决结果不受影响。',
+    },
+    textSect: '文字判例（必填 · 本代次内永久允许）',
+    existingPrecedents: [
+      { title: '查阅 Rust / Win32 官方文档属于任务内查资料', meta: '复用已有判例 · 本代次已适用 4 次' },
+      { title: '回复家人紧急消息不超过 3 分钟', meta: '复用已有判例 · 本代次已适用 1 次' },
+    ],
+    newPrecedentRadio: '新写一条文字判例',
+    newPrecedentVal: '临时查看快递物流确认收货时间，单次不超过 2 分钟',
+    textConfirmNote: '仅保存文字判例，不附加机器条件；后续同类情况仍需由你确认复用。',
+    machineToggle: '附加机器条件（可选 · 自动放行同类电脑活动）',
+    machineDisabledNote: '无可用电脑事实，默认仅保存文字判例。',
+    ladderSect: '范围阶梯（默认选最窄可用一级）',
+    noTitleHint: '标题已被隐私规则丢弃，不提供第 1 级“这个标题”。',
+    ladder: [
+      { lvl: '1', name: '1 · 这个标题', expr: 'app.exe_name = "msedge.exe" 且 title.raw = "windows::Win32::UI - Rust"' },
+      { lvl: '2', name: '2 · 这个文档', expr: 'app.exe_name = "msedge.exe" 且 doc.document = "windows::Win32::UI"' },
+      { lvl: '3', name: '3 · 这个网站', expr: 'web.domain 后缀 = "docs.rs"' },
+      { lvl: '4', name: '4 · 这个应用', expr: 'app.exe_name = "msedge.exe"' },
+      { lvl: '5', name: '5 · 这个分类', expr: 'category = "系统与工具"' },
+    ],
+    capContinuous: '连续上限（分）',
+    capCumulative: '累计上限（分）',
+    capVal: '10',
+    capNone: '不限',
+    prevTitle: '过去 30 天任务放行预览',
+    prevFresh: '预览有效',
+    prevLoading: '正在计算过去 30 天放行预览…',
+    prevStale: '条件或后台事实已变更，需重新预览后才能保存。',
+    prevRefreshBtn: '重新预览',
+    prevNarrow: {
+      segs: '14 段', segsLbl: '将放行片段', dur: '42 分钟', durLbl: '过去 30 天累计',
+      unmentionedTitle: '未发现额外未提及的应用或域名',
+      samples: [
+        { time: '11-26 15:10', doc: 'msedge.exe · docs.rs/windows/0.58' },
+        { time: '11-22 10:42', doc: 'msedge.exe · docs.rs/windows/0.58' },
+        { time: '11-18 20:05', doc: 'msedge.exe · docs.rs/gpui' },
+      ],
+    },
+    prevBroad: {
+      segs: '38 段', segsLbl: '将放行片段', dur: '3 小时 15 分', durLbl: '过去 30 天累计',
+      unmentionedTitle: '注意：此范围还会放行你未提及的域名',
+      unmentioned: ['bilibili.com', 'weibo.com', 'zhihu.com'],
+      samples: [
+        { time: '11-27 21:14', doc: 'msedge.exe · bilibili.com（未提及）' },
+        { time: '11-25 14:30', doc: 'msedge.exe · weibo.com（未提及）' },
+        { time: '11-22 10:42', doc: 'msedge.exe · docs.rs/windows' },
+      ],
+    },
+    prevNoTitle: {
+      segs: '9 段', segsLbl: '将放行片段', dur: '27 分钟', durLbl: '过去 30 天累计',
+      unmentionedTitle: '此网站后缀还会涵盖子域名',
+      unmentioned: ['zhuanlan.zhihu.com', 'link.zhihu.com'],
+      samples: [
+        { time: '11-26 19:02', doc: 'msedge.exe · zhihu.com（标题已隐藏）' },
+        { time: '11-21 16:40', doc: 'msedge.exe · zhuanlan.zhihu.com' },
+      ],
+    },
+    submittingBanner: '正在写入裁决与第 3 代判例规则集…',
+    btnAllow: '判允许',
+    btnAllowBusy: '正在提交…',
+    btnFail: '判失败',
+    btnCopy: '复制情况说明',
+    failNote: '判失败后，当前链将从 #1 重新开始。',
+  },
+  'en': {
+    nav: { today: 'Today', week: 'This week', rules: 'Categories & rules', selfreg: 'Self-regulation', settings: 'Settings' },
+    pageTitle: 'Self-regulation',
+    tabs: { focus: 'Focus & review', policies: 'Policy tree' },
+    ctxTitle: 'Pending reviews (2)',
+    ctxItems: [
+      { chain: 'Deep Study · Gen 3', src: 'Source: Monitor', time: '19:22–19:25 (3m)', detail: 'msedge.exe · docs.rs' },
+      { chain: 'Evening Run · Gen 1', src: 'Source: External · HomeSensor', time: '19:28', detail: 'Structured event: no door-exit before deadline' },
+    ],
+    panelTitle: 'Review potential deviation',
+    chainBadge: 'Deep Study · Gen 3 (at #14)',
+    evNormal: {
+      src: 'Source: Monitor', time: '19:22–19:25 (3m)',
+      line: 'msedge.exe · docs.rs — windows::Win32::UI - Rust',
+      sub: 'Category: System & tools · Past 15s grace period',
+    },
+    evNoTitle: {
+      src: 'Source: Monitor', time: '19:22–19:25 (3m)',
+      line: 'msedge.exe · zhihu.com',
+      sub: 'Window title dropped by privacy rule · Category: Entertainment',
+    },
+    evDeleted: {
+      src: 'Source: You reported', time: '19:08 (~4m)',
+      badge: 'Evidence deleted',
+      line: 'Linked activity records were deleted by date range',
+      sub: 'You can still record a text precedent or mark fail; your decision is preserved.',
+    },
+    textSect: 'Text precedent (required · allowed for this chain generation)',
+    existingPrecedents: [
+      { title: 'Reading official Rust / Win32 docs counts as task research', meta: 'Reuse existing · Applied 4 times in Gen 3' },
+      { title: 'Replying to urgent family messages under 3 minutes', meta: 'Reuse existing · Applied 1 time in Gen 3' },
+    ],
+    newPrecedentRadio: 'Write a new text precedent',
+    newPrecedentVal: 'Briefly checking parcel delivery ETA, max 2 minutes',
+    textConfirmNote: 'Saves text precedent only; future desktop matches will still ask you to confirm.',
+    machineToggle: 'Attach machine condition (optional · auto-allow matching PC activity)',
+    machineDisabledNote: 'No desktop fact available; defaults to text precedent only.',
+    ladderSect: 'Scope ladder (narrowest available selected by default)',
+    noTitleHint: 'Title was dropped by privacy rules; Level 1 "This title" is omitted.',
+    ladder: [
+      { lvl: '1', name: '1 · This title', expr: 'app.exe_name = "msedge.exe" AND title.raw = "windows::Win32::UI - Rust"' },
+      { lvl: '2', name: '2 · This document', expr: 'app.exe_name = "msedge.exe" AND doc.document = "windows::Win32::UI"' },
+      { lvl: '3', name: '3 · This website', expr: 'web.domain suffix = "docs.rs"' },
+      { lvl: '4', name: '4 · This app', expr: 'app.exe_name = "msedge.exe"' },
+      { lvl: '5', name: '5 · This category', expr: 'category = "System & tools"' },
+    ],
+    capContinuous: 'Continuous cap (m)',
+    capCumulative: 'Cumulative cap (m)',
+    capVal: '10',
+    capNone: 'None',
+    prevTitle: 'Past 30-day task allow preview',
+    prevFresh: 'Preview current',
+    prevLoading: 'Calculating past 30-day allow preview…',
+    prevStale: 'Condition or facts changed. Refresh preview before saving.',
+    prevRefreshBtn: 'Re-preview',
+    prevNarrow: {
+      segs: '14 segments', segsLbl: 'Would allow', dur: '42m', durLbl: 'Past 30 days total',
+      unmentionedTitle: 'No additional unmentioned apps or domains matched',
+      samples: [
+        { time: 'Nov 26 15:10', doc: 'msedge.exe · docs.rs/windows/0.58' },
+        { time: 'Nov 22 10:42', doc: 'msedge.exe · docs.rs/windows/0.58' },
+        { time: 'Nov 18 20:05', doc: 'msedge.exe · docs.rs/gpui' },
+      ],
+    },
+    prevBroad: {
+      segs: '38 segments', segsLbl: 'Would allow', dur: '3h 15m', durLbl: 'Past 30 days total',
+      unmentionedTitle: 'Note: this scope also allows unmentioned domains',
+      unmentioned: ['bilibili.com', 'weibo.com', 'zhihu.com'],
+      samples: [
+        { time: 'Nov 27 21:14', doc: 'msedge.exe · bilibili.com (unmentioned)' },
+        { time: 'Nov 25 14:30', doc: 'msedge.exe · weibo.com (unmentioned)' },
+        { time: 'Nov 22 10:42', doc: 'msedge.exe · docs.rs/windows' },
+      ],
+    },
+    prevNoTitle: {
+      segs: '9 segments', segsLbl: 'Would allow', dur: '27m', durLbl: 'Past 30 days total',
+      unmentionedTitle: 'This domain suffix also covers subdomains',
+      unmentioned: ['zhuanlan.zhihu.com', 'link.zhihu.com'],
+      samples: [
+        { time: 'Nov 26 19:02', doc: 'msedge.exe · zhihu.com (title hidden)' },
+        { time: 'Nov 21 16:40', doc: 'msedge.exe · zhuanlan.zhihu.com' },
+      ],
+    },
+    submittingBanner: 'Committing decision and Gen 3 precedent rule set…',
+    btnAllow: 'Allow',
+    btnAllowBusy: 'Submitting…',
+    btnFail: 'Mark fail',
+    btnCopy: 'Copy situation',
+    failNote: 'If marked fail, this chain will restart from #1.',
+  },
+};
+
+const T = lang === 'en-XA' ? pseudoObj(COPY.en) : COPY[lang];
+
+function renderNav() {
+  const nav = document.getElementById('nav');
+  nav.innerHTML =
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#today"/></svg><span>${T.nav.today}</span></div>` +
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#week"/></svg><span>${T.nav.week}</span></div>` +
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#tag"/></svg><span>${T.nav.rules}</span></div>` +
+    `<div class="nav-item selected"><i class="ind"></i><svg class="ic"><use href="#shield-f"/></svg><span>${T.nav.selfreg}</span></div>` +
+    `<div class="spacer"></div>` +
+    `<div class="nav-item bottom"><i class="ind"></i><svg class="ic"><use href="#gear"/></svg><span>${T.nav.settings}</span></div>`;
+}
+
+function renderMainContext() {
+  document.getElementById('main').innerHTML =
+    `<div class="page-head"><div class="h-title ell">${T.pageTitle}</div></div>` +
+    `<div class="pivot"><div class="on">${T.tabs.focus}</div><div>${T.tabs.policies}</div></div>` +
+    `<div class="strong">${T.ctxTitle}</div>` +
+    `<div style="display:flex;flex-direction:column;gap:8px">` +
+      T.ctxItems.map((it, idx) =>
+        `<div class="ctx-row${idx === 0 ? ' sel' : ''}">` +
+          `<div class="grow" style="min-width:160px;display:flex;flex-direction:column;gap:3px">` +
+            `<div class="row gap8" style="flex-wrap:wrap"><span class="strong">${it.chain}</span><span class="src-tag">${it.src}</span></div>` +
+            `<div class="cap sec">${it.detail} · ${it.time}</div>` +
+          `</div>` +
+        `</div>`
+      ).join('') +
+    `</div>`;
+}
+
+function renderPreviewBlock(mode) {
+  if (mode === 'loading') {
+    return (
+      `<div class="prev-card">` +
+        `<div class="prev-head"><span class="strong cap">${T.prevTitle}</span><svg class="ring14" style="color:var(--accent-fill)"><use href="#ring"/></svg></div>` +
+        `<div class="cap sec">${T.prevLoading}</div>` +
+        `<div class="prev-metrics">` +
+          `<div class="prev-tile"><span class="skel" style="width:60px;height:16px"></span><span class="skel" style="width:76px;height:11px;margin-top:3px"></span></div>` +
+          `<div class="prev-tile"><span class="skel" style="width:70px;height:16px"></span><span class="skel" style="width:82px;height:11px;margin-top:3px"></span></div>` +
+        `</div>` +
+      `</div>`
+    );
+  }
+  const data = mode === 'broad' ? T.prevBroad : mode === 'no-title' ? T.prevNoTitle : T.prevNarrow;
+  const isStale = mode === 'stale';
+  const actual = isStale ? T.prevBroad : data;
+  return (
+    `<div class="prev-card">` +
+      `<div class="prev-head">` +
+        `<span class="strong cap">${T.prevTitle}</span>` +
+        (isStale ? `<button class="btn compact">${T.prevRefreshBtn}</button>` : `<span class="badge ok">${T.prevFresh}</span>`) +
+      `</div>` +
+      (isStale ? `<div class="infobar-sm caution"><svg class="ic s16" style="color:var(--status-caution);flex:none"><use href="#warn"/></svg><span>${T.prevStale}</span></div>` : '') +
+      `<div class="prev-content${isStale ? ' stale' : ''}" style="display:flex;flex-direction:column;gap:6px">` +
+        `<div class="prev-metrics">` +
+          `<div class="prev-tile"><span class="pv">${actual.segs}</span><span class="pl">${actual.segsLbl}</span></div>` +
+          `<div class="prev-tile"><span class="pv">${actual.dur}</span><span class="pl">${actual.durLbl}</span></div>` +
+        `</div>` +
+        (actual.unmentioned
+          ? `<div class="unmentioned"><div class="cap strong">${actual.unmentionedTitle}</div><div class="unmentioned-pills">${actual.unmentioned.map(u => `<span class="chip mono">${u}</span>`).join('')}</div></div>`
+          : `<div class="infobar-sm"><svg class="ic s16" style="flex:none"><use href="#info"/></svg><span>${actual.unmentionedTitle}</span></div>`) +
+        `<div style="display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--stroke-divider);padding-top:4px">` +
+          actual.samples.map(s => `<div class="sample-row"><span class="t">${s.time}</span><span class="d">${s.doc}</span></div>`).join('') +
+        `</div>` +
+      `</div>` +
+    `</div>`
+  );
+}
+
+function renderPanel() {
+  const aside = document.getElementById('details');
+  const isSubmitting = stateKey === 'submitting';
+  const isNoTitle = stateKey === 'no-title';
+  const isDeleted = stateKey === 'evidence-deleted';
+  const isNewText = stateKey === 'new-text';
+  const machineOpen = ['machine-ladder', 'no-title', 'preview-loading', 'preview-ready', 'preview-stale', 'submitting'].includes(stateKey);
+  const allowDisabled = isSubmitting || stateKey === 'preview-loading' || stateKey === 'preview-stale';
+
+  const ev = isDeleted ? T.evDeleted : isNoTitle ? T.evNoTitle : T.evNormal;
+
+  const selectedLevel =
+    stateKey === 'no-title' ? '3' :
+    stateKey === 'preview-ready' || stateKey === 'preview-stale' ? '4' :
+    stateKey === 'preview-loading' ? '3' : '1';
+
+  const visibleLadder = isNoTitle ? T.ladder.slice(1) : T.ladder;
+
+  const previewMode =
+    stateKey === 'preview-loading' ? 'loading' :
+    stateKey === 'preview-ready' ? 'broad' :
+    stateKey === 'preview-stale' ? 'stale' :
+    stateKey === 'no-title' ? 'no-title' : 'narrow';
+
+  const showCompactCopy = isMin || lang === 'en-XA';
+
+  aside.innerHTML =
+    `<div class="ed-head">` +
+      `<div class="ed-head-txt">` +
+        `<div class="ed-head-title"><span class="strong">${T.panelTitle}</span></div>` +
+        `<span class="node-pill" style="align-self:flex-start">${T.chainBadge}</span>` +
+      `</div>` +
+      `<button class="btn subtle icon compact${isSubmitting ? ' disabled' : ''}"><svg class="ic s16"><use href="#close"/></svg></button>` +
+    `</div>` +
+    `<div class="ed-body-wrap" id="ed-body-wrap">` +
+      `<div class="ed-body" id="ed-body">` +
+        (isSubmitting ? `<div class="infobar-sm"><svg class="ring14" style="color:var(--accent-fill)"><use href="#ring"/></svg><span>${T.submittingBanner}</span></div>` : '') +
+        `<div class="ev-card">` +
+          `<div class="ev-top">` +
+            `<span class="src-tag">${ev.src}</span>` +
+            `<span class="cap ter">${ev.time}</span>` +
+            (ev.badge ? `<span class="badge warn">${ev.badge}</span>` : '') +
+          `</div>` +
+          `<div class="ev-line">${ev.line}</div>` +
+          `<div class="ev-sub">${ev.sub}</div>` +
+        `</div>` +
+        `<div class="sec-lbl"><span>${T.textSect}</span></div>` +
+        `<div class="opt-list">` +
+          T.existingPrecedents.map((p, idx) => {
+            const sel = !isNewText && idx === 0;
+            return (
+              `<div class="opt-card${sel ? ' sel' : ''}${isSubmitting ? ' disabled' : ''}">` +
+                `<span class="rdot"></span>` +
+                `<div class="opt-body"><div class="opt-title">${p.title}</div><div class="opt-desc">${p.meta}</div></div>` +
+              `</div>`
+            );
+          }).join('') +
+          `<div class="opt-card${isNewText ? ' sel' : ''}${isSubmitting ? ' disabled' : ''}">` +
+            `<span class="rdot"></span>` +
+            `<div class="opt-body">` +
+              `<div class="opt-title">${T.newPrecedentRadio}</div>` +
+              (isNewText ? `<div class="textarea">${T.newPrecedentVal}<span class="caret"></span></div>` : '') +
+            `</div>` +
+          `</div>` +
+        `</div>` +
+        (!machineOpen && !isDeleted ? `<div class="infobar-sm"><svg class="ic s16" style="flex:none"><use href="#info"/></svg><span>${T.textConfirmNote}</span></div>` : '') +
+        `<div class="disclosure">` +
+          `<div class="disc-head${isDeleted || isSubmitting ? ' disabled' : ''}">` +
+            `<svg class="ic s16"><use href="#${machineOpen ? 'chev-d' : 'chev-r'}"/></svg>` +
+            `<span class="grow">${T.machineToggle}</span>` +
+          `</div>` +
+          (isDeleted ? `<div class="disc-body"><span class="cap ter">${T.machineDisabledNote}</span></div>` : '') +
+          (machineOpen ? (
+            `<div class="disc-body">` +
+              `<div class="sec-lbl"><span>${T.ladderSect}</span></div>` +
+              (isNoTitle ? `<div class="infobar-sm"><svg class="ic s16" style="flex:none"><use href="#info"/></svg><span>${T.noTitleHint}</span></div>` : '') +
+              `<div class="opt-list">` +
+                visibleLadder.map(lv => {
+                  const sel = lv.lvl === selectedLevel;
+                  return (
+                    `<div class="opt-card${sel ? ' sel' : ''}${isSubmitting ? ' disabled' : ''}">` +
+                      `<span class="rdot"></span>` +
+                      `<div class="opt-body"><div class="opt-title">${lv.name}</div><div class="mono sec" style="overflow-wrap:anywhere">${lv.expr}</div></div>` +
+                    `</div>`
+                  );
+                }).join('') +
+              `</div>` +
+              `<div class="cap-row">` +
+                `<div class="field"><label>${T.capContinuous}</label><div class="input${isSubmitting ? ' disabled' : ''}"><span>${T.capVal}</span></div></div>` +
+                `<div class="field"><label>${T.capCumulative}</label><div class="input${isSubmitting ? ' disabled' : ''}"><span class="ph">${T.capNone}</span></div></div>` +
+              `</div>` +
+              renderPreviewBlock(previewMode) +
+            `</div>`
+          ) : '') +
+        `</div>` +
+      `</div>` +
+      `<div class="scroll-track" aria-hidden="true"><div class="scroll-thumb" id="ed-thumb"></div></div>` +
+    `</div>` +
+    `<div class="ed-foot">` +
+      `<div class="ed-foot-note">${T.failNote}</div>` +
+      `<div class="ed-foot-row">` +
+        `<button class="btn compact accent${allowDisabled ? ' disabled' : ''}">` +
+          (isSubmitting ? `<svg class="ring14"><use href="#ring"/></svg><span>${T.btnAllowBusy}</span>` : `<span>${T.btnAllow}</span>`) +
+        `</button>` +
+        `<button class="btn compact${isSubmitting ? ' disabled' : ''}">${T.btnFail}</button>` +
+        (showCompactCopy
+          ? `<button class="btn compact icon ed-foot-copy${isSubmitting ? ' disabled' : ''}" title="${T.btnCopy}"><svg class="ic s16"><use href="#more"/></svg></button>`
+          : `<button class="btn compact ed-foot-copy${isSubmitting ? ' disabled' : ''}"><svg class="ic s16"><use href="#copy"/></svg><span>${T.btnCopy}</span></button>`) +
+      `</div>` +
+    `</div>`;
+}
+
+function syncScroll(scrollEl, wrapEl, thumbEl) {
+  if (!scrollEl || !wrapEl || !thumbEl) return;
+  const overflow = scrollEl.scrollHeight > scrollEl.clientHeight + 1;
+  wrapEl.classList.toggle('scrollable', overflow);
+  if (!overflow) return;
+  const trackH = wrapEl.clientHeight - 8;
+  const ratio = scrollEl.clientHeight / scrollEl.scrollHeight;
+  const thumbH = Math.max(28, Math.round(trackH * ratio));
+  const maxScroll = scrollEl.scrollHeight - scrollEl.clientHeight;
+  const top = maxScroll > 0 ? Math.round((scrollEl.scrollTop / maxScroll) * (trackH - thumbH)) : 0;
+  thumbEl.style.height = thumbH + 'px';
+  thumbEl.style.top = top + 'px';
+}
+
+renderNav();
+renderMainContext();
+renderPanel();
+const edBody = document.getElementById('ed-body');
+const edWrap = document.getElementById('ed-body-wrap');
+const edThumb = document.getElementById('ed-thumb');
+syncScroll(edBody, edWrap, edThumb);
+edBody.addEventListener('scroll', () => syncScroll(edBody, edWrap, edThumb));
+</script>
+</body>
+</html>

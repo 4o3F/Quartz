@@ -412,4 +412,95 @@ Query parameters: `?state=<key>&theme=light|dark&lang=zh-CN|en|en-XA[&size=min]`
 8. **Explicit unselected-backups callout on completion (`history-completed`)**: Naming the retained unselected backup files in the completion modal ensures users never mistake a completed database cleanup for removal of backups they intentionally kept.
 9. **Plain-language copy**: No protocol keys, internal phase names, hashes, or UUIDs in user-facing text; error codes appear only as the small monospace `error_code` line.
 
+## Self-regulation (M7)
+
+Static HTML mockups aligned with CTDP v2 & RSIP (`12-self-regulation.md` §1.1, §6, §8, §8.1, §9), `07-ui.md`, and `11-design-system.md`. All four pages use only `tokens.css` variables and `mockup.css` primitives, enforce neutral non-punitive copy, zero looping/second-level animations, and support `?state=<key>&theme=light|dark&lang=zh-CN|en|en-XA[&size=min]` (`1280×800` default, `640×480` minimum window with `48 px` rail, overlay scrollbars, and zero horizontal overflow).
+
+### Pages and states
+
+- **`selfreg-focus.html`** (Focus & Daily Review, conditional top-level `自控` nav item with 2-tab pivot `专注与复盘` / `国策树`):
+  - `disabled`: Settings page showing `自控协议` toggle OFF (sidebar hides `自控`, zero protocol data/hotkeys/tray entries created).
+  - `empty`: Enabled with no chains yet; single calm `fill.card` with `+ 新建第一条链`.
+  - `chains` (default): Multi-chain parallel list (e.g., `深度学习` fixed 60m on-PC with `##2` / `突击`, `晚间跑步` open-ended off-PC with `侦查`, `文档写作` fixed 45m with `工程`), showing trigger sign, task spec, reservation config, inline goal statement input, and compact review summary.
+  - `reserved`: Two-stage reservation hero (`1. 预约信号 → 2. 即时启动信号 14 分 30 秒 → 3. 尽快开始`, minute-level remaining time, no second ticker) + second parallel parameterized reservation (`n×5 分钟`).
+  - `focusing`: Parallel active sessions — fixed-duration desktop chain (`剩 38 分钟`, goal statement, static progress bar) alongside open-ended off-PC chain (`已持续 22 分钟`, manual completion, no desktop monitoring).
+  - `pending-violation`: Neutral `caution` InfoBar listing pending deviations with explicit source tags (`监视器` / `外部源 · HomeSensor` / `你报告`) and `打开裁决…`.
+  - `daily-review`: Logical-day review stats, chronological nodes/judgements log with source tags, and inline quick policy settlement.
+  - `loading`: Static neutral skeletons matching chain and review geometry (zero pulse/shimmer).
+  - `error`: Shared lightweight inline `load-err-card` (`error_code: selfreg_busy`, `重试`).
+- **`selfreg-adjudicate.html`** (360 px Violation Adjudication & Precedent Panel — side-by-side with `48 px` rail at `1280×800`, right-aligned opaque `bg.base` + `fill.layer` overlay with `shadow.28` over scrim at `640×480`):
+  - `reuse-text` (default): Text-first precedent flow listing current chain generation's existing text precedents for one-click reuse, collapsed optional `附加机器条件`, neutral `判允许` / `判失败` single-row footer (with factual `"判失败后，当前链将从 #1 重新开始"` caption and `复制情况说明` collapsing to `…` at narrow widths).
+  - `new-text`: Writing a new text precedent with focused textarea and text-only confirmation note.
+  - `machine-ladder`: Expanded `附加机器条件` showing the 5-level deterministic scope ladder (`1 这个标题`–`5 这个分类`, default narrowest L1), continuous/cumulative duration caps, and ready 30-day preview.
+  - `no-title`: Privacy-dropped title omits Level 1 (`这个标题`) with explanatory note, defaults to narrowest remaining level, and highlights covered subdomains.
+  - `preview-loading`: Static 14 px SVG progress ring + skeleton preview tiles; `判允许` disabled until preview receipt arrives.
+  - `preview-ready`: Broad scope (L4 `这个应用`) with fresh 30-day preview calling out unmentioned domains (`bilibili.com`, `weibo.com`, `zhihu.com`) in a `status.caution_bg` callout.
+  - `preview-stale`: Stale preview banner (`条件或后台事实已变更，需重新预览后才能保存`) over `opacity: 0.5` prior results; `判允许` disabled until refreshed.
+  - `evidence-deleted`: Neutral `证据已删除` badge with preserved source tag (`来源：你报告`), disabled machine-condition disclosure, and fully functional text-precedent adjudication.
+  - `submitting`: Busy state with static 14 px progress ring on `判允许`, disabled inputs/buttons, and committing InfoBar.
+- **`selfreg-policies.html`** (RSIP Indented Policy Tree reusing `rules.rs` `FlatTreeRow` indentation + Policy Library):
+  - `tree` (default): Indented tree with evaluation mode (`自动` / `自动建议` / `手动`), policy kind (`被动` / `半被动` / `主动`), accumulated days, source tags (`外部源 · LivingRoom`), and lower Policy Library retaining accumulated days.
+  - `add-limit`: Daily 1-policy limit reached InfoBar; header CTA and library `加入树` buttons disabled.
+  - `extinguish-preview`: Opens 360 px right panel (`确认熄灭国策`) with dashed cascade highlights on descendant rows, neutral copy stating accumulated days are preserved in the library (zero red/punitive styling).
+  - `settle-suggest`: Opens 360 px right panel (`核对评估建议`) displaying `policy_check` predicate, built-in evaluator evidence and no-title external suggestion, reminding that unmet suggestions never auto-extinguish.
+  - `empty`, `loading`, `error`: Matching single-card empty state, static indented skeleton rows, and inline `load-err-card` (`error_code: policy_load_busy`).
+- **`selfreg-sources.html`** (Settings `720 px` single-column — Self-regulation toggle & External Sources per `12 §9`):
+  - `list` (default): Enabled Self-regulation & hotkeys card + External Sources list showing name, id, enabled/disabled badge, key generation, last active, rate limit, scope chips (signal kinds ∩ chains/policies), and `轮换密钥` / `停用` / `删除` actions.
+  - `add-dialog`: Centered `480 px` Fluent 2 modal for name, allowed signal kind checkboxes, allowed object scope chips, rate limit, and one-time secret notice.
+  - `secret-once`: Centered modal displaying the newly generated signing secret once with caution reminder, `复制密钥` primary CTA, and CLI `--secret-stdin` example (never passing secret via argv or logs).
+  - `empty`: Calm dashed empty box inside External Sources card.
+  - `disable-confirm`: Inline non-punitive confirmation strip on a source row noting past events keep the `外部源` source label.
+
+### Tray right-click first-screen section (`selfreg.enabled = true`)
+
+Inserted directly below `打开 Quartz` and above `暂停 ▸` in the existing right-click Win32 popup menu (left-click stays open-UI; omitted completely when `selfreg.enabled = false`). Tooltip stays ≤ 127 UTF-16 code units and computes remaining minutes only on hover or state change (no polling).
+
+| Slot / State | zh-CN | en |
+|---|---|---|
+| Pending review (top when count > 0) | `待裁决：%{count} 条疑似违规…` | `Pending review: %{count}…` |
+| Idle — Reserve submenu | `预约 ▸` (`深度学习 (两级 14m30s)` / `晚间跑步 (n×5m)`) | `Reserve ▸` (`Deep Study (2-stage 14m30s)` / `Evening Run (n×5m)`) |
+| Idle — Start task submenu | `开始任务 ▸` (`深度学习 (60m)` / `晚间跑步 (开放式)`) | `Start task ▸` (`Deep Study (60m)` / `Evening Run (open)`) |
+| Reserved (stage 1 / stage 2) | `深度学习 · 预约剩 %{m}m` → `发出即时信号` / `直接开始` / `主动报告偏离` | `Deep Study · %{m}m left` → `Send immediate signal` / `Start now` / `Report deviation` |
+| Active (fixed / open-ended) | `深度学习 · 剩 %{m}m` (or `晚间跑步 · 已 %{m}m`) → `完成并记录节点` / `主动报告偏离` | `Deep Study · %{m}m left` (or `Evening Run · %{m}m elapsed`) → `Complete node` / `Report deviation` |
+| Tooltip prefix (≤ 127 UTF-16) | `预约剩 8m · Quartz · 今日 5h12m` / `专注剩 38m · Quartz · 今日 5h12m` | `Reserved 8m · Quartz · Today 5h12m` / `Focus 38m · Quartz · Today 5h12m` |
+
+### 16 px static tray icon badge shapes
+
+Pre-baked in `variants.rs` on the 32×32 canvas (scaled to 16 px at 100% DPI); zero dynamic text/digits and zero per-minute GDI handle allocation. Each state pairs a distinct geometric shape with color so status remains legible at 16 px and without relying on color alone.
+
+| Self-regulation state | Corner badge shape (bottom-right) | Fill / rim tokens | Priority |
+|---|---|---|---|
+| Pending review (`violation_suspected`) | Hollow diamond outline (45° square) | `status.caution` stroke + high-contrast white rim | 1 (highest) |
+| Reservation active (stage 1 or 2) | Hollow ring (circle outline) | `status.caution` ring + white outer rim | 2 |
+| Focus session active (fixed or open) | Solid filled dot | `status.success` fill + white outer rim | 3 |
+| Idle / disabled | None (base Quartz icon; existing grey/private/warning states unchanged) | — | 4 |
+
+### Interactive Windows Toast template & activation arguments
+
+Registered under `HKCU\Software\Classes\AppUserModelId\<AUMID>` with `CLSID\...\LocalServer32` COM activation (repaired on startup if the exe moves). All text passes privacy evaluation; titles are never logged.
+
+```xml
+<toast launch="action=open_adjudicate&amp;v=1&amp;vid={event_uuid}&amp;cid={chain_uuid}&amp;gen={chain_gen}&amp;ver={chain_ver}" scenario="default">
+  <visual>
+    <binding template="ToastGeneric">
+      <text>{toast.selfreg.violation.title}</text>
+      <text>{chain_name} · {privacy_safe_summary} · {duration}</text>
+      <text placement="attribution">{source_label}</text>
+    </binding>
+  </visual>
+  <actions>
+    <action content="{selfreg.adjudicate.btn_fail}"
+            activationType="background"
+            arguments="action=judge_fail&amp;v=1&amp;vid={event_uuid}&amp;cid={chain_uuid}&amp;gen={chain_gen}&amp;ver={chain_ver}&amp;req={req_uuid}"/>
+    <action content="{selfreg.adjudicate.btn_allow_preview}"
+            activationType="foreground"
+            arguments="action=open_adjudicate&amp;v=1&amp;vid={event_uuid}&amp;cid={chain_uuid}&amp;gen={chain_gen}&amp;ver={chain_ver}"/>
+  </actions>
+</toast>
+```
+
+- **判失败 (`activationType="background"`)**: Commits `judged_fail` idempotently via `req_uuid` + `(chain_gen, chain_ver)` without waking GPUI; stale or duplicate clicks return the stored receipt or a calm no-op.
+- **判允许 (`activationType="foreground"`)** & **toast body (`launch`)**: Activates Quartz UI and opens the `360 px` adjudication panel pre-loaded with the chain's existing text precedents, optional scope ladder, and 30-day preview (`12 §8.1`).
+
+
 

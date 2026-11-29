@@ -1,0 +1,917 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Quartz — Self-regulation Focus & Review (M7)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockup.css">
+<!--
+  Self-regulation Focus & Daily Review mockup for Quartz (M7, CTDP v2).
+  Query parameters:
+    ?state=disabled | empty | chains | reserved | focusing |
+           pending-violation | daily-review | loading | error
+    &theme=light | dark
+    &lang=zh-CN | en | en-XA
+    &size=min          (optional: 640x480 minimum window per 07 §2.3; default 1280x800)
+-->
+<style>
+html[data-size="min"],
+html[data-size="min"] body,
+html[data-size="min"] .window{width:640px;height:480px}
+
+.wrap{position:relative;overflow:hidden}
+.main-wrap{position:relative;flex:1;min-width:0;display:flex}
+.main{position:relative;padding:var(--space-xxl) var(--space-xxl) var(--space-l);gap:var(--space-m);overflow-y:auto;overflow-x:hidden}
+html[data-size="min"] .main{padding:var(--space-l)}
+
+.scroll-track{
+  display:none;
+  position:absolute;top:var(--space-xs);right:var(--space-xs);bottom:var(--space-xs);
+  width:6px;pointer-events:none;z-index:8;
+}
+.scrollable > .scroll-track{display:block}
+.scroll-thumb{
+  position:absolute;left:1px;right:1px;top:0;
+  border-radius:var(--radius-control);
+  background:var(--text-tertiary);
+}
+
+.nav-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.page-head{
+  flex:none;display:flex;align-items:center;flex-wrap:wrap;
+  gap:var(--space-s);min-height:40px;
+}
+.page-head .h-title{flex:1;min-width:140px}
+.page-head-acts{display:flex;align-items:center;gap:var(--space-s);flex-wrap:wrap}
+
+.pivot{height:auto;min-height:32px;gap:var(--space-l);row-gap:var(--space-xs);flex-wrap:wrap}
+.pivot div{height:32px;white-space:nowrap}
+html[data-size="min"] .pivot{gap:var(--space-m);row-gap:0}
+
+.btn{min-height:var(--h-control-standard);height:auto;padding:4px 12px}
+.btn.compact{min-height:var(--h-control-compact);height:auto;padding:2px 10px}
+.btn.icon{width:var(--h-control-standard);height:var(--h-control-standard);padding:0}
+.btn.compact.icon{width:var(--h-control-compact);height:var(--h-control-compact);padding:0}
+
+/* Neutral InfoBar */
+.infobar{
+  flex:none;padding:10px var(--space-m);
+  border-radius:var(--radius-overlay);
+  border:1px solid var(--stroke-card);
+  background:var(--fill-card);
+  display:flex;align-items:flex-start;gap:var(--space-s);
+  font:var(--type-body);color:var(--text-primary);
+  overflow-wrap:anywhere;
+}
+.infobar.caution{
+  background:var(--status-caution-bg);
+  border-color:color-mix(in srgb,var(--status-caution) 28%,transparent);
+}
+.infobar .ib-ic{flex:none;margin-top:2px;color:var(--text-secondary)}
+.infobar.caution .ib-ic{color:var(--status-caution)}
+.infobar .ib-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.infobar .ib-title{font:var(--type-body-strong);color:var(--text-primary)}
+.infobar .ib-sub{font:var(--type-caption);color:var(--text-secondary)}
+
+/* Pending violation list inside banner */
+.viol-list{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.viol-row{
+  display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-s);
+  padding:8px 10px;border-radius:var(--radius-control);
+  background:var(--fill-card);border:1px solid var(--stroke-card);
+}
+.viol-info{flex:1;min-width:200px;display:flex;flex-direction:column;gap:2px}
+.viol-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+
+/* Chain cards grid */
+.chains-grid{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:var(--space-s);
+}
+html[data-size="min"] .chains-grid{grid-template-columns:1fr}
+
+.chain-card{
+  display:flex;flex-direction:column;gap:10px;
+  padding:var(--space-l);
+}
+.chain-card.active-card{
+  border-color:color-mix(in srgb,var(--accent-fill) 45%,var(--stroke-card));
+}
+.chain-top{display:flex;align-items:flex-start;gap:var(--space-s);flex-wrap:wrap}
+.chain-title-wrap{flex:1;min-width:140px;display:flex;flex-direction:column;gap:4px}
+.chain-name-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.node-pill{
+  display:inline-flex;align-items:center;gap:4px;
+  height:22px;padding:0 8px;border-radius:var(--radius-control);
+  background:color-mix(in srgb,var(--accent-fill) 14%,transparent);
+  color:var(--accent-text);font:var(--type-caption);font-weight:600;white-space:nowrap;
+}
+.meta-pills{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.sign-box{
+  padding:8px 10px;border-radius:var(--radius-control);
+  background:var(--fill-card-secondary);border:1px solid var(--stroke-divider);
+  display:flex;flex-direction:column;gap:3px;
+}
+.sign-lbl{font:var(--type-caption);color:var(--text-tertiary)}
+.sign-txt{font:var(--type-caption);color:var(--text-primary);overflow-wrap:anywhere}
+
+.goal-row{
+  display:flex;align-items:center;gap:var(--space-s);flex-wrap:wrap;
+  padding:8px 10px;border-radius:var(--radius-control);
+  background:var(--fill-card-secondary);border:1px solid var(--stroke-divider);
+}
+.goal-row .input{flex:1;min-width:180px}
+.chain-acts{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-s);margin-top:auto}
+
+/* Active reservation / focus hero */
+.hero-card{display:flex;flex-direction:column;gap:12px;padding:var(--space-l)}
+.hero-head{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:var(--space-s)}
+.hero-timer{
+  display:flex;align-items:baseline;gap:6px;white-space:nowrap;
+}
+.hero-timer .big{font:var(--type-title);color:var(--text-primary)}
+.hero-timer .sub{font:var(--type-caption);color:var(--text-secondary)}
+
+/* Two-stage reservation stepper */
+.stage-bar{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-s);
+}
+html[data-size="min"] .stage-bar{grid-template-columns:1fr}
+.stage-step{
+  padding:8px 10px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-card);background:var(--fill-card-secondary);
+  display:flex;flex-direction:column;gap:2px;
+}
+.stage-step.done{border-color:color-mix(in srgb,var(--status-success) 35%,var(--stroke-card))}
+.stage-step.curr{
+  background:color-mix(in srgb,var(--accent-fill) 10%,var(--fill-card));
+  border-color:var(--accent-fill);
+}
+.stage-step .st-hd{display:flex;align-items:center;gap:6px;font:var(--type-caption);font-weight:600;color:var(--text-primary)}
+.stage-step .st-sub{font:var(--type-caption);color:var(--text-secondary)}
+
+/* Static determinate progress bar (no animation) */
+.prog-track{
+  height:6px;border-radius:3px;background:var(--fill-subtle-hover);overflow:hidden;
+}
+.prog-fill{height:100%;border-radius:3px;background:var(--accent-fill)}
+
+/* Review section */
+.sect-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-s)}
+.rev-stats{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-s);
+}
+html[data-size="min"] .rev-stats{grid-template-columns:1fr}
+.rev-tile{
+  padding:10px 12px;border-radius:var(--radius-control);
+  background:var(--fill-card-secondary);border:1px solid var(--stroke-divider);
+  display:flex;flex-direction:column;gap:2px;
+}
+.rev-tile .rv{font:var(--type-subtitle);color:var(--text-primary)}
+.rev-tile .rl{font:var(--type-caption);color:var(--text-secondary)}
+
+.log-list{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.log-row{
+  display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-s);
+  min-height:var(--h-row-compact);padding:6px 8px;
+  border-radius:var(--radius-control);
+  background:var(--fill-card-secondary);
+}
+.log-time{font:var(--type-caption);color:var(--text-tertiary);min-width:86px;white-space:nowrap}
+.log-main{flex:1;min-width:160px;display:flex;flex-direction:column;gap:2px}
+.log-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+
+.settle-row{
+  display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-s);
+  padding:8px 10px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-divider);background:var(--fill-card-secondary);
+}
+.settle-row .grow{min-width:180px}
+
+/* Settings disabled column (720px max matching settings.rs) */
+.settings-col{max-width:720px;width:100%;display:flex;flex-direction:column;gap:var(--space-m)}
+.set-row{display:flex;align-items:center;gap:var(--space-m);padding:4px 0}
+.set-row .grow{display:flex;flex-direction:column;gap:2px}
+
+/* Empty & error & skeleton */
+.empty-card{
+  min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;gap:var(--space-m);padding:var(--space-xxl);
+}
+.empty-tile{
+  width:48px;height:48px;border-radius:var(--radius-overlay);
+  background:var(--fill-subtle-hover);color:var(--text-secondary);
+  display:grid;place-items:center;
+}
+.load-err-card{
+  flex:none;padding:var(--space-l) var(--space-xl);
+  display:flex;align-items:flex-start;gap:var(--space-m);
+}
+.load-err-ic{color:var(--status-caution);margin-top:1px;flex:none}
+.load-err-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-xs);overflow-wrap:anywhere}
+.load-err-title{font:var(--type-body-strong);color:var(--text-primary)}
+.load-err-msg{font:var(--type-body);color:var(--text-secondary)}
+.load-err-code{font:var(--type-caption);font-family:var(--font-mono);color:var(--text-tertiary)}
+html[data-size="min"] .load-err-card{flex-wrap:wrap;padding:var(--space-l)}
+
+.skel{
+  display:inline-block;border-radius:var(--radius-control);
+  background:color-mix(in srgb,var(--text-tertiary) 18%,transparent);
+}
+.skel.soft{background:var(--fill-subtle-hover)}
+.src-tag{
+  display:inline-flex;align-items:center;gap:4px;
+  height:18px;padding:0 6px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-control);background:var(--fill-control);
+  font:var(--type-caption);color:var(--text-secondary);white-space:nowrap;
+}
+</style>
+<script>
+const __p = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = __p.get('theme') || 'light';
+if (__p.get('size') === 'min') document.documentElement.dataset.size = 'min';
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="today" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 9.5h16M8 3.5v3M16 3.5v3"/><circle cx="12" cy="14.5" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="week" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 9.5h16M8 3.5v3M16 3.5v3M8 13h8M8 16.5h5"/></symbol>
+  <symbol id="tag" viewBox="0 0 24 24"><path d="M4 4h8l8.5 8.5a1.5 1.5 0 0 1 0 2.1l-5.9 5.9a1.5 1.5 0 0 1-2.1 0L4 12z"/><circle cx="8.3" cy="8.3" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.5c0 4-2.8 7.2-7 9-4.2-1.8-7-5-7-9V6z"/></symbol>
+  <symbol id="shield-f" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.5c0 4-2.8 7.2-7 9-4.2-1.8-7-5-7-9V6z" fill="currentColor"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><path d="M10.29 4.59L10.47 2.32L13.53 2.32L13.71 4.59L16.03 5.55L17.76 4.07L19.93 6.24L18.45 7.97L19.41 10.29L21.68 10.47L21.68 13.53L19.41 13.71L18.45 16.03L19.93 17.76L17.76 19.93L16.03 18.45L13.71 19.41L13.53 21.68L10.47 21.68L10.29 19.41L7.97 18.45L6.24 19.93L4.07 17.76L5.55 16.03L4.59 13.71L2.32 13.53L2.32 10.47L4.59 10.29L5.55 7.97L4.07 6.24L6.24 4.07L7.97 5.55Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="gear-f" viewBox="0 0 24 24"><path d="M10.29 4.59L10.47 2.32L13.53 2.32L13.71 4.59L16.03 5.55L17.76 4.07L19.93 6.24L18.45 7.97L19.41 10.29L21.68 10.47L21.68 13.53L19.41 13.71L18.45 16.03L19.93 17.76L17.76 19.93L16.03 18.45L13.71 19.41L13.53 21.68L10.47 21.68L10.29 19.41L7.97 18.45L6.24 19.93L4.07 17.76L5.55 16.03L4.59 13.71L2.32 13.53L2.32 10.47L4.59 10.29L5.55 7.97L4.07 6.24L6.24 4.07L7.97 5.55Z" fill="currentColor"/><circle cx="12" cy="12" r="3" fill="var(--cut)" stroke="none"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5.5l10 6.5-10 6.5z"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path d="M6 4v16M6 5h10l-2 4 2 4H6"/></symbol>
+  <symbol id="logo" viewBox="0 0 24 24"><path d="M12 2.5l8 4.5v10l-8 4.5-8-4.5V7z" fill="var(--accent-fill)" stroke="none"/><path d="M12 2.5v19M4 7l16 10M20 7L4 17" stroke="var(--text-on-accent)" stroke-width="1" opacity=".7"/></symbol>
+</defs></svg>
+
+<div class="window">
+  <div class="titlebar">
+    <div class="app"><svg class="ic s16"><use href="#logo"/></svg><span>Quartz</span></div>
+    <div class="btns">
+      <div><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></div>
+      <div><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></div>
+      <div><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></div>
+    </div>
+  </div>
+  <div class="body">
+    <nav class="nav" id="nav"></nav>
+    <div class="wrap">
+      <div class="main-wrap" id="main-wrap">
+        <main class="main" id="main"></main>
+        <div class="scroll-track" aria-hidden="true"><div class="scroll-thumb" id="main-thumb"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const rawLang = params.get('lang') || 'zh-CN';
+const lang = (rawLang === 'en' || rawLang === 'en-XA') ? rawLang : 'zh-CN';
+const stateKey = params.get('state') || 'chains';
+const isMin = params.get('size') === 'min';
+document.documentElement.lang = lang === 'en-XA' ? 'en' : lang;
+
+const ACCENT_MAP = {
+  A:'À',B:'Ɓ',C:'Ç',D:'Ď',E:'É',F:'Ƒ',G:'Ĝ',H:'Ĥ',I:'Î',J:'Ĵ',K:'Ķ',L:'Ļ',M:'Ḿ',
+  N:'Ñ',O:'Ö',P:'Ƥ',Q:'Ǫ',R:'Ŕ',S:'Š',T:'Ţ',U:'Û',V:'Ṽ',W:'Ŵ',X:'Ẋ',Y:'Ý',Z:'Ž',
+  a:'à',b:'ƀ',c:'ç',d:'đ',e:'é',f:'ƒ',g:'ĝ',h:'ĥ',i:'î',j:'ĵ',k:'ķ',l:'ļ',m:'ɱ',
+  n:'ñ',o:'ö',p:'ƥ',q:'ǫ',r:'ŕ',s:'š',t:'ţ',u:'û',v:'ṽ',w:'ŵ',x:'ẋ',y:'ý',z:'ž',
+};
+function pseudoStr(s) {
+  if (!s || typeof s !== 'string') return s;
+  const accented = [...s].map(ch => ACCENT_MAP[ch] || ch).join('');
+  return '[' + accented + '~'.repeat(Math.ceil((s.length * 2) / 5)) + ']';
+}
+function pseudoObj(val, skipKeys = new Set(['code', 'node', 'tier', 'time', 'count'])) {
+  if (typeof val === 'string') return pseudoStr(val);
+  if (Array.isArray(val)) return val.map(v => pseudoObj(v, skipKeys));
+  if (val && typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) out[k] = skipKeys.has(k) ? v : pseudoObj(v, skipKeys);
+    return out;
+  }
+  return val;
+}
+
+const COPY = {
+  'zh-CN': {
+    nav: { today: '今天', week: '本周', rules: '分类与规则', selfreg: '自控', settings: '设置' },
+    pageTitle: '自控',
+    settingsTitle: '设置',
+    tabs: { focus: '专注与复盘', policies: '国策树' },
+    newChainBtn: '新建链',
+    reportBtn: '主动报告偏离',
+    reserveBtn: '预约',
+    startBtn: '开始任务',
+    immediateBtn: '发出即时信号',
+    directStartBtn: '直接开始任务',
+    cancelResBtn: '取消预约',
+    completeBtn: '完成并记录节点',
+    abandonBtn: '主动放弃',
+    openAdjudicateBtn: '打开裁决…',
+    goalPlaceholder: '目标声明（可选）：例如完成第 3 节协议回放单测',
+    signLabel: '触发标志',
+    disabled: {
+      cardTitle: '自控协议（CTDP 与 RSIP）',
+      toggleTitle: '启用自控协议',
+      toggleDesc: '协议默认关闭。关闭时不创建协议记录，不注册全局热键、托盘分区或系统通知；侧边栏不显示“自控”入口。',
+      noteTitle: '保持与纯时间记录一致',
+      noteDesc: '开启后可配置多条并行专注链、预约阶段、国策树及受限外部源；所有裁决与熄灭均由你手动确认。',
+    },
+    empty: {
+      title: '尚未创建专注链',
+      desc: '你可以为学习、跑步或写作分别建立独立的链，配置触发标志、固定时长或开放式手动完成，并选择是否在电脑上自动观测。',
+      cta: '新建第一条链',
+    },
+    chains: [
+      {
+        name: '深度学习', node: '#14', tier: '##2 · 组内 2/3', unit: '突击',
+        spec: '固定 60 分钟', obs: '电脑上', resSpec: '两级预约（14分30秒 → 尽快开始）',
+        sign: '戴上降噪耳机并在书桌坐下，关闭非学习标签页',
+        goal: '完成 M7 协议状态机与事件回放单元测试',
+      },
+      {
+        name: '晚间跑步', node: '#5', tier: '##1', unit: '侦查',
+        spec: '开放式手动完成', obs: '离开电脑', resSpec: '参数化预约（n×5 分钟）',
+        sign: '换好跑鞋并在玄关完成 3 次拉伸动作',
+        goal: '配速 6:00 慢跑 25 分钟',
+      },
+      {
+        name: '文档写作', node: '#3', tier: '###1 · 组内 1/3', unit: '工程',
+        spec: '固定 45 分钟', obs: '电脑上', resSpec: '单级预约（15 分钟）',
+        sign: '打开设计文档目录并将手机放到客厅桌面',
+        goal: '整理外部源鉴权与速率限制章节',
+      },
+    ],
+    reserved: {
+      badge: '预约中 · 两级阶段',
+      title: '深度学习',
+      node: '预约链 #9 → 主链 #15',
+      tier: '##2 · 突击',
+      obs: '电脑上',
+      remainBig: '剩 8 分钟',
+      remainSub: '19:14 截止 · 分钟级更新',
+      sign: '戴上降噪耳机并在书桌坐下，关闭非学习标签页',
+      goalDraft: '目标声明：完成 M7 协议状态机与事件回放单元测试',
+      stages: [
+        { title: '1. 预约信号', sub: '19:00 已触发 · 来源：热键', st: 'done' },
+        { title: '2. 即时启动信号', sub: '需在 14 分 30 秒内发出（剩 8 分钟）', st: 'curr' },
+        { title: '3. 开始任务', sub: '发出即时信号后尽快开始（无硬超时）', st: 'pending' },
+      ],
+      parallelTitle: '其他并行链',
+      runParam: '已预约参数：n = 4 → 预计跑步 20 分钟（开放式 · 离开电脑）',
+    },
+    focusing: {
+      badge: '进行中',
+      title: '深度学习',
+      node: '#15 进行中',
+      tier: '##2 · 组内 2/3',
+      unit: '突击',
+      obs: '电脑上 · 监视中',
+      remainBig: '剩 38 分钟',
+      remainSub: '19:00 开始 · 20:00 结束 · 60 分钟固定规格',
+      goal: '目标声明：完成 M7 协议状态机与事件回放单元测试',
+      sign: '戴上降噪耳机并在书桌坐下，关闭非学习标签页',
+      offTitle: '晚间跑步',
+      offBadge: '进行中 · 开放式',
+      offNode: '#6 进行中',
+      offUnit: '侦查',
+      offObs: '离开电脑（不按电脑状态判违规）',
+      offElapsed: '已持续 22 分钟',
+      offSub: '19:18 由你报告开始 · 手动完成',
+      offGoal: '目标声明：公园外圈慢跑，维持均匀呼吸',
+    },
+    pending: {
+      title: '有 2 条疑似违规待裁决',
+      desc: '监视器与外部源仅提交候选与证据，不会自动清零链。请按事实选择判允许或判失败。',
+      items: [
+        { chain: '深度学习 · 第 3 代', src: '来源：监视器', time: '19:22 – 19:25（3 分钟）', detail: 'msedge.exe · 分类：娱乐（已过 15 秒宽限期）' },
+        { chain: '晚间跑步 · 第 1 代', src: '来源：外部源 · HomeSensor', time: '19:28（结构化事件）', detail: '未在预约期限内检测到玄关离开事件' },
+      ],
+    },
+    review: {
+      title: '当日复盘与逻辑日结算',
+      dateMeta: '逻辑日 11月28日 周六（04:00 起）',
+      stats: [
+        { v: '4', l: '今日完成节点' },
+        { v: '2', l: '已完成裁决（1 允许 / 1 失败）' },
+        { v: '3 / 5', l: '国策已结算' },
+      ],
+      logTitle: '今日节点与裁决记录',
+      logs: [
+        { time: '09:30–10:30', chain: '深度学习 #13', unit: '突击', goal: '目标：梳理 CTDP v2 数据模型与事件回放边界', src: '你报告', status: '已完成', tone: 'ok' },
+        { time: '14:15–15:15', chain: '深度学习 #14', unit: '突击', goal: '目标：阅读 04-ipc.md 外部源验签章节', src: '监视器', status: '判允许 · 复用判例', tone: 'ovr' },
+        { time: '16:10', chain: '文档写作 · 第 2 代', unit: '工程', goal: '目标：整理规则预览边界用例', src: '你报告', status: '已判失败 · 下次从 #1 开始', tone: 'dis' },
+        { time: '18:05–18:35', chain: '晚间跑步 #5', unit: '侦查', goal: '目标：30 分钟有氧慢跑', src: '外部源 · RunWatch', status: '已完成', tone: 'ok' },
+      ],
+      settleTitle: '待确认国策结算（2 项）',
+      settleLink: '前往国策树',
+      settleItems: [
+        { name: '起床后 30 分钟不打开娱乐分类', hint: '自动建议：未满足（08:14 命中 5 分钟）', btnOk: '记为满足', btnFail: '确认未满足…' },
+        { name: '回家 15 分钟内开始洗漱', hint: '手动结算 · 已坚持 6 天', btnOk: '记为满足', btnFail: '记为未满足…' },
+      ],
+    },
+    loadErr: {
+      title: '无法加载自控协议状态',
+      msg: '核心正在处理上一次回放或暂时繁忙，协议事件未受影响。请稍后重试。',
+      codeLabel: 'error_code',
+      code: 'selfreg_busy',
+      retry: '重试',
+    },
+  },
+  'en': {
+    nav: { today: 'Today', week: 'This week', rules: 'Categories & rules', selfreg: 'Self-regulation', settings: 'Settings' },
+    pageTitle: 'Self-regulation',
+    settingsTitle: 'Settings',
+    tabs: { focus: 'Focus & review', policies: 'Policy tree' },
+    newChainBtn: 'New chain',
+    reportBtn: 'Report deviation',
+    reserveBtn: 'Reserve',
+    startBtn: 'Start task',
+    immediateBtn: 'Send immediate signal',
+    directStartBtn: 'Start task now',
+    cancelResBtn: 'Cancel reservation',
+    completeBtn: 'Complete & log node',
+    abandonBtn: 'Abandon',
+    openAdjudicateBtn: 'Review…',
+    goalPlaceholder: 'Goal statement (optional): e.g. Finish protocol replay unit tests',
+    signLabel: 'Trigger sign',
+    disabled: {
+      cardTitle: 'Self-regulation protocols (CTDP & RSIP)',
+      toggleTitle: 'Enable self-regulation protocols',
+      toggleDesc: 'Disabled by default. When off, Quartz creates no protocol records and registers no global hotkeys, tray section, or notifications; the Self-regulation nav item stays hidden.',
+      noteTitle: 'Zero impact on time tracking',
+      noteDesc: 'When enabled, you can configure parallel chains, reservations, a policy tree, and scoped external sources. All judgements and extinguishments require your confirmation.',
+    },
+    empty: {
+      title: 'No chains yet',
+      desc: 'Create separate chains for study, running, or writing. Each chain defines its own trigger sign, fixed or open-ended duration, and whether it is observable on this computer.',
+      cta: 'Create first chain',
+    },
+    chains: [
+      {
+        name: 'Deep Study', node: '#14', tier: '##2 · Group 2/3', unit: 'Assault',
+        spec: 'Fixed 60m', obs: 'On computer', resSpec: 'Two-stage (14m30s → start soon)',
+        sign: 'Put on noise-cancelling headphones at desk and close non-study tabs',
+        goal: 'Finish M7 protocol state machine and replay tests',
+      },
+      {
+        name: 'Evening Run', node: '#5', tier: '##1', unit: 'Scout',
+        spec: 'Open-ended manual', obs: 'Away from PC', resSpec: 'Parameterized (n×5m)',
+        sign: 'Lace up running shoes and do 3 stretches by the front door',
+        goal: '25m easy pace jog',
+      },
+      {
+        name: 'Design Writing', node: '#3', tier: '###1 · Group 1/3', unit: 'Engineer',
+        spec: 'Fixed 45m', obs: 'On computer', resSpec: 'Single-stage (15m)',
+        sign: 'Open design docs folder and leave phone in living room',
+        goal: 'Draft external source auth and rate-limit section',
+      },
+    ],
+    reserved: {
+      badge: 'Reserved · Two-stage',
+      title: 'Deep Study',
+      node: 'Reservation #9 → Main #15',
+      tier: '##2 · Assault',
+      obs: 'On computer',
+      remainBig: '8m left',
+      remainSub: 'Due 19:14 · Minute-level updates',
+      sign: 'Put on noise-cancelling headphones at desk and close non-study tabs',
+      goalDraft: 'Goal: Finish M7 protocol state machine and replay tests',
+      stages: [
+        { title: '1. Reservation signal', sub: 'Triggered 19:00 · Source: Hotkey', st: 'done' },
+        { title: '2. Immediate signal', sub: 'Send within 14m30s (8m left)', st: 'curr' },
+        { title: '3. Start task', sub: 'Begin promptly after immediate signal', st: 'pending' },
+      ],
+      parallelTitle: 'Other parallel chains',
+      runParam: 'Reserved param: n = 4 → 20m run (Open-ended · Away from PC)',
+    },
+    focusing: {
+      badge: 'In progress',
+      title: 'Deep Study',
+      node: '#15 active',
+      tier: '##2 · Group 2/3',
+      unit: 'Assault',
+      obs: 'On computer · Monitoring',
+      remainBig: '38m left',
+      remainSub: 'Started 19:00 · Ends 20:00 · Fixed 60m',
+      goal: 'Goal: Finish M7 protocol state machine and replay tests',
+      sign: 'Put on noise-cancelling headphones at desk and close non-study tabs',
+      offTitle: 'Evening Run',
+      offBadge: 'In progress · Open-ended',
+      offNode: '#6 active',
+      offUnit: 'Scout',
+      offObs: 'Away from PC (no desktop monitoring)',
+      offElapsed: '22m elapsed',
+      offSub: 'Started 19:18 (You reported) · Manual finish',
+      offGoal: 'Goal: Steady-pace loop around the park',
+    },
+    pending: {
+      title: '2 potential deviations pending review',
+      desc: 'Monitors and external sources only submit candidates with evidence and never reset chains automatically. Choose allow or fail based on the facts.',
+      items: [
+        { chain: 'Deep Study · Gen 3', src: 'Source: Monitor', time: '19:22–19:25 (3m)', detail: 'msedge.exe · Category: Entertainment (past 15s grace)' },
+        { chain: 'Evening Run · Gen 1', src: 'Source: External · HomeSensor', time: '19:28 (structured event)', detail: 'No door-exit signal observed before reservation deadline' },
+      ],
+    },
+    review: {
+      title: 'Daily review & logical-day settlement',
+      dateMeta: 'Logical day Sat, Nov 28 (starts 04:00)',
+      stats: [
+        { v: '4', l: 'Nodes completed today' },
+        { v: '2', l: 'Reviews (1 allowed / 1 failed)' },
+        { v: '3 / 5', l: 'Policies settled' },
+      ],
+      logTitle: 'Today’s nodes & decisions',
+      logs: [
+        { time: '09:30–10:30', chain: 'Deep Study #13', unit: 'Assault', goal: 'Goal: Review CTDP v2 schema & replay boundaries', src: 'You reported', status: 'Completed', tone: 'ok' },
+        { time: '14:15–15:15', chain: 'Deep Study #14', unit: 'Assault', goal: 'Goal: Read 04-ipc.md external source auth spec', src: 'Monitor', status: 'Allowed · Reused precedent', tone: 'ovr' },
+        { time: '16:10', chain: 'Design Writing · Gen 2', unit: 'Engineer', goal: 'Goal: Outline rule preview edge cases', src: 'You reported', status: 'Failed · Next starts at #1', tone: 'dis' },
+        { time: '18:05–18:35', chain: 'Evening Run #5', unit: 'Scout', goal: 'Goal: 30m aerobic jog', src: 'External · RunWatch', status: 'Completed', tone: 'ok' },
+      ],
+      settleTitle: 'Policies awaiting settlement (2)',
+      settleLink: 'Open policy tree',
+      settleItems: [
+        { name: 'No entertainment within 30m of waking', hint: 'Auto-suggest: Not met (5m matched at 08:14)', btnOk: 'Mark met', btnFail: 'Confirm not met…' },
+        { name: 'Shower within 15m of arriving home', hint: 'Manual settlement · 6 days accumulated', btnOk: 'Mark met', btnFail: 'Mark not met…' },
+      ],
+    },
+    loadErr: {
+      title: 'Could not load self-regulation state',
+      msg: 'The core is finishing a replay or is temporarily busy. Protocol events were not affected. Try again.',
+      codeLabel: 'error_code',
+      code: 'selfreg_busy',
+      retry: 'Retry',
+    },
+  },
+};
+
+const T = lang === 'en-XA' ? pseudoObj(COPY.en) : COPY[lang];
+
+function renderNav() {
+  const nav = document.getElementById('nav');
+  if (isMin) nav.classList.add('rail');
+  const isDisabled = stateKey === 'disabled';
+  const items = [
+    { id: 'today', ic: 'today', label: T.nav.today, sel: false },
+    { id: 'week', ic: 'week', label: T.nav.week, sel: false },
+    { id: 'rules', ic: 'tag', label: T.nav.rules, sel: false },
+  ];
+  if (!isDisabled) {
+    items.push({ id: 'selfreg', ic: 'shield-f', label: T.nav.selfreg, sel: true });
+  }
+  const toggleBtn = isMin ? '' : `<div class="nav-item" style="height:36px"><svg class="ic s16"><use href="#menu"/></svg></div>`;
+  nav.innerHTML =
+    toggleBtn +
+    items.map(it =>
+      `<div class="nav-item${it.sel ? ' selected' : ''}"><i class="ind"></i><svg class="ic"><use href="#${it.ic}"/></svg><span>${it.label}</span></div>`
+    ).join('') +
+    `<div class="spacer"></div>` +
+    `<div class="nav-item bottom${isDisabled ? ' selected' : ''}"><i class="ind"></i><svg class="ic"><use href="#${isDisabled ? 'gear-f' : 'gear'}"/></svg><span>${T.nav.settings}</span></div>`;
+}
+
+function renderHeader(opts = {}) {
+  const dis = opts.disabled ? ' disabled' : '';
+  return (
+    `<div class="page-head">` +
+      `<div class="h-title ell">${T.pageTitle}</div>` +
+      `<div class="page-head-acts">` +
+        `<button class="btn compact${dis}"><svg class="ic s16"><use href="#flag"/></svg><span>${T.reportBtn}</span></button>` +
+        `<button class="btn compact accent${dis}"><svg class="ic s16"><use href="#add"/></svg><span>${T.newChainBtn}</span></button>` +
+      `</div>` +
+    `</div>` +
+    `<div class="pivot">` +
+      `<div class="on">${T.tabs.focus}</div>` +
+      `<div>${T.tabs.policies}</div>` +
+    `</div>`
+  );
+}
+
+function renderChainCard(c, opts = {}) {
+  return (
+    `<div class="card chain-card">` +
+      `<div class="chain-top">` +
+        `<div class="chain-title-wrap">` +
+          `<div class="chain-name-row">` +
+            `<span class="strong">${c.name}</span>` +
+            `<span class="node-pill">${c.node}</span>` +
+            `<span class="badge">${c.tier}</span>` +
+            `<span class="badge ovr">${c.unit}</span>` +
+          `</div>` +
+          `<div class="meta-pills">` +
+            `<span class="badge">${c.spec}</span>` +
+            `<span class="badge">${c.obs}</span>` +
+            `<span class="cap ter">${c.resSpec}</span>` +
+          `</div>` +
+        `</div>` +
+      `</div>` +
+      `<div class="sign-box">` +
+        `<span class="sign-lbl">${T.signLabel}</span>` +
+        `<span class="sign-txt">${c.sign}</span>` +
+      `</div>` +
+      (opts.showGoal ? `<div class="goal-row"><div class="input grow"><span class="ph ell">${T.goalPlaceholder}</span></div></div>` : '') +
+      `<div class="chain-acts">` +
+        `<button class="btn compact accent"><svg class="ic s16"><use href="#play"/></svg><span>${T.startBtn}</span></button>` +
+        `<button class="btn compact"><svg class="ic s16"><use href="#clock"/></svg><span>${T.reserveBtn}</span></button>` +
+      `</div>` +
+    `</div>`
+  );
+}
+
+function renderReviewSection() {
+  const r = T.review;
+  return (
+    `<div class="card" style="display:flex;flex-direction:column;gap:12px">` +
+      `<div class="sect-head">` +
+        `<span class="h-sub">${r.title}</span>` +
+        `<span class="cap sec">${r.dateMeta}</span>` +
+      `</div>` +
+      `<div class="rev-stats">` +
+        r.stats.map(s => `<div class="rev-tile"><span class="rv">${s.v}</span><span class="rl">${s.l}</span></div>`).join('') +
+      `</div>` +
+      `<div>` +
+        `<div class="strong" style="margin-bottom:4px">${r.logTitle}</div>` +
+        `<div class="log-list">` +
+          r.logs.map(l =>
+            `<div class="log-row">` +
+              `<span class="log-time">${l.time}</span>` +
+              `<div class="log-main">` +
+                `<div class="row gap8" style="flex-wrap:wrap"><span class="strong">${l.chain}</span><span class="badge ovr">${l.unit}</span><span class="src-tag">${l.src}</span></div>` +
+                `<span class="cap sec">${l.goal}</span>` +
+              `</div>` +
+              `<span class="badge ${l.tone}">${l.status}</span>` +
+            `</div>`
+          ).join('') +
+        `</div>` +
+      `</div>` +
+      `<div>` +
+        `<div class="sect-head" style="margin-bottom:6px">` +
+          `<span class="strong">${r.settleTitle}</span>` +
+          `<span class="cap" style="color:var(--accent-text)">${r.settleLink} ›</span>` +
+        `</div>` +
+        `<div class="log-list">` +
+          r.settleItems.map(it =>
+            `<div class="settle-row">` +
+              `<div class="grow"><div class="strong">${it.name}</div><div class="cap sec">${it.hint}</div></div>` +
+              `<div class="row gap8" style="flex-wrap:wrap">` +
+                `<button class="btn compact">${it.btnOk}</button>` +
+                `<button class="btn compact">${it.btnFail}</button>` +
+              `</div>` +
+            `</div>`
+          ).join('') +
+        `</div>` +
+      `</div>` +
+    `</div>`
+  );
+}
+
+function renderMain() {
+  const main = document.getElementById('main');
+
+  if (stateKey === 'disabled') {
+    const d = T.disabled;
+    main.innerHTML =
+      `<div class="page-head"><div class="h-title ell">${T.settingsTitle}</div></div>` +
+      `<div class="settings-col">` +
+        `<div class="card" style="display:flex;flex-direction:column;gap:12px">` +
+          `<div class="strong">${d.cardTitle}</div>` +
+          `<div class="set-row">` +
+            `<div class="grow">` +
+              `<div class="strong">${d.toggleTitle}</div>` +
+              `<div class="cap sec">${d.toggleDesc}</div>` +
+            `</div>` +
+            `<div class="sw" role="switch" aria-checked="false"></div>` +
+          `</div>` +
+          `<div class="infobar" style="background:var(--fill-card-secondary)">` +
+            `<svg class="ic s16 ib-ic"><use href="#info"/></svg>` +
+            `<div class="ib-body"><div class="ib-title">${d.noteTitle}</div><div class="ib-sub">${d.noteDesc}</div></div>` +
+          `</div>` +
+        `</div>` +
+      `</div>`;
+    return;
+  }
+
+  if (stateKey === 'empty') {
+    main.innerHTML =
+      renderHeader() +
+      `<div class="card empty-card">` +
+        `<div class="empty-tile"><svg class="ic"><use href="#shield"/></svg></div>` +
+        `<div class="h-sub">${T.empty.title}</div>` +
+        `<div class="sec" style="max-width:440px">${T.empty.desc}</div>` +
+        `<button class="btn accent"><svg class="ic s16"><use href="#add"/></svg><span>${T.empty.cta}</span></button>` +
+      `</div>`;
+    return;
+  }
+
+  if (stateKey === 'loading') {
+    main.innerHTML =
+      renderHeader({ disabled: true }) +
+      `<div class="chains-grid">` +
+        [0, 1].map(() =>
+          `<div class="card chain-card">` +
+            `<div class="row gap8"><span class="skel" style="width:120px;height:18px"></span><span class="skel soft" style="width:44px;height:18px"></span></div>` +
+            `<div class="skel soft" style="width:100%;height:42px"></div>` +
+            `<div class="row gap8"><span class="skel" style="width:88px;height:24px"></span><span class="skel soft" style="width:72px;height:24px"></span></div>` +
+          `</div>`
+        ).join('') +
+      `</div>` +
+      `<div class="card" style="display:flex;flex-direction:column;gap:10px">` +
+        `<span class="skel" style="width:180px;height:18px"></span>` +
+        `<div class="rev-stats">${[0,1,2].map(() => `<div class="rev-tile"><span class="skel" style="width:52px;height:22px"></span><span class="skel soft" style="width:110px;height:12px;margin-top:4px"></span></div>`).join('')}</div>` +
+      `</div>`;
+    return;
+  }
+
+  if (stateKey === 'error') {
+    const e = T.loadErr;
+    main.innerHTML =
+      renderHeader() +
+      `<div class="card load-err-card" role="alert">` +
+        `<svg class="ic load-err-ic"><use href="#warn"/></svg>` +
+        `<div class="load-err-body">` +
+          `<div class="load-err-title">${e.title}</div>` +
+          `<div class="load-err-msg">${e.msg}</div>` +
+          `<div class="load-err-code">${e.codeLabel}: ${e.code}</div>` +
+        `</div>` +
+        `<div><button class="btn"><svg class="ic s16"><use href="#refresh"/></svg><span>${e.retry}</span></button></div>` +
+      `</div>`;
+    return;
+  }
+
+  if (stateKey === 'reserved') {
+    const r = T.reserved;
+    main.innerHTML =
+      renderHeader() +
+      `<div class="card hero-card active-card">` +
+        `<div class="hero-head">` +
+          `<div class="chain-title-wrap">` +
+            `<div class="chain-name-row">` +
+              `<span class="badge warn">${r.badge}</span>` +
+              `<span class="h-sub">${r.title}</span>` +
+              `<span class="node-pill">${r.node}</span>` +
+              `<span class="badge">${r.tier}</span>` +
+              `<span class="badge">${r.obs}</span>` +
+            `</div>` +
+            `<div class="cap sec">${r.goalDraft}</div>` +
+          `</div>` +
+          `<div class="hero-timer"><span class="big">${r.remainBig}</span><span class="sub">${r.remainSub}</span></div>` +
+        `</div>` +
+        `<div class="stage-bar">` +
+          r.stages.map(st =>
+            `<div class="stage-step ${st.st}">` +
+              `<div class="st-hd">` +
+                (st.st === 'done' ? `<svg class="ic s16" style="color:var(--status-success)"><use href="#check"/></svg>` : `<svg class="ic s16"><use href="#clock"/></svg>`) +
+                `<span>${st.title}</span>` +
+              `</div>` +
+              `<div class="st-sub">${st.sub}</div>` +
+            `</div>`
+          ).join('') +
+        `</div>` +
+        `<div class="sign-box"><span class="sign-lbl">${T.signLabel}</span><span class="sign-txt">${r.sign}</span></div>` +
+        `<div class="chain-acts">` +
+          `<button class="btn accent">${T.immediateBtn}</button>` +
+          `<button class="btn">${T.directStartBtn}</button>` +
+          `<button class="btn">${T.reportBtn}</button>` +
+          `<button class="btn subtle">${T.cancelResBtn}</button>` +
+        `</div>` +
+      `</div>` +
+      `<div class="strong">${r.parallelTitle}</div>` +
+      `<div class="chains-grid">` +
+        `<div class="card chain-card">` +
+          `<div class="chain-name-row"><span class="strong">${T.chains[1].name}</span><span class="node-pill">${T.chains[1].node}</span><span class="badge ovr">${T.chains[1].unit}</span></div>` +
+          `<div class="cap sec">${r.runParam}</div>` +
+          `<div class="chain-acts"><button class="btn compact accent">${T.startBtn}</button><button class="btn compact">${T.cancelResBtn}</button></div>` +
+        `</div>` +
+        renderChainCard(T.chains[2]) +
+      `</div>`;
+    return;
+  }
+
+  if (stateKey === 'focusing') {
+    const f = T.focusing;
+    main.innerHTML =
+      renderHeader() +
+      `<div class="card hero-card active-card">` +
+        `<div class="hero-head">` +
+          `<div class="chain-title-wrap">` +
+            `<div class="chain-name-row">` +
+              `<span class="badge ok">${f.badge}</span>` +
+              `<span class="h-sub">${f.title}</span>` +
+              `<span class="node-pill">${f.node}</span>` +
+              `<span class="badge">${f.tier}</span>` +
+              `<span class="badge ovr">${f.unit}</span>` +
+              `<span class="badge">${f.obs}</span>` +
+            `</div>` +
+            `<div class="strong" style="margin-top:2px">${f.goal}</div>` +
+          `</div>` +
+          `<div class="hero-timer"><span class="big">${f.remainBig}</span><span class="sub">${f.remainSub}</span></div>` +
+        `</div>` +
+        `<div class="prog-track"><div class="prog-fill" style="width:37%"></div></div>` +
+        `<div class="sign-box"><span class="sign-lbl">${T.signLabel}</span><span class="sign-txt">${f.sign}</span></div>` +
+        `<div class="chain-acts">` +
+          `<button class="btn accent"><svg class="ic s16"><use href="#check"/></svg><span>${T.completeBtn}</span></button>` +
+          `<button class="btn"><svg class="ic s16"><use href="#flag"/></svg><span>${T.reportBtn}</span></button>` +
+          `<button class="btn subtle">${T.abandonBtn}</button>` +
+        `</div>` +
+      `</div>` +
+      `<div class="card hero-card">` +
+        `<div class="hero-head">` +
+          `<div class="chain-title-wrap">` +
+            `<div class="chain-name-row">` +
+              `<span class="badge ok">${f.offBadge}</span>` +
+              `<span class="h-sub">${f.offTitle}</span>` +
+              `<span class="node-pill">${f.offNode}</span>` +
+              `<span class="badge ovr">${f.offUnit}</span>` +
+              `<span class="badge">${f.offObs}</span>` +
+            `</div>` +
+            `<div class="cap sec">${f.offGoal}</div>` +
+          `</div>` +
+          `<div class="hero-timer"><span class="big">${f.offElapsed}</span><span class="sub">${f.offSub}</span></div>` +
+        `</div>` +
+        `<div class="chain-acts">` +
+          `<button class="btn compact accent">${T.completeBtn}</button>` +
+          `<button class="btn compact">${T.reportBtn}</button>` +
+        `</div>` +
+      `</div>`;
+    return;
+  }
+
+  if (stateKey === 'pending-violation') {
+    const p = T.pending;
+    main.innerHTML =
+      renderHeader() +
+      `<div class="infobar caution" role="status">` +
+        `<svg class="ic ib-ic"><use href="#warn"/></svg>` +
+        `<div class="ib-body">` +
+          `<div class="ib-title">${p.title}</div>` +
+          `<div class="ib-sub">${p.desc}</div>` +
+          `<div class="viol-list">` +
+            p.items.map(it =>
+              `<div class="viol-row">` +
+                `<div class="viol-info">` +
+                  `<div class="viol-meta"><span class="strong">${it.chain}</span><span class="src-tag">${it.src}</span><span class="cap ter">${it.time}</span></div>` +
+                  `<div class="cap sec">${it.detail}</div>` +
+                `</div>` +
+                `<button class="btn compact accent">${T.openAdjudicateBtn}</button>` +
+              `</div>`
+            ).join('') +
+          `</div>` +
+        `</div>` +
+      `</div>` +
+      `<div class="chains-grid">${T.chains.slice(0, 2).map(c => renderChainCard(c)).join('')}</div>`;
+    return;
+  }
+
+  if (stateKey === 'daily-review') {
+    main.innerHTML =
+      renderHeader() +
+      renderReviewSection();
+    return;
+  }
+
+  // Default: chains
+  main.innerHTML =
+    renderHeader() +
+    `<div class="chains-grid">` +
+      renderChainCard(T.chains[0], { showGoal: true }) +
+      renderChainCard(T.chains[1]) +
+      renderChainCard(T.chains[2]) +
+    `</div>` +
+    renderReviewSection();
+}
+
+function syncScroll(scrollEl, wrapEl, thumbEl) {
+  if (!scrollEl || !wrapEl || !thumbEl) return;
+  const overflow = scrollEl.scrollHeight > scrollEl.clientHeight + 1;
+  wrapEl.classList.toggle('scrollable', overflow);
+  if (!overflow) return;
+  const trackH = wrapEl.clientHeight - 8;
+  const ratio = scrollEl.clientHeight / scrollEl.scrollHeight;
+  const thumbH = Math.max(28, Math.round(trackH * ratio));
+  const maxScroll = scrollEl.scrollHeight - scrollEl.clientHeight;
+  const top = maxScroll > 0 ? Math.round((scrollEl.scrollTop / maxScroll) * (trackH - thumbH)) : 0;
+  thumbEl.style.height = thumbH + 'px';
+  thumbEl.style.top = top + 'px';
+}
+
+renderNav();
+renderMain();
+const mainEl = document.getElementById('main');
+const mainWrapEl = document.getElementById('main-wrap');
+const mainThumbEl = document.getElementById('main-thumb');
+syncScroll(mainEl, mainWrapEl, mainThumbEl);
+mainEl.addEventListener('scroll', () => syncScroll(mainEl, mainWrapEl, mainThumbEl));
+</script>
+</body>
+</html>

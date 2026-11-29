@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Quartz — Settings: External Sources (M7)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockup.css">
+<!--
+  Settings — Self-regulation External Sources mockup (M7, 12 §9).
+  Query parameters:
+    ?state=list | add-dialog | secret-once | empty | disable-confirm
+    &theme=light | dark
+    &lang=zh-CN | en | en-XA
+    &size=min          (optional: 640x480 minimum window; default 1280x800)
+-->
+<style>
+html[data-size="min"],
+html[data-size="min"] body,
+html[data-size="min"] .window{width:640px;height:480px}
+
+.wrap{position:relative;overflow:hidden}
+.main-wrap{position:relative;flex:1;min-width:0;display:flex}
+.main{position:relative;padding:var(--space-xxl) var(--space-xxl) var(--space-l);gap:var(--space-m);overflow-y:auto;overflow-x:hidden}
+html[data-size="min"] .main{padding:var(--space-l)}
+
+.scroll-track{
+  display:none;
+  position:absolute;top:var(--space-xs);right:var(--space-xs);bottom:var(--space-xs);
+  width:6px;pointer-events:none;z-index:8;
+}
+.scrollable > .scroll-track{display:block}
+.scroll-thumb{
+  position:absolute;left:1px;right:1px;top:0;
+  border-radius:var(--radius-control);
+  background:var(--text-tertiary);
+}
+.nav-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.page-head{flex:none;display:flex;align-items:center;gap:var(--space-s);min-height:40px}
+.btn{min-height:var(--h-control-standard);height:auto;padding:4px 12px}
+.btn.compact{min-height:var(--h-control-compact);height:auto;padding:2px 10px}
+.btn.icon{width:var(--h-control-standard);height:var(--h-control-standard);padding:0}
+.btn.compact.icon{width:var(--h-control-compact);height:var(--h-control-compact);padding:0}
+
+/* Left-aligned settings single column matching settings.rs (720px max) */
+.settings-col{max-width:720px;width:100%;display:flex;flex-direction:column;gap:var(--space-m)}
+.set-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-s)}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-m);padding:4px 0}
+.set-row .grow{display:flex;flex-direction:column;gap:2px}
+.divider{height:1px;background:var(--stroke-divider);margin:4px 0}
+
+.infobar{
+  padding:8px 10px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-card);background:var(--fill-card-secondary);
+  display:flex;align-items:flex-start;gap:var(--space-s);
+  font:var(--type-caption);color:var(--text-secondary);overflow-wrap:anywhere;
+}
+.infobar.caution{
+  background:var(--status-caution-bg);
+  border-color:color-mix(in srgb,var(--status-caution) 28%,transparent);
+  color:var(--text-primary);
+}
+.infobar .ib-ic{flex:none;margin-top:1px;color:var(--text-secondary)}
+.infobar.caution .ib-ic{color:var(--status-caution)}
+
+/* Source rows */
+.src-list{display:flex;flex-direction:column;gap:8px}
+.src-item{
+  padding:10px 12px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-divider);background:var(--fill-card-secondary);
+  display:flex;flex-direction:column;gap:8px;
+}
+.src-item.muted{opacity:.68}
+.src-top{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:var(--space-s)}
+.src-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.scope-pills{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.src-acts{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+
+.confirm-strip{
+  padding:8px 10px;border-radius:var(--radius-control);
+  background:var(--fill-card);border:1px solid var(--stroke-control-strong);
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-s);
+}
+
+.empty-box{
+  padding:var(--space-xl);border-radius:var(--radius-control);
+  border:1px dashed var(--stroke-control-strong);background:var(--fill-card-secondary);
+  display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;
+}
+
+/* Modal dialog over fill.smoke (11 §6 shadow.64) */
+.modal-scrim{
+  position:absolute;inset:0;z-index:25;
+  background:var(--fill-smoke);
+  display:flex;align-items:center;justify-content:center;
+  padding:var(--space-l);
+}
+html[data-size="min"] .modal-scrim{padding:var(--space-s)}
+.modal-dlg{
+  width:480px;max-width:100%;max-height:100%;
+  background:var(--bg-flyout);border:1px solid var(--stroke-surface);
+  border-radius:var(--radius-overlay);box-shadow:var(--shadow-64);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.modal-head{
+  flex:none;padding:12px var(--space-l);
+  border-bottom:1px solid var(--stroke-divider);
+  display:flex;align-items:center;gap:var(--space-s);
+}
+.modal-body-wrap{position:relative;flex:1;min-height:0;display:flex}
+.modal-body{
+  flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;
+  padding:12px var(--space-l);
+  display:flex;flex-direction:column;gap:10px;
+}
+.modal-foot{
+  flex:none;padding:10px var(--space-l);
+  border-top:1px solid var(--stroke-divider);
+  display:flex;align-items:center;justify-content:flex-end;gap:var(--space-s);flex-wrap:nowrap;
+}
+
+.input.focused{border-bottom:2px solid var(--accent-fill)}
+.caret{display:inline-block;width:1.5px;height:14px;background:var(--accent-fill);vertical-align:middle;margin-left:1px}
+
+.chk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+html[data-size="min"] .chk-grid{grid-template-columns:1fr}
+.chk-item{
+  display:flex;align-items:center;gap:8px;padding:6px 8px;
+  border-radius:var(--radius-control);
+  border:1px solid var(--stroke-card);background:var(--fill-card-secondary);
+  font:var(--type-caption);color:var(--text-primary);
+}
+.chk-box{
+  width:16px;height:16px;flex:none;border-radius:3px;
+  border:1.5px solid var(--text-secondary);
+  display:grid;place-items:center;
+}
+.chk-box.on{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--text-on-accent)}
+
+.chip-pick{display:flex;flex-wrap:wrap;gap:6px}
+.chip-pick .chip.on{
+  background:color-mix(in srgb,var(--accent-fill) 16%,transparent);
+  border:1px solid var(--accent-fill);color:var(--accent-text);
+}
+
+.secret-box{
+  padding:10px 12px;border-radius:var(--radius-control);
+  background:var(--bg-base);border:1px solid var(--stroke-control-strong);
+  display:flex;align-items:center;gap:var(--space-s);flex-wrap:wrap;
+}
+.secret-val{
+  flex:1;min-width:180px;font-family:var(--font-mono);font-size:12px;line-height:18px;
+  color:var(--text-primary);overflow-wrap:anywhere;word-break:break-all;
+}
+.cmd-box{
+  padding:8px 10px;border-radius:var(--radius-control);
+  background:var(--bg-base);border:1px solid var(--stroke-divider);
+  font-family:var(--font-mono);font-size:12px;line-height:17px;
+  color:var(--text-secondary);overflow-wrap:anywhere;
+}
+</style>
+<script>
+const __p = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = __p.get('theme') || 'light';
+if (__p.get('size') === 'min') document.documentElement.dataset.size = 'min';
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="today" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 9.5h16M8 3.5v3M16 3.5v3"/><circle cx="12" cy="14.5" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="week" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 9.5h16M8 3.5v3M16 3.5v3M8 13h8M8 16.5h5"/></symbol>
+  <symbol id="tag" viewBox="0 0 24 24"><path d="M4 4h8l8.5 8.5a1.5 1.5 0 0 1 0 2.1l-5.9 5.9a1.5 1.5 0 0 1-2.1 0L4 12z"/><circle cx="8.3" cy="8.3" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.5c0 4-2.8 7.2-7 9-4.2-1.8-7-5-7-9V6z"/></symbol>
+  <symbol id="gear-f" viewBox="0 0 24 24"><path d="M10.29 4.59L10.47 2.32L13.53 2.32L13.71 4.59L16.03 5.55L17.76 4.07L19.93 6.24L18.45 7.97L19.41 10.29L21.68 10.47L21.68 13.53L19.41 13.71L18.45 16.03L19.93 17.76L17.76 19.93L16.03 18.45L13.71 19.41L13.53 21.68L10.47 21.68L10.29 19.41L7.97 18.45L6.24 19.93L4.07 17.76L5.55 16.03L4.59 13.71L2.32 13.53L2.32 10.47L4.59 10.29L5.55 7.97L4.07 6.24L6.24 4.07L7.97 5.55Z" fill="currentColor"/><circle cx="12" cy="12" r="3" fill="var(--cut)" stroke="none"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="key" viewBox="0 0 24 24"><circle cx="8.5" cy="12" r="4"/><path d="M12.5 12h8M17.5 12v3M20.5 12v2"/></symbol>
+  <symbol id="logo" viewBox="0 0 24 24"><path d="M12 2.5l8 4.5v10l-8 4.5-8-4.5V7z" fill="var(--accent-fill)" stroke="none"/><path d="M12 2.5v19M4 7l16 10M20 7L4 17" stroke="var(--text-on-accent)" stroke-width="1" opacity=".7"/></symbol>
+</defs></svg>
+
+<div class="window">
+  <div class="titlebar">
+    <div class="app"><svg class="ic s16"><use href="#logo"/></svg><span>Quartz</span></div>
+    <div class="btns">
+      <div><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></div>
+      <div><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></div>
+      <div><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></div>
+    </div>
+  </div>
+  <div class="body">
+    <nav class="nav" id="nav"></nav>
+    <div class="wrap">
+      <div class="main-wrap" id="main-wrap">
+        <main class="main" id="main"></main>
+        <div class="scroll-track" aria-hidden="true"><div class="scroll-thumb" id="main-thumb"></div></div>
+      </div>
+      <div class="modal-scrim" id="modal-scrim" style="display:none"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const rawLang = params.get('lang') || 'zh-CN';
+const lang = (rawLang === 'en' || rawLang === 'en-XA') ? rawLang : 'zh-CN';
+const stateKey = params.get('state') || 'list';
+const isMin = params.get('size') === 'min';
+document.documentElement.lang = lang === 'en-XA' ? 'en' : lang;
+
+const ACCENT_MAP = {
+  A:'À',B:'Ɓ',C:'Ç',D:'Ď',E:'É',F:'Ƒ',G:'Ĝ',H:'Ĥ',I:'Î',J:'Ĵ',K:'Ķ',L:'Ļ',M:'Ḿ',
+  N:'Ñ',O:'Ö',P:'Ƥ',Q:'Ǫ',R:'Ŕ',S:'Š',T:'Ţ',U:'Û',V:'Ṽ',W:'Ŵ',X:'Ẋ',Y:'Ý',Z:'Ž',
+  a:'à',b:'ƀ',c:'ç',d:'đ',e:'é',f:'ƒ',g:'ĝ',h:'ĥ',i:'î',j:'ĵ',k:'ķ',l:'ļ',m:'ɱ',
+  n:'ñ',o:'ö',p:'ƥ',q:'ǫ',r:'ŕ',s:'š',t:'ţ',u:'û',v:'ṽ',w:'ŵ',x:'ẋ',y:'ý',z:'ž',
+};
+function pseudoStr(s) {
+  if (!s || typeof s !== 'string') return s;
+  return '[' + [...s].map(ch => ACCENT_MAP[ch] || ch).join('') + '~'.repeat(Math.ceil((s.length * 2) / 5)) + ']';
+}
+function pseudoObj(val, skipKeys = new Set(['id', 'secret', 'cmd', 'keys'])) {
+  if (typeof val === 'string') return pseudoStr(val);
+  if (Array.isArray(val)) return val.map(v => pseudoObj(v, skipKeys));
+  if (val && typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) out[k] = skipKeys.has(k) ? v : pseudoObj(v, skipKeys);
+    return out;
+  }
+  return val;
+}
+
+const COPY = {
+  'zh-CN': {
+    nav: { today: '今天', week: '本周', rules: '分类与规则', selfreg: '自控', settings: '设置' },
+    pageTitle: '设置',
+    protoCard: {
+      title: '自控协议（CTDP 与 RSIP）',
+      toggleTitle: '启用自控协议',
+      toggleDesc: '开启后在侧边栏显示“自控”，并启用托盘右键首屏分区、全局热键与可交互裁决通知。',
+      hotkeyTitle: '全局热键',
+      hotkeyDesc: '预约：Ctrl+Alt+R · 即时信号 / 开始：Ctrl+Alt+F（均启用防连发）',
+    },
+    extCard: {
+      title: '外部源',
+      addBtn: '添加外部源',
+      policyNote: '外部源仅可提交触发、预约、疑似违规或国策建议，不能完成用户裁决、清零链、熄灭国策或修改定义。密钥仅在创建或轮换时显示一次。',
+      btnRotate: '轮换密钥',
+      btnDisable: '停用',
+      btnEnable: '启用',
+      btnDelete: '删除',
+      confirmMsg: '停用后，“HomeSensor”的后续信号将被拒绝；历史事件中的来源仍保留为“外部源”。',
+      confirmOk: '确认停用',
+      confirmCancel: '取消',
+      emptyTitle: '尚未添加外部源',
+      emptyDesc: '可通过本机命名管道（external 角色）或 CLI 适配器接入外部检测器，向指定链或国策发送结构化信号。',
+      sources: [
+        {
+          name: 'HomeSensor', id: 'home_sensor', enabled: true, status: '已启用',
+          lastSeen: '最近活动：2 分钟前（心跳）', rate: '速率上限：30 次/分', keyGen: '密钥代次 #2',
+          scopes: ['报告疑似违规', '提交国策证据', '心跳', '深度学习', '不在沙发上使用手机'],
+        },
+        {
+          name: 'RunWatch CLI', id: 'run_watch', enabled: true, status: '已启用',
+          lastSeen: '最近活动：昨天 20:42', rate: '速率上限：10 次/分', keyGen: '密钥代次 #1',
+          scopes: ['触发任务标志', '预约与即时信号', '晚间跑步'],
+        },
+        {
+          name: 'DeskButton', id: 'desk_button', enabled: false, status: '已停用',
+          lastSeen: '最近活动：14 天前', rate: '速率上限：20 次/分', keyGen: '密钥代次 #1',
+          scopes: ['预约与即时信号', '深度学习'],
+        },
+      ],
+    },
+    addModal: {
+      title: '添加外部源',
+      nameLbl: '来源名称',
+      nameVal: 'PhoneBeacon',
+      kindsLbl: '允许的信号种类',
+      kinds: [
+        { label: '触发任务标志', on: false },
+        { label: '预约与即时信号', on: true },
+        { label: '报告疑似违规', on: true },
+        { label: '提交国策证据', on: true },
+        { label: '心跳', on: true },
+      ],
+      objsLbl: '允许的对象作用域（链与国策的交集）',
+      objs: [
+        { label: '深度学习', on: true },
+        { label: '晚间跑步', on: true },
+        { label: '不在沙发上使用手机', on: true },
+        { label: '文档写作', on: false },
+      ],
+      rateLbl: '速率上限（每分钟请求数）',
+      rateVal: '30',
+      hint: '创建后将生成随机密钥并仅显示一次，请勿将密钥放入命令行参数或日志。',
+      btnCreate: '创建并生成密钥',
+      btnCancel: '取消',
+    },
+    secretModal: {
+      title: '外部源已创建：PhoneBeacon',
+      warn: '此密钥仅显示这一次，关闭窗口后将无法再次查看。如遗失，请在列表中点击“轮换密钥”。请勿将密钥写入命令行参数或日志。',
+      secretLbl: '一次性验签密钥（密钥代次 #1）',
+      secret: 'qtz_ext_k1_9f4b2c8e1d7a6053c8b4e2f910a7d5c3e1b8a4f2',
+      btnCopy: '复制密钥',
+      cmdLbl: 'CLI 接入示例（密钥通过标准输入或环境变量传入）',
+      cmd: 'quartz signal violation --source phone_beacon --chain study --secret-stdin',
+      btnDone: '我已保存，关闭',
+    },
+  },
+  'en': {
+    nav: { today: 'Today', week: 'This week', rules: 'Categories & rules', selfreg: 'Self-regulation', settings: 'Settings' },
+    pageTitle: 'Settings',
+    protoCard: {
+      title: 'Self-regulation protocols (CTDP & RSIP)',
+      toggleTitle: 'Enable self-regulation protocols',
+      toggleDesc: 'Shows Self-regulation in the sidebar and enables the tray section, global hotkeys, and interactive review toasts.',
+      hotkeyTitle: 'Global hotkeys',
+      hotkeyDesc: 'Reserve: Ctrl+Alt+R · Immediate / Start: Ctrl+Alt+F (no-repeat enabled)',
+    },
+    extCard: {
+      title: 'External sources',
+      addBtn: 'Add source',
+      policyNote: 'External sources may only submit triggers, reservations, potential deviations, or policy suggestions. They cannot decide reviews, reset chains, extinguish policies, or edit definitions. Secrets are shown once.',
+      btnRotate: 'Rotate key',
+      btnDisable: 'Disable',
+      btnEnable: 'Enable',
+      btnDelete: 'Delete',
+      confirmMsg: 'Once disabled, future signals from "HomeSensor" will be rejected; past events retain the External source label.',
+      confirmOk: 'Confirm disable',
+      confirmCancel: 'Cancel',
+      emptyTitle: 'No external sources yet',
+      emptyDesc: 'Connect local detectors via the named pipe (external role) or CLI adapter to send structured signals to scoped chains or policies.',
+      sources: [
+        {
+          name: 'HomeSensor', id: 'home_sensor', enabled: true, status: 'Enabled',
+          lastSeen: 'Last active: 2m ago (heartbeat)', rate: 'Rate limit: 30/min', keyGen: 'Key gen #2',
+          scopes: ['Report deviation', 'Policy evidence', 'Heartbeat', 'Deep Study', 'No phone on the sofa'],
+        },
+        {
+          name: 'RunWatch CLI', id: 'run_watch', enabled: true, status: 'Enabled',
+          lastSeen: 'Last active: Yesterday 20:42', rate: 'Rate limit: 10/min', keyGen: 'Key gen #1',
+          scopes: ['Trigger sign', 'Reservation & immediate', 'Evening Run'],
+        },
+        {
+          name: 'DeskButton', id: 'desk_button', enabled: false, status: 'Disabled',
+          lastSeen: 'Last active: 14 days ago', rate: 'Rate limit: 20/min', keyGen: 'Key gen #1',
+          scopes: ['Reservation & immediate', 'Deep Study'],
+        },
+      ],
+    },
+    addModal: {
+      title: 'Add external source',
+      nameLbl: 'Source name',
+      nameVal: 'PhoneBeacon',
+      kindsLbl: 'Allowed signal kinds',
+      kinds: [
+        { label: 'Trigger sign', on: false },
+        { label: 'Reservation & immediate', on: true },
+        { label: 'Report deviation', on: true },
+        { label: 'Policy evidence', on: true },
+        { label: 'Heartbeat', on: true },
+      ],
+      objsLbl: 'Allowed object scope (chains & policies)',
+      objs: [
+        { label: 'Deep Study', on: true },
+        { label: 'Evening Run', on: true },
+        { label: 'No phone on the sofa', on: true },
+        { label: 'Design Writing', on: false },
+      ],
+      rateLbl: 'Rate limit (requests per minute)',
+      rateVal: '30',
+      hint: 'A random secret will be shown once after creation. Never pass secrets in CLI arguments or logs.',
+      btnCreate: 'Create & show secret',
+      btnCancel: 'Cancel',
+    },
+    secretModal: {
+      title: 'External source created: PhoneBeacon',
+      warn: 'This secret is shown only once and cannot be viewed again after closing. If lost, use "Rotate key". Never put the secret in CLI arguments or logs.',
+      secretLbl: 'One-time signing secret (Key gen #1)',
+      secret: 'qtz_ext_k1_9f4b2c8e1d7a6053c8b4e2f910a7d5c3e1b8a4f2',
+      btnCopy: 'Copy secret',
+      cmdLbl: 'CLI adapter example (pass secret via stdin or env)',
+      cmd: 'quartz signal violation --source phone_beacon --chain study --secret-stdin',
+      btnDone: 'I’ve saved it, close',
+    },
+  },
+};
+
+const T = lang === 'en-XA' ? pseudoObj(COPY.en) : COPY[lang];
+
+function renderNav() {
+  const nav = document.getElementById('nav');
+  if (isMin) nav.classList.add('rail');
+  const toggleBtn = isMin ? '' : `<div class="nav-item" style="height:36px"><svg class="ic s16"><use href="#menu"/></svg></div>`;
+  nav.innerHTML =
+    toggleBtn +
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#today"/></svg><span>${T.nav.today}</span></div>` +
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#week"/></svg><span>${T.nav.week}</span></div>` +
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#tag"/></svg><span>${T.nav.rules}</span></div>` +
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#shield"/></svg><span>${T.nav.selfreg}</span></div>` +
+    `<div class="spacer"></div>` +
+    `<div class="nav-item bottom selected"><i class="ind"></i><svg class="ic"><use href="#gear-f"/></svg><span>${T.nav.settings}</span></div>`;
+}
+
+function renderMain() {
+  const main = document.getElementById('main');
+  const p = T.protoCard;
+  const e = T.extCard;
+  const isEmpty = stateKey === 'empty';
+  const isConfirm = stateKey === 'disable-confirm';
+
+  const sourcesBody = isEmpty
+    ? `<div class="empty-box">` +
+        `<svg class="ic" style="color:var(--text-secondary)"><use href="#key"/></svg>` +
+        `<div class="strong">${e.emptyTitle}</div>` +
+        `<div class="cap sec" style="max-width:440px">${e.emptyDesc}</div>` +
+        `<button class="btn compact accent"><svg class="ic s16"><use href="#add"/></svg><span>${e.addBtn}</span></button>` +
+      `</div>`
+    : `<div class="src-list">` +
+        e.sources.map((s, idx) =>
+          `<div class="src-item${s.enabled ? '' : ' muted'}">` +
+            `<div class="src-top">` +
+              `<div class="grow" style="min-width:180px;display:flex;flex-direction:column;gap:4px">` +
+                `<div class="src-meta">` +
+                  `<span class="strong">${s.name}</span>` +
+                  `<span class="mono ter">${s.id}</span>` +
+                  `<span class="badge ${s.enabled ? 'ok' : 'dis'}">${s.status}</span>` +
+                  `<span class="badge">${s.keyGen}</span>` +
+                `</div>` +
+                `<div class="cap sec">${s.lastSeen} · ${s.rate}</div>` +
+              `</div>` +
+              `<div class="src-acts">` +
+                (s.enabled ? `<button class="btn compact">${e.btnRotate}</button>` : '') +
+                `<button class="btn compact">${s.enabled ? e.btnDisable : e.btnEnable}</button>` +
+                `<button class="btn compact subtle">${e.btnDelete}</button>` +
+              `</div>` +
+            `</div>` +
+            `<div class="scope-pills">${s.scopes.map(sc => `<span class="chip">${sc}</span>`).join('')}</div>` +
+            (isConfirm && idx === 0
+              ? `<div class="confirm-strip">` +
+                  `<span class="cap grow" style="min-width:180px">${e.confirmMsg}</span>` +
+                  `<div class="row gap8"><button class="btn compact accent">${e.confirmOk}</button><button class="btn compact">${e.confirmCancel}</button></div>` +
+                `</div>`
+              : '') +
+          `</div>`
+        ).join('') +
+      `</div>`;
+
+  main.innerHTML =
+    `<div class="page-head"><div class="h-title ell">${T.pageTitle}</div></div>` +
+    `<div class="settings-col">` +
+      `<div class="card" style="display:flex;flex-direction:column;gap:10px">` +
+        `<div class="strong">${p.title}</div>` +
+        `<div class="set-row"><div class="grow"><div class="strong">${p.toggleTitle}</div><div class="cap sec">${p.toggleDesc}</div></div><div class="sw on" role="switch" aria-checked="true"></div></div>` +
+        `<div class="divider"></div>` +
+        `<div class="set-row"><div class="grow"><div class="strong">${p.hotkeyTitle}</div><div class="cap sec">${p.hotkeyDesc}</div></div></div>` +
+      `</div>` +
+      `<div class="card" style="display:flex;flex-direction:column;gap:12px">` +
+        `<div class="set-head">` +
+          `<span class="h-sub">${e.title}</span>` +
+          `<button class="btn compact accent"><svg class="ic s16"><use href="#add"/></svg><span>${e.addBtn}</span></button>` +
+        `</div>` +
+        `<div class="infobar"><svg class="ic s16 ib-ic"><use href="#info"/></svg><span>${e.policyNote}</span></div>` +
+        sourcesBody +
+      `</div>` +
+    `</div>`;
+}
+
+function renderModal() {
+  const scrim = document.getElementById('modal-scrim');
+  if (stateKey !== 'add-dialog' && stateKey !== 'secret-once') return;
+  scrim.style.display = 'flex';
+
+  if (stateKey === 'add-dialog') {
+    const m = T.addModal;
+    scrim.innerHTML =
+      `<div class="modal-dlg" role="dialog" aria-modal="true">` +
+        `<div class="modal-head"><span class="h-sub grow ell">${m.title}</span><button class="btn subtle icon compact"><svg class="ic s16"><use href="#close"/></svg></button></div>` +
+        `<div class="modal-body-wrap" id="m-wrap"><div class="modal-body" id="m-body">` +
+          `<div class="field"><label>${m.nameLbl}</label><div class="input std focused"><span>${m.nameVal}</span><span class="caret"></span></div></div>` +
+          `<div class="field"><label>${m.kindsLbl}</label><div class="chk-grid">` +
+            m.kinds.map(k => `<div class="chk-item"><span class="chk-box${k.on ? ' on' : ''}">${k.on ? '<svg class="ic s16" style="width:12px;height:12px"><use href="#check"/></svg>' : ''}</span><span>${k.label}</span></div>`).join('') +
+          `</div></div>` +
+          `<div class="field"><label>${m.objsLbl}</label><div class="chip-pick">` +
+            m.objs.map(o => `<span class="chip${o.on ? ' on' : ''}">${o.label}</span>`).join('') +
+          `</div></div>` +
+          `<div class="field"><label>${m.rateLbl}</label><div class="input std" style="width:120px"><span>${m.rateVal}</span></div></div>` +
+          `<div class="infobar"><svg class="ic s16 ib-ic"><use href="#info"/></svg><span>${m.hint}</span></div>` +
+        `</div><div class="scroll-track" aria-hidden="true"><div class="scroll-thumb" id="m-thumb"></div></div></div>` +
+        `<div class="modal-foot">` +
+          `<button class="btn compact">${m.btnCancel}</button>` +
+          `<button class="btn compact accent">${m.btnCreate}</button>` +
+        `</div>` +
+      `</div>`;
+    return;
+  }
+
+  const s = T.secretModal;
+  scrim.innerHTML =
+    `<div class="modal-dlg" role="dialog" aria-modal="true">` +
+      `<div class="modal-head"><span class="h-sub grow ell">${s.title}</span><button class="btn subtle icon compact"><svg class="ic s16"><use href="#close"/></svg></button></div>` +
+      `<div class="modal-body-wrap" id="m-wrap"><div class="modal-body" id="m-body">` +
+        `<div class="infobar caution"><svg class="ic s16 ib-ic"><use href="#warn"/></svg><span>${s.warn}</span></div>` +
+        `<div class="field"><label>${s.secretLbl}</label>` +
+          `<div class="secret-box"><span class="secret-val">${s.secret}</span><button class="btn compact accent"><svg class="ic s16"><use href="#copy"/></svg><span>${s.btnCopy}</span></button></div>` +
+        `</div>` +
+        `<div class="field"><label>${s.cmdLbl}</label><div class="cmd-box">${s.cmd}</div></div>` +
+      `</div><div class="scroll-track" aria-hidden="true"><div class="scroll-thumb" id="m-thumb"></div></div></div>` +
+      `<div class="modal-foot"><button class="btn compact accent">${s.btnDone}</button></div>` +
+    `</div>`;
+}
+
+function syncScroll(scrollEl, wrapEl, thumbEl) {
+  if (!scrollEl || !wrapEl || !thumbEl) return;
+  const overflow = scrollEl.scrollHeight > scrollEl.clientHeight + 1;
+  wrapEl.classList.toggle('scrollable', overflow);
+  if (!overflow) return;
+  const trackH = wrapEl.clientHeight - 8;
+  const ratio = scrollEl.clientHeight / scrollEl.scrollHeight;
+  const thumbH = Math.max(28, Math.round(trackH * ratio));
+  const maxScroll = scrollEl.scrollHeight - scrollEl.clientHeight;
+  const top = maxScroll > 0 ? Math.round((scrollEl.scrollTop / maxScroll) * (trackH - thumbH)) : 0;
+  thumbEl.style.height = thumbH + 'px';
+  thumbEl.style.top = top + 'px';
+}
+
+renderNav();
+renderMain();
+renderModal();
+const mainEl = document.getElementById('main');
+const mainWrapEl = document.getElementById('main-wrap');
+const mainThumbEl = document.getElementById('main-thumb');
+syncScroll(mainEl, mainWrapEl, mainThumbEl);
+mainEl.addEventListener('scroll', () => syncScroll(mainEl, mainWrapEl, mainThumbEl));
+const mBody = document.getElementById('m-body');
+if (mBody) {
+  const mWrap = document.getElementById('m-wrap');
+  const mThumb = document.getElementById('m-thumb');
+  syncScroll(mBody, mWrap, mThumb);
+  mBody.addEventListener('scroll', () => syncScroll(mBody, mWrap, mThumb));
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Quartz — Self-regulation Policy Tree (M7)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockup.css">
+<!--
+  Self-regulation RSIP Policy Tree mockup (M7).
+  Query parameters:
+    ?state=tree | add-limit | extinguish-preview | settle-suggest |
+           empty | loading | error
+    &theme=light | dark
+    &lang=zh-CN | en | en-XA
+    &size=min          (optional: 640x480 minimum window; panels mount as 360px right overlay)
+-->
+<style>
+html[data-size="min"],
+html[data-size="min"] body,
+html[data-size="min"] .window{width:640px;height:480px}
+
+.wrap{position:relative;overflow:hidden}
+.main-wrap{position:relative;flex:1;min-width:0;display:flex}
+.main{position:relative;padding:var(--space-xxl) var(--space-xxl) var(--space-l);gap:var(--space-m);overflow-y:auto;overflow-x:hidden}
+html[data-has-panel="true"] .main{padding:var(--space-xl) var(--space-l) var(--space-l)}
+html[data-size="min"] .main{padding:var(--space-l)}
+
+.scroll-track{
+  display:none;
+  position:absolute;top:var(--space-xs);right:var(--space-xs);bottom:var(--space-xs);
+  width:6px;pointer-events:none;z-index:8;
+}
+.scrollable > .scroll-track{display:block}
+.scroll-thumb{
+  position:absolute;left:1px;right:1px;top:0;
+  border-radius:var(--radius-control);
+  background:var(--text-tertiary);
+}
+.nav-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.page-head{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-s);min-height:40px}
+.page-head .h-title{flex:1;min-width:140px}
+.page-head-acts{display:flex;align-items:center;gap:var(--space-s);flex-wrap:wrap}
+.pivot{height:auto;min-height:32px;gap:var(--space-l);row-gap:var(--space-xs);flex-wrap:wrap}
+.pivot div{height:32px;white-space:nowrap}
+html[data-size="min"] .pivot{gap:var(--space-m);row-gap:0}
+
+.btn{min-height:var(--h-control-standard);height:auto;padding:4px 12px}
+.btn.compact{min-height:var(--h-control-compact);height:auto;padding:2px 10px}
+.btn.icon{width:var(--h-control-standard);height:var(--h-control-standard);padding:0}
+.btn.compact.icon{width:var(--h-control-compact);height:var(--h-control-compact);padding:0}
+
+.infobar{
+  flex:none;padding:8px var(--space-m);
+  border-radius:var(--radius-control);
+  border:1px solid var(--stroke-card);
+  background:var(--fill-card-secondary);
+  display:flex;align-items:flex-start;gap:var(--space-s);
+  font:var(--type-caption);color:var(--text-secondary);
+  overflow-wrap:anywhere;
+}
+.infobar.caution{
+  background:var(--status-caution-bg);
+  border-color:color-mix(in srgb,var(--status-caution) 28%,transparent);
+  color:var(--text-primary);
+}
+.infobar .ib-ic{flex:none;margin-top:1px;color:var(--text-secondary)}
+.infobar.caution .ib-ic{color:var(--status-caution)}
+
+/* Indented flat policy tree (reusing rules.rs FlatTreeRow geometry) */
+.tree-wrap{display:flex;flex-direction:column;gap:4px}
+.prow{
+  position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-s);
+  min-height:44px;padding:7px 10px;
+  border-radius:var(--radius-control);
+  border:1px solid transparent;
+  background:var(--fill-card-secondary);
+}
+.prow.sel{
+  background:var(--fill-subtle-hover);
+  border-color:var(--accent-fill);
+}
+.prow.sel::before{
+  content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;
+  border-radius:2px;background:var(--accent-fill);
+}
+.prow.cascade{
+  border-style:dashed;
+  border-color:color-mix(in srgb,var(--status-caution) 55%,var(--stroke-control-strong));
+  background:color-mix(in srgb,var(--status-caution-bg) 45%,var(--fill-card-secondary));
+}
+.prow.d1{margin-left:16px}
+.prow.d2{margin-left:32px}
+.prow.d3{margin-left:48px}
+html[data-size="min"] .prow.d1{margin-left:12px}
+html[data-size="min"] .prow.d2{margin-left:24px}
+html[data-size="min"] .prow.d3{margin-left:36px}
+
+.prow-main{flex:1;min-width:170px;display:flex;flex-direction:column;gap:3px}
+.prow-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.prow-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font:var(--type-caption);color:var(--text-secondary)}
+.prow-acts{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-left:auto}
+
+.src-tag{
+  display:inline-flex;align-items:center;gap:4px;
+  height:18px;padding:0 6px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-control);background:var(--fill-control);
+  font:var(--type-caption);color:var(--text-secondary);white-space:nowrap;
+}
+.days-pill{
+  display:inline-flex;align-items:center;height:18px;padding:0 6px;
+  border-radius:var(--radius-control);
+  background:var(--fill-subtle-hover);
+  font:var(--type-caption);color:var(--text-primary);white-space:nowrap;
+}
+
+/* Library card */
+.lib-row{
+  display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-s);
+  padding:8px 10px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-divider);background:var(--fill-card-secondary);
+}
+
+/* Right-hand 360px panel */
+.panel-scrim{
+  display:none;position:absolute;inset:0;
+  background:color-mix(in srgb,var(--fill-smoke) 42%,transparent);
+  z-index:15;
+}
+.details{
+  width:var(--w-details);flex:none;
+  border-left:1px solid var(--stroke-divider);
+  padding:0;gap:0;
+  display:flex;flex-direction:column;overflow:hidden;background:transparent;
+}
+html[data-size="min"][data-panel-open="true"] .panel-scrim{display:block}
+html[data-size="min"] .details{
+  position:absolute;top:0;right:0;bottom:0;
+  width:360px;max-width:calc(100% - 16px);
+  background:linear-gradient(var(--fill-layer),var(--fill-layer)),var(--bg-base);
+  border-left:1px solid var(--stroke-divider);
+  box-shadow:var(--shadow-28);
+  z-index:20;
+}
+.ed-head{
+  flex:none;padding:10px var(--space-l);
+  border-bottom:1px solid var(--stroke-divider);
+  display:flex;align-items:flex-start;gap:var(--space-s);
+}
+.ed-body-wrap{position:relative;flex:1;min-height:0;display:flex}
+.ed-body{
+  flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;
+  padding:10px var(--space-l);
+  display:flex;flex-direction:column;gap:10px;
+}
+.ed-foot{
+  flex:none;padding:10px var(--space-l);
+  border-top:1px solid var(--stroke-divider);
+  display:flex;align-items:center;gap:var(--space-s);flex-wrap:nowrap;
+}
+.aff-item{
+  padding:7px 9px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-card);background:var(--fill-card);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.ev-box{
+  padding:8px 10px;border-radius:var(--radius-control);
+  border:1px solid var(--stroke-card);background:var(--fill-card);
+  display:flex;flex-direction:column;gap:4px;
+}
+
+/* Empty / Error / Skeleton */
+.empty-card{
+  min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;gap:var(--space-m);padding:var(--space-xxl);
+}
+.empty-tile{
+  width:48px;height:48px;border-radius:var(--radius-overlay);
+  background:var(--fill-subtle-hover);color:var(--text-secondary);
+  display:grid;place-items:center;
+}
+.load-err-card{
+  flex:none;padding:var(--space-l) var(--space-xl);
+  display:flex;align-items:flex-start;gap:var(--space-m);
+}
+.load-err-ic{color:var(--status-caution);margin-top:1px;flex:none}
+.load-err-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-xs);overflow-wrap:anywhere}
+.load-err-title{font:var(--type-body-strong);color:var(--text-primary)}
+.load-err-msg{font:var(--type-body);color:var(--text-secondary)}
+.load-err-code{font:var(--type-caption);font-family:var(--font-mono);color:var(--text-tertiary)}
+html[data-size="min"] .load-err-card{flex-wrap:wrap;padding:var(--space-l)}
+
+.skel{
+  display:inline-block;border-radius:var(--radius-control);
+  background:color-mix(in srgb,var(--text-tertiary) 18%,transparent);
+}
+.skel.soft{background:var(--fill-subtle-hover)}
+</style>
+<script>
+const __p = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = __p.get('theme') || 'light';
+if (__p.get('size') === 'min') document.documentElement.dataset.size = 'min';
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="today" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 9.5h16M8 3.5v3M16 3.5v3"/><circle cx="12" cy="14.5" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="week" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 9.5h16M8 3.5v3M16 3.5v3M8 13h8M8 16.5h5"/></symbol>
+  <symbol id="tag" viewBox="0 0 24 24"><path d="M4 4h8l8.5 8.5a1.5 1.5 0 0 1 0 2.1l-5.9 5.9a1.5 1.5 0 0 1-2.1 0L4 12z"/><circle cx="8.3" cy="8.3" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="shield-f" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.5c0 4-2.8 7.2-7 9-4.2-1.8-7-5-7-9V6z" fill="currentColor"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><path d="M10.29 4.59L10.47 2.32L13.53 2.32L13.71 4.59L16.03 5.55L17.76 4.07L19.93 6.24L18.45 7.97L19.41 10.29L21.68 10.47L21.68 13.53L19.41 13.71L18.45 16.03L19.93 17.76L17.76 19.93L16.03 18.45L13.71 19.41L13.53 21.68L10.47 21.68L10.29 19.41L7.97 18.45L6.24 19.93L4.07 17.76L5.55 16.03L4.59 13.71L2.32 13.53L2.32 10.47L4.59 10.29L5.55 7.97L4.07 6.24L6.24 4.07L7.97 5.55Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/></symbol>
+  <symbol id="tree" viewBox="0 0 24 24"><path d="M6 5v14M6 9h5M6 15h5"/><rect x="11" y="7" width="8" height="4" rx="1"/><rect x="11" y="13" width="8" height="4" rx="1"/></symbol>
+  <symbol id="logo" viewBox="0 0 24 24"><path d="M12 2.5l8 4.5v10l-8 4.5-8-4.5V7z" fill="var(--accent-fill)" stroke="none"/><path d="M12 2.5v19M4 7l16 10M20 7L4 17" stroke="var(--text-on-accent)" stroke-width="1" opacity=".7"/></symbol>
+</defs></svg>
+
+<div class="window">
+  <div class="titlebar">
+    <div class="app"><svg class="ic s16"><use href="#logo"/></svg><span>Quartz</span></div>
+    <div class="btns">
+      <div><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></div>
+      <div><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.5"/></svg></div>
+      <div><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></div>
+    </div>
+  </div>
+  <div class="body">
+    <nav class="nav" id="nav"></nav>
+    <div class="wrap">
+      <div class="main-wrap" id="main-wrap">
+        <main class="main" id="main"></main>
+        <div class="scroll-track" aria-hidden="true"><div class="scroll-thumb" id="main-thumb"></div></div>
+      </div>
+      <div class="panel-scrim" id="panel-scrim"></div>
+      <aside class="details" id="details" style="display:none"></aside>
+    </div>
+  </div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const rawLang = params.get('lang') || 'zh-CN';
+const lang = (rawLang === 'en' || rawLang === 'en-XA') ? rawLang : 'zh-CN';
+const stateKey = params.get('state') || 'tree';
+const isMin = params.get('size') === 'min';
+document.documentElement.lang = lang === 'en-XA' ? 'en' : lang;
+
+const PANEL_STATES = new Set(['extinguish-preview', 'settle-suggest']);
+const hasPanel = PANEL_STATES.has(stateKey);
+if (hasPanel) document.documentElement.dataset.panelOpen = 'true';
+if (hasPanel && !isMin) document.documentElement.dataset.hasPanel = 'true';
+
+const ACCENT_MAP = {
+  A:'À',B:'Ɓ',C:'Ç',D:'Ď',E:'É',F:'Ƒ',G:'Ĝ',H:'Ĥ',I:'Î',J:'Ĵ',K:'Ķ',L:'Ļ',M:'Ḿ',
+  N:'Ñ',O:'Ö',P:'Ƥ',Q:'Ǫ',R:'Ŕ',S:'Š',T:'Ţ',U:'Û',V:'Ṽ',W:'Ŵ',X:'Ẋ',Y:'Ý',Z:'Ž',
+  a:'à',b:'ƀ',c:'ç',d:'đ',e:'é',f:'ƒ',g:'ĝ',h:'ĥ',i:'î',j:'ĵ',k:'ķ',l:'ļ',m:'ɱ',
+  n:'ñ',o:'ö',p:'ƥ',q:'ǫ',r:'ŕ',s:'š',t:'ţ',u:'û',v:'ṽ',w:'ŵ',x:'ẋ',y:'ý',z:'ž',
+};
+function pseudoStr(s) {
+  if (!s || typeof s !== 'string') return s;
+  return '[' + [...s].map(ch => ACCENT_MAP[ch] || ch).join('') + '~'.repeat(Math.ceil((s.length * 2) / 5)) + ']';
+}
+function pseudoObj(val, skipKeys = new Set(['code', 'expr', 'd'])) {
+  if (typeof val === 'string') return pseudoStr(val);
+  if (Array.isArray(val)) return val.map(v => pseudoObj(v, skipKeys));
+  if (val && typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) out[k] = skipKeys.has(k) ? v : pseudoObj(v, skipKeys);
+    return out;
+  }
+  return val;
+}
+
+const COPY = {
+  'zh-CN': {
+    nav: { today: '今天', week: '本周', rules: '分类与规则', selfreg: '自控', settings: '设置' },
+    pageTitle: '自控',
+    tabs: { focus: '专注与复盘', policies: '国策树' },
+    addTodayBtn: '加入今日国策（剩 1 次）',
+    addLimitBtn: '今日已加满（1/1）',
+    treeTitle: '已点亮国策（5 项）',
+    treeSub: '逻辑日 11月28日 · 每天最多新增 1 项 · 打破后仅由你确认熄灭',
+    addLimitBanner: '今日已点亮 1 项新国策（不在沙发上使用手机）。每天最多加入 1 项，下一个逻辑日（04:00）起可继续添加。',
+    btnSettle: '结算',
+    btnInspect: '查看建议…',
+    btnExtinguish: '熄灭…',
+    cascadeTag: '将一并熄灭',
+    nodes: [
+      { d: 0, name: '23:30 后不再使用娱乐类应用', eval: '自动', kind: '被动', days: '已坚持 18 天', st: '今日已满足', tone: 'ok', src: '' },
+      { d: 1, name: '起床后 30 分钟不打开娱乐分类', eval: '自动建议', kind: '半被动', days: '已坚持 11 天', st: '建议：未满足', tone: 'warn', src: '内置评估器' },
+      { d: 2, name: '回家 15 分钟内开始洗漱', eval: '手动', kind: '半被动', days: '已坚持 6 天', st: '待结算', tone: 'dis', src: '' },
+      { d: 2, name: '不在沙发上使用手机', eval: '自动建议', kind: '被动', days: '已坚持 4 天', st: '建议：满足', tone: 'ovr', src: '外部源 · LivingRoom' },
+      { d: 1, name: '晚饭后散步 15 分钟', eval: '手动', kind: '主动', days: '已坚持 9 天', st: '今日已满足', tone: 'ok', src: '' },
+    ],
+    libTitle: '国策库（熄灭后保留已坚持天数）',
+    libAddBtn: '加入树',
+    libItems: [
+      { name: '工作前先写今日 3 项清单', kind: '半被动 · 手动', days: '历史已坚持 12 天' },
+      { name: '午休后 10 分钟内回到工位', kind: '被动 · 自动建议', days: '历史已坚持 5 天' },
+    ],
+    extPanel: {
+      title: '确认熄灭国策',
+      note: '以下 3 项国策将从国策树中熄灭并移回国策库。每项的“已坚持天数”完整保留，之后可重新加入树的末梢。',
+      listTitle: '受影响的节点（目标 + 2 个子节点）',
+      items: [
+        { name: '起床后 30 分钟不打开娱乐分类', role: '目标节点', days: '保留 11 天' },
+        { name: '回家 15 分钟内开始洗漱', role: '级联子节点', days: '保留 6 天' },
+        { name: '不在沙发上使用手机', role: '级联子节点', days: '保留 4 天' },
+      ],
+      btnConfirm: '确认熄灭（3 项）',
+      btnCancel: '取消',
+    },
+    sugPanel: {
+      title: '核对评估建议',
+      target: '起床后 30 分钟不打开娱乐分类',
+      badge: '建议：未满足',
+      note: '自动评估与外部证据仅作建议，未满足不会自动熄灭国策，由你确认结果。',
+      predTitle: '检查条件（policy_check）',
+      expr: 'anchor = first_active_today; window = 30m; category = "娱乐" 时长 <= 0',
+      evTitle: '观测证据',
+      evSrc: '来源：内置评估器（电脑事实）',
+      evLine: '08:14 – 08:19 · msedge.exe · 5 分钟 · 分类：娱乐',
+      evSub: '当天首次活跃为 08:02，命中时间位于 30 分钟窗口内。',
+      extTitle: '其他外部建议参考',
+      extSrc: '来源：外部源 · LivingRoom（不含标题）',
+      extLine: '不在沙发上使用手机：今日 18:00–22:00 未检测到沙发停留事件 → 建议满足',
+      btnAcceptNotMet: '确认未满足（预览熄灭…）',
+      btnMarkMet: '记为满足',
+    },
+    empty: {
+      title: '尚无点亮的国策',
+      desc: '当天做到某项国策的要求后，可将其加入国策树（每天最多 1 项）。熄灭时会移回国策库并保留累计坚持天数。',
+      cta: '新建并点亮首个国策',
+    },
+    loadErr: {
+      title: '无法加载国策树',
+      msg: '核心暂时繁忙，国策与历史结算记录未受影响。请重试。',
+      codeLabel: 'error_code',
+      code: 'policy_load_busy',
+      retry: '重试',
+    },
+  },
+  'en': {
+    nav: { today: 'Today', week: 'This week', rules: 'Categories & rules', selfreg: 'Self-regulation', settings: 'Settings' },
+    pageTitle: 'Self-regulation',
+    tabs: { focus: 'Focus & review', policies: 'Policy tree' },
+    addTodayBtn: 'Add today’s policy (1 left)',
+    addLimitBtn: 'Daily limit reached (1/1)',
+    treeTitle: 'Lit policies (5)',
+    treeSub: 'Logical day Nov 28 · At most 1 added per day · Extinguish only on your confirmation',
+    addLimitBanner: 'You already added 1 policy today (No phone on the sofa). At most 1 policy can be added per logical day; available again at 04:00.',
+    btnSettle: 'Settle',
+    btnInspect: 'Review…',
+    btnExtinguish: 'Extinguish…',
+    cascadeTag: 'Will also extinguish',
+    nodes: [
+      { d: 0, name: 'No entertainment apps after 23:30', eval: 'Auto', kind: 'Passive', days: '18 days', st: 'Met today', tone: 'ok', src: '' },
+      { d: 1, name: 'No entertainment within 30m of waking', eval: 'Auto-suggest', kind: 'Semi-passive', days: '11 days', st: 'Suggested: Not met', tone: 'warn', src: 'Evaluator' },
+      { d: 2, name: 'Shower within 15m of arriving home', eval: 'Manual', kind: 'Semi-passive', days: '6 days', st: 'Pending', tone: 'dis', src: '' },
+      { d: 2, name: 'No phone on the sofa', eval: 'Auto-suggest', kind: 'Passive', days: '4 days', st: 'Suggested: Met', tone: 'ovr', src: 'External · LivingRoom' },
+      { d: 1, name: '15m walk after dinner', eval: 'Manual', kind: 'Active', days: '9 days', st: 'Met today', tone: 'ok', src: '' },
+    ],
+    libTitle: 'Policy library (accumulated days retained)',
+    libAddBtn: 'Add to tree',
+    libItems: [
+      { name: 'Write top 3 tasks before opening chat', kind: 'Semi-passive · Manual', days: '12 days retained' },
+      { name: 'Return to desk within 10m of lunch', kind: 'Passive · Auto-suggest', days: '5 days retained' },
+    ],
+    extPanel: {
+      title: 'Confirm extinguish',
+      note: 'These 3 policies will move back to the policy library. Accumulated days for each policy are kept, and you can re-add them at a leaf later.',
+      listTitle: 'Affected nodes (target + 2 children)',
+      items: [
+        { name: 'No entertainment within 30m of waking', role: 'Target', days: '11d kept' },
+        { name: 'Shower within 15m of arriving home', role: 'Child cascade', days: '6d kept' },
+        { name: 'No phone on the sofa', role: 'Child cascade', days: '4d kept' },
+      ],
+      btnConfirm: 'Extinguish (3)',
+      btnCancel: 'Cancel',
+    },
+    sugPanel: {
+      title: 'Review settlement suggestion',
+      target: 'No entertainment within 30m of waking',
+      badge: 'Suggested: Not met',
+      note: 'Automated checks and external evidence are suggestions only. Policies are never extinguished automatically.',
+      predTitle: 'Check rule (policy_check)',
+      expr: 'anchor = first_active_today; window = 30m; category = "Entertainment" <= 0',
+      evTitle: 'Observed evidence',
+      evSrc: 'Source: Built-in evaluator (PC facts)',
+      evLine: '08:14–08:19 · msedge.exe · 5m · Category: Entertainment',
+      evSub: 'First activity today at 08:02; match fell inside the 30m window.',
+      extTitle: 'Other external suggestion',
+      extSrc: 'Source: External · LivingRoom (no titles)',
+      extLine: 'No phone on the sofa: no sofa-presence signal 18:00–22:00 → Suggested met',
+      btnAcceptNotMet: 'Confirm not met…',
+      btnMarkMet: 'Mark met',
+    },
+    empty: {
+      title: 'No lit policies yet',
+      desc: 'Once you meet a policy today, add it to the tree (at most 1 per day). Extinguished policies return to the library with accumulated days preserved.',
+      cta: 'Create & light first policy',
+    },
+    loadErr: {
+      title: 'Could not load policy tree',
+      msg: 'The core is temporarily busy. Policies and settlement history were not affected. Try again.',
+      codeLabel: 'error_code',
+      code: 'policy_load_busy',
+      retry: 'Retry',
+    },
+  },
+};
+
+const T = lang === 'en-XA' ? pseudoObj(COPY.en) : COPY[lang];
+
+function renderNav() {
+  const nav = document.getElementById('nav');
+  const rail = isMin || hasPanel;
+  if (rail) nav.classList.add('rail');
+  const toggleBtn = rail ? '' : `<div class="nav-item" style="height:36px"><svg class="ic s16"><use href="#menu"/></svg></div>`;
+  nav.innerHTML =
+    toggleBtn +
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#today"/></svg><span>${T.nav.today}</span></div>` +
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#week"/></svg><span>${T.nav.week}</span></div>` +
+    `<div class="nav-item"><i class="ind"></i><svg class="ic"><use href="#tag"/></svg><span>${T.nav.rules}</span></div>` +
+    `<div class="nav-item selected"><i class="ind"></i><svg class="ic"><use href="#shield-f"/></svg><span>${T.nav.selfreg}</span></div>` +
+    `<div class="spacer"></div>` +
+    `<div class="nav-item bottom"><i class="ind"></i><svg class="ic"><use href="#gear"/></svg><span>${T.nav.settings}</span></div>`;
+}
+
+function renderHeader(opts = {}) {
+  const limit = stateKey === 'add-limit';
+  const dis = opts.disabled || limit ? ' disabled' : '';
+  return (
+    `<div class="page-head">` +
+      `<div class="h-title ell">${T.pageTitle}</div>` +
+      `<div class="page-head-acts">` +
+        `<button class="btn compact${limit ? '' : ' accent'}${dis}"><svg class="ic s16"><use href="#add"/></svg><span>${limit ? T.addLimitBtn : T.addTodayBtn}</span></button>` +
+      `</div>` +
+    `</div>` +
+    `<div class="pivot"><div>${T.tabs.focus}</div><div class="on">${T.tabs.policies}</div></div>`
+  );
+}
+
+function renderTreeCard() {
+  const isExt = stateKey === 'extinguish-preview';
+  const isSug = stateKey === 'settle-suggest';
+  return (
+    `<div class="card" style="display:flex;flex-direction:column;gap:10px">` +
+      `<div class="row gap8" style="flex-wrap:wrap;justify-content:space-between">` +
+        `<span class="strong">${T.treeTitle}</span>` +
+        `<span class="cap sec">${T.treeSub}</span>` +
+      `</div>` +
+      `<div class="tree-wrap">` +
+        T.nodes.map((n, idx) => {
+          const sel = (isExt || isSug) && idx === 1;
+          const cascade = isExt && (idx === 2 || idx === 3);
+          const dCls = n.d > 0 ? ` d${n.d}` : '';
+          return (
+            `<div class="prow${dCls}${sel ? ' sel' : ''}${cascade ? ' cascade' : ''}">` +
+              `<div class="prow-main">` +
+                `<div class="prow-top">` +
+                  `<span class="strong">${n.name}</span>` +
+                  `<span class="days-pill">${n.days}</span>` +
+                  `<span class="badge ${n.tone}">${n.st}</span>` +
+                  (cascade ? `<span class="badge warn">${T.cascadeTag}</span>` : '') +
+                `</div>` +
+                `<div class="prow-meta">` +
+                  `<span>${n.kind}</span><span>·</span><span>${n.eval}</span>` +
+                  (n.src ? `<span class="src-tag">${n.src}</span>` : '') +
+                `</div>` +
+              `</div>` +
+              `<div class="prow-acts">` +
+                (idx === 1 ? `<button class="btn compact">${T.btnInspect}</button>` : `<button class="btn compact">${T.btnSettle}</button>`) +
+                `<button class="btn compact subtle">${T.btnExtinguish}</button>` +
+              `</div>` +
+            `</div>`
+          );
+        }).join('') +
+      `</div>` +
+    `</div>`
+  );
+}
+
+function renderLibraryCard() {
+  const limit = stateKey === 'add-limit';
+  return (
+    `<div class="card" style="display:flex;flex-direction:column;gap:8px">` +
+      `<span class="strong">${T.libTitle}</span>` +
+      T.libItems.map(it =>
+        `<div class="lib-row">` +
+          `<div class="grow" style="min-width:160px"><div class="strong">${it.name}</div><div class="cap sec">${it.kind} · ${it.days}</div></div>` +
+          `<button class="btn compact${limit ? ' disabled' : ''}">${T.libAddBtn}</button>` +
+        `</div>`
+      ).join('') +
+    `</div>`
+  );
+}
+
+function renderSidePanel() {
+  const aside = document.getElementById('details');
+  if (!hasPanel) return;
+  aside.style.display = 'flex';
+
+  if (stateKey === 'extinguish-preview') {
+    const p = T.extPanel;
+    aside.innerHTML =
+      `<div class="ed-head"><span class="strong grow">${p.title}</span><button class="btn subtle icon compact"><svg class="ic s16"><use href="#close"/></svg></button></div>` +
+      `<div class="ed-body-wrap" id="ed-body-wrap"><div class="ed-body" id="ed-body">` +
+        `<div class="infobar"><svg class="ic s16 ib-ic"><use href="#info"/></svg><span>${p.note}</span></div>` +
+        `<div class="cap strong sec">${p.listTitle}</div>` +
+        p.items.map(it =>
+          `<div class="aff-item">` +
+            `<div class="grow" style="min-width:0"><div class="cap strong">${it.name}</div><div class="cap ter">${it.role}</div></div>` +
+            `<span class="days-pill">${it.days}</span>` +
+          `</div>`
+        ).join('') +
+      `</div><div class="scroll-track" aria-hidden="true"><div class="scroll-thumb" id="ed-thumb"></div></div></div>` +
+      `<div class="ed-foot">` +
+        `<button class="btn compact accent">${p.btnConfirm}</button>` +
+        `<button class="btn compact">${p.btnCancel}</button>` +
+      `</div>`;
+    return;
+  }
+
+  const s = T.sugPanel;
+  aside.innerHTML =
+    `<div class="ed-head"><div class="grow" style="min-width:0"><div class="strong">${s.title}</div><div class="cap sec">${s.target}</div></div><button class="btn subtle icon compact"><svg class="ic s16"><use href="#close"/></svg></button></div>` +
+    `<div class="ed-body-wrap" id="ed-body-wrap"><div class="ed-body" id="ed-body">` +
+      `<div class="row gap8"><span class="badge warn">${s.badge}</span></div>` +
+      `<div class="infobar"><svg class="ic s16 ib-ic"><use href="#info"/></svg><span>${s.note}</span></div>` +
+      `<div class="ev-box"><div class="cap strong sec">${s.predTitle}</div><div class="mono" style="overflow-wrap:anywhere">${s.expr}</div></div>` +
+      `<div class="ev-box">` +
+        `<div class="cap strong sec">${s.evTitle}</div>` +
+        `<span class="src-tag" style="align-self:flex-start">${s.evSrc}</span>` +
+        `<div class="cap">${s.evLine}</div>` +
+        `<div class="cap ter">${s.evSub}</div>` +
+      `</div>` +
+      `<div class="ev-box">` +
+        `<div class="cap strong sec">${s.extTitle}</div>` +
+        `<span class="src-tag" style="align-self:flex-start">${s.extSrc}</span>` +
+        `<div class="cap sec">${s.extLine}</div>` +
+      `</div>` +
+    `</div><div class="scroll-track" aria-hidden="true"><div class="scroll-thumb" id="ed-thumb"></div></div></div>` +
+    `<div class="ed-foot">` +
+      `<button class="btn compact accent">${s.btnAcceptNotMet}</button>` +
+      `<button class="btn compact">${s.btnMarkMet}</button>` +
+    `</div>`;
+}
+
+function renderMain() {
+  const main = document.getElementById('main');
+
+  if (stateKey === 'empty') {
+    main.innerHTML =
+      renderHeader() +
+      `<div class="card empty-card">` +
+        `<div class="empty-tile"><svg class="ic"><use href="#tree"/></svg></div>` +
+        `<div class="h-sub">${T.empty.title}</div>` +
+        `<div class="sec" style="max-width:440px">${T.empty.desc}</div>` +
+        `<button class="btn accent"><svg class="ic s16"><use href="#add"/></svg><span>${T.empty.cta}</span></button>` +
+      `</div>`;
+    return;
+  }
+
+  if (stateKey === 'loading') {
+    main.innerHTML =
+      renderHeader({ disabled: true }) +
+      `<div class="card" style="display:flex;flex-direction:column;gap:8px">` +
+        `<span class="skel" style="width:160px;height:18px"></span>` +
+        [0, 1, 2, 2, 1].map(d =>
+          `<div class="prow${d ? ' d' + d : ''}">` +
+            `<span class="skel" style="width:200px;height:14px"></span>` +
+            `<span class="skel soft" style="width:68px;height:16px"></span>` +
+            `<span class="skel soft" style="width:74px;height:20px;margin-left:auto"></span>` +
+          `</div>`
+        ).join('') +
+      `</div>`;
+    return;
+  }
+
+  if (stateKey === 'error') {
+    const e = T.loadErr;
+    main.innerHTML =
+      renderHeader() +
+      `<div class="card load-err-card" role="alert">` +
+        `<svg class="ic load-err-ic"><use href="#warn"/></svg>` +
+        `<div class="load-err-body">` +
+          `<div class="load-err-title">${e.title}</div>` +
+          `<div class="load-err-msg">${e.msg}</div>` +
+          `<div class="load-err-code">${e.codeLabel}: ${e.code}</div>` +
+        `</div>` +
+        `<div><button class="btn"><svg class="ic s16"><use href="#refresh"/></svg><span>${e.retry}</span></button></div>` +
+      `</div>`;
+    return;
+  }
+
+  main.innerHTML =
+    renderHeader() +
+    (stateKey === 'add-limit' ? `<div class="infobar"><svg class="ic s16 ib-ic"><use href="#info"/></svg><span>${T.addLimitBanner}</span></div>` : '') +
+    renderTreeCard() +
+    renderLibraryCard();
+}
+
+function syncScroll(scrollEl, wrapEl, thumbEl) {
+  if (!scrollEl || !wrapEl || !thumbEl) return;
+  const overflow = scrollEl.scrollHeight > scrollEl.clientHeight + 1;
+  wrapEl.classList.toggle('scrollable', overflow);
+  if (!overflow) return;
+  const trackH = wrapEl.clientHeight - 8;
+  const ratio = scrollEl.clientHeight / scrollEl.scrollHeight;
+  const thumbH = Math.max(28, Math.round(trackH * ratio));
+  const maxScroll = scrollEl.scrollHeight - scrollEl.clientHeight;
+  const top = maxScroll > 0 ? Math.round((scrollEl.scrollTop / maxScroll) * (trackH - thumbH)) : 0;
+  thumbEl.style.height = thumbH + 'px';
+  thumbEl.style.top = top + 'px';
+}
+
+renderNav();
+renderMain();
+renderSidePanel();
+const mainEl = document.getElementById('main');
+const mainWrapEl = document.getElementById('main-wrap');
+const mainThumbEl = document.getElementById('main-thumb');
+syncScroll(mainEl, mainWrapEl, mainThumbEl);
+mainEl.addEventListener('scroll', () => syncScroll(mainEl, mainWrapEl, mainThumbEl));
+const edBody = document.getElementById('ed-body');
+if (edBody) {
+  const edWrap = document.getElementById('ed-body-wrap');
+  const edThumb = document.getElementById('ed-thumb');
+  syncScroll(edBody, edWrap, edThumb);
+  edBody.addEventListener('scroll', () => syncScroll(edBody, edWrap, edThumb));
+}
+</script>
+</body>
+</html>
