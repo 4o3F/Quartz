@@ -1,10 +1,18 @@
 //! CTDP 定义、预约和事件驱动状态机。
 
+mod adjudication;
 mod definition;
+mod precedent;
+mod replay;
 mod reservation;
 mod state;
 
+pub use adjudication::{JudgmentTarget, PendingViolation, SuspectId, SuspicionReason};
 pub use definition::{ChainDefinition, Observability, TaskSpec};
+pub use precedent::{
+    MachineConditionRef, Precedent, PrecedentChoice, PrecedentId, PrecedentRecord,
+};
+pub use replay::replay;
 pub use reservation::{
     ActiveReservation, ReservationDefinition, ReservationPhase, ReservationStage, ReservationState,
     StageSignal,

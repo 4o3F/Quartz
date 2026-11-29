@@ -106,11 +106,15 @@ impl Harness {
     }
 
     fn expire(&mut self, at: i64) -> Vec<Event> {
-        let ReservationPhase::Waiting(active) = &self.state.reservations()[&object(2)].phase else {
-            panic!("test reservation must be waiting")
+        let active = match &self.state.reservations()[&object(2)].phase {
+            ReservationPhase::Waiting(active) | ReservationPhase::AwaitingJudgment(active) => {
+                active
+            }
+            ReservationPhase::Ready => panic!("test reservation must be active"),
         };
+        self.requests += 1;
         let command = Command::Deadline(DeadlineCommand {
-            request_uuid: request(900),
+            request_uuid: request(self.requests),
             reservation: object(2),
             generation: active.generation,
             stage: active.stage,
@@ -453,10 +457,15 @@ fn external_signal_schema_has_no_adjudication_variant() {
             .expect("source uuid"),
     );
     harness.execute(signal.into(), 10);
-    let command = harness.command(UserAction::JudgeFail(object(1)));
+    let target = JudgmentTarget {
+        object: object(1),
+        generation: 0,
+        suspect: SuspectId::new(request(800)),
+    };
+    let command = harness.command(UserAction::JudgeFail(target.clone()));
     assert_eq!(
         decide(&harness.state, &command, &context(20)),
-        Err(Error::AdjudicationNotImplemented)
+        Err(Error::UnknownSuspect { id: target.suspect })
     );
 }
 
@@ -654,4 +663,660 @@ fn off_computer_tasks_accept_user_reports_but_reject_monitor_reports() {
         harness.state.chains()[&object(1)].phase,
         ChainPhase::AwaitingJudgment(_)
     ));
+}
+
+fn precedent(value: u64, text: &str) -> Precedent {
+    Precedent {
+        id: PrecedentId::new(request(value)),
+        text: text.to_owned(),
+        machine_condition: None,
+    }
+}
+
+impl Harness {
+    fn target(&self, id: u64) -> JudgmentTarget {
+        self.state.pending(&object(id)).expect("known chain")[0].target()
+    }
+
+    fn allow(&mut self, id: u64, precedent: PrecedentChoice, at: i64) -> Vec<Event> {
+        self.user(
+            UserAction::JudgeAllow {
+                target: self.target(id),
+                precedent,
+            },
+            at,
+        )
+    }
+
+    fn fail(&mut self, id: u64, at: i64) -> Vec<Event> {
+        self.user(UserAction::JudgeFail(self.target(id)), at)
+    }
+}
+
+#[test]
+fn allow_creates_text_precedent_and_continues_the_original_task() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 10);
+    let ChainPhase::Running(original) = harness.state.chains()[&object(1)].phase.clone() else {
+        panic!("running task")
+    };
+    harness.send(1, SignalKind::ReportSuspected, 20);
+    assert_eq!(harness.state.nodes(&object(1)), Ok(0));
+    let mut entry = precedent(1_000, "回复导师消息");
+    entry.machine_condition = Some(MachineConditionRef {
+        full_name: "study/allow-message".to_owned(),
+        version: 7,
+    });
+    harness.allow(1, PrecedentChoice::New(entry.clone()), 30);
+    assert!(
+        harness
+            .state
+            .pending(&object(1))
+            .expect("pending list")
+            .is_empty()
+    );
+    assert_eq!(
+        harness.state.chains()[&object(1)].phase,
+        ChainPhase::Running(original)
+    );
+    let records = harness.state.precedents(&object(1)).expect("precedents");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].precedent, entry);
+    assert_eq!(records[0].reuse_count, 0);
+    harness.user(UserAction::Complete(object(1)), 40);
+    assert_eq!(harness.state.nodes(&object(1)), Ok(1));
+}
+
+#[test]
+fn reports_queue_in_arrival_order_until_all_are_judged() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 10);
+    harness.send(1, SignalKind::ReportSuspected, 20);
+    let first = harness.target(1);
+    let mut report = harness.signal(1, SignalKind::ReportSuspected, 30);
+    report.source = SignalSource::Monitor;
+    report.evidence = Evidence::FactRange {
+        first: crate::signal::FactId::new(10),
+        last: crate::signal::FactId::new(12),
+    };
+    harness.execute(report.into(), 30);
+    let pending = harness.state.pending(&object(1)).expect("pending list");
+    assert_eq!(pending.len(), 2);
+    assert_eq!(pending[0].target(), first);
+    assert_eq!(pending[1].metadata.source, SignalSource::Monitor);
+    assert!(matches!(pending[1].evidence, Evidence::FactRange { .. }));
+    let entry = precedent(1_000, "工作消息");
+    harness.allow(1, PrecedentChoice::New(entry.clone()), 40);
+    assert_eq!(
+        harness
+            .state
+            .pending(&object(1))
+            .expect("pending list")
+            .len(),
+        1
+    );
+    assert!(matches!(
+        harness.state.chains()[&object(1)].phase,
+        ChainPhase::AwaitingJudgment(_)
+    ));
+    harness.allow(1, PrecedentChoice::Existing(entry.id), 50);
+    assert_eq!(
+        harness.state.precedents(&object(1)).expect("precedents")[0].reuse_count,
+        1
+    );
+    assert!(matches!(
+        harness.state.chains()[&object(1)].phase,
+        ChainPhase::Running(_)
+    ));
+}
+
+#[test]
+fn failure_resets_only_its_chain_and_isolates_precedents_by_generation() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.user(UserAction::CreateChain(chain(3, TaskSpec::Open)), 0);
+    harness.start(3, 5);
+    harness.start(1, 10);
+    harness.send(1, SignalKind::ReportSuspected, 20);
+    let entry = precedent(1_000, "喝水");
+    harness.allow(1, PrecedentChoice::New(entry.clone()), 30);
+    harness.user(UserAction::Complete(object(1)), 40);
+    harness.start(1, 50);
+    harness.send(1, SignalKind::ReportSuspected, 60);
+    let old_target = harness.target(1);
+    harness.send(1, SignalKind::ReportSuspected, 70);
+    let other = harness.state.chains()[&object(3)].clone();
+    let events = harness.fail(1, 80);
+    assert!(matches!(
+        events.as_slice(),
+        [Event::JudgedFail { .. }, Event::ChainReset { .. }]
+    ));
+    assert_eq!(harness.state.nodes(&object(1)), Ok(0));
+    assert_eq!(harness.state.generation(&object(1)), Ok(1));
+    assert_eq!(harness.state.chains()[&object(1)].phase, ChainPhase::Ready);
+    assert!(
+        harness
+            .state
+            .pending(&object(1))
+            .expect("pending list")
+            .is_empty()
+    );
+    assert!(
+        harness
+            .state
+            .precedents(&object(1))
+            .expect("precedents")
+            .is_empty()
+    );
+    assert_eq!(harness.state.chains()[&object(3)], other);
+    let stale = harness.command(UserAction::JudgeFail(old_target.clone()));
+    assert_eq!(
+        decide(&harness.state, &stale, &context(90)),
+        Err(Error::StaleGeneration {
+            expected: 1,
+            actual: 0
+        })
+    );
+    let mut disguised = old_target;
+    disguised.generation = 1;
+    let stale = harness.command(UserAction::JudgeFail(disguised));
+    assert_eq!(
+        decide(&harness.state, &stale, &context(90)),
+        Err(Error::StaleGeneration {
+            expected: 1,
+            actual: 0
+        })
+    );
+    harness.start(1, 100);
+    harness.send(1, SignalKind::ReportSuspected, 110);
+    let reuse = harness.command(UserAction::JudgeAllow {
+        target: harness.target(1),
+        precedent: PrecedentChoice::Existing(entry.id.clone()),
+    });
+    assert_eq!(
+        decide(&harness.state, &reuse, &context(120)),
+        Err(Error::UnknownPrecedent { id: entry.id })
+    );
+    harness.allow(1, PrecedentChoice::New(precedent(1_001, "喝水")), 130);
+    harness.user(UserAction::Complete(object(1)), 140);
+    assert_eq!(harness.state.nodes(&object(1)), Ok(1));
+    assert_eq!(
+        replay(&harness.events).expect("replay generations"),
+        harness.state
+    );
+}
+
+#[test]
+fn duplicate_text_returns_existing_id_and_does_not_modify_the_precedent() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 10);
+    harness.send(1, SignalKind::ReportSuspected, 20);
+    let entry = precedent(1_000, "上厕所");
+    harness.allow(1, PrecedentChoice::New(entry.clone()), 30);
+    harness.send(1, SignalKind::ReportSuspected, 40);
+    let duplicate = harness.command(UserAction::JudgeAllow {
+        target: harness.target(1),
+        precedent: PrecedentChoice::New(precedent(1_001, " 上厕所 ")),
+    });
+    let before = harness.state.clone();
+    assert_eq!(
+        decide(&harness.state, &duplicate, &context(50)),
+        Err(Error::PrecedentTextExists {
+            id: entry.id.clone()
+        })
+    );
+    assert_eq!(harness.state, before);
+    harness.allow(1, PrecedentChoice::Existing(entry.id.clone()), 60);
+    let records = harness.state.precedents(&object(1)).expect("precedents");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].precedent, entry);
+    assert_eq!(records[0].reuse_count, 1);
+}
+
+#[test]
+fn blank_text_invalid_machine_reference_and_reused_ids_fail_without_changes() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 10);
+    harness.send(1, SignalKind::ReportSuspected, 20);
+    for text in ["", " \n\t", "\u{3000}"] {
+        let command = harness.command(UserAction::JudgeAllow {
+            target: harness.target(1),
+            precedent: PrecedentChoice::New(precedent(1_000, text)),
+        });
+        let before = harness.state.clone();
+        assert_eq!(
+            decide(&harness.state, &command, &context(30)),
+            Err(Error::InvalidPrecedentText)
+        );
+        assert_eq!(harness.state, before);
+    }
+    let mut invalid = precedent(1_000, "允许消息");
+    invalid.machine_condition = Some(MachineConditionRef {
+        full_name: "rule/name".to_owned(),
+        version: 0,
+    });
+    let command = harness.command(UserAction::JudgeAllow {
+        target: harness.target(1),
+        precedent: PrecedentChoice::New(invalid),
+    });
+    assert_eq!(
+        decide(&harness.state, &command, &context(40)),
+        Err(Error::InvalidMachineCondition)
+    );
+    harness.allow(1, PrecedentChoice::New(precedent(1_000, "允许消息")), 50);
+    harness.send(1, SignalKind::ReportSuspected, 60);
+    let command = harness.command(UserAction::JudgeAllow {
+        target: harness.target(1),
+        precedent: PrecedentChoice::New(precedent(1_000, "更改旧判例")),
+    });
+    let before = harness.state.clone();
+    assert_eq!(
+        decide(&harness.state, &command, &context(70)),
+        Err(Error::PrecedentIdExists {
+            id: PrecedentId::new(request(1_000))
+        })
+    );
+    assert_eq!(harness.state, before);
+}
+
+#[test]
+fn duplicate_and_old_task_judgments_never_target_a_new_pending_case() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 10);
+    harness.send(1, SignalKind::ReportSuspected, 20);
+    let old = harness.target(1);
+    let command = harness.command(UserAction::JudgeAllow {
+        target: old.clone(),
+        precedent: PrecedentChoice::New(precedent(1_000, "喝水")),
+    });
+    harness.execute(command.clone(), 30);
+    let before = harness.state.clone();
+    assert_eq!(
+        decide(&harness.state, &command, &context(40)),
+        Err(Error::AlreadyJudged {
+            id: old.suspect.clone()
+        })
+    );
+    assert_eq!(harness.state, before);
+    harness.user(UserAction::Complete(object(1)), 50);
+    harness.start(1, 60);
+    harness.send(1, SignalKind::ReportSuspected, 70);
+    let before = harness.state.clone();
+    let stale = harness.command(UserAction::JudgeFail(old.clone()));
+    assert_eq!(
+        decide(&harness.state, &stale, &context(80)),
+        Err(Error::AlreadyJudged { id: old.suspect })
+    );
+    assert_eq!(harness.state, before);
+    assert_eq!(
+        harness
+            .state
+            .pending(&object(1))
+            .expect("pending list")
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn external_reports_retain_evidence_and_cannot_apply_a_judgment_event() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 10);
+    let source = SignalSource::External(
+        "20000000-0000-0000-0000-000000000001"
+            .parse()
+            .expect("source uuid"),
+    );
+    let mut report = harness.signal(1, SignalKind::ReportSuspected, 20);
+    report.source = source.clone();
+    report.evidence = Evidence::External {
+        observation: Observation::Absent,
+    };
+    harness.execute(report.into(), 20);
+    let pending = harness.state.pending(&object(1)).expect("pending list");
+    assert_eq!(pending[0].metadata.source, source);
+    assert_eq!(
+        pending[0].evidence,
+        Evidence::External {
+            observation: Observation::Absent
+        }
+    );
+    assert_eq!(harness.state.nodes(&object(1)), Ok(0));
+    let command = harness.command(UserAction::JudgeAllow {
+        target: harness.target(1),
+        precedent: PrecedentChoice::New(precedent(1_000, "传感器误报")),
+    });
+    let mut forged = decide(&harness.state, &command, &context(30)).expect("user judgment");
+    let Event::JudgedAllow { metadata, .. } = &mut forged[0] else {
+        panic!("allow event")
+    };
+    metadata.source = source;
+    let before = harness.state.clone();
+    assert_eq!(apply(&harness.state, &forged[0]), Err(Error::InvalidEvent));
+    assert_eq!(harness.state, before);
+    harness.execute(command, 30);
+    assert!(matches!(
+        harness.state.chains()[&object(1)].phase,
+        ChainPhase::Running(_)
+    ));
+}
+
+#[test]
+fn reservation_expiry_failure_resets_only_the_reservation_chain() {
+    let mut harness = Harness::default();
+    harness.single_reservation();
+    harness.send(2, SignalKind::Reserve { count: None }, 10);
+    harness.start(1, 20);
+    harness.user(UserAction::Complete(object(1)), 30);
+    let main = harness.state.chains()[&object(1)].clone();
+    harness.send(2, SignalKind::Reserve { count: None }, 100);
+    harness.expire(900_100);
+    assert!(matches!(
+        harness.state.pending(&object(2)).expect("pending list")[0].reason,
+        SuspicionReason::ReservationExpired { .. }
+    ));
+    harness.fail(2, 900_200);
+    assert_eq!(harness.state.nodes(&object(2)), Ok(0));
+    assert_eq!(harness.state.generation(&object(2)), Ok(1));
+    assert_eq!(harness.state.chains()[&object(1)], main);
+    assert!(matches!(
+        harness.state.reservations()[&object(2)].phase,
+        ReservationPhase::Ready
+    ));
+}
+
+#[test]
+fn allowing_expired_reservation_removes_only_that_stage_deadline() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    let mut definition = ReservationDefinition::two_stage(object(2), object(1));
+    definition.stages[1].within = Some(Duration::from_secs(3));
+    harness.user(UserAction::CreateReservation(definition.clone()), 0);
+    harness.send(2, SignalKind::Reserve { count: None }, 100);
+    harness.expire(870_100);
+    harness.allow(
+        2,
+        PrecedentChoice::New(precedent(1_000, "预约到时在室外")),
+        870_200,
+    );
+    let reservation = &harness.state.reservations()[&object(2)];
+    assert_eq!(reservation.definition, definition);
+    let ReservationPhase::Waiting(active) = &reservation.phase else {
+        panic!("allowed reservation")
+    };
+    assert_eq!(active.deadline, None);
+    assert_eq!(active.stage, 0);
+    harness.send(2, SignalKind::Immediate, 871_000);
+    let ReservationPhase::Waiting(active) = &harness.state.reservations()[&object(2)].phase else {
+        panic!("next stage")
+    };
+    assert_eq!(active.deadline, Some(UtcMillis::new(874_000)));
+    harness.start(1, 872_000);
+    assert_eq!(harness.state.nodes(&object(2)), Ok(1));
+    assert_eq!(harness.state.generation(&object(2)), Ok(0));
+}
+
+#[test]
+fn reservation_deadline_joins_existing_pending_reports_and_does_not_repeat() {
+    let mut harness = Harness::default();
+    harness.single_reservation();
+    harness.send(2, SignalKind::Reserve { count: None }, 100);
+    harness.send(2, SignalKind::ReportSuspected, 200);
+    harness.expire(900_100);
+    assert_eq!(
+        harness
+            .state
+            .pending(&object(2))
+            .expect("pending list")
+            .len(),
+        2
+    );
+    let repeated = Command::Deadline(DeadlineCommand {
+        request_uuid: request(900),
+        reservation: object(2),
+        generation: 1,
+        stage: 0,
+    });
+    assert!(
+        decide(&harness.state, &repeated, &context(900_200))
+            .expect("repeat timer")
+            .is_empty()
+    );
+    harness.allow(
+        2,
+        PrecedentChoice::New(precedent(1_000, "允许报告的行为")),
+        900_300,
+    );
+    assert!(matches!(
+        harness.state.reservations()[&object(2)].phase,
+        ReservationPhase::AwaitingJudgment(_)
+    ));
+    harness.allow(
+        2,
+        PrecedentChoice::New(precedent(1_001, "允许本次预约超时")),
+        900_400,
+    );
+    assert!(
+        decide(&harness.state, &repeated, &context(900_500))
+            .expect("expired timer")
+            .is_empty()
+    );
+    harness.start(1, 900_600);
+}
+
+#[test]
+fn unknown_case_wrong_object_and_early_judgment_fail_without_changes() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.user(UserAction::CreateChain(chain(3, TaskSpec::Open)), 0);
+    harness.start(1, 10);
+    harness.send(1, SignalKind::ReportSuspected, 30);
+    let target = harness.target(1);
+    let before = harness.state.clone();
+    let early = harness.command(UserAction::JudgeFail(target.clone()));
+    assert_eq!(
+        decide(&harness.state, &early, &context(20)),
+        Err(Error::TimeOrder)
+    );
+    let mut wrong = target.clone();
+    wrong.object = object(3);
+    let command = harness.command(UserAction::JudgeFail(wrong));
+    assert_eq!(
+        decide(&harness.state, &command, &context(40)),
+        Err(Error::UnknownSuspect { id: target.suspect })
+    );
+    assert_eq!(harness.state, before);
+    assert_eq!(harness.state.nodes(&object(999)), Err(Error::UnknownObject));
+    assert_eq!(
+        harness.state.generation(&object(999)),
+        Err(Error::UnknownObject)
+    );
+    assert_eq!(
+        harness.state.pending(&object(999)),
+        Err(Error::UnknownObject)
+    );
+    assert_eq!(
+        harness.state.precedents(&object(999)),
+        Err(Error::UnknownObject)
+    );
+}
+
+#[test]
+fn chain_reset_requires_its_user_fail_event_and_matching_metadata() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 10);
+    harness.send(1, SignalKind::ReportSuspected, 20);
+    let command = harness.command(UserAction::JudgeFail(harness.target(1)));
+    let events = decide(&harness.state, &command, &context(30)).expect("fail events");
+    assert_eq!(apply(&harness.state, &events[1]), Err(Error::InvalidEvent));
+    let intermediate = apply(&harness.state, &events[0]).expect("record fail decision");
+    let mut forged = events[1].clone();
+    let Event::ChainReset { metadata, .. } = &mut forged else {
+        panic!("reset event")
+    };
+    metadata.request_uuid = request(999);
+    assert_eq!(apply(&intermediate, &forged), Err(Error::InvalidEvent));
+    let reset = apply(&intermediate, &events[1]).expect("matching reset");
+    assert_eq!(reset.generation(&object(1)), Ok(1));
+    assert_eq!(reset.nodes(&object(1)), Ok(0));
+}
+
+#[test]
+fn abandonment_enters_the_same_adjudication_path() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 10);
+    harness.user(UserAction::Abandon(object(1)), 20);
+    assert_eq!(
+        harness.state.pending(&object(1)).expect("pending list")[0].reason,
+        SuspicionReason::Abandoned
+    );
+    harness.allow(1, PrecedentChoice::New(precedent(1_000, "允许中断")), 30);
+    assert!(matches!(
+        harness.state.chains()[&object(1)].phase,
+        ChainPhase::Running(_)
+    ));
+}
+
+fn random(seed: &mut u64) -> u64 {
+    *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+    *seed
+}
+
+fn random_judgment(harness: &mut Harness, id: u64, value: u64, at: i64) {
+    if value.is_multiple_of(3) {
+        harness.fail(id, at);
+    } else {
+        let existing = harness
+            .state
+            .precedents(&object(id))
+            .expect("precedents")
+            .first()
+            .map(|record| record.precedent.id.clone());
+        let choice = if value.is_multiple_of(2)
+            && let Some(id) = existing
+        {
+            PrecedentChoice::Existing(id)
+        } else {
+            PrecedentChoice::New(precedent(
+                10_000 + harness.requests,
+                &format!("允许情况 {}", harness.requests),
+            ))
+        };
+        harness.allow(id, choice, at);
+    }
+}
+
+fn random_main_step(harness: &mut Harness, id: u64, value: u64, at: i64) {
+    match harness.state.chains()[&object(id)].phase.clone() {
+        ChainPhase::Ready => {
+            if id == 1
+                && !matches!(
+                    harness.state.reservations()[&object(2)].phase,
+                    ReservationPhase::Ready
+                )
+            {
+                random_reservation_step(harness, value, at);
+            } else if value.is_multiple_of(4) {
+                let mut definition = harness.state.chains()[&object(id)].definition.clone();
+                definition.marker = format!("标志 {at}");
+                harness.user(UserAction::UpdateChain(definition), at);
+            } else {
+                harness.start(id, at);
+            }
+        }
+        ChainPhase::Running(_) => match value % 3 {
+            0 => {
+                harness.user(UserAction::Complete(object(id)), at);
+            }
+            1 => {
+                harness.user(UserAction::Abandon(object(id)), at);
+            }
+            _ => {
+                harness.send(id, SignalKind::ReportSuspected, at);
+            }
+        },
+        ChainPhase::AwaitingJudgment(_) => {
+            if value.is_multiple_of(5) {
+                harness.send(id, SignalKind::ReportSuspected, at);
+            } else {
+                random_judgment(harness, id, value, at);
+            }
+        }
+    }
+}
+
+fn random_reservation_step(harness: &mut Harness, value: u64, at: i64) {
+    match harness.state.reservations()[&object(2)].phase.clone() {
+        ReservationPhase::Ready => {
+            if matches!(harness.state.chains()[&object(1)].phase, ChainPhase::Ready) {
+                harness.send(2, SignalKind::Reserve { count: None }, at);
+            } else {
+                random_main_step(harness, 1, value, at);
+            }
+        }
+        ReservationPhase::Waiting(active) => {
+            if active
+                .deadline
+                .is_some_and(|deadline| UtcMillis::new(at) >= deadline)
+            {
+                harness.expire(at);
+            } else if value.is_multiple_of(3) {
+                harness.send(2, SignalKind::ReportSuspected, at);
+            } else if active.definition.stages[active.stage].signal == StageSignal::Immediate {
+                harness.send(2, SignalKind::Immediate, at);
+            } else {
+                harness.start(1, at);
+            }
+        }
+        ReservationPhase::AwaitingJudgment(_) => random_judgment(harness, 2, value, at),
+    }
+}
+
+#[test]
+fn deterministic_random_sequences_replay_and_failed_commands_preserve_state() {
+    for initial_seed in 0..8 {
+        let mut seed = initial_seed;
+        let mut harness = Harness::default();
+        harness.single_reservation();
+        harness.user(UserAction::CreateChain(chain(3, TaskSpec::Open)), 0);
+        let mut definition = ReservationDefinition::two_stage(object(2), object(1));
+        definition.stages[0].within = Some(Duration::from_secs(2));
+        definition.stages[1].within = Some(Duration::from_secs(3));
+        harness.user(UserAction::UpdateReservation(definition), 0);
+        for step in 1..=96 {
+            let value = random(&mut seed);
+            let at = step * 1_000;
+            match value % 3 {
+                0 => random_main_step(&mut harness, 1, value, at),
+                1 => random_main_step(&mut harness, 3, value, at),
+                _ => random_reservation_step(&mut harness, value, at),
+            }
+            assert_eq!(
+                replay(&harness.events).expect("replay legal sequence"),
+                harness.state,
+                "seed {initial_seed} step {step}"
+            );
+            let invalid = harness.command(UserAction::Complete(object(999)));
+            let before = harness.state.clone();
+            assert_eq!(
+                decide(&harness.state, &invalid, &context(at)),
+                Err(Error::UnknownObject)
+            );
+            assert_eq!(harness.state, before, "seed {initial_seed} step {step}");
+        }
+        let stored = serde_json::to_vec(&harness.events).expect("serialize sequence");
+        let loaded: Vec<Event> = serde_json::from_slice(&stored).expect("deserialize sequence");
+        assert_eq!(
+            replay(loaded).expect("replay stored sequence"),
+            harness.state
+        );
+    }
 }

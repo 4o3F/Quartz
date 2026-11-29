@@ -1,8 +1,10 @@
 //! 命令校验与事件应用；本模块不读取时钟或持久化数据。
 
 use super::{
-    ActiveReservation, ChainDefinition, ReservationDefinition, ReservationPhase, ReservationState,
-    StageSignal, TaskSpec,
+    ActiveReservation, ChainDefinition, JudgmentTarget, PrecedentChoice, PrecedentId,
+    ReservationDefinition, ReservationPhase, ReservationState, StageSignal, SuspectId,
+    SuspicionReason, TaskSpec,
+    adjudication::{self, Adjudications},
 };
 use crate::signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis};
 use serde::{Deserialize, Serialize};
@@ -54,8 +56,24 @@ pub enum Error {
     UnsupportedSignal,
     #[snafu(display("invalid signal evidence or object"))]
     InvalidSignal,
-    #[snafu(display("adjudication is not implemented"))]
-    AdjudicationNotImplemented,
+    #[snafu(display("precedent text must not be blank"))]
+    InvalidPrecedentText,
+    #[snafu(display("invalid machine condition reference"))]
+    InvalidMachineCondition,
+    #[snafu(display("precedent text already exists as {id}"))]
+    PrecedentTextExists { id: PrecedentId },
+    #[snafu(display("precedent id already exists as {id}"))]
+    PrecedentIdExists { id: PrecedentId },
+    #[snafu(display("precedent {id} is not in the current generation"))]
+    UnknownPrecedent { id: PrecedentId },
+    #[snafu(display("suspected event {id} does not exist"))]
+    UnknownSuspect { id: SuspectId },
+    #[snafu(display("suspected event {id} already exists"))]
+    SuspectExists { id: SuspectId },
+    #[snafu(display("suspected event {id} has already been judged"))]
+    AlreadyJudged { id: SuspectId },
+    #[snafu(display("judgment generation {actual} does not match current generation {expected}"))]
+    StaleGeneration { expected: u64, actual: u64 },
 }
 
 /// 外壳已经解析的逻辑日及 UTC 边界。
@@ -90,7 +108,7 @@ impl Context {
     }
 }
 
-/// 用户入口可发出的命令，裁决变体由 L2 实现。
+/// 用户入口可发出的定义、任务与裁决命令。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserAction {
     CreateChain(ChainDefinition),
@@ -101,8 +119,11 @@ pub enum UserAction {
     ArchiveReservation(ObjectId),
     Complete(ObjectId),
     Abandon(ObjectId),
-    JudgeFail(ObjectId),
-    JudgeAllow { object: ObjectId, text: String },
+    JudgeFail(JudgmentTarget),
+    JudgeAllow {
+        target: JudgmentTarget,
+        precedent: PrecedentChoice,
+    },
 }
 
 /// 仅用户入口构造；信号类型没有到该类型的转换或反序列化实现。
@@ -206,13 +227,17 @@ pub enum Event {
     },
     JudgedFail {
         metadata: EventMetadata,
+        target: JudgmentTarget,
     },
     JudgedAllow {
         metadata: EventMetadata,
-        text: String,
+        target: JudgmentTarget,
+        precedent: PrecedentChoice,
     },
     ChainReset {
         metadata: EventMetadata,
+        target: JudgmentTarget,
+        generation: u64,
     },
 }
 
@@ -235,9 +260,9 @@ impl Event {
             | Self::ReservationFulfilled { metadata, .. }
             | Self::ReservationExpired { metadata, .. }
             | Self::ViolationSuspected { metadata, .. }
-            | Self::JudgedFail { metadata }
+            | Self::JudgedFail { metadata, .. }
             | Self::JudgedAllow { metadata, .. }
-            | Self::ChainReset { metadata } => metadata,
+            | Self::ChainReset { metadata, .. } => metadata,
         }
     }
 }
@@ -262,7 +287,7 @@ pub struct Session {
     pub reservation: Option<ObjectId>,
 }
 
-/// 待裁决时保留任务和节点，等待 L2 的用户裁决。
+/// 待裁决时保留任务和节点。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChainPhase {
     Ready,
@@ -284,8 +309,9 @@ pub struct ChainState {
 /// 多链投影，仅由事件应用修改。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
-    chains: BTreeMap<ObjectId, ChainState>,
-    reservations: BTreeMap<ObjectId, ReservationState>,
+    pub(super) chains: BTreeMap<ObjectId, ChainState>,
+    pub(super) reservations: BTreeMap<ObjectId, ReservationState>,
+    pub(super) adjudications: BTreeMap<ObjectId, Adjudications>,
 }
 
 impl State {
@@ -301,13 +327,13 @@ impl State {
         &self.reservations
     }
 
-    fn chain(&self, id: &ObjectId) -> Result<&ChainState, Error> {
+    pub(super) fn chain(&self, id: &ObjectId) -> Result<&ChainState, Error> {
         let chain = self.chains.get(id).ok_or(Error::UnknownObject)?;
         require_active(chain.status)?;
         Ok(chain)
     }
 
-    fn reservation(&self, id: &ObjectId) -> Result<&ReservationState, Error> {
+    pub(super) fn reservation(&self, id: &ObjectId) -> Result<&ReservationState, Error> {
         let reservation = self.reservations.get(id).ok_or(Error::UnknownObject)?;
         require_active(reservation.status)?;
         Ok(reservation)
@@ -352,11 +378,11 @@ fn require_active(status: DefinitionStatus) -> Result<(), Error> {
     Ok(())
 }
 
-fn next(value: u64) -> Result<u64, Error> {
+pub(super) fn next(value: u64) -> Result<u64, Error> {
     value.checked_add(1).ok_or(Error::Overflow)
 }
 
-fn metadata(
+pub(super) fn metadata(
     object: &ObjectId,
     version: u64,
     request_uuid: &RequestId,
@@ -377,7 +403,7 @@ fn metadata(
 /// 校验命令并返回一组原子提交的事件。
 ///
 /// # Errors
-/// 无效配置、状态冲突、时钟错误或未实现的裁决返回错误；状态保持不变。
+/// 无效配置、状态冲突、无效裁决或时钟错误返回错误；状态保持不变。
 pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec<Event>, Error> {
     context.validate()?;
     let events = match command {
@@ -447,7 +473,7 @@ fn user_events(
             metadata: make(id, state.chain(id)?.configuration_version),
         },
         UserAction::JudgeFail(_) | UserAction::JudgeAllow { .. } => {
-            return Err(Error::AdjudicationNotImplemented);
+            return adjudication::decide(state, command, context);
         }
     };
     Ok(vec![event])
@@ -579,10 +605,20 @@ fn deadline_events(
     context: &Context,
 ) -> Result<Vec<Event>, Error> {
     let reservation = state.reservation(&command.reservation)?;
-    let ReservationPhase::Waiting(active) = &reservation.phase else {
-        return Ok(Vec::new());
+    let active = match &reservation.phase {
+        ReservationPhase::Waiting(active) | ReservationPhase::AwaitingJudgment(active) => active,
+        ReservationPhase::Ready => return Ok(Vec::new()),
     };
-    if active.generation != command.generation || active.stage != command.stage {
+    if active.generation != command.generation
+        || active.stage != command.stage
+        || active.deadline.is_none()
+        || adjudication::has_expiry(
+            state,
+            &command.reservation,
+            command.generation,
+            command.stage,
+        )
+    {
         return Ok(Vec::new());
     }
     Ok(vec![Event::ReservationExpired {
@@ -608,14 +644,14 @@ fn validate_evidence(source: &SignalSource, evidence: &Evidence) -> Result<(), E
     Ok(())
 }
 
-fn version(metadata: &EventMetadata, expected: u64) -> Result<(), Error> {
+pub(super) fn version(metadata: &EventMetadata, expected: u64) -> Result<(), Error> {
     if metadata.configuration_version != expected {
         return Err(Error::InvalidEvent);
     }
     Ok(())
 }
 
-fn user(metadata: &EventMetadata) -> Result<(), Error> {
+pub(super) fn user(metadata: &EventMetadata) -> Result<(), Error> {
     if metadata.source != SignalSource::User || metadata.signal_at.is_some() {
         return Err(Error::InvalidEvent);
     }
@@ -786,8 +822,9 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
             user(metadata)?;
             let chain = state.chain(id)?;
             version(metadata, chain.configuration_version)?;
-            let ChainPhase::Running(session) = &chain.phase else {
-                return Err(Error::NoSession);
+            let session = match &chain.phase {
+                ChainPhase::Running(session) | ChainPhase::AwaitingJudgment(session) => session,
+                ChainPhase::Ready => return Err(Error::NoSession),
             };
             if at < session.started_at {
                 return Err(Error::TimeOrder);
@@ -797,6 +834,12 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
                 .get_mut(id)
                 .ok_or(Error::UnknownObject)?
                 .phase = ChainPhase::AwaitingJudgment(session.clone());
+            adjudication::report(
+                &mut updated,
+                metadata,
+                Evidence::None,
+                SuspicionReason::Abandoned,
+            )?;
         }
         Event::ReservationMade {
             reservation: active,
@@ -870,7 +913,12 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
                 return Err(Error::InvalidEvent);
             }
             let reservation = state.reservation(id)?;
-            let active = waiting(&reservation.phase)?;
+            let active = match &reservation.phase {
+                ReservationPhase::Waiting(active) | ReservationPhase::AwaitingJudgment(active) => {
+                    active
+                }
+                ReservationPhase::Ready => return Err(Error::NoReservation),
+            };
             version(metadata, active.configuration_version)?;
             if active.generation != *generation || active.stage != *stage {
                 return Err(Error::InvalidEvent);
@@ -879,19 +927,32 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
             if at < deadline {
                 return Err(Error::NotDue);
             }
+            if adjudication::has_expiry(state, id, *generation, *stage) {
+                return Err(Error::InvalidEvent);
+            }
             updated
                 .reservations
                 .get_mut(id)
                 .ok_or(Error::UnknownObject)?
                 .phase = ReservationPhase::AwaitingJudgment(active.clone());
+            adjudication::report(
+                &mut updated,
+                metadata,
+                Evidence::None,
+                SuspicionReason::ReservationExpired {
+                    attempt: *generation,
+                    stage: *stage,
+                },
+            )?;
         }
         Event::ViolationSuspected { evidence, .. } => {
             validate_evidence(&metadata.source, evidence)?;
             if let Some(chain) = state.chains.get(id) {
                 require_active(chain.status)?;
                 version(metadata, chain.configuration_version)?;
-                let ChainPhase::Running(session) = &chain.phase else {
-                    return Err(Error::NoSession);
+                let session = match &chain.phase {
+                    ChainPhase::Running(session) | ChainPhase::AwaitingJudgment(session) => session,
+                    ChainPhase::Ready => return Err(Error::NoSession),
                 };
                 if at < session.started_at
                     || (metadata.source == SignalSource::Monitor
@@ -906,7 +967,11 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
                     .phase = ChainPhase::AwaitingJudgment(session.clone());
             } else {
                 let reservation = state.reservation(id)?;
-                let active = waiting(&reservation.phase)?;
+                let active = match &reservation.phase {
+                    ReservationPhase::Waiting(active)
+                    | ReservationPhase::AwaitingJudgment(active) => active,
+                    ReservationPhase::Ready => return Err(Error::NoReservation),
+                };
                 version(metadata, active.configuration_version)?;
                 if at < active.stage_started_at {
                     return Err(Error::TimeOrder);
@@ -917,9 +982,15 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
                     .ok_or(Error::UnknownObject)?
                     .phase = ReservationPhase::AwaitingJudgment(active.clone());
             }
+            adjudication::report(
+                &mut updated,
+                metadata,
+                evidence.clone(),
+                SuspicionReason::Reported,
+            )?;
         }
         Event::JudgedFail { .. } | Event::JudgedAllow { .. } | Event::ChainReset { .. } => {
-            return Err(Error::AdjudicationNotImplemented);
+            return adjudication::apply(state, event);
         }
     }
     Ok(updated)
