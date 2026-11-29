@@ -20,13 +20,32 @@ use strum::{IntoStaticStr, VariantArray};
 #[derive(Debug, snafu::Snafu)]
 #[snafu(display("unknown {enum_name} code {code}"))]
 pub(super) struct DecodeEnumError {
-    pub(super) enum_name: EnumName,
+    pub(super) enum_name: StoredEnumName,
     pub(super) code: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StoredEnumName {
+    Schema(EnumName),
+    ProtocolObjectsKind,
+    ProtocolEventsKind,
+    ProtocolEventsSource,
+}
+
+impl std::fmt::Display for StoredEnumName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Schema(name) => name.fmt(f),
+            Self::ProtocolObjectsKind => f.write_str("protocol_objects.kind"),
+            Self::ProtocolEventsKind => f.write_str("protocol_events.kind"),
+            Self::ProtocolEventsSource => f.write_str("protocol_events.source"),
+        }
+    }
 }
 
 /// Column context attached to unknown integer codes.
 pub(super) trait EnumColumn {
-    const COLUMN: EnumName;
+    const COLUMN: StoredEnumName;
 }
 
 /// Stable encodings and labels derived from each enum's explicit variants.
@@ -97,7 +116,8 @@ pub(crate) enum RunEndReason {
 }
 
 impl EnumColumn for RunEndReason {
-    const COLUMN: EnumName = EnumName::column(schema::capture_runs::end_reason);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::capture_runs::end_reason));
 }
 
 /// Why a UTC-to-monotonic clock segment ended.
@@ -118,7 +138,8 @@ pub(crate) enum ClockEndReason {
 }
 
 impl EnumColumn for ClockEndReason {
-    const COLUMN: EnumName = EnumName::column(schema::clock_segments::end_reason);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::clock_segments::end_reason));
 }
 
 /// Identity used to distinguish an application.
@@ -137,7 +158,8 @@ pub(super) enum ApplicationKind {
 }
 
 impl EnumColumn for ApplicationKind {
-    const COLUMN: EnumName = EnumName::column(schema::applications::kind);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::applications::kind));
 }
 
 /// Whether a foreground interval represents a window or no foreground.
@@ -152,7 +174,8 @@ pub(super) enum IntervalKind {
 }
 
 impl EnumColumn for IntervalKind {
-    const COLUMN: EnumName = EnumName::column(schema::intervals::kind);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::intervals::kind));
 }
 
 /// Why an interval has no foreground window.
@@ -169,7 +192,8 @@ pub(crate) enum NoForegroundReason {
 }
 
 impl EnumColumn for NoForegroundReason {
-    const COLUMN: EnumName = EnumName::column(schema::intervals::no_foreground_reason);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::intervals::no_foreground_reason));
 }
 
 /// Title availability shared by foreground and browser records.
@@ -194,8 +218,9 @@ pub(crate) enum TitleStatus {
 }
 
 impl EnumColumn for TitleStatus {
-    const COLUMN: EnumName =
-        EnumName::SharedColumn(ColumnName::of(schema::intervals::title_status));
+    const COLUMN: StoredEnumName = StoredEnumName::Schema(EnumName::SharedColumn(ColumnName::of(
+        schema::intervals::title_status,
+    )));
 }
 
 /// Privacy level retained for a foreground interval.
@@ -214,7 +239,8 @@ pub(crate) enum CaptureLevel {
 }
 
 impl EnumColumn for CaptureLevel {
-    const COLUMN: EnumName = EnumName::column(schema::intervals::capture_level);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::intervals::capture_level));
 }
 
 /// Boundary that closed a foreground interval.
@@ -247,7 +273,8 @@ pub(crate) enum IntervalEndReason {
 }
 
 impl EnumColumn for IntervalEndReason {
-    const COLUMN: EnumName = EnumName::column(schema::intervals::end_reason);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::intervals::end_reason));
 }
 
 /// State recorded as an availability interval.
@@ -265,7 +292,8 @@ pub(crate) enum AvailabilityReason {
 }
 
 impl EnumColumn for AvailabilityReason {
-    const COLUMN: EnumName = EnumName::column(schema::availability_intervals::reason);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::availability_intervals::reason));
 }
 
 /// Boundary that closed an availability interval.
@@ -289,7 +317,8 @@ pub(crate) enum AvailabilityEndReason {
 }
 
 impl EnumColumn for AvailabilityEndReason {
-    const COLUMN: EnumName = EnumName::column(schema::availability_intervals::end_reason);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::availability_intervals::end_reason));
 }
 
 /// Exception that ended an idle interval early.
@@ -308,7 +337,8 @@ pub(crate) enum IdleException {
 }
 
 impl EnumColumn for IdleException {
-    const COLUMN: EnumName = EnumName::column(schema::availability_intervals::exception);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::availability_intervals::exception));
 }
 
 /// Contribution of a category to focus and distraction totals.
@@ -324,7 +354,8 @@ pub(super) enum CategoryTendency {
 }
 
 impl EnumColumn for CategoryTendency {
-    const COLUMN: EnumName = EnumName::column(schema::categories::tendency);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::categories::tendency));
 }
 
 /// Rule family evaluated by a rule-set tree.
@@ -344,7 +375,8 @@ pub(super) enum RuleSetKind {
 }
 
 impl EnumColumn for RuleSetKind {
-    const COLUMN: EnumName = EnumName::column(schema::rule_sets::kind);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::rule_sets::kind));
 }
 
 /// Whether a rule set is built in or supplied by the user.
@@ -359,7 +391,8 @@ pub(super) enum RuleSetSource {
 }
 
 impl EnumColumn for RuleSetSource {
-    const COLUMN: EnumName = EnumName::column(schema::rule_sets::source);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::rule_sets::source));
 }
 
 /// User annotation applied over a time range.
@@ -381,7 +414,8 @@ pub(super) enum AnnotationKind {
 }
 
 impl EnumColumn for AnnotationKind {
-    const COLUMN: EnumName = EnumName::column(schema::annotations::kind);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::annotations::kind));
 }
 
 /// Built-in annotation label; names are localized only for display.
@@ -395,7 +429,8 @@ pub(super) enum AnnotationLabelPreset {
 }
 
 impl EnumColumn for AnnotationLabelPreset {
-    const COLUMN: EnumName = EnumName::column(schema::annotations::label_preset);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::annotations::label_preset));
 }
 
 /// Fact source whose per-day version invalidates cached results.
@@ -416,7 +451,8 @@ pub(super) enum DataSource {
 }
 
 impl EnumColumn for DataSource {
-    const COLUMN: EnumName = EnumName::column(schema::data_day_versions::source);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::data_day_versions::source));
 }
 
 /// Failure that left a capture interval without trustworthy facts.
@@ -434,7 +470,8 @@ pub(crate) enum GapReason {
 }
 
 impl EnumColumn for GapReason {
-    const COLUMN: EnumName = EnumName::column(schema::capture_gaps::reason);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::capture_gaps::reason));
 }
 
 /// Persisted policy identities; scheduler-only slots have no database code.
@@ -462,7 +499,8 @@ pub(crate) enum TimedPolicyKind {
     Audible = 5,
 }
 impl EnumColumn for TimedPolicyKind {
-    const COLUMN: EnumName = EnumName::column(schema::timed_policies::kind);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::timed_policies::kind));
 }
 #[derive(
     Debug,
@@ -486,7 +524,8 @@ pub(crate) enum PrivacyMode {
     NoTitles = 3,
 }
 impl EnumColumn for PrivacyMode {
-    const COLUMN: EnumName = EnumName::column(schema::timed_policies::privacy_mode);
+    const COLUMN: StoredEnumName =
+        StoredEnumName::Schema(EnumName::column(schema::timed_policies::privacy_mode));
 }
 impl From<quartz_domain::capture::TimedPolicyKind> for TimedPolicyKind {
     fn from(kind: quartz_domain::capture::TimedPolicyKind) -> Self {
@@ -708,3 +747,74 @@ impl IdleException {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
+#[diesel(sql_type = Integer)]
+#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
+#[repr(i32)]
+pub(super) enum ProtocolObjectKind {
+    Chain = 1,
+    Reservation = 2,
+    Policy = 3,
+}
+
+impl EnumColumn for ProtocolObjectKind {
+    const COLUMN: StoredEnumName = StoredEnumName::ProtocolObjectsKind;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
+#[diesel(sql_type = Integer)]
+#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
+#[repr(i32)]
+pub(super) enum ProtocolEventKind {
+    ChainCreated = 1,
+    ChainUpdated = 2,
+    ChainArchived = 3,
+    ReservationCreated = 4,
+    ReservationUpdated = 5,
+    ReservationArchived = 6,
+    SessionStarted = 7,
+    SessionCompleted = 8,
+    SessionAbandoned = 9,
+    ReservationMade = 10,
+    ReservationAdvanced = 11,
+    ReservationFulfilled = 12,
+    ReservationExpired = 13,
+    ViolationSuspected = 14,
+    JudgedFail = 15,
+    JudgedAllow = 16,
+    ChainReset = 17,
+    PolicyCreated = 18,
+    PolicyUpdated = 19,
+    PolicyLit = 20,
+    PoliciesExtinguished = 21,
+    EvidenceRecorded = 22,
+    SettlementDeferred = 23,
+    PolicySettled = 24,
+}
+
+impl EnumColumn for ProtocolEventKind {
+    const COLUMN: StoredEnumName = StoredEnumName::ProtocolEventsKind;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, AsExpression, FromSqlRow)]
+#[diesel(sql_type = Integer)]
+#[derive(IntoPrimitive, TryFromPrimitive, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
+#[repr(i32)]
+pub(super) enum ProtocolEventSource {
+    User = 1,
+    Hotkey = 2,
+    Tray = 3,
+    Cli = 4,
+    Monitor = 5,
+    External = 6,
+}
+
+impl EnumColumn for ProtocolEventSource {
+    const COLUMN: StoredEnumName = StoredEnumName::ProtocolEventsSource;
+}
+
+impl_integer_sql!(ProtocolObjectKind, ProtocolEventKind, ProtocolEventSource);

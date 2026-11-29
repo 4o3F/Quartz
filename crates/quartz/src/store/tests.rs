@@ -77,6 +77,9 @@ fn enum_labels_match_every_rust_enum_exactly() {
         EnumLabel::all::<enums::GapReason>(),
         EnumLabel::all::<enums::TimedPolicyKind>(),
         EnumLabel::all::<enums::PrivacyMode>(),
+        EnumLabel::all::<enums::ProtocolObjectKind>(),
+        EnumLabel::all::<enums::ProtocolEventKind>(),
+        EnumLabel::all::<enums::ProtocolEventSource>(),
     ]
     .into_iter()
     .flatten()
@@ -128,6 +131,9 @@ fn every_enum_code_round_trips() {
     check::<enums::GapReason>();
     check::<enums::TimedPolicyKind>();
     check::<enums::PrivacyMode>();
+    check::<enums::ProtocolObjectKind>();
+    check::<enums::ProtocolEventKind>();
+    check::<enums::ProtocolEventSource>();
 }
 
 #[test]
@@ -268,7 +274,7 @@ fn migration_failure_rolls_back_its_transaction_and_backup_restores() {
             .applied_versions()
             .expect("applied migrations")
             .len(),
-        3
+        4
     );
     drop(failed);
     DataDirectory::new(directory.path())
@@ -929,4 +935,551 @@ fn label_preset_check_rejects_non_note_kinds_and_unknown_codes() {
             "unknown preset {code}"
         );
     }
+}
+
+fn protocol_uuid(value: i64) -> String {
+    format!("00000000-0000-0000-0000-{value:012x}")
+}
+
+fn protocol_object(
+    conn: &mut SqliteConnection,
+    id: i64,
+    kind: enums::ProtocolObjectKind,
+    parent: Option<i64>,
+) {
+    diesel::insert_into(schema::protocol_objects::table)
+        .values(rows::ProtocolObjectsRow {
+            id: Some(id),
+            uuid: protocol_uuid(id),
+            kind,
+            name: format!("object {id}"),
+            config: "{\"version\":1}".to_owned(),
+            parent_id: parent,
+            created_utc_ms: 0,
+            archived: 0,
+        })
+        .execute(conn)
+        .expect("protocol object");
+}
+
+fn protocol_request(conn: &mut SqliteConnection, id: i64) {
+    diesel::insert_into(schema::protocol_requests::table)
+        .values(rows::ProtocolRequestsRow {
+            uuid: protocol_uuid(id),
+            request_hash: "a".repeat(64),
+            receipt: "{\"version\":1}".to_owned(),
+            created_utc_ms: 0,
+            external_source_id: None,
+        })
+        .execute(conn)
+        .expect("protocol request");
+}
+
+fn protocol_event(
+    id: i64,
+    object: i64,
+    kind: enums::ProtocolEventKind,
+    day: Option<&str>,
+) -> rows::ProtocolEventsRow {
+    rows::ProtocolEventsRow {
+        id: Some(id),
+        uuid: protocol_uuid(id + 1000),
+        request_uuid: protocol_uuid(100),
+        object_id: object,
+        kind,
+        at_utc_ms: -id,
+        created_utc_ms: 0,
+        source: enums::ProtocolEventSource::User,
+        external_source_id: None,
+        ref_event_id: None,
+        logical_date: day.map(str::to_owned),
+        payload: "{\"version\":1}".to_owned(),
+    }
+}
+
+fn protocol_fixture() -> SqliteConnection {
+    let mut conn = empty();
+    conn.batch_execute("PRAGMA foreign_keys=ON;")
+        .expect("foreign keys");
+    protocol_object(&mut conn, 1, enums::ProtocolObjectKind::Chain, None);
+    protocol_object(
+        &mut conn,
+        2,
+        enums::ProtocolObjectKind::Reservation,
+        Some(1),
+    );
+    protocol_object(&mut conn, 3, enums::ProtocolObjectKind::Policy, None);
+    protocol_object(&mut conn, 4, enums::ProtocolObjectKind::Policy, Some(3));
+    protocol_request(&mut conn, 100);
+    conn
+}
+
+#[test]
+fn selfreg_migration_keeps_protocol_tables_empty_when_disabled() {
+    let directory = tempfile::tempdir().expect("data directory");
+    let store = Store::open(&DataDirectory::new(directory.path())).expect("startup");
+    let mut conn = store.reader.expect("reader").connection;
+    assert_eq!(
+        schema::protocol_objects::table
+            .count()
+            .get_result::<i64>(&mut conn)
+            .expect("objects"),
+        0
+    );
+    assert_eq!(
+        schema::protocol_events::table
+            .count()
+            .get_result::<i64>(&mut conn)
+            .expect("events"),
+        0
+    );
+    assert_eq!(
+        schema::protocol_requests::table
+            .count()
+            .get_result::<i64>(&mut conn)
+            .expect("requests"),
+        0
+    );
+    assert_eq!(
+        schema::external_sources::table
+            .count()
+            .get_result::<i64>(&mut conn)
+            .expect("sources"),
+        0
+    );
+}
+
+#[test]
+fn selfreg_migration_preserves_existing_rule_sets_and_versions() {
+    let mut conn = SqliteConnection::establish(":memory:").expect("legacy connection");
+    conn.batch_execute(include_str!(
+        "../../migrations/20261116000000_schema_v1/up.sql"
+    ))
+    .expect("schema v1");
+    conn.batch_execute(include_str!(
+        "../../migrations/20261123000000_annotation_label_preset/up.sql"
+    ))
+    .expect("schema v2");
+    conn.batch_execute("PRAGMA foreign_keys=ON; INSERT INTO rule_sets(id,key,kind,source,name,sibling_order,current_version,created_utc_ms) VALUES(1,'user.example',1,2,'example',0,1,42); INSERT INTO rule_set_versions(set_id,version,content,content_hash,created_utc_ms) VALUES(1,1,'{}','legacy-hash',42);").expect("existing rules");
+    conn.transaction::<_, diesel::result::Error, _>(|conn| {
+        conn.batch_execute(include_str!(
+            "../../migrations/20261128000000_selfreg/up.sql"
+        ))
+    })
+    .expect("selfreg migration");
+    let rule = schema::rule_sets::table
+        .select(rows::RuleSetsRow::as_select())
+        .first::<rows::RuleSetsRow>(&mut conn)
+        .expect("retained rule");
+    assert_eq!(
+        (rule.key.as_str(), rule.created_utc_ms, rule.current_version),
+        ("user.example", 42, 1)
+    );
+    let version = schema::rule_set_versions::table
+        .select(rows::RuleSetVersionsRow::as_select())
+        .first::<rows::RuleSetVersionsRow>(&mut conn)
+        .expect("retained version");
+    assert_eq!(
+        (version.content.as_str(), version.content_hash.as_str()),
+        ("{}", "legacy-hash")
+    );
+    let owner = schema::rule_sets::table
+        .select(rows::RuleSetChainRow::as_select())
+        .first::<rows::RuleSetChainRow>(&mut conn)
+        .expect("empty chain ownership");
+    assert_eq!(owner.chain_generation, None);
+    assert_eq!(
+        ConnectionSql::new(&mut conn)
+            .schema_entries()
+            .into_iter()
+            .filter(|e| !e.name.starts_with("__diesel"))
+            .collect::<Vec<_>>(),
+        ConnectionSql::new(&mut empty())
+            .schema_entries()
+            .into_iter()
+            .filter(|e| !e.name.starts_with("__diesel"))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn selfreg_objects_enforce_parent_kinds_cycles_json_and_closed_values() {
+    let mut conn = protocol_fixture();
+    for statement in [
+        "UPDATE protocol_objects SET parent_id=3 WHERE id=2",
+        "UPDATE protocol_objects SET parent_id=1 WHERE id=3",
+        "UPDATE protocol_objects SET parent_id=4 WHERE id=3",
+        "UPDATE protocol_objects SET parent_id=3 WHERE id=3",
+        "UPDATE protocol_objects SET kind=3 WHERE id=1",
+        "UPDATE protocol_objects SET parent_id=NULL WHERE id=2",
+        "UPDATE protocol_objects SET parent_id=999 WHERE id=4",
+        "UPDATE protocol_objects SET kind=0 WHERE id=1",
+        "UPDATE protocol_objects SET archived=2 WHERE id=1",
+        "UPDATE protocol_objects SET uuid='not-a-uuid' WHERE id=1",
+        "UPDATE protocol_objects SET name=' ' WHERE id=1",
+        "UPDATE protocol_objects SET config='{}' WHERE id=1",
+        "UPDATE protocol_objects SET config='[]' WHERE id=1",
+        "UPDATE protocol_objects SET config='invalid' WHERE id=1",
+        "UPDATE protocol_objects SET config='{\"version\":0}' WHERE id=1",
+        "UPDATE protocol_objects SET config='{\"version\":1.5}' WHERE id=1",
+    ] {
+        assert!(
+            conn.batch_execute(statement).is_err(),
+            "must reject {statement}"
+        );
+    }
+    conn.batch_execute("UPDATE protocol_objects SET parent_id=NULL WHERE id=4; UPDATE protocol_objects SET parent_id=4 WHERE id=3;").expect("legal reparenting");
+    let objects = schema::protocol_objects::table
+        .select(rows::ProtocolObjectsRow::as_select())
+        .load::<rows::ProtocolObjectsRow>(&mut conn)
+        .expect("typed objects");
+    assert_eq!(objects.len(), 4);
+}
+
+#[test]
+fn selfreg_precedent_ownership_is_unique_per_chain_generation() {
+    let mut conn = protocol_fixture();
+    let insert = "INSERT INTO rule_sets(id,key,kind,source,name,sibling_order,current_version,chain_id,chain_generation,created_utc_ms) VALUES(10,'user.precedent',4,2,'precedent',0,1,1,0,0)";
+    conn.batch_execute(insert).expect("first chain generation");
+    conn.batch_execute(
+        &insert
+            .replace("10,'user.precedent'", "11,'user.next'")
+            .replace("1,0,0)", "1,1,0)"),
+    )
+    .expect("next generation");
+    for statement in [
+        "UPDATE rule_sets SET chain_generation=NULL WHERE id=10",
+        "UPDATE rule_sets SET chain_generation=-1 WHERE id=10",
+        "UPDATE rule_sets SET chain_generation=0.5 WHERE id=10",
+        "UPDATE rule_sets SET chain_id=NULL WHERE id=10",
+        "UPDATE rule_sets SET chain_id=999 WHERE id=10",
+        "UPDATE rule_sets SET chain_id=3 WHERE id=10",
+        "UPDATE rule_sets SET chain_generation=1 WHERE id=10",
+        "UPDATE rule_sets SET kind=5 WHERE id=10",
+        "UPDATE protocol_objects SET kind=3 WHERE id=1",
+        "UPDATE protocol_objects SET id=99 WHERE id=1",
+        "DELETE FROM protocol_objects WHERE id=1",
+    ] {
+        assert!(
+            conn.batch_execute(statement).is_err(),
+            "must reject {statement}"
+        );
+    }
+    conn.batch_execute("UPDATE rule_sets SET chain_id=2 WHERE id=10; UPDATE rule_sets SET deleted_utc_ms=1 WHERE id=10;").expect("reservation chain owner and deletion");
+    assert!(
+        conn.batch_execute(
+            &insert
+                .replace("10,'user.precedent'", "12,'user.duplicate'")
+                .replace("1,0,0)", "2,0,0)")
+        )
+        .is_err(),
+        "deleted generations remain unique"
+    );
+    conn.batch_execute(
+        "UPDATE rule_sets SET kind=5,chain_id=NULL,chain_generation=NULL WHERE id=10;",
+    )
+    .expect("policy check has no chain generation");
+    let owner = schema::rule_sets::table
+        .filter(schema::rule_sets::id.eq(11))
+        .select(rows::RuleSetChainRow::as_select())
+        .first::<rows::RuleSetChainRow>(&mut conn)
+        .expect("owner projection");
+    assert_eq!((owner.chain_id, owner.chain_generation), (Some(1), Some(1)));
+}
+
+#[test]
+fn selfreg_policy_day_indexes_reject_duplicates_and_invalid_dates() {
+    use enums::ProtocolEventKind::{PolicyLit, PolicySettled};
+    let mut conn = protocol_fixture();
+    let first = protocol_event(1, 3, PolicyLit, Some("2026-11-28"));
+    diesel::insert_into(schema::protocol_events::table)
+        .values(&first)
+        .execute(&mut conn)
+        .expect("first light");
+    for event in [
+        protocol_event(2, 4, PolicyLit, Some("2026-11-28")),
+        protocol_event(2, 4, PolicyLit, None),
+        protocol_event(2, 4, PolicySettled, None),
+        protocol_event(2, 4, PolicyLit, Some("2026-02-30")),
+        protocol_event(2, 4, PolicyLit, Some("2026-13-01")),
+        protocol_event(2, 4, PolicyLit, Some("2026-1-01")),
+        protocol_event(2, 4, PolicyLit, Some("2026-11-28extra")),
+    ] {
+        assert!(
+            diesel::insert_into(schema::protocol_events::table)
+                .values(&event)
+                .execute(&mut conn)
+                .is_err(),
+            "must reject {event:?}"
+        );
+    }
+    for event in [
+        protocol_event(2, 4, PolicyLit, Some("2026-11-29")),
+        protocol_event(3, 3, PolicySettled, Some("2026-11-28")),
+        protocol_event(4, 4, PolicySettled, Some("2026-11-28")),
+    ] {
+        diesel::insert_into(schema::protocol_events::table)
+            .values(&event)
+            .execute(&mut conn)
+            .expect("different day or policy");
+    }
+    assert!(
+        diesel::insert_into(schema::protocol_events::table)
+            .values(protocol_event(5, 3, PolicySettled, Some("2026-11-28")))
+            .execute(&mut conn)
+            .is_err(),
+        "single settlement per policy per day"
+    );
+    let events = schema::protocol_events::table
+        .order(schema::protocol_events::id)
+        .select(rows::ProtocolEventsRow::as_select())
+        .load::<rows::ProtocolEventsRow>(&mut conn)
+        .expect("ordered events");
+    assert!(
+        events
+            .windows(2)
+            .all(|pair| pair[0].at_utc_ms > pair[1].at_utc_ms),
+        "UTC rollback does not affect sequence"
+    );
+    conn.batch_execute("DELETE FROM protocol_events WHERE id=4;")
+        .expect("delete latest event");
+    let mut event = protocol_event(5, 4, PolicySettled, Some("2026-11-28"));
+    event.id = None;
+    let id = diesel::insert_into(schema::protocol_events::table)
+        .values(&event)
+        .returning(schema::protocol_events::id)
+        .get_result::<Option<i64>>(&mut conn)
+        .expect("next event id");
+    assert_eq!(id, Some(5), "deleted event ids are never reused");
+}
+
+#[test]
+fn selfreg_external_ciphertext_and_foreign_keys_preserve_history() {
+    let mut conn = protocol_fixture();
+    let source = rows::ExternalSourcesRow {
+        id: Some(1),
+        uuid: protocol_uuid(200),
+        name: "detector".to_owned(),
+        secret_protected: Some(vec![1, 2, 3, 4]),
+        key_generation: 1,
+        scopes: "{\"version\":1}".to_owned(),
+        rate_limit: "{\"version\":1}".to_owned(),
+        enabled: 1,
+        created_utc_ms: 0,
+        rotated_utc_ms: None,
+        last_seen_utc_ms: None,
+        deleted_utc_ms: None,
+    };
+    diesel::insert_into(schema::external_sources::table)
+        .values(&source)
+        .execute(&mut conn)
+        .expect("protected key blob");
+    for statement in [
+        "UPDATE external_sources SET secret_protected='plaintext' WHERE id=1",
+        "UPDATE external_sources SET secret_protected=X'' WHERE id=1",
+        "UPDATE external_sources SET secret_protected=NULL WHERE id=1",
+        "UPDATE external_sources SET enabled=2 WHERE id=1",
+        "UPDATE external_sources SET key_generation=0 WHERE id=1",
+        "UPDATE external_sources SET key_generation=1.5 WHERE id=1",
+        "UPDATE external_sources SET scopes='{}' WHERE id=1",
+        "UPDATE external_sources SET rate_limit='invalid' WHERE id=1",
+        "UPDATE external_sources SET deleted_utc_ms=1,enabled=0 WHERE id=1",
+    ] {
+        assert!(
+            conn.batch_execute(statement).is_err(),
+            "must reject {statement}"
+        );
+    }
+    conn.batch_execute("UPDATE protocol_requests SET external_source_id=1;")
+        .expect("request origin");
+    let mut first = protocol_event(1, 1, enums::ProtocolEventKind::ViolationSuspected, None);
+    first.source = enums::ProtocolEventSource::External;
+    first.external_source_id = Some(1);
+    diesel::insert_into(schema::protocol_events::table)
+        .values(&first)
+        .execute(&mut conn)
+        .expect("external evidence");
+    let mut second = protocol_event(2, 1, enums::ProtocolEventKind::JudgedAllow, None);
+    second.ref_event_id = Some(1);
+    diesel::insert_into(schema::protocol_events::table)
+        .values(&second)
+        .execute(&mut conn)
+        .expect("user judgment");
+    for statement in [
+        "DELETE FROM protocol_requests",
+        "DELETE FROM protocol_objects WHERE id=1",
+        "UPDATE protocol_events SET object_id=999 WHERE id=1",
+        "UPDATE protocol_events SET request_uuid='missing' WHERE id=1",
+        "UPDATE protocol_events SET ref_event_id=999 WHERE id=2",
+        "UPDATE protocol_events SET external_source_id=999 WHERE id=1",
+        "UPDATE protocol_events SET source=1 WHERE id=1",
+        "UPDATE protocol_events SET source=6 WHERE id=2",
+        "UPDATE protocol_events SET payload='{}' WHERE id=1",
+        "UPDATE protocol_events SET payload='invalid' WHERE id=1",
+        "UPDATE protocol_events SET kind=0 WHERE id=1",
+        "UPDATE protocol_events SET source=7 WHERE id=2",
+    ] {
+        assert!(
+            conn.batch_execute(statement).is_err(),
+            "must reject {statement}"
+        );
+    }
+    conn.batch_execute("UPDATE external_sources SET secret_protected=X'05060708',key_generation=2,rotated_utc_ms=1 WHERE id=1;").expect("rotation fields");
+    let protected = schema::external_sources::table
+        .select(rows::ExternalSourcesRow::as_select())
+        .first::<rows::ExternalSourcesRow>(&mut conn)
+        .expect("typed protected source");
+    assert_eq!(protected.secret_protected, Some(vec![5, 6, 7, 8]));
+    conn.batch_execute(
+        "UPDATE external_sources SET secret_protected=NULL,enabled=0,deleted_utc_ms=2 WHERE id=1;",
+    )
+    .expect("clear deleted credential");
+    assert!(
+        conn.batch_execute("UPDATE external_sources SET enabled=1 WHERE id=1")
+            .is_err(),
+        "deleted source cannot be enabled"
+    );
+    conn.batch_execute("DELETE FROM external_sources;")
+        .expect("source deletion");
+    let event = schema::protocol_events::table
+        .filter(schema::protocol_events::id.eq(1))
+        .select(rows::ProtocolEventsRow::as_select())
+        .first::<rows::ProtocolEventsRow>(&mut conn)
+        .expect("retained evidence");
+    assert_eq!(event.source, enums::ProtocolEventSource::External);
+    assert_eq!(event.external_source_id, None);
+    let request = schema::protocol_requests::table
+        .select(rows::ProtocolRequestsRow::as_select())
+        .first::<rows::ProtocolRequestsRow>(&mut conn)
+        .expect("retained receipt");
+    assert_eq!(request.external_source_id, None);
+    conn.batch_execute("DELETE FROM protocol_events WHERE id=1;")
+        .expect("event deletion");
+    let reference = schema::protocol_events::table
+        .select(schema::protocol_events::ref_event_id)
+        .first::<Option<i64>>(&mut conn)
+        .expect("remaining judgment");
+    assert_eq!(reference, None);
+}
+
+#[test]
+fn selfreg_requests_checks_and_failed_transaction_do_not_leave_partial_writes() {
+    let mut conn = protocol_fixture();
+    for statement in [
+        "UPDATE protocol_requests SET uuid='bad'",
+        "UPDATE protocol_requests SET request_hash='bad'",
+        "UPDATE protocol_requests SET receipt='{}'",
+        "UPDATE protocol_requests SET receipt='null'",
+        "UPDATE protocol_requests SET receipt='invalid'",
+        "INSERT INTO protocol_requests SELECT * FROM protocol_requests",
+    ] {
+        assert!(
+            conn.batch_execute(statement).is_err(),
+            "must reject {statement}"
+        );
+    }
+    let events = schema::protocol_events::table;
+    diesel::insert_into(events)
+        .values(protocol_event(
+            1,
+            3,
+            enums::ProtocolEventKind::PolicyLit,
+            Some("2026-11-28"),
+        ))
+        .execute(&mut conn)
+        .expect("initial event");
+    let before = events
+        .count()
+        .get_result::<i64>(&mut conn)
+        .expect("event count");
+    let result = conn.transaction::<_, diesel::result::Error, _>(|conn| {
+        let request = rows::ProtocolRequestsRow {
+            uuid: protocol_uuid(101),
+            request_hash: "b".repeat(64),
+            receipt: "{\"version\":1}".to_owned(),
+            created_utc_ms: 0,
+            external_source_id: None,
+        };
+        diesel::insert_into(schema::protocol_requests::table)
+            .values(request)
+            .execute(conn)?;
+        let mut event = protocol_event(
+            2,
+            4,
+            enums::ProtocolEventKind::PolicyLit,
+            Some("2026-11-28"),
+        );
+        event.request_uuid = protocol_uuid(101);
+        diesel::insert_into(events).values(event).execute(conn)
+    });
+    assert!(
+        result.is_err(),
+        "duplicate logical-day light rolls back entire request"
+    );
+    assert_eq!(
+        schema::protocol_requests::table
+            .count()
+            .get_result::<i64>(&mut conn)
+            .expect("receipt count"),
+        1
+    );
+    assert_eq!(
+        events
+            .count()
+            .get_result::<i64>(&mut conn)
+            .expect("event count"),
+        before
+    );
+    assert!(
+        ConnectionSql::new(&mut conn)
+            .is_healthy()
+            .expect("foreign keys and integrity")
+    );
+}
+
+#[test]
+fn selfreg_unknown_enum_codes_fail_through_sql_decoding() {
+    #[derive(Debug, QueryableByName)]
+    struct ObjectKind {
+        #[diesel(sql_type=Integer)]
+        value: enums::ProtocolObjectKind,
+    }
+    #[derive(Debug, QueryableByName)]
+    struct EventKind {
+        #[diesel(sql_type=Integer)]
+        value: enums::ProtocolEventKind,
+    }
+    #[derive(Debug, QueryableByName)]
+    struct EventSource {
+        #[diesel(sql_type=Integer)]
+        value: enums::ProtocolEventSource,
+    }
+    let mut conn = empty();
+    for code in [-1, 0, 999] {
+        let query = || diesel::sql_query("SELECT ? AS value").bind::<Integer, _>(code);
+        assert!(matches!(
+            query().get_result::<ObjectKind>(&mut conn),
+            Err(diesel::result::Error::DeserializationError(_))
+        ));
+        assert!(matches!(
+            query().get_result::<EventKind>(&mut conn),
+            Err(diesel::result::Error::DeserializationError(_))
+        ));
+        assert!(matches!(
+            query().get_result::<EventSource>(&mut conn),
+            Err(diesel::result::Error::DeserializationError(_))
+        ));
+    }
+    let object = diesel::sql_query("SELECT 1 AS value")
+        .get_result::<ObjectKind>(&mut conn)
+        .expect("known object kind");
+    let event = diesel::sql_query("SELECT 20 AS value")
+        .get_result::<EventKind>(&mut conn)
+        .expect("known light kind");
+    let source = diesel::sql_query("SELECT 6 AS value")
+        .get_result::<EventSource>(&mut conn)
+        .expect("known external source");
+    assert_eq!(object.value, enums::ProtocolObjectKind::Chain);
+    assert_eq!(event.value, enums::ProtocolEventKind::PolicyLit);
+    assert_eq!(source.value, enums::ProtocolEventSource::External);
 }

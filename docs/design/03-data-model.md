@@ -75,14 +75,14 @@
 
 ### 2.10 自控协议与外部源（M7）
 
-协议规则见 12。下表列出定稿字段；整数主键、枚举、代次、时间戳与布尔值使用 `INTEGER`，UUID、名称、哈希及 JSON 使用 `TEXT`。除注明可空外均为 `NOT NULL`；归档、启用值仅取 0/1，JSON 含 `version` 并校验对应结构。
+协议规则见 12。下表列出定稿字段；整数主键、枚举、代次、时间戳与布尔值使用 `INTEGER`，UUID、名称、哈希及 JSON 使用 `TEXT`，DPAPI 密文使用 `BLOB`。除注明可空外均为 `NOT NULL`；归档、启用值仅取 0/1，JSON 含 `version` 并校验对应结构。
 
 | 表 | 字段、关联与约束 |
 |---|---|
 | `protocol_objects` | `id` 主键，`uuid` 唯一，`kind`（1 主链、2 预约链、3 国策），`name/config/created_utc_ms`，`archived` 默认 0；可空 `parent_id` 引用本表，预约链归属主链，国策形成无环树 |
 | `protocol_events` | `id` 为 `INTEGER PRIMARY KEY AUTOINCREMENT`，`uuid` 唯一；`request_uuid` 引用请求表，`object_id` 引用对象表；`kind/at_utc_ms/created_utc_ms/source/payload`；可空 `external_source_id` 引用外部源、`ref_event_id` 引用本表，均 `ON DELETE SET NULL`；可空 `logical_date` 为固定格式日期文本 |
 | `protocol_requests` | `uuid` 主键，`request_hash/receipt/created_utc_ms`；可空 `external_source_id` 引用外部源，`ON DELETE SET NULL`；回执仅存结果标识、事件序号与状态版本，不复制证据、目标声明或判例正文 |
-| `external_sources` | `id` 主键，`source_id` 唯一，`name/secret_hash/key_generation/scopes/rate_limit/enabled/created_utc_ms`；`key_generation` 从 1 递增，`enabled` 默认 1；可空 `last_seen_utc_ms`；作用域与速率配置为版本化 JSON |
+| `external_sources` | `id` 主键，`uuid` 唯一（对外为 `source_id`），`name/secret_protected/key_generation/scopes/rate_limit/enabled/created_utc_ms`；`secret_protected` 为 Windows DPAPI（CurrentUser）加密密钥的 BLOB，仅删除后可空，删除时置 `NULL` 并停用；`key_generation` 从 1 递增，`enabled` 默认 1；可空 `rotated_utc_ms/last_seen_utc_ms/deleted_utc_ms`；作用域与速率配置为版本化 JSON |
 | `rule_sets` 增列 | 可空 `chain_generation`；kind 4 必填 `chain_id` 和非负代次，组合唯一且归属主链或预约链；其他 kind 的 `chain_generation` 为空，所有权在写入时校验 |
 
 `protocol_objects.config` 保存自定义标志、任务规格与可观测性、单元类型、分组元数与有限组级要求、合成目标；预约阶段与参数规则属于预约链配置。创建、修改与归档同时追加定义事件，历史回放使用事件中的配置快照，不依赖对象表当前值。
@@ -93,7 +93,7 @@
 
 数据库线程在一个事务中写请求、协议事件、对象定义和可选判例版本，成功后才发布内存状态与规则快照。`request_hash` 绑定操作、稳定来源及业务内容；鉴权时间戳和签名不进入业务摘要，以便重新签名重试。相同 UUID 与摘要返回原回执，异内容拒绝；当前源鉴权、作用域和启停状态须先校验。
 
-外部源随机密钥仅首次展示，表中只存哈希；HMAC 验签密钥保存方案在 04 第 6.7 节列为实施前待定项。轮换提升密钥代次并立即撤销旧凭据；删除源清除其密钥哈希与配置，协议事件和回执中的源外键置空。
+外部源随机密钥仅创建或轮换时展示一次；使用 Windows DPAPI（CurrentUser）加密后写入 `secret_protected` BLOB，数据库不存明文。HMAC-SHA256 使用解密后的原始密钥验签；解密失败时拒绝接纳信号。轮换在同一事务中替换密文、提升密钥代次并记录轮换时间，旧凭据立即失效；删除源清除其密文与配置，协议事件和回执中的源外键置空。迁移仅创建存储结构，DPAPI 加解密在外部源接纳单元实施。
 
 派生状态仅保存在内存，以最后事件序号和回放版本标识；重启、删除与回放版本改变时重建，不建立派生缓存表。`selfreg.enabled` 默认 false，未启用时不创建协议对象、事件、请求或外部源记录。
 

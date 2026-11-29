@@ -151,6 +151,23 @@ diesel::table! {
 }
 
 diesel::table! {
+    external_sources (id) {
+        id -> Nullable<BigInt>,
+        uuid -> Text,
+        name -> Text,
+        secret_protected -> Nullable<Binary>,
+        key_generation -> BigInt,
+        scopes -> Text,
+        rate_limit -> Text,
+        enabled -> Integer,
+        created_utc_ms -> BigInt,
+        rotated_utc_ms -> Nullable<BigInt>,
+        last_seen_utc_ms -> Nullable<BigInt>,
+        deleted_utc_ms -> Nullable<BigInt>,
+    }
+}
+
+diesel::table! {
     ingest_receipts (stream_id, epoch, message_seq) {
         stream_id -> BigInt,
         epoch -> BigInt,
@@ -189,6 +206,46 @@ diesel::table! {
 }
 
 diesel::table! {
+    protocol_events (id) {
+        id -> Nullable<BigInt>,
+        uuid -> Text,
+        request_uuid -> Text,
+        object_id -> BigInt,
+        kind -> Integer,
+        at_utc_ms -> BigInt,
+        created_utc_ms -> BigInt,
+        source -> Integer,
+        external_source_id -> Nullable<BigInt>,
+        ref_event_id -> Nullable<BigInt>,
+        logical_date -> Nullable<Text>,
+        payload -> Text,
+    }
+}
+
+diesel::table! {
+    protocol_objects (id) {
+        id -> Nullable<BigInt>,
+        uuid -> Text,
+        kind -> Integer,
+        name -> Text,
+        config -> Text,
+        parent_id -> Nullable<BigInt>,
+        created_utc_ms -> BigInt,
+        archived -> Integer,
+    }
+}
+
+diesel::table! {
+    protocol_requests (uuid) {
+        uuid -> Text,
+        request_hash -> Text,
+        receipt -> Text,
+        created_utc_ms -> BigInt,
+        external_source_id -> Nullable<BigInt>,
+    }
+}
+
+diesel::table! {
     rule_set_versions (set_id, version) {
         set_id -> BigInt,
         version -> BigInt,
@@ -215,6 +272,7 @@ diesel::table! {
         current_version -> BigInt,
         chain_id -> Nullable<BigInt>,
         created_utc_ms -> BigInt,
+        chain_generation -> Nullable<BigInt>,
     }
 }
 
@@ -294,6 +352,10 @@ diesel::joinable!(intervals -> capture_runs (run_id));
 diesel::joinable!(intervals -> clock_segments (clock_segment_id));
 diesel::joinable!(intervals -> titles (title_id));
 diesel::joinable!(intervals -> window_instances (window_instance_id));
+diesel::joinable!(protocol_events -> external_sources (external_source_id));
+diesel::joinable!(protocol_events -> protocol_objects (object_id));
+diesel::joinable!(protocol_events -> protocol_requests (request_uuid));
+diesel::joinable!(protocol_requests -> external_sources (external_source_id));
 diesel::joinable!(rule_set_versions -> rule_sets (set_id));
 diesel::joinable!(timed_policies -> applications (application_id));
 diesel::joinable!(web_intervals -> browser_streams (stream_id));
@@ -316,8 +378,12 @@ diesel::allow_tables_to_appear_in_same_query!(
     deletion_barriers,
     domains,
     enum_labels,
+    external_sources,
     ingest_receipts,
     intervals,
+    protocol_events,
+    protocol_objects,
+    protocol_requests,
     rule_set_versions,
     rule_sets,
     settings,

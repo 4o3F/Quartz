@@ -276,3 +276,75 @@ pub(super) struct TimedPoliciesRow {
     pub started_utc_ms: i64,
     pub until_utc_ms: i64,
 }
+
+#[derive(Debug, Clone, Queryable, Selectable, Insertable, AsChangeset)]
+#[diesel(table_name = super::schema::protocol_objects)]
+#[diesel(check_for_backend(Sqlite))]
+pub(super) struct ProtocolObjectsRow {
+    pub id: Option<i64>,
+    pub uuid: String,
+    pub kind: super::enums::ProtocolObjectKind,
+    pub name: String,
+    pub config: String,
+    pub parent_id: Option<i64>,
+    pub created_utc_ms: i64,
+    pub archived: i32,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Insertable, AsChangeset)]
+#[diesel(table_name = super::schema::protocol_events)]
+#[diesel(check_for_backend(Sqlite))]
+pub(super) struct ProtocolEventsRow {
+    pub id: Option<i64>,
+    pub uuid: String,
+    pub request_uuid: String,
+    pub object_id: i64,
+    pub kind: super::enums::ProtocolEventKind,
+    pub at_utc_ms: i64,
+    pub created_utc_ms: i64,
+    pub source: super::enums::ProtocolEventSource,
+    pub external_source_id: Option<i64>,
+    pub ref_event_id: Option<i64>,
+    pub logical_date: Option<String>,
+    pub payload: String,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Insertable, AsChangeset)]
+#[diesel(table_name = super::schema::protocol_requests)]
+#[diesel(primary_key(uuid))]
+#[diesel(check_for_backend(Sqlite))]
+pub(super) struct ProtocolRequestsRow {
+    pub uuid: String,
+    pub request_hash: String,
+    pub receipt: String,
+    pub created_utc_ms: i64,
+    pub external_source_id: Option<i64>,
+}
+
+#[derive(Clone, Queryable, Selectable, Insertable, AsChangeset)]
+#[diesel(table_name = super::schema::external_sources)]
+#[diesel(check_for_backend(Sqlite))]
+pub(super) struct ExternalSourcesRow {
+    pub id: Option<i64>,
+    pub uuid: String,
+    pub name: String,
+    pub secret_protected: Option<Vec<u8>>,
+    pub key_generation: i64,
+    pub scopes: String,
+    pub rate_limit: String,
+    pub enabled: i32,
+    pub created_utc_ms: i64,
+    pub rotated_utc_ms: Option<i64>,
+    pub last_seen_utc_ms: Option<i64>,
+    pub deleted_utc_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Insertable, AsChangeset)]
+#[diesel(table_name = rule_sets)]
+#[diesel(treat_none_as_null = true)]
+#[diesel(check_for_backend(Sqlite))]
+pub(super) struct RuleSetChainRow {
+    pub id: Option<i64>,
+    pub chain_id: Option<i64>,
+    pub chain_generation: Option<i64>,
+}

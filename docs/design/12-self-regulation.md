@@ -91,7 +91,7 @@ quartz-ui
 | `protocol_objects` | `id` 整数主键、`uuid` 唯一、`kind`（1 主链、2 预约链、3 国策）、`name`、`config`、可空 `parent_id`、`created_utc_ms`、`archived`；预约链的父对象为主链，国策的父对象为国策 |
 | `protocol_events` | `id` 自增整数主键、`uuid` 唯一、`request_uuid`、`object_id`、`kind`、`at_utc_ms`、`created_utc_ms`、`source`、可空 `external_source_id/ref_event_id/logical_date`、`payload`；索引覆盖对象顺序和 UTC 范围 |
 | `protocol_requests` | `uuid` 主键、`request_hash`、`receipt`、`created_utc_ms`、可空 `external_source_id`；同请求与事件原子提交，同 UUID 异内容拒绝 |
-| `external_sources` | `id` 整数主键、`source_id` 唯一、`name`、`secret_hash`、`key_generation`、`scopes`、`rate_limit`、`enabled`、`created_utc_ms`、可空 `last_seen_utc_ms`；随机密钥仅首次展示，验签密钥方案见 04 第 6.7 节 |
+| `external_sources` | `id` 整数主键、`source_id` 唯一、`name`、`secret_protected`（DPAPI CurrentUser 密文 BLOB，不存明文）、`key_generation`、`scopes`、`rate_limit`、`enabled`、`created_utc_ms`、可空 `last_seen_utc_ms`；随机密钥仅首次展示，验签时解密后计算 HMAC，见 04 第 6.7 节 |
 | `rule_sets` 增列 | `chain_generation`；kind 4 的 `chain_id` 与代次必填且组合唯一，其他 kind 的 `chain_generation` 为空 |
 
 链定义的 `config` 保存标志说明、固定时长或开放式任务、电脑可观测性、单元类型、分组元数、有限组级要求和类型合成目标。预约链配置保存阶段、信号、期限与参数到任务规格的有限计算规则；单级默认 15 分钟，两级可采用 14 分 30 秒后转为“尽快开始”的约定，未设置硬期限的阶段不自动生成超时。类型标签由用户定义。

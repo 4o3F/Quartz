@@ -1,6 +1,6 @@
 --- schema.rs
 +++ schema.rs
-@@ -5,14 +5,14 @@
+@@ -5,13 +5,13 @@
          id -> Nullable<BigInt>,
          uuid -> Text,
          kind -> Integer,
@@ -18,7 +18,6 @@
          label_preset -> Nullable<Integer>,
      }
  }
- 
 @@ -25,7 +25,7 @@
          aumid -> Nullable<Text>,
          exe_name -> Nullable<Text>,
@@ -152,7 +151,26 @@
      }
  }
  
-@@ -153,9 +153,9 @@
+@@ -156,23 +156,23 @@
+         uuid -> Text,
+         name -> Text,
+         secret_protected -> Nullable<Binary>,
+-        key_generation -> Integer,
++        key_generation -> BigInt,
+         scopes -> Text,
+         rate_limit -> Text,
+         enabled -> Integer,
+-        created_utc_ms -> Integer,
+-        rotated_utc_ms -> Nullable<Integer>,
+-        last_seen_utc_ms -> Nullable<Integer>,
+-        deleted_utc_ms -> Nullable<Integer>,
++        created_utc_ms -> BigInt,
++        rotated_utc_ms -> Nullable<BigInt>,
++        last_seen_utc_ms -> Nullable<BigInt>,
++        deleted_utc_ms -> Nullable<BigInt>,
+     }
+ }
+ 
  diesel::table! {
      ingest_receipts (stream_id, epoch, message_seq) {
          stream_id -> BigInt,
@@ -165,7 +183,7 @@
          outcome -> Integer,
      }
  }
-@@ -164,7 +164,7 @@
+@@ -181,7 +181,7 @@
      intervals (id) {
          id -> Nullable<BigInt>,
          run_id -> BigInt,
@@ -174,7 +192,7 @@
          clock_segment_id -> BigInt,
          kind -> Integer,
          no_foreground_reason -> Nullable<Integer>,
-@@ -176,14 +176,14 @@
+@@ -193,14 +193,14 @@
          privacy_rule_id -> Nullable<Text>,
          privacy_label_key -> Nullable<Text>,
          privacy_label -> Nullable<Text>,
@@ -197,7 +215,36 @@
          end_reason -> Nullable<Integer>,
      }
  }
-@@ -191,12 +191,12 @@
+@@ -212,8 +212,8 @@
+         request_uuid -> Text,
+         object_id -> BigInt,
+         kind -> Integer,
+-        at_utc_ms -> Integer,
+-        created_utc_ms -> Integer,
++        at_utc_ms -> BigInt,
++        created_utc_ms -> BigInt,
+         source -> Integer,
+         external_source_id -> Nullable<BigInt>,
+         ref_event_id -> Nullable<BigInt>,
+@@ -230,7 +230,7 @@
+         name -> Text,
+         config -> Text,
+         parent_id -> Nullable<BigInt>,
+-        created_utc_ms -> Integer,
++        created_utc_ms -> BigInt,
+         archived -> Integer,
+     }
+ }
+@@ -240,7 +240,7 @@
+         uuid -> Text,
+         request_hash -> Text,
+         receipt -> Text,
+-        created_utc_ms -> Integer,
++        created_utc_ms -> BigInt,
+         external_source_id -> Nullable<BigInt>,
+     }
+ }
+@@ -248,12 +248,12 @@
  diesel::table! {
      rule_set_versions (set_id, version) {
          set_id -> BigInt,
@@ -213,7 +260,7 @@
      }
  }
  
-@@ -207,14 +207,14 @@
+@@ -264,15 +264,15 @@
          kind -> Integer,
          parent_id -> Nullable<BigInt>,
          source -> Integer,
@@ -226,15 +273,17 @@
 -        current_version -> Integer,
 -        chain_id -> Nullable<Integer>,
 -        created_utc_ms -> Integer,
+-        chain_generation -> Nullable<Integer>,
 +        deleted_utc_ms -> Nullable<BigInt>,
 +        sibling_order -> BigInt,
 +        current_version -> BigInt,
 +        chain_id -> Nullable<BigInt>,
 +        created_utc_ms -> BigInt,
++        chain_generation -> Nullable<BigInt>,
      }
  }
  
-@@ -227,11 +227,11 @@
+@@ -285,11 +285,11 @@
  
  diesel::table! {
      timed_policies (kind) {
@@ -249,7 +298,7 @@
      }
  }
  
-@@ -247,16 +247,16 @@
+@@ -305,16 +305,16 @@
          id -> Nullable<BigInt>,
          stream_id -> BigInt,
          interval_id -> BigInt,
@@ -272,7 +321,7 @@
          audible -> Integer,
          link_status -> Integer,
          web_level -> Integer,
-@@ -271,14 +271,14 @@
+@@ -329,14 +329,14 @@
          id -> Nullable<BigInt>,
          run_id -> BigInt,
          app_id -> BigInt,
@@ -294,3 +343,34 @@
      }
  }
  
+@@ -366,4 +366,29 @@
+ diesel::joinable!(window_instances -> capture_runs (run_id));
+ 
+ diesel::allow_tables_to_appear_in_same_query!(
+-    annotations,applications,availability_intervals,browser_streams,capture_gaps,capture_runs,categories,clock_segments,data_day_versions,deletion_barriers,domains,enum_labels,external_sources,ingest_receipts,intervals,protocol_events,protocol_objects,protocol_requests,rule_set_versions,rule_sets,settings,timed_policies,titles,web_intervals,window_instances,);
++    annotations,
++    applications,
++    availability_intervals,
++    browser_streams,
++    capture_gaps,
++    capture_runs,
++    categories,
++    clock_segments,
++    data_day_versions,
++    deletion_barriers,
++    domains,
++    enum_labels,
++    external_sources,
++    ingest_receipts,
++    intervals,
++    protocol_events,
++    protocol_objects,
++    protocol_requests,
++    rule_set_versions,
++    rule_sets,
++    settings,
++    timed_policies,
++    titles,
++    web_intervals,
++    window_instances,
++);
