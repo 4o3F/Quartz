@@ -1,0 +1,75 @@
+use super::{Reply, bad, error};
+use crate::core::app::{SelfregAction, SelfregPort};
+use quartz_protocol as wire;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "op", content = "body")]
+pub(crate) enum WriteRequest {
+    Create(wire::PolicyCreateRequest),
+    Update(wire::PolicyUpdateRequest),
+    Archive(wire::PolicyArchiveRequest),
+    Light(wire::PolicyLightRequest),
+    Extinguish(wire::PolicyExtinguishRequest),
+    Settle(wire::PolicySettleRequest),
+}
+impl WriteRequest {
+    pub(crate) fn decode(
+        op: wire::Op,
+        body: serde_json::Value,
+    ) -> Result<Self, wire::ProtocolError> {
+        match op {
+            wire::Op::PolicyCreate => serde_json::from_value(body).map(Self::Create),
+            wire::Op::PolicyUpdate => serde_json::from_value(body).map(Self::Update),
+            wire::Op::PolicyArchive => serde_json::from_value(body).map(Self::Archive),
+            wire::Op::PolicyLight => serde_json::from_value(body).map(Self::Light),
+            wire::Op::PolicyExtinguish => serde_json::from_value(body).map(Self::Extinguish),
+            wire::Op::PolicySettle => serde_json::from_value(body).map(Self::Settle),
+            _ => return Err(error(wire::ErrorKind::UnknownOp)),
+        }
+        .map_err(bad)
+    }
+    pub(crate) fn identity(&self) -> (&wire::SelfregRequestUuid, wire::SelfregVersion) {
+        match self {
+            Self::Create(r) => (&r.request_uuid, r.expected_version),
+            Self::Update(r) => (&r.request_uuid, r.expected_version),
+            Self::Archive(r) => (&r.request_uuid, r.expected_version),
+            Self::Light(r) => (&r.request_uuid, r.expected_version),
+            Self::Extinguish(r) => (&r.request_uuid, r.expected_version),
+            Self::Settle(r) => (&r.request_uuid, r.expected_version),
+        }
+    }
+}
+#[derive(Debug)]
+pub(crate) struct WriteCall {
+    pub request: WriteRequest,
+    pub reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>,
+}
+#[derive(Debug)]
+pub(crate) struct EvaluateCall {
+    pub request: wire::PolicyEvaluateRequest,
+    pub reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>,
+}
+impl SelfregPort {
+    pub(crate) fn policy(&self, request: WriteRequest) -> Result<Reply, wire::ProtocolError> {
+        let (reply, received) = tokio::sync::oneshot::channel();
+        self.submit(SelfregAction::Policy(Box::new(WriteCall {
+            request,
+            reply,
+        })))
+        .map_err(|_| error(wire::ErrorKind::Busy))?;
+        Ok(received)
+    }
+    pub(crate) fn evaluate_policy(
+        &self,
+        request: wire::PolicyEvaluateRequest,
+    ) -> Result<Reply, wire::ProtocolError> {
+        let (reply, received) = tokio::sync::oneshot::channel();
+        self.submit(SelfregAction::PolicyEvaluate(Box::new(EvaluateCall {
+            request,
+            reply,
+        })))
+        .map_err(|_| error(wire::ErrorKind::Busy))?;
+        Ok(received)
+    }
+}

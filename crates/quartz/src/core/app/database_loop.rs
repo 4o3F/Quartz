@@ -393,6 +393,14 @@ impl DatabaseLoop {
                     kind: quartz_protocol::ErrorKind::BadRequest,
                 })
             }
+            SelfregAction::Policy(call) => {
+                let _ = call.reply.send(Err(crate::ipc::selfreg::error(
+                    quartz_protocol::ErrorKind::BadRequest,
+                )));
+                Err(selfreg::Error::Focus {
+                    kind: quartz_protocol::ErrorKind::BadRequest,
+                })
+            }
             SelfregAction::FocusPreview(call) => {
                 let crate::ipc::selfreg::focus::PreviewCall { request, reply } = *call;
                 let result = self.selfreg_context().and_then(|context| {
@@ -419,12 +427,61 @@ impl DatabaseLoop {
                     None,
                 ))
             }
+            SelfregAction::PolicyEvaluate(call) => {
+                let crate::ipc::selfreg::policy::EvaluateCall { request, reply } = *call;
+                let result = self.selfreg_context().and_then(|context| {
+                    let zone = crate::query::RunQueryError::system_time_zone(
+                        jiff::tz::TimeZone::try_system,
+                    )
+                    .map_err(|source| selfreg::Error::PolicyQuery { source })?;
+                    self.selfreg
+                        .as_ref()
+                        .ok_or(selfreg::Error::Disabled)?
+                        .policy_evaluation(request, &context, zone)
+                });
+                match result {
+                    Ok(input) => {
+                        self.runner
+                            .start_policy(
+                                &mut self.store,
+                                self.selfreg.as_ref().ok_or(selfreg::Error::Disabled)?,
+                                input,
+                                self.registry.snapshots().load(),
+                                reply,
+                            )
+                            .map_err(|source| selfreg::Error::PolicyQuery { source })?;
+                    }
+                    Err(error) => {
+                        let _ = reply.send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                    }
+                }
+                Ok((
+                    SelfregResponse::State {
+                        mode: Enablement::Enabled,
+                        version: 0,
+                    },
+                    None,
+                ))
+            }
             SelfregAction::Read(call) => {
                 let crate::ipc::selfreg::ReadCall { request, reply } = *call;
                 let result = self
                     .selfreg_context()
                     .map_err(crate::ipc::selfreg::internal)
                     .and_then(|context| {
+                        if let crate::ipc::selfreg::ReadRequest::Preview(request) = request {
+                            return self
+                                .selfreg
+                                .as_mut()
+                                .ok_or_else(|| {
+                                    crate::ipc::selfreg::error(
+                                        quartz_protocol::ErrorKind::SelfregDisabled,
+                                    )
+                                })?
+                                .preview_policy(request, &context)
+                                .map_err(crate::ipc::selfreg::focus::protocol_error)
+                                .and_then(crate::ipc::selfreg::json);
+                        }
                         let snapshot = self
                             .selfreg
                             .as_ref()
@@ -650,7 +707,7 @@ impl DatabaseLoop {
                 return Ok(());
             }
         }
-        let focus = match request.action {
+        let (focus, policy) = match request.action {
             super::SelfregAction::Focus(call) => {
                 match super::selfreg::Selfreg::wire_request(call.request.clone()) {
                     Ok(command) => {
@@ -663,11 +720,25 @@ impl DatabaseLoop {
                         return Ok(());
                     }
                 }
-                Some(call)
+                (Some(call), None)
+            }
+            super::SelfregAction::Policy(call) => {
+                match super::selfreg::Selfreg::policy_request(call.request.clone()) {
+                    Ok(command) => {
+                        request.action = super::SelfregAction::Execute(Box::new(command))
+                    }
+                    Err(error) => {
+                        let _ = call
+                            .reply
+                            .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                        return Ok(());
+                    }
+                }
+                (None, Some(call))
             }
             other => {
                 request.action = other;
-                None
+                (None, None)
             }
         };
         self.store.limit_write_wait(COMMIT_HEADROOM);
@@ -692,6 +763,17 @@ impl DatabaseLoop {
                     };
                     let _ = call.reply.send(value);
                 }
+                if let Some(call) = policy {
+                    let value = match &response {
+                        super::SelfregResponse::Receipt(receipt) if published.is_ok() => {
+                            super::selfreg::policy::response(receipt)
+                        }
+                        _ => Err(crate::ipc::selfreg::error(
+                            quartz_protocol::ErrorKind::Internal,
+                        )),
+                    };
+                    let _ = call.reply.send(value);
+                }
                 let _ = request.reply.try_send(Ok(response));
                 published?;
             }
@@ -699,6 +781,10 @@ impl DatabaseLoop {
                 let committed_failure =
                     matches!(error, super::selfreg::Error::PublishCommitted { .. });
                 if let Some(call) = focus {
+                    let _ = call
+                        .reply
+                        .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                } else if let Some(call) = policy {
                     let _ = call
                         .reply
                         .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));

@@ -555,7 +555,13 @@ pub(crate) fn save_objects(
             &policy.definition.name,
             &serde_json::to_string(&policy.definition)?,
             parent,
-            (ctdp::DefinitionStatus::Active, at),
+            (
+                match policy.status {
+                    rsip::PolicyStatus::Active => ctdp::DefinitionStatus::Active,
+                    rsip::PolicyStatus::Archived => ctdp::DefinitionStatus::Archived,
+                },
+                at,
+            ),
         )?;
     }
     Ok(())

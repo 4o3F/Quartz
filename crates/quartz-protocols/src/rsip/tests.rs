@@ -871,3 +871,58 @@ fn deterministic_random_sequences_replay_and_failures_preserve_state() {
         );
     }
 }
+
+#[test]
+fn archive_is_replayable_and_prevents_update_and_light() {
+    let mut harness = Harness::default();
+    harness.create(1);
+    harness.user(UserAction::Archive(object(1)), &context(0, 1));
+    assert_eq!(
+        harness.state.policy(&object(1)).expect("policy").status,
+        PolicyStatus::Archived
+    );
+    assert_eq!(replay(&harness.events).expect("replay"), harness.state);
+    for action in [
+        UserAction::Update(definition(1)),
+        UserAction::Light {
+            policy: object(1),
+            parent: None,
+        },
+        UserAction::Archive(object(1)),
+    ] {
+        let command = harness.command(action);
+        assert_eq!(
+            decide(&harness.state, &command, &context(0, 2)),
+            Err(Error::Archived)
+        );
+    }
+}
+
+#[test]
+fn archive_requires_explicit_extinguish_and_old_events_remain_readable() {
+    let mut harness = Harness::default();
+    harness.create(1);
+    harness.user(UserAction::Update(definition(1)), &context(0, 1));
+    harness.light(1, None, 0);
+    let command = harness.command(UserAction::Archive(object(1)));
+    assert_eq!(
+        decide(&harness.state, &command, &context(0, 11)),
+        Err(Error::AlreadyLit)
+    );
+    for event in &harness.events {
+        let mut value = serde_json::to_value(event).expect("encode");
+        value.as_object_mut().expect("object").remove("status");
+        value.as_object_mut().expect("object").remove("explanation");
+        assert_eq!(
+            serde_json::from_value::<Event>(value).expect("old payload"),
+            *event
+        );
+    }
+    let preview = harness
+        .state
+        .preview_extinguish(&object(1))
+        .expect("preview");
+    harness.user(UserAction::Extinguish(preview), &context(0, 12));
+    harness.user(UserAction::Archive(object(1)), &context(0, 13));
+    assert_eq!(replay(&harness.events).expect("replay"), harness.state);
+}

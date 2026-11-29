@@ -1,0 +1,687 @@
+use super::*;
+use crate::ipc::selfreg::{focus::protocol_error, policy::WriteRequest};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+fn now(at: i64) -> ctdp::Context {
+    let index = at / 86_400_000;
+    ctdp::Context {
+        at: UtcMillis::new(at),
+        logical_day: ctdp::LogicalDay {
+            date: format!("1970-01-{:02}", index + 1),
+            start: UtcMillis::new(index * 86_400_000),
+            end: UtcMillis::new((index + 1) * 86_400_000),
+        },
+    }
+}
+fn logical_day(index: i64) -> serde_json::Value {
+    json!({"date":format!("1970-01-{:02}", index + 1),"start_utc_ms":index*86_400_000,"end_utc_ms":(index+1)*86_400_000})
+}
+fn definition(n: u64) -> serde_json::Value {
+    json!({"version":1,"id":id(n),"name":format!("Policy {n}"),"description":"Daily practice","kind":"passive","evaluation":{"kind":"manual"}})
+}
+fn write(
+    data: &mut Data,
+    request: WriteRequest,
+    at: i64,
+) -> Result<serde_json::Value, wire::ProtocolError> {
+    let prepared = Selfreg::policy_request(request).map_err(protocol_error)?;
+    let result = data
+        .store
+        .with_selfreg_writer(|conn| {
+            data.service
+                .handle(conn, &mut data.rules, prepared, &now(at))
+        })
+        .map_err(protocol_error)?;
+    crate::core::app::selfreg::policy::response(&result.receipt)
+}
+fn evaluate(
+    data: &mut Data,
+    request: wire::PolicyEvaluateRequest,
+    at: i64,
+) -> Result<serde_json::Value, wire::ProtocolError> {
+    if !data.enabled {
+        return Err(error(wire::ErrorKind::SelfregDisabled));
+    }
+    let input = data
+        .service
+        .policy_evaluation(request, &now(at), jiff::tz::TimeZone::UTC)
+        .map_err(protocol_error)?;
+    let mut runner = crate::query::runner::QueryRunner::default();
+    let (reply, mut received) = tokio::sync::oneshot::channel();
+    runner
+        .start_policy(
+            &mut data.store,
+            &data.service,
+            input,
+            data.rules.snapshots().load(),
+            reply,
+        )
+        .map_err(|e| error(e.kind()))?;
+    for _ in 0..1000 {
+        if let Ok(result) = received.try_recv() {
+            return result;
+        }
+        runner.step(&mut data.store).map_err(|e| error(e.kind()))?;
+    }
+    panic!("evaluation did not finish")
+}
+fn policy_port(data: Arc<Mutex<Data>>, clock: Arc<AtomicI64>) -> SelfregPort {
+    let read_data = data.clone();
+    let write_data = data.clone();
+    let read_clock = clock.clone();
+    let write_clock = clock.clone();
+    SelfregPort::test_policy(
+        move |request| {
+            let mut data = read_data.lock().expect("data");
+            if let ReadRequest::Preview(request) = request {
+                if !data.enabled {
+                    return Err(error(wire::ErrorKind::SelfregDisabled));
+                }
+                return data
+                    .service
+                    .preview_policy(request, &now(read_clock.load(Ordering::Relaxed)))
+                    .map_err(protocol_error)
+                    .and_then(json);
+            }
+            data.read(request)
+        },
+        move |request| {
+            write(
+                &mut write_data.lock().expect("data"),
+                request,
+                write_clock.load(Ordering::Relaxed),
+            )
+        },
+        move |request| {
+            evaluate(
+                &mut data.lock().expect("data"),
+                request,
+                clock.load(Ordering::Relaxed),
+            )
+        },
+    )
+}
+fn version(data: &Arc<Mutex<Data>>) -> u64 {
+    data.lock()
+        .expect("data")
+        .service
+        .snapshot()
+        .expect("snapshot")
+        .last_event_id as u64
+}
+async fn execute(
+    client: &mut MemoryClient,
+    data: &Arc<Mutex<Data>>,
+    n: u64,
+    op: wire::Op,
+    mut fields: serde_json::Value,
+) -> serde_json::Value {
+    fields["request_uuid"] = json!(request(n));
+    fields["expected_version"] = json!(if op == wire::Op::PolicyCreate {
+        0
+    } else {
+        version(data)
+    });
+    ok(rpc(client, n, op, fields).await)
+}
+async fn preview(
+    client: &mut MemoryClient,
+    data: &Arc<Mutex<Data>>,
+    n: u64,
+    object: u64,
+) -> serde_json::Value {
+    ok(rpc(
+        client,
+        n,
+        wire::Op::PolicyPreviewExtinguish,
+        json!({"object":id(object),"expected_version":version(data)}),
+    )
+    .await)
+}
+#[tokio::test]
+async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(1000));
+    let status = StatusPublisher::new(wire::InstanceId("policy-writes".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(policy_port(data.clone(), clock.clone()), &status, &database),
+        ui(),
+    )
+    .await;
+    execute(
+        &mut client,
+        &data,
+        2000,
+        wire::Op::PolicyCreate,
+        json!({"definition":definition(12)}),
+    )
+    .await;
+    let mut edited = definition(12);
+    edited["name"] = json!("Edited");
+    execute(
+        &mut client,
+        &data,
+        2001,
+        wire::Op::PolicyUpdate,
+        json!({"definition":edited}),
+    )
+    .await;
+    rejected(rpc(&mut client, 2002, wire::Op::PolicyLight, json!({"request_uuid":request(2002),"expected_version":version(&data),"object":id(11),"parent":id(10)})).await, wire::ErrorKind::BadRequest);
+    clock.store(86_401_000, Ordering::Relaxed);
+    execute(
+        &mut client,
+        &data,
+        2003,
+        wire::Op::PolicyLight,
+        json!({"object":id(11),"parent":id(10),"explanation":"A daily habit"}),
+    )
+    .await;
+    let p = preview(&mut client, &data, 2004, 10).await;
+    assert_eq!(p["policies"], json!([id(10), id(11)]));
+    let body = json!({"request_uuid":request(2005),"expected_version":version(&data),"object":id(10),"preview_token":p["token"],"confirmation":"confirmed"});
+    let receipt = ok(rpc(&mut client, 2005, wire::Op::PolicyExtinguish, body.clone()).await);
+    assert_eq!(
+        ok(rpc(&mut client, 2006, wire::Op::PolicyExtinguish, body).await),
+        receipt
+    );
+    execute(
+        &mut client,
+        &data,
+        2007,
+        wire::Op::PolicyArchive,
+        json!({"object":id(12)}),
+    )
+    .await;
+    let library = ok(rpc(
+        &mut client,
+        2008,
+        wire::Op::PolicyLibrary,
+        json!({"archived":"all"}),
+    )
+    .await);
+    let policies = library["policies"].as_array().expect("policies");
+    assert_eq!(policies.iter().filter(|p| p["archived"] == true).count(), 1);
+    assert!(policies.iter().all(|p| p["lit"] == false));
+    let mut data = data.lock().expect("data");
+    let snapshot = data.service.snapshot().expect("snapshot");
+    data.store
+        .with_selfreg_writer(Selfreg::load)
+        .map(|service| assert_eq!(service.snapshot().expect("replayed"), snapshot))
+        .expect("replay");
+    assert_eq!(
+        snapshot.rsip.policy(&id(12)).expect("archived").status,
+        rsip::PolicyStatus::Archived
+    );
+    let events = data
+        .store
+        .with_selfreg_writer(storage::load_events)
+        .expect("events");
+    assert!(events.iter().any(|stored| matches!(&stored.event, storage::Event::Rsip(rsip::Event::PolicyLit { explanation: Some(text), .. }) if text == "A daily habit")));
+}
+#[tokio::test]
+async fn extinguish_requires_an_issued_matching_current_unexpired_preview() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(1000));
+    let status = StatusPublisher::new(wire::InstanceId("policy-tickets".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(policy_port(data.clone(), clock.clone()), &status, &database),
+        ui(),
+    )
+    .await;
+    let p = preview(&mut client, &data, 2100, 10).await;
+    let base = json!({"request_uuid":request(2101),"expected_version":version(&data),"object":id(10),"preview_token":p["token"],"confirmation":"confirmed"});
+    let mut missing = base.clone();
+    missing
+        .as_object_mut()
+        .expect("body")
+        .remove("preview_token");
+    rejected(
+        rpc(&mut client, 2101, wire::Op::PolicyExtinguish, missing).await,
+        wire::ErrorKind::BadRequest,
+    );
+    let mut forged = base.clone();
+    forged["preview_token"] = json!("unknown");
+    rejected(
+        rpc(&mut client, 2102, wire::Op::PolicyExtinguish, forged).await,
+        wire::ErrorKind::SelfregPreviewStale,
+    );
+    let mut wrong = base.clone();
+    wrong["object"] = json!(id(11));
+    rejected(
+        rpc(&mut client, 2103, wire::Op::PolicyExtinguish, wrong).await,
+        wire::ErrorKind::SelfregPreviewStale,
+    );
+    clock.store(601001, Ordering::Relaxed);
+    rejected(
+        rpc(&mut client, 2104, wire::Op::PolicyExtinguish, base.clone()).await,
+        wire::ErrorKind::SelfregPreviewStale,
+    );
+    clock.store(1000, Ordering::Relaxed);
+    execute(
+        &mut client,
+        &data,
+        2105,
+        wire::Op::PolicyUpdate,
+        json!({"definition":definition(11)}),
+    )
+    .await;
+    let mut changed = base;
+    changed["expected_version"] = json!(version(&data));
+    rejected(
+        rpc(&mut client, 2106, wire::Op::PolicyExtinguish, changed).await,
+        wire::ErrorKind::SelfregPreviewStale,
+    );
+    assert_eq!(
+        data.lock()
+            .expect("data")
+            .service
+            .snapshot()
+            .expect("snapshot")
+            .rsip
+            .tree()
+            .len(),
+        1
+    );
+}
+#[tokio::test]
+async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(1000));
+    let status = StatusPublisher::new(wire::InstanceId("policy-settle".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(policy_port(data.clone(), clock.clone()), &status, &database),
+        ui(),
+    )
+    .await;
+    let before = version(&data);
+    let evaluation = ok(rpc(
+        &mut client,
+        2200,
+        wire::Op::PolicyEvaluate,
+        json!({"logical_day":logical_day(0)}),
+    )
+    .await);
+    assert_eq!(evaluation["suggestions"], json!([]));
+    assert_eq!(version(&data), before);
+    let base = json!({"request_uuid":request(2201),"expected_version":before,"object":id(10),"logical_day":logical_day(0),"result":"unsatisfied","confirmation":"confirmed"});
+    rejected(
+        rpc(&mut client, 2201, wire::Op::PolicySettle, base.clone()).await,
+        wire::ErrorKind::BadRequest,
+    );
+    let mut early = base.clone();
+    early["timing"] = json!("manual_early");
+    let mut missing = early.clone();
+    missing
+        .as_object_mut()
+        .expect("body")
+        .remove("confirmation");
+    rejected(
+        rpc(&mut client, 2202, wire::Op::PolicySettle, missing).await,
+        wire::ErrorKind::BadRequest,
+    );
+    let p = preview(&mut client, &data, 2203, 10).await;
+    early["unmet_action"] = json!("extinguish");
+    rejected(
+        rpc(&mut client, 2204, wire::Op::PolicySettle, early.clone()).await,
+        wire::ErrorKind::BadRequest,
+    );
+    early["preview_token"] = p["token"].clone();
+    let receipt = ok(rpc(&mut client, 2205, wire::Op::PolicySettle, early.clone()).await);
+    assert_eq!(
+        ok(rpc(&mut client, 2206, wire::Op::PolicySettle, early.clone()).await),
+        receipt
+    );
+    let mut duplicate = early;
+    duplicate["request_uuid"] = json!(request(2207));
+    duplicate["expected_version"] = json!(version(&data));
+    duplicate["unmet_action"] = json!("keep");
+    rejected(
+        rpc(&mut client, 2207, wire::Op::PolicySettle, duplicate).await,
+        wire::ErrorKind::SelfregStale {
+            current_version: wire::SelfregVersion(version(&data)),
+        },
+    );
+    assert!(
+        data.lock()
+            .expect("data")
+            .service
+            .snapshot()
+            .expect("snapshot")
+            .rsip
+            .tree()
+            .is_empty()
+    );
+    clock.store(86_401_000, Ordering::Relaxed);
+    execute(
+        &mut client,
+        &data,
+        2208,
+        wire::Op::PolicyLight,
+        json!({"object":id(11)}),
+    )
+    .await;
+    clock.store(172_801_000, Ordering::Relaxed);
+    execute(&mut client,&data,2209,wire::Op::PolicySettle,json!({"object":id(11),"logical_day":logical_day(1),"result":"satisfied","confirmation":"confirmed"})).await;
+    assert_eq!(
+        data.lock()
+            .expect("data")
+            .service
+            .snapshot()
+            .expect("snapshot")
+            .rsip
+            .internalized_days(&id(11))
+            .expect("days"),
+        1
+    );
+}
+#[tokio::test]
+async fn cli_reads_evaluation_but_cannot_write_any_policy_operation() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let status = StatusPublisher::new(wire::InstanceId("policy-cli".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(
+            policy_port(data.clone(), Arc::new(AtomicI64::new(1000))),
+            &status,
+            &database,
+        ),
+        wire::HelloRole::Cli,
+    )
+    .await;
+    for (index, op) in [
+        wire::Op::PolicyCreate,
+        wire::Op::PolicyUpdate,
+        wire::Op::PolicyArchive,
+        wire::Op::PolicyLight,
+        wire::Op::PolicyPreviewExtinguish,
+        wire::Op::PolicyExtinguish,
+        wire::Op::PolicySettle,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rejected(
+            rpc(&mut client, index as u64 + 2300, op, json!({})).await,
+            wire::ErrorKind::Forbidden,
+        );
+    }
+    ok(rpc(
+        &mut client,
+        2310,
+        wire::Op::PolicyEvaluate,
+        json!({"logical_day":logical_day(0)}),
+    )
+    .await);
+    assert_eq!(version(&data), 6);
+}
+
+#[tokio::test]
+async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions() {
+    let mut initial = Data::new();
+    crate::rules::write::RuleMutation::Edit(wire::RuleSetsEditRequest {
+        key: "user.policy".to_owned(), base_version: 0,
+        text: "format='quartz-rules/1'\n[set]\nkey='user.policy'\nkind='policy_check'\nname='First activity'\n[[rule]]\nid='first'\nlabel='First activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:00'}\n".to_owned(),
+    }).execute(&mut initial.rules, &mut initial.store, quartz_domain::capture::UtcInstant::try_from(0).expect("clock")).expect("check rule");
+    let data = Arc::new(Mutex::new(initial));
+    let clock = Arc::new(AtomicI64::new(1000));
+    let status = StatusPublisher::new(wire::InstanceId("policy-automatic".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(policy_port(data.clone(), clock.clone()), &status, &database),
+        ui(),
+    )
+    .await;
+    let mut automatic = definition(10);
+    for reference in [
+        json!({"full_name":"user.policy/first","version":9}),
+        json!({"full_name":"user.policy/missing","version":1}),
+        json!({"full_name":"builtin.privacy/redact","version":1}),
+    ] {
+        automatic["evaluation"] = json!({"kind":"automatic","check":reference});
+        rejected(rpc(&mut client,2400,wire::Op::PolicyUpdate,json!({"request_uuid":request(2400),"expected_version":version(&data),"definition":automatic})).await,wire::ErrorKind::BadRequest);
+    }
+    automatic["evaluation"] =
+        json!({"kind":"automatic","check":{"full_name":"user.policy/first","version":1}});
+    execute(
+        &mut client,
+        &data,
+        2401,
+        wire::Op::PolicyUpdate,
+        json!({"definition":automatic}),
+    )
+    .await;
+    let mut suggestion = definition(12);
+    suggestion["evaluation"] = json!({"kind":"automatic_suggestion","check":{"full_name":"user.policy/first","version":1}});
+    execute(
+        &mut client,
+        &data,
+        2402,
+        wire::Op::PolicyCreate,
+        json!({"definition":suggestion}),
+    )
+    .await;
+    clock.store(86_401_000, Ordering::Relaxed);
+    execute(
+        &mut client,
+        &data,
+        2403,
+        wire::Op::PolicyLight,
+        json!({"object":id(12)}),
+    )
+    .await;
+    let before = data
+        .lock()
+        .expect("data")
+        .service
+        .snapshot()
+        .expect("snapshot");
+    let evaluated = ok(rpc(
+        &mut client,
+        2404,
+        wire::Op::PolicyEvaluate,
+        json!({"logical_day":logical_day(1),"limit":1}),
+    )
+    .await);
+    assert_eq!(
+        evaluated["suggestions"]
+            .as_array()
+            .expect("suggestions")
+            .len(),
+        1
+    );
+    assert_eq!(evaluated["suggestions"][0]["result"], "unknown");
+    assert_eq!(evaluated["next"], json!(id(10)));
+    let remaining = ok(rpc(
+        &mut client,
+        2405,
+        wire::Op::PolicyEvaluate,
+        json!({"logical_day":logical_day(1),"after":evaluated["next"]}),
+    )
+    .await);
+    assert_eq!(remaining["suggestions"][0]["policy"], json!(id(12)));
+    assert!(!remaining.to_string().contains("title"));
+    assert_eq!(
+        data.lock()
+            .expect("data")
+            .service
+            .snapshot()
+            .expect("snapshot"),
+        before
+    );
+    let mut missing = json!({"request_uuid":request(2406),"expected_version":version(&data),"object":id(12),"logical_day":logical_day(1),"result":"satisfied","timing":"manual_early"});
+    rejected(
+        rpc(&mut client, 2406, wire::Op::PolicySettle, missing.clone()).await,
+        wire::ErrorKind::BadRequest,
+    );
+    missing["confirmation"] = json!("confirmed");
+    ok(rpc(&mut client, 2407, wire::Op::PolicySettle, missing).await);
+    let after = data
+        .lock()
+        .expect("data")
+        .service
+        .snapshot()
+        .expect("snapshot");
+    assert_eq!(after.rsip.internalized_days(&id(12)).expect("progress"), 1);
+    assert_eq!(after.rsip.tree().len(), 2);
+}
+
+#[tokio::test]
+async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let status = StatusPublisher::new(wire::InstanceId("policy-errors".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(
+            policy_port(data.clone(), Arc::new(AtomicI64::new(1000))),
+            &status,
+            &database,
+        ),
+        ui(),
+    )
+    .await;
+    rejected(
+        rpc(
+            &mut client,
+            2500,
+            wire::Op::PolicyUpdate,
+            json!({"request_uuid":request(2500),"expected_version":0,"definition":definition(11)}),
+        )
+        .await,
+        wire::ErrorKind::VersionConflict {
+            expected_version: wire::SelfregVersion(0),
+            current_version: wire::SelfregVersion(6),
+        },
+    );
+    let base = json!({"request_uuid":request(2501),"expected_version":version(&data),"definition":definition(11)});
+    ok(rpc(&mut client, 2501, wire::Op::PolicyUpdate, base.clone()).await);
+    let mut conflict = base;
+    conflict["definition"]["name"] = json!("Changed request");
+    rejected(
+        rpc(&mut client, 2502, wire::Op::PolicyUpdate, conflict).await,
+        wire::ErrorKind::RequestConflict,
+    );
+    let before = version(&data);
+    rejected(rpc(&mut client,2503,wire::Op::PolicySettle,json!({"request_uuid":request(2503),"expected_version":before,"object":id(10),"logical_day":logical_day(1),"result":"satisfied","confirmation":"confirmed","timing":"manual_early"})).await,wire::ErrorKind::BadRequest);
+    {
+        let mut data = data.lock().expect("data");
+        data.store
+            .set_selfreg_enabled(crate::store::selfreg::Enablement::Disabled)
+            .expect("disable");
+        data.enabled = false;
+    }
+    rejected(
+        rpc(
+            &mut client,
+            2504,
+            wire::Op::PolicyCreate,
+            json!({"request_uuid":request(2504),"expected_version":0,"definition":definition(12)}),
+        )
+        .await,
+        wire::ErrorKind::SelfregDisabled,
+    );
+    rejected(
+        rpc(
+            &mut client,
+            2505,
+            wire::Op::PolicyEvaluate,
+            json!({"logical_day":logical_day(0)}),
+        )
+        .await,
+        wire::ErrorKind::SelfregDisabled,
+    );
+    rejected(
+        rpc(
+            &mut client,
+            2506,
+            wire::Op::PolicyPreviewExtinguish,
+            json!({"object":id(10),"expected_version":before}),
+        )
+        .await,
+        wire::ErrorKind::SelfregDisabled,
+    );
+    assert_eq!(
+        data.lock()
+            .expect("data")
+            .store
+            .with_selfreg_writer(storage::last_event_id)
+            .expect("version"),
+        before as i64
+    );
+}
+
+#[test]
+fn evaluation_yields_to_writes_rejects_overlap_and_returns_its_reader_on_cancel() {
+    let mut data = Data::new();
+    let request: wire::PolicyEvaluateRequest =
+        serde_json::from_value(json!({"logical_day":logical_day(0)})).expect("request");
+    let input = data
+        .service
+        .policy_evaluation(request.clone(), &now(1000), jiff::tz::TimeZone::UTC)
+        .expect("input");
+    let version = input.version;
+    let mut runner = crate::query::runner::QueryRunner::default();
+    let (reply, mut received) = tokio::sync::oneshot::channel();
+    runner
+        .start_policy(
+            &mut data.store,
+            &data.service,
+            input,
+            data.rules.snapshots().load(),
+            reply,
+        )
+        .expect("start");
+    assert!(runner.is_running());
+    let update = WriteRequest::decode(wire::Op::PolicyUpdate, json!({"request_uuid":super::request(2600),"expected_version":version,"definition":definition(11)})).expect("update");
+    write(&mut data, update, 1000).expect("write between query batches");
+    let input = data
+        .service
+        .policy_evaluation(request.clone(), &now(1000), jiff::tz::TimeZone::UTC)
+        .expect("input");
+    let (reply, received_busy) = tokio::sync::oneshot::channel();
+    runner
+        .start_policy(
+            &mut data.store,
+            &data.service,
+            input,
+            data.rules.snapshots().load(),
+            reply,
+        )
+        .expect("admit overlap");
+    assert_eq!(
+        received_busy.blocking_recv().expect("busy reply"),
+        Err(error(wire::ErrorKind::Busy))
+    );
+    for _ in 0..1000 {
+        runner.step(&mut data.store).expect("batch");
+        if !runner.is_running() {
+            break;
+        }
+    }
+    let result = received.try_recv().expect("complete").expect("evaluation");
+    assert_eq!(result["version"], json!(version));
+    assert_eq!(
+        data.service.snapshot().expect("snapshot").last_event_id as u64,
+        version.0 + 1
+    );
+    let input = data
+        .service
+        .policy_evaluation(request.clone(), &now(1000), jiff::tz::TimeZone::UTC)
+        .expect("input");
+    let (reply, cancelled) = tokio::sync::oneshot::channel();
+    runner
+        .start_policy(
+            &mut data.store,
+            &data.service,
+            input,
+            data.rules.snapshots().load(),
+            reply,
+        )
+        .expect("start again");
+    drop(cancelled);
+    runner.step(&mut data.store).expect("cancel cleanup");
+    assert!(!runner.is_running());
+    evaluate(&mut data, request, 1000).expect("reader returned");
+}

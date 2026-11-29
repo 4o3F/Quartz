@@ -169,6 +169,65 @@ mod selfreg_wiring {
     }
 
     #[test]
+    fn policy_ipc_writes_previews_queries_and_publications_use_the_database_thread() {
+        use quartz_protocol as wire;
+        use serde_json::json;
+        let runtime = runtime(Enablement::Enabled);
+        let port = runtime.workers.selfreg.clone();
+        let call = |op, body| {
+            port.policy(
+                crate::ipc::selfreg::policy::WriteRequest::decode(op, body).expect("decode"),
+            )
+            .expect("admit")
+            .blocking_recv()
+            .expect("reply")
+            .expect("write")
+        };
+        call(
+            wire::Op::PolicyCreate,
+            json!({"request_uuid":uuid(601),"expected_version":0,"definition":{"version":1,"id":object(10),"name":"Habit","description":"Daily habit","kind":"passive","evaluation":{"kind":"manual"}}}),
+        );
+        call(
+            wire::Op::PolicyLight,
+            json!({"request_uuid":uuid(602),"expected_version":1,"object":object(10)}),
+        );
+        assert_eq!(publication(&runtime).version, 2);
+        let snapshot = port
+            .read(crate::ipc::selfreg::ReadRequest::Snapshot(
+                wire::InstanceId("policy-test".to_owned()),
+            ))
+            .expect("read")
+            .blocking_recv()
+            .expect("reply")
+            .expect("snapshot");
+        let result = port
+            .evaluate_policy(
+                serde_json::from_value(json!({"logical_day":snapshot["logical_day"]}))
+                    .expect("evaluate request"),
+            )
+            .expect("admit evaluation")
+            .blocking_recv()
+            .expect("query reply")
+            .expect("evaluate");
+        assert_eq!(result["suggestions"], json!([]));
+        assert_eq!(result["version"], 2);
+        let preview = port
+            .read(crate::ipc::selfreg::ReadRequest::Preview(
+                serde_json::from_value(json!({"object":object(10),"expected_version":2}))
+                    .expect("preview request"),
+            ))
+            .expect("admit preview")
+            .blocking_recv()
+            .expect("reply")
+            .expect("preview");
+        let body = json!({"request_uuid":uuid(603),"expected_version":2,"object":object(10),"preview_token":preview["token"],"confirmation":"confirmed"});
+        let receipt = call(wire::Op::PolicyExtinguish, body.clone());
+        assert_eq!(receipt["state_version"], 3);
+        assert_eq!(publication(&runtime).version, 3);
+        assert_eq!(call(wire::Op::PolicyExtinguish, body), receipt);
+    }
+
+    #[test]
     fn selfreg_ipc_reads_use_the_database_cache_and_report_disabled() {
         let runtime = runtime(Enablement::Disabled);
         let port = runtime.workers.selfreg.clone();

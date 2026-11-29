@@ -1,4 +1,5 @@
 pub(crate) mod focus;
+pub(crate) mod policy;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -219,31 +220,7 @@ impl ReadRequest {
                     history_complete: true,
                 })
             }
-            Self::Preview(request) => {
-                if request.expected_version != version {
-                    return Err(error(wire::ErrorKind::VersionConflict {
-                        expected_version: request.expected_version,
-                        current_version: version,
-                    }));
-                }
-                let preview = snapshot
-                    .rsip
-                    .preview_extinguish(&request.object.to_string().parse().map_err(bad)?)
-                    .map_err(bad)?;
-                use sha2::Digest;
-                let digest = sha2::Sha256::digest(
-                    serde_json::to_vec(&(version, &preview)).map_err(internal)?,
-                );
-                json(wire::PolicyPreviewExtinguishResponse {
-                    token: wire::SelfregPreviewToken(quartz_domain::text::encode_hex(&digest)),
-                    policies: preview
-                        .policies
-                        .iter()
-                        .map(view::object)
-                        .collect::<Result<_, _>>()?,
-                    version,
-                })
-            }
+            Self::Preview(_) => Err(error(wire::ErrorKind::BadRequest)),
             Self::Snapshot(_) => Err(error(wire::ErrorKind::Internal)),
         }
     }

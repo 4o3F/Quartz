@@ -30,12 +30,14 @@ use std::sync::Arc;
 mod fingerprint;
 pub(crate) mod focus;
 pub(crate) mod monitor;
+pub(crate) mod policy;
 
 pub(crate) const REPLAY_VERSION: u32 = 1;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Command {
     Focus(Box<crate::ipc::selfreg::focus::WriteRequest>),
+    Policy(Box<crate::ipc::selfreg::policy::WriteRequest>),
     Deadline(ProtocolDeadline),
     Monitor(Box<MonitorCandidate>),
     Ctdp(ctdp::Command),
@@ -49,6 +51,15 @@ impl Command {
     fn identity(&self) -> (RequestId, SignalSource) {
         match self {
             Self::Focus(request) => (
+                request
+                    .identity()
+                    .0
+                    .to_string()
+                    .parse()
+                    .expect("canonical uuid"),
+                SignalSource::User,
+            ),
+            Self::Policy(request) => (
                 request
                     .identity()
                     .0
@@ -268,6 +279,7 @@ impl From<serde_json::Error> for Error {
 pub(crate) struct Selfreg {
     cache: Option<Arc<Snapshot>>,
     previews: focus::Tickets,
+    policy_previews: policy::Tickets,
 }
 
 impl Selfreg {
@@ -382,6 +394,7 @@ impl Selfreg {
         Ok(Self {
             cache: Some(Arc::new(cache)),
             previews: Default::default(),
+            policy_previews: Default::default(),
         })
     }
 
@@ -427,7 +440,11 @@ impl Selfreg {
                     actual: persisted_version,
                 });
             }
-            let creation = matches!(&request.command, Command::Focus(request) if matches!(request.as_ref(), crate::ipc::selfreg::focus::WriteRequest::Create(_)));
+            let creation = match &request.command {
+                Command::Focus(request) => matches!(request.as_ref(), crate::ipc::selfreg::focus::WriteRequest::Create(_)),
+                Command::Policy(request) => matches!(request.as_ref(), crate::ipc::selfreg::policy::WriteRequest::Create(_)),
+                _ => false,
+            };
             if creation && request.expected_version != 0 {
                 return Err(Error::Focus { kind: quartz_protocol::ErrorKind::BadRequest });
             }
@@ -444,13 +461,21 @@ impl Selfreg {
                 },
                 _ => None,
             };
+            let light_explanation = match &request.command {
+                Command::Policy(request) => match request.as_ref() {
+                    crate::ipc::selfreg::policy::WriteRequest::Light(light) => light.explanation.clone(),
+                    _ => None,
+                },
+                _ => None,
+            };
             let command = match request.command {
                 Command::Focus(request) => self.prepare_focus(connection, registry, *request, &current, context)?,
+                Command::Policy(request) => self.prepare_policy(registry, *request, &current, context)?,
                 other => other,
             };
             let mut prepared = None;
             let mut events: Vec<Event> = match command {
-                Command::Focus(_) => return Err(Error::Focus { kind: quartz_protocol::ErrorKind::BadRequest }),
+                Command::Focus(_) | Command::Policy(_) => return Err(Error::Focus { kind: quartz_protocol::ErrorKind::BadRequest }),
                 Command::Deadline(deadline) => {
                     if !deadline.is_current(&current.ctdp) { return Err(Error::StaleDeadline); }
                     if context.at < deadline.at { return Err(Error::NotDue); }
@@ -537,7 +562,14 @@ impl Selfreg {
                         },
                     };
                     rsip::decide(&current.rsip, &command, &context)
-                        .map_err(|source| Error::Rsip { source })?
+                        .map_err(|source| match source {
+                            rsip::Error::AlreadySettled | rsip::Error::AlreadyPending => Error::Focus {
+                                kind: quartz_protocol::ErrorKind::SelfregStale {
+                                    current_version: quartz_protocol::SelfregVersion(current.last_event_id as u64),
+                                },
+                            },
+                            source => Error::Rsip { source },
+                        })?
                         .into_iter()
                         .map(Event::Rsip)
                         .collect()
@@ -548,6 +580,11 @@ impl Selfreg {
                     if let Event::Ctdp(ctdp::Event::ViolationSuspected { explanation, .. }) = event {
                         *explanation = Some(text.clone());
                     }
+                }
+            }
+            if let Some(text) = light_explanation {
+                for event in &mut events {
+                    if let Event::Rsip(rsip::Event::PolicyLit { explanation, .. }) = event { *explanation = Some(text.clone()); }
                 }
             }
             let mut candidate = current.apply(&events)?;

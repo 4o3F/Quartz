@@ -1,8 +1,3 @@
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "reserved for policy query dispatch")
-)]
-
 use super::{
     RunQueryError,
     classification::{Classifier, QueryCategoryRef},

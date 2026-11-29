@@ -10,6 +10,7 @@ pub(super) fn encode(request: &Request) -> Result<Vec<u8>, serde_json::Error> {
     }
     let command = match &request.command {
         Command::Focus(request) => json!({ "focus":request }),
+        Command::Policy(request) => json!({ "policy":request }),
         Command::Deadline(deadline) => json!({ "deadline": deadline }),
         Command::Monitor(candidate) => {
             json!({ "protocol": "ctdp", "monitor": candidate.signal, "fact_kind": candidate.kind, "task": candidate.task,
@@ -69,6 +70,7 @@ fn rsip(command: &rsip::Command) -> Value {
             let action = match &command.action {
                 A::Create(value) => json!(["create", value]),
                 A::Update(value) => json!(["update", value]),
+                A::Archive(value) => json!(["archive", value]),
                 A::Light { policy, parent } => json!(["light", policy, parent]),
                 A::Extinguish(preview) => json!(["extinguish", preview]),
                 A::Settle {

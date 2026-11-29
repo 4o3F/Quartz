@@ -7,6 +7,12 @@ use quartz_protocol::{ErrorKind, ProtocolError};
 pub(crate) struct QueryRunner {
     running: Option<RunningQuery>,
     focus: Option<RunningFocus>,
+    policy: Option<RunningPolicy>,
+}
+struct RunningPolicy {
+    job: super::selfreg::PolicyCheckJob,
+    input: crate::core::app::selfreg::policy::EvaluationInput,
+    reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
 }
 struct RunningFocus {
     job: super::selfreg_preview::Job,
@@ -40,7 +46,44 @@ impl RunningJob {
 }
 impl QueryRunner {
     pub(crate) fn is_running(&self) -> bool {
-        self.running.is_some() || self.focus.is_some()
+        self.running.is_some() || self.focus.is_some() || self.policy.is_some()
+    }
+    pub(crate) fn start_policy(
+        &mut self,
+        store: &mut Store,
+        service: &crate::core::app::selfreg::Selfreg,
+        input: crate::core::app::selfreg::policy::EvaluationInput,
+        rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
+        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+    ) -> Result<(), RunQueryError> {
+        if self.is_running() {
+            let _ = reply.send(Err(ProtocolError::new(ErrorKind::Busy)));
+            return Ok(());
+        }
+        let mut reader = store.take_query_reader();
+        match service.begin_policy_checks(&mut reader, input.day.clone(), input.zone.clone(), rules)
+        {
+            Ok(job) => self.policy = Some(RunningPolicy { job, input, reply }),
+            Err(error) => {
+                if let Some(reader) = reader {
+                    store.return_query_reader(reader);
+                }
+                let kind = match &error {
+                    crate::core::app::selfreg::Error::PolicyQuery { source } => source.kind(),
+                    _ => ErrorKind::Internal,
+                };
+                let _ = reply.send(Err(ProtocolError::new(kind)));
+                if let crate::core::app::selfreg::Error::PolicyQuery { source } = error
+                    && matches!(
+                        source,
+                        RunQueryError::Cleanup { .. } | RunQueryError::ReaderUnavailable
+                    )
+                {
+                    return Err(source.recover_reader(store));
+                }
+            }
+        }
+        Ok(())
     }
     pub(crate) fn start_focus(
         &mut self,
@@ -135,6 +178,37 @@ impl QueryRunner {
         Ok(())
     }
     pub(crate) fn step(&mut self, store: &mut Store) -> Result<(), RunQueryError> {
+        if let Some(mut policy) = self.policy.take() {
+            let result = if policy.reply.is_closed() {
+                Some(Err(ProtocolError::new(ErrorKind::Internal)))
+            } else {
+                match policy.job.advance() {
+                    Ok(Some(suggestions)) => {
+                        Some(crate::core::app::selfreg::policy::evaluation_response(
+                            &policy.input,
+                            suggestions,
+                        ))
+                    }
+                    Ok(None) => None,
+                    Err(error) => Some(Err(ProtocolError::new(error.kind()))),
+                }
+            };
+            if let Some(result) = result {
+                match policy.job.finish() {
+                    Ok(reader) => store.return_query_reader(reader),
+                    Err(error) => {
+                        let _ = policy
+                            .reply
+                            .send(Err(ProtocolError::new(ErrorKind::Internal)));
+                        return Err(error.recover_reader(store));
+                    }
+                }
+                let _ = policy.reply.send(result);
+            } else {
+                self.policy = Some(policy);
+            }
+            return Ok(());
+        }
         if let Some(mut focus) = self.focus.take() {
             let result = if focus.reply.is_closed() {
                 Some(Err(ProtocolError::new(ErrorKind::Internal)))

@@ -121,6 +121,14 @@ pub(crate) enum Action {
         id: RequestId,
         request: super::selfreg::focus::WriteRequest,
     },
+    Policy {
+        id: RequestId,
+        request: super::selfreg::policy::WriteRequest,
+    },
+    PolicyEvaluate {
+        id: RequestId,
+        request: quartz_protocol::PolicyEvaluateRequest,
+    },
     FocusPreview {
         id: RequestId,
         request: quartz_protocol::FocusPreviewAllowRequest,
@@ -466,9 +474,18 @@ impl ConnectionSession {
                     | Op::PolicyArchive
                     | Op::PolicyLight
                     | Op::PolicyExtinguish
-                    | Op::PolicyEvaluate
-                    | Op::PolicySettle
-                    | Op::SignalSourcesCreate
+                    | Op::PolicySettle => {
+                        match super::selfreg::policy::WriteRequest::decode(request.op, request.body)
+                        {
+                            Ok(request) => Action::Policy { id, request },
+                            Err(error) => Action::Reply(Action::error_response(Some(id), error)),
+                        }
+                    }
+                    Op::PolicyEvaluate => match serde_json::from_value(request.body) {
+                        Ok(request) => Action::PolicyEvaluate { id, request },
+                        Err(_) => Action::error(Some(id), ErrorKind::BadRequest),
+                    },
+                    Op::SignalSourcesCreate
                     | Op::SignalSourcesUpdate
                     | Op::SignalSourcesRotate
                     | Op::SignalSourcesDelete

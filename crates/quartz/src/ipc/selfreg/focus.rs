@@ -96,9 +96,11 @@ pub(crate) fn protocol_error(error: crate::core::app::selfreg::Error) -> wire::P
             current_version: wire::SelfregVersion(actual as u64),
         },
         E::Focus { kind } => kind,
-        E::Ctdp { .. } | E::PrepareRule { .. } | E::RequestIdentity | E::MachineCondition => {
-            wire::ErrorKind::BadRequest
-        }
+        E::Ctdp { .. }
+        | E::Rsip { .. }
+        | E::PrepareRule { .. }
+        | E::RequestIdentity
+        | E::MachineCondition => wire::ErrorKind::BadRequest,
         _ => wire::ErrorKind::Internal,
     })
 }

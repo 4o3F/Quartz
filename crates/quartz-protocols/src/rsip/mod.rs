@@ -8,7 +8,7 @@ pub use definition::{EvaluationMode, PolicyCheckRef, PolicyDefinition, PolicyKin
 pub use settlement::{
     DailyStatus, SettlementDecision, SettlementRecord, SettlementResult, Suggestion, UnmetAction,
 };
-pub use tree::{ExtinguishPreview, Placement, PolicyState, State, TreeEntry};
+pub use tree::{ExtinguishPreview, Placement, PolicyState, PolicyStatus, State, TreeEntry};
 
 use crate::signal::{Evidence, ObjectId, RequestId, Signal, SignalSource, UtcMillis};
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,8 @@ pub enum Error {
     PolicyExists,
     #[snafu(display("policy does not exist"))]
     UnknownPolicy,
+    #[snafu(display("policy is archived"))]
+    Archived,
     #[snafu(display("policy is already lit"))]
     AlreadyLit,
     #[snafu(display("policy is not lit"))]
@@ -119,6 +121,7 @@ impl Context {
 pub enum UserAction {
     Create(PolicyDefinition),
     Update(PolicyDefinition),
+    Archive(ObjectId),
     Light {
         policy: ObjectId,
         parent: Option<ObjectId>,
@@ -183,10 +186,14 @@ pub enum Event {
     PolicyUpdated {
         metadata: EventMetadata,
         definition: PolicyDefinition,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<PolicyStatus>,
     },
     PolicyLit {
         metadata: EventMetadata,
         parent: Option<ObjectId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        explanation: Option<String>,
     },
     PoliciesExtinguished {
         metadata: EventMetadata,

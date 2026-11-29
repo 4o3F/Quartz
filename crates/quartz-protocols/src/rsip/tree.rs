@@ -23,6 +23,14 @@ struct Activation {
     order: u64,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicyStatus {
+    #[default]
+    Active,
+    Archived,
+}
+
 /// 国策定义与派生状态，内化天数跨点亮代次保留。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolicyState {
@@ -30,6 +38,7 @@ pub struct PolicyState {
     pub configuration_version: u64,
     pub generation: u64,
     pub placement: Placement,
+    pub status: PolicyStatus,
     pub internalized_days: u64,
     created_at: UtcMillis,
     activations: Vec<Activation>,
@@ -233,6 +242,20 @@ pub(super) fn decide(
             Ok(Event::PolicyUpdated {
                 metadata,
                 definition: definition.clone(),
+                status: None,
+            })
+        }
+        UserAction::Archive(object) => {
+            let policy = state.policy(object)?;
+            if !matches!(policy.placement, Placement::Library) {
+                return Err(Error::AlreadyLit);
+            }
+            let mut metadata = metadata(state, object, command, context)?;
+            metadata.configuration_version = next(metadata.configuration_version)?;
+            Ok(Event::PolicyUpdated {
+                metadata,
+                definition: policy.definition.clone(),
+                status: Some(PolicyStatus::Archived),
             })
         }
         UserAction::Light { policy, parent } => {
@@ -241,6 +264,7 @@ pub(super) fn decide(
             Ok(Event::PolicyLit {
                 metadata,
                 parent: parent.clone(),
+                explanation: None,
             })
         }
         UserAction::Extinguish(preview) => {
@@ -282,14 +306,27 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
                     configuration_version: 1,
                     generation: 0,
                     placement: Placement::Library,
+                    status: PolicyStatus::Active,
                     internalized_days: 0,
                     created_at: at,
                     activations: Vec::new(),
                 },
             );
         }
-        Event::PolicyUpdated { definition, .. } => {
+        Event::PolicyUpdated {
+            definition, status, ..
+        } => {
             let policy = state.policy(object)?;
+            if policy.status == PolicyStatus::Archived {
+                return Err(Error::Archived);
+            }
+            if let Some(status) = status
+                && (*status != PolicyStatus::Archived
+                    || !matches!(policy.placement, Placement::Library)
+                    || definition != &policy.definition)
+            {
+                return Err(Error::InvalidEvent);
+            }
             definition.validate()?;
             if definition.id != *object
                 || metadata.configuration_version != next(policy.configuration_version)?
@@ -303,9 +340,15 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             let policy = state.policies.get_mut(object).ok_or(Error::UnknownPolicy)?;
             policy.definition = definition.clone();
             policy.configuration_version = metadata.configuration_version;
+            if let Some(status) = status {
+                policy.status = *status;
+            }
         }
         Event::PolicyLit { parent, .. } => {
             let policy = state.policy(object)?;
+            if policy.status == PolicyStatus::Archived {
+                return Err(Error::Archived);
+            }
             if !matches!(policy.placement, Placement::Library) {
                 return Err(Error::AlreadyLit);
             }

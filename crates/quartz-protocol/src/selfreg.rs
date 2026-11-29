@@ -1180,6 +1180,20 @@ impl CoreRequest for PolicyEvaluateRequest {
     type Response = PolicyEvaluateResponse;
     const OP: Op = Op::PolicyEvaluate;
 }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicySettlementTiming {
+    #[default]
+    CompletedDay,
+    ManualEarly,
+}
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicyUnmetAction {
+    #[default]
+    Keep,
+    Extinguish,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicySettleRequest {
@@ -1190,6 +1204,12 @@ pub struct PolicySettleRequest {
     pub result: PolicyCheckResult,
     pub confirmation: UserConfirmation,
     pub history_choice: Option<IncompleteHistoryChoice>,
+    #[serde(default)]
+    pub timing: PolicySettlementTiming,
+    #[serde(default)]
+    pub unmet_action: PolicyUnmetAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_token: Option<SelfregPreviewToken>,
 }
 impl CoreRequest for PolicySettleRequest {
     type Response = SelfregReceipt;

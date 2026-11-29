@@ -398,3 +398,27 @@ fn new_error_codes_round_trip_without_disclosing_source_state() {
         assert!(serde_json::from_value::<crate::SettingsSetRequest>(value).is_err());
     }
 }
+
+#[test]
+fn policy_settlement_defaults_preserve_old_requests_and_early_extinguish_round_trips() {
+    let value = write(
+        json!({"object":ID,"logical_day":day(),"result":"unsatisfied","confirmation":"confirmed"}),
+    );
+    let request: PolicySettleRequest =
+        serde_json::from_value(value.clone()).expect("legacy request");
+    assert_eq!(request.timing, PolicySettlementTiming::CompletedDay);
+    assert_eq!(request.unmet_action, PolicyUnmetAction::Keep);
+    assert!(request.preview_token.is_none());
+    let mut early = value;
+    early["timing"] = json!("manual_early");
+    early["unmet_action"] = json!("extinguish");
+    early["preview_token"] = json!("preview");
+    let request = round_trip::<PolicySettleRequest>(early.clone());
+    assert_eq!(request.timing, PolicySettlementTiming::ManualEarly);
+    assert_eq!(request.unmet_action, PolicyUnmetAction::Extinguish);
+    early
+        .as_object_mut()
+        .expect("object")
+        .remove("confirmation");
+    assert!(serde_json::from_value::<PolicySettleRequest>(early).is_err());
+}

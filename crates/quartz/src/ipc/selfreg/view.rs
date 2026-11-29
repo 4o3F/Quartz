@@ -393,7 +393,7 @@ pub(super) fn policy(value: &rsip::PolicyState) -> Result<wire::PolicyState, wir
             rsip::Placement::Library => None,
         },
         lit: matches!(value.placement, rsip::Placement::Lit { .. }),
-        archived: false,
+        archived: value.status == rsip::PolicyStatus::Archived,
         internalized_days: value.internalized_days,
     })
 }
@@ -500,7 +500,12 @@ pub(super) fn summary(
                 pending_count,
             });
         }
-        for p in snapshot.rsip.policies().values() {
+        for p in snapshot
+            .rsip
+            .policies()
+            .values()
+            .filter(|p| p.status == rsip::PolicyStatus::Active)
+        {
             summary.policies.push(wire::SelfregPolicySummary {
                 object: object(&p.definition.id)?,
                 internalized_days: p.internalized_days,

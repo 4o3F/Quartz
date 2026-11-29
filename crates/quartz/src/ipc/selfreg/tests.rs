@@ -1,4 +1,5 @@
 mod focus_writes;
+mod policy_writes;
 use super::*;
 use crate::{
     core::app::selfreg::{Command, Request, Selfreg},
@@ -163,6 +164,15 @@ impl Data {
         })));
     }
     fn read(&mut self, request: ReadRequest) -> Result<serde_json::Value, wire::ProtocolError> {
+        if self.enabled
+            && let ReadRequest::Preview(request) = request
+        {
+            return self
+                .service
+                .preview_policy(request, &context())
+                .map_err(super::focus::protocol_error)
+                .and_then(super::json);
+        }
         let snapshot = self
             .enabled
             .then(|| self.service.snapshot().expect("snapshot"));
@@ -346,7 +356,7 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
         },
     );
     rejected(
-        rpc(&mut client, 23, wire::Op::PolicyCreate, json!({})).await,
+        rpc(&mut client, 23, wire::Op::SignalSourcesCreate, json!({})).await,
         wire::ErrorKind::UnknownOp,
     );
 }
