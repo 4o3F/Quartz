@@ -12,7 +12,8 @@ use diesel::{
     },
 };
 use quartz_domain::rules::registry::{
-    ExpectedRuleVersion, RegistryState, RuleSetDeletion, RuleSetState, RuleSetVersion, RuleSetWrite,
+    ExpectedRuleVersion, PrecedentBinding, ProtocolRuleError, RegistryState, RuleSetDeletion,
+    RuleSetState, RuleSetVersion, RuleSetWrite,
 };
 use quartz_domain::rules::{
     self, Content, ContentHash, Enablement, InstalledSet, ReferenceCatalog, RuleKind, RuleOrigin,
@@ -38,8 +39,8 @@ pub(crate) enum LoadRulesError {
     MissingRevision,
     #[snafu(display("stored rule enablement is unsupported"))]
     InvalidEnablement { value: i64 },
-    #[snafu(display("stored rule kind is unsupported"))]
-    UnsupportedKind,
+    #[snafu(display("stored protocol rule binding is invalid"))]
+    Protocol { source: ProtocolRuleError },
     #[snafu(display("stored rule revision exceeds the supported range"))]
     InvalidVersion { source: std::num::TryFromIntError },
     #[snafu(display("stored contents do not match their SHA-256"))]
@@ -72,6 +73,26 @@ pub(crate) enum ExecuteRuleWritesError {
 impl From<diesel::result::Error> for ExecuteRuleWritesError {
     fn from(source: diesel::result::Error) -> Self {
         Self::Database { source }
+    }
+}
+
+#[derive(Debug, Snafu)]
+#[snafu(module(precedent_error))]
+pub(crate) enum ExecutePrecedentWritesError {
+    #[snafu(display("protocol rule write violates append-only constraints"))]
+    Protocol { source: ProtocolRuleError },
+    #[snafu(display("could not read precedent write preconditions"))]
+    Load { source: LoadRulesError },
+    #[snafu(display("could not compile precedent conditions"))]
+    Compile { source: rules::CompileRulesError },
+    #[snafu(display("could not persist precedent append"))]
+    Execute { source: ExecuteRuleWritesError },
+}
+impl From<diesel::result::Error> for ExecutePrecedentWritesError {
+    fn from(source: diesel::result::Error) -> Self {
+        Self::Execute {
+            source: source.into(),
+        }
     }
 }
 
@@ -123,6 +144,7 @@ struct StoredRuleSet {
     #[diesel(select_expression = diesel::dsl::sql::<diesel::sql_types::BigInt>("rule_sets.enabled"))]
     #[diesel(select_expression_type = diesel::expression::SqlLiteral<diesel::sql_types::BigInt>)]
     enablement: i64,
+    chain_generation: Option<i64>,
 }
 
 impl<'connection> RuleSets<'connection> {
@@ -216,15 +238,40 @@ impl<'connection> RuleSets<'connection> {
                 .ok_or(LoadRulesError::MissingRevision)?
                 .content
                 .clone();
+            let precedent = match (row.kind, row.chain_id, stored.chain_generation) {
+                (RuleSetKind::Precedent, Some(chain), Some(generation)) => {
+                    Some(PrecedentBinding::new(chain, generation).context(ProtocolSnafu)?)
+                }
+                (RuleSetKind::Precedent, _, _) => {
+                    return Err(LoadRulesError::Protocol {
+                        source: ProtocolRuleError::InvalidBinding,
+                    });
+                }
+                (_, _, None) => None,
+                _ => {
+                    return Err(LoadRulesError::Protocol {
+                        source: ProtocolRuleError::InvalidBinding,
+                    });
+                }
+            };
             let legacy_header = SetHeader {
                 key: row.key,
-                kind: row.kind.domain_kind()?,
+                kind: row.kind.domain_kind(),
                 name: row.name,
                 parent,
                 description: None,
+                precedent,
             };
             // Legacy rows have no header snapshot; only the row header remains available.
-            let header = history[&version].header.clone().unwrap_or(legacy_header);
+            let header = history[&version]
+                .header
+                .clone()
+                .unwrap_or_else(|| legacy_header.clone());
+            if header.precedent != precedent || header.kind != legacy_header.kind {
+                return Err(LoadRulesError::Protocol {
+                    source: ProtocolRuleError::InvalidBinding,
+                });
+            }
             let set = RuleSet {
                 header,
                 content,
@@ -284,6 +331,74 @@ impl<'connection> RuleSetTransaction<'connection> {
     ) -> Result<(), ExecuteRuleWritesError> {
         for write in writes {
             let update = write.update();
+            if update.set.header.kind == RuleKind::Precedent
+                || update.set.header.precedent.is_some()
+                || (update.set.header.kind == RuleKind::PolicyCheck
+                    && update.set.validate_compilation().is_err())
+            {
+                return Err(ExecuteRuleWritesError::PreconditionMismatch {
+                    key: update.key.clone(),
+                });
+            }
+        }
+        self.execute_internal(writes, committed_at_ms)
+    }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "reserved for the R2 adjudication transaction")
+    )]
+    pub(crate) fn execute_precedent(
+        &mut self,
+        writes: &[RuleSetWrite],
+        committed_at_ms: i64,
+    ) -> Result<(), ExecutePrecedentWritesError> {
+        for write in writes {
+            let update = write.update();
+            if update.set.header.kind != RuleKind::Precedent
+                || !matches!(write, RuleSetWrite::CommitVersion(_))
+                || update.enabled != Enablement::Enabled
+                || update.deletion != RuleSetDeletion::Active
+                || update.origin != RuleOrigin::User
+                || update.builtin_revision.is_some()
+                || update.key.as_str() != update.set.header.key
+                || update.revision.content != update.set.content
+                || update.revision.header.as_ref() != Some(&update.set.header)
+            {
+                return Err(ExecutePrecedentWritesError::Protocol {
+                    source: ProtocolRuleError::AppendOnly,
+                });
+            }
+            let state = RuleSets::new(self.connection)
+                .load_rows()
+                .context(precedent_error::LoadSnafu)?;
+            update
+                .set
+                .validate_precedent_append(
+                    state.sets.get(&update.key).map(|entry| &entry.current.set),
+                )
+                .context(precedent_error::ProtocolSnafu)?;
+            update
+                .set
+                .validate_compilation()
+                .context(precedent_error::CompileSnafu)?;
+            self.execute_internal(std::slice::from_ref(write), committed_at_ms)
+                .context(precedent_error::ExecuteSnafu)?;
+        }
+        Ok(())
+    }
+    fn execute_internal(
+        &mut self,
+        writes: &[RuleSetWrite],
+        committed_at_ms: i64,
+    ) -> Result<(), ExecuteRuleWritesError> {
+        for write in writes {
+            let update = write.update();
+            let chain_id = update.set.header.precedent.map(PrecedentBinding::chain_id);
+            let chain_generation = update
+                .set
+                .header
+                .precedent
+                .map(PrecedentBinding::chain_generation);
             let parent_id = update
                 .set
                 .header
@@ -315,21 +430,24 @@ impl<'connection> RuleSetTransaction<'connection> {
             let current_version = i64::from(update.revision.version);
             let id = match update.expected {
                 ExpectedRuleVersion::Absent => diesel::insert_into(rule_sets::table)
-                    .values(&RuleSetsRow {
-                        id: None,
-                        key: update.key.to_string(),
-                        kind,
-                        parent_id,
-                        source,
-                        builtin_revision,
-                        name: update.set.header.name.clone(),
-                        enabled,
-                        deleted_utc_ms,
-                        sibling_order: update.sibling_order,
-                        current_version,
-                        chain_id: None,
-                        created_utc_ms: committed_at_ms,
-                    })
+                    .values((
+                        &RuleSetsRow {
+                            id: None,
+                            key: update.key.to_string(),
+                            kind,
+                            parent_id,
+                            source,
+                            builtin_revision,
+                            name: update.set.header.name.clone(),
+                            enabled,
+                            deleted_utc_ms,
+                            sibling_order: update.sibling_order,
+                            current_version,
+                            chain_id,
+                            created_utc_ms: committed_at_ms,
+                        },
+                        rule_sets::chain_generation.eq(chain_generation),
+                    ))
                     .returning(rule_sets::id)
                     .get_result::<Option<i64>>(self.connection)
                     .context(execute_error::DatabaseSnafu)?
@@ -340,7 +458,9 @@ impl<'connection> RuleSetTransaction<'connection> {
                         .filter(rule_sets::current_version.eq(i64::from(expected)))
                         .filter(rule_sets::kind.eq(kind))
                         .filter(rule_sets::parent_id.is(parent_id))
-                        .filter(rule_sets::source.eq(source)),
+                        .filter(rule_sets::source.eq(source))
+                        .filter(rule_sets::chain_id.is(chain_id))
+                        .filter(rule_sets::chain_generation.is(chain_generation)),
                 )
                 .set((
                     rule_sets::builtin_revision.eq(builtin_revision),
@@ -382,12 +502,13 @@ impl<'connection> RuleSetTransaction<'connection> {
     }
 }
 impl RuleSetKind {
-    fn domain_kind(self) -> Result<RuleKind, LoadRulesError> {
+    fn domain_kind(self) -> RuleKind {
         match self {
-            Self::Classification => Ok(RuleKind::Classification),
-            Self::Extraction => Ok(RuleKind::Extraction),
-            Self::Privacy => Ok(RuleKind::Privacy),
-            Self::Precedent | Self::PolicyCheck => Err(LoadRulesError::UnsupportedKind),
+            Self::Classification => RuleKind::Classification,
+            Self::Extraction => RuleKind::Extraction,
+            Self::Privacy => RuleKind::Privacy,
+            Self::Precedent => RuleKind::Precedent,
+            Self::PolicyCheck => RuleKind::PolicyCheck,
         }
     }
     fn from_domain(kind: RuleKind) -> Self {
@@ -395,6 +516,8 @@ impl RuleSetKind {
             RuleKind::Classification => Self::Classification,
             RuleKind::Extraction => Self::Extraction,
             RuleKind::Privacy => Self::Privacy,
+            RuleKind::Precedent => Self::Precedent,
+            RuleKind::PolicyCheck => Self::PolicyCheck,
         }
     }
 }

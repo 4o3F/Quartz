@@ -1,11 +1,14 @@
-use super::{RegistryState, SnapshotEpoch};
+use super::{PrecedentBinding, RegistryState, SnapshotEpoch};
 use crate::rules::{
     self, CompileRulesError, CompiledRules, ContentHash, Diagnostic, DiagnosticCode, Enablement,
     Resolution, RuleKind, RuleSetKey, resolve::RuleTree,
 };
 use arc_swap::ArcSwap;
 use snafu::{ResultExt, Snafu};
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 /// Hashes used by queries and caches independently of a process's publication epoch.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +44,8 @@ pub struct RuleSnapshot {
     privacy: CompiledRules,
     classification: CompiledRules,
     extraction: CompiledRules,
+    policy_check: CompiledRules,
+    precedents: BTreeMap<PrecedentBinding, (ContentHash, CompiledRules)>,
     hashes: SnapshotHashes,
     warnings: Vec<RuleWarning>,
     state: RegistryState,
@@ -62,6 +67,23 @@ impl RuleSnapshot {
     /// Borrows compiled extraction rules for this snapshot.
     pub fn extraction(&self) -> &CompiledRules {
         &self.extraction
+    }
+    /// Borrows compiled activity conditions and deferred policy query specifications.
+    pub fn policy_check(&self) -> &CompiledRules {
+        &self.policy_check
+    }
+    /// Borrows only machine precedents owned by the requested chain generation.
+    pub fn precedents(&self, binding: PrecedentBinding) -> Option<&CompiledRules> {
+        self.precedents.get(&binding).map(|(_, compiled)| compiled)
+    }
+    /// Returns the content hash of one chain generation's machine precedents.
+    pub fn precedent_hash(&self, binding: PrecedentBinding) -> Option<&ContentHash> {
+        self.precedents.get(&binding).map(|(hash, _)| hash)
+    }
+    /// Returns a family hash without changing existing capture/query hash inputs.
+    pub fn family_hash(&self, kind: RuleKind) -> Option<&ContentHash> {
+        self.resolution(kind)
+            .map(|resolution| &resolution.effective.version_hash)
     }
     /// Borrows effective-list hashes used by queries and caches.
     pub fn hashes(&self) -> &SnapshotHashes {
@@ -122,6 +144,8 @@ impl RuleSnapshot {
             RuleKind::Privacy,
             RuleKind::Classification,
             RuleKind::Extraction,
+            RuleKind::Precedent,
+            RuleKind::PolicyCheck,
         ]
         .into_iter()
         .map(|kind| tree.resolve(kind))
@@ -161,6 +185,27 @@ impl RuleSnapshot {
                 .context(snapshot_error::EffectiveSnafu)?;
             families.push((compiled, hash));
         }
+        let (policy_check, _) = families.pop().expect("policy check family");
+        let _ = families.pop().expect("precedent family");
+        let mut precedents = BTreeMap::new();
+        let bindings: BTreeSet<_> = sets
+            .iter()
+            .filter_map(|entry| entry.set.header.precedent)
+            .collect();
+        for binding in bindings {
+            let bound: Vec<_> = sets
+                .iter()
+                .filter(|entry| entry.set.header.precedent == Some(binding))
+                .cloned()
+                .collect();
+            let resolved = Resolution::resolve(&bound, RuleKind::Precedent);
+            let hash = resolved.effective.version_hash.clone();
+            let compiled = resolved
+                .effective
+                .compile()
+                .context(snapshot_error::EffectiveSnafu)?;
+            precedents.insert(binding, (hash, compiled));
+        }
         let (extraction, extraction_hash) = families.pop().expect("three rule families");
         let (classification, classification_hash) =
             families.pop().expect("two rule families remain");
@@ -172,6 +217,8 @@ impl RuleSnapshot {
             privacy,
             classification,
             extraction,
+            policy_check,
+            precedents,
             hashes: SnapshotHashes {
                 privacy: privacy_hash,
                 classification: classification_hash,

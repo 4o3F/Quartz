@@ -53,6 +53,54 @@ impl PreviewRequest {
             end_date: request.end_date,
         })
     }
+
+    fn check_kind(&self, snapshot: &RuleSnapshot) -> Result<(), RunQueryError> {
+        let key: domain::RuleSetKey = self
+            .mutation
+            .target_key()?
+            .parse()
+            .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+        if let Some(entry) = snapshot.state().sets.get(&key) {
+            check_preview_kind(entry.current.set.header.kind)?;
+        }
+        match &self.mutation {
+            RuleMutation::Edit(request) | RuleMutation::Import(request) => {
+                if request.text.len() <= wire::MAX_RULE_TEXT_BYTES
+                    && let Ok(set) = domain::RuleSet::parse(
+                        "ipc-rule-set.toml",
+                        &request.text,
+                        domain::ParseContext {
+                            origin: domain::RuleOrigin::User,
+                            references: &snapshot.state().references,
+                        },
+                    )
+                {
+                    check_preview_kind(set.header.kind)?;
+                }
+            }
+            RuleMutation::SetEnabled(_) | RuleMutation::Delete(_) => {}
+        }
+        Ok(())
+    }
+}
+
+fn unsupported_preview_kind() -> RunQueryError {
+    ProtocolError {
+        kind: ErrorKind::BadRequest,
+        msg: Some("previews for precedent and policy_check rules are not supported".into()),
+    }
+    .into()
+}
+
+fn check_preview_kind(kind: domain::RuleKind) -> Result<(), RunQueryError> {
+    match kind {
+        domain::RuleKind::Classification
+        | domain::RuleKind::Extraction
+        | domain::RuleKind::Privacy => Ok(()),
+        domain::RuleKind::Precedent | domain::RuleKind::PolicyCheck => {
+            Err(unsupported_preview_kind())
+        }
+    }
 }
 impl From<ProtocolError> for RunQueryError {
     fn from(error: ProtocolError) -> Self {
@@ -170,6 +218,7 @@ impl PreviewJob {
         registry: &RegistryShell,
     ) -> Result<Self, RunQueryError> {
         let before = registry.snapshots().load();
+        request.check_kind(&before)?;
         let mut snapshot = reader
             .take()
             .ok_or(RunQueryError::ReaderUnavailable)?
@@ -190,6 +239,7 @@ impl PreviewJob {
                 .set
                 .header
                 .kind;
+            check_preview_kind(kind)?;
             Ok((prepared, after, kind))
         });
         match result {
@@ -361,7 +411,7 @@ impl PreviewJob {
                     {
                         self.document_change_count += 1;
                     }
-                    self.observe(&before, &after, &day.before_facts, &day.after_facts);
+                    self.observe(&before, &after, &day.before_facts, &day.after_facts)?;
                 }
                 self.stage = Stage::Analyze(day);
             }
@@ -375,9 +425,9 @@ impl PreviewJob {
         after: &DerivedSegment,
         before_facts: &SegmentFacts,
         after_facts: &SegmentFacts,
-    ) {
+    ) -> Result<(), RunQueryError> {
         let Some(row) = after_facts.retained_foreground(after) else {
-            return;
+            return Ok(());
         };
         let range = QueryRange {
             start: after.span.start_utc_ms,
@@ -389,9 +439,12 @@ impl PreviewJob {
                 row.is_retained_window()
             }
             domain::RuleKind::Extraction => Classifier::accepts_extraction(row),
+            domain::RuleKind::Precedent | domain::RuleKind::PolicyCheck => {
+                return Err(unsupported_preview_kind());
+            }
         };
         if !accepts_input {
-            return;
+            return Ok(());
         }
         let evaluation = match self.kind {
             domain::RuleKind::Classification => {
@@ -411,6 +464,9 @@ impl PreviewJob {
                     ))
             }
             domain::RuleKind::Privacy => self.evaluate_privacy(row, self.after.privacy()),
+            domain::RuleKind::Precedent | domain::RuleKind::PolicyCheck => {
+                return Err(unsupported_preview_kind());
+            }
         };
         let after_action = (self.kind == domain::RuleKind::Privacy).then_some(evaluation.privacy);
         let hidden = match after_action {
@@ -439,6 +495,9 @@ impl PreviewJob {
                         && after_facts.app(after).is_some()
                 }
                 domain::RuleKind::Privacy => !participating.fields.is_empty(),
+                domain::RuleKind::Precedent | domain::RuleKind::PolicyCheck => {
+                    return Err(unsupported_preview_kind());
+                }
             };
             let statistics = self
                 .statistics
@@ -448,7 +507,12 @@ impl PreviewJob {
             statistics.matched_ms += duration;
             let active = match self.kind {
                 domain::RuleKind::Privacy => after.activity.is_captured_active(),
-                _ => after.activity.is_active(),
+                domain::RuleKind::Classification | domain::RuleKind::Extraction => {
+                    after.activity.is_active()
+                }
+                domain::RuleKind::Precedent | domain::RuleKind::PolicyCheck => {
+                    return Err(unsupported_preview_kind());
+                }
             };
             if active && duration > 0 && contribution {
                 statistics.effective_ms += duration;
@@ -456,8 +520,9 @@ impl PreviewJob {
             if self.accepts_sample(row, range.start, &outcome.rule_id) {
                 let privacy =
                     *sample_privacy.get_or_insert_with(|| self.sample_privacy(row, after_action));
-                let before_output = self.output(before, before_facts, privacy.before, privacy.mask);
-                let after_output = self.output(after, after_facts, privacy.after, privacy.mask);
+                let before_output =
+                    self.output(before, before_facts, privacy.before, privacy.mask)?;
+                let after_output = self.output(after, after_facts, privacy.after, privacy.mask)?;
                 let order = SampleOrder {
                     start: range.start,
                     clock: row.span.segment.0,
@@ -486,6 +551,7 @@ impl PreviewJob {
                 self.samples_truncated = true;
             }
         }
+        Ok(())
     }
     fn evaluate_privacy(
         &self,
@@ -545,8 +611,8 @@ impl PreviewJob {
         facts: &SegmentFacts,
         privacy: domain::PrivacyAction,
         mask: domain::PrivacyAction,
-    ) -> wire::RulePreviewOutput {
-        match self.kind {
+    ) -> Result<wire::RulePreviewOutput, RunQueryError> {
+        Ok(match self.kind {
             domain::RuleKind::Classification => wire::RulePreviewOutput::Classification {
                 category: if mask.app == domain::Action::Drop {
                     wire::CategoryRef::Unclassified
@@ -578,7 +644,10 @@ impl PreviewJob {
                     domain::WebAction::None => wire::RuleWebAction::None,
                 },
             },
-        }
+            domain::RuleKind::Precedent | domain::RuleKind::PolicyCheck => {
+                return Err(unsupported_preview_kind());
+            }
+        })
     }
     fn build_response(&mut self) -> Result<wire::RulesPreviewResponse, RunQueryError> {
         let response = wire::RulesPreviewResponse {

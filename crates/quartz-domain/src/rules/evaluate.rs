@@ -1,4 +1,5 @@
 use super::model::{MAX_TEXT_UTF16, REGEX_SIZE_LIMIT};
+use super::parse::MAX_CONDITIONS;
 use super::{
     CaseSensitivity, Condition, EffectiveRules, Field, MatchMode, Operator, PrivacyAction, RuleBody,
 };
@@ -347,6 +348,8 @@ pub enum ShadowReason {
 pub enum RuleStatus {
     /// The combined conditions or the extraction pattern did not match.
     DidNotMatch,
+    /// Conditions are compiled; the daily predicate still requires a policy query.
+    AwaitingPolicyEvaluation,
     /// This rule supplies the classification or extraction result.
     Selected,
     /// This privacy rule matched and its actions participated in the field-wise merge.
@@ -922,7 +925,10 @@ impl CompiledRules {
                 .map(|condition| fields.evaluate(condition))
                 .collect();
             let mode = match entry.rule.body {
-                RuleBody::Classification { mode, .. } | RuleBody::Privacy { mode, .. } => mode,
+                RuleBody::Classification { mode, .. }
+                | RuleBody::Privacy { mode, .. }
+                | RuleBody::Precedent { mode, .. }
+                | RuleBody::PolicyCheck { mode, .. } => mode,
                 RuleBody::Extraction { .. } => MatchMode::All,
             };
             let matches = match mode {
@@ -938,7 +944,9 @@ impl CompiledRules {
             let pattern_matched = self.patterns[index].as_ref().map(|_| captures.is_some());
             // Rules without an extraction pattern are decided by their conditions alone.
             let matched = matches && pattern_matched.unwrap_or(true);
-            let status = if !matched {
+            let status = if matches!(entry.rule.body, RuleBody::PolicyCheck { .. }) {
+                RuleStatus::AwaitingPolicyEvaluation
+            } else if !matched {
                 RuleStatus::DidNotMatch
             } else if let RuleBody::Privacy { action, when, .. } = &entry.rule.body {
                 let action = action.for_conditions(when);
@@ -1022,13 +1030,52 @@ impl super::Rule {
         if self.body.kind() != kind {
             return Err(CompileRulesError::KindMismatch);
         }
+        if let RuleBody::PolicyCheck { predicate, .. } = &self.body {
+            predicate
+                .validate()
+                .map_err(|_| CompileRulesError::KindMismatch)?;
+        }
         let when = match &self.body {
-            RuleBody::Classification { when, .. } | RuleBody::Privacy { when, .. } => when,
+            RuleBody::Classification { when, .. }
+            | RuleBody::Privacy { when, .. }
+            | RuleBody::Precedent { when, .. }
+            | RuleBody::PolicyCheck { when, .. } => when,
             RuleBody::Extraction { app, .. } => app,
         };
+        if matches!(
+            kind,
+            super::RuleKind::Precedent | super::RuleKind::PolicyCheck
+        ) {
+            let empty_allowed = matches!(
+                self.body,
+                RuleBody::PolicyCheck {
+                    predicate: super::model::PolicyPredicate::ActiveTime { .. },
+                    ..
+                }
+            );
+            if (when.is_empty() && !empty_allowed)
+                || when.len() > MAX_CONDITIONS
+                || when.iter().any(|condition| {
+                    !condition.field.allows(kind)
+                        || condition.value.is_empty()
+                        || condition.value.encode_utf16().count() > MAX_TEXT_UTF16
+                        || (condition.op == Operator::DomainSuffix
+                            && condition.field != Field::Domain)
+                        || (matches!(
+                            condition.field,
+                            Field::Category | Field::Tendency | Field::Activity
+                        ) && condition.op != Operator::Equals)
+                })
+            {
+                return Err(CompileRulesError::KindMismatch);
+            }
+        }
         let pattern = match &self.body {
             RuleBody::Extraction { pattern, .. } => Some(compile_regex(pattern)?),
-            RuleBody::Classification { .. } | RuleBody::Privacy { .. } => None,
+            RuleBody::Classification { .. }
+            | RuleBody::Privacy { .. }
+            | RuleBody::Precedent { .. }
+            | RuleBody::PolicyCheck { .. } => None,
         };
         Ok(CompiledExpressions {
             conditions: when
@@ -1045,6 +1092,12 @@ impl super::RuleSet {
     /// # Errors
     /// Rejects header/body family disagreement and returns expression compilation failures.
     pub fn validate_compilation(&self) -> Result<(), CompileRulesError> {
+        if self.header.kind == super::RuleKind::Precedent {
+            self.validate_precedent_append(None)
+                .map_err(|_| CompileRulesError::KindMismatch)?;
+        } else if self.header.precedent.is_some() {
+            return Err(CompileRulesError::KindMismatch);
+        }
         for rule in self
             .content
             .rule

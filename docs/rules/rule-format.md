@@ -47,6 +47,8 @@ reason = "B 站改由本规则集细分"
 | `classification` | 分类规则 | 3.1 |
 | `extraction` | 文档提取规则 | 3.2 |
 | `privacy` | 隐私规则 | 3.3 |
+| `precedent` | 按链代次隔离的机器判例，只允许专用追加入口写入 | 3.4 |
+| `policy_check` | 国策检查的活动条件与每日谓词 | 3.5 |
 
 - `key` 只能包含小写字母、数字、`.`、`-`、`_`。`builtin.` 前缀保留给 Quartz 内置规则集；用户规则集请用 `user.` 前缀。
 - 规则的 `id` 在规则集内唯一，只能包含字母、数字、`-`、`_`。规则的全名是 `<规则集 key>/<规则 id>`，例如 `user.study-sites/bili-tutorial`。
@@ -234,6 +236,28 @@ preset = "title_hidden"            # 与下面三项二选一
 | `excluded` | 完全排除：只记录“已排除”的时间段 |
 
 多条隐私规则同时命中时，每一项取最严格的结果。停用内置隐私规则（例如无痕窗口识别）时，导入界面会单独警告。
+
+### 3.4 机器判例 `precedent`
+
+`[set]` 必须包含 `precedent = { chain_id = 1, chain_generation = 0 }`，其中 `chain_id` 为已存在主链或预约链的正整数标识，代次为非负整数。同一链、同一代次只拥有一个判例规则集；规则集不设 `parent`。
+
+每条 `[[rule]]` 使用 `id`、`label`、`priority`、`match`、`when`，条件字段与操作符沿用当前分类规则，不写 `category` 输出。文字判例保存在协议事件中，机器条件可选；纯文字判例不需要创建机器规则。
+
+判例只能通过用户裁决的专用入口追加。禁止 `override`、`disable`、删除、停用、重排和修改既有条目；规则集标识、所属链、代次和头部元数据固定。违反只追加约束返回 `E-RULE-CONFLICT`，绑定无效返回 `E-RULE-REF`。通用编辑、导入、停用和删除入口拒绝 kind 4；新代次使用独立规则集，历史代次保留。
+
+### 3.5 国策检查 `policy_check`
+
+每条 `[[rule]]` 使用 `id`、`label`、`priority`、`match`、`when` 和必填 `predicate`。条件沿用当前分类规则，并可使用 `category`、`category.tendency`、`activity`；这三个字段仅支持 `equals`，分类引用保存为 UUID。谓词为以下固定结构，未知字段或无效值返回 `E-RULE-VALUE`。
+
+| `predicate.kind` | 字段 | 约束 |
+|---|---|---|
+| `duration_limit` | `start`、`end`、`max_duration_ms` | 时间为 `HH:MM`，起点早于终点；时长为非负整数毫秒，能表示为有符号 64 位整数；跨午夜窗口拆成两条规则 |
+| `anchor_absence` | `anchor`、`within_minutes` | 锚点名称非空，最长 4,096 个 UTF-16 单元；分钟数为正整数，最大为 u32 上限 |
+| `active_time` | `edge`、`comparison`、`time` | `edge` 为 `first` 或 `last`，`comparison` 为 `before` 或 `after`；时间为 `HH:MM`；可省略 `when` |
+
+例如 `predicate = { kind = "duration_limit", start = "09:00", end = "17:00", max_duration_ms = 1800000 }` 表示该窗口内命中条件的活跃时长最多 30 分钟。`anchor_absence` 表示锚点后指定分钟内不出现命中活动；`active_time` 比较当天首次或末次活跃的时间。
+
+规则引擎负责校验、规范化和编译活动条件，并保留谓词规格。每日满足、未满足或未知的查询求值由 Q1–Q3 实现；普通条件匹配结果保持待查询状态，不生成国策结算或熄灭动作。
 
 ## 4. 校验、预览与调试
 

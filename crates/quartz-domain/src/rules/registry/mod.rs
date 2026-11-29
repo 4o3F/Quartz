@@ -14,6 +14,10 @@ pub use state::{
     RuleSetVersion, RuleSetWrite,
 };
 
+pub use crate::rules::model::{
+    ActiveEdge, PolicyPredicate, PrecedentBinding, ProtocolRuleError, TimeComparison,
+};
+
 use crate::rules::{
     self, Enablement, InstalledSet, ParseContext, ParseRuleSetError, RuleOrigin, RuleSet,
     RuleSetKey, RuleWriteCode,
@@ -200,6 +204,15 @@ pub enum DecideRegistryCommandError {
     InvalidBuiltin,
 }
 impl DecideRegistryCommandError {
+    /// Returns a fixed rule-format code for protocol validation failures.
+    pub fn validation_code(&self) -> Option<rules::DiagnosticCode> {
+        match self {
+            Self::Snapshot {
+                source: BuildRuleSnapshotError::Tree { diagnostics },
+            } => diagnostics.first().map(|diagnostic| diagnostic.code),
+            _ => None,
+        }
+    }
     /// Returns a stable IPC code for an optimistic concurrency failure.
     pub fn code(&self) -> Option<RuleWriteCode> {
         match self {
@@ -237,6 +250,9 @@ pub enum CreateRuleRegistryError {
         /// Stable key of the rule set affected by this value.
         key: RuleSetKey,
     },
+    /// Persisted precedent data violates its immutable binding or history.
+    #[snafu(display("invalid persisted precedent history"))]
+    Protocol { source: ProtocolRuleError },
     /// Could not build initial rule snapshot.
     #[snafu(display("could not build initial rule snapshot"))]
     Snapshot {
@@ -383,6 +399,31 @@ impl RuleRegistry {
                 return Err(CreateRuleRegistryError::InvalidOrigin { key: key.clone() });
             }
         }
+        let mut owners = BTreeSet::new();
+        for entry in state
+            .sets
+            .values()
+            .filter(|entry| entry.current.set.header.kind == rules::RuleKind::Precedent)
+        {
+            if entry.origin != RuleOrigin::User
+                || entry.deletion != RuleSetDeletion::Active
+                || entry.current.enabled != Enablement::Enabled
+                || !owners.insert(entry.current.set.header.precedent)
+            {
+                return Err(CreateRuleRegistryError::Protocol {
+                    source: ProtocolRuleError::AppendOnly,
+                });
+            }
+            let mut previous: Option<RuleSet> = None;
+            for version in entry.versions.values() {
+                let mut set = entry.current.set.clone();
+                set.header = version.header.clone().unwrap_or_else(|| set.header.clone());
+                set.content = version.content.clone();
+                set.validate_precedent_append(previous.as_ref())
+                    .context(create_error::ProtocolSnafu)?;
+                previous = Some(set);
+            }
+        }
         let snapshot = RuleSnapshot::build(
             &state,
             SnapshotEpoch::initial(),
@@ -422,6 +463,60 @@ impl RuleRegistry {
     /// Computes a write plan without mutating state, epoch, or the published snapshot.
     pub fn decide(&self, command: RegistryCommand) -> Decision {
         self.decision(command, CommandPurpose::Save)
+    }
+    /// Prepares a dedicated append to one chain generation's machine precedents.
+    /// The shell must persist the returned writes with the user's adjudication transaction.
+    pub fn decide_precedent_append(&self, set: RuleSet, base_version: u32) -> Decision {
+        let result = (|| {
+            let key: RuleSetKey = set
+                .header
+                .key
+                .parse()
+                .context(command_error::IdentitySnafu)?;
+            if key.as_str().starts_with("builtin.") {
+                return Err(DecideRegistryCommandError::ReservedSet { key });
+            }
+            self.state.check_base(&key, base_version)?;
+            set.validate_precedent_append(
+                self.state.sets.get(&key).map(|entry| &entry.current.set),
+            )
+            .map_err(|source| protocol_validation(&set, source))?;
+            if self.state.sets.iter().any(|(old_key, entry)| {
+                old_key != &key && entry.current.set.header.precedent == set.header.precedent
+            }) {
+                return Err(protocol_validation(&set, ProtocolRuleError::InvalidBinding));
+            }
+            let current = self.snapshots.load();
+            let epoch = current
+                .epoch()
+                .next()
+                .ok_or(DecideRegistryCommandError::EpochOverflow)?;
+            let mut state = self.state.clone();
+            let write = state.save_text(set, RuleOrigin::User)?;
+            let edited = BTreeSet::from([key.as_str()]);
+            let snapshot =
+                RuleSnapshot::build(&state, epoch, BuildPolicy::Strict, Some(&current), &edited)
+                    .context(command_error::SnapshotSnafu)?;
+            let version = write.update().revision.version;
+            Ok(Decision {
+                writes: vec![write],
+                reply: Ok(RegistrySuccess {
+                    epoch,
+                    versions: BTreeMap::from([(key, version)]),
+                }),
+                outcome: Some(CommitOutcome {
+                    state,
+                    base_epoch: current.epoch(),
+                }),
+                draft: Some(std::sync::Arc::new(snapshot)),
+            })
+        })();
+        result.unwrap_or_else(|error| Decision {
+            writes: Vec::new(),
+            reply: Err(error),
+            outcome: None,
+            draft: None,
+        })
     }
     fn decision(&self, command: RegistryCommand, purpose: CommandPurpose) -> Decision {
         match self.try_decide(command, purpose) {
@@ -519,6 +614,9 @@ impl RuleRegistry {
                 if set.header.key != key.as_str() {
                     return Err(DecideRegistryCommandError::IdentityMismatch);
                 }
+                if set.header.kind == rules::RuleKind::Precedent {
+                    return Err(protocol_validation(&set, ProtocolRuleError::AppendOnly));
+                }
                 writes.push(state.save_text(set, origin)?);
             }
             RegistryCommand::Import {
@@ -539,6 +637,9 @@ impl RuleRegistry {
                 .context(command_error::ParseSnafu)?;
                 if set.header.key != key.as_str() {
                     return Err(DecideRegistryCommandError::IdentityMismatch);
+                }
+                if set.header.kind == rules::RuleKind::Precedent {
+                    return Err(protocol_validation(&set, ProtocolRuleError::AppendOnly));
                 }
                 let write = state.save_text(set, RuleOrigin::User)?;
                 writes.push(write);
@@ -574,6 +675,9 @@ impl RuleRegistry {
                     .key
                     .parse()
                     .context(command_error::IdentitySnafu)?;
+                if set.header.kind == rules::RuleKind::Precedent {
+                    return Err(protocol_validation(&set, ProtocolRuleError::AppendOnly));
+                }
                 if !key.as_str().starts_with("builtin.")
                     || set.header.parent.is_some()
                     || revision == 0
@@ -652,6 +756,16 @@ impl RuleRegistry {
 
 impl RegistryState {
     fn check_user_target(&self, key: &RuleSetKey) -> Result<(), DecideRegistryCommandError> {
+        if self
+            .sets
+            .get(key)
+            .is_some_and(|entry| entry.current.set.header.kind == rules::RuleKind::Precedent)
+        {
+            return Err(protocol_validation(
+                &self.sets[key].current.set,
+                ProtocolRuleError::AppendOnly,
+            ));
+        }
         if key.as_str().starts_with("builtin.")
             || self
                 .sets
@@ -865,3 +979,11 @@ const _: () = {
 
 #[cfg(test)]
 mod tests;
+
+fn protocol_validation(set: &RuleSet, error: ProtocolRuleError) -> DecideRegistryCommandError {
+    DecideRegistryCommandError::Snapshot {
+        source: BuildRuleSnapshotError::Tree {
+            diagnostics: vec![set.diagnostic(error.code(), "set", error.to_string())],
+        },
+    }
+}

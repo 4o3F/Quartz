@@ -2,8 +2,9 @@ use super::{
     diagnostic::{Diagnostic, DiagnosticCode, SourceLocation},
     model::{
         Action, BuiltinMetadata, CaseSensitivity, CategoryReference, Condition, Content, Disable,
-        EntryPosition, Field, MAX_TEXT_UTF16, MatchMode, Operator, Override, PrivacyAction,
-        REGEX_SIZE_LIMIT, Rule, RuleBody, RuleKind, RuleOrigin, RuleSet, SetHeader, WebAction,
+        EntryPosition, Field, MAX_TEXT_UTF16, MatchMode, Operator, Override, PolicyPredicate,
+        PrecedentBinding, PrivacyAction, REGEX_SIZE_LIMIT, Rule, RuleBody, RuleKind, RuleOrigin,
+        RuleSet, SetHeader, WebAction,
     },
 };
 use regex::RegexBuilder;
@@ -25,7 +26,7 @@ const DEFAULT_PRIORITY: u16 = 50;
 const MAX_PRIORITY: u16 = 1000;
 
 /// Maximum conditions in one all/any/none group (quartz-rules/1).
-const MAX_CONDITIONS: usize = 32;
+pub(super) const MAX_CONDITIONS: usize = 32;
 
 /// Stable identifiers and display names resolved independently at rule admission.
 #[derive(Debug, Clone, Default)]
@@ -268,7 +269,7 @@ impl RuleSet {
         check.keys(
             header,
             "set",
-            &["key", "kind", "name", "parent", "description"],
+            &["key", "kind", "name", "parent", "description", "precedent"],
         );
         let key = check.required_string(header, "key", "set");
         if key.as_deref().is_none_or(|key| {
@@ -296,6 +297,36 @@ impl RuleSet {
         let name = check.required_string(header, "name", "set");
         let parent = check.string(header, "parent", "set", Required::No);
         let description = check.string(header, "description", "set", Required::No);
+        let precedent = match header.get("precedent") {
+            Some(value) => match serde_json::from_value::<PrecedentBinding>(value.clone()) {
+                Ok(binding) => Some(binding),
+                Err(_) => {
+                    check.error(
+                        DiagnosticCode::Ref,
+                        "set.precedent",
+                        "invalid chain and generation binding",
+                    );
+                    None
+                }
+            },
+            None => None,
+        };
+        if (kind == RuleKind::Precedent) != precedent.is_some() {
+            check.error(
+                DiagnosticCode::Ref,
+                "set.precedent",
+                "only precedent sets require a chain generation binding",
+            );
+        }
+        if kind == RuleKind::Precedent
+            && (parent.is_some() || root.get("override").is_some() || root.get("disable").is_some())
+        {
+            check.error(
+                DiagnosticCode::Conflict,
+                "set",
+                "precedent rules cannot inherit, override or disable entries",
+            );
+        }
         let mut content = Content::default();
         let mut ids = BTreeSet::new();
         let mut targets = BTreeSet::new();
@@ -436,6 +467,7 @@ impl RuleSet {
                         .expect("required set name exists when validation has no diagnostics"),
                     parent,
                     description,
+                    precedent,
                 },
                 content,
                 locations: check.locations,
@@ -731,6 +763,8 @@ impl Check<'_> {
         let mut keys = vec!["label", "priority"];
         keys.push(if section == "rule" { "id" } else { "target" });
         match kind {
+            RuleKind::Precedent => keys.extend(["match", "when"]),
+            RuleKind::PolicyCheck => keys.extend(["match", "when", "predicate"]),
             RuleKind::Classification => keys.extend(["category", "match", "when"]),
             RuleKind::Extraction => keys.extend(["app", "pattern"]),
             RuleKind::Privacy => {
@@ -824,6 +858,39 @@ impl Check<'_> {
                     })
                 });
         let body = match kind {
+            RuleKind::Precedent => RuleBody::Precedent {
+                mode,
+                when: self.conditions(entry, "when", path, kind),
+            },
+            RuleKind::PolicyCheck => {
+                let predicate = match entry
+                    .get("predicate")
+                    .cloned()
+                    .and_then(|value| serde_json::from_value::<PolicyPredicate>(value).ok())
+                {
+                    Some(predicate) if predicate.validate().is_ok() => predicate,
+                    _ => {
+                        self.error(
+                            DiagnosticCode::Value,
+                            &format!("{path}.predicate"),
+                            "invalid policy predicate",
+                        );
+                        return None;
+                    }
+                };
+                let when = if matches!(predicate, PolicyPredicate::ActiveTime { .. })
+                    && entry.get("when").is_none()
+                {
+                    Vec::new()
+                } else {
+                    self.conditions(entry, "when", path, kind)
+                };
+                RuleBody::PolicyCheck {
+                    predicate,
+                    mode,
+                    when,
+                }
+            }
             RuleKind::Classification => {
                 let category = self.required_string(entry, "category", path);
                 let uuid = match category {

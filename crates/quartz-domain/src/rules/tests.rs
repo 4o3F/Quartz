@@ -350,7 +350,7 @@ fn specification_examples_validate_or_report_unavailable_capabilities() {
         count += 1;
     }
     assert_eq!(count, 2);
-    for unknown_kind in ["precedent", "policy_check"] {
+    for unknown_kind in ["script", "future"] {
         let source = format!(
             "format = 'quartz-rules/1'\n[set]\nkey = 'user.future'\nname = 'Future'\nkind = '{unknown_kind}'\n"
         );
@@ -1290,4 +1290,206 @@ fn canonical_export_preserves_overlays_source_order_and_escaped_text() {
     assert_eq!(parsed.header, set.header);
     assert_eq!(parsed.content, set.content);
     assert_eq!(parsed.canonical_text(), text);
+}
+
+fn protocol_source(kind: &str, entries: &str) -> String {
+    let binding = if kind == "precedent" {
+        "precedent={chain_id=1,chain_generation=0}\n"
+    } else {
+        ""
+    };
+    format!(
+        "format='quartz-rules/1'\n[set]\nkey='user.protocol'\nkind='{kind}'\nname='Protocol'\n{binding}{entries}"
+    )
+}
+fn precedent_entry(id: &str) -> String {
+    format!(
+        "[[rule]]\nid='{id}'\nlabel='Allowed activity'\nwhen=[{{field='app.exe_name',op='equals',value='editor.exe'}}]\n"
+    )
+}
+
+#[test]
+fn protocol_families_round_trip_text_json_and_compiled_conditions() {
+    for (kind, entries) in [
+        ("precedent", precedent_entry("one")),
+        (
+            "policy_check",
+            format!(
+                "{}predicate={{kind='duration_limit',start='09:00',end='17:00',max_duration_ms=60000}}\n",
+                precedent_entry("one")
+            ),
+        ),
+    ] {
+        let set = user(&protocol_source(kind, &entries));
+        let text = set.canonical_text();
+        assert_eq!(user(&text).canonical_text(), text);
+        assert_eq!(user(&text).content, set.content);
+        let header: SetHeader =
+            serde_json::from_str(&serde_json::to_string(&set.header).expect("header JSON"))
+                .expect("header round trip");
+        assert_eq!(header, set.header);
+        let content: Content =
+            serde_json::from_str(&set.content.canonical_json()).expect("content round trip");
+        assert_eq!(content, set.content);
+        set.validate_compilation().expect("protocol compilation");
+        let family = set.header.kind;
+        let resolution = Resolution::resolve(&[installed(set)], family);
+        assert!(resolution.diagnostics.is_empty());
+        let compiled = resolution.effective.compile().expect("effective compile");
+        let mut snapshot = FieldSnapshot::default();
+        snapshot
+            .text
+            .insert(Field::ExeName, NfcText::new("EDITOR.EXE"));
+        let result = compiled.evaluate(&snapshot);
+        if family == RuleKind::Precedent {
+            assert!(result.selected.is_some());
+        } else {
+            assert!(result.selected.is_none());
+            assert_eq!(result.rules[0].status, RuleStatus::AwaitingPolicyEvaluation);
+        }
+    }
+}
+
+#[test]
+fn precedent_bindings_and_overlays_have_fixed_validation_codes() {
+    let base = protocol_source("precedent", &precedent_entry("one"));
+    let cases = [
+        (
+            base.replace("precedent={chain_id=1,chain_generation=0}\n", ""),
+            DiagnosticCode::Ref,
+        ),
+        (
+            base.replace("chain_id=1", "chain_id=0"),
+            DiagnosticCode::Ref,
+        ),
+        (
+            base.replace("chain_generation=0", "chain_generation=-1"),
+            DiagnosticCode::Ref,
+        ),
+        (
+            base.replace("kind='precedent'", "kind='privacy'"),
+            DiagnosticCode::Ref,
+        ),
+        (
+            base.replace("name='Protocol'", "name='Protocol'\nparent='user.parent'"),
+            DiagnosticCode::Conflict,
+        ),
+        (
+            format!("{base}[[disable]]\ntarget='user.parent/one'\n"),
+            DiagnosticCode::Conflict,
+        ),
+        (
+            base.replace(
+                "[[rule]]\nid='one'",
+                "[[override]]\ntarget='user.parent/one'",
+            ),
+            DiagnosticCode::Conflict,
+        ),
+        (
+            base.replace("app.exe_name", "activity"),
+            DiagnosticCode::Field,
+        ),
+    ];
+    for (source, expected) in cases {
+        let error = RuleSet::parse(
+            "invalid.toml",
+            &source,
+            ParseContext {
+                origin: RuleOrigin::User,
+                references: &catalog(),
+            },
+        )
+        .expect_err("invalid precedent");
+        assert!(
+            error
+                .diagnostics()
+                .iter()
+                .any(|diagnostic| diagnostic.code == expected),
+            "{source}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn policy_predicate_shapes_validate_and_remain_pending_without_a_query() {
+    let predicates = [
+        "{kind='duration_limit',start='00:00',end='23:59',max_duration_ms=0}",
+        "{kind='anchor_absence',anchor='wake',within_minutes=30}",
+        "{kind='active_time',edge='first',comparison='before',time='09:30'}",
+        "{kind='active_time',edge='last',comparison='after',time='21:00'}",
+    ];
+    for predicate in predicates {
+        let entry = format!("{}predicate={predicate}\n", precedent_entry("check"));
+        let set = user(&protocol_source("policy_check", &entry));
+        let text = set.canonical_text();
+        assert_eq!(user(&text).canonical_text(), text);
+        let result = Resolution::resolve(&[installed(set)], RuleKind::PolicyCheck)
+            .effective
+            .compile()
+            .expect("compiled policy")
+            .evaluate(&FieldSnapshot::default());
+        assert_eq!(result.rules[0].status, RuleStatus::AwaitingPolicyEvaluation);
+        assert_eq!(result.selected, None);
+    }
+    let entry = "[[rule]]\nid='first'\nlabel='First activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:30'}\n";
+    let set = user(&protocol_source("policy_check", entry));
+    assert_eq!(user(&set.canonical_text()).content, set.content);
+    for predicate in [
+        "{kind='duration_limit',start='17:00',end='09:00',max_duration_ms=1}",
+        "{kind='duration_limit',start='9:00',end='17:00',max_duration_ms=1}",
+        "{kind='duration_limit',start='09:00',end='17:00',max_duration_ms=-1}",
+        "{kind='anchor_absence',anchor='wake',within_minutes=0}",
+        "{kind='anchor_absence',anchor='',within_minutes=1}",
+        "{kind='active_time',edge='middle',comparison='before',time='09:30'}",
+        "{kind='active_time',edge='last',comparison='before',time='24:00'}",
+        "{kind='active_time',edge='last',comparison='before',time='09:30',unknown=1}",
+    ] {
+        let entry = format!("{}predicate={predicate}\n", precedent_entry("check"));
+        let error = RuleSet::parse(
+            "invalid.toml",
+            &protocol_source("policy_check", &entry),
+            ParseContext {
+                origin: RuleOrigin::User,
+                references: &catalog(),
+            },
+        )
+        .expect_err("invalid predicate");
+        assert!(
+            error
+                .diagnostics()
+                .iter()
+                .any(|diagnostic| diagnostic.code == DiagnosticCode::Value),
+            "{predicate}"
+        );
+    }
+}
+
+#[test]
+fn constructed_protocol_contents_cannot_bypass_compilation_validation() {
+    let mut set = user(&protocol_source("precedent", &precedent_entry("one")));
+    if let RuleBody::Precedent { when, .. } = &mut set.content.rule[0].body {
+        when[0].field = Field::Activity;
+    }
+    assert!(matches!(
+        set.validate_compilation(),
+        Err(CompileRulesError::KindMismatch)
+    ));
+    let mut policy = user(&protocol_source(
+        "policy_check",
+        &format!(
+            "{}predicate={{kind='anchor_absence',anchor='wake',within_minutes=1}}",
+            precedent_entry("one")
+        ),
+    ));
+    if let RuleBody::PolicyCheck {
+        predicate: registry::PolicyPredicate::AnchorAbsence { within_minutes, .. },
+        ..
+    } = &mut policy.content.rule[0].body
+    {
+        *within_minutes = 0;
+    }
+    assert!(matches!(
+        policy.validate_compilation(),
+        Err(CompileRulesError::KindMismatch)
+    ));
 }

@@ -298,6 +298,17 @@ impl<'sets> RuleTree<'sets> {
         let mut ancestors = vec![Vec::new(); sets.len()];
         let mut invalid = BTreeSet::new();
         for (index, installed) in sets.iter().enumerate() {
+            if installed.set.header.kind == RuleKind::Precedent
+                && (installed.set.validate_precedent_append(None).is_err()
+                    || installed.enabled == Enablement::Disabled)
+            {
+                diagnostics.push(installed.set.diagnostic(
+                    DiagnosticCode::Conflict,
+                    "set",
+                    "precedent rules must remain enabled and append-only",
+                ));
+                invalid.insert(index);
+            }
             let mut visited = BTreeSet::from([index]);
             let mut cursor = index;
             while let Some(parent) = &sets[cursor].set.header.parent {

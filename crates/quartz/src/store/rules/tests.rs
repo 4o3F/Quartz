@@ -570,3 +570,235 @@ fn legacy_builtin_rows_load_without_installing_new_revisions() {
             .all(|revision| revision.header.is_none())
     }));
 }
+
+fn protocol_rule_source(kind: &str, key: &str, generation: i64, ids: &[&str]) -> String {
+    let binding = if kind == "precedent" {
+        format!("precedent={{chain_id=1,chain_generation={generation}}}\n")
+    } else {
+        String::new()
+    };
+    let entries=ids.iter().map(|id| {
+        if kind=="precedent" {format!("[[rule]]\nid='{id}'\nlabel='Allow {id}'\nwhen=[{{field='app.exe_name',op='equals',value='{id}.exe'}}]\n")}
+        else {format!("[[rule]]\nid='{id}'\nlabel='Check {id}'\npredicate={{kind='active_time',edge='first',comparison='before',time='09:00'}}\n")}
+    }).collect::<String>();
+    format!(
+        "format='quartz-rules/1'\n[set]\nkey='{key}'\nkind='{kind}'\nname='Protocol'\n{binding}{entries}"
+    )
+}
+fn parse_protocol(text: &str) -> RuleSet {
+    RuleSet::parse(
+        "protocol.toml",
+        text,
+        ParseContext {
+            origin: RuleOrigin::User,
+            references: &ReferenceCatalog::default(),
+        },
+    )
+    .expect("protocol text")
+}
+fn seed_protocol_chain(fixture: &Fixture) {
+    fixture.connection().batch_execute("PRAGMA foreign_keys=ON; INSERT INTO protocol_objects(id,uuid,kind,name,config,created_utc_ms) VALUES(1,'00000000-0000-0000-0000-000000000001',1,'Main','{\"version\":1}',0);").expect("protocol chain");
+}
+fn persist_protocol(
+    fixture: &mut Fixture,
+    core: &mut RuleRegistry,
+    decision: quartz_domain::rules::registry::Decision,
+) {
+    let parts = decision.into_parts();
+    parts.reply.expect("domain decision");
+    if parts
+        .writes
+        .iter()
+        .any(|write| write.update().set.header.kind == RuleKind::Precedent)
+    {
+        fixture
+            .store
+            .rule_transaction(|tx| tx.execute_precedent(&parts.writes, 42))
+            .expect("precedent transaction");
+    } else {
+        fixture
+            .store
+            .rule_transaction(|tx| tx.execute(&parts.writes, 42))
+            .expect("rule transaction");
+    }
+    core.committed(parts.outcome.expect("commit token"))
+        .expect("publish protocol rules");
+}
+
+#[test]
+fn protocol_families_persist_reload_and_preserve_generation_bindings() {
+    let mut fixture = Fixture::new();
+    seed_protocol_chain(&fixture);
+    let mut core = RuleRegistry::from_state(fixture.persisted()).expect("registry");
+    let before = core.snapshots().load().hashes().clone();
+    for (key, generation, base, ids) in [
+        ("user.old", 0, 0, vec!["one"]),
+        ("user.old", 0, 1, vec!["one", "two"]),
+        ("user.new", 1, 0, vec!["new"]),
+    ] {
+        let set = parse_protocol(&protocol_rule_source("precedent", key, generation, &ids));
+        let decision = core.decide_precedent_append(set, base);
+        persist_protocol(&mut fixture, &mut core, decision);
+    }
+    let text = protocol_rule_source("policy_check", "user.policy", 0, &["first"]);
+    let decision = core.decide(RegistryCommand::Apply {
+        key: "user.policy".parse().expect("key"),
+        file: "policy.toml".into(),
+        text,
+        base_version: 0,
+    });
+    persist_protocol(&mut fixture, &mut core, decision);
+    let saved = fixture.persisted();
+    let old = &saved.sets[&"user.old".parse().expect("key")];
+    assert_eq!(old.current.version, 2);
+    assert_eq!(
+        old.current.set.header.precedent,
+        Some(PrecedentBinding::new(1, 0).expect("binding"))
+    );
+    assert_eq!(old.versions[&1].content.rule.len(), 1);
+    assert_eq!(old.versions[&2].content.rule.len(), 2);
+    let rebuilt = RuleRegistry::from_state(saved).expect("rebuild all families");
+    assert_eq!(rebuilt.snapshots().load().hashes(), &before);
+    assert_eq!(
+        rebuilt
+            .snapshots()
+            .load()
+            .precedent_hash(PrecedentBinding::new(1, 0).expect("binding")),
+        core.snapshots()
+            .load()
+            .precedent_hash(PrecedentBinding::new(1, 0).expect("binding"))
+    );
+    assert_eq!(
+        rebuilt
+            .snapshots()
+            .load()
+            .policy_check()
+            .evaluate(&rules::FieldSnapshot::default())
+            .selected,
+        None
+    );
+    let set = &rebuilt.state().sets[&"user.policy".parse().expect("key")]
+        .current
+        .set;
+    assert_eq!(parse_protocol(&set.canonical_text()).content, set.content);
+    let owner = rule_sets::table
+        .filter(rule_sets::key.eq("user.old"))
+        .select((rule_sets::chain_id, rule_sets::chain_generation))
+        .first::<(Option<i64>, Option<i64>)>(&mut fixture.connection())
+        .expect("stored binding");
+    assert_eq!(owner, (Some(1), Some(0)));
+}
+
+#[test]
+fn generic_store_shell_cannot_create_or_edit_machine_precedents() {
+    let mut fixture = Fixture::new();
+    seed_protocol_chain(&fixture);
+    let text = protocol_rule_source("precedent", "user.machine", 0, &["one"]);
+    assert!(
+        fixture
+            .shell
+            .run(
+                &mut fixture.store,
+                test_now(),
+                RegistryCommand::Apply {
+                    key: "user.machine".parse().expect("key"),
+                    file: "machine.toml".into(),
+                    text: text.clone(),
+                    base_version: 0
+                }
+            )
+            .is_err()
+    );
+    let mut core = RuleRegistry::from_state(fixture.persisted()).expect("registry");
+    let decision = core.decide_precedent_append(parse_protocol(&text), 0);
+    persist_protocol(&mut fixture, &mut core, decision);
+    let mut reopened = RegistryShell::open(&mut fixture.store, test_now())
+        .expect("reopen registry with machine conditions");
+    for command in [
+        RegistryCommand::Import {
+            key: "user.machine".parse().expect("key"),
+            file: "machine.toml".into(),
+            text,
+            base_version: 1,
+        },
+        RegistryCommand::Toggle {
+            key: "user.machine".parse().expect("key"),
+            base_version: 1,
+            enabled: Enablement::Disabled,
+        },
+        RegistryCommand::Delete {
+            key: "user.machine".parse().expect("key"),
+            base_version: 1,
+        },
+    ] {
+        let before = fixture.version_count();
+        assert!(
+            reopened
+                .run(&mut fixture.store, test_now(), command)
+                .is_err()
+        );
+        assert_eq!(fixture.version_count(), before);
+    }
+}
+
+#[test]
+fn store_rejects_forged_precedent_edits_and_rolls_back_failed_append() {
+    let mut fixture = Fixture::new();
+    seed_protocol_chain(&fixture);
+    let mut core = RuleRegistry::from_state(fixture.persisted()).expect("registry");
+    let decision = core.decide_precedent_append(
+        parse_protocol(&protocol_rule_source(
+            "precedent",
+            "user.machine",
+            0,
+            &["one"],
+        )),
+        0,
+    );
+    persist_protocol(&mut fixture, &mut core, decision);
+    let before = core.snapshots().load();
+    let count = fixture.version_count();
+    let decision = core.decide_precedent_append(
+        parse_protocol(&protocol_rule_source(
+            "precedent",
+            "user.machine",
+            0,
+            &["one", "two"],
+        )),
+        1,
+    );
+    let original = decision.writes()[0].update().clone();
+    let mut changed = original.clone();
+    changed.set.content.rule[0].label = Some("Changed".into());
+    changed.revision.content = changed.set.content.clone();
+    for write in [
+        RuleSetWrite::CommitVersion(changed),
+        RuleSetWrite::Toggle(original.clone()),
+        RuleSetWrite::MarkDeleted(original.clone()),
+    ] {
+        let error = fixture
+            .store
+            .rule_transaction(|tx| tx.execute_precedent(&[write], 43))
+            .expect_err("forged immutable write");
+        assert!(matches!(
+            error,
+            ExecutePrecedentWritesError::Protocol { .. }
+        ));
+        assert_eq!(fixture.version_count(), count);
+    }
+    fixture.connection().batch_execute("CREATE TRIGGER fail_machine_append BEFORE INSERT ON rule_set_versions WHEN NEW.set_id=(SELECT id FROM rule_sets WHERE key='user.machine') BEGIN SELECT RAISE(ABORT,'injected append failure'); END;").expect("failure injection");
+    assert!(
+        fixture
+            .store
+            .rule_transaction(|tx| tx.execute_precedent(decision.writes(), 44))
+            .is_err()
+    );
+    assert_eq!(fixture.version_count(), count);
+    assert_eq!(
+        fixture.persisted().sets[&"user.machine".parse().expect("key")]
+            .current
+            .version,
+        1
+    );
+    assert!(Arc::ptr_eq(&before, &core.snapshots().load()));
+}

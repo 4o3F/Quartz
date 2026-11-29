@@ -305,6 +305,48 @@ fn rules_text_import_mutation_evaluates_without_persisting() {
 }
 
 #[test]
+fn protocol_rule_previews_are_rejected_before_taking_the_reader() {
+    let mut fixture = Fixture::new(1);
+    let before = fixture.registry.snapshots().load();
+    for (kind, rules) in [
+        (
+            "precedent",
+            "precedent={chain_id=1,chain_generation=0}\n[[rule]]\nid='allowed'\nlabel='Allowed activity'\nwhen=[{field='app.exe_name',op='equals',value='editor.exe'}]\n",
+        ),
+        (
+            "policy_check",
+            "[[rule]]\nid='first'\nlabel='First activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:00'}\n",
+        ),
+    ] {
+        let text = Fixture::text(kind, rules);
+        domain::RuleSet::parse(
+            "preview.toml",
+            &text,
+            domain::ParseContext {
+                origin: domain::RuleOrigin::User,
+                references: &before.state().references,
+            },
+        )
+        .expect("valid protocol rules");
+        for operation in ["rule_sets.edit", "rules_text.import"] {
+            let request = PreviewRequest::decode(fixture.body(operation, "user.preview", &text))
+                .expect("preview request");
+            let mut reader = fixture.facts.store.take_query_reader();
+            let error = PreviewJob::start(&mut reader, request, &fixture.registry)
+                .expect_err("protocol previews are unsupported");
+            assert!(matches!(error, RunQueryError::RejectQueryError {
+                    error: ProtocolError { kind: ErrorKind::BadRequest, msg: Some(ref message) }
+                } if message == "previews for precedent and policy_check rules are not supported"));
+            fixture
+                .facts
+                .store
+                .return_query_reader(reader.expect("rejected preview retains the reader"));
+            assert!(Arc::ptr_eq(&before, &fixture.registry.snapshots().load()));
+        }
+    }
+}
+
+#[test]
 fn oversized_or_capped_samples_truncate_and_set_flag_without_error() {
     let mut fixture = Fixture::new(60);
     let capped = fixture

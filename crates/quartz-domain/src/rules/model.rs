@@ -26,6 +26,10 @@ text_enum! {
         Extraction => "extraction",
         /// Combines all matching rules using the strictest retention for each field.
         Privacy => "privacy",
+        /// Matches a machine precedent belonging to one chain generation.
+        Precedent => "precedent",
+        /// Describes a daily policy predicate and its activity conditions.
+        PolicyCheck => "policy_check",
     }
 }
 text_enum! {
@@ -69,6 +73,11 @@ impl Field {
     }
     pub(super) const fn allows(self, kind: RuleKind) -> bool {
         match kind {
+            RuleKind::Precedent => self.allows(RuleKind::Classification),
+            RuleKind::PolicyCheck => {
+                self.allows(RuleKind::Classification)
+                    || matches!(self, Self::Category | Self::Tendency | Self::Activity)
+            }
             RuleKind::Extraction => self.is_app(),
             RuleKind::Classification => {
                 self.is_app()
@@ -264,6 +273,22 @@ pub struct BuiltinMetadata {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RuleBody {
+    /// Machine conditions attached to a textual precedent stored in protocol events.
+    Precedent {
+        /// How the conditions are combined.
+        mode: MatchMode,
+        /// Conditions shared with classification rules.
+        when: Vec<Condition>,
+    },
+    /// Conditions selecting activities consumed by a later policy query.
+    PolicyCheck {
+        /// Daily query specification; evaluation belongs to the query pipeline.
+        predicate: PolicyPredicate,
+        /// How activity conditions are combined.
+        mode: MatchMode,
+        /// Activity conditions supplied to the policy query.
+        when: Vec<Condition>,
+    },
     /// Conditions selecting a durable category reference.
     Classification {
         /// Category assigned when this rule is the first match.
@@ -293,6 +318,8 @@ pub enum RuleBody {
 impl RuleBody {
     pub(super) const fn kind(&self) -> RuleKind {
         match self {
+            Self::Precedent { .. } => RuleKind::Precedent,
+            Self::PolicyCheck { .. } => RuleKind::PolicyCheck,
             Self::Classification { .. } => RuleKind::Classification,
             Self::Extraction { .. } => RuleKind::Extraction,
             Self::Privacy { .. } => RuleKind::Privacy,
@@ -402,6 +429,9 @@ pub struct SetHeader {
     pub parent: Option<String>,
     /// Optional description of the set as a whole.
     pub description: Option<String>,
+    /// Immutable owner of a machine precedent set; absent for every other family.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precedent: Option<PrecedentBinding>,
 }
 /// A validated source file with locations retained for tree diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -439,3 +469,217 @@ impl RuleSet {
 pub(super) const MAX_TEXT_UTF16: usize = 4096;
 /// Per-expression NFA and DFA memory limits specified by data model section 5.5.
 pub(super) const REGEX_SIZE_LIMIT: usize = 1024 * 1024;
+
+/// Validated database chain identity and nonnegative generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "RawPrecedentBinding", into = "RawPrecedentBinding")]
+pub struct PrecedentBinding {
+    chain_id: i64,
+    chain_generation: i64,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPrecedentBinding {
+    chain_id: i64,
+    chain_generation: i64,
+}
+impl PrecedentBinding {
+    /// Creates a positive chain identity with a nonnegative persisted generation.
+    ///
+    /// # Errors
+    /// Returns an invalid-binding error for zero or negative identifiers or negative generations.
+    pub fn new(chain_id: i64, chain_generation: i64) -> Result<Self, ProtocolRuleError> {
+        if chain_id <= 0 || chain_generation < 0 {
+            return Err(ProtocolRuleError::InvalidBinding);
+        }
+        Ok(Self {
+            chain_id,
+            chain_generation,
+        })
+    }
+    /// Returns the immutable chain row identity.
+    pub fn chain_id(self) -> i64 {
+        self.chain_id
+    }
+    /// Returns the generation to which these precedents belong.
+    pub fn chain_generation(self) -> i64 {
+        self.chain_generation
+    }
+}
+impl TryFrom<RawPrecedentBinding> for PrecedentBinding {
+    type Error = ProtocolRuleError;
+    fn try_from(value: RawPrecedentBinding) -> Result<Self, Self::Error> {
+        Self::new(value.chain_id, value.chain_generation)
+    }
+}
+impl From<PrecedentBinding> for RawPrecedentBinding {
+    fn from(value: PrecedentBinding) -> Self {
+        Self {
+            chain_id: value.chain_id,
+            chain_generation: value.chain_generation,
+        }
+    }
+}
+
+/// Bounded daily predicates represented without running a historical query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PolicyPredicate {
+    /// Upper bound on matched active milliseconds in a same-day clock window.
+    DurationLimit {
+        /// Inclusive HH:MM local window start.
+        start: String,
+        /// Exclusive HH:MM local window end.
+        end: String,
+        /// Maximum matched active milliseconds.
+        max_duration_ms: u64,
+    },
+    /// Absence of matched activity after a named anchor.
+    AnchorAbsence {
+        /// Stable anchor name supplied by the protocol or an accepted external signal.
+        anchor: String,
+        /// Positive window length in minutes.
+        within_minutes: u32,
+    },
+    /// Comparison of the first or last active clock time.
+    ActiveTime {
+        /// Which edge of the day's active intervals to inspect.
+        edge: ActiveEdge,
+        /// Required ordering relative to the clock time.
+        comparison: TimeComparison,
+        /// HH:MM local clock boundary.
+        time: String,
+    },
+}
+/// Daily activity edge used by a clock-time predicate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActiveEdge {
+    /// First active time in the logical day.
+    First,
+    /// Last active time in the logical day.
+    Last,
+}
+/// Ordering required by a clock-time predicate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeComparison {
+    /// Activity occurs before the boundary.
+    Before,
+    /// Activity occurs after the boundary.
+    After,
+}
+impl PolicyPredicate {
+    /// Checks the fixed clock and duration bounds of a daily predicate.
+    ///
+    /// # Errors
+    /// Returns an invalid-predicate error for malformed times, empty anchors or excessive windows.
+    pub fn validate(&self) -> Result<(), ProtocolRuleError> {
+        fn clock(value: &str) -> Option<u32> {
+            let bytes = value.as_bytes();
+            if bytes.len() != 5
+                || bytes[2] != b':'
+                || !bytes[..2].iter().chain(&bytes[3..]).all(u8::is_ascii_digit)
+            {
+                return None;
+            }
+            let hours = value[..2].parse::<u32>().ok()?;
+            let minutes = value[3..].parse::<u32>().ok()?;
+            (hours < 24 && minutes < 60).then_some(hours * 60 + minutes)
+        }
+        let valid = match self {
+            Self::DurationLimit {
+                start,
+                end,
+                max_duration_ms,
+            } => match (clock(start), clock(end)) {
+                (Some(start), Some(end)) => start < end && i64::try_from(*max_duration_ms).is_ok(),
+                _ => false,
+            },
+            Self::AnchorAbsence {
+                anchor,
+                within_minutes,
+            } => {
+                !anchor.trim().is_empty()
+                    && anchor.encode_utf16().count() <= MAX_TEXT_UTF16
+                    && *within_minutes > 0
+            }
+            Self::ActiveTime { time, .. } => clock(time).is_some(),
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(ProtocolRuleError::InvalidPredicate)
+        }
+    }
+}
+/// Fixed validation failures for immutable precedents and deferred policy predicates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, snafu::Snafu)]
+#[snafu(module)]
+pub enum ProtocolRuleError {
+    /// The binding is missing, malformed or attached to another rule family.
+    #[snafu(display("invalid precedent chain binding"))]
+    InvalidBinding,
+    /// A command would edit existing precedent data or use a generic editor.
+    #[snafu(display("precedent rules accept only dedicated append operations"))]
+    AppendOnly,
+    /// A policy predicate contains an unsupported or out-of-range value.
+    #[snafu(display("invalid policy predicate"))]
+    InvalidPredicate,
+}
+impl ProtocolRuleError {
+    /// Returns the stable rule-format diagnostic code.
+    pub fn code(self) -> super::DiagnosticCode {
+        match self {
+            Self::InvalidBinding => super::DiagnosticCode::Ref,
+            Self::AppendOnly => super::DiagnosticCode::Conflict,
+            Self::InvalidPredicate => super::DiagnosticCode::Value,
+        }
+    }
+}
+impl RuleSet {
+    /// Validates immutable precedent identity and an append-only successor revision.
+    ///
+    /// # Errors
+    /// Rejects overlays, parent inheritance, duplicate identities, changed headers or changed existing entries.
+    pub fn validate_precedent_append(
+        &self,
+        previous: Option<&Self>,
+    ) -> Result<(), ProtocolRuleError> {
+        if self.header.kind != RuleKind::Precedent || self.header.precedent.is_none() {
+            return Err(ProtocolRuleError::InvalidBinding);
+        }
+        if self.header.parent.is_some()
+            || !self.content.r#override.is_empty()
+            || !self.content.disable.is_empty()
+            || self.content.order
+                != (0..self.content.rule.len())
+                    .map(EntryPosition::Rule)
+                    .collect::<Vec<_>>()
+            || self
+                .content
+                .rule
+                .iter()
+                .any(|rule| !matches!(rule.body, RuleBody::Precedent { .. }))
+            || self
+                .content
+                .rule
+                .iter()
+                .map(|rule| &rule.id)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != self.content.rule.len()
+        {
+            return Err(ProtocolRuleError::AppendOnly);
+        }
+        if let Some(old) = previous
+            && (old.header != self.header
+                || self.content.rule.len() <= old.content.rule.len()
+                || !self.content.rule.starts_with(&old.content.rule)
+                || !self.content.order.starts_with(&old.content.order))
+        {
+            return Err(ProtocolRuleError::AppendOnly);
+        }
+        Ok(())
+    }
+}

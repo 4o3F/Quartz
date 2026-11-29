@@ -525,3 +525,223 @@ fn disposable_candidate_matches_a_committed_snapshot_without_publication() {
         committed.state().sets[&key].versions
     );
 }
+
+fn machine_set(key: &str, chain: i64, generation: i64, ids: &[&str]) -> RuleSet {
+    let entries=ids.iter().map(|id|format!("[[rule]]\nid='{id}'\nlabel='Allow {id}'\nwhen=[{{field='app.exe_name',op='equals',value='{id}.exe'}}]\n")).collect::<String>();
+    RuleSet::parse("precedent.toml",&format!("format='quartz-rules/1'\n[set]\nkey='{key}'\nkind='precedent'\nname='Machine precedents'\nprecedent={{chain_id={chain},chain_generation={generation}}}\n{entries}"),ParseContext{origin:RuleOrigin::User,references:&ReferenceCatalog::default()}).expect("machine set")
+}
+fn commit_precedent(core: &mut RuleRegistry, set: RuleSet, base: u32) {
+    let DecisionParts { reply, outcome, .. } = core.decide_precedent_append(set, base).into_parts();
+    reply.expect("append decision");
+    core.committed(outcome.expect("commit token"))
+        .expect("publish append");
+}
+
+#[test]
+fn generic_edit_commands_reject_precedents_with_a_fixed_code() {
+    let mut core = RuleRegistry::from_state(RegistryState::default()).expect("registry");
+    let set = machine_set("user.chain", 1, 0, &["one"]);
+    for import in [false, true] {
+        let key = set.header.key.parse().expect("key");
+        let file = "machine.toml".into();
+        let text = set.canonical_text();
+        let command = if import {
+            RegistryCommand::Import {
+                key,
+                file,
+                text,
+                base_version: 0,
+            }
+        } else {
+            RegistryCommand::Apply {
+                key,
+                file,
+                text,
+                base_version: 0,
+            }
+        };
+        let decision = core.decide(command);
+        assert!(decision.writes().is_empty());
+        assert_eq!(
+            decision
+                .reply()
+                .as_ref()
+                .expect_err("generic creation denied")
+                .validation_code(),
+            Some(rules::DiagnosticCode::Conflict)
+        );
+    }
+    commit_precedent(&mut core, set.clone(), 0);
+    let before = core.snapshots().load();
+    for command in [
+        RegistryCommand::Apply {
+            key: "user.chain".parse().expect("key"),
+            file: "edit.toml".into(),
+            text: set.canonical_text(),
+            base_version: 1,
+        },
+        RegistryCommand::Toggle {
+            key: "user.chain".parse().expect("key"),
+            base_version: 1,
+            enabled: Enablement::Disabled,
+        },
+        RegistryCommand::Delete {
+            key: "user.chain".parse().expect("key"),
+            base_version: 1,
+        },
+    ] {
+        let decision = core.decide(command);
+        assert!(decision.writes().is_empty());
+        assert_eq!(
+            decision
+                .reply()
+                .as_ref()
+                .expect_err("immutable")
+                .validation_code(),
+            Some(rules::DiagnosticCode::Conflict)
+        );
+        assert!(Arc::ptr_eq(&before, &core.snapshots().load()));
+    }
+}
+
+#[test]
+fn precedent_successors_only_append_and_reject_stale_or_changed_ownership() {
+    let mut core = RuleRegistry::from_state(RegistryState::default()).expect("registry");
+    commit_precedent(&mut core, machine_set("user.chain", 1, 0, &["one"]), 0);
+    let before = core.snapshots().load();
+    for candidate in [
+        machine_set("user.chain", 1, 0, &[]),
+        machine_set("user.chain", 1, 0, &["other"]),
+        machine_set("user.chain", 1, 0, &["two", "one"]),
+        machine_set("user.chain", 1, 1, &["one", "two"]),
+    ] {
+        let decision = core.decide_precedent_append(candidate, 1);
+        assert!(decision.writes().is_empty());
+        assert_eq!(
+            decision
+                .reply()
+                .as_ref()
+                .expect_err("invalid append")
+                .validation_code(),
+            Some(rules::DiagnosticCode::Conflict)
+        );
+        assert!(Arc::ptr_eq(&before, &core.snapshots().load()));
+    }
+    let stale = core.decide_precedent_append(machine_set("user.chain", 1, 0, &["one", "two"]), 0);
+    assert_eq!(
+        stale.reply().as_ref().expect_err("stale").code(),
+        Some(RuleWriteCode::RuleSetStale)
+    );
+    commit_precedent(
+        &mut core,
+        machine_set("user.chain", 1, 0, &["one", "two"]),
+        1,
+    );
+    assert_eq!(
+        core.state()
+            .version(&"user.chain".parse().expect("key"), 1)
+            .expect("history")
+            .content
+            .rule
+            .len(),
+        1
+    );
+    assert_eq!(
+        core.state().sets[&"user.chain".parse().expect("key")]
+            .current
+            .set
+            .content
+            .rule
+            .len(),
+        2
+    );
+    let duplicate = core.decide_precedent_append(machine_set("user.duplicate", 1, 0, &["one"]), 0);
+    assert_eq!(
+        duplicate
+            .reply()
+            .as_ref()
+            .expect_err("duplicate owner")
+            .validation_code(),
+        Some(rules::DiagnosticCode::Ref)
+    );
+}
+
+#[test]
+fn precedent_snapshots_isolate_chains_and_generations_and_preserve_capture_hashes() {
+    let mut core = RuleRegistry::from_state(RegistryState::default()).expect("registry");
+    let hashes = core.snapshots().load().hashes().clone();
+    for (key, chain, generation, id) in [
+        ("user.old", 1, 0, "old"),
+        ("user.new", 1, 1, "new"),
+        ("user.other", 2, 0, "other"),
+    ] {
+        commit_precedent(&mut core, machine_set(key, chain, generation, &[id]), 0);
+    }
+    let snapshot = core.snapshots().load();
+    let mut fields = FieldSnapshot::default();
+    fields.text.insert(Field::ExeName, NfcText::new("old.exe"));
+    let old = PrecedentBinding::new(1, 0).expect("binding");
+    let new = PrecedentBinding::new(1, 1).expect("binding");
+    assert!(
+        snapshot
+            .precedents(old)
+            .expect("old conditions")
+            .evaluate(&fields)
+            .selected
+            .is_some()
+    );
+    assert!(
+        snapshot
+            .precedents(new)
+            .expect("new conditions")
+            .evaluate(&fields)
+            .selected
+            .is_none()
+    );
+    assert!(
+        snapshot
+            .precedents(PrecedentBinding::new(3, 0).expect("binding"))
+            .is_none()
+    );
+    assert_ne!(snapshot.precedent_hash(old), snapshot.precedent_hash(new));
+    assert_eq!(snapshot.hashes(), &hashes);
+    let reloaded = RuleRegistry::from_state(core.state().clone()).expect("rebuild snapshot");
+    assert_eq!(
+        reloaded.snapshots().load().precedent_hash(old),
+        snapshot.precedent_hash(old)
+    );
+    let mut damaged = core.state().clone();
+    let entry = damaged
+        .sets
+        .get_mut(&"user.old".parse().expect("key"))
+        .expect("entry");
+    entry.deletion = RuleSetDeletion::Deleted;
+    assert!(matches!(
+        RuleRegistry::from_state(damaged),
+        Err(CreateRuleRegistryError::Protocol { .. })
+    ));
+}
+
+#[test]
+fn policy_check_commands_publish_deferred_queries_without_changing_capture_hashes() {
+    let mut fixture = Fixture::new();
+    let hashes = fixture.core.snapshots().load().hashes().clone();
+    let text = "format='quartz-rules/1'\n[set]\nkey='user.policy'\nkind='policy_check'\nname='First activity'\n[[rule]]\nid='first'\nlabel='Early activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:00'}\n";
+    fixture
+        .commit(RegistryCommand::Apply {
+            key: "user.policy".parse().expect("key"),
+            file: "policy.toml".into(),
+            text: text.into(),
+            base_version: 0,
+        })
+        .expect("policy check save");
+    let snapshot = fixture.core.snapshots().load();
+    assert_eq!(snapshot.hashes(), &hashes);
+    assert!(snapshot.family_hash(RuleKind::PolicyCheck).is_some());
+    let result = snapshot.policy_check().evaluate(&FieldSnapshot::default());
+    assert!(result.selected.is_none());
+    assert_eq!(
+        result.rules[0].status,
+        rules::RuleStatus::AwaitingPolicyEvaluation
+    );
+}
