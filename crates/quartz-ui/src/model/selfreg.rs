@@ -73,7 +73,7 @@ impl LadderEvidence {
         let values = [
             (
                 wire::PrecedentScope::Title,
-                wire::RuleField::NormalizedTitle,
+                wire::RuleField::RawTitle,
                 self.title.clone(),
             ),
             (
@@ -103,9 +103,16 @@ impl LadderEvidence {
                 let value = value.filter(|v| !v.trim().is_empty())?;
                 let mut when = vec![wire::SelfregCondition {
                     field,
-                    op: wire::RuleOperator::Equals,
+                    op: if scope == wire::PrecedentScope::Website {
+                        wire::RuleOperator::DomainSuffix
+                    } else {
+                        wire::RuleOperator::Equals
+                    },
                     value,
-                    case_sensitive: false,
+                    case_sensitive: matches!(
+                        scope,
+                        wire::PrecedentScope::Title | wire::PrecedentScope::Document
+                    ),
                     negate: false,
                 }];
                 if matches!(
@@ -220,6 +227,12 @@ impl AdjudicatePanel {
                 ..
             }
         )
+    }
+    pub fn invalidate_preview(&mut self) {
+        self.preview = None;
+    }
+    pub fn version(&self) -> wire::SelfregVersion {
+        self.version
     }
     pub fn precedent(&self) -> &PrecedentDraft {
         &self.precedent
@@ -562,7 +575,7 @@ mod tests {
             c.rule
                 .when
                 .iter()
-                .any(|condition| condition.field == wire::RuleField::NormalizedTitle)
+                .any(|condition| condition.field == wire::RuleField::RawTitle)
         }));
     }
     #[test]

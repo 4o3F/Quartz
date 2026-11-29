@@ -1501,3 +1501,25 @@ pub struct SelfregEventPayload {
     pub version: u32,
     pub data: crate::JsonValue,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SelfregOpenReview {
+    Pending {
+        object: ProtocolObjectId,
+        generation: ChainGeneration,
+        event_uuid: SelfregRequestUuid,
+        version: SelfregVersion,
+    },
+    PendingList,
+    Handled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelfregEvidenceSegment {
+    pub fact_id: u64,
+    pub start_utc_ms: i64,
+    pub end_utc_ms: i64,
+    pub application_identity: Option<String>,
+    pub domain: Option<String>,
+}

@@ -1,5 +1,6 @@
 //! The application shell: title bar, navigation, pages and the right-hand details panel (07 section 2).
 
+mod adjudicate_panel;
 mod annotation_editor;
 mod calendar;
 mod charts;
@@ -316,6 +317,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     settings: crate::model::SettingsPage,
     selfreg: crate::model::selfreg::SelfRegPage,
     selfreg_view: selfreg::View,
+    adjudication: adjudicate_panel::Adjudication,
     selfreg_settings: crate::model::selfreg::settings::SelfregSettingsCard,
     selfreg_inputs: settings::selfreg::SelfregInputs,
     settings_language_select: Option<
@@ -433,6 +435,7 @@ impl AppShell {
             settings: crate::model::SettingsPage::new(),
             selfreg: Default::default(),
             selfreg_view: Default::default(),
+            adjudication: Default::default(),
             selfreg_settings: Default::default(),
             selfreg_inputs: Default::default(),
             settings_language_select: None,
@@ -487,7 +490,7 @@ impl AppShell {
 
     /// Whether the right-hand Today side panel (details or annotations) is open.
     fn has_side_panel(&self) -> bool {
-        self.details.is_some() || self.annotation_editor.is_panel_open()
+        self.details.is_some() || self.annotation_editor.is_panel_open() || self.adjudication_open()
     }
 
     /// The layout of a window `window` wide with the current navigation choice and panel.
@@ -628,6 +631,7 @@ impl AppShell {
             }
             if self.page == Page::SelfReg && page != self.page {
                 self.selfreg_view.panel = None;
+                self.close_review_state();
             }
             self.page = page;
             self.hover = None;
@@ -683,6 +687,7 @@ impl Render for AppShell {
         self.sync_unclassified_search_input_if_needed(window, cx);
         self.sync_annotation_inputs_if_needed(window, cx);
         self.sync_settings_selects_if_needed(window, cx);
+        self.sync_adjudication(window, cx);
         self.sync_selfreg_inputs(window, cx);
         let (font_family, mode) = {
             let theme = cx.theme();
@@ -718,7 +723,9 @@ impl Render for AppShell {
         let segment_menu = (self.page == Page::Today)
             .then(|| self.render_segment_context_menu(&ui, cx))
             .flatten();
-        let panel = if self.annotation_editor.is_panel_open()
+        let panel = if self.adjudication_open() {
+            Some(self.render_adjudicate_panel(&ui, layout.panel, cx))
+        } else if self.annotation_editor.is_panel_open()
             && self.annotation_editor.active_tab() == crate::model::TodayPanelTab::Annotations
         {
             Some(self.render_annotations_panel(&ui, layout.panel, cx))
@@ -743,7 +750,12 @@ impl Render for AppShell {
             .flex_col()
             .size_full()
             .track_focus(&self.root_focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && this.adjudication_open() {
+                    this.close_review(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.page == Page::SelfReg && this.selfreg_tree_key(&event.keystroke.key) {
                     cx.notify();
                     cx.stop_propagation();
@@ -849,7 +861,13 @@ impl AppShell {
             .right(px(0.))
             .bottom(px(0.))
             .occlude()
-            .on_any_mouse_down(cx.listener(|this, _, window, cx| this.close_details(window, cx)))
+            .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                if this.adjudication_open() {
+                    this.close_review(window, cx);
+                } else {
+                    this.close_details(window, cx);
+                }
+            }))
             .child(
                 div()
                     .absolute()

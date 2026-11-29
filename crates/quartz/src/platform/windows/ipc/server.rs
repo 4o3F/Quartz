@@ -43,7 +43,7 @@ enum ServerMessage {
     Control(quartz_protocol::ControlOp),
     TargetControl {
         connection: crate::ipc::registry::ConnectionId,
-        op: quartz_protocol::ControlOp,
+        body: quartz_protocol::ControlBody,
     },
     #[cfg(test)]
     Inspect {
@@ -189,11 +189,24 @@ impl PipeServer {
         connection: crate::ipc::registry::ConnectionId,
         op: quartz_protocol::ControlOp,
     ) {
+        self.target_control_body(
+            connection,
+            quartz_protocol::ControlBody {
+                op,
+                fields: Default::default(),
+            },
+        );
+    }
+    pub(crate) fn target_control_body(
+        &self,
+        connection: crate::ipc::registry::ConnectionId,
+        body: quartz_protocol::ControlBody,
+    ) {
         if let Err(error) = self
             .control
-            .try_send(ServerMessage::TargetControl { connection, op })
+            .try_send(ServerMessage::TargetControl { connection, body })
         {
-            tracing::warn!(%error, "could not queue targeted UI control");
+            tracing::warn!(%error,"could not queue targeted UI control");
         }
     }
     pub(crate) fn control(&self, op: quartz_protocol::ControlOp) {
@@ -422,8 +435,8 @@ impl IoThread {
     }
     async fn server_message(message: ServerMessage, registry: &RegistryHandle) {
         match message {
-            ServerMessage::TargetControl { connection, op } => {
-                if let Err(error) = registry.target_control(connection, op) {
+            ServerMessage::TargetControl { connection, body } => {
+                if let Err(error) = registry.target_control_body(connection, body) {
                     tracing::warn!(%error, "targeted UI control unavailable");
                 }
             }

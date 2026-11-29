@@ -1853,6 +1853,14 @@ struct TestPipe {
     log: LifecycleLog,
 }
 impl super::CorePipe for TestPipe {
+    fn target_control_body(
+        &self,
+        connection: crate::ipc::registry::ConnectionId,
+        body: quartz_protocol::ControlBody,
+    ) {
+        self.target_control(connection, body.op);
+    }
+
     fn target_control(
         &self,
         _: crate::ipc::registry::ConnectionId,

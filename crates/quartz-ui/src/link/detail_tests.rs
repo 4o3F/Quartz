@@ -179,6 +179,7 @@ async fn single_response_intervals_and_entity_rules_map_labels_and_absent_titles
         .ok(
             query,
             serde_json::to_value(QuerySegmentDetailResponse {
+                evidence:Vec::new(),
                 reference_range: None,
                 intervals: vec![
                     DetailHarness::interval(
@@ -344,6 +345,7 @@ async fn empty_segment_range_stays_empty_without_entity_queries() {
         .ok(
             first,
             serde_json::to_value(QuerySegmentDetailResponse {
+                evidence:Vec::new(),
                 reference_range: None,
                 intervals: Vec::new(),
                 versions: QueryVersions("new".into()),

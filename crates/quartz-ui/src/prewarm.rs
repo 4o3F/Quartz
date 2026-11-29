@@ -21,7 +21,8 @@ impl PrewarmGate {
             LinkEvent::Disconnected
             | LinkEvent::Control(ControlOp::UiShutdown)
             | LinkEvent::Connection(ConnectionState::Failed(_)) => PrewarmAction::Quit,
-            LinkEvent::Control(ControlOp::UiShow | ControlOp::UiActivate) => match self {
+            LinkEvent::Control(ControlOp::UiShow | ControlOp::UiActivate)
+            | LinkEvent::OpenReview(_) => match self {
                 Self::Hidden => {
                     *self = Self::Opened;
                     PrewarmAction::Open

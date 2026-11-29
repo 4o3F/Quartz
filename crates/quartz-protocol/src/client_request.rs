@@ -116,6 +116,7 @@ mod tests {
             segment
         );
         let response = QuerySegmentDetailResponse {
+            evidence: Vec::new(),
             reference_range: None,
             intervals: Vec::new(),
             versions: QueryVersions("segment".into()),

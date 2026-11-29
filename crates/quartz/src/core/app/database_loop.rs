@@ -472,7 +472,10 @@ impl DatabaseLoop {
         tracing::info!("ignored handled or expired toast activation");
         self.toast_feedback = Some(quartz_protocol::ToastFeedback::Expired);
         let version = snapshot.last_event_id;
-        let publication = SelfregPublication::enabled(snapshot, SelfregIntent::ToastExpired)?;
+        let mut publication = SelfregPublication::enabled(snapshot, SelfregIntent::ToastExpired)?;
+        if activation.action == selfreg::toast::Action::OpenReview {
+            publication.review = Some(activation);
+        }
         Ok((
             SelfregResponse::State {
                 mode: Enablement::Enabled,

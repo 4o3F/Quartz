@@ -17,9 +17,9 @@ pub(crate) mod rule_editor;
 pub(crate) mod rule_import;
 pub(crate) mod rules;
 mod segment;
-#[expect(
-    dead_code,
-    reason = "self-regulation page and adjudication rendering are delivered in F4 and F5"
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "view models are consumed by the Windows UI")
 )]
 pub(crate) mod selfreg;
 pub(crate) mod settings;

@@ -1787,6 +1787,7 @@ pub(super) mod tests {
             settings: crate::model::SettingsPage::new(),
             selfreg: Default::default(),
             selfreg_view: Default::default(),
+            adjudication: Default::default(),
             selfreg_settings: Default::default(),
             selfreg_inputs: Default::default(),
             settings_retention_select: None,

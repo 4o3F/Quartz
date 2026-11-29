@@ -187,6 +187,7 @@ pub(crate) struct CoreProcess {
     selfreg: Option<crate::core::app::SelfregPublication>,
     hotkey_port: Option<crate::core::app::SelfregPort>,
     toasts: toast::WindowsToasts,
+    pending_review: Option<quartz_protocol::SelfregOpenReview>,
     embedding: bool,
     persistence: PersistenceState,
     untriggered_changes: u64,
@@ -214,6 +215,7 @@ impl CoreProcess {
             selfreg: None,
             hotkey_port: None,
             toasts: Default::default(),
+            pending_review: None,
             embedding: false,
             persistence: PersistenceState::Ready,
             untriggered_changes: 0,
@@ -402,12 +404,43 @@ impl CoreProcess {
                 self.handle_ui_command(command, tray, runtime);
             }
             while let Ok(command) = runtime.commands().try_recv() {
-                let open_review = matches!(&command, MainCommand::Selfreg(publication)
-                    if publication.intent == crate::core::app::SelfregIntent::OpenReview
-                        && publication.review.is_some()
-                        && self.selfreg.as_ref().is_none_or(|previous| publication.version >= previous.version));
+                let open_review = match &command {
+                    MainCommand::Selfreg(publication) => {
+                        let current = self
+                            .selfreg
+                            .as_ref()
+                            .is_none_or(|previous| publication.version >= previous.version);
+                        current
+                            && match publication.intent {
+                                crate::core::app::SelfregIntent::OpenReview => true,
+                                crate::core::app::SelfregIntent::ToastExpired => {
+                                    publication.review.is_some()
+                                }
+                                _ => false,
+                            }
+                    }
+                    _ => false,
+                };
                 self.handle_main_command(command, tray, status, sources)?;
                 if open_review {
+                    self.pending_review = self.selfreg.as_ref().map(|p| {
+                        if p.intent == crate::core::app::SelfregIntent::ToastExpired {
+                            return quartz_protocol::SelfregOpenReview::Handled;
+                        }
+                        p.review
+                            .as_ref()
+                            .and_then(|r| {
+                                Some(quartz_protocol::SelfregOpenReview::Pending {
+                                    object: r.chain.as_str().parse().ok()?,
+                                    generation: quartz_protocol::ChainGeneration(r.generation),
+                                    event_uuid: r.event.as_str().parse().ok()?,
+                                    version: quartz_protocol::SelfregVersion(
+                                        u64::try_from(r.version).ok()?,
+                                    ),
+                                })
+                            })
+                            .unwrap_or(quartz_protocol::SelfregOpenReview::PendingList)
+                    });
                     self.open_ui(tray, status, runtime);
                 }
             }
@@ -577,7 +610,7 @@ impl CoreProcess {
                     Ok(RegisterUi::Accepted { replay }) => {
                         tracing::info!(%pid, ?state, "UI connection registered");
                         if let Some(control) = replay {
-                            Self::send_ui(control, runtime);
+                            self.send_ui(control, runtime);
                         }
                     }
                     Ok(RegisterUi::Ignored) => tracing::warn!(
@@ -599,7 +632,7 @@ impl CoreProcess {
             }
             UiCommand::Hidden { connection } => {
                 if let Some(control) = self.ui.hidden(connection) {
-                    Self::send_ui(control, runtime);
+                    self.send_ui(control, runtime);
                 }
                 self.refresh_tray(tray, status, TrayRefresh::Capture);
             }
@@ -609,7 +642,7 @@ impl CoreProcess {
                     .ui
                     .configure_resident(resident, std::time::Instant::now())
                 {
-                    Self::send_ui(control, runtime);
+                    self.send_ui(control, runtime);
                 }
                 status.apply_ui_settings(effective, |language| {
                     if let Err(error) = tray.set_language(language) {
@@ -941,7 +974,7 @@ impl CoreProcess {
             }
         }
     }
-    fn send_ui(control: UiControl, runtime: &CoreRuntime) {
+    fn send_ui(&mut self, control: UiControl, runtime: &CoreRuntime) {
         if control.op == quartz_protocol::ControlOp::UiShutdown {
             runtime.target_ui(control.connection, control.op);
             return;
@@ -952,7 +985,11 @@ impl CoreProcess {
         if let Err(error) = permission {
             tracing::warn!(%error, pid = %control.pid, "could not grant UI foreground permission");
         }
-        runtime.target_ui(control.connection, control.op);
+        if let Some(review) = self.pending_review.take() {
+            runtime.target_ui_review(control.connection, control.op, review);
+        } else {
+            runtime.target_ui(control.connection, control.op);
+        }
     }
     fn open_ui(&mut self, tray: &mut Tray, status: &StatusPublisher, runtime: &CoreRuntime) {
         if self.embedding {
@@ -961,7 +998,7 @@ impl CoreProcess {
                 status.ui_settings().resident.enabled,
                 std::time::Instant::now(),
             ) {
-                Self::send_ui(control, runtime);
+                self.send_ui(control, runtime);
             }
         }
         self.ui_open_started
@@ -969,7 +1006,7 @@ impl CoreProcess {
         match self.ui.open(std::time::Instant::now(), || {
             process::UiProcess::launch(LaunchIntent::Show)
         }) {
-            Ok(Some(control)) => Self::send_ui(control, runtime),
+            Ok(Some(control)) => self.send_ui(control, runtime),
             Ok(None) => {}
             Err(error) => {
                 self.ui_open_started = None;

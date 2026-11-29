@@ -82,6 +82,19 @@ requests! {
     signal_sources_rotate:SignalSourcesRotateRequest,
     signal_sources_delete:SignalSourcesDeleteRequest,
 }
+pub(super) fn decode_control(
+    body: wire::ControlBody,
+) -> Result<super::LinkEvent, serde_json::Error> {
+    if matches!(
+        body.op,
+        wire::ControlOp::UiShow | wire::ControlOp::UiActivate
+    ) && let Some(review) = body.fields.get("selfreg_review")
+    {
+        return serde_json::from_value(review.clone()).map(super::LinkEvent::OpenReview);
+    }
+    Ok(super::LinkEvent::Control(body.op))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{Command, TopicChange};
@@ -150,6 +163,38 @@ mod tests {
             send.await.expect("task").expect_err("conflict").code(),
             super::super::LoadDataErrorCode::Protocol(wire::ErrorKind::VersionConflict { .. })
         ));
+    }
+
+    #[test]
+    fn open_review_control_retains_targets_and_wakes_a_hidden_ui() {
+        let review = wire::SelfregOpenReview::Pending {
+            object: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
+            generation: wire::ChainGeneration(2),
+            event_uuid: "00000000-0000-4000-8000-000000000002".parse().expect("id"),
+            version: wire::SelfregVersion(4),
+        };
+        let event = decode_control(wire::ControlBody {
+            op: wire::ControlOp::UiShow,
+            fields: serde_json::Map::from_iter([(
+                "selfreg_review".into(),
+                serde_json::to_value(&review).expect("review"),
+            )]),
+        })
+        .expect("event");
+        assert_eq!(event.window_action(), super::super::WindowAction::Activate);
+        let mut gate = crate::prewarm::PrewarmGate::Hidden;
+        assert_eq!(gate.receive(&event), crate::prewarm::PrewarmAction::Open);
+        assert!(matches!(event,super::super::LinkEvent::OpenReview(target) if target==review));
+        assert!(
+            decode_control(wire::ControlBody {
+                op: wire::ControlOp::UiShow,
+                fields: serde_json::Map::from_iter([(
+                    "selfreg_review".into(),
+                    serde_json::json!({"kind":"pending","object":"invalid"})
+                )])
+            })
+            .is_err()
+        );
     }
     #[test]
     fn subscription_snapshot_is_typed_and_does_not_activate_the_window() {

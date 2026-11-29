@@ -165,6 +165,7 @@ pub(crate) struct LaunchWindow {
     screen: Entity<FailureScreen>,
     activity: RecoveryActivity,
     query_generations: crate::app::QueryGenerations,
+    pending_review: Option<quartz_protocol::SelfregOpenReview>,
 }
 impl Render for LaunchWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -348,6 +349,13 @@ impl LaunchWindow {
                 shell
             });
             self.shell = Some(shell);
+            if let Some(intent) = self.pending_review.take()
+                && let Some(shell) = &self.shell
+            {
+                shell.update(cx, |shell, cx| {
+                    shell.open_selfreg_review(intent, window, cx)
+                });
+            }
         }
         self.snapshot = Some(snapshot);
     }
@@ -384,6 +392,16 @@ impl LaunchWindow {
         cx.notify();
     }
     fn receive(&mut self, event: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let LinkEvent::OpenReview(intent) = &event {
+            if let Some(shell) = &self.shell {
+                shell.update(cx, |shell, cx| {
+                    shell.open_selfreg_review(intent.clone(), window, cx)
+                });
+            } else {
+                self.pending_review = Some(intent.clone());
+            }
+        }
+
         match event.window_action() {
             crate::link::WindowAction::Quit => {
                 Self::quit(cx);
@@ -454,6 +472,7 @@ impl LaunchWindow {
                 }
             }
             LinkEvent::Control(ControlOp::UiShutdown) | LinkEvent::Disconnected => Self::quit(cx),
+            LinkEvent::OpenReview(_) => {}
             LinkEvent::Control(_) => tracing::warn!("received a non-UI control operation"),
         }
         cx.notify();
@@ -805,6 +824,24 @@ impl UiSession {
         }
     }
     fn receive(&mut self, event: LinkEvent, cx: &mut gpui_kit::App) -> Result<(), RunUiError> {
+        let event = match event {
+            LinkEvent::OpenReview(intent) => {
+                if self.lifecycle != SessionLifecycle::Running {
+                    return Ok(());
+                }
+                self.open(cx)?;
+                if let Some(window) = &self.window {
+                    let view = window.view.clone();
+                    let _ = window.handle.update(cx, |_, window, cx| {
+                        view.update(cx, |view, cx| {
+                            view.receive(LinkEvent::OpenReview(intent), window, cx)
+                        })
+                    });
+                }
+                return Ok(());
+            }
+            event => event,
+        };
         match &event {
             LinkEvent::Connection(connection) => self.connection = connection.clone(),
             LinkEvent::State(snapshot) => {
@@ -824,7 +861,8 @@ impl UiSession {
             LinkEvent::Disconnected | LinkEvent::Control(ControlOp::UiShutdown) => {
                 self.lifecycle = SessionLifecycle::Stopping
             }
-            LinkEvent::Selfreg(_)
+            LinkEvent::OpenReview(_)
+            | LinkEvent::Selfreg(_)
             | LinkEvent::SelfregConflict
             | LinkEvent::Day(_)
             | LinkEvent::DayLoading { .. }
@@ -971,6 +1009,7 @@ impl WindowLaunch {
                         screen,
                         activity: RecoveryActivity::Idle,
                         query_generations,
+                        pending_review: None,
                     };
                     if view.link.is_some() {
                         view.acknowledge_frame(window, cx);

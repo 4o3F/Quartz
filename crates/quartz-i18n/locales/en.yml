@@ -1472,9 +1472,9 @@ selfreg.focus.pending:
 selfreg.adjudicate.text:
   en: "Explain why this is allowed"
 selfreg.adjudicate.reuse:
-  en: "Reuse a precedent"
+  en: "%{name} · reused %{count} times"
 selfreg.adjudicate.machine:
-  en: "Also match future activity automatically"
+  en: "Additional machine conditions"
 selfreg.adjudicate.preview:
   en: "Preview the past 30 days"
 selfreg.adjudicate.preview_expired:
@@ -1675,3 +1675,71 @@ selfreg.page.early_settle_action:
   en: "Settle today early…"
 selfreg.page.parent_selected:
   en: "Parent for the next policy"
+selfreg.adjudicate.title:
+  en: "Review possible deviation"
+selfreg.adjudicate.chain_position:
+  en: "Generation %{value} · current #%{count}"
+selfreg.adjudicate.loading:
+  en: "Loading evidence…"
+selfreg.adjudicate.handled:
+  en: "This item has been handled or belongs to an earlier generation."
+selfreg.adjudicate.expired:
+  en: "The notification has expired or was already handled."
+selfreg.adjudicate.load_failed:
+  en: "Could not load the review. Retry to read the current state."
+selfreg.adjudicate.evidence_deleted:
+  en: "Linked activity records were deleted. You can still record a text judgment."
+selfreg.adjudicate.evidence_incomplete:
+  en: "Some evidence is missing. Machine matching is unavailable for this item."
+selfreg.adjudicate.copy_preview:
+  en: "Review and edit this text before copying."
+selfreg.adjudicate.copy:
+  en: "Copy"
+selfreg.adjudicate.back:
+  en: "Back"
+selfreg.adjudicate.text_title:
+  en: "Text precedent"
+selfreg.adjudicate.new_text:
+  en: "Write a new precedent"
+selfreg.adjudicate.text_placeholder:
+  en: "Explain why this is allowed"
+selfreg.adjudicate.no_title:
+  en: "The title is unavailable. The title scope is hidden."
+selfreg.adjudicate.continuous:
+  en: "Continuous limit in minutes (optional)"
+selfreg.adjudicate.cumulative:
+  en: "Cumulative limit in minutes (optional)"
+selfreg.adjudicate.limits_unavailable:
+  en: "Time limits cannot be applied automatically yet. Clear them to save machine conditions, or write the limits in a text-only precedent."
+selfreg.adjudicate.preview_loading:
+  en: "Preparing the 30-day preview…"
+selfreg.adjudicate.preview_required:
+  en: "Read a 30-day preview before saving machine conditions."
+selfreg.adjudicate.preview_summary:
+  en: "%{count} segments · %{duration} in the past 30 days"
+selfreg.adjudicate.unmentioned:
+  en: "Not explicitly mentioned in this condition"
+selfreg.adjudicate.copy_context:
+  en: "Copy situation description…"
+selfreg.adjudicate.my_need:
+  en: "My requirement:"
+selfreg.adjudicate.submitting:
+  en: "Saving your judgment…"
+selfreg.adjudicate.operation_failed:
+  en: "The operation could not complete. Check the current state and retry."
+selfreg.adjudicate.fail_explanation:
+  en: "If confirmed as failed, this chain will restart from #1."
+selfreg.adjudicate.allow:
+  en: "Allow"
+selfreg.adjudicate.fail:
+  en: "Fail"
+selfreg.adjudicate.scope_title:
+  en: "1 · This title"
+selfreg.adjudicate.scope_document:
+  en: "2 · This document"
+selfreg.adjudicate.scope_website:
+  en: "3 · This website"
+selfreg.adjudicate.scope_application:
+  en: "4 · This application"
+selfreg.adjudicate.scope_category:
+  en: "5 · This category"

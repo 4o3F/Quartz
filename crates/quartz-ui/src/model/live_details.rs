@@ -402,6 +402,7 @@ mod tests {
                 serde_json::from_value(serde_json::to_value(first).expect("entity JSON"))
                     .expect("entity fixture");
             let segments = wire::QuerySegmentDetailResponse {
+                evidence: Vec::new(),
                 reference_range: None,
                 intervals: vec![wire::TimelineSegment {
                     extraction: None,

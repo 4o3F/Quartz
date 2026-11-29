@@ -269,6 +269,7 @@ impl<F> AppShell<F> {
         }
     }
     pub(super) fn review_intent(&mut self, target: wire::FocusSuspectRefView) {
+        self.adjudication.intent = None;
         self.selfreg_view.open_review = Some(wire::FocusSuspectRef {
             object: target.object,
             generation: target.generation,
@@ -382,6 +383,7 @@ impl AppShell {
                                 this.selfreg.history = Some(data.history);
                             }
                             this.selfreg.review = Some(data.review);
+                            this.finish_review_target();
                             this.selfreg_view.policies.apply_tree(data.tree);
                             this.selfreg_view.policies.apply_library(data.library);
                             this.selfreg_view.display_at = now();
@@ -405,6 +407,7 @@ impl AppShell {
     pub(super) fn on_selfreg_snapshot(&mut self, cx: &mut Context<Self>) {
         if !self.selfreg_visible() {
             self.selfreg_view = View::default();
+            self.close_review_state();
             if self.page == Page::SelfReg {
                 self.page = Page::Today;
             }
@@ -420,6 +423,7 @@ impl AppShell {
             self.selfreg_view.generation = self.selfreg_view.generation.wrapping_add(1);
             self.selfreg_view.instance = Some(snapshot.instance_id.clone());
         }
+        self.finish_review_target();
         self.selfreg_view.display_at = now();
         if self.page == Page::SelfReg
             && self

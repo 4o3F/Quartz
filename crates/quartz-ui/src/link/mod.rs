@@ -75,6 +75,7 @@ pub enum LinkEvent {
     },
     Selfreg(quartz_protocol::SelfregSnapshot),
     SelfregConflict,
+    OpenReview(quartz_protocol::SelfregOpenReview),
     State(StateSnapshot),
     Day(DayChanged),
     Control(ControlOp),
@@ -98,7 +99,9 @@ impl LinkEvent {
     pub(crate) fn window_action(&self) -> WindowAction {
         match self {
             Self::Disconnected | Self::Control(ControlOp::UiShutdown) => WindowAction::Quit,
-            Self::Control(ControlOp::UiShow | ControlOp::UiActivate) => WindowAction::Activate,
+            Self::Control(ControlOp::UiShow | ControlOp::UiActivate) | Self::OpenReview(_) => {
+                WindowAction::Activate
+            }
             Self::DetailLoading { .. }
             | Self::DetailProgress { .. }
             | Self::DetailLoaded { .. }

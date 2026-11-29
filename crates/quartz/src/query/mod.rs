@@ -56,7 +56,7 @@ use timing::{QueryStage, QueryTimer, QueryTimings};
 use unclassified::UnclassifiedAccumulator;
 
 /// Increment whenever matching, slicing, duration, aggregation, or projection semantics change.
-pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 13;
+pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 14;
 /// UTC timeline ranges are bounded to one leap year to limit one job's retained inputs.
 pub(crate) const MAX_QUERY_RANGE_MS: i64 = 366 * quartz_domain::capture::limits::UTC_DAY_MS;
 /// A 366-logical-day reference can include a backward UTC offset change of up to one day.
@@ -701,7 +701,10 @@ impl QueryJob {
                     }
                     None => {
                         timer.measure(QueryStage::Slice, || pipeline.finish_input());
-                        self.stage = if matches!(self.request, QueryRequest::Day(_)) {
+                        self.stage = if matches!(
+                            self.request,
+                            QueryRequest::Day(_) | QueryRequest::SegmentDetail(_)
+                        ) {
                             Stage::ReadWeb(pipeline)
                         } else {
                             Stage::Sweep(pipeline)
@@ -787,7 +790,7 @@ impl QueryJob {
                                 let QueryRequest::SegmentDetail(request) = &self.request else {
                                     unreachable!("segment detail aggregation")
                                 };
-                                detail.push(&segment, &facts, request);
+                                detail.push(&segment, &facts, request, &self.websites);
                             }
                             Aggregation::EntityDetail(detail) => detail.push(&segment, &facts),
                             Aggregation::Timeline(timeline) => {
@@ -920,8 +923,9 @@ impl QueryJob {
                 })
             }
             Aggregation::SegmentDetail(detail) => {
-                let mut intervals = detail.finish();
-                let mut truncated = false;
+                let (mut intervals, mut evidence) = detail.finish();
+                let mut truncated = evidence.len() > 128;
+                evidence.truncate(128);
                 if intervals.len() > SEGMENT_DETAIL_MAX_INTERVALS {
                     intervals.truncate(SEGMENT_DETAIL_MAX_INTERVALS);
                     truncated = true;
@@ -937,6 +941,7 @@ impl QueryJob {
                     references.attach(segment)?;
                 }
                 QueryResponse::SegmentDetail(QuerySegmentDetailResponse {
+                    evidence,
                     reference_range: Some(self.reference_range()),
                     intervals,
                     versions: self.versions.clone(),

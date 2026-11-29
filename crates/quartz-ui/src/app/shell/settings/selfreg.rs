@@ -221,6 +221,7 @@ impl AppShell {
                 self.selfreg_inputs.data_generation.wrapping_add(1);
             self.selfreg_settings.sources_loading = false;
         }
+        self.observe_toast_feedback(snapshot.toast_feedback);
         self.selfreg.apply_snapshot(snapshot);
         self.on_selfreg_snapshot(cx);
         cx.notify();

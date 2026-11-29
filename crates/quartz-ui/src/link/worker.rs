@@ -624,16 +624,17 @@ impl Worker {
                     Topic::State => serde_json::from_value(event.body).map(LinkEvent::State),
                     Topic::Day(_) => serde_json::from_value(event.body).map(LinkEvent::Day),
                     Topic::Control => serde_json::from_value::<ControlBody>(event.body)
-                        .map(|body| LinkEvent::Control(body.op)),
+                        .and_then(super::selfreg::decode_control),
                 };
                 match event {
                     Ok(event) => {
                         if matches!(
                             &event,
-                            LinkEvent::Control(
-                                quartz_protocol::ControlOp::UiShow
-                                    | quartz_protocol::ControlOp::UiActivate
-                            )
+                            LinkEvent::OpenReview(_)
+                                | LinkEvent::Control(
+                                    quartz_protocol::ControlOp::UiShow
+                                        | quartz_protocol::ControlOp::UiActivate
+                                )
                         ) {
                             self.query_visibility = QueryVisibility::Visible;
                         }

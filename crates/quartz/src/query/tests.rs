@@ -1299,9 +1299,9 @@ fn segment_details_keep_all_activity_states_without_display_merging() {
     };
     let mut projection = details::SegmentDetailProjection::default();
     for segment in &derived.segments {
-        projection.push(segment, &derived.facts, &request);
+        projection.push(segment, &derived.facts, &request, &[]);
     }
-    let intervals = projection.finish();
+    let (intervals, _) = projection.finish();
     assert_eq!(
         intervals
             .iter()
@@ -1653,7 +1653,7 @@ fn document_app_merge_ignores_dirty_churn_and_preserves_raw_display_and_boundari
     for segment in &derived.segments {
         app.push(segment, &derived.facts, TimelineDetail::App, 1);
         raw.push(segment, &derived.facts, TimelineDetail::Raw, 100);
-        detail.push(segment, &derived.facts, &request);
+        detail.push(segment, &derived.facts, &request, &[]);
     }
     let app = app.into_segments();
     let raw = raw.into_segments();
@@ -1667,7 +1667,7 @@ fn document_app_merge_ignores_dirty_churn_and_preserves_raw_display_and_boundari
     assert_eq!(raw.len(), 2);
     assert_eq!(
         raw,
-        detail.finish(),
+        detail.finish().0,
         "raw detail preserves each original fact and extraction"
     );
     assert_eq!(
@@ -2588,5 +2588,57 @@ fn application_switches_ignore_transient_pieces_and_reset_across_gaps() {
         ],
         end,
         1,
+    );
+}
+
+#[test]
+fn adjudication_evidence_preserves_fact_identity_and_filters_hidden_application_fields() {
+    let mut hidden = window(2, 50, 100);
+    if let InputRow::Foreground(row) = &mut hidden {
+        edit_foreground(row, CaptureLevel::Excluded, |_| {});
+    }
+    let derived = derive(
+        vec![clock(1, 0, 0, 100), window(1, 0, 50), hidden],
+        QueryRange { start: 0, end: 100 },
+    );
+    let request = QuerySegmentDetailRequest {
+        start_utc_ms: 0,
+        end_utc_ms: 100,
+        app: None,
+        window_instance: None,
+    };
+    let web = vec![
+        crate::store::query::WebInterval {
+            interval_id: FactId(1),
+            start_utc_ms: 0,
+            end_utc_ms: 50,
+            domain: "visible.example".into(),
+        },
+        crate::store::query::WebInterval {
+            interval_id: FactId(2),
+            start_utc_ms: 50,
+            end_utc_ms: 100,
+            domain: "hidden.example".into(),
+        },
+    ];
+    let mut detail = details::SegmentDetailProjection::default();
+    for segment in &derived.segments {
+        detail.push(segment, &derived.facts, &request, &web);
+    }
+    let (intervals, evidence) = detail.finish();
+    assert!(evidence.iter().any(|e| e.fact_id == 1
+        && e.application_identity.is_some()
+        && e.domain.as_deref() == Some("visible.example")));
+    assert!(
+        evidence
+            .iter()
+            .filter(|e| e.fact_id == 2)
+            .all(|e| e.application_identity.is_none() && e.domain.is_none())
+    );
+    assert!(
+        intervals
+            .iter()
+            .filter(|i| i.start_utc_ms >= 50)
+            .all(|i| i.app.is_none() && i.title.is_none())
     );
 }

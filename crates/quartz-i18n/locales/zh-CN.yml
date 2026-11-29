@@ -1472,9 +1472,9 @@ selfreg.focus.pending:
 selfreg.adjudicate.text:
   zh-CN: "写下允许的理由"
 selfreg.adjudicate.reuse:
-  zh-CN: "复用判例"
+  zh-CN: "%{name} · 已复用 %{count} 次"
 selfreg.adjudicate.machine:
-  zh-CN: "同时用机器条件放行后续活动"
+  zh-CN: "附加机器条件"
 selfreg.adjudicate.preview:
   zh-CN: "预览过去 30 天"
 selfreg.adjudicate.preview_expired:
@@ -1675,3 +1675,71 @@ selfreg.page.early_settle_action:
   zh-CN: "提前结算…"
 selfreg.page.parent_selected:
   zh-CN: "下一项国策的父节点"
+selfreg.adjudicate.title:
+  zh-CN: "裁决疑似偏离"
+selfreg.adjudicate.chain_position:
+  zh-CN: "第 %{value} 代 · 当前 #%{count}"
+selfreg.adjudicate.loading:
+  zh-CN: "正在加载证据…"
+selfreg.adjudicate.handled:
+  zh-CN: "此事项已处理，或属于之前的链代次。"
+selfreg.adjudicate.expired:
+  zh-CN: "通知已过期或已处理。"
+selfreg.adjudicate.load_failed:
+  zh-CN: "无法加载裁决，请重试以读取当前状态。"
+selfreg.adjudicate.evidence_deleted:
+  zh-CN: "关联的原始活动记录已删除，仍可完成文字裁决。"
+selfreg.adjudicate.evidence_incomplete:
+  zh-CN: "部分证据缺失，此事项暂不能附加机器条件。"
+selfreg.adjudicate.copy_preview:
+  zh-CN: "请先检查并编辑全文，再确认复制。"
+selfreg.adjudicate.copy:
+  zh-CN: "复制"
+selfreg.adjudicate.back:
+  zh-CN: "返回"
+selfreg.adjudicate.text_title:
+  zh-CN: "文字判例"
+selfreg.adjudicate.new_text:
+  zh-CN: "新写一句判例"
+selfreg.adjudicate.text_placeholder:
+  zh-CN: "写下允许的理由"
+selfreg.adjudicate.no_title:
+  zh-CN: "标题不可用，已隐藏标题级范围。"
+selfreg.adjudicate.continuous:
+  zh-CN: "连续上限（分钟，可选）"
+selfreg.adjudicate.cumulative:
+  zh-CN: "累计上限（分钟，可选）"
+selfreg.adjudicate.limits_unavailable:
+  zh-CN: "暂不能自动应用时长上限。请清空后保存机器条件，或把限制写入仅文字判例。"
+selfreg.adjudicate.preview_loading:
+  zh-CN: "正在生成 30 天预览…"
+selfreg.adjudicate.preview_required:
+  zh-CN: "保存机器条件前，请先查看 30 天预览。"
+selfreg.adjudicate.preview_summary:
+  zh-CN: "过去 30 天将放行 %{count} 段，累计 %{duration}"
+selfreg.adjudicate.unmentioned:
+  zh-CN: "条件中未明确提及"
+selfreg.adjudicate.copy_context:
+  zh-CN: "复制情况说明…"
+selfreg.adjudicate.my_need:
+  zh-CN: "我的需求："
+selfreg.adjudicate.submitting:
+  zh-CN: "正在保存裁决…"
+selfreg.adjudicate.operation_failed:
+  zh-CN: "操作未完成，请核对当前状态后重试。"
+selfreg.adjudicate.fail_explanation:
+  zh-CN: "判失败后，当前链将从 #1 重新开始。"
+selfreg.adjudicate.allow:
+  zh-CN: "判允许"
+selfreg.adjudicate.fail:
+  zh-CN: "判失败"
+selfreg.adjudicate.scope_title:
+  zh-CN: "1 · 这个标题"
+selfreg.adjudicate.scope_document:
+  zh-CN: "2 · 这个文档"
+selfreg.adjudicate.scope_website:
+  zh-CN: "3 · 这个网站"
+selfreg.adjudicate.scope_application:
+  zh-CN: "4 · 这个应用"
+selfreg.adjudicate.scope_category:
+  zh-CN: "5 · 这个分类"

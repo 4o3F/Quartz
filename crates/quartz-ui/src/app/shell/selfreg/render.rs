@@ -59,6 +59,24 @@ impl AppShell {
                 })
             },
         ));
+        if let Some(notice) = self.adjudication.notice {
+            content = content.child(
+                ui.card()
+                    .p(space.m)
+                    .child(self.formatter.text(notice))
+                    .child(
+                        ui.button(
+                            "dismiss-toast-feedback",
+                            Density::Compact,
+                            ButtonContent::Label(self.formatter.text(Msg::SelfregClose)),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.adjudication.notice = None;
+                            cx.notify();
+                        })),
+                    ),
+            );
+        }
         if self.selfreg_view.leave.is_some() {
             content = content.child(
                 ui.card()

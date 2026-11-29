@@ -35,6 +35,11 @@ pub(crate) trait CorePipe: Send {
         connection: crate::ipc::registry::ConnectionId,
         op: quartz_protocol::ControlOp,
     );
+    fn target_control_body(
+        &self,
+        connection: crate::ipc::registry::ConnectionId,
+        body: quartz_protocol::ControlBody,
+    );
     /// Flushes pending control messages within the transport's shutdown budget and joins I/O.
     fn shutdown(self: Box<Self>) -> Result<(), CallPlatformPortError>;
 }
@@ -166,6 +171,24 @@ impl CoreRuntime {
         }
     }
 
+    pub(crate) fn target_ui_review(
+        &self,
+        connection: crate::ipc::registry::ConnectionId,
+        op: quartz_protocol::ControlOp,
+        review: quartz_protocol::SelfregOpenReview,
+    ) {
+        if let Some(pipe) = &self.pipe
+            && let Ok(value) = serde_json::to_value(review)
+        {
+            pipe.target_control_body(
+                connection,
+                quartz_protocol::ControlBody {
+                    op,
+                    fields: serde_json::Map::from_iter([("selfreg_review".to_owned(), value)]),
+                },
+            );
+        }
+    }
     pub(crate) fn start(
         directory: &DataDirectory,
         ports: PlatformPorts,

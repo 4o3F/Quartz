@@ -90,7 +90,7 @@ enum RegistryMessage {
     Control(ControlOp),
     TargetControl {
         connection: ConnectionId,
-        op: ControlOp,
+        body: ControlBody,
     },
     Outboxes {
         reply: oneshot::Sender<Vec<OutboxHandle>>,
@@ -251,12 +251,26 @@ impl RegistryHandle {
             .await
             .map_err(|_| QueueFrameError::Closed)?
     }
+    #[cfg(test)]
     pub(crate) fn target_control(
         &self,
         connection: ConnectionId,
         op: ControlOp,
     ) -> Result<(), QueueRegistryError> {
-        self.send(RegistryMessage::TargetControl { connection, op })
+        self.target_control_body(
+            connection,
+            ControlBody {
+                op,
+                fields: Default::default(),
+            },
+        )
+    }
+    pub(crate) fn target_control_body(
+        &self,
+        connection: ConnectionId,
+        body: ControlBody,
+    ) -> Result<(), QueueRegistryError> {
+        self.send(RegistryMessage::TargetControl { connection, body })
     }
     pub(crate) fn control(&self, op: ControlOp) -> Result<(), QueueRegistryError> {
         self.send(RegistryMessage::Control(op))
@@ -308,8 +322,11 @@ impl Connection {
             op,
             fields: serde_json::Map::new(),
         };
+        self.deliver_control_body(body);
+    }
+    fn deliver_control_body(&self, body: ControlBody) {
         if let Err(error) = self.outbox.control(body) {
-            tracing::debug!(%error, "control delivery closed slow connection");
+            tracing::debug!(%error,"control delivery closed slow connection");
             self.outbox.close();
         }
     }
@@ -663,13 +680,13 @@ impl ConnectionRegistry {
                     reply,
                 });
             }
-            RegistryMessage::TargetControl { connection, op } => {
+            RegistryMessage::TargetControl { connection, body } => {
                 match self
                     .connections
                     .get(&connection)
                     .filter(|peer| peer.role == Role::Ui)
                 {
-                    Some(peer) => peer.deliver_control(op),
+                    Some(peer) => peer.deliver_control_body(body),
                     None => tracing::warn!(
                         ?connection,
                         "UI control destination is no longer registered"
@@ -1454,5 +1471,44 @@ mod tests {
             .await
             .expect("registry submits version request without another subscriber")
         }
+    }
+    #[tokio::test]
+    async fn review_control_preserves_target_fields_in_memory() {
+        use tokio::io::AsyncReadExt as _;
+        let (write, mut read) = tokio::io::duplex(4096);
+        let writer = super::super::outbox::OutboxTask::spawn(write);
+        let connection = Connection {
+            selfreg: None,
+            role: Role::Ui,
+            state: StateSubscription::Absent,
+            days: Default::default(),
+            browser: None,
+            outbox: writer.handle.clone(),
+        };
+        let review = quartz_protocol::SelfregOpenReview::Pending {
+            object: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
+            generation: quartz_protocol::ChainGeneration(2),
+            event_uuid: "00000000-0000-4000-8000-000000000002".parse().expect("id"),
+            version: quartz_protocol::SelfregVersion(4),
+        };
+        connection.deliver_control_body(ControlBody {
+            op: ControlOp::UiShow,
+            fields: serde_json::Map::from_iter([(
+                "selfreg_review".into(),
+                serde_json::to_value(&review).expect("review"),
+            )]),
+        });
+        let length = tokio::time::timeout(TEST_BARRIER_TIMEOUT, read.read_u32_le())
+            .await
+            .expect("frame deadline")
+            .expect("length");
+        let mut bytes = vec![0; usize::try_from(length).expect("length")];
+        read.read_exact(&mut bytes).await.expect("body");
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("event");
+        assert_eq!(
+            value.pointer("/body/selfreg_review"),
+            Some(&serde_json::to_value(review).expect("review"))
+        );
+        writer.handle.close();
     }
 }

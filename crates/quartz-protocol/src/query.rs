@@ -249,6 +249,8 @@ pub struct QuerySegmentDetailRequest {
 /// Clipped slices, preserving the timeline's clock-segment order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuerySegmentDetailResponse {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<crate::SelfregEvidenceSegment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference_range: Option<ReferenceRange>,
     pub intervals: Vec<TimelineSegment>,
