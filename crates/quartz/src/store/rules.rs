@@ -311,7 +311,7 @@ impl<'connection> RuleSets<'connection> {
     }
 }
 
-/// Created only by Store::transaction; execution never starts or commits its own transaction.
+/// Borrows a caller-owned transaction without starting or committing it.
 pub(crate) struct RuleSetTransaction<'connection> {
     connection: &'connection mut SqliteConnection,
 }
@@ -321,7 +321,7 @@ impl std::fmt::Debug for RuleSetTransaction<'_> {
     }
 }
 impl<'connection> RuleSetTransaction<'connection> {
-    pub(super) fn new(connection: &'connection mut SqliteConnection) -> Self {
+    pub(crate) fn new(connection: &'connection mut SqliteConnection) -> Self {
         Self { connection }
     }
     pub(crate) fn execute(
@@ -343,10 +343,6 @@ impl<'connection> RuleSetTransaction<'connection> {
         }
         self.execute_internal(writes, committed_at_ms)
     }
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "reserved for the R2 adjudication transaction")
-    )]
     pub(crate) fn execute_precedent(
         &mut self,
         writes: &[RuleSetWrite],

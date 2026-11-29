@@ -2,12 +2,14 @@
 
 use crate::store::{
     Store,
-    rules::{ExecuteRuleWritesError, LoadRulesError},
+    rules::{
+        ExecutePrecedentWritesError, ExecuteRuleWritesError, LoadRulesError, RuleSetTransaction,
+    },
 };
 use quartz_domain::rules::registry::{
-    CommitRuleDecisionError, CreateRuleRegistryError, DecideRegistryCommandError, DecisionParts,
-    RegistryCommand, RegistrySuccess, ResetSnapshotEpochError, RuleRegistry, RuleSetWrite,
-    RuleWarning, RulesChanged, SnapshotCell,
+    CommitOutcome, CommitRuleDecisionError, CreateRuleRegistryError, DecideRegistryCommandError,
+    Decision, DecisionParts, RegistryCommand, RegistrySuccess, ResetSnapshotEpochError,
+    RuleRegistry, RuleSetWrite, RuleWarning, RulesChanged, SnapshotCell,
 };
 use quartz_domain::rules::{self, ParseContext, ParseRuleSetError, RuleOrigin, RuleSet};
 use snafu::{ResultExt, Snafu};
@@ -44,6 +46,74 @@ pub(crate) enum RunRegistryCommandError {
 pub(crate) struct RegistryResult {
     pub reply: RegistrySuccess,
     pub event: Option<RulesChanged>,
+}
+
+#[must_use]
+pub(crate) struct PreparedRules<'registry> {
+    shell: &'registry mut RegistryShell,
+    writes: Vec<RuleSetWrite>,
+    reply: RegistrySuccess,
+    outcome: Option<CommitOutcome>,
+}
+impl std::fmt::Debug for PreparedRules<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedRules")
+            .field("writes", &self.writes.len())
+            .finish_non_exhaustive()
+    }
+}
+impl<'registry> PreparedRules<'registry> {
+    pub(super) fn planned_version(&self, key: &rules::RuleSetKey) -> Option<rules::RuleVersion> {
+        self.reply
+            .versions
+            .get(key)
+            .copied()
+            .map(rules::RuleVersion::new)
+    }
+    pub(crate) fn execute(
+        self,
+        transaction: &mut RuleSetTransaction<'_>,
+        at: quartz_domain::capture::UtcInstant,
+    ) -> Result<ExecutedRules<'registry>, ExecuteRuleWritesError> {
+        transaction.execute(&self.writes, at.get().as_millisecond())?;
+        Ok(self.executed(at))
+    }
+    pub(super) fn execute_precedent(
+        self,
+        transaction: &mut RuleSetTransaction<'_>,
+        at: quartz_domain::capture::UtcInstant,
+    ) -> Result<ExecutedRules<'registry>, ExecutePrecedentWritesError> {
+        transaction.execute_precedent(&self.writes, at.get().as_millisecond())?;
+        Ok(self.executed(at))
+    }
+    fn executed(mut self, at: quartz_domain::capture::UtcInstant) -> ExecutedRules<'registry> {
+        if let Some(outcome) = &mut self.outcome {
+            outcome.record_commit_time(&self.writes, at.get().as_millisecond());
+        }
+        ExecutedRules { prepared: self }
+    }
+}
+
+#[must_use]
+#[derive(Debug)]
+pub(crate) struct ExecutedRules<'registry> {
+    prepared: PreparedRules<'registry>,
+}
+impl ExecutedRules<'_> {
+    /// Publish only after the enclosing transaction has returned success.
+    pub(crate) fn publish(self) -> Result<RegistryResult, RunRegistryCommandError> {
+        let PreparedRules {
+            shell,
+            reply,
+            outcome,
+            ..
+        } = self.prepared;
+        let event = outcome
+            .map(|outcome| shell.registry.committed(outcome))
+            .transpose()
+            .context(run_error::CommitSnafu)?;
+        Ok(RegistryResult { reply, event })
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -173,55 +243,70 @@ impl RegistryShell {
         Self::check_text_budget(&draft.writes)?;
         Ok(draft.snapshot)
     }
-    pub(crate) fn run(
+    pub(crate) fn prepare(
         &mut self,
-        store: &mut Store,
-        now: quartz_domain::capture::UtcInstant,
         command: RegistryCommand,
-    ) -> Result<RegistryResult, RunRegistryCommandError> {
-        self.run_with_budget(store, now, command, TextBudget::Unrestricted)
+    ) -> Result<PreparedRules<'_>, RunRegistryCommandError> {
+        self.prepare_with_budget(command, TextBudget::Unrestricted)
     }
-    pub(super) fn run_ipc(
+    pub(super) fn prepare_ipc(
         &mut self,
-        store: &mut Store,
-        now: quartz_domain::capture::UtcInstant,
         command: RegistryCommand,
-    ) -> Result<RegistryResult, RunRegistryCommandError> {
-        self.run_with_budget(store, now, command, TextBudget::Ipc)
+    ) -> Result<PreparedRules<'_>, RunRegistryCommandError> {
+        self.prepare_with_budget(command, TextBudget::Ipc)
     }
-    fn run_with_budget(
+    fn prepare_with_budget(
         &mut self,
-        store: &mut Store,
-        now: quartz_domain::capture::UtcInstant,
         command: RegistryCommand,
         budget: TextBudget,
-    ) -> Result<RegistryResult, RunRegistryCommandError> {
+    ) -> Result<PreparedRules<'_>, RunRegistryCommandError> {
         let decision = self.registry.decide(command);
+        let prepared = self.prepare_decision(decision)?;
+        if matches!(budget, TextBudget::Ipc) {
+            Self::check_text_budget(&prepared.writes)?;
+        }
+        Ok(prepared)
+    }
+    pub(super) fn prepare_precedent(
+        &mut self,
+        set: RuleSet,
+        base_version: u32,
+    ) -> Result<PreparedRules<'_>, RunRegistryCommandError> {
+        let decision = self.registry.decide_precedent_append(set, base_version);
+        self.prepare_decision(decision)
+    }
+    fn prepare_decision(
+        &mut self,
+        decision: Decision,
+    ) -> Result<PreparedRules<'_>, RunRegistryCommandError> {
         let DecisionParts {
             writes,
             reply,
             outcome,
         } = decision.into_parts();
         let reply = reply.context(run_error::DecideSnafu)?;
-        if matches!(budget, TextBudget::Ipc) {
-            Self::check_text_budget(&writes)?;
-        }
-
-        let event = if let Some(mut outcome) = outcome {
-            let now = now.get().as_millisecond();
+        Ok(PreparedRules {
+            shell: self,
+            writes,
+            reply,
+            outcome,
+        })
+    }
+    pub(crate) fn run(
+        &mut self,
+        store: &mut Store,
+        now: quartz_domain::capture::UtcInstant,
+        command: RegistryCommand,
+    ) -> Result<RegistryResult, RunRegistryCommandError> {
+        let prepared = self.prepare(command)?;
+        let executed = if prepared.outcome.is_some() {
             store
-                .rule_transaction(|transaction| transaction.execute(&writes, now))
-                .context(run_error::PersistSnafu)?;
-            outcome.record_commit_time(&writes, now);
-            Some(
-                self.registry
-                    .committed(outcome)
-                    .context(run_error::CommitSnafu)?,
-            )
+                .rule_transaction(|transaction| prepared.execute(transaction, now))
+                .context(run_error::PersistSnafu)?
         } else {
-            None
+            prepared.executed(now)
         };
-        Ok(RegistryResult { reply, event })
+        executed.publish()
     }
     fn check_text_budget(writes: &[RuleSetWrite]) -> Result<(), RunRegistryCommandError> {
         for write in writes {
@@ -671,5 +756,106 @@ when=[{field='app.exe_name',op='equals',value='quartz-test.exe'}]
             .expect("persisted rules");
         assert_eq!(stored.sets[&builtin_key].versions.len(), 2);
         assert_eq!(stored.sets[&overlay_key].versions.len(), 1);
+    }
+
+    fn phase_fixture() -> (tempfile::TempDir, Store, RegistryShell) {
+        let directory = tempfile::tempdir().expect("phase database");
+        let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        store.seed_categories().expect("categories");
+        let shell = RegistryShell::open(
+            &mut store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("registry");
+        (directory, store, shell)
+    }
+    fn phase_command() -> RegistryCommand {
+        RegistryCommand::Apply {
+            key:"user.phases".parse().expect("key"),file:"phases.toml".into(),base_version:0,
+            text:"format='quartz-rules/1'\n[set]\nkey='user.phases'\nkind='classification'\nname='Phases'\n[[rule]]\nid='first'\nlabel='Editor'\ncategory='builtin:learning'\nwhen=[{field='app.exe_name',op='equals',value='editor.exe'}]\n".into(),
+        }
+    }
+
+    #[test]
+    fn preparation_and_execution_leave_publication_until_after_commit() {
+        use crate::store::rules::ExecuteRuleWritesError;
+        let (directory, mut store, mut shell) = phase_fixture();
+        let mut reader = crate::store::ReadOnlyStore::open(&directory.path().join("quartz.db"))
+            .expect("observer");
+        let snapshots = shell.snapshots();
+        let before = snapshots.load();
+        let key: rules::RuleSetKey = "user.phases".parse().expect("key");
+        let prepared = shell.prepare(phase_command()).expect("pure preparation");
+        assert!(
+            !reader
+                .rule_sets()
+                .load()
+                .expect("unchanged database")
+                .sets
+                .contains_key(&key)
+        );
+        assert!(std::sync::Arc::ptr_eq(&before, &snapshots.load()));
+        let at = quartz_domain::capture::UtcInstant::try_from(42).expect("UTC");
+        let executed = store
+            .rule_transaction::<_, ExecuteRuleWritesError>(|transaction| {
+                let executed = prepared.execute(transaction, at)?;
+                assert!(
+                    !reader
+                        .rule_sets()
+                        .load()
+                        .expect("uncommitted database")
+                        .sets
+                        .contains_key(&key)
+                );
+                assert!(std::sync::Arc::ptr_eq(&before, &snapshots.load()));
+                Ok(executed)
+            })
+            .expect("commit");
+        assert!(
+            reader
+                .rule_sets()
+                .load()
+                .expect("committed database")
+                .sets
+                .contains_key(&key)
+        );
+        assert!(std::sync::Arc::ptr_eq(&before, &snapshots.load()));
+        let result = executed.publish().expect("post-commit publication");
+        assert_eq!(result.reply.versions[&key], 1);
+        assert!(result.event.is_some());
+        assert_eq!(snapshots.load().epoch().get(), before.epoch().get() + 1);
+        assert_eq!(
+            snapshots.load().state().sets[&key].versions[&1].created_utc_ms,
+            Some(42)
+        );
+    }
+
+    #[test]
+    fn rolled_back_generic_execution_drops_its_publication_token() {
+        use crate::store::rules::ExecuteRuleWritesError;
+        let (_directory, mut store, mut shell) = phase_fixture();
+        let snapshots = shell.snapshots();
+        let before = snapshots.load();
+        let prepared = shell.prepare(phase_command()).expect("prepare");
+        let result: Result<ExecutedRules<'_>, ExecuteRuleWritesError> =
+            store.rule_transaction(|transaction| {
+                let _executed = prepared.execute(
+                    transaction,
+                    quartz_domain::capture::UtcInstant::try_from(42).expect("UTC"),
+                )?;
+                Err(diesel::result::Error::RollbackTransaction.into())
+            });
+        assert!(result.is_err());
+        drop(result);
+        assert!(std::sync::Arc::ptr_eq(&before, &snapshots.load()));
+        assert!(
+            !store
+                .rule_sets()
+                .load()
+                .expect("rolled back state")
+                .sets
+                .contains_key(&"user.phases".parse().expect("key"))
+        );
+        assert!(shell.prepare(phase_command()).is_ok());
     }
 }

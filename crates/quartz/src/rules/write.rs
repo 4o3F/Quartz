@@ -83,8 +83,18 @@ impl RuleMutation {
         let metadata_version = store
             .rule_read_metadata()
             .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
-        let result = registry
-            .run_ipc(store, now, prepared.command)
+        let plan = registry
+            .prepare_ipc(prepared.command)
+            .map_err(|error| prepared.targets.targets_error(error))?;
+        let executed = store
+            .rule_transaction(|transaction| plan.execute(transaction, now))
+            .map_err(|source| {
+                prepared
+                    .targets
+                    .targets_error(RunRegistryCommandError::Persist { source })
+            })?;
+        let result = executed
+            .publish()
             .map_err(|error| prepared.targets.targets_error(error))?;
         let snapshot = registry.snapshots().load();
         debug_assert_eq!(result.reply.epoch, snapshot.epoch());
@@ -452,6 +462,41 @@ mod tests {
             .expect("edit");
         }
     }
+    #[test]
+    fn generic_policy_checks_can_be_created_and_edited_through_the_three_phases() {
+        let mut fixture = ValidationFixture::new();
+        let text = "format='quartz-rules/1'\n[set]\nkey='user.policy'\nkind='policy_check'\nname='First activity'\n[[rule]]\nid='first'\nlabel='First activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:00'}\n";
+        let before = fixture.registry.snapshots().load();
+        fixture.edit("user.policy", 0, text);
+        let first = fixture.registry.snapshots().load();
+        assert_eq!(
+            first.state().sets[&"user.policy".parse().expect("key")]
+                .current
+                .version,
+            1
+        );
+        fixture.edit("user.policy", 1, &text.replace("09:00", "10:00"));
+        let second = fixture.registry.snapshots().load();
+        let key: domain::RuleSetKey = "user.policy".parse().expect("key");
+        assert_eq!(second.state().sets[&key].current.version, 2);
+        assert_eq!(
+            second.state().sets[&key].current.set.header.kind,
+            domain::RuleKind::PolicyCheck
+        );
+        assert_ne!(
+            first.family_hash(domain::RuleKind::PolicyCheck),
+            second.family_hash(domain::RuleKind::PolicyCheck)
+        );
+        assert_eq!(second.hashes(), before.hashes());
+        let stored = fixture
+            .store
+            .rule_sets()
+            .load()
+            .expect("stored policy checks");
+        assert_eq!(stored.sets[&key].current.version, 2);
+        assert_eq!(stored.sets[&key].versions.len(), 2);
+    }
+
     #[test]
     fn validation_keeps_edit_preconditions_and_never_changes_persisted_or_published_state() {
         let mut fixture = ValidationFixture::new();
