@@ -42,6 +42,9 @@ pub(crate) struct PublishedStatus {
     timed: quartz_protocol::TimedPolicies,
 }
 impl PublishedStatus {
+    pub(crate) fn logical_date(&self) -> quartz_protocol::LocalDate {
+        self.logical_date
+    }
     pub(crate) fn snapshot(&self) -> StateSnapshot {
         let foreground = self
             .foreground

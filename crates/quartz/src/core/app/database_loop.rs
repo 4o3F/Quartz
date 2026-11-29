@@ -101,6 +101,7 @@ pub(super) struct DatabaseLoop {
     pub deferred_monitors: std::collections::VecDeque<super::SelfregRequest>,
     pub selfreg: Option<super::selfreg::Selfreg>,
     pub selfreg_requests: Receiver<super::SelfregRequest>,
+    pub selfreg_updates: tokio::sync::watch::Sender<()>,
     pub monitor: super::MonitorPublisher,
     // Release any active read snapshot before closing the writer connection.
     pub runner: crate::query::runner::QueryRunner,
@@ -286,6 +287,7 @@ impl DatabaseLoop {
             })
             .map_err(|source| RunDatabaseLoopError::Monitor { source })?;
         self.main.send(MainCommand::Selfreg(publication))?;
+        self.selfreg_updates.send_replace(());
         Ok(())
     }
 
@@ -383,6 +385,33 @@ impl DatabaseLoop {
         use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
         use crate::store::selfreg::Enablement;
         match action {
+            SelfregAction::Read(call) => {
+                let crate::ipc::selfreg::ReadCall { request, reply } = *call;
+                let result = self
+                    .selfreg_context()
+                    .map_err(crate::ipc::selfreg::internal)
+                    .and_then(|context| {
+                        let snapshot = self
+                            .selfreg
+                            .as_ref()
+                            .map(selfreg::Selfreg::snapshot)
+                            .transpose()
+                            .map_err(crate::ipc::selfreg::internal)?;
+                        request.execute(&mut self.store, snapshot, &context)
+                    });
+                let _ = reply.send(result);
+                Ok((
+                    SelfregResponse::State {
+                        mode: if self.selfreg.is_some() {
+                            Enablement::Enabled
+                        } else {
+                            Enablement::Disabled
+                        },
+                        version: 0,
+                    },
+                    None,
+                ))
+            }
             SelfregAction::Monitor(candidate) => {
                 let request = selfreg::Request {
                     uuid: candidate.signal.request_uuid.clone(),
@@ -2211,6 +2240,7 @@ mod tests {
                     deferred_monitors: Default::default(),
                     selfreg: None,
                     selfreg_requests: crossbeam_channel::never(),
+                    selfreg_updates: tokio::sync::watch::channel(()).0,
                     monitor: super::super::MonitorPublisher::channel().0,
                     registry,
                     queries: crossbeam_channel::never(),

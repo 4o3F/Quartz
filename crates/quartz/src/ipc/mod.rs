@@ -6,6 +6,7 @@ pub(crate) mod connection;
 mod logical_day;
 pub(crate) mod outbox;
 pub(crate) mod registry;
+pub(crate) mod selfreg;
 mod session;
 #[cfg(test)]
 pub(crate) use session::Action;
@@ -46,12 +47,13 @@ impl Services {
             task.clone()
                 .start(self.queries.clone(), self.versions.clone());
         }
-        registry::RegistryHandle::start(
+        registry::RegistryHandle::start_with_selfreg(
             self.status.clone(),
             self.versions.clone(),
             self.ui.clone(),
             self.browser_streams.clone(),
             self.browser.clone(),
+            self.writes.selfreg.clone(),
         )
     }
 }

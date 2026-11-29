@@ -56,6 +56,7 @@ impl Drop for PendingRegistration {
     }
 }
 enum PendingReply {
+    Selfreg(super::selfreg::Reply),
     Write(oneshot::Receiver<Result<crate::persistence::dispatch::WriteResponse, ProtocolError>>),
     Query(oneshot::Receiver<Result<crate::query::QueryResponse, ProtocolError>>),
     Rules(crate::query::dispatch::RuleReadReply),
@@ -68,6 +69,15 @@ impl PendingReply {
         id: quartz_protocol::RequestId,
     ) -> io::Result<Option<quartz_protocol::Response>> {
         let response = match self {
+            Self::Selfreg(received) => Some(
+                match received
+                    .await
+                    .unwrap_or_else(|_| Err(ProtocolError::new(ErrorKind::Internal)))
+                {
+                    Ok(body) => Action::success_response(id, body),
+                    Err(error) => Action::error_response(Some(id), error),
+                },
+            ),
             Self::Write(received) => Some(
                 match received
                     .await
@@ -297,6 +307,17 @@ impl Connection {
                             .queries
                             .submit_preview(request, progress)
                             .map(PendingReply::Query)
+                    })
+                }
+                Action::Selfreg { id, request } => {
+                    self.admit_request(id, &outbox, &mut requests, &tracker, || {
+                        self.services
+                            .writes
+                            .selfreg
+                            .as_ref()
+                            .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
+                            .read(request)
+                            .map(PendingReply::Selfreg)
                     })
                 }
                 Action::Write { id, request } => {
@@ -937,7 +958,7 @@ pub(crate) mod tests {
                 .await;
             client
         }
-        async fn send_batch<const COUNT: usize>(
+        pub(crate) async fn send_batch<const COUNT: usize>(
             &mut self,
             requests: [quartz_protocol::Request; COUNT],
         ) {
@@ -959,7 +980,7 @@ pub(crate) mod tests {
                 .await
                 .expect("one buffered write for all frames");
         }
-        async fn next(&mut self) -> Envelope {
+        pub(crate) async fn next(&mut self) -> Envelope {
             let payload = tokio::time::timeout(HELLO_TIMEOUT, self.frames.next())
                 .await
                 .expect("frame deadline")

@@ -117,6 +117,10 @@ pub(crate) enum Action {
         id: RequestId,
         subscription: quartz_protocol::Unsubscribe,
     },
+    Selfreg {
+        id: RequestId,
+        request: super::selfreg::ReadRequest,
+    },
     Write {
         id: RequestId,
         request: crate::persistence::dispatch::WriteRequest,
@@ -326,8 +330,9 @@ impl ConnectionSession {
                         if subscription
                             .topics
                             .contains(&quartz_protocol::Topic::Selfreg)
+                            && role != Role::Ui
                         {
-                            return Action::error(Some(id), ErrorKind::UnknownOp);
+                            return Action::error(Some(id), ErrorKind::Forbidden);
                         }
                         Action::Subscribe { id, subscription }
                     }
@@ -337,6 +342,13 @@ impl ConnectionSession {
                         else {
                             return Action::error(Some(id), ErrorKind::BadRequest);
                         };
+                        if subscription
+                            .topics
+                            .contains(&quartz_protocol::Topic::Selfreg)
+                            && role != Role::Ui
+                        {
+                            return Action::error(Some(id), ErrorKind::Forbidden);
+                        }
                         Action::Unsubscribe { id, subscription }
                     }
                     Op::RuleSetsTree | Op::RuleSetsGet | Op::RulesTextExport => {
@@ -409,7 +421,18 @@ impl ConnectionSession {
                     Op::FocusChains
                     | Op::FocusGet
                     | Op::FocusHistory
-                    | Op::FocusCreate
+                    | Op::PolicyLibrary
+                    | Op::PolicyTree
+                    | Op::PolicyHistory
+                    | Op::PolicyReview
+                    | Op::PolicyPreviewExtinguish
+                    | Op::SignalSourcesList => {
+                        match super::selfreg::ReadRequest::decode(request.op, request.body) {
+                            Ok(request) => Action::Selfreg { id, request },
+                            Err(error) => Action::Reply(Action::error_response(Some(id), error)),
+                        }
+                    }
+                    Op::FocusCreate
                     | Op::FocusUpdate
                     | Op::FocusArchive
                     | Op::FocusStart
@@ -421,19 +444,13 @@ impl ConnectionSession {
                     | Op::FocusJudgeFail
                     | Op::FocusPreviewAllow
                     | Op::FocusJudgeAllow
-                    | Op::PolicyLibrary
-                    | Op::PolicyTree
-                    | Op::PolicyHistory
-                    | Op::PolicyReview
                     | Op::PolicyCreate
                     | Op::PolicyUpdate
                     | Op::PolicyArchive
                     | Op::PolicyLight
-                    | Op::PolicyPreviewExtinguish
                     | Op::PolicyExtinguish
                     | Op::PolicyEvaluate
                     | Op::PolicySettle
-                    | Op::SignalSourcesList
                     | Op::SignalSourcesCreate
                     | Op::SignalSourcesUpdate
                     | Op::SignalSourcesRotate

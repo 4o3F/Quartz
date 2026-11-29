@@ -131,6 +131,49 @@ mod selfreg_wiring {
     }
 
     #[test]
+    fn selfreg_ipc_reads_use_the_database_cache_and_report_disabled() {
+        let runtime = runtime(Enablement::Disabled);
+        let port = runtime.workers.selfreg.clone();
+        let result = port
+            .read(crate::ipc::selfreg::ReadRequest::Chains(
+                quartz_protocol::FocusChainsRequest {
+                    archived: None,
+                    after: None,
+                    limit: None,
+                },
+            ))
+            .expect("admit read")
+            .blocking_recv()
+            .expect("reply");
+        assert_eq!(
+            result.expect_err("disabled"),
+            quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::SelfregDisabled)
+        );
+        send(&runtime, SelfregAction::SetEnabled(Enablement::Enabled)).expect("enable");
+        send(
+            &runtime,
+            command(101, 0, ctdp::UserAction::CreateChain(definition(1))),
+        )
+        .expect("create");
+        let body = port
+            .read(crate::ipc::selfreg::ReadRequest::Chains(
+                quartz_protocol::FocusChainsRequest {
+                    archived: None,
+                    after: None,
+                    limit: None,
+                },
+            ))
+            .expect("admit read")
+            .blocking_recv()
+            .expect("reply")
+            .expect("chains");
+        let chains: quartz_protocol::FocusChainsResponse =
+            serde_json::from_value(body).expect("chains response");
+        assert_eq!(chains.chains.len(), 1);
+        assert_eq!(chains.version.0, 1);
+    }
+
+    #[test]
     fn disabled_startup_creates_no_protocol_data_or_publication() {
         let runtime = runtime(Enablement::Disabled);
         assert!(matches!(
@@ -278,6 +321,7 @@ mod selfreg_wiring {
         let (sender, receiver) = crossbeam_channel::bounded(app::SELFREG_REQUEST_CAPACITY);
         let life = app::CaptureLife::default();
         let port = app::SelfregPort {
+            updates: tokio::sync::watch::channel(()).0,
             sender,
             life: life.clone(),
         };

@@ -271,7 +271,9 @@ impl Workers {
             overloaded: Arc::clone(&channels.overloaded),
             clock: Arc::clone(&clock),
         };
+        let selfreg_updates = tokio::sync::watch::channel(()).0;
         let database = DatabaseLoop {
+            selfreg_updates: selfreg_updates.clone(),
             deadline_requests,
             capture_committed: super::selfreg::CaptureBarrier {
                 run: startup.next_run,
@@ -307,6 +309,7 @@ impl Workers {
             writes: user_writes.port,
             versions: version_updates,
             selfreg: super::SelfregPort {
+                updates: selfreg_updates,
                 sender: channels.selfreg.sender.clone(),
                 life: channels.main.receiver.capture_life(),
             },

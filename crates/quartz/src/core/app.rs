@@ -211,6 +211,7 @@ impl MonitorPublisher {
     expect(dead_code, reason = "reserved for selfreg IPC and tray requests")
 )]
 pub(crate) enum SelfregAction {
+    Read(Box<crate::ipc::selfreg::ReadCall>),
     Execute(Box<selfreg::Request>),
     SetEnabled(crate::store::selfreg::Enablement),
     OpenReview,
@@ -252,12 +253,44 @@ impl SelfregAdmissionError {
 pub(crate) struct SelfregPort {
     sender: Sender<SelfregRequest>,
     life: CaptureLife,
+    updates: tokio::sync::watch::Sender<()>,
+}
+impl std::fmt::Debug for SelfregPort {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SelfregPort").finish_non_exhaustive()
+    }
 }
 impl SelfregPort {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "reserved for selfreg IPC and tray requests")
-    )]
+    #[cfg(test)]
+    pub(crate) fn test_reader(
+        mut read: impl FnMut(
+            crate::ipc::selfreg::ReadRequest,
+        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        + Send
+        + 'static,
+    ) -> Self {
+        let (sender, receiver) =
+            crossbeam_channel::bounded::<SelfregRequest>(SELFREG_REQUEST_CAPACITY);
+        std::thread::spawn(move || {
+            while let Ok(request) = receiver.recv() {
+                if let SelfregAction::Read(call) = request.action {
+                    let _ = call.reply.send(read(call.request));
+                }
+            }
+        });
+        Self {
+            sender,
+            life: CaptureLife::default(),
+            updates: tokio::sync::watch::channel(()).0,
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn notify_test_readers(&self) {
+        self.updates.send_replace(());
+    }
+    pub(crate) fn changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.updates.subscribe()
+    }
     pub(crate) fn submit(
         &self,
         action: SelfregAction,

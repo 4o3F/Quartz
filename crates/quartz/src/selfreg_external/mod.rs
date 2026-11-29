@@ -213,23 +213,7 @@ impl<C: SecretProvider> Registry<C> {
         connection: &mut SqliteConnection,
         request: &wire::SignalSourcesListRequest,
     ) -> Result<wire::SignalSourcesListResponse, Error> {
-        let limit = request.limit.map_or(100, |limit| limit.get().min(1000));
-        let after = request.after.as_ref().map(ToString::to_string);
-        let mut sources = storage::list_external_sources(connection, after.as_deref(), limit + 1)?
-            .into_iter()
-            .map(public)
-            .collect::<Result<Vec<_>, _>>()?;
-        let next = if sources.len() > limit as usize {
-            sources.truncate(limit as usize);
-            sources.last().map(|source| source.id.clone())
-        } else {
-            None
-        };
-        Ok(wire::SignalSourcesListResponse {
-            sources,
-            next,
-            version: wire::SelfregVersion(version(connection)?),
-        })
+        list_sources(connection, request)
     }
     pub(crate) fn create(
         &mut self,
@@ -425,4 +409,27 @@ impl<C: SecretProvider> Registry<C> {
             Ok(receipt)
         })
     }
+}
+
+pub(crate) fn list_sources(
+    connection: &mut SqliteConnection,
+    request: &wire::SignalSourcesListRequest,
+) -> Result<wire::SignalSourcesListResponse, Error> {
+    let limit = request.limit.map_or(100, |limit| limit.get().min(1000));
+    let after = request.after.as_ref().map(ToString::to_string);
+    let mut sources = storage::list_external_sources(connection, after.as_deref(), limit + 1)?
+        .into_iter()
+        .map(public)
+        .collect::<Result<Vec<_>, _>>()?;
+    let next = if sources.len() > limit as usize {
+        sources.truncate(limit as usize);
+        sources.last().map(|source| source.id.clone())
+    } else {
+        None
+    };
+    Ok(wire::SignalSourcesListResponse {
+        sources,
+        next,
+        version: wire::SelfregVersion(version(connection)?),
+    })
 }

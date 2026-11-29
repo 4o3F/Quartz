@@ -747,3 +747,116 @@ pub(crate) fn touch_external_source(
     }
     Ok(())
 }
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum HistoryProtocol {
+    Focus,
+    Policy,
+}
+pub(crate) struct HistoryEvent {
+    pub id: i64,
+    pub event: Event,
+    pub kind: String,
+    pub generation: u64,
+    pub source_uuid: Option<String>,
+}
+pub(crate) fn history_page(
+    connection: &mut SqliteConnection,
+    protocol: HistoryProtocol,
+    object: Option<&str>,
+    after: Option<i64>,
+    limit: u32,
+) -> Result<Vec<HistoryEvent>, Error> {
+    let mut query = protocol_events::table
+        .inner_join(protocol_objects::table)
+        .filter(protocol_events::id.gt(after.unwrap_or(0)))
+        .into_boxed();
+    query = match protocol {
+        HistoryProtocol::Focus => query.filter(
+            protocol_objects::kind
+                .eq_any([ProtocolObjectKind::Chain, ProtocolObjectKind::Reservation]),
+        ),
+        HistoryProtocol::Policy => {
+            query.filter(protocol_objects::kind.eq(ProtocolObjectKind::Policy))
+        }
+    };
+    if let Some(object) = object {
+        query = query.filter(protocol_objects::uuid.eq(object));
+    }
+    let rows = query
+        .order(protocol_events::id.asc())
+        .limit(i64::from(limit))
+        .select(ProtocolEventsRow::as_select())
+        .load::<ProtocolEventsRow>(connection)?;
+    rows.into_iter()
+        .map(|row| {
+            let id = row.id.ok_or(Error::InvalidRecord)?;
+            let event: Event = decode(&row.payload)?;
+            if event.kind() != row.kind {
+                return Err(Error::InvalidRecord);
+            }
+            let generation = match &event {
+                Event::Rsip(event) => event.metadata().generation,
+                Event::Ctdp(_) => protocol_events::table
+                    .filter(protocol_events::object_id.eq(row.object_id))
+                    .filter(protocol_events::id.le(id))
+                    .filter(protocol_events::kind.eq(ProtocolEventKind::ChainReset))
+                    .count()
+                    .get_result::<i64>(connection)?
+                    .try_into()
+                    .map_err(|_| Error::InvalidRecord)?,
+            };
+            let source_uuid = row
+                .external_source_id
+                .map(|source| {
+                    external_sources::table
+                        .filter(external_sources::id.eq(source))
+                        .filter(external_sources::deleted_utc_ms.is_null())
+                        .select(external_sources::uuid)
+                        .first::<String>(connection)
+                        .optional()
+                })
+                .transpose()?
+                .flatten();
+            let kind = serde_json::to_value(row.kind)?
+                .as_str()
+                .ok_or(Error::InvalidRecord)?
+                .to_owned();
+            Ok(HistoryEvent {
+                id,
+                event,
+                kind,
+                generation,
+                source_uuid,
+            })
+        })
+        .collect()
+}
+pub(crate) fn suspect_event_id(
+    connection: &mut SqliteConnection,
+    object: &ObjectId,
+    request: &str,
+) -> Result<i64, Error> {
+    Ok(protocol_events::table
+        .filter(protocol_events::object_id.eq(object_id(connection, object)?))
+        .filter(protocol_events::request_uuid.eq(request))
+        .filter(protocol_events::kind.eq_any([
+            ProtocolEventKind::ViolationSuspected,
+            ProtocolEventKind::ReservationExpired,
+            ProtocolEventKind::SessionAbandoned,
+        ]))
+        .order(protocol_events::id.asc())
+        .select(protocol_events::id.assume_not_null())
+        .first(connection)?)
+}
+pub(crate) fn reservation_request(
+    connection: &mut SqliteConnection,
+    object: &ObjectId,
+) -> Result<String, Error> {
+    Ok(protocol_events::table
+        .filter(protocol_events::object_id.eq(object_id(connection, object)?))
+        .filter(protocol_events::kind.eq(ProtocolEventKind::ReservationMade))
+        .order(protocol_events::id.desc())
+        .select(protocol_events::request_uuid)
+        .first(connection)?)
+}

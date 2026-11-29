@@ -1,0 +1,623 @@
+use super::*;
+use crate::{
+    core::app::selfreg::{Command, Request, Selfreg},
+    ipc::{
+        Services, StatusPublisher,
+        connection::{Connection, ConnectionTimeouts, tests::MemoryClient},
+    },
+};
+use diesel::connection::SimpleConnection;
+use quartz_protocol as wire;
+use quartz_protocols::{
+    ctdp, rsip,
+    signal::{ObjectId, RequestId, UtcMillis},
+};
+use serde_json::json;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+fn id(n: u64) -> ObjectId {
+    format!("00000000-0000-0000-0000-{n:012x}")
+        .parse()
+        .expect("id")
+}
+fn request(n: u64) -> RequestId {
+    id(n).to_string().parse().expect("request")
+}
+fn context() -> ctdp::Context {
+    ctdp::Context {
+        at: UtcMillis::new(1000),
+        logical_day: ctdp::LogicalDay {
+            date: "1970-01-01".to_owned(),
+            start: UtcMillis::new(0),
+            end: UtcMillis::new(86_400_000),
+        },
+    }
+}
+fn definition(n: u64) -> ctdp::ChainDefinition {
+    ctdp::ChainDefinition {
+        version: 1,
+        id: id(n),
+        name: format!("Chain {n}"),
+        marker: "private marker".to_owned(),
+        task: ctdp::TaskSpec::Open,
+        observability: ctdp::Observability::OnComputer,
+        default_unit_type: None,
+        hierarchy: None,
+        monitor: Default::default(),
+    }
+}
+struct Data {
+    store: Store,
+    service: Selfreg,
+    rules: crate::rules::registry::RegistryShell,
+    enabled: bool,
+    next: u64,
+    _directory: tempfile::TempDir,
+}
+impl Data {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().expect("database");
+        let mut store = Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
+            .expect("store");
+        store.seed_categories().expect("categories");
+        store
+            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .expect("enable");
+        let rules = crate::rules::registry::RegistryShell::open(
+            &mut store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("clock"),
+        )
+        .expect("rules");
+        let service = store.with_selfreg_writer(Selfreg::load).expect("load");
+        let mut data = Self {
+            store,
+            service,
+            rules,
+            enabled: true,
+            next: 100,
+            _directory: directory,
+        };
+        data.ctdp(ctdp::UserAction::CreateChain(definition(1)));
+        data.ctdp(ctdp::UserAction::CreateReservation(
+            ctdp::ReservationDefinition::two_stage(id(2), id(1)),
+        ));
+        data.ctdp(ctdp::UserAction::Start {
+            object: id(1),
+            goal: Some("private goal".to_owned()),
+            unit_type: None,
+        });
+        for n in [10, 11] {
+            data.rsip(rsip::UserAction::Create(rsip::PolicyDefinition {
+                version: 1,
+                id: id(n),
+                name: format!("Policy {n}"),
+                description: "private description".to_owned(),
+                kind: rsip::PolicyKind::Passive,
+                evaluation: rsip::EvaluationMode::Manual,
+            }));
+        }
+        data.rsip(rsip::UserAction::Light {
+            policy: id(10),
+            parent: None,
+        });
+        data.store
+            .with_selfreg_writer(|conn| {
+                storage::insert_external_source(
+                    conn,
+                    &storage::ExternalSourceRecord {
+                        id: 0,
+                        uuid: id(20).to_string(),
+                        name: "Sensor".to_owned(),
+                        protected: Some(vec![7; 32]),
+                        generation: 1,
+                        scopes: storage::encode(&wire::ExternalSourceScope {
+                            kinds: vec![wire::ExternalSignalKind::Heartbeat],
+                            objects: vec![],
+                        })
+                        .expect("scopes"),
+                        rate: storage::encode(&wire::ExternalSourceRate {
+                            max_requests: 10.try_into().expect("rate"),
+                            window_seconds: 60.try_into().expect("window"),
+                        })
+                        .expect("rate"),
+                        enabled: true,
+                        created: 0,
+                        rotated: None,
+                        last_seen: None,
+                        deleted: None,
+                    },
+                )
+            })
+            .expect("source");
+        data
+    }
+    fn send(&mut self, command: Command) {
+        self.next += 1;
+        let request = Request {
+            uuid: request(self.next),
+            expected_version: self.service.snapshot().expect("snapshot").last_event_id,
+            command,
+        };
+        self.store
+            .with_selfreg_writer(|conn| {
+                self.service
+                    .handle(conn, &mut self.rules, request, &context())
+            })
+            .expect("command");
+    }
+    fn ctdp(&mut self, action: ctdp::UserAction) {
+        self.send(Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+            request_uuid: request(self.next + 1),
+            action,
+        })));
+    }
+    fn rsip(&mut self, action: rsip::UserAction) {
+        self.send(Command::Rsip(rsip::Command::User(rsip::UserCommand {
+            request_uuid: request(self.next + 1),
+            base_version: self.service.snapshot().expect("snapshot").rsip.version(),
+            action,
+        })));
+    }
+    fn read(&mut self, request: ReadRequest) -> Result<serde_json::Value, wire::ProtocolError> {
+        let snapshot = self
+            .enabled
+            .then(|| self.service.snapshot().expect("snapshot"));
+        request.execute(&mut self.store, snapshot, &context())
+    }
+    fn forbid_writes(&mut self) {
+        self.store.with_selfreg_writer(|conn| {
+            for table in ["protocol_objects","protocol_events","protocol_requests","external_sources"] {
+                for action in ["INSERT","UPDATE","DELETE"] {
+                    conn.batch_execute(&format!("CREATE TRIGGER readonly_{table}_{action} BEFORE {action} ON {table} BEGIN SELECT RAISE(ABORT, 'read mutated storage'); END;")).expect("readonly guard");
+                }
+            }
+        });
+    }
+}
+fn port(data: Arc<Mutex<Data>>) -> SelfregPort {
+    SelfregPort::test_reader(move |request| data.lock().expect("data").read(request))
+}
+fn connection(
+    port: SelfregPort,
+    status: &StatusPublisher,
+    database: &crate::query::dispatch::test_support::TestDatabase,
+) -> Connection {
+    let services = Services {
+        summary: None,
+        writes: crate::ipc::WriteChannel::new().port.with_selfreg(port),
+        queries: database.port.clone(),
+        versions: database.versions.clone(),
+        status: status.subscribe(),
+        browser_streams: status.browser_streams(),
+        browser: crate::ipc::browser::BrowserCapturePort::noop(),
+        browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
+        ui: Arc::new(|_| Ok(())),
+        timed: crate::ipc::TimedPolicyPort::unavailable(),
+    };
+    let registry = services.start_registry();
+    Connection {
+        services,
+        registry,
+        timeouts: ConnectionTimeouts {
+            hello: Duration::from_secs(3),
+            close_flush: Duration::from_millis(20),
+        },
+        peer_pid: crate::ipc::ProcessId::new(std::process::id()),
+    }
+}
+fn ui() -> wire::HelloRole {
+    wire::HelloRole::Ui {
+        ui: wire::UiHello {
+            state: wire::UiState::Visible,
+        },
+    }
+}
+async fn rpc(
+    client: &mut MemoryClient,
+    id: u64,
+    op: wire::Op,
+    body: serde_json::Value,
+) -> wire::ResponseOutcome {
+    client
+        .send_batch([wire::Request {
+            id: wire::RequestId(id),
+            op,
+            body,
+        }])
+        .await;
+    let wire::Envelope::Response(response) = client.next().await else {
+        panic!("response")
+    };
+    assert_eq!(response.id, Some(wire::RequestId(id)));
+    response.outcome
+}
+fn ok(outcome: wire::ResponseOutcome) -> serde_json::Value {
+    match outcome {
+        wire::ResponseOutcome::Ok { body } => body,
+        other => panic!("{other:?}"),
+    }
+}
+fn rejected(outcome: wire::ResponseOutcome, code: wire::ErrorKind) {
+    let wire::ResponseOutcome::Err { error } = outcome else {
+        panic!("error")
+    };
+    assert_eq!(error, wire::ProtocolError::new(code));
+}
+
+#[tokio::test]
+async fn read_operations_round_trip_through_memory_transport_without_writes() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    data.lock().expect("data").forbid_writes();
+    let status = StatusPublisher::new(wire::InstanceId("selfreg-reads".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client =
+        MemoryClient::connect(connection(port(data.clone()), &status, &database), ui()).await;
+    let version = data
+        .lock()
+        .expect("data")
+        .service
+        .snapshot()
+        .expect("snapshot")
+        .last_event_id;
+    let cases = [
+        (wire::Op::FocusChains, json!({"limit":1})),
+        (wire::Op::FocusGet, json!({"object":id(1)})),
+        (wire::Op::FocusHistory, json!({"limit":2})),
+        (wire::Op::PolicyLibrary, json!({})),
+        (wire::Op::PolicyTree, json!({})),
+        (wire::Op::PolicyHistory, json!({})),
+        (
+            wire::Op::PolicyReview,
+            json!({"logical_day":{"date":"1970-01-01","start_utc_ms":0,"end_utc_ms":86_400_000}}),
+        ),
+        (
+            wire::Op::PolicyPreviewExtinguish,
+            json!({"object":id(10),"expected_version":version}),
+        ),
+        (wire::Op::SignalSourcesList, json!({})),
+    ];
+    let mut bodies = Vec::new();
+    for (index, (op, body)) in cases.into_iter().enumerate() {
+        let body = ok(rpc(&mut client, index as u64 + 2, op, body).await);
+        assert_eq!(body["version"], version);
+        bodies.push(body);
+    }
+    let chains: wire::FocusChainsResponse =
+        serde_json::from_value(bodies[0].clone()).expect("chains");
+    assert_eq!(chains.chains.len(), 1);
+    assert!(chains.next.is_some());
+    let state: wire::FocusGetResponse = serde_json::from_value(bodies[1].clone()).expect("state");
+    assert!(matches!(
+        state.state.phase,
+        wire::FocusPhase::Running { .. }
+    ));
+    let history: wire::SelfregHistoryResponse =
+        serde_json::from_value(bodies[2].clone()).expect("history");
+    assert_eq!(history.events.len(), 2);
+    assert!(history.next.is_some());
+    let next = ok(rpc(
+        &mut client,
+        20,
+        wire::Op::FocusHistory,
+        json!({"after":history.next}),
+    )
+    .await);
+    let next: wire::SelfregHistoryResponse = serde_json::from_value(next).expect("next history");
+    assert!(
+        next.events
+            .iter()
+            .all(|event| event.id.0 > history.next.expect("cursor").0)
+    );
+    assert_eq!(bodies[3]["policies"].as_array().expect("library").len(), 1);
+    assert_eq!(bodies[4]["nodes"].as_array().expect("tree").len(), 1);
+    assert_eq!(bodies[5]["events"].as_array().expect("history").len(), 3);
+    assert_eq!(bodies[6]["policies"][0]["result"], "unknown");
+    assert_eq!(bodies[7]["policies"], json!([id(10)]));
+    let sources: wire::SignalSourcesListResponse =
+        serde_json::from_value(bodies[8].clone()).expect("sources");
+    assert_eq!(sources.sources.len(), 1);
+    assert!(!bodies[8].to_string().contains("secret"));
+    assert!(!bodies[8].to_string().contains("protected"));
+    rejected(
+        rpc(
+            &mut client,
+            21,
+            wire::Op::FocusGet,
+            json!({"object":id(1),"extra":1}),
+        )
+        .await,
+        wire::ErrorKind::BadRequest,
+    );
+    rejected(
+        rpc(
+            &mut client,
+            22,
+            wire::Op::PolicyPreviewExtinguish,
+            json!({"object":id(10),"expected_version":0}),
+        )
+        .await,
+        wire::ErrorKind::VersionConflict {
+            expected_version: wire::SelfregVersion(0),
+            current_version: wire::SelfregVersion(version as u64),
+        },
+    );
+    rejected(
+        rpc(&mut client, 23, wire::Op::FocusCreate, json!({})).await,
+        wire::ErrorKind::UnknownOp,
+    );
+}
+
+#[tokio::test]
+async fn cli_reads_but_cannot_subscribe_preview_or_list_sources() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let status = StatusPublisher::new(wire::InstanceId("selfreg-roles".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(port(data), &status, &database),
+        wire::HelloRole::Cli,
+    )
+    .await;
+    ok(rpc(&mut client, 2, wire::Op::FocusChains, json!({})).await);
+    ok(rpc(&mut client, 3, wire::Op::PolicyTree, json!({})).await);
+    for (index, op, body) in [
+        (4, wire::Op::Subscribe, json!({"topics":["selfreg"]})),
+        (5, wire::Op::SignalSourcesList, json!({})),
+        (
+            6,
+            wire::Op::PolicyPreviewExtinguish,
+            json!({"object":id(10),"expected_version":0}),
+        ),
+        (7, wire::Op::Unsubscribe, json!({"topics":["selfreg"]})),
+    ] {
+        rejected(
+            rpc(&mut client, index, op, body).await,
+            wire::ErrorKind::Forbidden,
+        );
+    }
+}
+
+#[tokio::test]
+async fn disabled_reads_fail_and_subscription_returns_a_complete_disabled_snapshot() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    {
+        let mut data = data.lock().expect("data");
+        data.enabled = false;
+        data.forbid_writes();
+    }
+    let status = StatusPublisher::new(wire::InstanceId("disabled".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client =
+        MemoryClient::connect(connection(port(data.clone()), &status, &database), ui()).await;
+    for (index, op) in [
+        (2, wire::Op::FocusChains),
+        (3, wire::Op::PolicyTree),
+        (4, wire::Op::SignalSourcesList),
+    ] {
+        rejected(
+            rpc(&mut client, index, op, json!({})).await,
+            wire::ErrorKind::SelfregDisabled,
+        );
+    }
+    ok(rpc(
+        &mut client,
+        5,
+        wire::Op::Subscribe,
+        json!({"topics":["selfreg"]}),
+    )
+    .await);
+    let wire::Envelope::Event(event) = client.next().await else {
+        panic!("snapshot")
+    };
+    let snapshot: wire::SelfregSnapshot = serde_json::from_value(event.body).expect("snapshot");
+    assert!(!snapshot.enabled);
+    assert!(snapshot.focus.is_empty());
+    assert!(snapshot.policies.is_empty());
+    assert_eq!(
+        snapshot.version.0,
+        data.lock()
+            .expect("data")
+            .service
+            .snapshot()
+            .expect("snapshot")
+            .last_event_id as u64
+    );
+}
+
+#[tokio::test]
+async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive_fields() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    {
+        let mut data = data.lock().expect("data");
+        let signal = quartz_protocols::signal::Signal {
+            source: quartz_protocols::signal::SignalSource::User,
+            kind: quartz_protocols::signal::SignalKind::ReportSuspected,
+            object: Some(id(1)),
+            at: context().at,
+            request_uuid: request(data.next + 1),
+            evidence: quartz_protocols::signal::Evidence::FactRange {
+                first: quartz_protocols::signal::FactId::new(1),
+                last: quartz_protocols::signal::FactId::new(2),
+            },
+        };
+        data.send(Command::Ctdp(ctdp::Command::Signal(signal)));
+    }
+    let port = port(data.clone());
+    let status = StatusPublisher::new(wire::InstanceId("selfreg-subscribe".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client =
+        MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
+    ok(rpc(
+        &mut client,
+        2,
+        wire::Op::Subscribe,
+        json!({"topics":["selfreg"]}),
+    )
+    .await);
+    let wire::Envelope::Event(event) = client.next().await else {
+        panic!("first snapshot")
+    };
+    assert_eq!(event.topic, wire::Topic::Selfreg);
+    let text = event.body.to_string();
+    for text_field in [
+        "private goal",
+        "private marker",
+        "private description",
+        "evidence",
+        "title",
+        "secret",
+    ] {
+        assert!(!text.contains(text_field));
+    }
+    let first: wire::SelfregSnapshot = serde_json::from_value(event.body).expect("snapshot");
+    assert_eq!(first.pending_count, 1);
+    assert_eq!(first.focus.len(), 2);
+    assert_eq!(first.policies.len(), 2);
+    data.lock()
+        .expect("data")
+        .ctdp(ctdp::UserAction::CreateChain(definition(3)));
+    port.notify_test_readers();
+    let wire::Envelope::Event(event) = client.next().await else {
+        panic!("updated snapshot")
+    };
+    let latest: wire::SelfregSnapshot = serde_json::from_value(event.body).expect("snapshot");
+    assert!(latest.version > first.version);
+    assert_eq!(latest.focus.len(), 3);
+    let mut reconnected = MemoryClient::connect(connection(port, &status, &database), ui()).await;
+    ok(rpc(
+        &mut reconnected,
+        2,
+        wire::Op::Subscribe,
+        json!({"topics":["selfreg"]}),
+    )
+    .await);
+    let wire::Envelope::Event(event) = reconnected.next().await else {
+        panic!("reconnected snapshot")
+    };
+    assert_eq!(
+        serde_json::from_value::<wire::SelfregSnapshot>(event.body).expect("snapshot"),
+        latest
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn outbox_coalesces_selfreg_after_250_ms_and_clears_unsubscriptions() {
+    use futures_util::StreamExt;
+    let snapshot = view::summary(
+        Some(&Snapshot::default()),
+        &context(),
+        wire::InstanceId("outbox".to_owned()),
+    )
+    .expect("snapshot");
+    let (write, read) = tokio::io::duplex(8192);
+    let outbox = crate::ipc::outbox::OutboxTask::spawn(write);
+    let mut frames = tokio_util::codec::FramedRead::new(read, wire::frame_codec());
+    outbox.handle.selfreg(Arc::new(snapshot.clone()));
+    frames.next().await.expect("first").expect("frame");
+    for version in 1..=20 {
+        let mut snapshot = snapshot.clone();
+        snapshot.version = wire::SelfregVersion(version);
+        outbox.handle.selfreg(Arc::new(snapshot));
+    }
+    tokio::time::advance(Duration::from_millis(249)).await;
+    assert!(
+        tokio::time::timeout(Duration::ZERO, frames.next())
+            .await
+            .is_err()
+    );
+    tokio::time::advance(Duration::from_millis(1)).await;
+    let bytes = frames.next().await.expect("latest").expect("frame");
+    let wire::Envelope::Event(event) = wire::decode_json(&bytes).expect("event") else {
+        panic!("event")
+    };
+    assert_eq!(event.body["version"], 20);
+    outbox.handle.selfreg(Arc::new(snapshot));
+    outbox.handle.unsubscribe(wire::Topic::Selfreg);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(
+        tokio::time::timeout(Duration::ZERO, frames.next())
+            .await
+            .is_err()
+    );
+}
+
+#[test]
+fn browser_sessions_reject_all_selfreg_reads_and_subscriptions() {
+    let publisher = StatusPublisher::new(wire::InstanceId("roles".to_owned()));
+    let status = publisher.subscribe();
+    let mut session = crate::ipc::ConnectionSession::new(crate::ipc::AllowedRoles::Host);
+    let hello = wire::Envelope::Request(wire::Request {
+        id: wire::RequestId(1),
+        op: wire::Op::Hello,
+        body: json!({"proto":{"min":1,"max":1},"client_version":"test","role":"browser","browser":{"browser":"chrome","profile_instance_id":id(30)}}),
+    });
+    assert!(matches!(
+        session.receive(hello, &status.borrow().status),
+        crate::ipc::Action::BrowserHello { .. }
+    ));
+    for op in [
+        wire::Op::FocusChains,
+        wire::Op::FocusGet,
+        wire::Op::FocusHistory,
+        wire::Op::PolicyLibrary,
+        wire::Op::PolicyTree,
+        wire::Op::PolicyHistory,
+        wire::Op::PolicyReview,
+        wire::Op::PolicyPreviewExtinguish,
+        wire::Op::SignalSourcesList,
+        wire::Op::Subscribe,
+    ] {
+        let action = session.receive(
+            wire::Envelope::Request(wire::Request {
+                id: wire::RequestId(2),
+                op,
+                body: json!({"topics":["selfreg"]}),
+            }),
+            &status.borrow().status,
+        );
+        let crate::ipc::Action::Reply(response) = action else {
+            panic!("forbidden response")
+        };
+        rejected(response.outcome, wire::ErrorKind::Forbidden);
+        assert!(wire::Role::External.authorize(op).is_err());
+    }
+}
+
+#[tokio::test]
+async fn publication_busy_retries_the_latest_snapshot_without_disconnecting() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let shared = data.clone();
+    let mut reads = 0;
+    let port = SelfregPort::test_reader(move |request| {
+        reads += 1;
+        if reads == 2 {
+            return Err(error(wire::ErrorKind::Busy));
+        }
+        shared.lock().expect("data").read(request)
+    });
+    let status = StatusPublisher::new(wire::InstanceId("busy".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client =
+        MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
+    ok(rpc(
+        &mut client,
+        2,
+        wire::Op::Subscribe,
+        json!({"topics":["selfreg"]}),
+    )
+    .await);
+    let wire::Envelope::Event(_) = client.next().await else {
+        panic!("first snapshot")
+    };
+    data.lock()
+        .expect("data")
+        .ctdp(ctdp::UserAction::CreateChain(definition(3)));
+    port.notify_test_readers();
+    let wire::Envelope::Event(event) = client.next().await else {
+        panic!("latest snapshot")
+    };
+    let snapshot: wire::SelfregSnapshot = serde_json::from_value(event.body).expect("snapshot");
+    assert_eq!(snapshot.focus.len(), 3);
+}

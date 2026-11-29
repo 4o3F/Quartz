@@ -100,6 +100,8 @@ enum OutboxLife {
 
 #[derive(Debug, Clone, Default)]
 struct LatestEvents {
+    selfreg: Option<Arc<quartz_protocol::SelfregSnapshot>>,
+    selfreg_next: Option<tokio::time::Instant>,
     state: Option<StateSnapshot>,
     days: BTreeMap<quartz_protocol::LocalDate, quartz_protocol::DayChanged>,
     day_clocks: BTreeMap<quartz_protocol::LocalDate, Option<tokio::time::Instant>>,
@@ -225,8 +227,16 @@ impl OutboxHandle {
                 latest.days.remove(&date);
                 latest.day_clocks.remove(&date);
             }
-            Topic::Control | Topic::Selfreg => {}
+            Topic::Selfreg => {
+                latest.selfreg = None;
+                latest.selfreg_next = None;
+            }
+            Topic::Control => {}
         });
+    }
+    pub(crate) fn selfreg(&self, snapshot: Arc<quartz_protocol::SelfregSnapshot>) {
+        self.latest
+            .send_modify(|latest| latest.selfreg = Some(snapshot));
     }
     pub(crate) fn state(&self, snapshot: StateSnapshot) {
         self.latest
@@ -396,6 +406,35 @@ impl OutboxActor {
                 }
                 continue;
             }
+            if pending.selfreg.is_some() && pending.selfreg_next.is_none_or(|next| now >= next) {
+                let mut snapshot = None;
+                self.handle.latest.send_if_modified(|latest| {
+                    snapshot = latest.selfreg.take();
+                    snapshot.is_some()
+                });
+                if let Some(snapshot) = snapshot {
+                    let seq = self.next_sequence();
+                    let payload = OutboxHandle::event(Topic::Selfreg, seq, snapshot.as_ref())
+                        .map_err(io::Error::other)?;
+                    let reservation = self
+                        .handle
+                        .reserve(payload.len())
+                        .map_err(io::Error::other)?;
+                    let scheduled = tokio::time::Instant::now() + STATE_PUSH_INTERVAL;
+                    self.handle
+                        .latest
+                        .send_modify(|latest| latest.selfreg_next = Some(scheduled));
+                    writer.send(payload.as_slice()).await?;
+                    self.handle.latest.send_modify(|latest| {
+                        if latest.selfreg_next == Some(scheduled) {
+                            latest.selfreg_next =
+                                Some(tokio::time::Instant::now() + STATE_PUSH_INTERVAL);
+                        }
+                    });
+                    drop(reservation);
+                }
+                continue;
+            }
             let due_date = pending
                 .days
                 .keys()
@@ -445,6 +484,7 @@ impl OutboxActor {
                 .filter(|entry| pending.days.contains_key(entry.0))
                 .filter_map(|entry| *entry.1)
                 .chain(pending.state.as_ref().and(self.state_clock.next))
+                .chain(pending.selfreg.as_ref().and(pending.selfreg_next))
                 .min();
             tokio::select! {
                 message = self.receiver.recv() => {

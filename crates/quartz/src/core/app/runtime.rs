@@ -230,7 +230,8 @@ impl CoreRuntime {
             .writes
             .clone()
             .with_settings(system, Arc::clone(&ui_port), ports.autostart)
-            .with_completion_wake(Arc::clone(&ports.wake));
+            .with_completion_wake(Arc::clone(&ports.wake))
+            .with_selfreg(workers.selfreg.clone());
         let timed = workers
             .sender
             .timed_port(Arc::clone(&ports.clock), day_offset);

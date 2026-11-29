@@ -107,6 +107,7 @@ pub(crate) struct RegistryHandle {
 pub(crate) struct QueueRegistryError;
 
 impl RegistryHandle {
+    #[cfg(test)]
     pub(crate) fn start(
         status: watch::Receiver<PublishedStatus>,
         versions: crate::query::versions::VersionPort,
@@ -114,13 +115,34 @@ impl RegistryHandle {
         browser_streams: BrowserStreamsHandle,
         browser: BrowserCapturePort,
     ) -> Self {
+        Self::start_with_selfreg(status, versions, ui, browser_streams, browser, None)
+    }
+    pub(crate) fn start_with_selfreg(
+        status: watch::Receiver<PublishedStatus>,
+        versions: crate::query::versions::VersionPort,
+        ui: UiPort,
+        browser_streams: BrowserStreamsHandle,
+        browser: BrowserCapturePort,
+        selfreg: Option<crate::core::app::SelfregPort>,
+    ) -> Self {
         let (mailbox, receiver) = mpsc::channel(REGISTRY_MAILBOX_CAPACITY);
         let handle = Self {
             mailbox,
             next_id: Arc::new(AtomicU64::new(0)),
         };
+        let updates = selfreg
+            .as_ref()
+            .map(|port| port.changes())
+            .unwrap_or_else(|| watch::channel(()).1);
+        let logical_date = status.borrow().logical_date();
         tokio::spawn(
             ConnectionRegistry {
+                selfreg,
+                selfreg_updates: updates,
+                selfreg_in_flight: FuturesUnordered::new(),
+                selfreg_dirty: false,
+                selfreg_retry: ReconcileVersions::Current,
+                selfreg_date: logical_date,
                 receiver,
                 ui,
                 status,
@@ -273,6 +295,7 @@ enum VersionPublisher {
     Stopped,
 }
 struct Connection {
+    selfreg: Option<Arc<quartz_protocol::SelfregSnapshot>>,
     role: Role,
     state: StateSubscription,
     days: BTreeMap<quartz_protocol::LocalDate, quartz_protocol::DayChanged>,
@@ -292,6 +315,12 @@ impl Connection {
     }
 }
 struct ConnectionRegistry {
+    selfreg: Option<crate::core::app::SelfregPort>,
+    selfreg_updates: watch::Receiver<()>,
+    selfreg_in_flight: FuturesUnordered<SelfregFlight>,
+    selfreg_dirty: bool,
+    selfreg_retry: ReconcileVersions,
+    selfreg_date: quartz_protocol::LocalDate,
     ui: UiPort,
     receiver: mpsc::Receiver<RegistryMessage>,
     status: watch::Receiver<PublishedStatus>,
@@ -310,6 +339,7 @@ enum ReconcileVersions {
     RetryAt(tokio::time::Instant),
 }
 struct PendingSubscription {
+    selfreg_snapshot: Option<Arc<quartz_protocol::SelfregSnapshot>>,
     id: ConnectionId,
     subscription: Subscribe,
     response: Response,
@@ -332,6 +362,17 @@ struct VersionCompletion {
     result: Result<crate::query::versions::PublishedVersions, quartz_protocol::ProtocolError>,
 }
 type VersionFlight = std::pin::Pin<Box<dyn std::future::Future<Output = VersionCompletion> + Send>>;
+
+type SelfregFlight = std::pin::Pin<
+    Box<
+        dyn std::future::Future<
+                Output = (
+                    Option<PendingSubscription>,
+                    Result<quartz_protocol::SelfregSnapshot, quartz_protocol::ProtocolError>,
+                ),
+            > + Send,
+    >,
+>;
 
 impl ConnectionRegistry {
     async fn run(mut self) {
@@ -363,8 +404,18 @@ impl ConnectionRegistry {
             }
             self.prune_days(removed_days);
             self.advance_subscriptions();
+            self.refresh_selfreg();
             let reconciliation = self.reconciliation;
+            let selfreg_retry = self.selfreg_retry;
             tokio::select! {
+                changed = self.selfreg_updates.changed(), if self.selfreg.is_some() => {
+                    if changed.is_ok() { self.selfreg_dirty = true; }
+                }
+                completed = self.selfreg_in_flight.next(), if !self.selfreg_in_flight.is_empty() => {
+                    let (pending, result) = completed.expect("selfreg read exists");
+                    self.complete_selfreg(pending, result);
+                }
+                () = Self::wait_reconciliation(selfreg_retry) => { self.selfreg_retry = ReconcileVersions::Current; }
                 () = Self::wait_reconciliation(reconciliation) => { self.reconciliation = ReconcileVersions::Required; }
                 completed = self.versions_in_flight.next(), if !self.versions_in_flight.is_empty() => {
                     let completed = completed.expect("version request exists");
@@ -374,6 +425,8 @@ impl ConnectionRegistry {
                 changed = self.status.changed() => {
                     if let Err(error) = changed { tracing::debug!(%error, "main status publisher stopped"); return; }
                     self.publish_state();
+                    let date = self.status.borrow().logical_date();
+                    if date != self.selfreg_date { self.selfreg_date = date; self.selfreg_dirty = true; }
                 }
                 changed = self.versions.updates.changed(), if publisher == VersionPublisher::Active => {
                     match changed {
@@ -383,6 +436,99 @@ impl ConnectionRegistry {
                             publisher = VersionPublisher::Stopped;
                         }
                     }
+                }
+            }
+        }
+    }
+    fn request_selfreg(&mut self, pending: Option<PendingSubscription>) {
+        let request =
+            super::selfreg::ReadRequest::Snapshot(self.status.borrow().status.instance_id.clone());
+        let submitted = self
+            .selfreg
+            .as_ref()
+            .ok_or_else(|| quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Busy))
+            .and_then(|port| port.read(request));
+        self.selfreg_in_flight.push(Box::pin(async move {
+            let result = match submitted {
+                Ok(reply) => reply
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(quartz_protocol::ProtocolError::new(
+                            quartz_protocol::ErrorKind::Internal,
+                        ))
+                    })
+                    .and_then(|body| {
+                        serde_json::from_value(body).map_err(super::selfreg::internal)
+                    }),
+                Err(error) => Err(error),
+            };
+            (pending, result)
+        }));
+    }
+    fn refresh_selfreg(&mut self) {
+        if self.selfreg_retry == ReconcileVersions::Current
+            && self.selfreg_dirty
+            && self.selfreg_in_flight.is_empty()
+            && self.pending.is_empty()
+            && self
+                .connections
+                .values()
+                .any(|connection| connection.selfreg.is_some())
+        {
+            self.selfreg_dirty = false;
+            self.request_selfreg(None);
+        }
+    }
+    fn complete_selfreg(
+        &mut self,
+        pending: Option<PendingSubscription>,
+        result: Result<quartz_protocol::SelfregSnapshot, quartz_protocol::ProtocolError>,
+    ) {
+        match (pending, result) {
+            (Some(mut pending), Ok(snapshot)) => {
+                pending.selfreg_snapshot = Some(Arc::new(snapshot));
+                self.pending
+                    .push_front(SubscriptionChange::Subscribe(pending));
+            }
+            (Some(pending), Err(error)) => {
+                let result = self
+                    .connections
+                    .get(&pending.id)
+                    .ok_or(QueueFrameError::Closed)
+                    .and_then(|connection| {
+                        connection.outbox.response(Response {
+                            id: pending.response.id,
+                            outcome: quartz_protocol::ResponseOutcome::Err { error },
+                        })
+                    });
+                let _ = pending.reply.send(result);
+            }
+            (None, Ok(snapshot)) => {
+                let snapshot = Arc::new(snapshot);
+                for connection in self
+                    .connections
+                    .values_mut()
+                    .filter(|connection| connection.selfreg.is_some())
+                {
+                    if connection.selfreg.as_ref() != Some(&snapshot) {
+                        connection.outbox.selfreg(Arc::clone(&snapshot));
+                        connection.selfreg = Some(Arc::clone(&snapshot));
+                    }
+                }
+            }
+            (None, Err(error)) if error.kind == quartz_protocol::ErrorKind::Busy => {
+                self.selfreg_dirty = true;
+                self.selfreg_retry = ReconcileVersions::RetryAt(
+                    tokio::time::Instant::now() + super::outbox::STATE_PUSH_INTERVAL,
+                );
+            }
+            (None, Err(_)) => {
+                for connection in self
+                    .connections
+                    .values()
+                    .filter(|connection| connection.selfreg.is_some())
+                {
+                    connection.outbox.close();
                 }
             }
         }
@@ -430,6 +576,7 @@ impl ConnectionRegistry {
                 self.connections.insert(
                     id,
                     Connection {
+                        selfreg: None,
                         role: peer.role(),
                         state: StateSubscription::Absent,
                         days: BTreeMap::new(),
@@ -466,6 +613,7 @@ impl ConnectionRegistry {
                 self.connections.insert(
                     id,
                     Connection {
+                        selfreg: None,
                         role: Role::Browser,
                         state: StateSubscription::Absent,
                         days: BTreeMap::new(),
@@ -497,6 +645,7 @@ impl ConnectionRegistry {
                 reply,
             } => {
                 self.queue_change(SubscriptionChange::Subscribe(PendingSubscription {
+                    selfreg_snapshot: None,
                     id,
                     subscription,
                     response,
@@ -621,7 +770,7 @@ impl ConnectionRegistry {
         }
     }
     fn advance_subscriptions(&mut self) {
-        while self.versions_in_flight.is_empty() {
+        while self.versions_in_flight.is_empty() && self.selfreg_in_flight.is_empty() {
             if self.reconciliation == ReconcileVersions::Required {
                 self.reconciliation = ReconcileVersions::Current;
                 self.request_versions(self.desired_dates(), VersionAction::Reconcile);
@@ -639,6 +788,24 @@ impl ConnectionRegistry {
                     if connection.outbox.is_closed() {
                         let _ = subscription.reply.send(Err(QueueFrameError::Closed));
                         continue;
+                    }
+                    if subscription.subscription.topics.contains(&Topic::Selfreg) {
+                        if connection.role != Role::Ui {
+                            let result = connection.outbox.response(Response {
+                                id: subscription.response.id,
+                                outcome: quartz_protocol::ResponseOutcome::Err {
+                                    error: quartz_protocol::ProtocolError::new(
+                                        quartz_protocol::ErrorKind::Forbidden,
+                                    ),
+                                },
+                            });
+                            let _ = subscription.reply.send(result);
+                            continue;
+                        }
+                        if subscription.selfreg_snapshot.is_none() {
+                            self.request_selfreg(Some(subscription));
+                            return;
+                        }
                     }
                     let mut dates = self.desired_dates();
                     let needs_days =
@@ -677,7 +844,8 @@ impl ConnectionRegistry {
                                         self.reconciliation = ReconcileVersions::Required;
                                     }
                                 }
-                                Topic::Control | Topic::Selfreg => {}
+                                Topic::Selfreg => connection.selfreg = None,
+                                Topic::Control => {}
                             }
                             connection.outbox.unsubscribe(topic);
                         }
@@ -757,6 +925,13 @@ impl ConnectionRegistry {
             })
             .collect::<Result<Vec<_>, _>>()?;
         connection.outbox.response(pending.response.clone())?;
+        if let Some(snapshot) = &pending.selfreg_snapshot {
+            if connection.selfreg.is_none() {
+                connection.outbox.selfreg(Arc::clone(snapshot));
+            }
+            connection.selfreg = Some(Arc::clone(snapshot));
+            self.selfreg_dirty = true;
+        }
         for changed in days {
             if let std::collections::btree_map::Entry::Vacant(entry) =
                 connection.days.entry(changed.date)
@@ -986,6 +1161,12 @@ mod tests {
             };
             let (_sender, receiver) = mpsc::channel(REGISTRY_MAILBOX_CAPACITY);
             let mut registry = ConnectionRegistry {
+                selfreg: None,
+                selfreg_updates: watch::channel(()).1,
+                selfreg_in_flight: FuturesUnordered::new(),
+                selfreg_dirty: false,
+                selfreg_retry: ReconcileVersions::Current,
+                selfreg_date: status.subscribe().borrow().logical_date(),
                 receiver,
                 ui: Arc::new(|_| Ok(())),
                 status: status.subscribe(),
@@ -1001,6 +1182,7 @@ mod tests {
                 registry.connections.insert(
                     id,
                     Connection {
+                        selfreg: None,
                         role: Role::Ui,
                         state: StateSubscription::Absent,
                         days: BTreeMap::from([(date, day.clone())]),
