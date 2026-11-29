@@ -8,8 +8,15 @@
 use quartz_domain::capture::{
     AdvanceTimeError, Deadline, DeadlineScheduler, MonoInstant, Timestamp,
 };
+use quartz_protocols::{
+    ctdp,
+    signal::{ObjectId, RequestId, UtcMillis},
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(super) struct ProtocolObjectId(i64);
 impl ProtocolObjectId {
     pub(super) fn from_persisted(value: i64) -> Self {
@@ -20,7 +27,7 @@ impl ProtocolObjectId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(super) struct DeadlineGeneration(u64);
 impl DeadlineGeneration {
     pub(super) fn new(value: u64) -> Self {
@@ -31,12 +38,147 @@ impl DeadlineGeneration {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(super) enum SelfregPurpose {
     TaskCompletion,
     ReservationStage,
     MonitorGrace,
     PolicySettlement,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum DeadlineOccurrence {
+    Task { started_by: RequestId },
+    Reservation { chain_generation: u64, stage: usize },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ProtocolDeadline {
+    object: ProtocolObjectId,
+    pub uuid: ObjectId,
+    pub(super) purpose: SelfregPurpose,
+    generation: DeadlineGeneration,
+    pub at: UtcMillis,
+    pub occurrence: DeadlineOccurrence,
+}
+impl ProtocolDeadline {
+    pub(super) fn new(
+        object: i64,
+        uuid: ObjectId,
+        generation: u64,
+        at: UtcMillis,
+        occurrence: DeadlineOccurrence,
+    ) -> Self {
+        let purpose = match occurrence {
+            DeadlineOccurrence::Task { .. } => SelfregPurpose::TaskCompletion,
+            DeadlineOccurrence::Reservation { .. } => SelfregPurpose::ReservationStage,
+        };
+        Self {
+            object: ProtocolObjectId::from_persisted(object),
+            uuid,
+            purpose,
+            generation: DeadlineGeneration::new(generation),
+            at,
+            occurrence,
+        }
+    }
+    fn key(&self) -> DeadlineKey {
+        DeadlineKey::Selfreg {
+            object: self.object,
+            purpose: self.purpose,
+            generation: self.generation,
+        }
+    }
+    pub(super) fn request_uuid(&self) -> RequestId {
+        let encoded = serde_json::to_vec(self).expect("deadline fields are json-safe");
+        let digest = quartz_domain::text::encode_hex(&Sha256::digest(encoded));
+        format!(
+            "{}-{}-{}-{}-{}",
+            &digest[..8],
+            &digest[8..12],
+            &digest[12..16],
+            &digest[16..20],
+            &digest[20..32]
+        )
+        .parse()
+        .expect("sha256 produces a canonical uuid")
+    }
+    pub(super) fn is_current(&self, state: &ctdp::State) -> bool {
+        match &self.occurrence {
+            DeadlineOccurrence::Task { started_by } => {
+                state.chains().get(&self.uuid).is_some_and(|chain| {
+                    let session = match &chain.phase {
+                        ctdp::ChainPhase::Running(session)
+                        | ctdp::ChainPhase::AwaitingJudgment(session) => session,
+                        ctdp::ChainPhase::Ready => return false,
+                    };
+                    chain.generation == self.generation.get()
+                        && &session.request_uuid == started_by
+                        && session.deadline == Some(self.at)
+                })
+            }
+            DeadlineOccurrence::Reservation {
+                chain_generation,
+                stage,
+            } => state.reservations().get(&self.uuid).is_some_and(|chain| {
+                let active = match &chain.phase {
+                    ctdp::ReservationPhase::Waiting(active)
+                    | ctdp::ReservationPhase::AwaitingJudgment(active) => active,
+                    ctdp::ReservationPhase::Ready => return false,
+                };
+                chain.generation == *chain_generation
+                    && active.generation == self.generation.get()
+                    && active.stage == *stage
+                    && active.deadline == Some(self.at)
+            }),
+        }
+    }
+    pub(super) fn generation(&self) -> u64 {
+        self.generation.get()
+    }
+    pub(super) fn order(left: &Self, right: &Self) -> std::cmp::Ordering {
+        (left.at, left.key()).cmp(&(right.at, right.key()))
+    }
+}
+
+pub(super) struct DeadlinePublisher {
+    sender: crossbeam_channel::Sender<Vec<ProtocolDeadline>>,
+    replace: crossbeam_channel::Receiver<Vec<ProtocolDeadline>>,
+}
+impl DeadlinePublisher {
+    pub(super) fn channel() -> (Self, crossbeam_channel::Receiver<Vec<ProtocolDeadline>>) {
+        let (sender, receiver) = crossbeam_channel::bounded(super::CONTROL_CAPACITY);
+        (
+            Self {
+                sender,
+                replace: receiver.clone(),
+            },
+            receiver,
+        )
+    }
+    pub(super) fn publish(
+        &self,
+        mut deadlines: Vec<ProtocolDeadline>,
+    ) -> Result<(), super::SelfregAdmissionError> {
+        match self.sender.try_send(deadlines) {
+            Ok(()) => Ok(()),
+            Err(crossbeam_channel::TrySendError::Disconnected(_)) => {
+                Err(super::SelfregAdmissionError::Disconnected)
+            }
+            Err(crossbeam_channel::TrySendError::Full(pending)) => {
+                deadlines = self.replace.try_recv().unwrap_or_default();
+                for deadline in pending {
+                    if !deadlines.contains(&deadline) {
+                        deadlines.push(deadline);
+                    }
+                }
+                deadlines.sort_by(ProtocolDeadline::order);
+                self.sender
+                    .try_send(deadlines)
+                    .map_err(super::SelfregAdmissionError::from_send)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,13 +218,47 @@ pub(super) trait DeadlineDispatch {
 #[derive(Debug, Default)]
 pub(super) struct AppDeadlines {
     scheduler: DeadlineScheduler<DeadlineKey>,
+    protocol: BTreeMap<DeadlineKey, ProtocolDeadline>,
 }
 impl AppDeadlines {
+    pub(super) fn replace_protocol(
+        &mut self,
+        deadlines: Vec<ProtocolDeadline>,
+    ) -> Result<(), AdvanceTimeError> {
+        for key in self.protocol.keys() {
+            self.scheduler.cancel(*key);
+        }
+        self.protocol.clear();
+        for deadline in deadlines {
+            let at = quartz_domain::capture::UtcInstant::try_from(deadline.at.get())?;
+            self.scheduler.register(deadline.key(), Deadline::Utc(at));
+            self.protocol.insert(deadline.key(), deadline);
+        }
+        Ok(())
+    }
+    pub(super) fn protocol_due(&mut self, now: Timestamp) -> Vec<ProtocolDeadline> {
+        let keys: Vec<_> = self
+            .protocol
+            .iter()
+            .filter(|(_, deadline)| deadline.at.get() <= now.utc.get().as_millisecond())
+            .map(|(key, _)| *key)
+            .collect();
+        let mut due = Vec::new();
+        for key in keys {
+            self.scheduler.cancel(key);
+            if let Some(deadline) = self.protocol.remove(&key) {
+                due.push(deadline);
+            }
+        }
+        due.sort_by(ProtocolDeadline::order);
+        due
+    }
     pub(super) fn register(&mut self, key: DeadlineKey, deadline: Deadline) {
         self.scheduler.register(key, deadline);
     }
     pub(super) fn cancel(&mut self, key: DeadlineKey) {
         self.scheduler.cancel(key);
+        self.protocol.remove(&key);
     }
     pub(super) fn next(&self, now: Timestamp) -> Result<Option<MonoInstant>, AdvanceTimeError> {
         self.scheduler.next(now)
@@ -92,14 +268,17 @@ impl AppDeadlines {
         now: Timestamp,
         mut current: impl FnMut(ProtocolObjectId, SelfregPurpose) -> Option<DeadlineGeneration>,
     ) -> Vec<DeadlineKey> {
-        self.scheduler
-            .take_due(now)
-            .into_iter()
+        let due = self.scheduler.take_due(now);
+        for key in &due {
+            self.protocol.remove(key);
+        }
+        due.into_iter()
             .filter(|key| key.is_current(&mut current))
             .collect()
     }
     pub(super) fn dispatch_due(&mut self, now: Timestamp, target: &mut impl DeadlineDispatch) {
         for key in self.scheduler.take_due(now) {
+            self.protocol.remove(&key);
             if key.is_current(|object, purpose| target.current_generation(object, purpose)) {
                 target.deadline_due(key);
             }
@@ -128,6 +307,98 @@ mod tests {
     }
     fn mono(value: u64) -> Deadline {
         Deadline::Mono(MonoInstant::from_millis(value))
+    }
+
+    fn ticket(id: i64, at: i64) -> ProtocolDeadline {
+        ProtocolDeadline::new(
+            id,
+            format!("00000000-0000-0000-0000-{id:012x}")
+                .parse()
+                .expect("object"),
+            0,
+            UtcMillis::new(at),
+            DeadlineOccurrence::Task {
+                started_by: format!("00000000-0000-0000-0001-{id:012x}")
+                    .parse()
+                    .expect("request"),
+            },
+        )
+    }
+
+    #[test]
+    fn protocol_reconciliation_cancels_removed_keys_and_preserves_capture_wake() {
+        let mut deadlines = AppDeadlines::default();
+        deadlines.register(DeadlineKey::CaptureWake, mono(50));
+        deadlines
+            .replace_protocol(vec![ticket(1, 10)])
+            .expect("register");
+        assert_eq!(
+            deadlines.next(at(0, 0)).expect("nearest"),
+            Some(MonoInstant::from_millis(10))
+        );
+        deadlines
+            .replace_protocol(vec![ticket(2, 80)])
+            .expect("replace");
+        assert_eq!(
+            deadlines.next(at(0, 0)).expect("capture"),
+            Some(MonoInstant::from_millis(50))
+        );
+        assert!(deadlines.protocol_due(at(20, 20)).is_empty());
+        deadlines.cancel(ticket(2, 80).key());
+        assert!(deadlines.protocol_due(at(100, 100)).is_empty());
+        deadlines.replace_protocol(Vec::new()).expect("disabled");
+        assert!(deadlines.protocol_due(at(100, 100)).is_empty());
+        assert_eq!(
+            deadlines.take_due(at(100, 100), |_, _| None),
+            vec![DeadlineKey::CaptureWake]
+        );
+    }
+
+    #[test]
+    fn overdue_protocol_work_is_ordered_by_original_deadline_then_key() {
+        let mut deadlines = AppDeadlines::default();
+        let first = ticket(3, 10);
+        let second = ticket(1, 20);
+        let third = ticket(2, 20);
+        deadlines
+            .replace_protocol(vec![third.clone(), second.clone(), first.clone()])
+            .expect("restore");
+        assert_eq!(
+            deadlines.protocol_due(at(100, 0)),
+            vec![first, second, third]
+        );
+        assert!(deadlines.protocol_due(at(100, 0)).is_empty());
+    }
+
+    #[test]
+    fn deadline_mailbox_merges_full_batches_without_dropping_older_work() {
+        let (publisher, receiver) = DeadlinePublisher::channel();
+        publisher.publish(vec![ticket(2, 20)]).expect("first");
+        publisher
+            .publish(vec![ticket(1, 10), ticket(2, 20)])
+            .expect("merge");
+        assert_eq!(receiver.len(), 1);
+        assert_eq!(
+            receiver.try_recv().expect("merged"),
+            vec![ticket(1, 10), ticket(2, 20)]
+        );
+    }
+
+    #[test]
+    fn deterministic_deadline_identity_binds_generation_time_and_occurrence() {
+        let original = ticket(1, 10);
+        assert_eq!(original.request_uuid(), original.clone().request_uuid());
+        let mut changed = original.clone();
+        changed.generation = DeadlineGeneration::new(1);
+        assert_ne!(original.request_uuid(), changed.request_uuid());
+        changed = original.clone();
+        changed.at = UtcMillis::new(11);
+        assert_ne!(original.request_uuid(), changed.request_uuid());
+        changed = original.clone();
+        changed.occurrence = DeadlineOccurrence::Task {
+            started_by: ticket(2, 10).request_uuid(),
+        };
+        assert_ne!(original.request_uuid(), changed.request_uuid());
     }
 
     #[test]

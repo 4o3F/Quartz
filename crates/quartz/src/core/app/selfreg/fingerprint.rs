@@ -3,7 +3,16 @@ use quartz_protocols::{ctdp, rsip};
 use serde_json::{Value, json};
 
 pub(super) fn encode(request: &Request) -> Result<Vec<u8>, serde_json::Error> {
+    if let Command::Deadline(deadline) = &request.command {
+        return serde_json::to_vec(
+            &json!({ "version": 1, "protocol": "deadline", "command": deadline }),
+        );
+    }
     let command = match &request.command {
+        Command::Deadline(deadline) => json!({ "deadline": deadline }),
+        Command::Monitor(candidate) => json!({ "protocol": "ctdp", "monitor": candidate.signal,
+            "run": candidate.barrier.run.get(), "after": candidate.barrier.sequence,
+            "first": candidate.first.get(), "last": candidate.last.get() }),
         Command::Ctdp(command) => ctdp(command),
         Command::Rsip(command) => rsip(command),
         Command::AllowWithRule { command, rule } => {

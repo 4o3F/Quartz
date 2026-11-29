@@ -108,6 +108,7 @@ pub(crate) enum SelfregIntent {
     Snapshot,
     Notify,
     OpenReview,
+    TaskReady,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +151,12 @@ impl SelfregPublication {
         }
     }
     fn merge_intent(&mut self, previous: &Self) {
+        if self.intent == SelfregIntent::Snapshot
+            && previous.intent == SelfregIntent::TaskReady
+            && self.snapshot.is_some()
+        {
+            self.intent = SelfregIntent::TaskReady;
+        }
         if self.pending_count > 0 {
             self.intent = match (previous.intent, self.intent) {
                 (SelfregIntent::OpenReview, _) | (_, SelfregIntent::OpenReview) => {
@@ -166,6 +173,7 @@ impl SelfregPublication {
 pub(crate) struct MonitorPlan {
     pub version: i64,
     pub snapshot: Option<Arc<selfreg::Snapshot>>,
+    pub(super) deadlines: Vec<deadlines::ProtocolDeadline>,
 }
 struct MonitorPublisher {
     sender: Sender<MonitorPlan>,
@@ -205,6 +213,7 @@ pub(crate) enum SelfregAction {
     Execute(Box<selfreg::Request>),
     SetEnabled(crate::store::selfreg::Enablement),
     OpenReview,
+    Monitor(Box<selfreg::MonitorCandidate>),
 }
 #[derive(Debug)]
 #[cfg_attr(

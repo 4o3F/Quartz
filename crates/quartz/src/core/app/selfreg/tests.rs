@@ -36,6 +36,288 @@ fn chain(id: u64) -> ctdp::ChainDefinition {
         hierarchy: None,
     }
 }
+
+fn deadline_request(fixture: &Fixture, deadline: ProtocolDeadline) -> Request {
+    Request {
+        uuid: deadline.request_uuid(),
+        expected_version: fixture.service.snapshot().expect("snapshot").last_event_id,
+        command: Command::Deadline(deadline),
+    }
+}
+
+#[test]
+fn fixed_deadline_records_one_receipt_without_completing_or_resetting_the_task() {
+    let mut fixture = Fixture::new();
+    fixture.enable();
+    let mut definition = chain(1);
+    definition.task = ctdp::TaskSpec::Fixed {
+        duration: std::time::Duration::from_millis(10),
+    };
+    fixture.send(ctdp::UserAction::CreateChain(definition), 1);
+    fixture.send(
+        ctdp::UserAction::Start {
+            object: object(1),
+            goal: None,
+            unit_type: None,
+        },
+        2,
+    );
+    let deadline = fixture
+        .service
+        .deadlines(&mut fixture.connection)
+        .expect("deadlines")
+        .remove(0);
+    assert_eq!(deadline.at, UtcMillis::new(12));
+    let request = deadline_request(&fixture, deadline);
+    assert!(matches!(
+        fixture.handle(request.clone(), 11),
+        Err(Error::NotDue)
+    ));
+    let before = fixture.service.snapshot().expect("before");
+    let outcome = fixture.handle(request.clone(), 12).expect("deadline");
+    assert!(outcome.receipt.event_ids.is_empty());
+    assert_eq!(before, fixture.service.snapshot().expect("no transition"));
+    assert_eq!(count(&mut fixture.connection, "protocol_events"), 2);
+    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 3);
+    assert!(
+        fixture
+            .service
+            .deadlines(&mut fixture.connection)
+            .expect("handled")
+            .is_empty()
+    );
+    let mut retry = request;
+    retry.expected_version = 999;
+    let replay = fixture.handle(retry, 20).expect("stable deadline retry");
+    assert_eq!(replay.receipt, outcome.receipt);
+    assert!(replay.publication.is_none());
+    fixture
+        .service
+        .rebuild(&mut fixture.connection)
+        .expect("restart");
+    assert!(
+        fixture
+            .service
+            .deadlines(&mut fixture.connection)
+            .expect("handled after restart")
+            .is_empty()
+    );
+}
+
+#[test]
+fn reservation_deadline_is_rebuilt_and_expires_once_into_pending_judgment() {
+    let mut fixture = Fixture::new();
+    fixture.enable();
+    fixture.send(ctdp::UserAction::CreateChain(chain(1)), 1);
+    fixture.send(
+        ctdp::UserAction::CreateReservation(ctdp::ReservationDefinition::new(object(2), object(1))),
+        2,
+    );
+    let signal = Signal {
+        source: SignalSource::User,
+        kind: SignalKind::Reserve { count: None },
+        object: Some(object(2)),
+        at: UtcMillis::new(3),
+        request_uuid: uuid(800),
+        evidence: Evidence::None,
+    };
+    let request = Request {
+        uuid: uuid(800),
+        expected_version: 2,
+        command: Command::Ctdp(ctdp::Command::Signal(signal)),
+    };
+    fixture.handle(request, 3).expect("reserve");
+    let deadlines = fixture
+        .service
+        .deadlines(&mut fixture.connection)
+        .expect("deadlines");
+    fixture
+        .service
+        .rebuild(&mut fixture.connection)
+        .expect("restart");
+    assert_eq!(
+        deadlines,
+        fixture
+            .service
+            .deadlines(&mut fixture.connection)
+            .expect("rebuilt")
+    );
+    let deadline = deadlines[0].clone();
+    let request = deadline_request(&fixture, deadline.clone());
+    fixture
+        .handle(request.clone(), deadline.at.get() + 1)
+        .expect("overdue");
+    assert_eq!(
+        fixture
+            .service
+            .snapshot()
+            .expect("snapshot")
+            .ctdp
+            .pending(&object(2))
+            .expect("pending")
+            .len(),
+        1
+    );
+    assert_eq!(
+        fixture
+            .service
+            .snapshot()
+            .expect("snapshot")
+            .ctdp
+            .nodes(&object(1))
+            .expect("main nodes"),
+        0
+    );
+    assert!(
+        fixture
+            .service
+            .deadlines(&mut fixture.connection)
+            .expect("handled")
+            .is_empty()
+    );
+    assert!(
+        fixture
+            .handle(request, deadline.at.get() + 2)
+            .expect("retry")
+            .publication
+            .is_none()
+    );
+    assert_eq!(count(&mut fixture.connection, "protocol_events"), 4);
+}
+
+#[test]
+fn reset_cancels_deadlines_and_rejects_callbacks_from_an_old_generation() {
+    let mut fixture = Fixture::new();
+    fixture.enable();
+    let mut definition = chain(1);
+    definition.task = ctdp::TaskSpec::Fixed {
+        duration: std::time::Duration::from_millis(10),
+    };
+    fixture.send(ctdp::UserAction::CreateChain(definition), 1);
+    fixture.send(
+        ctdp::UserAction::Start {
+            object: object(1),
+            goal: None,
+            unit_type: None,
+        },
+        2,
+    );
+    let deadline = fixture
+        .service
+        .deadlines(&mut fixture.connection)
+        .expect("deadline")
+        .remove(0);
+    let target = fixture.report(3);
+    fixture.send(ctdp::UserAction::JudgeFail(target), 4);
+    assert!(
+        fixture
+            .service
+            .deadlines(&mut fixture.connection)
+            .expect("reset")
+            .is_empty()
+    );
+    let request = deadline_request(&fixture, deadline);
+    let events = count(&mut fixture.connection, "protocol_events");
+    assert!(matches!(
+        fixture.handle(request, 20),
+        Err(Error::StaleDeadline)
+    ));
+    assert_eq!(count(&mut fixture.connection, "protocol_events"), events);
+}
+
+#[test]
+fn capture_barrier_is_run_scoped_and_monitor_reports_cannot_bypass_it() {
+    let first = CaptureBarrier {
+        run: RunId::new(1),
+        sequence: 4,
+    };
+    assert!(!first.admits(CaptureBarrier {
+        run: RunId::new(1),
+        sequence: 5
+    }));
+    assert!(!first.admits(CaptureBarrier {
+        run: RunId::new(2),
+        sequence: 1
+    }));
+    assert!(first.admits(CaptureBarrier {
+        run: RunId::new(1),
+        sequence: 4
+    }));
+    let mut fixture = Fixture::new();
+    fixture.setup_running();
+    let signal = Signal {
+        source: SignalSource::Monitor,
+        kind: SignalKind::ReportSuspected,
+        object: Some(object(1)),
+        at: UtcMillis::new(3),
+        request_uuid: uuid(900),
+        evidence: Evidence::None,
+    };
+    let request = Request {
+        uuid: uuid(900),
+        expected_version: 2,
+        command: Command::Ctdp(ctdp::Command::Signal(signal)),
+    };
+    assert!(matches!(
+        fixture.handle(request, 3),
+        Err(Error::BarrierRequired)
+    ));
+    assert_eq!(count(&mut fixture.connection, "protocol_events"), 2);
+}
+
+#[test]
+fn advancing_a_reservation_stage_replaces_the_deadline_and_rejects_the_old_callback() {
+    let mut fixture = Fixture::new();
+    fixture.enable();
+    fixture.send(ctdp::UserAction::CreateChain(chain(1)), 1);
+    let mut definition = ctdp::ReservationDefinition::two_stage(object(2), object(1));
+    definition.stages[0].within = Some(std::time::Duration::from_millis(10));
+    definition.stages[1].within = Some(std::time::Duration::from_millis(20));
+    fixture.send(ctdp::UserAction::CreateReservation(definition), 2);
+    let reserve = Request {
+        uuid: uuid(800),
+        expected_version: 2,
+        command: Command::Ctdp(ctdp::Command::Signal(Signal {
+            source: SignalSource::User,
+            kind: SignalKind::Reserve { count: None },
+            object: Some(object(2)),
+            at: UtcMillis::new(3),
+            request_uuid: uuid(800),
+            evidence: Evidence::None,
+        })),
+    };
+    fixture.handle(reserve, 3).expect("reserve");
+    let old = fixture
+        .service
+        .deadlines(&mut fixture.connection)
+        .expect("first deadline")
+        .remove(0);
+    let advance = Request {
+        uuid: uuid(801),
+        expected_version: 3,
+        command: Command::Ctdp(ctdp::Command::Signal(Signal {
+            source: SignalSource::User,
+            kind: SignalKind::Immediate,
+            object: Some(object(2)),
+            at: UtcMillis::new(5),
+            request_uuid: uuid(801),
+            evidence: Evidence::None,
+        })),
+    };
+    fixture.handle(advance, 5).expect("advance");
+    let current = fixture
+        .service
+        .deadlines(&mut fixture.connection)
+        .expect("new deadline")
+        .remove(0);
+    assert_eq!(old.at, UtcMillis::new(13));
+    assert_eq!(current.at, UtcMillis::new(25));
+    let request = deadline_request(&fixture, old);
+    assert!(matches!(
+        fixture.handle(request, 26),
+        Err(Error::StaleDeadline)
+    ));
+}
 fn machine_rule() -> Rule {
     let text = "format='quartz-rules/1'\n[set]\nkey='user.input'\nkind='precedent'\nname='Machine'\nprecedent={chain_id=1,chain_generation=0}\n[[rule]]\nid='allowed'\nlabel='Allowed'\nwhen=[{field='app.exe_name',op='equals',value='editor.exe'}]\n";
     RuleSet::parse(
@@ -125,7 +407,7 @@ impl Fixture {
             uuid: id.clone(),
             expected_version: self.service.snapshot().expect("snapshot").last_event_id,
             command: Command::Ctdp(ctdp::Command::Signal(Signal {
-                source: SignalSource::Monitor,
+                source: SignalSource::User,
                 kind: SignalKind::ReportSuspected,
                 object: Some(object(1)),
                 at: UtcMillis::new(at),

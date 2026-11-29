@@ -96,6 +96,9 @@ pub(super) enum StartupPurge {
 }
 
 pub(super) struct DatabaseLoop {
+    pub deadline_requests: Receiver<Vec<super::deadlines::ProtocolDeadline>>,
+    pub capture_committed: super::selfreg::CaptureBarrier,
+    pub deferred_monitors: std::collections::VecDeque<super::SelfregRequest>,
     pub selfreg: Option<super::selfreg::Selfreg>,
     pub selfreg_requests: Receiver<super::SelfregRequest>,
     pub monitor: super::MonitorPublisher,
@@ -115,6 +118,7 @@ pub(super) struct DatabaseLoop {
     pub title_purge_queued: Arc<std::sync::atomic::AtomicBool>,
 }
 enum DatabaseInput {
+    Deadlines(Vec<super::deadlines::ProtocolDeadline>),
     Selfreg(super::SelfregRequest),
     Write(Option<DatabaseCommand>),
     Query(crate::query::dispatch::QueryCommand),
@@ -130,14 +134,103 @@ enum DrainProgress {
     Waiting,
 }
 impl DatabaseLoop {
+    fn deadline_commands(
+        &mut self,
+        mut deadlines: Vec<super::deadlines::ProtocolDeadline>,
+    ) -> Result<(), RunDatabaseLoopError> {
+        use super::{SelfregIntent, SelfregPublication, selfreg};
+        deadlines.sort_by(super::deadlines::ProtocolDeadline::order);
+        for deadline in deadlines {
+            if self.main.sender.is_stopped() || self.persistence.writer().shutdown().is_some() {
+                break;
+            }
+            if let Some(deadline) = self.persistence.next_deadline()
+                && self.wait_duration(deadline)?.is_zero()
+            {
+                let now = self
+                    .now()
+                    .map_err(|source| RunDatabaseLoopError::Clock { source })?;
+                self.flush_and_publish(now)?;
+            }
+            let Some(service) = &self.selfreg else {
+                continue;
+            };
+            let snapshot = service
+                .snapshot()
+                .map_err(|source| RunDatabaseLoopError::Selfreg {
+                    source: Box::new(source),
+                })?;
+            if !deadline.is_current(&snapshot.ctdp) {
+                continue;
+            }
+            let context =
+                self.selfreg_context()
+                    .map_err(|source| RunDatabaseLoopError::Selfreg {
+                        source: Box::new(source),
+                    })?;
+            let request = selfreg::Request {
+                uuid: deadline.request_uuid(),
+                expected_version: snapshot.last_event_id,
+                command: selfreg::Command::Deadline(deadline.clone()),
+            };
+            self.store.limit_write_wait(COMMIT_HEADROOM);
+            let result = self.store.with_selfreg_writer(|connection| {
+                self.selfreg
+                    .as_mut()
+                    .ok_or(selfreg::Error::Disabled)?
+                    .handle(connection, &mut self.registry, request, &context)
+            });
+            self.store.limit_write_wait(Duration::MAX);
+            let intent = match deadline.occurrence {
+                super::deadlines::DeadlineOccurrence::Task { .. } => SelfregIntent::TaskReady,
+                super::deadlines::DeadlineOccurrence::Reservation { .. } => SelfregIntent::Notify,
+            };
+            let publication = match result {
+                Ok(outcome) => outcome
+                    .publication
+                    .map(|publication| (publication.snapshot, intent)),
+                Err(selfreg::Error::NotDue) => Some((snapshot, SelfregIntent::Snapshot)),
+                Err(selfreg::Error::StaleDeadline | selfreg::Error::Disabled) => None,
+                Err(source) => {
+                    return Err(RunDatabaseLoopError::Selfreg {
+                        source: Box::new(source),
+                    });
+                }
+            };
+            if let Some((snapshot, intent)) = publication {
+                let publication =
+                    SelfregPublication::enabled(snapshot, intent).map_err(|source| {
+                        RunDatabaseLoopError::Selfreg {
+                            source: Box::new(source),
+                        }
+                    })?;
+                self.publish_selfreg(publication)?;
+            }
+        }
+        Ok(())
+    }
     fn publish_selfreg(
-        &self,
+        &mut self,
         publication: super::SelfregPublication,
     ) -> Result<(), RunDatabaseLoopError> {
+        let deadlines = if publication.snapshot.is_some() {
+            match &self.selfreg {
+                Some(service) => self
+                    .store
+                    .with_selfreg_writer(|connection| service.deadlines(connection))
+                    .map_err(|source| RunDatabaseLoopError::Selfreg {
+                        source: Box::new(source),
+                    })?,
+                None => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
         self.monitor
             .publish(super::MonitorPlan {
                 version: publication.version,
                 snapshot: publication.snapshot.clone(),
+                deadlines,
             })
             .map_err(|source| RunDatabaseLoopError::Monitor { source })?;
         self.main.send(MainCommand::Selfreg(publication))?;
@@ -221,6 +314,14 @@ impl DatabaseLoop {
         use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
         use crate::store::selfreg::Enablement;
         match action {
+            SelfregAction::Monitor(candidate) => {
+                let request = selfreg::Request {
+                    uuid: candidate.signal.request_uuid.clone(),
+                    expected_version: candidate.expected_version,
+                    command: selfreg::Command::Monitor(candidate),
+                };
+                self.execute_selfreg(SelfregAction::Execute(Box::new(request)))
+            }
             SelfregAction::SetEnabled(mode) => {
                 let publication = match mode {
                     Enablement::Enabled => {
@@ -245,6 +346,9 @@ impl DatabaseLoop {
                     }
                     Enablement::Disabled => {
                         self.store.set_selfreg_enabled(mode)?;
+                        while let Some(request) = self.deferred_monitors.pop_front() {
+                            let _ = request.reply.try_send(Err(selfreg::Error::Disabled));
+                        }
                         self.selfreg
                             .take()
                             .map(|service| {
@@ -328,6 +432,42 @@ impl DatabaseLoop {
         if !matches!(&request.action, super::SelfregAction::SetEnabled(_)) {
             self.sync_selfreg()?;
         }
+        if let super::SelfregAction::Monitor(candidate) = &request.action {
+            let validation = candidate.validate().and_then(|()| {
+                if self.selfreg.is_none() {
+                    Err(super::selfreg::Error::Disabled)
+                } else if self.capture_committed.run != candidate.barrier.run {
+                    Err(super::selfreg::Error::StaleCapture)
+                } else {
+                    Ok(())
+                }
+            });
+            if let Err(error) = validation {
+                let _ = request.reply.try_send(Err(error));
+                return Ok(());
+            }
+            let facts = self
+                .store
+                .with_selfreg_writer(|connection| {
+                    crate::store::selfreg::capture_evidence(
+                        connection,
+                        candidate.barrier.run,
+                        candidate.first,
+                        candidate.last,
+                    )
+                })
+                .map_err(|source| RunDatabaseLoopError::Selfreg {
+                    source: Box::new(source.into()),
+                })?;
+            if !self.capture_committed.admits(candidate.barrier) || facts.is_none() {
+                if self.deferred_monitors.len() == super::SELFREG_REQUEST_CAPACITY {
+                    let _ = request.reply.try_send(Err(super::selfreg::Error::Busy));
+                } else {
+                    self.deferred_monitors.push_back(request);
+                }
+                return Ok(());
+            }
+        }
         self.store.limit_write_wait(COMMIT_HEADROOM);
         let result = self.execute_selfreg(request.action);
         self.store.limit_write_wait(Duration::MAX);
@@ -400,6 +540,12 @@ impl DatabaseLoop {
         self.clock.read()
     }
     fn publish(&mut self, result: PersistenceResult) -> Result<(), RunDatabaseLoopError> {
+        let previous = self.capture_committed.sequence;
+        for event in &result.feedback {
+            if let quartz_domain::capture::CaptureEvent::Committed(batch) = event {
+                self.capture_committed.sequence = self.capture_committed.sequence.max(batch.get());
+            }
+        }
         self.trace_commit_latency(&result);
         self.publish_versions()?;
         if let Some(error) = result.failure() {
@@ -410,6 +556,16 @@ impl DatabaseLoop {
             self.feedback
                 .send(Feedback::Events(result.feedback))
                 .map_err(|_| RunDatabaseLoopError::Feedback)?;
+        }
+        if self.capture_committed.sequence > previous {
+            self.release_monitors()?;
+        }
+        Ok(())
+    }
+    fn release_monitors(&mut self) -> Result<(), RunDatabaseLoopError> {
+        let mut pending = std::mem::take(&mut self.deferred_monitors);
+        while let Some(request) = pending.pop_front() {
+            self.selfreg_command(request)?;
         }
         Ok(())
     }
@@ -475,6 +631,10 @@ impl DatabaseLoop {
                 self.version_command(command)?;
                 continue;
             }
+            if let Ok(deadlines) = self.deadline_requests.try_recv() {
+                self.deadline_commands(deadlines)?;
+                continue;
+            }
             if let Ok(request) = self.selfreg_requests.try_recv() {
                 self.selfreg_command(request)?;
                 continue;
@@ -493,6 +653,7 @@ impl DatabaseLoop {
                 continue;
             }
             match self.wait_for_input()? {
+                DatabaseInput::Deadlines(deadlines) => self.deadline_commands(deadlines)?,
                 DatabaseInput::Selfreg(request) => self.selfreg_command(request)?,
                 DatabaseInput::Write(command) => {
                     if let DatabaseProgress::Ended = self.handle_command(command)? {
@@ -553,6 +714,7 @@ impl DatabaseLoop {
             recv(self.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.user_writes) -> command => command.map(DatabaseInput::UserWrite).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.versions.requests) -> command => command.map(DatabaseInput::Versions).map_err(|_| RunDatabaseLoopError::Receive),
+            recv(self.deadline_requests) -> deadlines => deadlines.map(DatabaseInput::Deadlines).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.selfreg_requests) -> request => request.map(DatabaseInput::Selfreg).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.queries) -> command => match command { Ok(command) => Ok(DatabaseInput::Query(command)), Err(_) => self.wait_for_writes() },
             default(wait) => Ok(DatabaseInput::Write(None)),
@@ -567,6 +729,7 @@ impl DatabaseLoop {
             recv(self.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.user_writes) -> command => command.map(DatabaseInput::UserWrite).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.versions.requests) -> command => command.map(DatabaseInput::Versions).map_err(|_| RunDatabaseLoopError::Receive),
+            recv(self.deadline_requests) -> deadlines => deadlines.map(DatabaseInput::Deadlines).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.selfreg_requests) -> request => request.map(DatabaseInput::Selfreg).map_err(|_| RunDatabaseLoopError::Receive),
             default(wait) => Ok(DatabaseInput::Write(None)),
         }
@@ -762,6 +925,9 @@ impl DatabaseLoop {
         Ok(())
     }
     fn shutdown(&mut self, request: QueueShutdown) -> Result<(), RunDatabaseLoopError> {
+        while let Some(request) = self.deferred_monitors.pop_front() {
+            let _ = request.reply.try_send(Err(super::selfreg::Error::Busy));
+        }
         while let Ok(request) = self.selfreg_requests.try_recv() {
             let _ = request.reply.try_send(Err(super::selfreg::Error::Busy));
         }
@@ -871,6 +1037,114 @@ mod tests {
         _feedback: Receiver<Feedback>,
     }
     const CATEGORY_UUID: &str = "00000000-0000-4000-8000-000000000123";
+
+    #[test]
+    fn monitor_barrier_defers_until_committed_and_resolves_database_fact_ids() {
+        use super::super::{SelfregAction, SelfregRequest, selfreg};
+        use diesel::connection::SimpleConnection;
+        use quartz_domain::capture::{RowId, RunId};
+        use quartz_protocols::{
+            ctdp,
+            signal::{Evidence, FactId, Signal, SignalKind, SignalSource, UtcMillis},
+        };
+        let mut fixture = Fixture::new();
+        let db = &mut fixture.database;
+        db.store
+            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .expect("enable");
+        db.sync_selfreg().expect("load");
+        let object: quartz_protocols::signal::ObjectId = "00000000-0000-0000-0000-000000000001"
+            .parse()
+            .expect("object");
+        let actions = [
+            ctdp::UserAction::CreateChain(ctdp::ChainDefinition {
+                version: 1,
+                id: object.clone(),
+                name: "Desk".to_owned(),
+                marker: "Desk".to_owned(),
+                task: ctdp::TaskSpec::Open,
+                observability: ctdp::Observability::OnComputer,
+                default_unit_type: None,
+                hierarchy: None,
+            }),
+            ctdp::UserAction::Start {
+                object: object.clone(),
+                goal: None,
+                unit_type: None,
+            },
+        ];
+        for (index, action) in actions.into_iter().enumerate() {
+            let uuid = format!("00000000-0000-0000-0000-{:012x}", index + 10)
+                .parse::<quartz_protocols::signal::RequestId>()
+                .expect("request");
+            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+                uuid: uuid.clone(),
+                expected_version: index as i64,
+                command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+                    request_uuid: uuid,
+                    action,
+                })),
+            })))
+            .expect("protocol command");
+        }
+        let request_uuid = "00000000-0000-0000-0000-000000000020"
+            .parse()
+            .expect("request");
+        let candidate = selfreg::MonitorCandidate {
+            barrier: selfreg::CaptureBarrier {
+                run: RunId::new(1),
+                sequence: 2,
+            },
+            first: RowId::from_persisted(7),
+            last: RowId::from_persisted(7),
+            expected_version: 2,
+            signal: Signal {
+                source: SignalSource::Monitor,
+                kind: SignalKind::ReportSuspected,
+                object: Some(object.clone()),
+                at: UtcMillis::new(0),
+                request_uuid,
+                evidence: Evidence::None,
+            },
+        };
+        let (reply, response) = bounded(1);
+        db.selfreg_command(SelfregRequest {
+            action: SelfregAction::Monitor(Box::new(candidate)),
+            reply,
+        })
+        .expect("defer");
+        assert_eq!(db.deferred_monitors.len(), 1);
+        assert!(matches!(
+            response.try_recv(),
+            Err(crossbeam_channel::TryRecvError::Empty)
+        ));
+        db.store.with_selfreg_writer(|connection| connection.batch_execute(
+            "INSERT INTO capture_runs(id,device_id,win_session_id,app_version,started_utc_ms,confirmed_utc_ms) VALUES(1,'test',7,'test',0,0);
+             INSERT INTO clock_segments(id,run_id,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(1,1,0,0,0,0);
+             INSERT INTO intervals(id,run_id,sequence,clock_segment_id,kind,no_foreground_reason,title_status,capture_level,session_key,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(41,1,7,1,2,1,2,1,7,0,0,0,0);"
+        )).expect("committed evidence");
+        db.capture_committed.sequence = 1;
+        db.release_monitors().expect("still below barrier");
+        assert_eq!(db.deferred_monitors.len(), 1);
+        assert!(response.try_recv().is_err());
+        db.capture_committed.sequence = 2;
+        db.release_monitors().expect("release");
+        response.try_recv().expect("reply").expect("reported");
+        assert!(db.deferred_monitors.is_empty());
+        let snapshot = db
+            .selfreg
+            .as_ref()
+            .expect("service")
+            .snapshot()
+            .expect("snapshot");
+        assert_eq!(
+            snapshot.ctdp.pending(&object).expect("pending")[0].evidence,
+            Evidence::FactRange {
+                first: FactId::new(41),
+                last: FactId::new(41)
+            }
+        );
+    }
 
     impl Fixture {
         fn category_body(&self) -> serde_json::Value {
@@ -1659,6 +1933,12 @@ mod tests {
             Self {
                 _versions: port,
                 database: DatabaseLoop {
+                    deadline_requests: crossbeam_channel::never(),
+                    capture_committed: super::super::selfreg::CaptureBarrier {
+                        run: quartz_domain::capture::RunId::new(1),
+                        sequence: 0,
+                    },
+                    deferred_monitors: Default::default(),
                     selfreg: None,
                     selfreg_requests: crossbeam_channel::never(),
                     monitor: super::super::MonitorPublisher::channel().0,

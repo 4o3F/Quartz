@@ -241,6 +241,8 @@ impl Workers {
         } = startup;
         let queries = crate::query::dispatch::QueryChannel::new();
         let (monitor, monitor_plans) = super::MonitorPublisher::channel();
+        let (deadline_publisher, deadline_requests) =
+            super::deadlines::DeadlinePublisher::channel();
         let user_writes = crate::persistence::dispatch::WriteChannel::new();
         let crate::query::versions::VersionChannel {
             publisher: versions,
@@ -248,6 +250,9 @@ impl Workers {
         } = crate::query::versions::VersionPublisher::open(&mut store, registry.snapshots())
             .map_err(|source| StartWorkersError::Query { source })?;
         let capture = CaptureLoop {
+            deadlines: Default::default(),
+            deadline_requests: deadline_publisher,
+            committed_sequence: 0,
             monitor: monitor_plans,
             monitor_plan: None,
             pending_control: None,
@@ -266,6 +271,12 @@ impl Workers {
             clock: Arc::clone(&clock),
         };
         let database = DatabaseLoop {
+            deadline_requests,
+            capture_committed: super::selfreg::CaptureBarrier {
+                run: startup.next_run,
+                sequence: 0,
+            },
+            deferred_monitors: Default::default(),
             selfreg: None,
             selfreg_requests: channels.selfreg.receiver.clone(),
             monitor,

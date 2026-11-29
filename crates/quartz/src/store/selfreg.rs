@@ -23,6 +23,38 @@ use snafu::Snafu;
 
 pub(crate) const PAYLOAD_VERSION: u32 = 1;
 
+pub(crate) fn capture_evidence(
+    connection: &mut SqliteConnection,
+    run: quartz_domain::capture::RunId,
+    first: quartz_domain::capture::RowId,
+    last: quartz_domain::capture::RowId,
+) -> Result<Option<quartz_protocols::signal::Evidence>, Error> {
+    use super::schema::intervals;
+    use quartz_protocols::signal::{Evidence, FactId};
+    let run = i64::try_from(run.get()).map_err(|_| Error::InvalidRecord)?;
+    let mut resolve = |sequence: u64| -> Result<Option<u64>, Error> {
+        let sequence = i64::try_from(sequence).map_err(|_| Error::InvalidRecord)?;
+        let id = intervals::table
+            .filter(intervals::run_id.eq(run))
+            .filter(intervals::sequence.eq(sequence))
+            .select(intervals::id.assume_not_null())
+            .first::<i64>(connection)
+            .optional()?;
+        id.map(|id| u64::try_from(id).map_err(|_| Error::InvalidRecord))
+            .transpose()
+    };
+    if first.get() == 0 || first > last {
+        return Err(Error::InvalidRecord);
+    }
+    Ok(match (resolve(first.get())?, resolve(last.get())?) {
+        (Some(first), Some(last)) if first <= last => Some(Evidence::FactRange {
+            first: FactId::new(first),
+            last: FactId::new(last),
+        }),
+        _ => None,
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Enablement {
     Enabled,

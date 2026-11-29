@@ -33,6 +33,14 @@ use std::{
 #[derive(Debug, snafu::Snafu)]
 #[snafu(module)]
 pub(crate) enum RunCaptureLoopError {
+    #[snafu(display("could not schedule protocol deadline"))]
+    Deadline {
+        source: quartz_domain::capture::AdvanceTimeError,
+    },
+    #[snafu(display("could not deliver protocol deadline"))]
+    ProtocolDeadline {
+        source: crate::core::app::SelfregAdmissionError,
+    },
     #[snafu(display("could not create foreground resolver"))]
     CreateResolver {
         source: Box<dyn std::error::Error + Send + Sync>,
@@ -76,6 +84,9 @@ enum CaptureWork {
 }
 
 pub(super) struct CaptureLoop {
+    pub deadlines: super::deadlines::AppDeadlines,
+    pub deadline_requests: super::deadlines::DeadlinePublisher,
+    pub committed_sequence: u64,
     pub monitor: Receiver<super::MonitorPlan>,
     pub monitor_plan: Option<super::MonitorPlan>,
     pub core: CaptureCore,
@@ -142,11 +153,20 @@ impl CaptureLoop {
                         .as_ref()
                         .is_none_or(|previous| plan.version >= previous.version)
                     {
+                        let now = self.clock.read().map_err(|source| {
+                            RunCaptureLoopError::CreateResolver {
+                                source: Box::new(source),
+                            }
+                        })?;
+                        self.deadlines
+                            .replace_protocol(plan.deadlines.clone())
+                            .map_err(|source| RunCaptureLoopError::Deadline { source })?;
                         self.monitor_plan = if plan.snapshot.is_some() {
                             Some(plan)
                         } else {
                             None
                         };
+                        self.protocol_turn(now)?;
                     }
                 }
             }
@@ -349,6 +369,9 @@ impl CaptureLoop {
             Feedback::Ended => return Err(RunCaptureLoopError::UnexpectedDatabaseEnd),
         };
         for event in events {
+            if let CaptureEvent::Committed(batch) = &event {
+                self.committed_sequence = self.committed_sequence.max(batch.get());
+            }
             self.step(ObservedEvent { at: self.at, event }, Settlement::Deferred)?;
         }
         Ok(())
@@ -386,6 +409,9 @@ impl CaptureLoop {
             .map_err(|source| RunCaptureLoopError::Step { source })?;
         self.at = observation.at;
         self.publish(step, observation.at, settlement)?;
+        if self.monitor_plan.is_some() {
+            self.protocol_turn(observation.at)?;
+        }
         if let Some(command) = calendar_change {
             self.main.send(command)?;
         }
@@ -504,9 +530,53 @@ impl CaptureLoop {
         if effect == CaptureEffect::DiscardQueuedObservations {
             self.discard_observations();
         }
+        if let CaptureEffect::ScheduleTimer(timer) = effect {
+            use super::deadlines::DeadlineKey;
+            match timer {
+                quartz_domain::capture::Timer::Arm(at) => self
+                    .deadlines
+                    .register(DeadlineKey::CaptureWake, Deadline::Mono(at)),
+                quartz_domain::capture::Timer::Cancel => {
+                    self.deadlines.cancel(DeadlineKey::CaptureWake)
+                }
+            }
+            return self.schedule_timer(self.at);
+        }
         self.main
             .send(MainCommand::Effect(effect))
             .map_err(RunCaptureLoopError::from)
+    }
+    fn schedule_timer(&self, now: Timestamp) -> Result<(), RunCaptureLoopError> {
+        let next = self
+            .deadlines
+            .next(now)
+            .map_err(|source| RunCaptureLoopError::Deadline { source })?;
+        let timer = next.map_or(
+            quartz_domain::capture::Timer::Cancel,
+            quartz_domain::capture::Timer::Arm,
+        );
+        self.main
+            .send(MainCommand::Effect(CaptureEffect::ScheduleTimer(timer)))?;
+        Ok(())
+    }
+    fn protocol_turn(&mut self, now: Timestamp) -> Result<(), RunCaptureLoopError> {
+        let due = self.deadlines.protocol_due(now);
+        if !due.is_empty() {
+            self.deadline_requests
+                .publish(due)
+                .map_err(|source| RunCaptureLoopError::ProtocolDeadline { source })?;
+        }
+        self.schedule_timer(now)
+    }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "reserved for M monitor candidates")
+    )]
+    pub(super) fn capture_barrier(&self) -> super::selfreg::CaptureBarrier {
+        super::selfreg::CaptureBarrier {
+            run: self.run,
+            sequence: self.committed_sequence,
+        }
     }
     fn set_end_reason(parts: &mut CaptureParts, settlement: Settlement) {
         if let Settlement::Final { reason, .. } = settlement
@@ -685,6 +755,9 @@ mod tests {
         let main = channel.sender;
         let commands = channel.receiver;
         let mut capture = CaptureLoop {
+            deadlines: Default::default(),
+            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
             pending_control: None,
@@ -705,6 +778,7 @@ mod tests {
             overloaded,
             clock: Arc::new(TestClock(at(30))),
         };
+        assert_eq!(capture.capture_barrier().run, run);
         capture
             .observe(
                 capture.observed.recv().expect("first stale event"),
@@ -796,6 +870,9 @@ mod tests {
             .expect("rules")
             .snapshots();
         let mut capture = CaptureLoop {
+            deadlines: Default::default(),
+            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
             pending_control: None,
@@ -980,6 +1057,9 @@ mod tests {
         let main = channel.sender;
         let commands = channel.receiver;
         let mut capture = CaptureLoop {
+            deadlines: Default::default(),
+            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
             core: started.core,
@@ -1075,6 +1155,9 @@ mod tests {
         let main = channel.sender;
         let _commands = channel.receiver;
         let mut capture = CaptureLoop {
+            deadlines: Default::default(),
+            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
             core: started.core,
@@ -1179,6 +1262,9 @@ mod tests {
         let channel = crate::core::app::MainChannel::new(limits::MAIN_QUEUE_CAPACITY);
         let _commands = channel.receiver;
         let mut capture = CaptureLoop {
+            deadlines: Default::default(),
+            deadline_requests: super::super::deadlines::DeadlinePublisher::channel().0,
+            committed_sequence: 0,
             monitor: crossbeam_channel::never(),
             monitor_plan: None,
             core: started.core,

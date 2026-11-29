@@ -3,6 +3,7 @@
     expect(dead_code, reason = "reserved for C1 selfreg integration")
 )]
 
+use super::deadlines::{DeadlineOccurrence, ProtocolDeadline};
 use crate::{
     rules::{
         registry::{RegistryResult, RegistryShell, RunRegistryCommandError},
@@ -14,7 +15,9 @@ use crate::{
     },
 };
 use diesel::{Connection, SqliteConnection};
+use quartz_domain::capture::{RowId, RunId};
 use quartz_domain::{capture::UtcInstant, rules::Rule};
+use quartz_protocols::signal::{Evidence, Signal, SignalKind};
 use quartz_protocols::{
     ctdp, rsip,
     signal::{RequestId, SignalSource},
@@ -30,6 +33,8 @@ pub(crate) const REPLAY_VERSION: u32 = 1;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Command {
+    Deadline(ProtocolDeadline),
+    Monitor(Box<MonitorCandidate>),
     Ctdp(ctdp::Command),
     Rsip(rsip::Command),
     AllowWithRule {
@@ -38,20 +43,59 @@ pub(crate) enum Command {
     },
 }
 impl Command {
-    fn identity(&self) -> (&RequestId, SignalSource) {
+    fn identity(&self) -> (RequestId, SignalSource) {
         match self {
+            Self::Deadline(deadline) => (deadline.request_uuid(), SignalSource::Monitor),
+            Self::Monitor(candidate) => {
+                (candidate.signal.request_uuid.clone(), SignalSource::Monitor)
+            }
             Self::Ctdp(ctdp::Command::User(command)) | Self::AllowWithRule { command, .. } => {
-                (&command.request_uuid, SignalSource::User)
+                (command.request_uuid.clone(), SignalSource::User)
             }
             Self::Ctdp(ctdp::Command::Deadline(command)) => {
-                (&command.request_uuid, SignalSource::Monitor)
+                (command.request_uuid.clone(), SignalSource::Monitor)
             }
             Self::Ctdp(ctdp::Command::Signal(signal))
             | Self::Rsip(rsip::Command::Signal(signal)) => {
-                (&signal.request_uuid, signal.source.clone())
+                (signal.request_uuid.clone(), signal.source.clone())
             }
-            Self::Rsip(rsip::Command::User(command)) => (&command.request_uuid, SignalSource::User),
+            Self::Rsip(rsip::Command::User(command)) => {
+                (command.request_uuid.clone(), SignalSource::User)
+            }
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CaptureBarrier {
+    pub run: RunId,
+    pub sequence: u64,
+}
+impl CaptureBarrier {
+    pub(super) fn admits(self, required: Self) -> bool {
+        self.run == required.run && self.sequence >= required.sequence
+    }
+}
+#[derive(Debug, Clone)]
+pub(crate) struct MonitorCandidate {
+    pub barrier: CaptureBarrier,
+    pub first: RowId,
+    pub last: RowId,
+    pub signal: Signal,
+    pub expected_version: i64,
+}
+impl MonitorCandidate {
+    pub(super) fn validate(&self) -> Result<(), Error> {
+        if self.signal.source != SignalSource::Monitor
+            || self.signal.kind != SignalKind::ReportSuspected
+            || self.signal.object.is_none()
+            || self.signal.evidence != Evidence::None
+            || self.first.get() == 0
+            || self.first > self.last
+        {
+            return Err(Error::InvalidMonitor);
+        }
+        Ok(())
     }
 }
 
@@ -109,6 +153,18 @@ pub(crate) struct Outcome {
 #[derive(Debug, Snafu)]
 #[snafu(module)]
 pub(crate) enum Error {
+    #[snafu(display("stale protocol deadline"))]
+    StaleDeadline,
+    #[snafu(display("protocol deadline has not elapsed"))]
+    NotDue,
+    #[snafu(display("monitor report requires a capture barrier"))]
+    BarrierRequired,
+    #[snafu(display("capture evidence has not committed"))]
+    BarrierPending,
+    #[snafu(display("capture barrier belongs to another run"))]
+    StaleCapture,
+    #[snafu(display("invalid monitor candidate"))]
+    InvalidMonitor,
     #[snafu(display("busy"))]
     Busy,
     #[snafu(display("selfreg is disabled"))]
@@ -177,6 +233,63 @@ pub(crate) struct Selfreg {
 }
 
 impl Selfreg {
+    pub(super) fn deadlines(
+        &self,
+        connection: &mut SqliteConnection,
+    ) -> Result<Vec<ProtocolDeadline>, Error> {
+        let snapshot = self.snapshot()?;
+        let mut deadlines = Vec::new();
+        for (id, chain) in snapshot.ctdp.chains() {
+            let session = match &chain.phase {
+                ctdp::ChainPhase::Running(session)
+                | ctdp::ChainPhase::AwaitingJudgment(session) => session,
+                ctdp::ChainPhase::Ready => continue,
+            };
+            if let Some(at) = session.deadline {
+                deadlines.push(ProtocolDeadline::new(
+                    storage::object_id(connection, id)?,
+                    id.clone(),
+                    chain.generation,
+                    at,
+                    DeadlineOccurrence::Task {
+                        started_by: session.request_uuid.clone(),
+                    },
+                ));
+            }
+        }
+        for (id, chain) in snapshot.ctdp.reservations() {
+            let active = match &chain.phase {
+                ctdp::ReservationPhase::Waiting(active)
+                | ctdp::ReservationPhase::AwaitingJudgment(active) => active,
+                ctdp::ReservationPhase::Ready => continue,
+            };
+            if let Some(at) = active.deadline {
+                let expired = snapshot.ctdp.pending(id).map_err(|source| Error::Ctdp { source })?.iter().any(|pending| {
+                    matches!(pending.reason, ctdp::SuspicionReason::ReservationExpired { attempt, stage } if attempt == active.generation && stage == active.stage)
+                });
+                if !expired {
+                    deadlines.push(ProtocolDeadline::new(
+                        storage::object_id(connection, id)?,
+                        id.clone(),
+                        active.generation,
+                        at,
+                        DeadlineOccurrence::Reservation {
+                            chain_generation: chain.generation,
+                            stage: active.stage,
+                        },
+                    ));
+                }
+            }
+        }
+        let mut pending = Vec::new();
+        for deadline in deadlines {
+            if storage::request(connection, &deadline.request_uuid())?.is_none() {
+                pending.push(deadline);
+            }
+        }
+        pending.sort_by(ProtocolDeadline::order);
+        Ok(pending)
+    }
     pub(crate) fn load(connection: &mut SqliteConnection) -> Result<Self, Error> {
         let cache = connection.transaction::<_, Error, _>(|connection| {
             let mut events = storage::load_events(connection)?;
@@ -220,7 +333,7 @@ impl Selfreg {
         request: Request,
         context: &ctdp::Context,
     ) -> Result<Outcome, Error> {
-        if request.command.identity().0 != &request.uuid {
+        if request.command.identity().0 != request.uuid {
             return Err(Error::RequestIdentity);
         }
         let hash = quartz_domain::text::encode_hex(&Sha256::digest(fingerprint::encode(&request)?));
@@ -253,7 +366,29 @@ impl Selfreg {
             }
             let mut prepared = None;
             let events: Vec<Event> = match request.command {
+                Command::Deadline(deadline) => {
+                    if !deadline.is_current(&current.ctdp) { return Err(Error::StaleDeadline); }
+                    if context.at < deadline.at { return Err(Error::NotDue); }
+                    match &deadline.occurrence {
+                        DeadlineOccurrence::Task { .. } => Vec::new(),
+                        DeadlineOccurrence::Reservation { stage, .. } => {
+                            ctdp::decide(&current.ctdp, &ctdp::Command::Deadline(ctdp::DeadlineCommand {
+                                request_uuid: request.uuid.clone(), reservation: deadline.uuid.clone(), generation: deadline.generation(), stage: *stage,
+                            }), context).map_err(|source| Error::Ctdp { source })?.into_iter().map(Event::Ctdp).collect()
+                        }
+                    }
+                }
+                Command::Monitor(candidate) => {
+                    candidate.validate()?;
+                    let mut signal = candidate.signal;
+                    signal.evidence = storage::capture_evidence(connection, candidate.barrier.run, candidate.first, candidate.last)?.ok_or(Error::BarrierPending)?;
+                    ctdp::decide(&current.ctdp, &ctdp::Command::Signal(signal), context)
+                        .map_err(|source| Error::Ctdp { source })?.into_iter().map(Event::Ctdp).collect()
+                }
                 Command::Ctdp(command) => {
+                    if matches!(&command, ctdp::Command::Signal(signal) if signal.source == SignalSource::Monitor && signal.kind == SignalKind::ReportSuspected) {
+                        return Err(Error::BarrierRequired);
+                    }
                     if let ctdp::Command::User(ctdp::UserCommand {
                         action:
                             ctdp::UserAction::JudgeAllow {

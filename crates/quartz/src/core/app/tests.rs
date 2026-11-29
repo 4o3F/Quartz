@@ -22,6 +22,7 @@ mod selfreg_wiring {
         ctdp,
         signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis},
     };
+    use std::time::Duration;
 
     fn object(number: u64) -> ObjectId {
         format!("00000000-0000-0000-0000-{number:012x}")
@@ -406,6 +407,7 @@ mod selfreg_wiring {
         for version in 1..=20 {
             publisher
                 .publish(app::MonitorPlan {
+                    deadlines: Vec::new(),
                     version,
                     snapshot: Some(Arc::new(selfreg::Snapshot::default())),
                 })
@@ -415,11 +417,162 @@ mod selfreg_wiring {
         assert_eq!(receiver.try_recv().expect("latest").version, 20);
         publisher
             .publish(app::MonitorPlan {
+                deadlines: Vec::new(),
                 version: 20,
                 snapshot: None,
             })
             .expect("clear");
         assert!(receiver.try_recv().expect("disabled").snapshot.is_none());
+    }
+
+    fn seed_deadlines(actions: Vec<ctdp::Command>) -> tempfile::TempDir {
+        let directory = tempfile::tempdir().expect("protocol database");
+        let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        store.seed_categories().expect("categories");
+        let mut registry = crate::rules::registry::RegistryShell::open(
+            &mut store,
+            UtcInstant::try_from(0).expect("clock"),
+        )
+        .expect("registry");
+        store
+            .set_selfreg_enabled(Enablement::Enabled)
+            .expect("enable");
+        let mut service = store
+            .with_selfreg_writer(selfreg::Selfreg::load)
+            .expect("load");
+        for (index, command) in actions.into_iter().enumerate() {
+            let id = match &command {
+                ctdp::Command::User(command) => command.request_uuid.clone(),
+                ctdp::Command::Signal(signal) => signal.request_uuid.clone(),
+                ctdp::Command::Deadline(command) => command.request_uuid.clone(),
+            };
+            let request = selfreg::Request {
+                uuid: id,
+                expected_version: index as i64,
+                command: selfreg::Command::Ctdp(command),
+            };
+            let context = ctdp::Context {
+                at: UtcMillis::new(index as i64),
+                logical_day: ctdp::LogicalDay {
+                    date: "1970-01-01".to_owned(),
+                    start: UtcMillis::new(0),
+                    end: UtcMillis::new(86_400_000),
+                },
+            };
+            store
+                .with_selfreg_writer(|connection| {
+                    service.handle(connection, &mut registry, request, &context)
+                })
+                .expect("seed event");
+        }
+        directory
+    }
+    fn resumed(directory: tempfile::TempDir, millis: u64) -> RuntimeFixture {
+        let store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+        let clock = Arc::new(RuntimeClock::new());
+        clock.advance(millis);
+        let workers = app::Workers::start(
+            store,
+            metadata(),
+            clock.clone(),
+            Arc::new(|| {}),
+            create_foreground(),
+        )
+        .expect("workers");
+        RuntimeFixture {
+            directory,
+            workers,
+            clock,
+        }
+    }
+    fn user(number: u64, action: ctdp::UserAction) -> ctdp::Command {
+        ctdp::Command::User(ctdp::UserCommand {
+            request_uuid: uuid(number),
+            action,
+        })
+    }
+
+    #[test]
+    fn overdue_reservation_is_processed_at_startup_and_not_repeated_after_restart() {
+        let mut reservation = ctdp::ReservationDefinition::new(object(2), object(1));
+        reservation.stages[0].within = Some(Duration::from_millis(10));
+        let directory = seed_deadlines(vec![
+            user(101, ctdp::UserAction::CreateChain(definition(1))),
+            user(102, ctdp::UserAction::CreateReservation(reservation)),
+            ctdp::Command::Signal(Signal {
+                source: SignalSource::User,
+                kind: SignalKind::Reserve { count: None },
+                object: Some(object(2)),
+                at: UtcMillis::new(2),
+                request_uuid: uuid(103),
+                evidence: Evidence::None,
+            }),
+        ]);
+        let runtime = resumed(directory, 1000);
+        loop {
+            let latest = publication(&runtime);
+            if latest.pending_count == 1 {
+                assert_eq!(latest.version, 4);
+                assert_eq!(
+                    latest
+                        .snapshot
+                        .expect("snapshot")
+                        .ctdp
+                        .pending(&object(2))
+                        .expect("pending")
+                        .len(),
+                    1
+                );
+                break;
+            }
+        }
+        let directory = runtime.shutdown();
+        assert_eq!(count(&directory, "protocol_events"), 4);
+        assert_eq!(count(&directory, "protocol_requests"), 4);
+        let runtime = resumed(directory, 2000);
+        assert_eq!(publication(&runtime).pending_count, 1);
+        let directory = runtime.shutdown();
+        assert_eq!(count(&directory, "protocol_events"), 4);
+        assert_eq!(count(&directory, "protocol_requests"), 4);
+    }
+
+    #[test]
+    fn overdue_fixed_task_emits_one_ready_intent_and_keeps_the_task_running() {
+        let mut chain = definition(1);
+        chain.task = ctdp::TaskSpec::Fixed {
+            duration: Duration::from_millis(10),
+        };
+        let directory = seed_deadlines(vec![
+            user(101, ctdp::UserAction::CreateChain(chain)),
+            user(
+                102,
+                ctdp::UserAction::Start {
+                    object: object(1),
+                    goal: None,
+                    unit_type: None,
+                },
+            ),
+        ]);
+        let runtime = resumed(directory, 1000);
+        loop {
+            let latest = publication(&runtime);
+            if latest.intent == SelfregIntent::TaskReady {
+                let snapshot = latest.snapshot.expect("snapshot");
+                assert_eq!(snapshot.ctdp.nodes(&object(1)).expect("nodes"), 0);
+                assert!(matches!(
+                    snapshot.ctdp.chains()[&object(1)].phase,
+                    ctdp::ChainPhase::Running(_)
+                ));
+                break;
+            }
+        }
+        let directory = runtime.shutdown();
+        assert_eq!(count(&directory, "protocol_events"), 2);
+        assert_eq!(count(&directory, "protocol_requests"), 3);
+        let runtime = resumed(directory, 2000);
+        assert_eq!(publication(&runtime).intent, SelfregIntent::Snapshot);
+        let directory = runtime.shutdown();
+        assert_eq!(count(&directory, "protocol_requests"), 3);
     }
 
     #[test]
@@ -835,6 +988,9 @@ fn resume_notifications_create_only_one_clock_segment() {
         .expect("rules")
         .snapshots();
     let mut capture = CaptureLoop {
+        deadlines: Default::default(),
+        deadline_requests: super::deadlines::DeadlinePublisher::channel().0,
+        committed_sequence: 0,
         monitor: crossbeam_channel::never(),
         monitor_plan: None,
         pending_control: None,
