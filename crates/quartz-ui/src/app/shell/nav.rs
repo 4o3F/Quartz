@@ -64,8 +64,7 @@ impl AppShell {
             )
             .child(
                 div().flex().flex_col().gap(space.xxs).children(
-                    Page::NAV_ITEMS
-                        .into_iter()
+                    self.nav_pages()
                         .map(|page| self.nav_item(ui, layout, page, cx)),
                 ),
             )

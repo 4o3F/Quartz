@@ -1456,7 +1456,7 @@ selfreg.retry:
 nav.selfreg:
   en: "Self-regulation"
 selfreg.tab.focus:
-  en: "Focus"
+  en: "Focus & review"
 selfreg.tab.review:
   en: "Review"
 selfreg.tab.policies:
@@ -1511,3 +1511,167 @@ settings.selfreg.sources.confirm_enable:
   en: "Enable this source? It will accept signals within its allowed scope."
 settings.selfreg.sources.rate_status:
   en: "Rate limit: %{count} requests / %{value} s"
+selfreg.page.page_disabled:
+  en: "Enable self-regulation in Settings."
+selfreg.page.page_error:
+  en: "Could not load or save. Retry when the core is available."
+selfreg.page.new_chain:
+  en: "New chain"
+selfreg.page.empty_chains:
+  en: "No chains yet. Create a chain to begin."
+selfreg.page.goal:
+  en: "Goal statement (optional)"
+selfreg.page.count:
+  en: "Repetition count (positive integer)"
+selfreg.page.open_task:
+  en: "Open-ended task"
+selfreg.page.fixed_task:
+  en: "Fixed duration"
+selfreg.page.on_computer:
+  en: "On computer"
+selfreg.page.off_computer:
+  en: "Away from computer"
+selfreg.page.edit:
+  en: "Edit"
+selfreg.page.complete:
+  en: "Complete and record node"
+selfreg.page.abandon:
+  en: "Abandon"
+selfreg.page.open_review:
+  en: "Open adjudication…"
+selfreg.page.pending_count:
+  en: "Pending judgments: %{count}"
+selfreg.page.hierarchy_progress:
+  en: "%{name} · %{count}/%{total}"
+selfreg.page.as_soon_as_possible:
+  en: "As soon as possible"
+selfreg.page.reservation_stage:
+  en: "Reservation stage %{count}"
+selfreg.page.deadline:
+  en: "Until %{end} · %{minutes} min remaining"
+selfreg.page.daily_review:
+  en: "Daily review"
+selfreg.page.history_complete:
+  en: "Node completed"
+selfreg.page.history_judgment:
+  en: "Judgment recorded"
+selfreg.page.history_record:
+  en: "Activity recorded"
+selfreg.page.settlement_progress:
+  en: "Policies settled: %{count}/%{total}"
+selfreg.page.settle:
+  en: "Settle…"
+selfreg.page.source_monitor:
+  en: "Monitor"
+selfreg.page.source_external:
+  en: "External source"
+selfreg.page.source_user:
+  en: "Your report or action"
+selfreg.page.definition:
+  en: "Definition"
+selfreg.page.form_name:
+  en: "Name"
+selfreg.page.form_marker:
+  en: "Trigger sign description"
+selfreg.page.form_duration:
+  en: "Duration in minutes (or minutes:seconds)"
+selfreg.page.form_unit:
+  en: "Default unit type label (optional)"
+selfreg.page.form_arities:
+  en: "Hierarchy arities (comma-separated; blank for none)"
+selfreg.page.form_name_error:
+  en: "Enter a name."
+selfreg.page.form_duration_error:
+  en: "Enter a positive duration; seconds must be below 60."
+selfreg.page.form_arities_error:
+  en: "Each hierarchy arity must be a positive integer."
+selfreg.page.form_reservation_none:
+  en: "No reservation"
+selfreg.page.save_chain:
+  en: "Save chain"
+selfreg.page.reservation_config:
+  en: "Reservation stages"
+selfreg.page.single_stage:
+  en: "Single stage"
+selfreg.page.two_stages:
+  en: "Two stages"
+selfreg.page.stage_one:
+  en: "Stage one limit (minutes or minutes:seconds)"
+selfreg.page.stage_two:
+  en: "Stage two limit (blank: as soon as possible)"
+selfreg.page.per_count:
+  en: "Minutes per repetition (optional)"
+selfreg.page.save_reservation:
+  en: "Save reservation definition"
+selfreg.page.save_chain_first:
+  en: "Save the chain first, then save its reservation definition."
+selfreg.page.form_description:
+  en: "Description"
+selfreg.page.form_rule_error:
+  en: "Enter a rule full name and a positive version."
+selfreg.page.new_policy:
+  en: "New policy"
+selfreg.page.evaluate:
+  en: "Evaluate suggestions"
+selfreg.page.tree_title:
+  en: "Lit policies"
+selfreg.page.root:
+  en: "Attach the next policy as a root"
+selfreg.page.empty_policies:
+  en: "No lit policies. Add one from the library."
+selfreg.page.internalized:
+  en: "Accumulated: %{count} days"
+selfreg.page.extinguish:
+  en: "Extinguish…"
+selfreg.page.parent:
+  en: "Use as parent"
+selfreg.page.library:
+  en: "Policy library"
+selfreg.page.join_tree:
+  en: "Join tree"
+selfreg.page.passive:
+  en: "Passive"
+selfreg.page.semi_passive:
+  en: "Semi-passive"
+selfreg.page.active:
+  en: "Active"
+selfreg.page.manual:
+  en: "Manual"
+selfreg.page.automatic:
+  en: "Automatic"
+selfreg.page.automatic_suggestion:
+  en: "Automatic suggestion"
+selfreg.page.rule_name:
+  en: "Policy-check rule full name (set/rule)"
+selfreg.page.rule_version:
+  en: "Rule version"
+selfreg.page.save_policy:
+  en: "Save policy"
+selfreg.page.extinguish_title:
+  en: "Confirm extinguishing"
+selfreg.page.extinguish_explanation:
+  en: "These policies return to the library. Accumulated days are kept."
+selfreg.page.settlement_title:
+  en: "Confirm settlement"
+selfreg.page.explicit_confirmation:
+  en: "Review the suggestion and choose a result yourself."
+selfreg.page.early_settlement:
+  en: "This settles today early. New activity may still occur."
+selfreg.page.evidence_duration:
+  en: "Matched active time: %{duration}"
+selfreg.page.evidence_unknown:
+  en: "Some records are missing or do not cover the evaluation window."
+selfreg.page.dirty:
+  en: "Discard unsaved definition changes?"
+selfreg.page.discard:
+  en: "Discard changes"
+selfreg.page.keep_editing:
+  en: "Keep editing"
+selfreg.page.form_marker_error:
+  en: "Describe the trigger sign."
+selfreg.page.hierarchy_name:
+  en: "Level %{count}, group %{value}"
+selfreg.page.early_settle_action:
+  en: "Settle today early…"
+selfreg.page.parent_selected:
+  en: "Parent for the next policy"

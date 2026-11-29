@@ -1456,7 +1456,7 @@ selfreg.retry:
 nav.selfreg:
   zh-CN: "自控"
 selfreg.tab.focus:
-  zh-CN: "专注"
+  zh-CN: "专注与复盘"
 selfreg.tab.review:
   zh-CN: "复盘"
 selfreg.tab.policies:
@@ -1511,3 +1511,167 @@ settings.selfreg.sources.confirm_enable:
   zh-CN: "启用此外部源？它将接受允许范围内的信号。"
 settings.selfreg.sources.rate_status:
   zh-CN: "速率上限：%{value} 秒内 %{count} 次请求"
+selfreg.page.page_disabled:
+  zh-CN: "请在设置中启用自控协议。"
+selfreg.page.page_error:
+  zh-CN: "加载或保存失败，请在核心可用时重试。"
+selfreg.page.new_chain:
+  zh-CN: "新建链"
+selfreg.page.empty_chains:
+  zh-CN: "暂无链，创建一条链后开始。"
+selfreg.page.goal:
+  zh-CN: "目标声明（可选）"
+selfreg.page.count:
+  zh-CN: "次数（正整数）"
+selfreg.page.open_task:
+  zh-CN: "开放式任务"
+selfreg.page.fixed_task:
+  zh-CN: "固定时长"
+selfreg.page.on_computer:
+  zh-CN: "电脑上"
+selfreg.page.off_computer:
+  zh-CN: "离开电脑"
+selfreg.page.edit:
+  zh-CN: "编辑"
+selfreg.page.complete:
+  zh-CN: "完成并记录节点"
+selfreg.page.abandon:
+  zh-CN: "放弃"
+selfreg.page.open_review:
+  zh-CN: "打开裁决…"
+selfreg.page.pending_count:
+  zh-CN: "待裁决：%{count} 条"
+selfreg.page.hierarchy_progress:
+  zh-CN: "%{name} · 组内 %{count}/%{total}"
+selfreg.page.as_soon_as_possible:
+  zh-CN: "尽快开始"
+selfreg.page.reservation_stage:
+  zh-CN: "预约阶段 %{count}"
+selfreg.page.deadline:
+  zh-CN: "截止 %{end} · 剩余 %{minutes} 分钟"
+selfreg.page.daily_review:
+  zh-CN: "当日复盘"
+selfreg.page.history_complete:
+  zh-CN: "完成节点"
+selfreg.page.history_judgment:
+  zh-CN: "裁决记录"
+selfreg.page.history_record:
+  zh-CN: "协议记录"
+selfreg.page.settlement_progress:
+  zh-CN: "国策已结算：%{count}/%{total}"
+selfreg.page.settle:
+  zh-CN: "结算…"
+selfreg.page.source_monitor:
+  zh-CN: "监视器"
+selfreg.page.source_external:
+  zh-CN: "外部源"
+selfreg.page.source_user:
+  zh-CN: "你的报告或操作"
+selfreg.page.definition:
+  zh-CN: "定义"
+selfreg.page.form_name:
+  zh-CN: "名称"
+selfreg.page.form_marker:
+  zh-CN: "标志说明"
+selfreg.page.form_duration:
+  zh-CN: "时长（分钟，或 分:秒）"
+selfreg.page.form_unit:
+  zh-CN: "默认单元类型标签（可选）"
+selfreg.page.form_arities:
+  zh-CN: "层级元数（英文逗号分隔，留空则不分层）"
+selfreg.page.form_name_error:
+  zh-CN: "请输入名称。"
+selfreg.page.form_duration_error:
+  zh-CN: "请输入正数时长；秒数须小于 60。"
+selfreg.page.form_arities_error:
+  zh-CN: "每级元数须为正整数。"
+selfreg.page.form_reservation_none:
+  zh-CN: "不配置预约"
+selfreg.page.save_chain:
+  zh-CN: "保存链"
+selfreg.page.reservation_config:
+  zh-CN: "预约阶段配置"
+selfreg.page.single_stage:
+  zh-CN: "单级"
+selfreg.page.two_stages:
+  zh-CN: "两级"
+selfreg.page.stage_one:
+  zh-CN: "首阶段期限（分钟或 分:秒）"
+selfreg.page.stage_two:
+  zh-CN: "第二阶段期限（留空表示尽快）"
+selfreg.page.per_count:
+  zh-CN: "每次分钟数（可选，用于参数化倍数）"
+selfreg.page.save_reservation:
+  zh-CN: "保存预约定义"
+selfreg.page.save_chain_first:
+  zh-CN: "请先保存链，再保存其预约定义。"
+selfreg.page.form_description:
+  zh-CN: "说明"
+selfreg.page.form_rule_error:
+  zh-CN: "请输入规则全名和正整数版本。"
+selfreg.page.new_policy:
+  zh-CN: "新建国策"
+selfreg.page.evaluate:
+  zh-CN: "评估建议"
+selfreg.page.tree_title:
+  zh-CN: "已点亮国策"
+selfreg.page.root:
+  zh-CN: "下一项加入为根节点"
+selfreg.page.empty_policies:
+  zh-CN: "暂无已点亮国策，请从国策库加入。"
+selfreg.page.internalized:
+  zh-CN: "累计满足 %{count} 天"
+selfreg.page.extinguish:
+  zh-CN: "熄灭…"
+selfreg.page.parent:
+  zh-CN: "设为父节点"
+selfreg.page.library:
+  zh-CN: "国策库"
+selfreg.page.join_tree:
+  zh-CN: "加入树"
+selfreg.page.passive:
+  zh-CN: "被动"
+selfreg.page.semi_passive:
+  zh-CN: "半被动"
+selfreg.page.active:
+  zh-CN: "主动"
+selfreg.page.manual:
+  zh-CN: "手动"
+selfreg.page.automatic:
+  zh-CN: "自动"
+selfreg.page.automatic_suggestion:
+  zh-CN: "自动建议"
+selfreg.page.rule_name:
+  zh-CN: "国策检查规则全名（规则集/条目）"
+selfreg.page.rule_version:
+  zh-CN: "规则版本"
+selfreg.page.save_policy:
+  zh-CN: "保存国策"
+selfreg.page.extinguish_title:
+  zh-CN: "确认熄灭国策"
+selfreg.page.extinguish_explanation:
+  zh-CN: "以下国策将移回国策库，累计满足天数保留。"
+selfreg.page.settlement_title:
+  zh-CN: "确认结算"
+selfreg.page.explicit_confirmation:
+  zh-CN: "请核对建议，由你选择并确认结果。"
+selfreg.page.early_settlement:
+  zh-CN: "这是提前结算今日，之后仍可能发生新活动。"
+selfreg.page.evidence_duration:
+  zh-CN: "命中活跃时长：%{duration}"
+selfreg.page.evidence_unknown:
+  zh-CN: "部分记录缺失或未覆盖评估窗口。"
+selfreg.page.dirty:
+  zh-CN: "是否放弃尚未保存的定义更改？"
+selfreg.page.discard:
+  zh-CN: "放弃更改"
+selfreg.page.keep_editing:
+  zh-CN: "继续编辑"
+selfreg.page.form_marker_error:
+  zh-CN: "请填写标志说明。"
+selfreg.page.hierarchy_name:
+  zh-CN: "第 %{count} 级，第 %{value} 组"
+selfreg.page.early_settle_action:
+  zh-CN: "提前结算…"
+selfreg.page.parent_selected:
+  zh-CN: "下一项国策的父节点"

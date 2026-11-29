@@ -1724,7 +1724,7 @@ impl Widgets<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{
         app::{
@@ -1734,7 +1734,7 @@ mod tests {
         text_scale::TextScale,
     };
 
-    fn shell() -> AppShell<()> {
+    pub(in crate::app::shell) fn shell() -> AppShell<()> {
         use crate::{
             model::fixture,
             text_scale::{LiveTextScale, TextScaleSource},
@@ -1786,6 +1786,7 @@ mod tests {
             week: crate::model::WeekPage::new(),
             settings: crate::model::SettingsPage::new(),
             selfreg: Default::default(),
+            selfreg_view: Default::default(),
             selfreg_settings: Default::default(),
             selfreg_inputs: Default::default(),
             settings_retention_select: None,

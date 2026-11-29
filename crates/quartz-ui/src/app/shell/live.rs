@@ -434,6 +434,7 @@ impl AppShell {
             }
             super::Page::Week => self.open_week_page(cx),
             super::Page::Rules => self.open_rules_page(cx),
+            super::Page::SelfReg => self.open_selfreg_page(cx),
             super::Page::Settings => self.open_settings_page(cx),
         }
         cx.notify();

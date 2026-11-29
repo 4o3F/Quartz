@@ -1,0 +1,298 @@
+use super::super::timeline::tests::shell;
+use super::*;
+fn id(number: u8) -> wire::ProtocolObjectId {
+    format!("00000000-0000-4000-8000-{number:012}")
+        .parse()
+        .expect("id")
+}
+fn uuid() -> wire::SelfregRequestUuid {
+    wire::SelfregRequestUuid(id(9).0)
+}
+fn enabled() -> AppShell<()> {
+    let mut shell = shell();
+    shell
+        .selfreg_settings
+        .apply_settings(wire::SelfregSettings {
+            enabled: wire::SelfregEnabled::Enabled,
+            ..Default::default()
+        });
+    shell.selfreg.snapshot=Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));
+    shell
+}
+fn chain() -> wire::FocusObjectState {
+    let mut form = ChainForm::new(id(1), id(2));
+    form.name = "Research".into();
+    form.marker = "At desk".into();
+    form.task = TaskMode::Open;
+    wire::FocusObjectState {
+        definition: decode(&wire::FocusDefinition::Chain {
+            definition: form.definition().expect("definition"),
+        })
+        .expect("view"),
+        generation: wire::ChainGeneration(2),
+        node_number: 3,
+        phase: wire::FocusPhase::Ready,
+        archived: false,
+        pending: vec![],
+        precedents: vec![],
+        hierarchy: vec![],
+        history_complete: true,
+    }
+}
+#[test]
+fn navigation_and_tabs_follow_enabled_state() {
+    let mut shell = enabled();
+    assert!(shell.nav_pages().any(|page| page == Page::SelfReg));
+    shell.select_selfreg_tab(Tab::Policies);
+    assert_eq!(shell.selfreg_view.tab, Tab::Policies);
+    shell.select_selfreg_tab(Tab::Focus);
+    assert_eq!(shell.selfreg_view.tab, Tab::Focus);
+    shell
+        .selfreg_settings
+        .apply_settings(wire::SelfregSettings::default());
+    assert!(!shell.nav_pages().any(|page| page == Page::SelfReg));
+    assert!(
+        shell
+            .focus_write(&id(1), FocusAction::Start, uuid())
+            .is_none()
+    );
+}
+#[test]
+fn chain_actions_use_current_version_goal_and_exact_session() {
+    let mut shell = enabled();
+    shell.selfreg.chains.push(chain());
+    shell
+        .selfreg_view
+        .goal_values
+        .insert(id(1), "Finish replay tests".into());
+    let Some(Write::Start(request)) = shell.focus_write(&id(1), FocusAction::Start, uuid()) else {
+        panic!("start")
+    };
+    assert_eq!(request.goal.as_deref(), Some("Finish replay tests"));
+    assert_eq!(request.expected_version, wire::SelfregVersion(1));
+    shell.selfreg.chains.first_mut().expect("chain").phase = wire::FocusPhase::Running {
+        task: wire::FocusTaskState {
+            session_uuid: uuid(),
+            started_at: 0,
+            deadline: None,
+            goal: None,
+            unit_type: None,
+            task: wire::FocusTaskSpecView::Open,
+        },
+    };
+    let Some(Write::Complete(request)) = shell.focus_write(&id(1), FocusAction::Complete, uuid())
+    else {
+        panic!("complete")
+    };
+    assert!(matches!(
+        request.target,
+        wire::FocusActivityRef::Task {
+            generation: wire::ChainGeneration(2),
+            ..
+        }
+    ));
+    assert!(matches!(
+        shell.focus_write(&id(1), FocusAction::Report, uuid()),
+        Some(Write::Report(_))
+    ));
+    assert!(matches!(
+        shell.focus_write(&id(1), FocusAction::Abandon, uuid()),
+        Some(Write::Abandon(_))
+    ));
+    assert!(
+        shell
+            .focus_write(&id(1), FocusAction::Start, uuid())
+            .is_none()
+    );
+}
+#[test]
+fn reservation_actions_preserve_count_stage_and_generation() {
+    let mut shell = enabled();
+    let mut form = ChainForm::new(id(1), id(2));
+    form.reservation = ReservationMode::Two;
+    form.stage_one = "14:30".into();
+    form.per_count = "5".into();
+    let reservation = form.reservation_definition().expect("reservation");
+    assert_eq!(
+        reservation
+            .stages
+            .first()
+            .expect("stage")
+            .within_ms
+            .expect("limit")
+            .get(),
+        870000
+    );
+    assert!(
+        reservation
+            .stages
+            .get(1)
+            .expect("stage")
+            .within_ms
+            .is_none()
+    );
+    let mut state = chain();
+    state.definition = decode(&wire::FocusDefinition::Reservation {
+        definition: reservation,
+    })
+    .expect("view");
+    shell.selfreg.chains.push(state);
+    shell.selfreg_view.count_values.insert(id(2), "3".into());
+    let Some(Write::Reserve(request)) = shell.focus_write(&id(2), FocusAction::Reserve, uuid())
+    else {
+        panic!("reserve")
+    };
+    assert_eq!(request.count.expect("count").get(), 3);
+    shell.selfreg.chains.first_mut().expect("reservation").phase = wire::FocusPhase::Waiting {
+        reservation: wire::FocusReservationState {
+            issued_by: uuid(),
+            generation: wire::ChainGeneration(2),
+            stage: 0,
+            deadline: Some(870000),
+            count: None,
+        },
+    };
+    let Some(Write::Immediate(request)) = shell.focus_write(&id(2), FocusAction::Immediate, uuid())
+    else {
+        panic!("immediate")
+    };
+    assert_eq!(request.stage, 0);
+    assert_eq!(request.generation, wire::ChainGeneration(2));
+}
+#[test]
+fn definitions_reject_empty_names_and_invalid_durations() {
+    let mut form = ChainForm::new(id(1), id(2));
+    assert_eq!(
+        form.definition().expect_err("name"),
+        Msg::SelfregFormNameError
+    );
+    form.name = "Research".into();
+    form.marker = "At desk".into();
+    form.duration = "0".into();
+    assert_eq!(
+        form.definition().expect_err("duration"),
+        Msg::SelfregFormDurationError
+    );
+    for value in ["-1", "1:60", "abc", "18446744073709551615"] {
+        assert!(forms::minutes(value).is_none(), "{value}");
+    }
+    form.duration = "25".into();
+    form.arities = "3,0".into();
+    assert_eq!(
+        form.definition().expect_err("arity"),
+        Msg::SelfregFormAritiesError
+    );
+    form.arities = "2,4".into();
+    assert!(form.definition().is_ok());
+    let mut policy = PolicyForm::new(id(3));
+    policy.name = "Walk".into();
+    policy.evaluation = Evaluation::Automatic;
+    assert_eq!(
+        policy.definition().expect_err("reference"),
+        Msg::SelfregFormRuleError
+    );
+    policy.rule_name = "user.checks/walk".into();
+    assert!(policy.definition().is_ok());
+}
+#[test]
+fn daily_limit_and_extinguish_confirmation_use_the_preview_ticket() {
+    let mut shell = enabled();
+    shell.selfreg_view.policies.lit_today = true;
+    assert!(shell.light_write(id(3), uuid()).is_none());
+    shell.selfreg_view.policies.version = wire::SelfregVersion(1);
+    assert!(shell.selfreg_view.policies.accept_preview(
+        id(3),
+        wire::PolicyPreviewExtinguishResponse {
+            token: wire::SelfregPreviewToken("preview".into()),
+            policies: vec![id(3), id(4)],
+            version: wire::SelfregVersion(1)
+        },
+        100
+    ));
+    shell.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
+    let Some(Write::Extinguish(request)) = shell.extinguish_write(uuid(), 101) else {
+        panic!("extinguish")
+    };
+    assert_eq!(request.preview_token.0, "preview");
+    assert_eq!(request.confirmation, wire::UserConfirmation::Confirmed);
+    assert!(shell.extinguish_write(uuid(), 600100).is_none());
+}
+#[test]
+fn compact_tree_indentation_is_bounded_at_six_levels() {
+    assert_eq!(
+        super::super::rules::tree_indent(7),
+        super::super::rules::tree_indent(6)
+    );
+    let sizes = shell().tokens.metrics().shell_sizes();
+    let layout = crate::layout::ShellLayout::resolve(
+        640.,
+        crate::layout::NavLayout::Expanded,
+        crate::layout::PanelState::Closed,
+        &sizes,
+    );
+    assert_eq!(layout.nav, crate::layout::NavLayout::Rail);
+    assert!(super::super::rules::tree_indent(usize::MAX) < 640. - 48. - 360.);
+}
+
+#[test]
+fn saving_chain_keeps_pending_reservation_changes_dirty() {
+    let mut form = ChainForm::new(id(1), id(2));
+    form.name = "Research".into();
+    form.marker = "Desk".into();
+    form.reservation = ReservationMode::Two;
+    form.stage_one = "14:30".into();
+    form.original = Some(form.definition().expect("chain"));
+    assert!(form.dirty());
+    form.reservation_original = Some(form.reservation_definition().expect("reservation"));
+    assert!(!form.dirty());
+    form.stage_one = "12:00".into();
+    assert!(form.dirty());
+}
+#[test]
+fn editing_preserves_subsecond_durations() {
+    let mut form = ChainForm::new(id(1), id(2));
+    form.name = "Research".into();
+    form.marker = "Desk".into();
+    let mut definition = form.definition().expect("chain");
+    definition.task = wire::FocusTaskSpec::Fixed {
+        duration_ms: std::num::NonZeroU64::new(90001).expect("duration"),
+    };
+    let edited = ChainForm::edit(definition.clone(), None, id(2));
+    assert_eq!(edited.definition().expect("roundtrip"), definition);
+}
+
+#[test]
+fn stale_preview_version_cannot_extinguish_a_new_snapshot() {
+    let mut shell = enabled();
+    shell.selfreg_view.policies.version = wire::SelfregVersion(1);
+    assert!(shell.selfreg_view.policies.accept_preview(
+        id(3),
+        wire::PolicyPreviewExtinguishResponse {
+            token: wire::SelfregPreviewToken("ticket".into()),
+            policies: vec![id(3)],
+            version: wire::SelfregVersion(1)
+        },
+        100
+    ));
+    shell.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
+    shell.selfreg.snapshot.as_mut().expect("snapshot").version = wire::SelfregVersion(2);
+    assert!(shell.extinguish_write(uuid(), 101).is_none());
+}
+
+#[test]
+fn policy_tree_keyboard_navigation_opens_and_closes_the_selected_review() {
+    let mut shell = enabled();
+    shell.select_selfreg_tab(Tab::Policies);
+    let row:wire::PolicyTreeRow=serde_json::from_value(serde_json::json!({"policy":{"definition":{"version":1,"id":"00000000-0000-4000-8000-000000000003","name":"Walk","description":"Walk daily","kind":"active","evaluation":{"kind":"manual"}},"configuration_version":1,"generation":1,"parent":null,"lit":true,"archived":false,"internalized_days":4},"depth":0})).expect("row");
+    shell.selfreg_view.policies.rows.push(row);
+    assert!(shell.selfreg_tree_key("down"));
+    assert_eq!(shell.selfreg_view.tree_selected, Some(id(3)));
+    assert!(shell.selfreg_tree_key("enter"));
+    assert!(matches!(
+        shell.selfreg_view.panel,
+        Some(PolicyPanel::Settle(_))
+    ));
+    assert!(shell.selfreg_tree_key("escape"));
+    assert!(shell.selfreg_view.panel.is_none());
+    assert!(shell.selfreg_view.parent.is_none());
+}

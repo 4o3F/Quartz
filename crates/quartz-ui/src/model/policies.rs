@@ -54,6 +54,19 @@ impl PoliciesPage {
         });
         true
     }
+    pub fn preview_policies(&self) -> Option<&[wire::ProtocolObjectId]> {
+        self.preview
+            .as_ref()
+            .map(|p| p.response.policies.as_slice())
+    }
+    pub fn can_extinguish(&self, policy: &wire::ProtocolObjectId, now: i64) -> bool {
+        self.preview.as_ref().is_some_and(|p| {
+            &p.policy == policy
+                && p.response.version == self.version
+                && now >= p.requested_at
+                && now.saturating_sub(p.requested_at) < 600_000
+        })
+    }
     pub fn extinguish_request(
         &self,
         request_uuid: wire::SelfregRequestUuid,

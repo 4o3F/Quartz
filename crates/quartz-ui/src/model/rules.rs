@@ -172,10 +172,17 @@ impl RuleTreeNode {
 }
 
 /// One row of the flattened tree in preorder traversal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FlatTreeRow<'a> {
-    pub(crate) node: &'a RuleTreeNode,
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FlatTreeRow<'a, Node = RuleTreeNode> {
+    pub(crate) node: &'a Node,
     pub(crate) depth: usize,
+}
+
+impl<Node> Copy for FlatTreeRow<'_, Node> {}
+impl<Node> Clone for FlatTreeRow<'_, Node> {
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
 /// Mapped forest of rule sets across loaded rule families.

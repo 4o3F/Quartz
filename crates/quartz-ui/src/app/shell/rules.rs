@@ -95,6 +95,10 @@ enum BadgeTone {
     Critical,
 }
 
+pub(super) fn tree_indent(depth: usize) -> f32 {
+    f32::from(u16::try_from(depth.min(MAX_INDENT_DEPTH)).unwrap_or(0)) * TREE_INDENT_STEP
+}
+
 impl AppShell {
     /// Starts loading the rule-set tree when opening the Rules page.
     pub(super) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
@@ -868,8 +872,7 @@ impl AppShell {
         let space = &ui.metrics.space;
         let selected = self.rules.selected_key() == Some(node.key.as_str());
         let effective = node.enablement.is_effective();
-        let clamped_depth = row.depth.min(MAX_INDENT_DEPTH);
-        let indent = f32::from(u16::try_from(clamped_depth).unwrap_or(0)) * TREE_INDENT_STEP;
+        let indent = tree_indent(row.depth);
         let row_height = px(TREE_ROW_MIN_HEIGHT);
         let title_color = if effective {
             palette.text_primary

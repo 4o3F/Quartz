@@ -8,6 +8,7 @@ mod live;
 mod live_details;
 mod nav;
 mod pending;
+mod policy_tree;
 #[cfg(feature = "preview")]
 mod preview;
 mod progress;
@@ -15,6 +16,7 @@ mod ranking;
 mod rule_editor;
 mod rule_import;
 mod rules;
+mod selfreg;
 mod settings;
 mod stat_grid;
 mod timeline;
@@ -64,12 +66,13 @@ pub(crate) enum Page {
     Today,
     Week,
     Rules,
+    SelfReg,
     Settings,
 }
 
 impl Page {
     /// Pages listed at the top of the navigation; settings sits at the bottom.
-    const NAV_ITEMS: [Self; 3] = [Self::Today, Self::Week, Self::Rules];
+    const NAV_ITEMS: [Self; 4] = [Self::Today, Self::Week, Self::Rules, Self::SelfReg];
 
     /// Navigation icon.
     const fn icon(self) -> IconName {
@@ -77,6 +80,7 @@ impl Page {
             Self::Today => IconName::Calendar,
             Self::Week => IconName::CalendarRange,
             Self::Rules => IconName::Tag,
+            Self::SelfReg => IconName::Shield,
             Self::Settings => IconName::Settings,
         }
     }
@@ -87,6 +91,7 @@ impl Page {
             Self::Today => Msg::NavToday,
             Self::Week => Msg::NavWeek,
             Self::Rules => Msg::NavRules,
+            Self::SelfReg => Msg::NavSelfreg,
             Self::Settings => Msg::NavSettings,
         }
     }
@@ -97,6 +102,7 @@ impl Page {
             Self::Today => "nav-today",
             Self::Week => "nav-week",
             Self::Rules => "nav-rules",
+            Self::SelfReg => "nav-selfreg",
             Self::Settings => "nav-settings",
         }
     }
@@ -309,6 +315,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     week: crate::model::WeekPage,
     settings: crate::model::SettingsPage,
     selfreg: crate::model::selfreg::SelfRegPage,
+    selfreg_view: selfreg::View,
     selfreg_settings: crate::model::selfreg::settings::SelfregSettingsCard,
     selfreg_inputs: settings::selfreg::SelfregInputs,
     settings_language_select: Option<
@@ -425,6 +432,7 @@ impl AppShell {
             week: crate::model::WeekPage::new(),
             settings: crate::model::SettingsPage::new(),
             selfreg: Default::default(),
+            selfreg_view: Default::default(),
             selfreg_settings: Default::default(),
             selfreg_inputs: Default::default(),
             settings_language_select: None,
@@ -579,6 +587,17 @@ impl AppShell {
     }
 
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == Page::SelfReg && self.selfreg_view.busy {
+            return;
+        }
+        if page == Page::SelfReg && !self.selfreg_visible() {
+            return;
+        }
+        if self.page == Page::SelfReg && page != self.page && self.selfreg_view.dirty {
+            self.selfreg_view.leave = Some(page);
+            cx.notify();
+            return;
+        }
         if self.page != page {
             if self.page == Page::Rules && self.rule_editor.is_open() {
                 match self
@@ -607,6 +626,9 @@ impl AppShell {
                 }
                 self.close_rule_import_silently();
             }
+            if self.page == Page::SelfReg && page != self.page {
+                self.selfreg_view.panel = None;
+            }
             self.page = page;
             self.hover = None;
             self.pan = None;
@@ -620,6 +642,9 @@ impl AppShell {
             }
             if page == Page::Week {
                 self.open_week_page(cx);
+            }
+            if page == Page::SelfReg {
+                self.open_selfreg_page(cx);
             }
             if page == Page::Settings {
                 self.open_settings_page(cx);
@@ -658,6 +683,7 @@ impl Render for AppShell {
         self.sync_unclassified_search_input_if_needed(window, cx);
         self.sync_annotation_inputs_if_needed(window, cx);
         self.sync_settings_selects_if_needed(window, cx);
+        self.sync_selfreg_inputs(window, cx);
         let (font_family, mode) = {
             let theme = cx.theme();
             (theme.font_family.clone(), theme.mode)
@@ -675,6 +701,7 @@ impl Render for AppShell {
             Page::Today => self.render_today(&ui, &frame, cx).into_any_element(),
             Page::Week => self.render_week(&ui, &frame, cx).into_any_element(),
             Page::Rules => self.render_rules(&ui, &frame, cx).into_any_element(),
+            Page::SelfReg => self.render_selfreg(&ui, &frame, cx).into_any_element(),
             Page::Settings => self.render_settings(&ui, &frame, cx).into_any_element(),
         };
         let suppress_tooltip = self.segment_menu.is_some()
@@ -685,7 +712,8 @@ impl Render for AppShell {
             (Page::Today, PanelPlacement::Closed | PanelPlacement::Beside, false) => {
                 self.render_tooltip(&ui)
             }
-            (Page::Today, _, _) | (Page::Week | Page::Rules | Page::Settings, _, _) => None,
+            (Page::Today, _, _)
+            | (Page::Week | Page::Rules | Page::SelfReg | Page::Settings, _, _) => None,
         };
         let segment_menu = (self.page == Page::Today)
             .then(|| self.render_segment_context_menu(&ui, cx))
@@ -716,6 +744,24 @@ impl Render for AppShell {
             .size_full()
             .track_focus(&self.root_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if this.page == Page::SelfReg && this.selfreg_tree_key(&event.keystroke.key) {
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                if this.page == Page::SelfReg
+                    && event.keystroke.modifiers.control
+                    && matches!(event.keystroke.key.as_str(), "pageup" | "pagedown")
+                {
+                    this.select_selfreg_tab(if this.selfreg_view.tab == selfreg::Tab::Focus {
+                        selfreg::Tab::Policies
+                    } else {
+                        selfreg::Tab::Focus
+                    });
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.handle_selfreg_key(event, cx) {
                     cx.stop_propagation();
                     return;
@@ -781,6 +827,7 @@ impl Render for AppShell {
             .children(tooltip.map(deferred))
             .children(segment_menu.map(deferred))
             .children(self.render_source_dialog(&ui, cx).map(deferred))
+            .children(self.render_policy_panel(&ui, cx).map(deferred))
     }
 }
 

@@ -63,6 +63,7 @@ impl AppShell {
     fn accept_selfreg_settings(&mut self, values: wire::SelfregSettings, cx: &mut Context<Self>) {
         let enabled = bool::from(values.enabled);
         self.selfreg_settings.apply_settings(values);
+        self.on_selfreg_snapshot(cx);
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
@@ -221,6 +222,7 @@ impl AppShell {
             self.selfreg_settings.sources_loading = false;
         }
         self.selfreg.apply_snapshot(snapshot);
+        self.on_selfreg_snapshot(cx);
         cx.notify();
     }
     pub(crate) fn selfreg_conflict(&mut self, cx: &mut Context<Self>) {
