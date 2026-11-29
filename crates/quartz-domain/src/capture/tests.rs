@@ -1261,7 +1261,7 @@ fn excluded_fields_system_signals_and_policy_boundaries_are_sanitized() {
 
 #[test]
 fn deadline_scheduler_expiration_cancellation_empty_and_clock_recalculation() {
-    let mut deadlines = DeadlineScheduler::default();
+    let mut deadlines = DeadlineScheduler::<DeadlineKind>::default();
     assert_eq!(deadlines.next(at(0)).expect("valid timer deadline"), None);
     deadlines.register(TimedPolicyKind::Pause, Deadline::Utc(utc(100)));
     deadlines.register(TimedPolicyKind::KeepTiming, Deadline::Mono(mono(200)));

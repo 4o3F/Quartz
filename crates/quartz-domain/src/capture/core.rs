@@ -88,7 +88,7 @@ pub struct CaptureCore {
     epoch: Option<SnapshotEpoch>,
     windows: WindowInstances,
     window_registrations: WindowRegistrations,
-    deadlines: DeadlineScheduler,
+    deadlines: DeadlineScheduler<DeadlineKind>,
     timed: super::timed::TimedStates,
     persisted_deadlines: BTreeSet<SchedulerKind>,
 }
@@ -108,7 +108,7 @@ impl CaptureCore {
             .map_err(|source| StartCaptureError { source })?;
         let mut ids = IdAllocator::default();
         let clock = ClockSegment::new(run, at, &mut ids);
-        let mut deadlines = DeadlineScheduler::default();
+        let mut deadlines = DeadlineScheduler::<DeadlineKind>::default();
         deadlines.register(
             SchedulerKind::Maintenance,
             Deadline::Mono(clock.maintenance_deadline),

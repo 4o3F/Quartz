@@ -3,6 +3,7 @@
 pub(crate) mod annotation;
 mod capture_loop;
 mod database_loop;
+mod deadlines;
 mod main_queue;
 pub(crate) use main_queue::MainReceiver;
 use main_queue::{MainChannel, MainSender};
