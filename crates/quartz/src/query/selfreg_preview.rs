@@ -44,6 +44,7 @@ pub(crate) struct Job {
     applications: BTreeMap<String, wire::PrecedentEntitySummary>,
     domains: BTreeMap<String, wire::PrecedentEntitySummary>,
     tasks: BTreeSet<String>,
+    usage: BTreeMap<String, (rules::PrecedentUsage, i64)>,
 }
 enum Stage {
     Read(Box<Pipeline>),
@@ -98,9 +99,16 @@ impl Job {
                 return Err(e.into());
             }
         };
+        let scan_start = input
+            .windows
+            .iter()
+            .map(|w| w.start)
+            .min()
+            .unwrap_or(input.range.start)
+            .min(input.range.start);
         let scan = QueryRange {
-            start: input.range.start,
-            end: next_day(input.range.start, input.range.end),
+            start: scan_start,
+            end: next_day(scan_start, input.range.end),
         };
         let stage = Stage::Read(Box::new(Pipeline::new(
             scan,
@@ -116,6 +124,7 @@ impl Job {
             applications: Default::default(),
             domains: Default::default(),
             tasks: Default::default(),
+            usage: Default::default(),
         })
     }
     pub(crate) fn ready(&self) -> Arc<AtomicBool> {
@@ -203,7 +212,7 @@ impl Job {
             .compiled
             .as_ref()
             .ok_or(RunQueryError::InvalidRuleEntry)?;
-        let RuleBody::Precedent { mode, when } = &self
+        let RuleBody::Precedent { mode, when, caps } = &self
             .input
             .rule
             .as_ref()
@@ -269,6 +278,9 @@ impl Job {
                 continue;
             }
             let mut boundaries = BTreeSet::from([start, end]);
+            if start < self.input.range.start && self.input.range.start < end {
+                boundaries.insert(self.input.range.start);
+            }
             for row in &rows {
                 let a = row.start_utc_ms.max(start);
                 let b = row.end_utc_ms.min(end);
@@ -310,10 +322,24 @@ impl Job {
                     }
                     continue;
                 }
-                let duration_ms = segment
+                let duration_ms: u64 = segment
                     .duration_within(range)
                     .try_into()
                     .map_err(|_| RunQueryError::InvalidRange)?;
+                let (usage, last_end) = self.usage.entry(window.task.clone()).or_default();
+                if *last_end != range.start {
+                    usage.interrupt();
+                }
+                let allowed_ms = usage.consume(caps.unwrap_or_default(), duration_ms);
+                *last_end = range.end;
+                if range.end <= self.input.range.start {
+                    continue;
+                }
+                self.input.response.capped_duration_ms += duration_ms.saturating_sub(allowed_ms);
+                if allowed_ms == 0 {
+                    continue;
+                }
+                let duration_ms = allowed_ms;
                 self.input.response.matched_duration_ms += duration_ms;
                 self.input.response.matched_segments += 1;
                 self.tasks.insert(window.task.clone());

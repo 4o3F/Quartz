@@ -132,6 +132,7 @@ impl LadderEvidence {
                 Some(ScopeCandidate {
                     scope,
                     rule: wire::PrecedentMachineRule {
+                        caps: None,
                         id: rule_id.into(),
                         label: rule_id.into(),
                         priority: None,
@@ -260,6 +261,19 @@ impl AdjudicatePanel {
         self.scope = scope;
         self.preview = None;
         true
+    }
+    pub fn set_caps(&mut self, caps: Option<wire::PrecedentCaps>) {
+        for candidate in &mut self.candidates {
+            candidate.rule.caps = caps;
+        }
+        if let PrecedentDraft::New {
+            machine_condition: Some(rule),
+            ..
+        } = &mut self.precedent
+        {
+            rule.caps = caps;
+        }
+        self.preview = None;
     }
     pub fn text_only(&mut self) {
         if let PrecedentDraft::New {
@@ -409,6 +423,7 @@ mod tests {
                 .map(|scope| ScopeCandidate {
                     scope: *scope,
                     rule: wire::PrecedentMachineRule {
+                        caps: None,
                         id: "research".into(),
                         label: "Research".into(),
                         priority: None,

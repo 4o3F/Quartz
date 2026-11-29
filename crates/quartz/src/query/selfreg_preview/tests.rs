@@ -14,6 +14,7 @@ fn input(
             priority: 500,
             builtin: None,
             body: RuleBody::Precedent {
+                caps: None,
                 mode: rules::MatchMode::All,
                 when: conditions,
             },
@@ -33,6 +34,7 @@ fn input(
             scope: wire::PrecedentScope::Application,
             days: 30,
             matched_duration_ms: 0,
+            capped_duration_ms: 0,
             matched_tasks: 0,
             matched_segments: 0,
             missing_facts: 0,
@@ -196,4 +198,99 @@ fn application_identity_conditions_are_explicit_in_entity_summaries() {
     assert_eq!(response.matched_duration_ms, 1000);
     assert_eq!(response.application_summaries[0].name, "app-1.exe");
     assert!(response.application_summaries[0].explicitly_mentioned);
+}
+
+#[test]
+fn continuous_cumulative_and_combined_caps_clip_each_task_independently() {
+    for (continuous, cumulative, expected) in [
+        (Some(1500), None, 3000),
+        (None, Some(2000), 4000),
+        (Some(2500), Some(1000), 2000),
+    ] {
+        let mut fixture = QueryFixture::new(8);
+        let start = fixture.start;
+        let mut prepared = input(
+            &mut fixture,
+            vec![condition(Field::ExeName, Operator::Regex, ".*")],
+            vec![
+                TaskWindow {
+                    start,
+                    end: start + 4000,
+                    task: "first".into(),
+                },
+                TaskWindow {
+                    start: start + 4000,
+                    end: start + 8000,
+                    task: "second".into(),
+                },
+            ],
+        );
+        if let RuleBody::Precedent { caps, .. } = &mut prepared.rule.as_mut().expect("rule").body {
+            *caps = Some(rules::PrecedentCaps {
+                continuous_ms: continuous.and_then(std::num::NonZeroU64::new),
+                cumulative_ms: cumulative.and_then(std::num::NonZeroU64::new),
+            });
+        }
+        let result = run(&mut fixture, prepared);
+        assert_eq!(result.matched_duration_ms, expected);
+        assert_eq!(result.capped_duration_ms, 8000 - expected);
+        assert_eq!(result.matched_tasks, 2);
+        assert_eq!(
+            result.samples.iter().map(|s| s.duration_ms).sum::<u64>(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn caps_resume_continuous_budget_after_a_nonmatching_piece_but_retain_total() {
+    let mut fixture = QueryFixture::new(6);
+    let start = fixture.start;
+    let mut prepared = input(
+        &mut fixture,
+        vec![condition(
+            Field::ExeName,
+            Operator::Regex,
+            "app-[1245]\\.exe",
+        )],
+        vec![TaskWindow {
+            start,
+            end: start + 6000,
+            task: "one".into(),
+        }],
+    );
+    if let RuleBody::Precedent { caps, .. } = &mut prepared.rule.as_mut().expect("rule").body {
+        *caps = Some(rules::PrecedentCaps {
+            continuous_ms: std::num::NonZeroU64::new(1500),
+            cumulative_ms: std::num::NonZeroU64::new(3000),
+        });
+    }
+    let result = run(&mut fixture, prepared);
+    assert_eq!(result.matched_duration_ms, 2500);
+    assert_eq!(result.capped_duration_ms, 1500);
+}
+
+#[test]
+fn preview_counts_session_usage_before_the_visible_preview_start() {
+    let mut fixture = QueryFixture::new(8);
+    let start = fixture.start;
+    let mut prepared = input(
+        &mut fixture,
+        vec![condition(Field::ExeName, Operator::Regex, ".*")],
+        vec![TaskWindow {
+            start,
+            end: start + 8000,
+            task: "one".into(),
+        }],
+    );
+    prepared.range.start = start + 4000;
+    if let RuleBody::Precedent { caps, .. } = &mut prepared.rule.as_mut().expect("rule").body {
+        *caps = Some(rules::PrecedentCaps {
+            continuous_ms: None,
+            cumulative_ms: std::num::NonZeroU64::new(5000),
+        });
+    }
+    let result = run(&mut fixture, prepared);
+    assert_eq!(result.matched_duration_ms, 1000);
+    assert_eq!(result.capped_duration_ms, 3000);
 }

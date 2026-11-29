@@ -266,9 +266,19 @@ pub struct SelfregCondition {
     #[serde(default)]
     pub negate: bool,
 }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrecedentCaps {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuous_ms: Option<NonZeroU64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cumulative_ms: Option<NonZeroU64>,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrecedentMachineRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caps: Option<PrecedentCaps>,
     pub id: String,
     pub label: String,
     pub priority: Option<i32>,
@@ -469,6 +479,8 @@ pub struct SelfregConditionView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 
 pub struct PrecedentMachineRuleView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caps: Option<PrecedentCaps>,
     pub id: String,
     pub label: String,
     pub priority: Option<i32>,
@@ -716,6 +728,8 @@ pub struct FocusPreviewAllowResponse {
     pub scope: PrecedentScope,
     pub days: u32,
     pub matched_duration_ms: u64,
+    #[serde(default)]
+    pub capped_duration_ms: u64,
     pub matched_tasks: u64,
     #[serde(default)]
     pub matched_segments: u64,

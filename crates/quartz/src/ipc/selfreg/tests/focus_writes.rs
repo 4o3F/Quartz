@@ -277,17 +277,25 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
     )
     .await;
     let suspect = report(&mut client, &data, 920).await;
-    let mut allow = json!({"request_uuid":request(921),"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(machine())),"scope":"application"});
+    let mut capped_machine = machine();
+    capped_machine["caps"] = json!({"continuous_ms":60000,"cumulative_ms":120000});
+    let mut allow = json!({"request_uuid":request(921),"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(capped_machine.clone())),"scope":"application"});
     rejected(
         rpc(&mut client, 921, wire::Op::FocusJudgeAllow, allow.clone()).await,
         wire::ErrorKind::BadRequest,
     );
-    let response=ok(rpc(&mut client,922,wire::Op::FocusPreviewAllow,json!({"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(machine())),"scope":"application"})).await);
+    let response=ok(rpc(&mut client,922,wire::Op::FocusPreviewAllow,json!({"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(capped_machine.clone())),"scope":"application"})).await);
     allow["preview_token"] = response["token"].clone();
     let mut changed = allow.clone();
     changed["precedent"]["machine_condition"]["when"][0]["value"] = json!("other.exe");
     rejected(
         rpc(&mut client, 923, wire::Op::FocusJudgeAllow, changed).await,
+        wire::ErrorKind::SelfregPreviewStale,
+    );
+    let mut changed_caps = allow.clone();
+    changed_caps["precedent"]["machine_condition"]["caps"]["continuous_ms"] = json!(120000);
+    rejected(
+        rpc(&mut client, 9231, wire::Op::FocusJudgeAllow, changed_caps).await,
         wire::ErrorKind::SelfregPreviewStale,
     );
     let mut generation = allow.clone();
@@ -317,6 +325,27 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
     .await);
     assert!(state["state"]["precedents"][0]["machine_condition"].is_object());
     assert_eq!(state["state"]["pending"], json!([]));
+    let data = data.lock().expect("data");
+    let snapshot = data.rules.snapshots().load();
+    let reference = state["state"]["precedents"][0]["machine_condition"]
+        .as_object()
+        .expect("reference");
+    let explanation = format!(
+        "{}@{}",
+        reference["full_name"].as_str().expect("name"),
+        reference["version"].as_u64().expect("version")
+    )
+    .parse()
+    .expect("identity");
+    let binding = quartz_domain::rules::registry::PrecedentBinding::new(1, 0).expect("binding");
+    let rule = snapshot
+        .precedents(binding)
+        .expect("precedents")
+        .rule(&explanation)
+        .expect("stored rule");
+    assert!(
+        matches!(&rule.body, quartz_domain::rules::RuleBody::Precedent { caps: Some(caps), .. } if caps.continuous_ms.expect("cap").get() == 60000 && caps.cumulative_ms.expect("cap").get() == 120000)
+    );
 }
 
 #[tokio::test]

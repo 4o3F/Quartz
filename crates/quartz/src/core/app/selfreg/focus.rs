@@ -202,6 +202,12 @@ pub(crate) fn machine(
         priority: priority as u16,
         builtin: None,
         body: RuleBody::Precedent {
+            caps: value
+                .caps
+                .as_ref()
+                .map(decode::<rules::PrecedentCaps>)
+                .transpose()?
+                .filter(|caps| !caps.is_empty()),
             mode: decode(&value.mode)?,
             when: value
                 .when
@@ -565,6 +571,7 @@ impl Selfreg {
                 scope: request.scope,
                 days: 30,
                 matched_duration_ms: 0,
+                capped_duration_ms: 0,
                 matched_tasks: 0,
                 matched_segments: 0,
                 missing_facts: 0,

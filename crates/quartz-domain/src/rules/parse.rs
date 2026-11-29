@@ -763,7 +763,7 @@ impl Check<'_> {
         let mut keys = vec!["label", "priority"];
         keys.push(if section == "rule" { "id" } else { "target" });
         match kind {
-            RuleKind::Precedent => keys.extend(["match", "when"]),
+            RuleKind::Precedent => keys.extend(["match", "when", "caps"]),
             RuleKind::PolicyCheck => keys.extend(["match", "when", "predicate"]),
             RuleKind::Classification => keys.extend(["category", "match", "when"]),
             RuleKind::Extraction => keys.extend(["app", "pattern"]),
@@ -858,10 +858,29 @@ impl Check<'_> {
                     })
                 });
         let body = match kind {
-            RuleKind::Precedent => RuleBody::Precedent {
-                mode,
-                when: self.conditions(entry, "when", path, kind),
-            },
+            RuleKind::Precedent => {
+                let caps = match entry.get("caps") {
+                    None => None,
+                    Some(value) => {
+                        match serde_json::from_value::<super::PrecedentCaps>(value.clone()) {
+                            Ok(caps) if caps.is_valid() => (!caps.is_empty()).then_some(caps),
+                            _ => {
+                                self.error(
+                                    DiagnosticCode::Value,
+                                    &format!("{path}.caps"),
+                                    "invalid precedent time caps",
+                                );
+                                return None;
+                            }
+                        }
+                    }
+                };
+                RuleBody::Precedent {
+                    mode,
+                    when: self.conditions(entry, "when", path, kind),
+                    caps,
+                }
+            }
             RuleKind::PolicyCheck => {
                 let predicate = match entry
                     .get("predicate")

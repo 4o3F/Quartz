@@ -1709,8 +1709,10 @@ selfreg.adjudicate.continuous:
   zh-CN: "连续上限（分钟，可选）"
 selfreg.adjudicate.cumulative:
   zh-CN: "累计上限（分钟，可选）"
-selfreg.adjudicate.limits_unavailable:
-  zh-CN: "暂不能自动应用时长上限。请清空后保存机器条件，或把限制写入仅文字判例。"
+selfreg.adjudicate.caps_invalid:
+  zh-CN: "请输入有效的正整数分钟数。"
+selfreg.adjudicate.preview_capped:
+  zh-CN: "被时长上限截断：%{duration}"
 selfreg.adjudicate.preview_loading:
   zh-CN: "正在生成 30 天预览…"
 selfreg.adjudicate.preview_required:

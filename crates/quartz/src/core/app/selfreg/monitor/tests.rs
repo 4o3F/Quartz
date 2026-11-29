@@ -508,3 +508,78 @@ fn availability_evidence_survives_close_and_is_stored_as_fact_ids() {
     fixture.shell.disable_monitor_evidence();
     assert!(fixture.shell.availability_evidence(run, row, row).is_none());
 }
+
+fn capped_plan(caps: &str) -> Plan {
+    let mut plan = plan();
+    plan.rules = rules(&[&classification(), &format!("{}caps={caps}\n", precedent())]);
+    plan
+}
+#[test]
+fn cap_expiry_wakes_once_then_enters_grace_and_reports() {
+    for caps in [
+        "{continuous_ms=60000}",
+        "{cumulative_ms=60000}",
+        "{continuous_ms=90000,cumulative_ms=60000}",
+    ] {
+        let mut deadlines = AppDeadlines::default();
+        let mut monitor = Monitor::new(capped_plan(caps), &mut deadlines);
+        observe(&mut monitor, input("game.exe"), 0, &mut deadlines);
+        assert_eq!(
+            deadlines.next(at(0)).expect("cap timer"),
+            Some(MonoInstant::from_millis(60000))
+        );
+        assert!(observe(&mut monitor, input("game.exe"), 59999, &mut deadlines).is_empty());
+        assert_eq!(
+            deadlines.next(at(59999)).expect("same cap"),
+            Some(MonoInstant::from_millis(60000))
+        );
+        assert!(observe(&mut monitor, input("game.exe"), 60000, &mut deadlines).is_empty());
+        assert_eq!(
+            deadlines.next(at(60000)).expect("grace"),
+            Some(MonoInstant::from_millis(75000))
+        );
+        assert_eq!(
+            observe(&mut monitor, input("game.exe"), 75000, &mut deadlines).len(),
+            1
+        );
+        assert!(observe(&mut monitor, input("game.exe"), 76000, &mut deadlines).is_empty());
+    }
+}
+#[test]
+fn continuous_caps_reset_on_interruption_and_cumulative_caps_reset_only_at_new_session() {
+    let mut deadlines = AppDeadlines::default();
+    let mut plan = capped_plan("{continuous_ms=30000,cumulative_ms=50000}");
+    let mut monitor = Monitor::new(plan.clone(), &mut deadlines);
+    observe(&mut monitor, input("game.exe"), 0, &mut deadlines);
+    observe(&mut monitor, input("editor.exe"), 20000, &mut deadlines);
+    observe(&mut monitor, input("game.exe"), 25000, &mut deadlines);
+    assert_eq!(
+        deadlines.next(at(25000)).expect("reset continuous"),
+        Some(MonoInstant::from_millis(55000))
+    );
+    observe(&mut monitor, input("editor.exe"), 45000, &mut deadlines);
+    observe(&mut monitor, input("game.exe"), 50000, &mut deadlines);
+    assert_eq!(
+        deadlines.next(at(50000)).expect("total remainder"),
+        Some(MonoInstant::from_millis(60000))
+    );
+    plan.tasks[0].scope.session = request(11);
+    plan.tasks[0].started = UtcMillis::new(51000);
+    plan.sessions = BTreeMap::from([(plan.tasks[0].scope.clone(), None)]);
+    monitor.configure(plan, &mut deadlines);
+    observe(&mut monitor, input("game.exe"), 51000, &mut deadlines);
+    assert_eq!(
+        deadlines.next(at(51000)).expect("new session"),
+        Some(MonoInstant::from_millis(81000))
+    );
+}
+#[test]
+fn late_cap_timer_starts_grace_at_the_actual_cap_boundary() {
+    let mut deadlines = AppDeadlines::default();
+    let mut monitor = Monitor::new(capped_plan("{continuous_ms=10000}"), &mut deadlines);
+    observe(&mut monitor, input("game.exe"), 0, &mut deadlines);
+    assert_eq!(
+        observe(&mut monitor, input("game.exe"), 30000, &mut deadlines).len(),
+        1
+    );
+}

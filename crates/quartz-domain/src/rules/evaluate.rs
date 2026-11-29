@@ -860,6 +860,29 @@ impl CompiledRules {
         }
     }
 
+    /// Returns matching machine precedents with stable set/rule identities and session caps.
+    /// Missing fields do not match, including under negation.
+    pub fn matching_precedents(
+        &self,
+        snapshot: &FieldSnapshot,
+    ) -> Vec<(String, super::PrecedentCaps)> {
+        self.effective
+            .rules
+            .iter()
+            .zip(self.evaluate(snapshot).rules)
+            .filter_map(|(entry, outcome)| {
+                let RuleBody::Precedent { mode, caps, .. } = &entry.rule.body else {
+                    return None;
+                };
+                let matched = match mode {
+                    MatchMode::All => outcome.conditions.iter().all(|c| c.present && c.matched),
+                    MatchMode::Any => outcome.conditions.iter().any(|c| c.present && c.matched),
+                };
+                matched.then(|| (entry.full_id.clone(), caps.unwrap_or_default()))
+            })
+            .collect()
+    }
+
     /// Borrows effective contents by the revision-qualified explanation identity.
     pub fn rule(&self, explanation_id: &ExplanationId) -> Option<&super::Rule> {
         self.effective
@@ -1034,6 +1057,13 @@ impl super::Rule {
             predicate
                 .validate()
                 .map_err(|_| CompileRulesError::KindMismatch)?;
+        }
+        if let RuleBody::Precedent {
+            caps: Some(caps), ..
+        } = &self.body
+            && (!caps.is_valid() || caps.is_empty())
+        {
+            return Err(CompileRulesError::KindMismatch);
         }
         let when = match &self.body {
             RuleBody::Classification { when, .. }

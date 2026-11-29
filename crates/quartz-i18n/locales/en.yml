@@ -1709,8 +1709,10 @@ selfreg.adjudicate.continuous:
   en: "Continuous limit in minutes (optional)"
 selfreg.adjudicate.cumulative:
   en: "Cumulative limit in minutes (optional)"
-selfreg.adjudicate.limits_unavailable:
-  en: "Time limits cannot be applied automatically yet. Clear them to save machine conditions, or write the limits in a text-only precedent."
+selfreg.adjudicate.caps_invalid:
+  en: "Enter a positive whole number of minutes within the supported range."
+selfreg.adjudicate.preview_capped:
+  en: "Excluded by time caps: %{duration}"
 selfreg.adjudicate.preview_loading:
   en: "Preparing the 30-day preview…"
 selfreg.adjudicate.preview_required:

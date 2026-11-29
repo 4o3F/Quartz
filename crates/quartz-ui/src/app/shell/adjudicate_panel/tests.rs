@@ -107,16 +107,66 @@ fn allow_and_fail_requests_bind_target_generation_and_version() {
     assert_eq!(fail.expected_version, wire::SelfregVersion(9));
 }
 #[test]
-fn unsupported_limits_never_save_an_unlimited_machine_rule() {
+fn caps_are_submitted_after_a_fresh_preview_and_invalid_minutes_are_rejected() {
     let mut ready = ready();
     ready.model.set_text("Research");
     ready.machine = true;
     ready.model.set_machine_scope(ready.model.scope());
-    let request = ready.model.preview_request().expect("request");
-    assert!(ready.model.accept_preview(request, preview(&ready), 100));
     ready.continuous = "3".into();
-    assert!(ready.limits_blocked());
-    assert!(ready.allow(uuid(9), 101).is_none());
+    ready.cumulative = "7".into();
+    ready.update_caps();
+    assert!(
+        ready
+            .model
+            .set_machine_scope(wire::PrecedentScope::Application)
+    );
+    assert!(!ready.invalid_caps());
+    assert!(!ready.can_allow(100));
+    let request = ready.model.preview_request().expect("request");
+    let wire::PrecedentChoice::New {
+        machine_condition: Some(rule),
+        ..
+    } = &request.precedent
+    else {
+        panic!("machine condition");
+    };
+    assert_eq!(
+        rule.caps
+            .expect("caps")
+            .continuous_ms
+            .expect("continuous")
+            .get(),
+        180_000
+    );
+    assert_eq!(
+        rule.caps
+            .expect("caps")
+            .cumulative_ms
+            .expect("cumulative")
+            .get(),
+        420_000
+    );
+    let mut response = preview(&ready);
+    response.capped_duration_ms = 9000;
+    assert!(ready.model.accept_preview(request, response, 100));
+    assert_eq!(
+        ready.model.preview().expect("preview").capped_duration_ms,
+        9000
+    );
+    assert!(ready.allow(uuid(9), 101).is_some());
+    ready.model.finish_save();
+    ready.continuous = "4".into();
+    ready.update_caps();
+    assert!(!ready.can_allow(101));
+    for invalid in ["0", "-1", "1.5", "18446744073709551615", "abc"] {
+        ready.continuous = invalid.into();
+        ready.update_caps();
+        assert!(ready.invalid_caps(), "{invalid}");
+        assert!(ready.allow(uuid(9), 101).is_none());
+    }
+    ready.machine = false;
+    ready.model.text_only();
+    assert!(ready.can_allow(101));
 }
 #[test]
 fn deep_link_matches_event_uuid_and_rejects_handled_or_old_generation() {

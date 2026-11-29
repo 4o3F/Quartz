@@ -82,11 +82,38 @@ impl Ready {
             cumulative: String::new(),
         }
     }
-    pub fn limits_blocked(&self) -> bool {
-        self.machine && (!self.continuous.trim().is_empty() || !self.cumulative.trim().is_empty())
+    fn caps(&self) -> Result<Option<wire::PrecedentCaps>, ()> {
+        fn minutes(value: &str) -> Result<Option<std::num::NonZeroU64>, ()> {
+            if value.trim().is_empty() {
+                return Ok(None);
+            }
+            let value = value
+                .trim()
+                .parse::<u64>()
+                .map_err(|_| ())?
+                .checked_mul(60_000)
+                .filter(|v| i64::try_from(*v).is_ok())
+                .ok_or(())?;
+            std::num::NonZeroU64::new(value).map(Some).ok_or(())
+        }
+        let caps = wire::PrecedentCaps {
+            continuous_ms: minutes(&self.continuous)?,
+            cumulative_ms: minutes(&self.cumulative)?,
+        };
+        Ok((caps.continuous_ms.is_some() || caps.cumulative_ms.is_some()).then_some(caps))
+    }
+    pub fn invalid_caps(&self) -> bool {
+        self.machine && self.caps().is_err()
+    }
+    fn update_caps(&mut self) {
+        if let Ok(caps) = self.caps() {
+            self.model.set_caps(caps);
+        } else {
+            self.model.invalidate_preview();
+        }
     }
     pub fn can_allow(&self, at: i64) -> bool {
-        !self.previewing && !self.limits_blocked() && self.model.can_save(at)
+        !self.previewing && !self.invalid_caps() && self.model.can_save(at)
     }
     pub fn allow(
         &mut self,
@@ -273,7 +300,7 @@ impl AppShell {
                         } else {
                             ready.cumulative = input.read(cx).value().to_string();
                         }
-                        ready.model.invalidate_preview();
+                        ready.update_caps();
                         this.adjudication.expiry = None;
                         cx.notify();
                     }
@@ -337,7 +364,7 @@ impl AppShell {
         let Panel::Ready(ready) = &mut self.adjudication.panel else {
             return;
         };
-        if ready.previewing || ready.limits_blocked() {
+        if ready.previewing || ready.invalid_caps() {
             return;
         }
         let Some(request) = ready.model.preview_request() else {

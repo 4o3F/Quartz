@@ -278,6 +278,9 @@ pub struct BuiltinMetadata {
 pub enum RuleBody {
     /// Machine conditions attached to a textual precedent stored in protocol events.
     Precedent {
+        /// Per-session limits on time matching this machine precedent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caps: Option<super::PrecedentCaps>,
         /// How the conditions are combined.
         mode: MatchMode,
         /// Conditions shared with classification rules.

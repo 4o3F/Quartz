@@ -1494,3 +1494,63 @@ fn constructed_protocol_contents_cannot_bypass_compilation_validation() {
         Err(CompileRulesError::KindMismatch)
     ));
 }
+
+#[test]
+fn precedent_caps_round_trip_normalize_and_affect_hash_without_changing_old_entries() {
+    let entry = precedent_entry("capped");
+    let plain = user(&protocol_source("precedent", &entry));
+    let empty = user(&protocol_source(
+        "precedent",
+        &format!("{entry}caps={{}}\n"),
+    ));
+    assert_eq!(plain.content, empty.content);
+    assert!(!plain.canonical_text().contains("caps"));
+    for caps in [
+        "{continuous_ms=60000}",
+        "{cumulative_ms=120000}",
+        "{continuous_ms=60000,cumulative_ms=120000}",
+    ] {
+        let set = user(&protocol_source(
+            "precedent",
+            &format!("{entry}caps={caps}\n"),
+        ));
+        let text = set.canonical_text();
+        let again = user(&text);
+        assert_eq!(again.content, set.content);
+        assert_eq!(again.canonical_text(), text);
+        assert_ne!(set.content.content_hash(), plain.content.content_hash());
+        let stored = serde_json::to_string(&set.content).expect("stored content");
+        assert_eq!(
+            serde_json::from_str::<Content>(&stored).expect("round trip"),
+            set.content
+        );
+    }
+    let old = serde_json::to_value(&plain.content).expect("old content");
+    assert!(!old.to_string().contains("caps"));
+    assert_eq!(
+        serde_json::from_value::<Content>(old).expect("legacy content"),
+        plain.content
+    );
+    for caps in [
+        "{continuous_ms=0}",
+        "{cumulative_ms=-1}",
+        "{continuous_ms=1,unknown=2}",
+        "{continuous_ms=1.5}",
+    ] {
+        let result = RuleSet::parse(
+            "invalid.toml",
+            &protocol_source("precedent", &format!("{entry}caps={caps}\n")),
+            ParseContext {
+                origin: RuleOrigin::User,
+                references: &catalog(),
+            },
+        );
+        assert!(
+            result
+                .expect_err("invalid caps")
+                .diagnostics()
+                .iter()
+                .any(|d| d.code == DiagnosticCode::Value)
+        );
+    }
+}

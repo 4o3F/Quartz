@@ -13,7 +13,7 @@ use quartz_domain::{
     },
     categories::{CategoryTendency, CategoryUuid, IncludeArchivedCategories},
     rules::{
-        Field,
+        CompiledRules, Field, FieldSnapshot, PrecedentCaps, PrecedentUsage,
         registry::{PrecedentBinding, RuleSnapshot},
     },
     text::NfcText,
@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
+    time::Duration,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -160,6 +161,73 @@ enum Episode {
 struct Entry {
     seen: Option<RequestId>,
     episode: Episode,
+    usage: BTreeMap<String, RuleUsage>,
+    observed: Option<MonoInstant>,
+    exhausted: Option<MonoInstant>,
+}
+#[derive(Debug, Clone)]
+struct RuleUsage {
+    caps: PrecedentCaps,
+    usage: PrecedentUsage,
+    matching: bool,
+}
+impl Entry {
+    fn allowance(
+        &mut self,
+        rules: Option<&CompiledRules>,
+        fields: Option<&FieldSnapshot>,
+        now: MonoInstant,
+    ) -> Option<u64> {
+        let elapsed = self
+            .observed
+            .map_or(0, |at| now.get().saturating_sub(at.get()));
+        let prior_budget = self
+            .usage
+            .values()
+            .filter(|u| u.matching)
+            .map(|u| u.usage.remaining(u.caps))
+            .max();
+        let exhausted = prior_budget
+            .filter(|budget| *budget > 0 && *budget <= elapsed)
+            .and_then(|budget| {
+                self.observed
+                    .map(|at| MonoInstant::from_millis(at.get().saturating_add(budget)))
+            });
+        for value in self.usage.values_mut().filter(|u| u.matching) {
+            value.usage.consume(value.caps, elapsed);
+        }
+        let mut matched = BTreeMap::new();
+        if let (Some(rules), Some(fields)) = (rules, fields) {
+            matched.extend(rules.matching_precedents(fields));
+        }
+        for (key, value) in &mut self.usage {
+            value.matching = matched.contains_key(key);
+            if !value.matching {
+                value.usage.interrupt();
+            }
+        }
+        for (key, caps) in matched {
+            let value = self.usage.entry(key).or_insert_with(|| RuleUsage {
+                caps,
+                usage: PrecedentUsage::default(),
+                matching: true,
+            });
+            value.matching = true;
+        }
+        let budget = self
+            .usage
+            .values()
+            .filter(|u| u.matching)
+            .map(|u| u.usage.remaining(u.caps))
+            .max();
+        self.exhausted = if budget == Some(0) {
+            self.exhausted.or(exhausted).or(Some(now))
+        } else {
+            None
+        };
+        self.observed = Some(now);
+        budget
+    }
 }
 #[derive(Debug)]
 pub(crate) struct Monitor {
@@ -192,6 +260,9 @@ impl Monitor {
         for (scope, report) in &plan.sessions {
             let entry = self.entries.entry(scope.clone()).or_insert_with(|| Entry {
                 seen: report.clone(),
+                usage: BTreeMap::new(),
+                observed: None,
+                exhausted: None,
                 episode: if report.is_some() {
                     Episode::Reported
                 } else {
@@ -249,26 +320,41 @@ impl Monitor {
                 .entries
                 .get_mut(&task.scope)
                 .expect("plan creates entries for active sessions");
-            let allowed = input.fields.as_ref().is_some_and(|fields| {
-                let Ok(binding) = PrecedentBinding::new(
-                    task.object_id,
-                    i64::try_from(task.scope.generation).unwrap_or(-1),
-                ) else {
-                    return false;
-                };
-                self.plan
-                    .rules
-                    .precedents(binding)
-                    .is_some_and(|rules| rules.evaluate(fields).selected.is_some())
-            });
-            let suspicion = if input.trusted && !allowed {
+            let rules = PrecedentBinding::new(
+                task.object_id,
+                i64::try_from(task.scope.generation).unwrap_or(-1),
+            )
+            .ok()
+            .and_then(|binding| self.plan.rules.precedents(binding));
+            let budget = entry.allowance(
+                rules,
+                input.fields.as_ref().filter(|_| input.trusted),
+                now.mono,
+            );
+            let allowed = budget.is_some_and(|budget| budget > 0);
+            let mut suspicion = if input.trusted && !allowed {
                 suspicious(task, &input, now, tendency)?
             } else {
                 None
             };
+            if let (Some(exhausted), Some((reason, _, _, due))) = (entry.exhausted, &mut suspicion)
+            {
+                let cap_grace = exhausted.checked_add(task.settings.grace)?;
+                *due = if *reason == Reason::Distraction {
+                    cap_grace
+                } else {
+                    (*due).max(cap_grace)
+                };
+            }
             if allowed || (input.trusted && suspicion.is_none() && input.fields.is_some()) {
                 entry.episode = Episode::Clear;
                 deadlines.cancel(key(task));
+                if let Some(budget) = budget.filter(|budget| *budget > 0 && *budget < u64::MAX) {
+                    deadlines.register(
+                        key(task),
+                        Deadline::Mono(now.mono.checked_add(Duration::from_millis(budget))?),
+                    );
+                }
                 continue;
             }
             let Some((reason, row, kind, due)) = suspicion else {

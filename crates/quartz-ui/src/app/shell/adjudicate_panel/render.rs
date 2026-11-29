@@ -281,9 +281,8 @@ impl AppShell {
                                     );
                                 }
                             }
-                            if ready.limits_blocked() {
-                                body = body
-                                    .child(self.formatter.text(Msg::AdjudicateLimitsUnavailable));
+                            if ready.invalid_caps() {
+                                body = body.child(self.formatter.text(Msg::AdjudicateCapsInvalid));
                             }
                             body = body.child(self.review_preview(ui, ready, cx));
                         }
@@ -431,6 +430,14 @@ impl AppShell {
                             std::time::Duration::from_millis(preview.matched_duration_ms),
                         )),
                     ],
+                ),
+            );
+            view = view.child(
+                self.formatter.text_with(
+                    Msg::AdjudicatePreviewCapped,
+                    &[Arg::Duration.with(&self.formatter.detail_duration(
+                        std::time::Duration::from_millis(preview.capped_duration_ms),
+                    ))],
                 ),
             );
             for (index, entity) in preview

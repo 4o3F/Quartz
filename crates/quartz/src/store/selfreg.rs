@@ -903,9 +903,9 @@ pub(crate) fn task_windows(
                 | ctdp::Event::JudgedFail { metadata, .. },
             ) => {
                 if let Some(session) = active.take() {
-                    let from = session.started_at.get().max(start);
+                    let from = session.started_at.get();
                     let until = metadata.context.at.get().min(end);
-                    if from < until {
+                    if from < until && until > start {
                         windows.push(TaskWindow {
                             start: from,
                             end: until,
@@ -918,7 +918,7 @@ pub(crate) fn task_windows(
         }
     }
     if let Some(session) = active {
-        let from = session.started_at.get().max(start);
+        let from = session.started_at.get();
         if from < end {
             windows.push(TaskWindow {
                 start: from,

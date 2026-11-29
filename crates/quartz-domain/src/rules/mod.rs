@@ -1,5 +1,6 @@
 //! Typed rule files, deterministic tree resolution, and bounded offline evaluation.
 
+mod caps;
 mod content_hash;
 mod diagnostic;
 mod evaluate;
@@ -11,6 +12,7 @@ mod parse;
 pub mod registry;
 mod resolve;
 
+pub use caps::{PrecedentCaps, PrecedentUsage};
 pub use content_hash::{ContentHash, ParseContentHashError};
 pub use diagnostic::{Diagnostic, DiagnosticCode, SourceLocation};
 pub use evaluate::{

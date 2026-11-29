@@ -53,13 +53,23 @@ impl Rule {
             }
         }
         match &self.body {
-            RuleBody::Precedent { mode, when } | RuleBody::PolicyCheck { mode, when, .. } => {
+            RuleBody::Precedent { mode, when, .. } | RuleBody::PolicyCheck { mode, when, .. } => {
                 fields.insert(
                     "match".into(),
                     serde_json::to_value(mode).expect("mode is JSON-safe"),
                 );
                 if !when.is_empty() {
                     fields.insert("when".into(), Condition::format_list(when));
+                }
+                if let RuleBody::Precedent {
+                    caps: Some(caps), ..
+                } = &self.body
+                    && !caps.is_empty()
+                {
+                    fields.insert(
+                        "caps".into(),
+                        serde_json::to_value(caps).expect("caps are JSON-safe"),
+                    );
                 }
                 if let RuleBody::PolicyCheck { predicate, .. } = &self.body {
                     fields.insert(
