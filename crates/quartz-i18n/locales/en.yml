@@ -1003,7 +1003,7 @@ today.annotations.editor.label_placeholder:
 today.annotations.editor.note_field:
   en: "Note"
 today.annotations.editor.note_placeholder:
-  en: "Optional multi-line note…"
+  en: "Optional"
 today.annotations.editor.scalar_count:
   en: "%{count} / %{value}"
 today.annotations.editor.action.save:
@@ -1027,7 +1027,7 @@ today.annotations.validation.dst_gap:
 today.annotations.validation.outside_day:
   en: "Start and end times must lie within the shown logical day."
 today.annotations.validation.end_before_start:
-  en: "End time must be after start time."
+  en: "End time must be later than start time."
 today.annotations.validation.label_too_long:
   en: "Label must be %{count} characters or fewer."
 today.annotations.validation.note_too_long:
@@ -1069,7 +1069,7 @@ week.range:
 week.this_week:
   en: "This week"
 week.total:
-  en: "Total active %{duration}"
+  en: "Total %{duration}"
 week.columns.title:
   en: "Daily categories"
 week.shares.title:
@@ -1081,11 +1081,11 @@ week.empty_current.message:
 week.empty_past.title:
   en: "No activity recorded in this week"
 week.empty_past.message:
-  en: "The core may not have been running, or the records were deleted."
+  en: "The computer may have been off, or Quartz was not running."
 week.go_this_week:
   en: "Go to this week"
 week.query_failed.title:
-  en: "Could not load this week"
+  en: "Unable to load this week"
 week.query_failed.message:
   en: "Retry to load this week again."
 week.locale_unavailable.title:
@@ -1802,3 +1802,28 @@ duration.unit.switch:
 
 timeline.locked_label:
   en: "Locked"
+
+week.calculating:
+  en: "Calculating…"
+week.no_records:
+  en: "No records"
+week.columns.note:
+  en: "No records on %{name} · Future dates: %{value} (dashed placeholders)"
+week.shares.note:
+  en: "Lines break on days without records."
+week.timeout:
+  en: "The core did not respond within 2 seconds."
+today.annotations.subtitle:
+  en: "%{value} · %{count} items"
+preview.annotation.lunch:
+  en: "Lunch & product chat"
+preview.annotation.discussion:
+  en: "Discussed timeline zoom"
+preview.annotation.talk:
+  en: "Rust talk on Bilibili"
+preview.annotation.reboot:
+  en: "Rebooted laptop"
+preview.annotation.reading:
+  en: "Reading papers"
+preview.category.browsing:
+  en: "Browsing"

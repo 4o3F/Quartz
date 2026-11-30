@@ -1,7 +1,5 @@
 //! Today saved-annotations side panel and general create/edit/delete annotation editor (M4-H13).
 
-use std::time::Duration;
-
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
@@ -18,7 +16,10 @@ use crate::{
     app::{
         metrics::{Density, Ramp},
         tokens::ContrastMode,
-        widgets::{ButtonContent, InfoBarStyle, RampExt as _, Segment, SkeletonTone, Widgets},
+        widgets::{
+            ButtonContent, ButtonStyle, ChipTone, ControlState, FieldOptions, InfoBarStyle,
+            InputOptions, RampExt as _, Segment, SegmentOptions, SkeletonTone, Widgets,
+        },
     },
     format::{Arg, Msg},
     layout::PanelPlacement,
@@ -33,8 +34,6 @@ use crate::{
     },
 };
 
-/// Height of the multi-line note editor box in logical pixels.
-const ANNOTATION_NOTE_HEIGHT: f32 = 96.;
 /// Static skeleton row count while loading saved annotations.
 const ANNOTATION_SKELETON_ROWS: usize = 5;
 /// Height of one static annotation skeleton card in logical pixels.
@@ -43,10 +42,6 @@ const ANNOTATION_SKELETON_HEIGHT: f32 = 56.;
 const BADGE_PADDING_X: f32 = 6.;
 /// Vertical padding inside compact kind/status badges.
 const BADGE_PADDING_Y: f32 = 2.;
-/// Minimum height for compact category picker chips.
-const CATEGORY_CHIP_HEIGHT: f32 = 26.;
-/// Border width for a selected category chip.
-const SELECTED_CHIP_BORDER: f32 = 1.5;
 
 impl AppShell {
     /// Synchronizes GPUI text/editor input entities with programmatic draft transitions during
@@ -541,16 +536,14 @@ impl AppShell {
             None => (
                 self.render_annotations_list_header(ui, cx),
                 self.render_annotations_list_body(ui, cx),
-                None,
+                Some(self.render_annotations_list_footer(ui, cx)),
             ),
         };
 
         ui.panel(
             "annotations-panel",
             placement,
-            div()
-                .child(header)
-                .children(self.render_today_panel_tabs(ui, cx)),
+            header,
             ui.panel_content("annotations-scroll")
                 .track_scroll(&self.details_scroll)
                 .child(body),
@@ -566,66 +559,49 @@ impl AppShell {
     }
 
     fn render_annotations_list_header(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
-        let palette = ui.palette;
-        let count_badge = self.annotation_editor.list().map(|list| {
-            div()
-                .px(px(BADGE_PADDING_X))
-                .py(px(BADGE_PADDING_Y))
-                .rounded(ui.metrics.radius.control)
-                .bg(palette.fill_card_secondary)
-                .border_1()
-                .border_color(palette.stroke_card)
-                .ramp(ui, Ramp::Caption)
-                .tabular_figures()
-                .text_color(palette.text_secondary)
-                .child(list.items.len().to_string())
-        });
-        let can_create = self.annotation_editor.day_context().is_some();
-        let new_label = self.formatter.text(Msg::TodayAnnotationsActionNew);
-        let new_button = if can_create {
-            ui.accent_button(
-                "annotations-new",
-                Density::Compact,
-                ButtonContent::IconLabel(IconName::Plus, new_label),
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.open_create_annotation_default(cx)))
-        } else {
-            ui.disabled_button(
-                "annotations-new",
-                Density::Compact,
-                ButtonContent::IconLabel(IconName::Plus, new_label),
-            )
-        };
-
+        let count = self
+            .annotation_editor
+            .list()
+            .map_or(0, |list| list.items.len());
+        let subtitle = self.formatter.text_with(
+            Msg::TodayAnnotationsSubtitle,
+            &[
+                Arg::Value.with(&self.formatter.month_day(self.day.date())),
+                Arg::Count.with(&count.to_string()),
+            ],
+        );
         ui.panel_head(
             crate::app::widgets::HeaderOptions {
                 title: &self.formatter.text(Msg::TodayAnnotationsTitle),
-                description: None,
+                description: Some(&subtitle),
                 meta: None,
             },
             None,
-            Some(
-                ui.icon(IconName::FileText, Density::Standard, palette.text_primary)
-                    .into_any_element(),
-            ),
-            Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(ui.metrics.space.xs)
-                    .children(count_badge)
-                    .child(new_button)
-                    .into_any_element(),
-            ),
+            None,
+            None,
             ui.icon_button(
                 "annotations-close",
                 Density::Standard,
                 IconName::Close,
                 self.formatter.text(Msg::SelfregClose),
-                crate::app::widgets::ControlState::Rest,
+                ControlState::Rest,
             )
             .on_click(cx.listener(|this, _, window, cx| this.close_details(window, cx))),
         )
+    }
+
+    fn render_annotations_list_footer(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
+        let label = ButtonContent::IconLabel(
+            IconName::Plus,
+            self.formatter.text(Msg::TodayAnnotationsActionNew),
+        );
+        let button = if self.annotation_editor.day_context().is_some() {
+            ui.accent_button("annotations-new", Density::Standard, label)
+                .on_click(cx.listener(|this, _, _, cx| this.open_create_annotation_default(cx)))
+        } else {
+            ui.disabled_button("annotations-new", Density::Standard, label)
+        };
+        div().flex().justify_end().child(button)
     }
 
     fn render_annotations_list_body(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
@@ -791,7 +767,7 @@ impl AppShell {
         div()
             .flex()
             .flex_col()
-            .gap(space.s)
+            .mx(-space.m)
             .children(truncated_banner)
             .children(
                 list.items
@@ -809,143 +785,79 @@ impl AppShell {
         catalog: Option<&crate::model::CategoryCatalog>,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let space = &ui.metrics.space;
         let palette = ui.palette;
-        let time_range = self.format_annotation_range(row);
-        let duration_label = u64::try_from(row.range.end.saturating_sub(row.range.start))
-            .ok()
-            .map(|ms| self.formatter.detail_duration(Duration::from_millis(ms)));
-        let kind_label = self.formatter.text(annotation_kind_msg(row.kind));
-
-        let category_row =
-            row.category.as_ref().map(|category| {
-                match resolve_annotation_category(category, catalog) {
-                    AnnotationCategoryDisplay::Known {
-                        name,
-                        color,
-                        archive_state,
-                    } => div()
-                        .flex()
-                        .items_center()
-                        .gap(space.xs)
-                        .min_w(px(0.))
-                        .child(ui.category_mark(ui.swatch(palette.category(color)), color))
-                        .child(
-                            div()
-                                .min_w(px(0.))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .ramp(ui, Ramp::Caption)
-                                .text_color(palette.text_primary)
-                                .child(self.formatter.category_name(&name)),
-                        )
-                        .when(archive_state == CategoryArchiveState::Archived, |row| {
-                            row.child(
-                                div()
-                                    .px(px(BADGE_PADDING_X))
-                                    .py(px(BADGE_PADDING_Y))
-                                    .rounded(ui.metrics.radius.control)
-                                    .bg(palette.fill_card_secondary)
-                                    .border_1()
-                                    .border_color(palette.stroke_card)
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(palette.text_tertiary)
-                                    .child(self.formatter.text(Msg::RulesCategoriesBadgeArchived)),
-                            )
-                        }),
-                    AnnotationCategoryDisplay::Missing => div()
-                        .flex()
-                        .items_center()
-                        .gap(space.xs)
-                        .min_w(px(0.))
-                        .child(ui.icon(
-                            IconName::TriangleAlert,
-                            Density::Compact,
-                            palette.status_caution,
+        let category = row.category.as_ref().map(|category| {
+            match resolve_annotation_category(category, catalog) {
+                AnnotationCategoryDisplay::Known {
+                    name,
+                    color,
+                    archive_state,
+                } => div()
+                    .flex()
+                    .gap(ui.metrics.space.xs)
+                    .child(ui.category_chip(color, self.formatter.category_name(&name)))
+                    .when(archive_state == CategoryArchiveState::Archived, |row| {
+                        row.child(ui.chip(
+                            ChipTone::Muted,
+                            self.formatter.text(Msg::RulesCategoriesBadgeArchived),
                         ))
-                        .child(
-                            div()
-                                .min_w(px(0.))
-                                .whitespace_normal()
-                                .ramp(ui, Ramp::Caption)
-                                .text_color(palette.status_caution)
-                                .child(self.formatter.text(Msg::TodayAnnotationsCategoryMissing)),
-                        ),
-                }
-            });
-
-        let label_text = row.label.clone().or_else(|| {
+                    }),
+                AnnotationCategoryDisplay::Missing => div().child(ui.chip(
+                    ChipTone::Caution,
+                    self.formatter.text(Msg::TodayAnnotationsCategoryMissing),
+                )),
+            }
+        });
+        let label = row.label.clone().or_else(|| {
             row.label_preset
                 .map(|preset| self.formatter.text(Msg::from(preset)))
         });
-        let note_excerpt = row.note.as_deref().and_then(format_note_excerpt);
-
         let uuid = row.uuid.clone();
-        ui.card()
+        div()
             .id(("annotation-row", index))
-            .p(space.m)
             .flex()
             .flex_col()
             .min_w(px(0.))
-            .gap(space.xs)
+            .px(ui.metrics.space.m)
+            .py(ui.metrics.space.s)
+            .gap(ui.metrics.space.xxs)
+            .border_b(ui.metrics.layout.divider)
+            .border_color(palette.stroke_divider)
             .cursor_pointer()
             .hover(ui.subtle_hover())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.open_edit_annotation(uuid.clone(), cx);
-            }))
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.open_edit_annotation(uuid.clone(), cx)),
+            )
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
                     .items_center()
-                    .gap(space.xs)
+                    .gap(ui.metrics.space.s)
                     .child(
                         div()
-                            .px(px(BADGE_PADDING_X))
-                            .py(px(BADGE_PADDING_Y))
-                            .rounded(ui.metrics.radius.control)
-                            .bg(palette.fill_card_secondary)
-                            .border_1()
-                            .border_color(palette.stroke_card)
+                            .ramp(ui, Ramp::BodyStrong)
+                            .tabular_figures()
+                            .child(self.format_annotation_range(row)),
+                    )
+                    .child(ui.chip(
+                        ChipTone::Neutral,
+                        self.formatter.text(annotation_kind_msg(row.kind)),
+                    )),
+            )
+            .children(label.map(|label| div().truncate().ramp(ui, Ramp::Body).child(label)))
+            .children(
+                row.note
+                    .as_deref()
+                    .and_then(format_note_excerpt)
+                    .map(|note| {
+                        div()
+                            .truncate()
                             .ramp(ui, Ramp::Caption)
                             .text_color(palette.text_secondary)
-                            .child(kind_label),
-                    )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .font(ui.mono_font())
-                            .tabular_figures()
-                            .text_color(palette.text_primary)
-                            .child(time_range),
-                    )
-                    .children(duration_label.map(|duration| {
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_tertiary)
-                            .child(duration)
-                    })),
+                            .child(note)
+                    }),
             )
-            .children(category_row)
-            .children(label_text.map(|label| {
-                div()
-                    .min_w(px(0.))
-                    .w_full()
-                    .whitespace_normal()
-                    .ramp(ui, Ramp::BodyStrong)
-                    .text_color(palette.text_primary)
-                    .child(label)
-            }))
-            .children(note_excerpt.map(|excerpt| {
-                div()
-                    .min_w(px(0.))
-                    .w_full()
-                    .whitespace_normal()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
-                    .child(excerpt)
-            }))
+            .children(category)
     }
 
     fn format_annotation_range(&self, row: &SavedAnnotationRow) -> String {
@@ -978,14 +890,16 @@ impl AppShell {
         let back_button = if busy {
             ui.disabled_button(
                 "annotation-editor-back",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Icon(IconName::ChevronLeft),
             )
         } else {
-            ui.button(
+            ui.button_in_state(
                 "annotation-editor-back",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Icon(IconName::ChevronLeft),
+                ButtonStyle::Subtle,
+                ControlState::Rest,
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.annotation_editor.close_draft();
@@ -995,14 +909,16 @@ impl AppShell {
         let close_button = if busy {
             ui.disabled_button(
                 "annotation-editor-close",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Icon(IconName::Close),
             )
         } else {
-            ui.button(
+            ui.button_in_state(
                 "annotation-editor-close",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Icon(IconName::Close),
+                ButtonStyle::Subtle,
+                ControlState::Rest,
             )
             .on_click(cx.listener(|this, _, window, cx| this.close_details(window, cx)))
         };
@@ -1010,7 +926,7 @@ impl AppShell {
         ui.panel_head(
             crate::app::widgets::HeaderOptions {
                 title: &self.formatter.text(title_msg),
-                description: None,
+                description: Some(&self.formatter.month_day(self.day.date())),
                 meta: None,
             },
             Some(back_button.into_any_element()),
@@ -1100,7 +1016,6 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Div {
         let space = &ui.metrics.space;
-        let palette = ui.palette;
         let busy = self.annotation_editor.mutating() == MutationActivity::Busy;
         let is_dismissed = draft.mode.kind() == wire::AnnotationKind::DismissedAway;
 
@@ -1108,24 +1023,6 @@ impl AppShell {
             .mutation_error
             .as_ref()
             .map(|notice| self.render_annotation_write_notice(ui, notice));
-
-        let validation_banner = draft.validation_error.map(|error| {
-            let text = self.format_validation_error(error);
-            div()
-                .p(space.s)
-                .rounded(ui.metrics.radius.control)
-                .bg(palette.status_critical_bg)
-                .border_1()
-                .border_color(
-                    palette
-                        .status_critical
-                        .opacity(ui.metrics.opacity.notice_border),
-                )
-                .ramp(ui, Ramp::Caption)
-                .text_color(palette.status_critical)
-                .whitespace_normal()
-                .child(text)
-        });
 
         let kind_section = self.render_kind_field(ui, draft, busy, cx);
         let time_section = self.render_time_fields(ui, draft, busy, cx);
@@ -1148,9 +1045,24 @@ impl AppShell {
             .flex()
             .flex_col()
             .min_w(px(0.))
-            .gap(space.m)
+            .gap(space.l)
             .children(mutation_banner)
-            .children(validation_banner)
+            .children(
+                draft
+                    .validation_error
+                    .filter(|error| {
+                        matches!(error, ValidateAnnotationDraftError::MissingDayContext)
+                    })
+                    .map(|error| {
+                        ui.field(
+                            FieldOptions {
+                                error: Some(&self.format_validation_error(error)),
+                                ..Default::default()
+                            },
+                            div(),
+                        )
+                    }),
+            )
             .child(kind_section)
             .child(time_section)
             .children(category_section)
@@ -1171,7 +1083,7 @@ impl AppShell {
 
         match &draft.mode {
             AnnotationEditorMode::Create { kind, .. } => {
-                let control = ui.segmented(
+                let control = ui.segmented_in_state(
                     "annotation-kind",
                     [
                         Segment {
@@ -1195,6 +1107,14 @@ impl AppShell {
                         },
                     ],
                     *kind,
+                    SegmentOptions {
+                        state: if busy {
+                            ControlState::Disabled
+                        } else {
+                            ControlState::Rest
+                        },
+                        ..Default::default()
+                    },
                     |next_kind| {
                         cx.listener(move |this, _, _, cx| {
                             if !busy {
@@ -1204,17 +1124,13 @@ impl AppShell {
                         })
                     },
                 );
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(space.xs)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(self.formatter.text(Msg::TodayAnnotationsEditorKindLabel)),
-                    )
-                    .child(control)
+                ui.field(
+                    FieldOptions {
+                        label: Some(&self.formatter.text(Msg::TodayAnnotationsEditorKindLabel)),
+                        ..Default::default()
+                    },
+                    control,
+                )
             }
             AnnotationEditorMode::Edit { kind, .. } => div()
                 .p(space.s)
@@ -1267,28 +1183,57 @@ impl AppShell {
             AnnotationEditorMode::Edit { range, .. } => Some(*range),
             AnnotationEditorMode::Create { .. } => None,
         };
-        let start_control = match (draft.start_boundary, original_range) {
-            (EndpointBoundary::OutsideDay, Some(range)) => {
-                render_readonly_endpoint(ui, &self.format_outside_endpoint(range.start))
+        let time_error = draft
+            .validation_error
+            .filter(|error| matches!(error, ValidateAnnotationDraftError::Time { .. }));
+        let endpoint = |id, input, value: &str, boundary, role| {
+            if let (EndpointBoundary::OutsideDay, Some(range)) = (boundary, original_range) {
+                let value = if role == EndpointRole::Start {
+                    range.start
+                } else {
+                    range.end
+                };
+                render_readonly_endpoint(ui, &self.format_outside_endpoint(value))
+                    .into_any_element()
+            } else {
+                let content = annotation_input_content(ui, input, value, busy, true);
+                ui.input(
+                    id,
+                    InputOptions {
+                        mono: true,
+                        invalid: role == EndpointRole::End && time_error.is_some(),
+                        state: if busy {
+                            ControlState::Disabled
+                        } else {
+                            ControlState::Rest
+                        },
+                        ..Default::default()
+                    },
+                    content,
+                )
+                .w(px(88.) * ui.text_scale.for_gpui())
+                .aria_label(self.formatter.text(if role == EndpointRole::Start {
+                    Msg::TodayAnnotationsEditorStartLabel
+                } else {
+                    Msg::TodayAnnotationsEditorEndLabel
+                }))
+                .into_any_element()
             }
-            _ => render_single_line_input(
-                ui,
-                self.annotation_start_input.as_ref(),
-                &draft.start_input,
-                busy,
-            ),
         };
-        let end_control = match (draft.end_boundary, original_range) {
-            (EndpointBoundary::OutsideDay, Some(range)) => {
-                render_readonly_endpoint(ui, &self.format_outside_endpoint(range.end))
-            }
-            _ => render_single_line_input(
-                ui,
-                self.annotation_end_input.as_ref(),
-                &draft.end_input,
-                busy,
-            ),
-        };
+        let start_control = endpoint(
+            "annotation-start",
+            self.annotation_start_input.as_ref(),
+            &draft.start_input,
+            draft.start_boundary,
+            EndpointRole::Start,
+        );
+        let end_control = endpoint(
+            "annotation-end",
+            self.annotation_end_input.as_ref(),
+            &draft.end_input,
+            draft.end_boundary,
+            EndpointRole::End,
+        );
 
         let start_fold = (draft.start_boundary == EndpointBoundary::InDay)
             .then(|| {
@@ -1331,58 +1276,35 @@ impl AppShell {
             })
             .flatten();
 
-        div()
-            .flex()
-            .flex_col()
-            .gap(space.xs)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
-                    .child(self.formatter.text(Msg::TodayAnnotationsEditorTimeRange)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(space.s)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap(space.xxs)
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(palette.text_tertiary)
-                                    .child(
-                                        self.formatter.text(Msg::TodayAnnotationsEditorStartLabel),
-                                    ),
-                            )
-                            .child(start_control)
-                            .children(start_fold),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap(space.xxs)
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(palette.text_tertiary)
-                                    .child(
-                                        self.formatter.text(Msg::TodayAnnotationsEditorEndLabel),
-                                    ),
-                            )
-                            .child(end_control)
-                            .children(end_fold),
-                    ),
-            )
+        let error = time_error.map(|error| self.format_validation_error(error));
+        ui.field(
+            FieldOptions {
+                label: Some(&self.formatter.text(Msg::TodayAnnotationsEditorTimeRange)),
+                error: error.as_deref(),
+                ..Default::default()
+            },
+            div()
+                .flex()
+                .items_center()
+                .gap(space.s)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(space.xxs)
+                        .child(start_control)
+                        .children(start_fold),
+                )
+                .child(div().text_color(palette.text_secondary).child("–"))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(space.xxs)
+                        .child(end_control)
+                        .children(end_fold),
+                ),
+        )
     }
 
     #[expect(
@@ -1452,7 +1374,7 @@ impl AppShell {
                     .bg(palette.bg_base)
                     .border_1()
                     .border_color(palette.stroke_card)
-                    .ramp(ui, Ramp::Caption)
+                    .ramp(ui, Ramp::Body)
                     .text_color(palette.text_secondary)
                     .child(
                         self.formatter
@@ -1473,7 +1395,7 @@ impl AppShell {
                     .gap(space.s)
                     .child(
                         div()
-                            .ramp(ui, Ramp::Caption)
+                            .ramp(ui, Ramp::Body)
                             .text_color(palette.text_secondary)
                             .child(self.formatter.text(Msg::RulesCategoriesLoadFailedTitle)),
                     )
@@ -1492,132 +1414,74 @@ impl AppShell {
             ),
             LoadState::Ready(catalog) => {
                 let archived_count = catalog.archived_items().len();
-                let archived_note = (archived_count > 0).then(|| {
+                let archived_note = (archived_count > 0
+                    && matches!(draft.mode, AnnotationEditorMode::Edit { .. }))
+                .then(|| {
                     div()
-                        .ramp(ui, Ramp::Caption)
+                        .ramp(ui, Ramp::Body)
                         .text_color(palette.text_tertiary)
                         .child(self.formatter.text_with(
                             Msg::TodayAnnotationsEditorCategoryArchivedNote,
                             &[Arg::Count.with(&archived_count.to_string())],
                         ))
                 });
+                let state = if busy {
+                    ControlState::Disabled
+                } else {
+                    ControlState::Rest
+                };
                 let none_selected = draft.category.is_none();
-                let none_chip = div()
-                    .id("annotation-cat-none")
-                    .flex()
-                    .items_center()
-                    .gap(space.xs)
-                    .min_h(px(CATEGORY_CHIP_HEIGHT))
-                    .px(space.s)
-                    .rounded(ui.metrics.radius.control)
-                    .bg(if none_selected {
-                        palette.fill_card
-                    } else {
-                        palette.fill_control
-                    })
-                    .border(if none_selected {
-                        px(SELECTED_CHIP_BORDER)
-                    } else {
-                        ui.metrics.layout.divider
-                    })
-                    .border_color(if none_selected {
-                        palette.accent_fill
-                    } else {
-                        palette.stroke_control
-                    })
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(if busy {
-                        palette.text_disabled
-                    } else {
-                        palette.text_primary
-                    })
-                    .when(!busy, |chip| {
-                        chip.cursor_pointer()
-                            .hover(ui.subtle_hover())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.annotation_editor.set_category(None);
-                                cx.notify();
-                            }))
-                    })
+                let none_chip = ui
+                    .button_in_state(
+                        "annotation-cat-none",
+                        Density::Compact,
+                        ButtonContent::Label(String::new()),
+                        ButtonStyle::Standard,
+                        state,
+                    )
+                    .when(none_selected, |chip| chip.border_color(palette.accent_fill))
+                    .child(
+                        div()
+                            .size(px(10.))
+                            .rounded(px(2.))
+                            .border_1()
+                            .border_dashed()
+                            .border_color(palette.text_tertiary),
+                    )
                     .child(self.formatter.text(Msg::TodayAnnotationsEditorCategoryNone))
-                    .when(none_selected, |chip| {
-                        chip.child(ui.icon(IconName::Check, Density::Compact, palette.accent_fill))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !busy {
+                            this.annotation_editor.set_category(None);
+                            cx.notify();
+                        }
+                    }));
+                let chips = catalog
+                    .active_items()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, item)| {
+                        let selected = draft.category.as_ref() == Some(&item.uuid);
+                        let target_uuid = item.uuid.clone();
+                        ui.button_in_state(
+                            ("annotation-cat-opt", index),
+                            Density::Compact,
+                            ButtonContent::Label(String::new()),
+                            ButtonStyle::Standard,
+                            state,
+                        )
+                        .when(selected, |chip| chip.border_color(palette.accent_fill))
+                        .child(ui.category_mark(div().size(px(10.)).rounded(px(2.)), item.color))
+                        .child(self.formatter.category_name(&item.display_name))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !busy {
+                                this.annotation_editor
+                                    .set_category(Some(target_uuid.clone()));
+                                cx.notify();
+                            }
+                        }))
                     });
 
-                let chips =
-                    catalog
-                        .active_items()
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, item)| {
-                            let selected = draft.category.as_ref() == Some(&item.uuid);
-                            let target_uuid = item.uuid.clone();
-                            div()
-                                .id(("annotation-cat-opt", index))
-                                .flex()
-                                .items_center()
-                                .gap(space.xs)
-                                .min_h(px(CATEGORY_CHIP_HEIGHT))
-                                .px(space.s)
-                                .max_w_full()
-                                .rounded(ui.metrics.radius.control)
-                                .bg(if selected {
-                                    palette.fill_card
-                                } else {
-                                    palette.fill_control
-                                })
-                                .border(if selected {
-                                    px(SELECTED_CHIP_BORDER)
-                                } else {
-                                    ui.metrics.layout.divider
-                                })
-                                .border_color(if selected {
-                                    palette.accent_fill
-                                } else {
-                                    palette.stroke_control
-                                })
-                                .ramp(ui, Ramp::Caption)
-                                .text_color(if busy {
-                                    palette.text_disabled
-                                } else {
-                                    palette.text_primary
-                                })
-                                .when(!busy, |chip| {
-                                    chip.cursor_pointer().hover(ui.subtle_hover()).on_click(
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.annotation_editor
-                                                .set_category(Some(target_uuid.clone()));
-                                            cx.notify();
-                                        }),
-                                    )
-                                })
-                                .child(ui.category_mark(
-                                    ui.swatch(palette.category(item.color)),
-                                    item.color,
-                                ))
-                                .child(
-                                    div()
-                                        .min_w(px(0.))
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .child(self.formatter.category_name(&item.display_name)),
-                                )
-                                .when(selected, |chip| {
-                                    chip.child(ui.icon(
-                                        IconName::Check,
-                                        Density::Compact,
-                                        palette.accent_fill,
-                                    ))
-                                })
-                        });
-
                 let tray = div()
-                    .p(space.s)
-                    .rounded(ui.metrics.radius.control)
-                    .bg(palette.bg_base)
-                    .border_1()
-                    .border_color(palette.stroke_card)
                     .flex()
                     .flex_wrap()
                     .gap(space.xs)
@@ -1627,142 +1491,132 @@ impl AppShell {
             }
         };
 
-        div()
-            .flex()
-            .flex_col()
-            .gap(space.xs)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_baseline()
-                    .justify_between()
-                    .gap(space.xs)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(
-                                self.formatter
-                                    .text(Msg::TodayAnnotationsEditorCategoryLabel),
-                            ),
-                    )
-                    .children(archived_note),
-            )
-            .child(tray)
+        let error = draft
+            .validation_error
+            .filter(|error| matches!(error, ValidateAnnotationDraftError::CategoryRequired))
+            .map(|error| self.format_validation_error(error));
+        ui.field(
+            FieldOptions {
+                label: Some(
+                    &self
+                        .formatter
+                        .text(Msg::TodayAnnotationsEditorCategoryLabel),
+                ),
+                error: error.as_deref(),
+                ..Default::default()
+            },
+            div()
+                .flex()
+                .flex_col()
+                .gap(space.xs)
+                .child(tray)
+                .children(archived_note),
+        )
     }
 
     fn render_label_field(&self, ui: &Widgets<'_>, draft: &AnnotationDraft, busy: bool) -> Div {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
         let count = draft.label_input.chars().count();
-        let over_limit = count > wire::ANNOTATION_MAX_LABEL_SCALARS;
-        let counter_text = self.formatter.text_with(
+        let counter = self.formatter.text_with(
             Msg::TodayAnnotationsEditorScalarCount,
             &[
                 Arg::Count.with(&count.to_string()),
                 Arg::Value.with(&wire::ANNOTATION_MAX_LABEL_SCALARS.to_string()),
             ],
         );
-        let control = render_single_line_input(
-            ui,
-            self.annotation_label_input.as_ref(),
-            &draft.label_input,
-            busy,
-        );
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(space.xs)
+        let error = draft
+            .validation_error
+            .filter(|error| {
+                matches!(
+                    error,
+                    ValidateAnnotationDraftError::LabelTooLong
+                        | ValidateAnnotationDraftError::NoteContentRequired
+                )
+            })
+            .map(|error| self.format_validation_error(error));
+        ui.field(
+            FieldOptions {
+                label: Some(&self.formatter.text(Msg::TodayAnnotationsEditorLabelField)),
+                error: error.as_deref(),
+                ..Default::default()
+            },
+            ui.input(
+                "annotation-label",
+                InputOptions {
+                    invalid: count > wire::ANNOTATION_MAX_LABEL_SCALARS,
+                    state: if busy {
+                        ControlState::Disabled
+                    } else {
+                        ControlState::Rest
+                    },
+                    ..Default::default()
+                },
+                annotation_input_content(
+                    ui,
+                    self.annotation_label_input.as_ref(),
+                    &draft.label_input,
+                    busy,
+                    false,
+                ),
+            )
             .child(
                 div()
-                    .flex()
-                    .items_baseline()
-                    .justify_between()
-                    .gap(space.s)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(self.formatter.text(Msg::TodayAnnotationsEditorLabelField)),
-                    )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .tabular_figures()
-                            .text_color(if over_limit {
-                                palette.status_critical
-                            } else {
-                                palette.text_tertiary
-                            })
-                            .child(counter_text),
-                    ),
-            )
-            .child(control)
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(ui.palette.text_tertiary)
+                    .tabular_figures()
+                    .child(counter),
+            ),
+        )
     }
 
     fn render_note_field(&self, ui: &Widgets<'_>, draft: &AnnotationDraft, busy: bool) -> Div {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
         let count = draft.note_input.chars().count();
-        let over_limit = count > wire::ANNOTATION_MAX_NOTE_SCALARS;
-        let counter_text = self.formatter.text_with(
+        let counter = self.formatter.text_with(
             Msg::TodayAnnotationsEditorScalarCount,
             &[
                 Arg::Count.with(&count.to_string()),
                 Arg::Value.with(&wire::ANNOTATION_MAX_NOTE_SCALARS.to_string()),
             ],
         );
-        let control = match &self.annotation_note_input {
-            Some(editor_state) => Textarea::new(editor_state)
+        let content = match &self.annotation_note_input {
+            Some(state) => Textarea::new(state)
+                .appearance(false)
+                .bordered(false)
+                .p_0()
                 .ramp(ui, Ramp::Body)
-                .h(px(ANNOTATION_NOTE_HEIGHT))
+                .h(ui.line_height(Ramp::Body) * 3.)
                 .disabled(busy)
                 .into_any_element(),
             None => div()
-                .w_full()
-                .h(px(ANNOTATION_NOTE_HEIGHT))
-                .p(space.s)
-                .rounded(ui.metrics.radius.control)
-                .bg(palette.fill_card_secondary)
-                .border_1()
-                .border_color(palette.stroke_control)
                 .ramp(ui, Ramp::Body)
-                .text_color(palette.text_secondary)
                 .child(draft.note_input.clone())
                 .into_any_element(),
         };
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(space.xs)
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .justify_between()
-                    .gap(space.s)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(self.formatter.text(Msg::TodayAnnotationsEditorNoteField)),
-                    )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .tabular_figures()
-                            .text_color(if over_limit {
-                                palette.status_critical
-                            } else {
-                                palette.text_tertiary
-                            })
-                            .child(counter_text),
-                    ),
-            )
-            .child(control)
+        let error = draft
+            .validation_error
+            .filter(|error| matches!(error, ValidateAnnotationDraftError::NoteTooLong))
+            .map(|error| self.format_validation_error(error));
+        ui.field(
+            FieldOptions {
+                label: Some(&self.formatter.text(Msg::TodayAnnotationsEditorNoteField)),
+                error: error.as_deref(),
+                ..Default::default()
+            },
+            ui.text_area(
+                "annotation-note",
+                InputOptions {
+                    invalid: count > wire::ANNOTATION_MAX_NOTE_SCALARS,
+                    state: if busy {
+                        ControlState::Disabled
+                    } else {
+                        ControlState::Rest
+                    },
+                    ..Default::default()
+                },
+                Some(3),
+                content,
+                Some(&counter),
+            ),
+        )
     }
 
     fn render_delete_confirm_card(&self, ui: &Widgets<'_>, busy: bool, cx: &Context<Self>) -> Div {
@@ -1867,13 +1721,13 @@ impl AppShell {
         let save_button = if busy {
             ui.disabled_button(
                 "annotation-save",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Label(self.formatter.text(save_msg)),
             )
         } else {
             ui.accent_button(
                 "annotation-save",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Label(self.formatter.text(save_msg)),
             )
             .on_click(cx.listener(|this, _, _, cx| this.submit_annotation_draft(cx)))
@@ -1883,13 +1737,13 @@ impl AppShell {
         let cancel_button = if busy {
             ui.disabled_button(
                 "annotation-cancel",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Label(cancel_label),
             )
         } else {
             ui.button(
                 "annotation-cancel",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Label(cancel_label),
             )
             .on_click(cx.listener(|this, _, _, cx| {
@@ -1903,13 +1757,13 @@ impl AppShell {
             if busy {
                 ui.disabled_button(
                     "annotation-delete",
-                    Density::Compact,
+                    Density::Standard,
                     ButtonContent::IconLabel(IconName::Trash, delete_label),
                 )
             } else {
                 ui.button(
                     "annotation-delete",
-                    Density::Compact,
+                    Density::Standard,
                     ButtonContent::IconLabel(IconName::Trash, delete_label),
                 )
                 .text_color(palette.status_critical)
@@ -2010,30 +1864,28 @@ fn render_readonly_endpoint(ui: &Widgets<'_>, text: &str) -> AnyElement {
         .into_any_element()
 }
 
-fn render_single_line_input(
+fn annotation_input_content(
     ui: &Widgets<'_>,
     input: Option<&gpui_kit::Entity<InputState>>,
-    fallback_text: &str,
+    value: &str,
     busy: bool,
+    mono: bool,
 ) -> AnyElement {
-    let space = &ui.metrics.space;
-    let palette = ui.palette;
-    match (input, busy) {
-        (Some(input_state), false) => Input::new(input_state)
+    match input {
+        Some(state) => Input::new(state)
+            .appearance(false)
+            .bordered(false)
+            .p_0()
+            .h(ui.line_height(Ramp::Body))
             .ramp(ui, Ramp::Body)
+            .disabled(busy)
+            .when(mono, |input| input.font(ui.mono_font()))
             .into_any_element(),
-        _ => div()
-            .w_full()
-            .min_h(ui.metrics.density(Density::Standard).control_height)
-            .px(space.s)
-            .py(space.xs)
-            .rounded(ui.metrics.radius.control)
-            .bg(palette.fill_control_disabled)
-            .border_1()
-            .border_color(palette.stroke_control)
+        None => div()
+            .flex_1()
             .ramp(ui, Ramp::Body)
-            .text_color(palette.text_disabled)
-            .child(fallback_text.to_owned())
+            .when(mono, |input| input.font(ui.mono_font()))
+            .child(value.to_owned())
             .into_any_element(),
     }
 }

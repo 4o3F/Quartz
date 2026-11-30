@@ -52,8 +52,8 @@ const CAT_ENTERTAIN_UUID: &str = "44444444-4444-4444-8444-444444444444";
 const CAT_SYSTEM_UUID: &str = "55555555-5555-4555-8555-555555555555";
 const CAT_RESEARCH_UUID: &str = "66666666-6666-4666-8666-666666666666";
 const CAT_ARCHIVED_UUID: &str = "77777777-7777-4777-8777-777777777777";
+const CAT_BROWSE_UUID: &str = "99999999-9999-4999-8999-999999999999";
 const CAT_NEW_UUID: &str = "88888888-8888-4888-8888-888888888888";
-const CAT_MISSING_UUID: &str = "99999999-9999-4999-8999-999999999999";
 
 const ANNO_1_UUID: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ANNO_2_UUID: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -252,12 +252,19 @@ impl AppShell {
             PreviewState::TodayData(scenario) => Some(scenario),
             _ => None,
         };
-        let first_day_of_week =
-            if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
-                wire::Weekday::Monday
-            } else {
-                wire::Weekday::Sunday
-            };
+        let first_day_of_week = if matches!(
+            state,
+            PreviewState::Week
+                | PreviewState::WeekLoading
+                | PreviewState::WeekEmpty
+                | PreviewState::WeekError
+        ) || self.formatter.language()
+            == quartz_i18n::Language::SimplifiedChinese
+        {
+            wire::Weekday::Monday
+        } else {
+            wire::Weekday::Sunday
+        };
         let first_weekday = weekday_from_protocol(first_day_of_week);
         let selected = if scenario == Some(TodayPreviewState::EmptyPast) {
             jiff::civil::date(2026, 11, 12)
@@ -265,7 +272,13 @@ impl AppShell {
             self.day.date()
         };
         let past = matches!(scenario, Some(TodayPreviewState::EmptyPast));
-        let today = if matches!(state, PreviewState::Week | PreviewState::WeekLoading) {
+        let today = if matches!(
+            state,
+            PreviewState::Week
+                | PreviewState::WeekLoading
+                | PreviewState::WeekEmpty
+                | PreviewState::WeekError
+        ) {
             let week_start = crate::model::week::week_start_for(selected, first_weekday)
                 .expect("preview week start");
             week_start
@@ -345,6 +358,13 @@ impl AppShell {
             }
             PreviewState::WeekLoading => {
                 self.configure_week_loading_preview(today, first_weekday);
+            }
+            PreviewState::WeekEmpty | PreviewState::WeekError => {
+                self.configure_week_unavailable_preview(
+                    today,
+                    first_weekday,
+                    state == PreviewState::WeekEmpty,
+                );
             }
             PreviewState::Settings => {
                 self.configure_settings_preview(wire::ResidentEnabled::Enabled, first_day_of_week);
@@ -669,6 +689,108 @@ impl AppShell {
             self.rules.categories(),
         );
         debug_assert_eq!(follow_up, WeekEffect::None);
+        if let Some(data) = self.week.preview_data_mut() {
+            let shares = [
+                (Some(80), Some(6)),
+                (Some(73), Some(9)),
+                (None, None),
+                (Some(84), Some(5)),
+                (Some(41), Some(22)),
+                (Some(76), Some(8)),
+                (None, None),
+            ];
+            for (day, (focus, distraction)) in data.days.iter_mut().zip(shares) {
+                day.focus_share = focus.map(|value| {
+                    crate::model::Share::of(
+                        std::time::Duration::from_secs(value),
+                        std::time::Duration::from_secs(100),
+                    )
+                });
+                day.distraction_share = distraction.map(|value| {
+                    crate::model::Share::of(
+                        std::time::Duration::from_secs(value),
+                        std::time::Duration::from_secs(100),
+                    )
+                });
+            }
+            let mut order: Vec<usize> = (0..data.categories.len()).collect();
+            order.sort_by_key(|index| {
+                data.categories
+                    .get(*index)
+                    .map(|category| match &category.name {
+                        crate::model::CategoryName::Builtin(
+                            crate::model::BuiltinCategory::Development,
+                        ) => 0,
+                        crate::model::CategoryName::Builtin(
+                            crate::model::BuiltinCategory::Learning,
+                        ) => 1,
+                        crate::model::CategoryName::Builtin(
+                            crate::model::BuiltinCategory::Communication,
+                        ) => 2,
+                        crate::model::CategoryName::Builtin(
+                            crate::model::BuiltinCategory::Entertainment,
+                        ) => 3,
+                        crate::model::CategoryName::Custom(_) => 4,
+                        _ => 5,
+                    })
+            });
+            let categories = order
+                .iter()
+                .filter_map(|index| data.categories.get(*index).cloned())
+                .collect();
+            for day in &mut data.days {
+                for segment in &mut day.segments {
+                    if let Some(index) = order.iter().position(|index| *index == segment.category) {
+                        segment.category = index;
+                    }
+                }
+                day.segments.sort_by_key(|segment| segment.category);
+            }
+            data.categories = categories;
+            for category in &mut data.categories {
+                if category.name == crate::model::CategoryName::Custom("浏览".into()) {
+                    category.name = crate::model::CategoryName::Custom(
+                        self.formatter.text(Msg::PreviewCategoryBrowsing),
+                    );
+                }
+            }
+        }
+    }
+
+    fn configure_week_unavailable_preview(
+        &mut self,
+        today: wire::LocalDate,
+        first_weekday: jiff::civil::Weekday,
+        empty: bool,
+    ) {
+        let _ = self.week.open(today, first_weekday);
+        let effect = if empty {
+            self.week.previous_week(today)
+        } else {
+            self.week.reload(today)
+        };
+        let WeekEffect::Query {
+            week_start,
+            generation,
+            ..
+        } = effect
+        else {
+            return;
+        };
+        let result = if empty {
+            let mut response = fixture_week_range_response(week_start);
+            response.buckets.clear();
+            Ok(response)
+        } else {
+            Err(LoadDataError::from(crate::link::RequestCoreError::Timeout))
+        };
+        let _ = self.week.apply_loaded(
+            generation,
+            week_start,
+            today,
+            result,
+            self.rules.categories(),
+        );
     }
 
     fn configure_week_loading_preview(
@@ -766,8 +888,18 @@ impl AppShell {
         let RulesEffect::LoadCategories { generation } = self.rules.reload_categories() else {
             unreachable!("reload_categories emits LoadCategories");
         };
-        self.rules
-            .apply_categories_loaded(generation, Ok(fixture_categories_response()));
+        self.rules.apply_categories_loaded(
+            generation,
+            Ok({
+                let mut response = fixture_categories_response();
+                for category in &mut response.entities {
+                    if category.uuid == parse_uuid(CAT_BROWSE_UUID) {
+                        category.name = Some(self.formatter.text(Msg::PreviewCategoryBrowsing));
+                    }
+                }
+                response
+            }),
+        );
         self.details = Some(fixture_selected_segment_details(&self.day));
 
         let ctx = self
@@ -785,20 +917,36 @@ impl AppShell {
         self.annotation_editor.apply_loaded(
             generation,
             date,
-            Ok(fixture_annotations_response(day_start)),
+            Ok({
+                let mut response = fixture_annotations_response(day_start);
+                for (item, (label, note)) in response.entities.iter_mut().zip([
+                    (
+                        Msg::PreviewAnnotationLunch,
+                        Some(Msg::PreviewAnnotationDiscussion),
+                    ),
+                    (Msg::PreviewAnnotationTalk, None),
+                    (Msg::PreviewAnnotationReboot, None),
+                ]) {
+                    item.label = Some(self.formatter.text(label));
+                    item.note = note.map(|message| self.formatter.text(message));
+                }
+                response
+            }),
         );
 
         if open_create_error {
             self.annotation_editor.open_create(
                 UtcRange {
-                    start: day_start + 14 * HOUR_MS,
-                    end: day_start + 14 * HOUR_MS + 45 * MINUTE_MS,
+                    start: day_start + 15 * HOUR_MS + 12 * MINUTE_MS,
+                    end: day_start + 15 * HOUR_MS + 32 * MINUTE_MS,
                 },
-                Some(parse_uuid(CAT_DEV_UUID)),
+                Some(parse_uuid(CAT_LEARN_UUID)),
             );
             self.annotation_editor
-                .set_label_input("Focused session".to_owned());
-            self.annotation_editor.set_end_input("13:30".to_owned());
+                .set_kind(wire::AnnotationKind::OfflineActivity);
+            self.annotation_editor
+                .set_label_input(self.formatter.text(Msg::PreviewAnnotationReading));
+            self.annotation_editor.set_end_input("15:05".to_owned());
             let _ = self.annotation_editor.submit(|| None);
             self.annotation_inputs_sync = InputSyncState::NeedsSync;
         }
@@ -993,9 +1141,19 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: Some(wire::BuiltinCategory::System),
                 parent_uuid: None,
                 name: None,
-                color: "cat.14".to_owned(),
+                color: "cat.10".to_owned(),
                 tendency: wire::CategoryTendency::Neutral,
                 sort_order: 4,
+                archived: false,
+            },
+            wire::EditableCategory {
+                uuid: parse_uuid(CAT_BROWSE_UUID),
+                builtin_key: None,
+                parent_uuid: None,
+                name: Some("浏览".into()),
+                color: "cat.2".into(),
+                tendency: wire::CategoryTendency::Neutral,
+                sort_order: 5,
                 archived: false,
             },
             wire::EditableCategory {
@@ -1003,9 +1161,9 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: None,
                 parent_uuid: None,
                 name: Some("Research".to_owned()),
-                color: "cat.2".to_owned(),
+                color: "cat.14".to_owned(),
                 tendency: wire::CategoryTendency::Focus,
-                sort_order: 5,
+                sort_order: 6,
                 archived: false,
             },
             wire::EditableCategory {
@@ -1015,7 +1173,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 name: Some("Legacy Archive".to_owned()),
                 color: "cat.9".to_owned(),
                 tendency: wire::CategoryTendency::Neutral,
-                sort_order: 6,
+                sort_order: 7,
                 archived: true,
             },
         ],
@@ -1452,52 +1610,56 @@ fn fixture_unclassified_response() -> wire::QueryUnclassifiedResponse {
 }
 
 fn fixture_annotations_response(day_start: i64) -> wire::QueryAnnotationsResponse {
+    let items = [
+        (
+            ANNO_1_UUID,
+            wire::AnnotationKind::OfflineActivity,
+            12 * 60 + 8,
+            12 * 60 + 52,
+            Some(CAT_COMM_UUID),
+            "Lunch & product chat",
+            Some("Discussed timeline zoom"),
+        ),
+        (
+            ANNO_2_UUID,
+            wire::AnnotationKind::CategoryOverride,
+            12 * 60 + 52,
+            13 * 60 + 20,
+            Some(CAT_LEARN_UUID),
+            "Rust talk on Bilibili",
+            None,
+        ),
+        (
+            ANNO_3_UUID,
+            wire::AnnotationKind::Note,
+            16 * 60 + 27,
+            16 * 60 + 37,
+            None,
+            "Rebooted laptop",
+            None,
+        ),
+    ];
     wire::QueryAnnotationsResponse {
-        entities: vec![
-            wire::SavedAnnotation {
-                uuid: wire::AnnotationId(parse_uuid(ANNO_1_UUID)),
-                kind: wire::AnnotationKind::CategoryOverride,
-                start_utc_ms: day_start + 9 * HOUR_MS + 15 * MINUTE_MS,
-                end_utc_ms: day_start + 10 * HOUR_MS,
-                category: Some(wire::AnnotationCategory::Uuid {
-                    uuid: parse_uuid(CAT_LEARN_UUID),
-                }),
-                label_preset: None,
-                label: Some("Architecture reading".to_owned()),
-                note: Some("Reviewed workspace layout notes and protocol specs.".to_owned()),
-                created_utc_ms: day_start + 10 * HOUR_MS,
-                updated_utc_ms: day_start + 10 * HOUR_MS,
-            },
-            wire::SavedAnnotation {
-                uuid: wire::AnnotationId(parse_uuid(ANNO_2_UUID)),
-                kind: wire::AnnotationKind::OfflineActivity,
-                start_utc_ms: day_start + 12 * HOUR_MS,
-                end_utc_ms: day_start + 12 * HOUR_MS + 45 * MINUTE_MS,
-                category: Some(wire::AnnotationCategory::Uuid {
-                    uuid: parse_uuid(CAT_COMM_UUID),
-                }),
-                label_preset: None,
-                label: Some("Design sync".to_owned()),
-                note: Some("Whiteboard walkthrough for scheduling constraints.".to_owned()),
-                created_utc_ms: day_start + 13 * HOUR_MS,
-                updated_utc_ms: day_start + 13 * HOUR_MS,
-            },
-            wire::SavedAnnotation {
-                uuid: wire::AnnotationId(parse_uuid(ANNO_3_UUID)),
-                kind: wire::AnnotationKind::CategoryOverride,
-                start_utc_ms: day_start + 15 * HOUR_MS + 10 * MINUTE_MS,
-                end_utc_ms: day_start + 15 * HOUR_MS + 35 * MINUTE_MS,
-                category: Some(wire::AnnotationCategory::Uuid {
-                    uuid: parse_uuid(CAT_MISSING_UUID),
-                }),
-                label_preset: None,
-                label: Some("Legacy tooling review".to_owned()),
-                note: None,
-                created_utc_ms: day_start + 15 * HOUR_MS + 40 * MINUTE_MS,
-                updated_utc_ms: day_start + 15 * HOUR_MS + 40 * MINUTE_MS,
-            },
-        ],
-        versions: wire::QueryVersions("preview-annotations-v1".to_owned()),
+        entities: items
+            .into_iter()
+            .map(
+                |(uuid, kind, start, end, category, label, note)| wire::SavedAnnotation {
+                    uuid: wire::AnnotationId(parse_uuid(uuid)),
+                    kind,
+                    start_utc_ms: day_start + start * MINUTE_MS,
+                    end_utc_ms: day_start + end * MINUTE_MS,
+                    category: category.map(|uuid| wire::AnnotationCategory::Uuid {
+                        uuid: parse_uuid(uuid),
+                    }),
+                    label_preset: None,
+                    label: Some(label.into()),
+                    note: note.map(str::to_owned),
+                    created_utc_ms: day_start + end * MINUTE_MS,
+                    updated_utc_ms: day_start + end * MINUTE_MS,
+                },
+            )
+            .collect(),
+        versions: wire::QueryVersions("preview-annotations-v1".into()),
         truncated: false,
     }
 }
@@ -1713,12 +1875,12 @@ fn fixture_week_range_response(week_start: wire::LocalDate) -> wire::QueryRangeR
         "cat.13",
         wire::CategoryTendency::Distraction,
     );
-    let system = cat(
-        5,
-        CAT_SYSTEM_UUID,
-        Some(wire::BuiltinCategory::System),
+    let browse = cat(
+        6,
+        CAT_BROWSE_UUID,
         None,
-        "cat.10",
+        Some("浏览"),
+        "cat.2",
         wire::CategoryTendency::Neutral,
     );
 
@@ -1744,58 +1906,38 @@ fn fixture_week_range_response(week_start: wire::LocalDate) -> wire::QueryRangeR
         }
     };
 
-    // 6 observed days (day 2 has 0 activity) + day 6 omitted as an empty future day.
-    let buckets = vec![
-        bucket(
-            0,
-            vec![
-                (dev.clone(), 4 * HOUR_MS + 30 * MINUTE_MS),
-                (learn.clone(), HOUR_MS + 15 * MINUTE_MS),
-                (comm.clone(), HOUR_MS),
-                (entertain.clone(), 30 * MINUTE_MS),
-            ],
-        ),
-        bucket(
-            1,
-            vec![
-                (dev.clone(), 3 * HOUR_MS + 50 * MINUTE_MS),
-                (learn.clone(), HOUR_MS),
-                (comm.clone(), 50 * MINUTE_MS),
-                (entertain.clone(), 45 * MINUTE_MS),
-                (wire::CategoryRef::Unclassified, 15 * MINUTE_MS),
-            ],
-        ),
-        // Zero-activity day: empty column and no point on the share lines.
-        bucket(2, Vec::new()),
-        bucket(
-            3,
-            vec![
-                (dev.clone(), 5 * HOUR_MS + 30 * MINUTE_MS),
-                (learn.clone(), HOUR_MS + 20 * MINUTE_MS),
-                (comm.clone(), 40 * MINUTE_MS),
-                (system.clone(), 25 * MINUTE_MS),
-                (entertain.clone(), 15 * MINUTE_MS),
-            ],
-        ),
-        bucket(
-            4,
-            vec![
-                (dev.clone(), 2 * HOUR_MS + 10 * MINUTE_MS),
-                (comm, HOUR_MS + 15 * MINUTE_MS),
-                (entertain.clone(), HOUR_MS + 35 * MINUTE_MS),
-                (wire::CategoryRef::Unclassified, 20 * MINUTE_MS),
-            ],
-        ),
-        bucket(
-            5,
-            vec![
-                (dev, 2 * HOUR_MS),
-                (learn, 50 * MINUTE_MS),
-                (entertain, 35 * MINUTE_MS),
-                (system, 20 * MINUTE_MS),
-            ],
-        ),
+    let categories = [
+        dev,
+        learn,
+        comm,
+        entertain,
+        browse,
+        wire::CategoryRef::Unclassified,
     ];
+    let hours = [
+        [442, 0, 162, 67, 50, 24],
+        [390, 80, 150, 50, 0, 20],
+        [0, 0, 0, 0, 0, 0],
+        [560, 90, 110, 30, 0, 20],
+        [160, 70, 160, 120, 40, 10],
+        [85, 220, 40, 30, 0, 25],
+    ];
+    let buckets = hours
+        .into_iter()
+        .zip(0_i64..)
+        .map(|(values, offset)| {
+            bucket(
+                offset,
+                categories
+                    .iter()
+                    .cloned()
+                    .zip(values)
+                    .filter(|(_, value)| *value > 0)
+                    .map(|(category, value)| (category, i64::from(value) * HOUR_MS / 100))
+                    .collect(),
+            )
+        })
+        .collect();
 
     wire::QueryRangeResponse {
         time_zone: "Asia/Shanghai".to_owned(),
@@ -2066,10 +2208,23 @@ mod tests {
         );
         let list = annotations.list().expect("annotations list ready");
         assert_eq!(list.items.len(), 3);
-        assert!(list.items.iter().any(|row| {
-            row.category.as_ref().is_some_and(|cat| {
+        let lunch = list
+            .items
+            .iter()
+            .find(|item| item.kind == wire::AnnotationKind::OfflineActivity)
+            .expect("offline activity");
+        assert_eq!(
+            ctx.format_endpoint_hm(lunch.range.start, crate::model::EndpointRole::Start),
+            "12:08"
+        );
+        assert_eq!(
+            ctx.format_endpoint_hm(lunch.range.end, crate::model::EndpointRole::End),
+            "12:52"
+        );
+        assert!(list.items.iter().all(|row| {
+            row.category.as_ref().is_none_or(|cat| {
                 resolve_annotation_category(cat, Some(&catalog))
-                    == AnnotationCategoryDisplay::Missing
+                    != AnnotationCategoryDisplay::Missing
             })
         }));
 
@@ -2126,6 +2281,15 @@ mod tests {
             panic!("week fixture ready");
         };
         assert_eq!(data.days.len(), WEEK_DAY_COUNT);
+        assert_eq!(today, jiff::civil::date(2026, 11, 21));
+        assert_eq!(
+            data.days.first().expect("Monday").active,
+            std::time::Duration::from_secs(447 * 60)
+        );
+        assert_eq!(
+            data.total_active,
+            std::time::Duration::from_secs((32 * 60 + 3) * 60)
+        );
         let zero_day = data.days.get(2).expect("zero-activity day");
         assert_eq!(zero_day.kind, WeekDayKind::Observed);
         assert!(zero_day.active.is_zero());

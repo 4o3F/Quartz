@@ -814,6 +814,20 @@
       "style": "regular",
       "file": "Play-20-regular.svg",
       "source": "assets/Play/SVG/ic_fluent_play_20_regular.svg"
+    },
+    {
+      "name": "ChartColumn",
+      "size": 16,
+      "style": "regular",
+      "file": "ChartColumn-16-regular.svg",
+      "source": "assets/Data Bar Vertical/SVG/ic_fluent_data_bar_vertical_16_regular.svg"
+    },
+    {
+      "name": "ChartColumn",
+      "size": 20,
+      "style": "regular",
+      "file": "ChartColumn-20-regular.svg",
+      "source": "assets/Data Bar Vertical/SVG/ic_fluent_data_bar_vertical_20_regular.svg"
     }
   ],
   "custom_icons": [

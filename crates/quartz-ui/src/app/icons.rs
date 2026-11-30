@@ -178,6 +178,7 @@ fluent_icons! {
     Plus,
     Close,
     Clock,
+    ChartColumn,
     Check,
     Shield => filled,
     Trash,

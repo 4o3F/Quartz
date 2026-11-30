@@ -5,16 +5,17 @@
 //! and nothing is drawn empty first.
 
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Hsla,
+    AnyElement, AppContext as _, Canvas, ClickEvent, Context, Div, ElementId, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent,
-    ParentElement as _, Pixels, Point, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, anchored,
+    ParentElement as _, PathBuilder, Pixels, Point, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, anchored,
     assets::IconName,
+    canvas,
     component::{
         Sizable as _,
         input::{Input, InputEvent, InputState},
     },
-    div, pattern_slash, point,
+    div, point,
     prelude::FluentBuilder as _,
     px,
 };
@@ -839,11 +840,14 @@ impl AppShell {
                         .items_center()
                         .gap(ui.metrics.space.xs)
                         .child(if i == 0 {
-                            mark.bg(pattern_slash(
-                                ui.palette.stroke_control_strong,
-                                ui.metrics.timeline.hatch_width,
-                                ui.metrics.timeline.hatch_spacing,
-                            ))
+                            mark.relative()
+                                .bg(ui.state_color(
+                                    ui.palette.category(crate::model::CategoryColor::Palette(
+                                        crate::model::PaletteSlot::numbered(8),
+                                    )),
+                                    ui.metrics.opacity.idle,
+                                ))
+                                .child(idle_hatch(ui))
                         } else {
                             mark
                         })
@@ -1150,18 +1154,20 @@ impl AppShell {
     ) -> Option<Div> {
         let selected = self.details.as_ref()?.span(&self.day)?;
         let span = geometry.grid.span(view.place(selected)?);
-        let accent = ui.palette.accent_fill;
+        if self.annotation_editor.is_panel_open()
+            && self.annotation_editor.active_tab() == crate::model::TodayPanelTab::Annotations
+        {
+            return None;
+        }
         Some(
             div()
                 .absolute()
-                .top(px(0.))
-                .bottom(px(0.))
+                .top(Self::axis_height(ui))
+                .h(Self::track_height(ui))
                 .left(px(span.left))
                 .w(px(span.width))
-                .bg(ui.state_color(accent, ui.metrics.opacity.selection))
-                .border_l_1()
-                .border_r_1()
-                .border_color(accent),
+                .border(px(2.))
+                .border_color(ui.palette.text_primary),
         )
     }
 
@@ -1793,13 +1799,8 @@ impl AppShell {
                 let color = preceding.map_or(palette.status_neutral, |id| {
                     palette.category(self.day.category(id).color)
                 });
-                body.bg(ui.state_color(color, metrics.opacity.idle)).child(
-                    div().absolute().size_full().bg(pattern_slash(
-                        palette.stroke_control_strong,
-                        metrics.timeline.hatch_width,
-                        metrics.timeline.hatch_spacing,
-                    )),
-                )
+                body.bg(ui.state_color(color, metrics.opacity.idle))
+                    .child(idle_hatch(ui))
             }
             StateKind::Locked | StateKind::Sleep | StateKind::CoreStopped => {
                 let label = if state.kind == StateKind::Locked {
@@ -2237,6 +2238,35 @@ impl Widgets<'_> {
             .ramp(ui, Ramp::Caption)
             .child(text)
     }
+}
+
+/// CSS uses a 1.5 px stroke every 5 px, measured perpendicular to the diagonal.
+fn idle_hatch(ui: &Widgets<'_>) -> Canvas<()> {
+    let color = ui.palette.stroke_control_strong;
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let width = f32::from(bounds.size.width);
+            let height = f32::from(bounds.size.height);
+            let mut path = PathBuilder::stroke(px(1.5));
+            let mut offset = 0.;
+            while offset < width + height {
+                let start_x = (offset - height).max(0.);
+                let start_y = (height - offset).max(0.);
+                let end_x = offset.min(width);
+                let end_y = (height + width - offset).min(height);
+                path.move_to(bounds.origin + point(px(start_x), px(start_y)));
+                path.line_to(bounds.origin + point(px(end_x), px(end_y)));
+                offset += 5. * std::f32::consts::SQRT_2;
+            }
+            match path.build() {
+                Ok(path) => window.paint_path(path, color),
+                Err(error) => tracing::warn!(%error, "could not draw idle hatch"),
+            }
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 #[cfg(test)]

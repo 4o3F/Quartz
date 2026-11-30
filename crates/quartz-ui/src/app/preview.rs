@@ -95,6 +95,10 @@ pub enum PreviewState {
     Week,
     /// Week page in its initial loading state with per-day progress and static skeletons.
     WeekLoading,
+    /// Week page without records for the preceding week.
+    WeekEmpty,
+    /// Week page with a recoverable timeout.
+    WeekError,
     /// Settings page General card with resident UI enabled (prewarm rows hidden).
     Settings,
     /// Settings page General card with resident UI disabled and prewarm enabled (both prewarm rows shown).
@@ -245,6 +249,8 @@ impl FromStr for PreviewState {
             "classify-menu" => Ok(Self::ClassifyMenu),
             "week" => Ok(Self::Week),
             "week-loading" => Ok(Self::WeekLoading),
+            "week-empty" => Ok(Self::WeekEmpty),
+            "week-error" => Ok(Self::WeekError),
             "settings" => Ok(Self::Settings),
             "settings-resident-off" => Ok(Self::SettingsResidentOff),
             "settings-data" => Ok(Self::SettingsData),
@@ -459,7 +465,7 @@ impl PreviewState {
     /// The top-level page this preview state opens on.
     const fn page(self) -> Page {
         match self {
-            Self::Week | Self::WeekLoading => Page::Week,
+            Self::Week | Self::WeekLoading | Self::WeekEmpty | Self::WeekError => Page::Week,
             Self::Settings
             | Self::SettingsResidentOff
             | Self::SettingsData
@@ -502,6 +508,8 @@ impl PreviewState {
             | Self::TodayHover
             | Self::Week
             | Self::WeekLoading
+            | Self::WeekEmpty
+            | Self::WeekError
             | Self::Settings
             | Self::SettingsResidentOff
             | Self::SettingsData
@@ -534,6 +542,8 @@ impl PreviewState {
             | Self::TodayData(_)
             | Self::Week
             | Self::WeekLoading
+            | Self::WeekEmpty
+            | Self::WeekError
             | Self::Settings
             | Self::SettingsResidentOff
             | Self::SettingsData
@@ -1010,6 +1020,8 @@ mod tests {
             ("classify-menu", PreviewState::ClassifyMenu, Page::Today),
             ("week", PreviewState::Week, Page::Week),
             ("week-loading", PreviewState::WeekLoading, Page::Week),
+            ("week-empty", PreviewState::WeekEmpty, Page::Week),
+            ("week-error", PreviewState::WeekError, Page::Week),
             ("settings", PreviewState::Settings, Page::Settings),
             (
                 "settings-resident-off",

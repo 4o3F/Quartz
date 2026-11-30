@@ -943,7 +943,7 @@ today.annotations.tab.details:
 today.annotations.tab.annotations:
   zh-CN: "标注"
 today.annotations.title:
-  zh-CN: "已保存标注"
+  zh-CN: "标注"
 today.annotations.action.new:
   zh-CN: "新建标注"
 today.annotations.empty:
@@ -1003,7 +1003,7 @@ today.annotations.editor.label_placeholder:
 today.annotations.editor.note_field:
   zh-CN: "备注"
 today.annotations.editor.note_placeholder:
-  zh-CN: "可选多行备注…"
+  zh-CN: "可选"
 today.annotations.editor.scalar_count:
   zh-CN: "%{count} / %{value}"
 today.annotations.editor.action.save:
@@ -1069,7 +1069,7 @@ week.range:
 week.this_week:
   zh-CN: "本周"
 week.total:
-  zh-CN: "总活跃 %{duration}"
+  zh-CN: "共 %{duration}"
 week.columns.title:
   zh-CN: "每日分类时长"
 week.shares.title:
@@ -1081,11 +1081,11 @@ week.empty_current.message:
 week.empty_past.title:
   zh-CN: "这一周没有活动记录"
 week.empty_past.message:
-  zh-CN: "核心当时可能没有运行，或记录已被删除。"
+  zh-CN: "电脑可能未开机，或 Quartz 没有运行。"
 week.go_this_week:
   zh-CN: "回到本周"
 week.query_failed.title:
-  zh-CN: "暂时无法加载这一周"
+  zh-CN: "无法加载本周数据"
 week.query_failed.message:
   zh-CN: "请重试以重新读取这一周的数据。"
 week.locale_unavailable.title:
@@ -1802,3 +1802,28 @@ duration.unit.switch:
 
 timeline.locked_label:
   zh-CN: "锁屏"
+
+week.calculating:
+  zh-CN: "正在计算…"
+week.no_records:
+  zh-CN: "无记录"
+week.columns.note:
+  zh-CN: "%{name}无记录 · %{value}为未来日期（虚线占位）"
+week.shares.note:
+  zh-CN: "没有记录的日子折线断开，不按 0 连接。"
+week.timeout:
+  zh-CN: "核心未在 2 秒内返回结果。"
+today.annotations.subtitle:
+  zh-CN: "%{value} · %{count} 条"
+preview.annotation.lunch:
+  zh-CN: "午饭和产品讨论"
+preview.annotation.discussion:
+  zh-CN: "讨论了时间轴缩放方案"
+preview.annotation.talk:
+  zh-CN: "B站上的 Rust 讲座"
+preview.annotation.reboot:
+  zh-CN: "换电脑重启"
+preview.annotation.reading:
+  zh-CN: "读论文"
+preview.category.browsing:
+  zh-CN: "浏览"

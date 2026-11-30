@@ -625,6 +625,15 @@ impl WeekPage {
         start >= today
     }
 
+    /// Lets fixed preview fixtures supply independent chart series from the design data.
+    #[cfg(feature = "preview")]
+    pub(crate) fn preview_data_mut(&mut self) -> Option<&mut WeekData> {
+        match &mut self.state {
+            WeekLoadState::Ready(data) => Some(data),
+            _ => None,
+        }
+    }
+
     /// Current load state of the Week page.
     #[must_use]
     pub(crate) const fn state(&self) -> &WeekLoadState {
