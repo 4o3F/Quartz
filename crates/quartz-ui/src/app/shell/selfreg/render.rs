@@ -7,9 +7,10 @@ use crate::{
     },
     format::Arg,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Stateful, StatefulInteractiveElement as _, Styled as _, component::input::Input, div, px,
+    StatefulInteractiveElement as _, Styled as _, component::input::Input, div, px,
 };
 
 impl AppShell {
@@ -168,6 +169,9 @@ impl AppShell {
         }
         div()
             .id("selfreg-scroll")
+            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
+                body.track_scroll(scroll)
+            })
             .flex_1()
             .min_h(px(0.))
             .min_w(px(0.))
@@ -548,7 +552,7 @@ impl AppShell {
         ui: &Widgets<'_>,
         id: impl Into<ElementId>,
         label: Msg,
-    ) -> Stateful<Div> {
+    ) -> crate::app::widgets::Button {
         let label = ButtonContent::Label(self.formatter.text(label));
         if self.selfreg_view.busy || !self.selfreg_visible() {
             ui.disabled_button(id, Density::Compact, label)
@@ -562,7 +566,7 @@ impl AppShell {
         id: impl Into<ElementId>,
         label: Msg,
         on_click: L,
-    ) -> Stateful<Div>
+    ) -> crate::app::widgets::Button
     where
         L: Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     {

@@ -1429,7 +1429,7 @@ impl AppShell {
         selected: FoldChoice,
         busy: bool,
         cx: &Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> crate::app::widgets::ControlDiv {
         let (earlier_id, later_id) = match role {
             EndpointRole::Start => (
                 "annotation-start-fold-earlier",

@@ -1922,14 +1922,14 @@ impl AppShell {
             EditorBadgeTone::Accent => (palette.accent_fill, palette.text_on_accent),
             EditorBadgeTone::Caution => {
                 if high_contrast {
-                    (palette.status_caution_bg, palette.text_on_accent)
+                    (palette.status_caution_bg, palette.text_primary)
                 } else {
                     (palette.status_caution_bg, palette.status_caution)
                 }
             }
             EditorBadgeTone::Critical => {
                 if high_contrast {
-                    (palette.status_critical_bg, palette.text_on_accent)
+                    (palette.status_critical_bg, palette.text_primary)
                 } else {
                     (palette.status_critical_bg, palette.status_critical)
                 }

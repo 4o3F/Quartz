@@ -1743,6 +1743,8 @@ pub(super) mod tests {
             live: None,
             #[cfg(feature = "preview")]
             preview: None,
+            component_gallery: false,
+            preview_scroll: None,
             calendar: None,
             day: fixture::day(
                 vec![fixture::segment(

@@ -14,7 +14,7 @@ use crate::{
 };
 use gpui_kit::{
     ClipboardItem, Context, Div, EventEmitter, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window,
     assets::IconName,
     component::{
         ActiveTheme as _, Icon, Sizable as _, scroll::ScrollableElement as _, spinner::Spinner,
@@ -57,7 +57,7 @@ impl FailureScreen {
         ui: &Widgets<'_>,
         action: FailureAction,
         emphasis: ActionEmphasis,
-    ) -> Stateful<Div> {
+    ) -> crate::app::widgets::Button {
         let label = action.label(self.formatter);
         let content = if action == FailureAction::CopyDetails {
             ButtonContent::IconLabel(IconName::Copy, label)

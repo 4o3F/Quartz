@@ -8,6 +8,7 @@ const sleep = (milliseconds: number) =>
 // 07 section 2: default window size; 11 section 9.3: appearance and language matrix.
 export const languages = ["zh-CN", "en", "en-XA"] as const;
 export const scenarios = [
+  "components",
   "today",
   "loading",
   "empty-today",

@@ -10,8 +10,8 @@ use crate::{
     model::{Day, DaySource, TimeOfDay},
 };
 use gpui_kit::{
-    AnyElement, Canvas, Context, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Task, assets::IconName, canvas, div, px,
+    AnyElement, Canvas, Context, IntoElement as _, ParentElement as _, Styled as _, Task,
+    assets::IconName, canvas, div, px,
 };
 use quartz_protocol::{StateSnapshot, StopReason};
 

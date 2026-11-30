@@ -1,8 +1,9 @@
 {
-  "window": "#000000",
+  "window": "#202020",
   "window_text": "#FFFFFF",
-  "highlight": "#FFFF00",
-  "highlight_text": "#000000",
+  "highlight": "#8EE3F0",
+  "highlight_text": "#263B50",
   "gray_text": "#A6A6A6",
-  "button_face": "#000000"
+  "button_face": "#202020",
+  "hot_light": "#75E9FC"
 }

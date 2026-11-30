@@ -816,6 +816,9 @@ impl AppShell {
 
         div()
             .id("settings-scroll")
+            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
+                body.track_scroll(scroll)
+            })
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()
@@ -2366,7 +2369,7 @@ impl AppShell {
         id: &'static str,
         density: Density,
         label: String,
-    ) -> gpui_kit::Stateful<Div> {
+    ) -> crate::app::widgets::Button {
         ui.button(id, density, ButtonContent::Label(label)).when(
             ui.palette.contrast == ContrastMode::Standard,
             |btn| {

@@ -1,6 +1,8 @@
 //! Week page: navigation header with total active time, 7-day stacked category columns, and
 //! per-day focus & distraction share lines (07 section 5).
 
+use gpui_kit::prelude::FluentBuilder as _;
+
 use std::time::Duration;
 
 use gpui_kit::{
@@ -290,6 +292,9 @@ impl AppShell {
 
         div()
             .id("week-scroll")
+            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
+                body.track_scroll(scroll)
+            })
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()

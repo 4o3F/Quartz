@@ -30,7 +30,8 @@ use std::{fmt, rc::Rc};
 use gpui_kit::{
     AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, Stateful,
-    Styled as _, Window, assets::IconName, canvas, component::ActiveTheme as _, deferred, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, assets::IconName, canvas,
+    component::ActiveTheme as _, deferred, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{
@@ -278,6 +279,8 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     live: Option<live::LivePage>,
     #[cfg(feature = "preview")]
     preview: Option<preview::PreviewDay>,
+    component_gallery: bool,
+    preview_scroll: Option<ScrollHandle>,
     calendar: Option<calendar::CalendarMonth>,
     day: Day,
     formatter: Formatter,
@@ -401,6 +404,8 @@ impl AppShell {
             live: None,
             #[cfg(feature = "preview")]
             preview: None,
+            component_gallery: false,
+            preview_scroll: None,
             calendar: None,
             day: init.day,
             formatter: init.formatter,
@@ -698,6 +703,22 @@ impl Render for AppShell {
         };
         let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
         let ui = Widgets::new(&tokens, mode, self.text_scale.current());
+        if self.component_gallery {
+            return div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .font_family(font_family)
+                .child(ui.title_bar("Quartz · 组件库".into(), window))
+                .child(
+                    div().flex_1().min_h(px(0.)).child(
+                        ui.component_gallery()
+                            .when_some(self.preview_scroll.as_ref(), |gallery, scroll| {
+                                gallery.track_scroll(scroll)
+                            }),
+                    ),
+                );
+        }
         let layout = self.layout_in(window);
         self.enter_placement(layout.panel, window, cx);
         let measure = TextMeasure::new(window, ui, font_family.clone());

@@ -227,6 +227,9 @@ impl AppShell {
         };
         div()
             .id("today-scroll")
+            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
+                body.track_scroll(scroll)
+            })
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()

@@ -16,6 +16,8 @@
 //!   `core-not-running-expanded`, `connect-failed-expanded`, `other-session-expanded`,
 //!   `core-not-running-starting-expanded`.
 //!
+//! `QUARTZ_PREVIEW_SCROLL_Y=<pixels>` sets the initial main content scroll position in logical pixels (finite, nonnegative; default 0). Positive values scroll down and are clamped to the content range. It applies to the shell main column and `components` gallery; scenarios without a main scroll container ignore it.
+//!
 //! Other environment variables:
 //! `QUARTZ_PREVIEW_THEME=system|light|dark`, `QUARTZ_PREVIEW_LANG=zh-CN|en|en-XA`,
 //! `QUARTZ_PREVIEW_OFFSCREEN=0|1` (with 1 the window is created hidden, moved off every display
@@ -40,7 +42,7 @@
 
 #[cfg(windows)]
 mod preview {
-    use std::{env, error::Error, ffi::OsString, str::FromStr};
+    use std::{env, error::Error, ffi::OsString, num::ParseFloatError, str::FromStr};
 
     use quartz_i18n::{Language, ParseLanguageError};
     use quartz_ui::{
@@ -63,6 +65,10 @@ mod preview {
         Size { source: ParsePreviewSizeError },
         #[snafu(display("QUARTZ_PREVIEW_TEXT_SCALE"))]
         TextScale { source: ParseTextScaleError },
+        #[snafu(display("QUARTZ_PREVIEW_SCROLL_Y"))]
+        ScrollY { source: ParseFloatError },
+        #[snafu(display("QUARTZ_PREVIEW_SCROLL_Y must be finite and nonnegative, not {value}"))]
+        InvalidScrollY { value: f32 },
         #[snafu(display("QUARTZ_PREVIEW_OFFSCREEN must be 0 or 1, not {value:?}"))]
         Offscreen { value: String },
         #[snafu(display("{variable} must be 0 or 1, not {value:?}"))]
@@ -110,6 +116,14 @@ mod preview {
         }
     }
 
+    fn parse_scroll_y(value: Option<&str>) -> Result<f32, ReadPreviewEnvError> {
+        let value = value.unwrap_or("0").parse::<f32>().context(ScrollYSnafu)?;
+        if !value.is_finite() || value < 0. {
+            return InvalidScrollYSnafu { value }.fail();
+        }
+        Ok(value)
+    }
+
     fn options() -> Result<PreviewOptions, ReadPreviewEnvError> {
         let placement = match variable("QUARTZ_PREVIEW_OFFSCREEN")?.as_deref() {
             None | Some("0") => PreviewPlacement::Visible,
@@ -155,10 +169,24 @@ mod preview {
             state: setting("QUARTZ_PREVIEW_STATE", PreviewState::Today, StateSnafu)?,
             placement,
             size: setting("QUARTZ_PREVIEW_SIZE", PreviewSize::default(), SizeSnafu)?,
+            scroll_y: parse_scroll_y(variable("QUARTZ_PREVIEW_SCROLL_Y")?.as_deref())?,
             text_scale: variable("QUARTZ_PREVIEW_TEXT_SCALE")?
                 .map(|value| value.parse::<TextScale>().context(TextScaleSnafu))
                 .transpose()?,
         })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn scroll_setting_accepts_pixels_and_rejects_invalid_offsets() {
+            assert_eq!(parse_scroll_y(None).expect("default"), 0.);
+            assert_eq!(parse_scroll_y(Some("800.5")).expect("pixels"), 800.5);
+            for value in ["-1", "NaN", "inf", "abc"] {
+                assert!(parse_scroll_y(Some(value)).is_err(), "{value}");
+            }
+        }
     }
 
     pub fn run() -> Result<(), PreviewError> {

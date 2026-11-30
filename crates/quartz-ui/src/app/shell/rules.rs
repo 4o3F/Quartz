@@ -733,6 +733,9 @@ impl AppShell {
 
         div()
             .id("rules-scroll")
+            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
+                body.track_scroll(scroll)
+            })
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()
@@ -1864,14 +1867,14 @@ impl AppShell {
             BadgeTone::Accent => (palette.accent_fill, palette.text_on_accent),
             BadgeTone::Caution => {
                 if high_contrast {
-                    (palette.status_caution_bg, palette.text_on_accent)
+                    (palette.status_caution_bg, palette.text_primary)
                 } else {
                     (palette.status_caution_bg, palette.status_caution)
                 }
             }
             BadgeTone::Critical => {
                 if high_contrast {
-                    (palette.status_critical_bg, palette.text_on_accent)
+                    (palette.status_critical_bg, palette.text_primary)
                 } else {
                     (palette.status_critical_bg, palette.status_critical)
                 }

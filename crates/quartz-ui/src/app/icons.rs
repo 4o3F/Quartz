@@ -82,8 +82,32 @@ fluent_icons! {
     SquareTerminal,
     FileText,
     Copy,
-    TriangleAlert,
+    CircleAlert => filled,
+    Info => filled,
+    CircleCheck => filled,
+    Search,
+    Ellipsis,
+    TriangleAlert => filled,
     CircleX,
+}
+
+/// Fluent glyphs used by `docs/design/redesign/src/quartz/docs/components.tsx`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum DesignIcon {
+    Bed,
+    Keyboard,
+    Target,
+    Handle,
+    Edit,
+}
+impl DesignIcon {
+    pub(crate) fn path(self, density: Density) -> SharedString {
+        let size = match density {
+            Density::Compact => "16",
+            Density::Standard => "20",
+        };
+        format!("fluent/{self:?}-{size}-regular.svg").into()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -192,6 +216,59 @@ impl AssetSource for AppAssets {
             }
             _ => {}
         }
+        match path {
+            "fluent/Bed-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Bed-16-regular.svg"
+                ))));
+            }
+            "fluent/Bed-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Bed-20-regular.svg"
+                ))));
+            }
+            "fluent/Keyboard-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Keyboard-16-regular.svg"
+                ))));
+            }
+            "fluent/Keyboard-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Keyboard-20-regular.svg"
+                ))));
+            }
+            "fluent/Target-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Target-16-regular.svg"
+                ))));
+            }
+            "fluent/Target-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Target-20-regular.svg"
+                ))));
+            }
+            "fluent/Handle-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Handle-16-regular.svg"
+                ))));
+            }
+            "fluent/Handle-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Handle-20-regular.svg"
+                ))));
+            }
+            "fluent/Edit-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Edit-16-regular.svg"
+                ))));
+            }
+            "fluent/Edit-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Edit-20-regular.svg"
+                ))));
+            }
+            _ => {}
+        }
         for asset in ICONS {
             // gpui-component's title bar resolves the same IconName paths at compact density.
             if asset.name.path().as_ref() == path {
@@ -221,6 +298,17 @@ impl AssetSource for AppAssets {
             Self::status_path(crate::failure::Severity::Recoverable),
             Self::status_path(crate::failure::Severity::Unrecoverable),
         ];
+        for icon in [
+            DesignIcon::Bed,
+            DesignIcon::Keyboard,
+            DesignIcon::Target,
+            DesignIcon::Handle,
+            DesignIcon::Edit,
+        ] {
+            for density in [Density::Compact, Density::Standard] {
+                paths.push(icon.path(density));
+            }
+        }
         for asset in ICONS {
             paths.push(asset.name.path());
             for density in [Density::Compact, Density::Standard] {

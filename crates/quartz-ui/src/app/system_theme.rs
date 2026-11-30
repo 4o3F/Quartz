@@ -37,8 +37,8 @@ use windows::{
                 DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DwmSetWindowAttribute,
             },
             Gdi::{
-                COLOR_BTNFACE, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW,
-                COLOR_WINDOWTEXT, GetSysColor, SYS_COLOR_INDEX,
+                COLOR_BTNFACE, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT,
+                COLOR_HOTLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor, SYS_COLOR_INDEX,
             },
         },
         System::SystemInformation::OSVERSIONINFOW,
@@ -193,6 +193,7 @@ impl SystemColors {
             highlight_text: Self::color(COLOR_HIGHLIGHTTEXT),
             gray_text: Self::color(COLOR_GRAYTEXT),
             button_face: Self::color(COLOR_BTNFACE),
+            hot_light: Self::color(COLOR_HOTLIGHT),
         }
     }
     fn color(index: SYS_COLOR_INDEX) -> Hsla {

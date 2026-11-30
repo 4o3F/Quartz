@@ -89,9 +89,12 @@ impl AppShell {
     pub(crate) fn configure_preview(
         &mut self,
         state: PreviewState,
+        scroll_y: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.component_gallery = state == PreviewState::Components;
+        self.preview_scroll = crate::app::preview::initial_scroll_handle(scroll_y);
         let scenario = match state {
             PreviewState::TodayData(scenario) => Some(scenario),
             _ => None,
@@ -222,6 +225,7 @@ impl AppShell {
             | PreviewState::TodayFullDay
             | PreviewState::TodayData(_)
             | PreviewState::TodayAppDetails
+            | PreviewState::Components
             | PreviewState::Error(_) => {}
         }
 

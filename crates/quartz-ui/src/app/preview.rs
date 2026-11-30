@@ -5,7 +5,8 @@ use std::{cell::Cell, num::ParseIntError, rc::Rc, str::FromStr};
 
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement as _, Pixels, Point,
-    Render, Styled as _, Window, WindowOptions, component::ActiveTheme as _, div, point, px, size,
+    Render, ScrollHandle, Styled as _, Window, WindowOptions, component::ActiveTheme as _, div,
+    point, px, size,
 };
 use quartz_i18n::Language;
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle};
@@ -50,6 +51,8 @@ const MISMATCH_CORE_PROTOCOL: quartz_protocol::ProtoVersion = quartz_protocol::P
 pub enum PreviewState {
     #[default]
     Today,
+    /// Base component gallery from the approved redesign.
+    Components,
     /// Today with the details sidebar open on a sample interval.
     TodayDetails,
     /// Today with the tooltip of a sample segment showing.
@@ -199,6 +202,7 @@ impl FromStr for PreviewState {
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         match name {
+            "components" => Ok(Self::Components),
             "today" => Ok(Self::Today),
             "today-app-details" => Ok(Self::TodayAppDetails),
             "today-websites" => Ok(Self::TodayWebsites),
@@ -355,10 +359,22 @@ pub struct PreviewOptions {
     pub state: PreviewState,
     pub placement: PreviewPlacement,
     pub size: PreviewSize,
+    /// Initial main content scroll position in logical pixels; zero leaves the initial position.
+    pub scroll_y: f32,
     /// Overrides the Windows "Text size" setting; `None` follows the system.
     pub text_scale: Option<TextScale>,
     /// Forces solid Mica fallback or fixed system high contrast colors for screenshots.
     pub material: super::system_theme::PreviewTheme,
+}
+
+/// A positive screenshot offset scrolls down; GPUI clamps it to the laid-out content range.
+pub(super) fn initial_scroll_handle(scroll_y: f32) -> Option<ScrollHandle> {
+    if !scroll_y.is_finite() || scroll_y <= 0. {
+        return None;
+    }
+    let scroll = ScrollHandle::new();
+    scroll.set_offset(point(px(0.), px(-scroll_y)));
+    Some(scroll)
 }
 
 /// Failures while placing the preview window off-screen.
@@ -463,6 +479,7 @@ impl PreviewState {
             | Self::AnnotationEditor
             | Self::TimelineSelect
             | Self::ClassifyMenu
+            | Self::Components
             | Self::Error(_) => Page::Today,
         }
     }
@@ -496,6 +513,7 @@ impl PreviewState {
             | Self::AnnotationEditor
             | Self::TimelineSelect
             | Self::ClassifyMenu
+            | Self::Components
             | Self::Error(_) => RangeChoice::Activity,
         }
     }
@@ -526,6 +544,7 @@ impl PreviewState {
             | Self::AnnotationEditor
             | Self::TimelineSelect
             | Self::ClassifyMenu
+            | Self::Components
             | Self::Error(_) => InitialView::default(),
             Self::TodayAppDetails => InitialView {
                 details: sample
@@ -700,7 +719,7 @@ impl PreviewOptions {
             cx.new(|cx| {
                 super::system_theme::SystemTheme::observe_activation(window, cx);
                 let mut shell = AppShell::new(init, window, cx);
-                shell.configure_preview(self.state, window, cx);
+                shell.configure_preview(self.state, self.scroll_y, window, cx);
                 if let Some(segment) = hover {
                     shell.show_tooltip(segment, HOVER_POSITION);
                 }
@@ -754,6 +773,16 @@ impl Render for ErrorPreviewWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_scroll_offsets_start_at_zero_and_positive_values_scroll_down() {
+        assert!(initial_scroll_handle(0.).is_none());
+        let scroll = initial_scroll_handle(1600.5).expect("positive scroll offset");
+        assert_eq!(scroll.offset(), point(px(0.), px(-1600.5)));
+        for value in [-1., f32::NAN, f32::INFINITY] {
+            assert!(initial_scroll_handle(value).is_none());
+        }
+    }
 
     #[test]
     fn version_mismatch_fixture_displays_different_core_and_ui_versions() {

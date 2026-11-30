@@ -478,6 +478,202 @@
       "style": "regular",
       "file": "CircleX-28-regular.svg",
       "source": "assets/Dismiss Circle/SVG/ic_fluent_dismiss_circle_28_regular.svg"
+    },
+    {
+      "name": "Info",
+      "size": 16,
+      "style": "regular",
+      "file": "Info-16-regular.svg",
+      "source": "assets/Info/SVG/ic_fluent_info_16_regular.svg"
+    },
+    {
+      "name": "Info",
+      "size": 16,
+      "style": "filled",
+      "file": "Info-16-filled.svg",
+      "source": "assets/Info/SVG/ic_fluent_info_16_filled.svg"
+    },
+    {
+      "name": "Info",
+      "size": 20,
+      "style": "regular",
+      "file": "Info-20-regular.svg",
+      "source": "assets/Info/SVG/ic_fluent_info_20_regular.svg"
+    },
+    {
+      "name": "Info",
+      "size": 20,
+      "style": "filled",
+      "file": "Info-20-filled.svg",
+      "source": "assets/Info/SVG/ic_fluent_info_20_filled.svg"
+    },
+    {
+      "name": "CircleCheck",
+      "size": 16,
+      "style": "regular",
+      "file": "CircleCheck-16-regular.svg",
+      "source": "assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_16_regular.svg"
+    },
+    {
+      "name": "CircleCheck",
+      "size": 16,
+      "style": "filled",
+      "file": "CircleCheck-16-filled.svg",
+      "source": "assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_16_filled.svg"
+    },
+    {
+      "name": "CircleCheck",
+      "size": 20,
+      "style": "regular",
+      "file": "CircleCheck-20-regular.svg",
+      "source": "assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_20_regular.svg"
+    },
+    {
+      "name": "CircleCheck",
+      "size": 20,
+      "style": "filled",
+      "file": "CircleCheck-20-filled.svg",
+      "source": "assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_20_filled.svg"
+    },
+    {
+      "name": "Search",
+      "size": 16,
+      "style": "regular",
+      "file": "Search-16-regular.svg",
+      "source": "assets/Search/SVG/ic_fluent_search_16_regular.svg"
+    },
+    {
+      "name": "Search",
+      "size": 20,
+      "style": "regular",
+      "file": "Search-20-regular.svg",
+      "source": "assets/Search/SVG/ic_fluent_search_20_regular.svg"
+    },
+    {
+      "name": "Ellipsis",
+      "size": 16,
+      "style": "regular",
+      "file": "Ellipsis-16-regular.svg",
+      "source": "assets/More Horizontal/SVG/ic_fluent_more_horizontal_16_regular.svg"
+    },
+    {
+      "name": "Ellipsis",
+      "size": 20,
+      "style": "regular",
+      "file": "Ellipsis-20-regular.svg",
+      "source": "assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg"
+    },
+    {
+      "name": "TriangleAlert",
+      "size": 16,
+      "style": "filled",
+      "file": "TriangleAlert-16-filled.svg",
+      "source": "assets/Warning/SVG/ic_fluent_warning_16_filled.svg"
+    },
+    {
+      "name": "TriangleAlert",
+      "size": 20,
+      "style": "filled",
+      "file": "TriangleAlert-20-filled.svg",
+      "source": "assets/Warning/SVG/ic_fluent_warning_20_filled.svg"
+    },
+    {
+      "name": "Bed",
+      "size": 16,
+      "style": "regular",
+      "file": "Bed-16-regular.svg",
+      "source": "assets/Bed/SVG/ic_fluent_bed_16_regular.svg"
+    },
+    {
+      "name": "Bed",
+      "size": 20,
+      "style": "regular",
+      "file": "Bed-20-regular.svg",
+      "source": "assets/Bed/SVG/ic_fluent_bed_20_regular.svg"
+    },
+    {
+      "name": "Keyboard",
+      "size": 16,
+      "style": "regular",
+      "file": "Keyboard-16-regular.svg",
+      "source": "assets/Keyboard/SVG/ic_fluent_keyboard_16_regular.svg"
+    },
+    {
+      "name": "Keyboard",
+      "size": 20,
+      "style": "regular",
+      "file": "Keyboard-20-regular.svg",
+      "source": "assets/Keyboard/SVG/ic_fluent_keyboard_20_regular.svg"
+    },
+    {
+      "name": "Target",
+      "size": 16,
+      "style": "regular",
+      "file": "Target-16-regular.svg",
+      "source": "assets/Target Arrow/SVG/ic_fluent_target_arrow_16_regular.svg"
+    },
+    {
+      "name": "Target",
+      "size": 20,
+      "style": "regular",
+      "file": "Target-20-regular.svg",
+      "source": "assets/Target Arrow/SVG/ic_fluent_target_arrow_20_regular.svg"
+    },
+    {
+      "name": "Handle",
+      "size": 16,
+      "style": "regular",
+      "file": "Handle-16-regular.svg",
+      "source": "assets/Re Order Dots Vertical/SVG/ic_fluent_re_order_dots_vertical_16_regular.svg"
+    },
+    {
+      "name": "Handle",
+      "size": 20,
+      "style": "regular",
+      "file": "Handle-20-regular.svg",
+      "source": "assets/Re Order Dots Vertical/SVG/ic_fluent_re_order_dots_vertical_20_regular.svg"
+    },
+    {
+      "name": "Edit",
+      "size": 16,
+      "style": "regular",
+      "file": "Edit-16-regular.svg",
+      "source": "assets/Edit/SVG/ic_fluent_edit_16_regular.svg"
+    },
+    {
+      "name": "Edit",
+      "size": 20,
+      "style": "regular",
+      "file": "Edit-20-regular.svg",
+      "source": "assets/Edit/SVG/ic_fluent_edit_20_regular.svg"
+    },
+    {
+      "name": "CircleAlert",
+      "size": 16,
+      "style": "regular",
+      "file": "CircleAlert-16-regular.svg",
+      "source": "assets/Error Circle/SVG/ic_fluent_error_circle_16_regular.svg"
+    },
+    {
+      "name": "CircleAlert",
+      "size": 16,
+      "style": "filled",
+      "file": "CircleAlert-16-filled.svg",
+      "source": "assets/Error Circle/SVG/ic_fluent_error_circle_16_filled.svg"
+    },
+    {
+      "name": "CircleAlert",
+      "size": 20,
+      "style": "regular",
+      "file": "CircleAlert-20-regular.svg",
+      "source": "assets/Error Circle/SVG/ic_fluent_error_circle_20_regular.svg"
+    },
+    {
+      "name": "CircleAlert",
+      "size": 20,
+      "style": "filled",
+      "file": "CircleAlert-20-filled.svg",
+      "source": "assets/Error Circle/SVG/ic_fluent_error_circle_20_filled.svg"
     }
   ],
   "custom_icons": [

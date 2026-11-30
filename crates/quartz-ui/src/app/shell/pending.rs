@@ -1,8 +1,8 @@
 //! Pending-away row with inline label buttons (07 section 3).
 
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, assets::IconName, div,
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    assets::IconName, div,
 };
 
 use super::AppShell;

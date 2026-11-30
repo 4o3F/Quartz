@@ -1,15 +1,13 @@
-//! Fluent-styled building blocks shared by the windows. Colors and sizes come only from the
-//! theme tokens.
+//! Shared native components ported from `docs/design/redesign/src/quartz/ui.tsx` and
+//! `components.css`. Colors and geometry resolve through the embedded Fluent theme.
 
 use gpui_kit::{
-    App, BoxShadow, ClickEvent, Div, ElementId, Font, FontFeatures, FontWeight, Hsla,
-    InteractiveElement as _, ParentElement as _, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, WindowControlArea,
+    BoxShadow, Div, Font, FontFeatures, FontWeight, Hsla, InteractiveElement as _,
+    ParentElement as _, Pixels, SharedString, Stateful, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Window, WindowControlArea,
     assets::IconName,
     component::{Icon, ThemeMode},
-    div, font, point,
-    prelude::FluentBuilder as _,
-    px,
+    div, font, point, px,
 };
 
 use std::sync::Arc;
@@ -24,17 +22,25 @@ use crate::{
     text_scale::TextScale,
 };
 
-/// Smallest height of the segmented control: the compact control height plus a 2 px inset on each
-/// side. It grows with the text (11 section 5.7).
-const SEGMENTED_HEIGHT: f32 = 28.;
-/// Smallest height of one segment: the compact control height minus the 2 px inset on each side.
-const SEGMENTED_ITEM_HEIGHT: f32 = 20.;
-/// The OpenType feature that gives digits equal widths (11 section 4.1).
+mod buttons;
+mod control;
+mod feedback;
+mod forms;
+mod gallery;
+mod navigation;
+mod surfaces;
+
+pub(crate) use buttons::{ButtonStyle, ControlState};
+pub(crate) use control::{Button, ControlDiv};
+pub(crate) use feedback::{
+    ChipTone, EmptyOptions, InfoBarOptions, ProgressWeight, RingSize, RingTone, StatOptions,
+};
+pub(crate) use forms::{ChoiceOptions, FieldOptions, InputOptions, SettingOptions, ToggleOptions};
+pub(crate) use navigation::{SegmentOptions, Tab};
+pub(crate) use surfaces::{CardOptions, HeaderOptions, MenuItem};
+
+/// Equal-width digits in `tokens.css`.
 const TABULAR_FIGURES: &str = "tnum";
-/// Horizontal padding of one segment.
-const SEGMENTED_ITEM_PADDING: f32 = 10.;
-/// Corner radius of one segment, 1 px inside `radius.control` so the corners nest.
-const SEGMENTED_ITEM_RADIUS: f32 = 3.;
 
 /// Narrowest a proportion bar gets: the name and the bar share the rest of a row evenly but the
 /// bar keeps this much (11 section 5.6).
@@ -79,16 +85,12 @@ impl ButtonContent {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-enum ButtonStyle {
-    Standard,
-    Disabled,
-    Accent,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InfoBarStyle {
+    Info,
     Neutral,
+    Success,
+    Caution,
     Critical,
 }
 
@@ -105,42 +107,6 @@ pub(crate) struct InfoBarColors {
 pub(crate) enum SkeletonTone {
     Strong,
     Subtle,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ButtonColors {
-    rest: Hsla,
-    hover: Hsla,
-    pressed: Hsla,
-    foreground: Hsla,
-    border: Hsla,
-}
-impl ButtonStyle {
-    fn colors(self, palette: &Palette) -> ButtonColors {
-        match self {
-            Self::Standard => ButtonColors {
-                rest: palette.fill_control,
-                hover: palette.fill_control_hover,
-                pressed: palette.fill_control_pressed,
-                foreground: palette.text_primary,
-                border: palette.stroke_control,
-            },
-            Self::Disabled => ButtonColors {
-                rest: palette.fill_control_disabled,
-                hover: palette.fill_control_disabled,
-                pressed: palette.fill_control_disabled,
-                foreground: palette.text_disabled,
-                border: palette.stroke_control,
-            },
-            Self::Accent => ButtonColors {
-                rest: palette.accent_fill,
-                hover: palette.accent_fill_hover,
-                pressed: palette.accent_fill,
-                foreground: palette.text_on_accent,
-                border: palette.accent_fill,
-            },
-        }
-    }
 }
 
 /// One choice of a segmented control.
@@ -172,50 +138,6 @@ pub(crate) struct Widgets<'a> {
 }
 
 impl<'a> Widgets<'a> {
-    pub(crate) fn info_bar_colors(&self, style: InfoBarStyle) -> InfoBarColors {
-        let palette = self.palette;
-        if palette.contrast == ContrastMode::High {
-            return InfoBarColors {
-                background: palette.bg_base,
-                border: palette.stroke_card,
-                foreground: palette.text_primary,
-                secondary: palette.text_primary,
-                icon: palette.text_primary,
-            };
-        }
-        let mut colors = InfoBarColors {
-            background: palette.fill_card,
-            border: palette.stroke_card,
-            foreground: palette.text_primary,
-            secondary: palette.text_secondary,
-            icon: palette.text_secondary,
-        };
-        if style == InfoBarStyle::Critical {
-            colors.background = palette.status_critical_bg;
-            colors.border = palette
-                .status_critical
-                .opacity(self.metrics.opacity.notice_border);
-            colors.icon = palette.status_critical;
-        }
-        colors
-    }
-
-    pub(crate) fn skeleton_block(&self, tone: SkeletonTone) -> Div {
-        if self.palette.contrast == ContrastMode::High {
-            return div()
-                .bg(self.palette.bg_base)
-                .border(self.metrics.layout.divider)
-                .border_color(self.palette.text_tertiary);
-        }
-        div().bg(match tone {
-            SkeletonTone::Strong => self
-                .palette
-                .text_tertiary
-                .opacity(self.metrics.opacity.skeleton),
-            SkeletonTone::Subtle => self.palette.fill_subtle_hover,
-        })
-    }
-
     /// The widgets of the `mode` appearance with text scaled by `text_scale`.
     pub(crate) const fn new(tokens: &'a Tokens, mode: ThemeMode, text_scale: TextScale) -> Self {
         Self {
@@ -296,8 +218,13 @@ impl<'a> Widgets<'a> {
                 super::data_pattern::DataPattern::for_category(category)
                     .canvas(
                         self.palette.bg_base,
-                        self.palette.accent_fill,
                         self.palette.text_primary,
+                        if category == CategoryColor::Neutral {
+                            self.palette.text_disabled
+                        } else {
+                            self.palette.text_primary
+                        },
+                        self.metrics.pattern,
                     )
                     .absolute()
                     .inset_0(),
@@ -448,7 +375,7 @@ impl<'a> Widgets<'a> {
             .bg(self.palette.fill_card)
             .border_1()
             .border_color(self.palette.stroke_card)
-            .rounded(self.metrics.radius.overlay)
+            .rounded(self.metrics.radius.card)
     }
 
     /// The box around a chart plot: directly on `bg.base`, no card fill (07 section 10).
@@ -460,6 +387,9 @@ impl<'a> Widgets<'a> {
 
     /// The box shadows of the elevation `layers`.
     pub(crate) fn shadows(&self, layers: &[ShadowLayer]) -> Vec<BoxShadow> {
+        if self.palette.contrast == ContrastMode::High {
+            return Vec::new();
+        }
         layers
             .iter()
             .map(|layer| BoxShadow {
@@ -483,150 +413,6 @@ impl<'a> Widgets<'a> {
             .border_color(self.palette.stroke_surface)
             .rounded(self.metrics.radius.control)
             .shadow(self.shadows(&self.metrics.shadow.tooltip))
-    }
-
-    /// A bordered push button. Labeled buttons get the wider padding and, when their row is too
-    /// narrow, shrink and end their label with an ellipsis (10 section 6.3); icons never shrink.
-    pub(crate) fn button(
-        &self,
-        id: impl Into<ElementId>,
-        density: Density,
-        content: ButtonContent,
-    ) -> Stateful<Div> {
-        self.styled_button(id, density, content, ButtonStyle::Standard)
-    }
-
-    pub(crate) fn disabled_button(
-        &self,
-        id: impl Into<ElementId>,
-        density: Density,
-        content: ButtonContent,
-    ) -> Stateful<Div> {
-        self.styled_button(id, density, content, ButtonStyle::Disabled)
-    }
-
-    /// Accent actions use the matching icon and label foreground, including high contrast.
-    pub(crate) fn accent_button(
-        &self,
-        id: impl Into<ElementId>,
-        density: Density,
-        content: ButtonContent,
-    ) -> Stateful<Div> {
-        self.styled_button(id, density, content, ButtonStyle::Accent)
-    }
-
-    fn styled_button(
-        &self,
-        id: impl Into<ElementId>,
-        density: Density,
-        content: ButtonContent,
-        appearance: ButtonStyle,
-    ) -> Stateful<Div> {
-        let colors = appearance.colors(self.palette);
-        let space = &self.metrics.space;
-        let parts = content.into_parts();
-        div()
-            .id(id)
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .gap(space.s)
-            .min_h(self.metrics.density(density).control_height)
-            .px(if parts.label.is_some() {
-                space.m
-            } else {
-                space.s
-            })
-            .bg(colors.rest)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(self.metrics.radius.control)
-            .text_color(colors.foreground)
-            .ramp(self, Ramp::Body)
-            .map(|button| match appearance {
-                ButtonStyle::Disabled => button.cursor_default(),
-                ButtonStyle::Standard | ButtonStyle::Accent => button.cursor_pointer(),
-            })
-            .hover(move |style| style.bg(colors.hover))
-            .active(move |style| style.bg(colors.pressed))
-            .when_some(parts.icon, |button, name| {
-                button.child(div().flex_shrink_0().child(self.icon(
-                    name,
-                    density,
-                    colors.foreground,
-                )))
-            })
-            .map(|button| match parts.label {
-                Some(text) => button.min_w(px(0.)).child(
-                    div()
-                        .min_w(px(0.))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(text),
-                ),
-                None => button.flex_shrink_0(),
-            })
-    }
-
-    /// A segmented control; `make` builds the click listener for one value.
-    pub(crate) fn segmented<V, L>(
-        &self,
-        id: &'static str,
-        items: impl IntoIterator<Item = Segment<V>>,
-        selected: V,
-        make: impl Fn(V) -> L,
-    ) -> Stateful<Div>
-    where
-        V: Copy + PartialEq + 'static,
-        L: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    {
-        let palette = self.palette;
-        let space = &self.metrics.space;
-        let control = div()
-            .id(id)
-            .min_w(px(0.))
-            .max_w_full()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(space.xxs)
-            .p(space.xxs)
-            .min_h(px(SEGMENTED_HEIGHT))
-            .bg(palette.fill_control)
-            .border_1()
-            .border_color(palette.stroke_control_strong)
-            .rounded(self.metrics.radius.control);
-        control.children(items.into_iter().map(|item| {
-            let active = item.value == selected;
-            div()
-                .id(item.id)
-                .flex()
-                .min_w(px(0.))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .items_center()
-                .min_h(px(SEGMENTED_ITEM_HEIGHT))
-                .px(px(SEGMENTED_ITEM_PADDING))
-                .rounded(px(SEGMENTED_ITEM_RADIUS))
-                .ramp(self, Ramp::Caption)
-                .text_color(if active {
-                    palette.text_primary
-                } else {
-                    palette.text_secondary
-                })
-                .when(active, |item| {
-                    item.bg(palette.bg_flyout)
-                        .border_1()
-                        .border_color(palette.stroke_control)
-                })
-                .when(!active, |item| item.hover(self.subtle_hover()))
-                .cursor_pointer()
-                .on_click(make(item.value))
-                .child(item.label)
-        }))
     }
 }
 
@@ -681,6 +467,7 @@ mod tests {
             highlight_text: gpui_kit::white(),
             gray_text: gpui_kit::white(),
             button_face: gpui_kit::black(),
+            hot_light: gpui_kit::white(),
         };
         let palette = Palette::high_contrast(&system);
         let ui = Widgets {
@@ -781,26 +568,95 @@ mod tests {
         let tokens = theme.tokens();
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let palette = tokens.palette(mode);
-            let standard = ButtonStyle::Standard.colors(palette);
+            let standard = ButtonStyle::Standard.colors(palette, ControlState::Rest);
             assert_eq!(standard.rest, palette.fill_control);
             assert_eq!(standard.hover, palette.fill_control_hover);
             assert_eq!(standard.pressed, palette.fill_control_pressed);
             assert_eq!(standard.foreground, palette.text_primary);
             assert_eq!(standard.border, palette.stroke_control);
 
-            let disabled = ButtonStyle::Disabled.colors(palette);
+            let disabled = ButtonStyle::Standard.colors(palette, ControlState::Disabled);
             for fill in [disabled.rest, disabled.hover, disabled.pressed] {
                 assert_eq!(fill, palette.fill_control_disabled);
             }
             assert_eq!(disabled.foreground, palette.text_disabled);
             assert_eq!(disabled.border, palette.stroke_control);
 
-            let accent = ButtonStyle::Accent.colors(palette);
+            let accent = ButtonStyle::Accent.colors(palette, ControlState::Rest);
             assert_eq!(accent.rest, palette.accent_fill);
             assert_eq!(accent.hover, palette.accent_fill_hover);
-            assert_eq!(accent.pressed, palette.accent_fill);
+            assert_eq!(accent.pressed, palette.accent_fill_pressed);
             assert_eq!(accent.foreground, palette.text_on_accent);
-            assert_eq!(accent.border, palette.accent_fill);
+            assert_eq!(accent.border, palette.transparent);
+        }
+    }
+    #[test]
+    fn gallery_builds_all_states_in_both_themes_and_high_contrast() {
+        let theme = ThemeBundle::embedded().expect("embedded theme");
+        let tokens = theme.tokens();
+        let system: SystemColors =
+            serde_json::from_str(include_str!("../../themes/preview-high-contrast.json"))
+                .expect("system colors");
+        let high = Palette::high_contrast(&system);
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            for palette in [tokens.palette(mode), &high] {
+                for scale in [
+                    TextScale::UNSCALED,
+                    TextScale::try_new(2.).expect("200 percent"),
+                ] {
+                    let ui = Widgets {
+                        palette,
+                        metrics: tokens.metrics(),
+                        text_scale: scale,
+                    };
+                    drop(ui.component_gallery());
+                    drop(ui.progress(50., ProgressWeight::Thick));
+                    drop(ui.ring(RingSize::Large, RingTone::Muted));
+                    drop(ui.dialog_smoke(div()));
+                    if palette.contrast == ContrastMode::High {
+                        assert!(ui.shadows(&ui.metrics.shadow.card).is_empty());
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn css_control_padding_survives_text_scaling_and_compact_validation() {
+        let theme = ThemeBundle::embedded().expect("embedded theme");
+        let tokens = theme.tokens();
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            for scale in [
+                TextScale::UNSCALED,
+                TextScale::try_new(2.).expect("200 percent"),
+            ] {
+                let ui = Widgets::new(&tokens, mode, scale);
+                for (density, padding) in [(Density::Standard, 5.), (Density::Compact, 1.)] {
+                    let mut button =
+                        ui.button("padding", density, ButtonContent::Label("Button".into()));
+                    assert_eq!(button.style().padding.top, Some(px(padding).into()));
+                    assert_eq!(button.style().padding.bottom, Some(px(padding).into()));
+                }
+                let mut invalid = ui.input(
+                    "invalid",
+                    InputOptions {
+                        density: Density::Compact,
+                        invalid: true,
+                        ..Default::default()
+                    },
+                    div(),
+                );
+                assert_eq!(invalid.style().padding.bottom, Some(px(4.).into()));
+                let mut active = ui.input(
+                    "active",
+                    InputOptions {
+                        density: Density::Compact,
+                        active: true,
+                        ..Default::default()
+                    },
+                    div(),
+                );
+                assert_eq!(active.style().padding.bottom, Some(px(0.).into()));
+            }
         }
     }
 }

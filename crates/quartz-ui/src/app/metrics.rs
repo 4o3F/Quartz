@@ -14,6 +14,9 @@ pub(crate) struct Radius {
     pub(crate) control: Pixels,
     /// `radius.overlay`: windows, cards, menus.
     pub(crate) overlay: Pixels,
+    /// `tokens.css`: card and narrow geometry.
+    pub(crate) card: Pixels,
+    pub(crate) narrow: Pixels,
 }
 
 /// The spacing ladder `space.*` (11 section 5.2).
@@ -64,6 +67,76 @@ pub(crate) struct Layout {
     pub(crate) indicator_height: Pixels,
     /// Width of dividers and gridlines.
     pub(crate) divider: Pixels,
+}
+
+/// Page and card rhythm from `docs/design/redesign/src/quartz/tokens.css`.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub(crate) struct Rhythm {
+    pub(crate) page_margin_x: Pixels,
+    pub(crate) page_margin_top: Pixels,
+    pub(crate) page_margin_bottom: Pixels,
+    pub(crate) section_gap: Pixels,
+    pub(crate) card_padding: Pixels,
+    pub(crate) card_gap: Pixels,
+    pub(crate) card_inner_gap: Pixels,
+}
+
+/// Fixed component geometry from `docs/design/redesign/src/quartz/components.css`.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub(crate) struct Components {
+    pub(crate) chip_height: Pixels,
+    pub(crate) chip_padding: Pixels,
+    pub(crate) toggle_width: Pixels,
+    pub(crate) toggle_height: Pixels,
+    pub(crate) toggle_inset: Pixels,
+    pub(crate) toggle_knob: Pixels,
+    pub(crate) toggle_pressed_knob: Pixels,
+    pub(crate) choice_size: Pixels,
+    pub(crate) radio_border: Pixels,
+    pub(crate) empty_icon: Pixels,
+    pub(crate) empty_description_width: Pixels,
+    pub(crate) setting_height: Pixels,
+    pub(crate) setting_sub_height: Pixels,
+    pub(crate) setting_text_width: Pixels,
+    pub(crate) textarea_extra: Pixels,
+    pub(crate) select_min_width: Pixels,
+    pub(crate) dialog_width: Pixels,
+    pub(crate) dialog_action_min_width: Pixels,
+    pub(crate) kv_key_width: Pixels,
+    pub(crate) kv_value_width: Pixels,
+    pub(crate) menu_min_width: Pixels,
+    pub(crate) progress_height: Pixels,
+    pub(crate) progress_thick_height: Pixels,
+    pub(crate) segment_indicator_width: Pixels,
+    pub(crate) segment_indicator_height: Pixels,
+}
+
+/// Example dimensions from `docs/design/redesign/src/quartz/docs/components.tsx`.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub(crate) struct Gallery {
+    pub(crate) label_width: Pixels,
+    pub(crate) input_width: Pixels,
+    pub(crate) number_width: Pixels,
+    pub(crate) time_width: Pixels,
+    pub(crate) field_width: Pixels,
+    pub(crate) menu_width: Pixels,
+    pub(crate) dialog_width: Pixels,
+    pub(crate) tile_width: Pixels,
+    pub(crate) code_width: Pixels,
+    pub(crate) chart_height: Pixels,
+    pub(crate) tree_width: Pixels,
+    pub(crate) doc_gap: Pixels,
+    pub(crate) tooltip_width: Pixels,
+}
+
+/// High contrast category geometry from `components.css`.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub(crate) struct Pattern {
+    pub(crate) spacing: f32,
+    pub(crate) stroke: f32,
+    pub(crate) cross_stroke: f32,
+    pub(crate) dot_radius: f32,
+    pub(crate) outline: f32,
 }
 
 /// Timeline sizes (11 sections 3.3, 3.4 and 5.3).
@@ -172,6 +245,9 @@ pub(crate) struct Shadows {
     pub(crate) tooltip: Vec<ShadowLayer>,
     /// `shadow.28`: flyouts and the overlay details panel (11 section 5.5).
     pub(crate) overlay: Vec<ShadowLayer>,
+    pub(crate) button: Vec<ShadowLayer>,
+    pub(crate) card: Vec<ShadowLayer>,
+    pub(crate) dialog: Vec<ShadowLayer>,
 }
 
 /// Fixed geometry of the approved error mockup (07 section 2.5).
@@ -191,6 +267,10 @@ pub(crate) struct FailureLayout {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub(crate) struct Metrics {
     pub(crate) radius: Radius,
+    pub(crate) rhythm: Rhythm,
+    pub(crate) components: Components,
+    pub(crate) gallery: Gallery,
+    pub(crate) pattern: Pattern,
     pub(crate) failure: FailureLayout,
     pub(crate) space: Space,
     density: Densities,

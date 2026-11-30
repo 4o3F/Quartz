@@ -1,25 +1,17 @@
-//! Opaque, outlined data marks with a fixed pattern vocabulary for high contrast (11 section 2).
+//! Six high contrast category patterns from `docs/design/redesign/src/quartz/components.css`.
 
+use super::metrics::Pattern;
 use crate::model::CategoryColor;
 use gpui_kit::{
     Bounds, Canvas, ContentMask, Hsla, PathBuilder, Pixels, Point, Window, canvas, fill, outline,
     point, px,
 };
 
-/// Seven patterns repeat deterministically across the 14 palette slots (11 sections 2 and 3.3).
-const PATTERN_COUNT: u8 = 7;
-/// Dense repeat distance derived from the 4 px design grid (11 sections 2 and 5.2).
-const PATTERN_SPACING: f32 = 4.;
-/// Pattern line and inside outline width (11 section 2).
-const MARK_STROKE: f32 = 1.;
-/// Dot size leaves a visible gap on the 4 px grid (11 section 2).
-const DOT_SIZE: f32 = 1.5;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DataPattern {
     Solid,
     Diagonal,
-    ReverseDiagonal,
+    Neutral,
     CrossHatch,
     Horizontal,
     Vertical,
@@ -28,22 +20,36 @@ pub(crate) enum DataPattern {
 
 impl DataPattern {
     pub(crate) fn for_category(category: CategoryColor) -> Self {
-        let index = match category {
-            CategoryColor::Palette(slot) => (slot.ordinal() - 1) % PATTERN_COUNT,
-            CategoryColor::Neutral => return Self::Dots,
+        let slot = match category {
+            CategoryColor::Palette(slot) => slot.ordinal(),
+            CategoryColor::Neutral => return Self::Neutral,
         };
-        match index {
-            0 => Self::Solid,
-            1 => Self::Diagonal,
-            2 => Self::ReverseDiagonal,
-            3 => Self::CrossHatch,
-            4 => Self::Horizontal,
-            5 => Self::Vertical,
-            _ => Self::Dots,
+        // Builtin and sample categories use the pattern ids in data.ts.
+        match slot {
+            8 => Self::Solid,
+            1 | 14 => Self::Diagonal,
+            3 | 9 => Self::Vertical,
+            13 => Self::Dots,
+            10 => Self::Horizontal,
+            2 => Self::CrossHatch,
+            _ => match (slot - 1) % 6 {
+                0 => Self::Solid,
+                1 => Self::Diagonal,
+                2 => Self::Vertical,
+                3 => Self::Dots,
+                4 => Self::Horizontal,
+                _ => Self::CrossHatch,
+            },
         }
     }
 
-    pub(crate) fn canvas(self, surface: Hsla, highlight: Hsla, foreground: Hsla) -> Canvas<()> {
+    pub(crate) fn canvas(
+        self,
+        surface: Hsla,
+        highlight: Hsla,
+        foreground: Hsla,
+        metrics: Pattern,
+    ) -> Canvas<()> {
         canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
@@ -56,73 +62,92 @@ impl DataPattern {
                         surface
                     },
                 ));
-                let interior = bounds.inset(px(MARK_STROKE));
+                let interior = bounds.inset(px(metrics.outline));
                 if interior.size.width > px(0.) && interior.size.height > px(0.) {
                     window.with_content_mask(Some(ContentMask { bounds: interior }), |window| {
-                        self.paint(interior, highlight, window)
+                        self.paint(bounds, highlight, metrics, window)
                     });
                 }
                 // GPUI paints this border inside `bounds`, preserving the interval geometry and shared edges.
-                window.paint_quad(outline(bounds, foreground, Default::default()));
+                let mut border = outline(bounds, foreground, Default::default());
+                border.border_widths = gpui_kit::Edges::all(px(metrics.outline));
+                window.paint_quad(border);
             },
         )
     }
 
-    fn paint(self, bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
+    fn paint(self, bounds: Bounds<Pixels>, color: Hsla, metrics: Pattern, window: &mut Window) {
         let width = f32::from(bounds.size.width);
         let height = f32::from(bounds.size.height);
         match self {
-            Self::Solid => {}
+            Self::Solid | Self::Neutral => {}
             Self::Dots => {
-                let mut y = PATTERN_SPACING / 2.;
+                let mut y = metrics.spacing / 2.;
                 while y < height {
-                    let mut x = PATTERN_SPACING / 2.;
+                    let mut x = metrics.spacing / 2.;
                     while x < width {
-                        window.paint_quad(fill(
-                            Bounds {
-                                origin: bounds.origin + point(px(x), px(y)),
-                                size: gpui_kit::size(px(DOT_SIZE), px(DOT_SIZE)),
-                            },
-                            color,
-                        ));
-                        x += PATTERN_SPACING;
+                        window.paint_quad(
+                            fill(
+                                Bounds {
+                                    origin: bounds.origin
+                                        + point(
+                                            px(x - metrics.dot_radius),
+                                            px(y - metrics.dot_radius),
+                                        ),
+                                    size: gpui_kit::size(
+                                        px(metrics.dot_radius * 2.),
+                                        px(metrics.dot_radius * 2.),
+                                    ),
+                                },
+                                color,
+                            )
+                            .corner_radii(px(metrics.dot_radius)),
+                        );
+                        x += metrics.spacing;
                     }
-                    y += PATTERN_SPACING;
+                    y += metrics.spacing;
                 }
             }
             Self::Horizontal => {
-                let mut y = PATTERN_SPACING / 2.;
+                let mut y = metrics.spacing / 2.;
                 while y < height {
                     Self::line(
                         window,
                         bounds.origin + point(px(0.), px(y)),
                         bounds.origin + point(px(width), px(y)),
                         color,
+                        px(metrics.stroke),
                     );
-                    y += PATTERN_SPACING;
+                    y += metrics.spacing;
                 }
             }
             Self::Vertical => {
-                let mut x = PATTERN_SPACING / 2.;
+                let mut x = metrics.spacing / 2.;
                 while x < width {
                     Self::line(
                         window,
                         bounds.origin + point(px(x), px(0.)),
                         bounds.origin + point(px(x), px(height)),
                         color,
+                        px(metrics.stroke),
                     );
-                    x += PATTERN_SPACING;
+                    x += metrics.spacing;
                 }
             }
-            Self::Diagonal | Self::ReverseDiagonal | Self::CrossHatch => {
+            Self::Diagonal | Self::CrossHatch => {
                 let mut x = -height;
                 while x < width {
-                    if self != Self::ReverseDiagonal {
+                    {
                         Self::line(
                             window,
                             bounds.origin + point(px(x), px(height)),
                             bounds.origin + point(px(x + height), px(0.)),
                             color,
+                            px(if self == Self::CrossHatch {
+                                metrics.cross_stroke
+                            } else {
+                                metrics.stroke
+                            }),
                         );
                     }
                     if self != Self::Diagonal {
@@ -131,16 +156,27 @@ impl DataPattern {
                             bounds.origin + point(px(x), px(0.)),
                             bounds.origin + point(px(x + height), px(height)),
                             color,
+                            px(if self == Self::CrossHatch {
+                                metrics.cross_stroke
+                            } else {
+                                metrics.stroke
+                            }),
                         );
                     }
-                    x += PATTERN_SPACING;
+                    x += metrics.spacing * std::f32::consts::SQRT_2;
                 }
             }
         }
     }
 
-    fn line(window: &mut Window, start: Point<Pixels>, end: Point<Pixels>, color: Hsla) {
-        let mut path = PathBuilder::stroke(px(MARK_STROKE));
+    fn line(
+        window: &mut Window,
+        start: Point<Pixels>,
+        end: Point<Pixels>,
+        color: Hsla,
+        stroke: Pixels,
+    ) {
+        let mut path = PathBuilder::stroke(stroke);
         path.move_to(start);
         path.line_to(end);
         match path.build() {
@@ -155,19 +191,24 @@ mod tests {
     use super::*;
     use crate::model::PaletteSlot;
     #[test]
-    fn categories_use_a_fixed_repeating_vocabulary_and_neutral_uses_dots() {
+    fn categories_match_the_six_web_patterns_and_neutral_is_outlined() {
         assert_eq!(
             DataPattern::for_category(CategoryColor::Neutral),
-            DataPattern::Dots
+            DataPattern::Neutral
         );
-        let first = DataPattern::for_category(CategoryColor::Palette(PaletteSlot::numbered(1)));
-        assert_eq!(first, DataPattern::Solid);
-        assert_eq!(
-            first,
-            DataPattern::for_category(CategoryColor::Palette(PaletteSlot::numbered(8)))
-        );
-        for slot in PaletteSlot::ALL {
-            let _pattern = DataPattern::for_category(CategoryColor::Palette(slot));
+        for (slot, expected) in [
+            (8, DataPattern::Solid),
+            (1, DataPattern::Diagonal),
+            (3, DataPattern::Vertical),
+            (13, DataPattern::Dots),
+            (10, DataPattern::Horizontal),
+            (2, DataPattern::CrossHatch),
+            (14, DataPattern::Diagonal),
+        ] {
+            assert_eq!(
+                DataPattern::for_category(CategoryColor::Palette(PaletteSlot::numbered(slot))),
+                expected
+            );
         }
     }
 }

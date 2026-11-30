@@ -49,6 +49,7 @@ pub(crate) struct SystemColors {
     pub(crate) highlight_text: Hsla,
     pub(crate) gray_text: Hsla,
     pub(crate) button_face: Hsla,
+    pub(crate) hot_light: Hsla,
 }
 
 /// Accent hover opacity (11 section 3.2).
@@ -142,6 +143,9 @@ palette_fields! {
     status_success_bg => "status.success_bg" => StatusSuccessBg,
     accent_fill => "accent.fill" => AccentFill,
     accent_fill_hover => "accent.fill_hover" => AccentFillHover,
+    accent_fill_pressed => "accent.fill_pressed" => AccentFillPressed,
+    accent_fill_disabled => "accent.fill_disabled" => AccentFillDisabled,
+    accent_fill_subtle => "accent.fill_subtle" => AccentFillSubtle,
     accent_text => "accent.text" => AccentText,
     shadow_ambient => "shadow.ambient" => ShadowAmbient,
     shadow_key => "shadow.key" => ShadowKey,
@@ -154,6 +158,12 @@ palette_fields! {
     text_on_critical => "text.on_critical" => TextOnCritical,
     text_on_success => "text.on_success" => TextOnSuccess,
     text_on_caution => "text.on_caution" => TextOnCaution,
+    sample_editor => "sample.editor" => SampleEditor,
+    sample_browser => "sample.browser" => SampleBrowser,
+    sample_chat => "sample.chat" => SampleChat,
+    sample_messenger => "sample.messenger" => SampleMessenger,
+    sample_terminal => "sample.terminal" => SampleTerminal,
+    sample_notion => "sample.notion" => SampleNotion,
 }
 
 pub(crate) type CategoryColors = PaletteSlotMap<Hsla>;
@@ -298,6 +308,8 @@ impl Palette {
             colors.dark1
         };
         palette.accent_fill_hover = palette.accent_fill.opacity(ACCENT_HOVER_ALPHA);
+        palette.accent_fill_pressed = palette.accent_fill.opacity(self.accent_fill_pressed.a);
+        palette.accent_fill_subtle = palette.accent_fill.opacity(self.accent_fill_subtle.a);
         palette.accent_text = if mode.is_dark() {
             colors.light3
         } else {
@@ -311,20 +323,20 @@ impl Palette {
         Self {
             text_primary: colors.window_text,
             text_secondary: colors.window_text,
-            text_tertiary: colors.gray_text,
+            text_tertiary: colors.window_text,
             text_disabled: colors.gray_text,
             text_on_accent: colors.highlight_text,
             text_on_color_white: colors.window_text,
             text_on_color_black: colors.highlight_text,
-            fill_control: colors.button_face,
-            fill_control_disabled: colors.button_face,
-            fill_control_hover: colors.button_face,
-            fill_control_pressed: colors.button_face,
-            fill_subtle_hover: colors.button_face,
-            fill_subtle_pressed: colors.button_face,
+            fill_control: colors.window,
+            fill_control_disabled: colors.window,
+            fill_control_hover: colors.window,
+            fill_control_pressed: colors.window,
+            fill_subtle_hover: colors.window,
+            fill_subtle_pressed: colors.window,
             fill_layer: colors.window,
-            fill_card: colors.button_face,
-            fill_card_secondary: colors.button_face,
+            fill_card: colors.window,
+            fill_card_secondary: colors.window,
             bg_base: colors.window,
             bg_flyout: colors.window,
             stroke_control: colors.window_text,
@@ -335,24 +347,33 @@ impl Palette {
             status_success: colors.window_text,
             status_caution: colors.window_text,
             status_critical: colors.window_text,
-            status_neutral: colors.gray_text,
-            status_caution_bg: colors.highlight,
-            status_critical_bg: colors.highlight,
+            status_neutral: colors.window_text,
+            status_caution_bg: colors.window,
+            status_critical_bg: colors.window,
             status_success_bg: colors.window,
             accent_fill: colors.highlight,
             accent_fill_hover: colors.highlight,
-            accent_text: colors.window_text,
+            accent_fill_pressed: colors.highlight,
+            accent_fill_disabled: colors.gray_text,
+            accent_fill_subtle: colors.window,
+            accent_text: colors.hot_light,
             shadow_ambient: colors.window,
             shadow_key: colors.window,
             window_background: colors.window,
             transparent: colors.window,
             stroke_focus_outer: colors.window_text,
-            stroke_focus_inner: colors.window_text,
+            stroke_focus_inner: colors.window,
             fill_smoke: colors.window,
             accent_selection: colors.highlight,
             text_on_critical: colors.window,
             text_on_success: colors.window,
             text_on_caution: colors.window,
+            sample_editor: colors.window,
+            sample_browser: colors.window,
+            sample_chat: colors.window,
+            sample_messenger: colors.window,
+            sample_terminal: colors.window,
+            sample_notion: colors.window,
             contrast: ContrastMode::High,
             categories: CategoryColors::filled(colors.highlight),
         }
@@ -420,7 +441,74 @@ mod tests {
             tokens.palette(ThemeMode::Light).categories.get(first),
             tokens.palette(ThemeMode::Dark).categories.get(first)
         );
-        assert_eq!(tokens.metrics().layout.title_bar_height, gpui_kit::px(32.));
+        let source: serde_json::Value = serde_json::from_str(THEME).expect("theme JSON");
+        for (mode, name) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+            let palette = tokens.palette(mode);
+            for &token in PaletteToken::ALL {
+                let key = match token {
+                    PaletteToken::AccentFillPressed => "accent.fill_pressed",
+                    PaletteToken::AccentFillDisabled => "accent.fill_disabled",
+                    PaletteToken::AccentFillSubtle => "accent.fill_subtle",
+                    _ => {
+                        assert!(token.color(palette).a.is_finite());
+                        continue;
+                    }
+                };
+                let expected: Hsla = serde_json::from_value(
+                    source
+                        .pointer(&format!("/quartz/palette/{name}/{key}"))
+                        .expect("palette token")
+                        .clone(),
+                )
+                .expect("palette color");
+                assert_eq!(token.color(palette), expected, "{name} {key}");
+            }
+        }
+        let metrics = tokens.metrics();
+        assert_eq!(metrics.layout.title_bar_height, gpui_kit::px(32.));
+        assert_eq!(metrics.radius.card, gpui_kit::px(8.));
+        assert_eq!(metrics.radius.narrow, gpui_kit::px(2.));
+        assert_eq!(metrics.rhythm.page_margin_x, gpui_kit::px(24.));
+        assert_eq!(metrics.rhythm.page_margin_top, gpui_kit::px(32.));
+        assert_eq!(metrics.rhythm.page_margin_bottom, gpui_kit::px(32.));
+        assert_eq!(metrics.rhythm.section_gap, gpui_kit::px(24.));
+        assert_eq!(metrics.rhythm.card_padding, gpui_kit::px(16.));
+        assert_eq!(metrics.rhythm.card_gap, gpui_kit::px(12.));
+        assert_eq!(metrics.rhythm.card_inner_gap, gpui_kit::px(12.));
+    }
+
+    #[test]
+    fn accent_states_follow_custom_accent_and_system_colors() {
+        let tokens = Tokens::from_theme_json(THEME).expect("tokens");
+        let system: SystemColors =
+            serde_json::from_str(include_str!("../../themes/preview-high-contrast.json"))
+                .expect("system colors");
+        let accent = AccentColors {
+            accent: system.highlight,
+            light1: system.highlight,
+            light2: system.highlight,
+            light3: system.highlight,
+            dark1: system.highlight,
+            dark2: system.highlight,
+            dark3: system.highlight,
+        };
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let base = tokens.palette(mode);
+            let custom = base.with_accent(&accent, mode);
+            assert_eq!(
+                custom.accent_fill_pressed,
+                custom.accent_fill.opacity(base.accent_fill_pressed.a)
+            );
+            assert_eq!(
+                custom.accent_fill_subtle,
+                custom.accent_fill.opacity(base.accent_fill_subtle.a)
+            );
+            assert_eq!(custom.accent_fill_disabled, base.accent_fill_disabled);
+        }
+        let high = Palette::high_contrast(&system);
+        assert_eq!(high.accent_fill_pressed, system.highlight);
+        assert_eq!(high.accent_fill_disabled, system.gray_text);
+        assert_eq!(high.accent_fill_subtle, system.window);
     }
 
     #[test]
@@ -492,7 +580,13 @@ mod tests {
                 metrics: tokens.metrics(),
                 text_scale: TextScale::UNSCALED,
             };
-            for style in [InfoBarStyle::Neutral, InfoBarStyle::Critical] {
+            for style in [
+                InfoBarStyle::Info,
+                InfoBarStyle::Neutral,
+                InfoBarStyle::Success,
+                InfoBarStyle::Caution,
+                InfoBarStyle::Critical,
+            ] {
                 let colors = ui.info_bar_colors(style);
                 assert_eq!(colors.background, system.window);
                 for foreground in [
@@ -529,11 +623,11 @@ mod tests {
                 background: palette.accent_fill_hover,
             },
             TextPair {
-                foreground: palette.text_on_accent,
+                foreground: palette.text_primary,
                 background: palette.status_caution_bg,
             },
             TextPair {
-                foreground: palette.text_on_accent,
+                foreground: palette.text_primary,
                 background: palette.status_critical_bg,
             },
             TextPair {
