@@ -23,7 +23,7 @@ use crate::{
         widgets::{ButtonContent, InfoBarStyle, RampExt as _, Segment, SkeletonTone, Widgets},
     },
     format::{Arg, Msg},
-    layout::{ChartArrangement, WindowClass},
+    layout::ChartArrangement,
     link::{LoadDataError, LoadDataErrorCode, RequestCoreError},
     model::{
         ArchiveConfirmation, ArchivedVisibility, CategoryCatalog, CategoryColor,
@@ -35,10 +35,8 @@ use crate::{
     },
 };
 
-/// Fixed width of the left rule-set tree card when shown side-by-side (07 section 6).
-const TREE_PANE_WIDTH: f32 = 300.;
-/// Fixed width of the category editor card when shown side-by-side (mockup `--w-details`).
-const CATEGORY_EDITOR_WIDTH: f32 = 360.;
+/// Master width from `docs/design/redesign/src/quartz/shell.tsx::MasterDetailPage`.
+const TREE_PANE_WIDTH: f32 = 340.;
 /// Horizontal indentation per tree depth level.
 const TREE_INDENT_STEP: f32 = 16.;
 /// Horizontal indentation per category hierarchy level.
@@ -138,6 +136,7 @@ impl AppShell {
             }
             self.close_rule_import_silently();
         }
+        self.rules_compact_detail = true;
         let effect = self.rules.select(key);
         self.run_rules_effect(effect, cx);
         cx.notify();
@@ -180,6 +179,7 @@ impl AppShell {
             }
             self.close_rule_import_silently();
         }
+        self.rules_compact_detail = false;
         self.rules.set_active_tab(tab);
         if tab == RulesTab::Unclassified {
             self.open_unclassified_tab(cx);
@@ -395,6 +395,9 @@ impl AppShell {
             }
             _ => return KeyHandled::Ignored,
         };
+        if matches!(action, RulesKeyAction::Open) {
+            self.rules_compact_detail = true;
+        }
         let effect = self.rules.handle_key(action);
         self.run_rules_effect(effect, cx);
         cx.notify();
@@ -553,6 +556,7 @@ impl AppShell {
     }
 
     /// Renders the Rules page: header with tab switch and active section (rule sets or categories).
+    /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::MasterDetailPage`.
     pub(super) fn render_rules(
         &self,
         ui: &Widgets<'_>,
@@ -560,7 +564,7 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let space = &ui.metrics.space;
-        let arrangement = frame.layout.class.chart_arrangement();
+        let arrangement = frame.arrangement;
         let active_tab = self.rules.active_tab();
         let tree_busy = matches!(self.rules.tree_state(), LoadState::Loading)
             || self.rules.mutating() == MutationActivity::Busy;
@@ -645,41 +649,24 @@ impl AppShell {
             }))
         };
 
-        let header = div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(space.s)
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(space.m)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Title)
-                            .text_color(ui.palette.text_primary)
-                            .child(self.formatter.text(Msg::NavRules)),
-                    )
-                    .child(tab_switch),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(space.s)
-                    .children(new_rule_set_button)
-                    .children(new_category_button)
-                    .child(reload_button),
-            );
+        let header = ui.page_head(
+            crate::app::widgets::HeaderOptions {
+                title: &self.formatter.text(Msg::NavRules),
+                description: None,
+                meta: None,
+            },
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(space.s)
+                .children(new_rule_set_button)
+                .children(new_category_button)
+                .child(reload_button),
+            Some(div().id("rules-page-tabs").child(tab_switch)),
+        );
 
-        let body = match active_tab {
+        let content = match active_tab {
             RulesTab::RuleSets => {
                 let tree_pane = self.render_rules_tree_pane(ui, arrangement, cx);
                 let right_pane = if self.rule_editor.is_open() {
@@ -689,47 +676,59 @@ impl AppShell {
                 } else {
                     self.render_rules_detail_pane(ui, arrangement, cx)
                 };
-                match arrangement {
-                    ChartArrangement::SideBySide => div()
-                        .flex()
-                        .flex_row()
-                        .items_start()
-                        .gap(space.s)
-                        .child(tree_pane)
-                        .child(right_pane),
-                    ChartArrangement::Stacked => div()
-                        .flex()
-                        .flex_col()
-                        .gap(space.s)
-                        .child(tree_pane)
-                        .child(right_pane),
-                }
-                .into_any_element()
+                let show_detail = self.rules_compact_detail
+                    || self.rule_editor.is_open()
+                    || self.rule_import.is_open();
+                let detail = div()
+                    .flex()
+                    .flex_col()
+                    .gap(space.m)
+                    .when(
+                        arrangement == ChartArrangement::Stacked
+                            && !self.rule_editor.is_open()
+                            && !self.rule_import.is_open(),
+                        |detail| {
+                            detail.child(
+                                ui.button(
+                                    "rules-back-to-master",
+                                    Density::Standard,
+                                    ButtonContent::IconLabel(
+                                        IconName::ChevronLeft,
+                                        self.formatter.text(Msg::RulesTreeTitle),
+                                    ),
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.rules_compact_detail = false;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                        },
+                    )
+                    .child(right_pane);
+                ui.master_detail_page(
+                    header,
+                    None,
+                    crate::app::widgets::MasterDetailOptions {
+                        arrangement,
+                        compact: if show_detail {
+                            crate::app::widgets::CompactPane::Detail
+                        } else {
+                            crate::app::widgets::CompactPane::Master
+                        },
+                    },
+                    tree_pane,
+                    detail,
+                )
             }
-            RulesTab::Categories => self.render_categories_section(ui, arrangement, cx),
-            RulesTab::Unclassified => self.render_unclassified_section(ui, cx),
+            RulesTab::Categories => ui
+                .dashboard_page(header, None)
+                .child(self.render_categories_section(ui, arrangement, cx)),
+            RulesTab::Unclassified => ui
+                .dashboard_page(header, None)
+                .child(self.render_unclassified_section(ui, cx)),
         };
-
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap(space.m)
-            .w_full()
-            .max_w(ui.metrics.layout.max_content_width)
-            .mx_auto()
-            .px(if frame.layout.class == WindowClass::Compact {
-                space.l
-            } else {
-                space.xxl
-            })
-            .pt(if frame.layout.class == WindowClass::Compact {
-                space.l
-            } else {
-                space.xxxl
-            })
-            .pb(space.xxl)
-            .child(header)
-            .child(body);
 
         div()
             .id("rules-scroll")
@@ -1744,6 +1743,7 @@ impl AppShell {
             )
     }
 
+    /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::MasterDetailPage`.
     pub(super) fn render_rules_error_block<L>(
         &self,
         ui: &Widgets<'_>,
@@ -1900,30 +1900,17 @@ impl AppShell {
         arrangement: ChartArrangement,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let space = &ui.metrics.space;
         let list_card = self.render_categories_card(ui, arrangement, cx);
-        let editor_card = self
-            .rules
-            .category_editor()
-            .map(|draft| self.render_category_editor_pane(ui, draft, arrangement, cx));
-
-        match (editor_card, arrangement) {
-            (Some(editor), ChartArrangement::SideBySide) => div()
-                .flex()
-                .flex_row()
-                .items_start()
-                .gap(space.s)
-                .child(list_card)
-                .child(editor)
+        match self.rules.category_editor() {
+            Some(draft) => ui
+                .master_detail_region(
+                    arrangement,
+                    crate::app::widgets::CompactPane::Detail,
+                    list_card,
+                    self.render_category_editor_pane(ui, draft, arrangement, cx),
+                )
                 .into_any_element(),
-            (Some(editor), ChartArrangement::Stacked) => div()
-                .flex()
-                .flex_col()
-                .gap(space.s)
-                .child(list_card)
-                .child(editor)
-                .into_any_element(),
-            (None, _) => list_card,
+            None => list_card,
         }
     }
 
@@ -2795,7 +2782,7 @@ impl AppShell {
             .gap(space.m)
             .p(space.l)
             .map(|card| match arrangement {
-                ChartArrangement::SideBySide => card.w(px(CATEGORY_EDITOR_WIDTH)).flex_shrink_0(),
+                ChartArrangement::SideBySide => card.w_full().min_w(px(0.)),
                 ChartArrangement::Stacked => card.w_full(),
             })
             .child(

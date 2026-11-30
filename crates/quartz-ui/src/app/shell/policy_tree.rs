@@ -11,8 +11,8 @@ use crate::{
     model::FlatTreeRow,
 };
 use gpui_kit::{
-    AnyElement, Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _,
+    Window, div, px,
 };
 use quartz_protocol as wire;
 
@@ -570,23 +570,19 @@ impl AppShell {
     pub(super) fn render_policy_panel(
         &self,
         ui: &Widgets<'_>,
+        placement: crate::layout::PanelPlacement,
         cx: &Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<gpui_kit::Stateful<Div>> {
         if self.page != super::Page::SelfReg || !self.selfreg_visible() {
             return None;
         }
         let panel = self.selfreg_view.panel.as_ref()?;
         let space = &ui.metrics.space;
         let mut content = div().flex().flex_col().min_w(px(0.)).gap(space.m);
+        let mut footer = div().flex().flex_wrap().w_full().justify_end().gap(space.s);
         match panel {
             PolicyPanel::Extinguish(object) => {
-                content = content
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Subtitle)
-                            .child(self.formatter.text(Msg::SelfregExtinguishTitle)),
-                    )
-                    .child(self.formatter.text(Msg::SelfregExtinguishExplanation));
+                content = content.child(self.formatter.text(Msg::SelfregExtinguishExplanation));
                 if let Some(preview) = self.selfreg_view.policies.preview_policies() {
                     for id in preview {
                         let name = self
@@ -632,16 +628,10 @@ impl AppShell {
                         ButtonContent::Label(self.formatter.text(Msg::SelfregConfirm)),
                     )
                 };
-                content = content.child(button);
+                footer = footer.child(button);
             }
             PolicyPanel::Settle(object) => {
-                content = content
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Subtitle)
-                            .child(self.formatter.text(Msg::SelfregSettlementTitle)),
-                    )
-                    .child(self.formatter.text(Msg::SelfregExplicitConfirmation));
+                content = content.child(self.formatter.text(Msg::SelfregExplicitConfirmation));
                 if let Some(day) = &self.selfreg_view.review_day {
                     content = content.child(day.date.to_string());
                     if self
@@ -695,7 +685,7 @@ impl AppShell {
                     (wire::PolicyCheckResult::Unknown, Msg::SelfregUnknown),
                 ] {
                     let id = object.clone();
-                    content = content.child(self.selfreg_write_button(
+                    footer = footer.child(self.selfreg_write_button(
                         ui,
                         ("confirm-policy-result", result_id(result)),
                         label,
@@ -711,49 +701,44 @@ impl AppShell {
                 .child(self.formatter.text(Msg::SelfregPageError))
                 .child(error.code().to_string());
         }
-        content = content.child(
-            self.selfreg_button(ui, "close-policy-panel", Msg::SelfregClose)
-                .on_click(cx.listener(|this, _, _, cx| {
+        let title = self.formatter.text(match panel {
+            PolicyPanel::Extinguish(_) => Msg::SelfregExtinguishTitle,
+            PolicyPanel::Settle(_) => Msg::SelfregSettlementTitle,
+        });
+        let close = ui
+            .icon_button(
+                "close-policy-panel",
+                Density::Standard,
+                gpui_kit::assets::IconName::Close,
+                self.formatter.text(Msg::SelfregClose),
+                crate::app::widgets::ControlState::Rest,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                if !this.selfreg_view.busy {
                     this.close_policy_panel();
                     cx.notify();
-                })),
+                }
+            }));
+        let head = ui.panel_head(
+            crate::app::widgets::HeaderOptions {
+                title: &title,
+                description: None,
+                meta: None,
+            },
+            None,
+            None,
+            None,
+            close,
         );
         Some(
-            div()
-                .id("selfreg-policy-overlay")
-                .absolute()
-                .top(ui.metrics.layout.title_bar_height)
-                .left(px(0.))
-                .right(px(0.))
-                .bottom(px(0.))
-                .occlude()
-                .bg(ui.palette.fill_smoke)
-                .on_any_mouse_down(cx.listener(|this, _, _, cx| {
-                    if !this.selfreg_view.busy {
-                        this.close_policy_panel();
-                        cx.notify();
-                    }
-                }))
-                .child(
-                    div()
-                        .id("selfreg-policy-panel")
-                        .absolute()
-                        .right(px(0.))
-                        .top(px(0.))
-                        .bottom(px(0.))
-                        .w(px(360.))
-                        .max_w_full()
-                        .overflow_y_scroll()
-                        .overflow_x_hidden()
-                        .occlude()
-                        .bg(ui.palette.bg_base)
-                        .border_l_1()
-                        .border_color(ui.palette.stroke_card)
-                        .p(space.l)
-                        .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-                        .child(content),
-                )
-                .into_any_element(),
+            ui.panel(
+                "selfreg-policy-panel",
+                placement,
+                head,
+                ui.panel_content("policy-scroll").child(content),
+                Some(footer.into_any_element()),
+            )
+            .track_focus(&self.panel_focus),
         )
     }
 }

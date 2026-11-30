@@ -24,7 +24,7 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 |---|---|---|
 | `src/quartz/tokens.css` | 全部令牌（浅、深、高对比） | `quartz-ui/src/app/tokens.rs`、`metrics.rs` |
 | `src/quartz/ui.tsx` | 基础组件：按钮、分段、标签页、chip、InfoBar、空状态、骨架、进度、统计块、输入、下拉、开关、字段、设置行、卡片、区块标题、页头、菜单、日历、对话框、KV | `app/widgets.rs`（按需拆分为 `app/widgets/*.rs`） |
-| `src/quartz/shell.tsx` | 标题栏、侧边栏、三种页面模板、右侧面板、设置分组 | `app/shell/mod.rs`、`app/shell/nav.rs`、新的 `app/layout.rs` |
+| `src/quartz/shell.tsx` | 标题栏、侧边栏、三种页面模板、右侧面板、设置分组 | `app/shell/mod.rs`、`app/shell/nav.rs`、`app/widgets/layout.rs`、`quartz-ui/src/layout.rs` |
 | `src/quartz/charts.tsx` | 分类条、图例、排行条、堆叠柱、折线、迷你柱、时间轴 | `app/shell/charts.rs`、`timeline.rs`、`ranking.rs`、`week.rs` |
 | `src/quartz/brand.tsx` | 相位标志几何、托盘图标状态位 | 图标资源生成与 `platform/windows/tray/variants.rs` |
 | `src/quartz/pages/*.tsx` | 每页每个状态 | `app/shell/*.rs` 对应页面 |
@@ -72,6 +72,27 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 - `cargo.exe clippy -j 1 --workspace --all-targets -- -D warnings`。
 - `cargo.exe test -j 1 -p quartz-ui -- --test-threads=1`。
 
+阶段 2b 已接入标题栏与 240／48 px 导航、三种页面模板及统一 360 px 右侧面板。`quartz-ui/src/layout.rs` 按 `ctx.tsx::computeLayout` 计算停靠和页面有效宽度：主区域保留至少 731 px 才停靠；必要时先收起导航；页面按 `min(1200, mainW) − 48` 除以文字缩放后的宽度，在 720 px 切换布局。今天、本周、自控使用仪表盘模板，规则集使用主从模板，设置使用表单模板。规则的文本编辑和粘贴导入仍在主从模板的详情区域内；外部源的创建、确认与一次性密钥使用模态 `dialog`。
+
+`QUARTZ_PREVIEW_STATE=templates` 按 `docs/templates.tsx` 的顺序展示共同结构表、三种模板缩略图及右侧面板规格，支持原有主题、文字缩放和 `QUARTZ_PREVIEW_SCROLL_Y` 参数。本阶段按要求未启动应用或预览窗口，也未生成截图；页面与面板的视觉对比由离屏预览继续验收。
+
+阶段 2b 的文件与设计映射：
+
+| 文件（相对于 `crates/quartz-ui/src`，另行注明除外） | 设计与接入范围 |
+|---|---|
+| `app/widgets/layout.rs`、`app/widgets.rs`、`app/widgets/surfaces.rs` | `DashboardPage`、`MasterDetailPage`、`FormPage`、`SettingsGroup`、`Panel`、`PanelSection`；页头兼容副信息与描述插槽 |
+| `layout.rs` | `ctx.tsx::computeLayout` 的停靠、导航和有效宽度规则；断点、停靠下限和文字缩放测试 |
+| `app/shell/mod.rs`、`app/shell/nav.rs` | `AppWindow`、`Sidebar`、`NavItem`；主内容圆角、导航切换、待裁决角标和录制状态 |
+| `app/shell/details.rs`、`live_details.rs`、`annotation_editor.rs`、`adjudicate_panel/render.rs`、`policy_tree.rs` | 详情、实时详情、标注列表与编辑、裁决、国策结算与熄灭接入统一面板；各文件均位于 `app/shell/` 下 |
+| `app/shell/today.rs`、`week.rs`、`selfreg/render.rs`、`rules.rs`、`settings.rs` | 五个页面接入模板；窄布局主从切换与设置分组跳转；各文件均位于 `app/shell/` 下 |
+| `app/shell/charts.rs`、`ranking.rs`、`live.rs`、`timeline.rs` | 图表使用同一有效宽度决策，更新测试外壳的初始字段；各文件均位于 `app/shell/` 下 |
+| `app/shell/settings/selfreg.rs` | 设置分组标题移到 `SettingsGroup`；外部源创建、确认与一次性密钥接入已有 `dialog` |
+| `app/icons.rs`、`../assets/icons/manifest.json`、8 个新增 SVG | 固定清单版本的 CalendarToday、CalendarWorkWeek、TargetArrow、TagMultiple，均提供 20 px Regular／Filled |
+| `format/message.rs`、`crates/quartz-i18n/locales/{zh-CN,en}.yml`（仓库根目录） | “记录已暂停”导航文案 |
+| `app/widgets/templates.rs`、`app/preview.rs`、`app/shell/preview.rs`、`scripts/preview-screenshots.ts`（仓库根目录） | `templates` 文档预览场景及既有预览入口 |
+
+阶段 2b 验证通过：`cargo.exe fmt --all`；`cargo.exe clippy -j 1 --workspace --all-targets -- -D warnings`；`cargo.exe test -j 1 -p quartz-ui -- --test-threads=1`（364 项单元测试通过，0 项失败）。
+
 ## 实现偏离
 
 （实施中继续填写：设计稿中依赖尚不存在的后端能力、GPUI 无法直接实现的效果，以及对应的处理方式。）
@@ -82,3 +103,4 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 | 16–32 px 位图 | 在像素网格上手工微调 | 由同一几何超采样抗锯齿生成（ico 由 `brand-export.mjs` 经 Chromium 渲染；托盘由 `tray_mark.rs` 运行时按系统小图标尺寸渲染） | 托盘要按 DPI 与任务栏主题动态生成；通道宽度仍按光学尺寸 1.8 / 1.2 / 0.8 |
 | 托盘角标 | 左上、右下两个状态位可任意组合 | 已实现组合；旧实现中“暂停、隐私、异常时不显示自控角标”的限制已取消 | 两个状态位互不遮挡，设计稿明确列出“隐私 + 待裁决” |
 | InfoBar 行内排版 | 标题与正文在同一文本流中排列，标题右侧留 12 px，续行从文本区域左侧开始 | 标题和正文使用两个文本元素，间距保持 12 px；窄宽度下正文的续行从正文列开始 | GPUI 的混合字重文本不支持行内元素的独立边距，使用弹性布局保留固定间距和可缩放字号 |
+| 设置分组索引 | 整页滚动，左侧 180 px 分组索引使用 CSS sticky | 左侧索引保持可见，右侧设置组单独滚动；页头也保持可见。有效宽度不足 720 px 时，索引改为顶部下拉菜单 | GPUI 没有 CSS sticky 定位，使用独立滚动容器实现分组跳转和索引常驻 |

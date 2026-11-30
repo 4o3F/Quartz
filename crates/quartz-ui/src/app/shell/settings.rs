@@ -1,5 +1,4 @@
-//! Settings page: left-aligned single column of group cards in order General, Recording, Data,
-//! Browser, and About (07 section 7, 03 section 6, 05 section 2.1).
+//! Settings groups and navigation use `docs/design/redesign/src/quartz/shell.tsx::FormPage`.
 
 pub(super) mod selfreg;
 
@@ -36,7 +35,6 @@ use crate::{
         widgets::{ButtonContent, InfoBarStyle, RampExt as _, SkeletonTone, Widgets},
     },
     format::{Arg, Formatter, Msg},
-    layout::WindowClass,
     link::{LoadDataError, LoadDataErrorCode, RequestCoreError},
     model::{
         BrowserHostDisplayStatus, BrowserHostsLoadState, CompactNotice, CoreStatusLoadState,
@@ -47,8 +45,6 @@ use crate::{
     },
 };
 
-/// Maximum width of the left-aligned settings column in logical pixels.
-const SETTINGS_COLUMN_MAX_WIDTH: f32 = 720.;
 /// Width of dropdown select controls on settings rows in logical pixels.
 const SETTINGS_SELECT_WIDTH: f32 = 168.;
 /// Minimum width of each date-range picker button in logical pixels.
@@ -733,27 +729,21 @@ impl AppShell {
 
     /// Renders the Settings page as a left-aligned single column of group cards in order:
     /// General, Recording, Data, Browser, About.
+    /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::FormPage`.
     pub(super) fn render_settings(
         &self,
         ui: &Widgets<'_>,
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let space = &ui.metrics.space;
-        let compact = frame.layout.class == WindowClass::Compact;
-
         let general_card: AnyElement = match self.settings.state() {
-            SettingsLoadState::Loading => {
-                self.render_settings_loading_card(ui, Msg::SettingsGroupGeneral, SKELETON_ROW_COUNT)
-            }
+            SettingsLoadState::Loading => self.render_settings_loading_card(ui, SKELETON_ROW_COUNT),
             SettingsLoadState::Failed(error) => self.render_settings_failed_card(ui, error, cx),
             SettingsLoadState::Ready(values) => self.render_general_card(ui, values, cx),
         };
 
         let recording_card: Option<AnyElement> = match self.settings.state() {
-            SettingsLoadState::Loading => {
-                Some(self.render_settings_loading_card(ui, Msg::SettingsGroupRecording, 1))
-            }
+            SettingsLoadState::Loading => Some(self.render_settings_loading_card(ui, 1)),
             SettingsLoadState::Failed(_) => None,
             SettingsLoadState::Ready(_) => Some(self.render_recording_card(ui, cx)),
         };
@@ -762,67 +752,160 @@ impl AppShell {
         let browser_card = self.render_browser_card(ui, cx);
         let about_card = self.render_about_card(ui, cx);
 
+        let mut cards = vec![(Msg::SettingsGroupGeneral, general_card)];
+        if let Some(recording) = recording_card {
+            cards.push((Msg::SettingsGroupRecording, recording));
+        }
+        cards.extend(
+            [Msg::SelfregGroup, Msg::SelfregSources]
+                .into_iter()
+                .zip(self.render_selfreg_cards(ui, cx)),
+        );
+        cards.extend([
+            (Msg::SettingsGroupData, data_card),
+            (Msg::SettingsGroupBrowser, browser_card),
+            (Msg::SettingsGroupAbout, about_card),
+        ]);
         #[cfg(feature = "preview")]
-        let cards: Vec<AnyElement> = match self.preview.as_ref().map(|p| p.settings_section) {
-            Some(super::preview::SettingsPreviewSection::Data) => {
-                vec![data_card, browser_card, about_card]
+        if let Some(section) = self
+            .preview
+            .as_ref()
+            .map(|preview| preview.settings_section)
+        {
+            let start = match section {
+                super::preview::SettingsPreviewSection::All => None,
+                super::preview::SettingsPreviewSection::Data => Some(Msg::SettingsGroupData),
+                super::preview::SettingsPreviewSection::Browser => Some(Msg::SettingsGroupBrowser),
+                super::preview::SettingsPreviewSection::About => Some(Msg::SettingsGroupAbout),
+            };
+            if let Some(start) =
+                start.and_then(|heading| cards.iter().position(|(title, _)| *title == heading))
+            {
+                cards.drain(..start);
             }
-            Some(super::preview::SettingsPreviewSection::Browser) => {
-                vec![browser_card, about_card]
-            }
-            Some(super::preview::SettingsPreviewSection::About) => vec![about_card],
-            Some(super::preview::SettingsPreviewSection::All) | None => {
-                let mut all = vec![general_card];
-                if let Some(recording) = recording_card {
-                    all.push(recording);
-                }
-                all.extend(self.render_selfreg_cards(ui, cx));
-                all.push(data_card);
-                all.push(browser_card);
-                all.push(about_card);
-                all
-            }
+        }
+        let scroll = self
+            .preview_scroll
+            .as_ref()
+            .unwrap_or(&self.settings_scroll);
+        let index_items = div().flex().flex_col().gap(ui.metrics.space.xxs).children(
+            cards.iter().enumerate().map(|(index, (heading, _))| {
+                let selected = index == self.settings_active_group;
+                let scroll = scroll.clone();
+                ui.button_in_state(
+                    ("settings-group-link", index),
+                    Density::Compact,
+                    ButtonContent::Label(self.formatter.text(*heading)),
+                    crate::app::widgets::ButtonStyle::Subtle,
+                    if selected {
+                        crate::app::widgets::ControlState::Hover
+                    } else {
+                        crate::app::widgets::ControlState::Rest
+                    },
+                )
+                .relative()
+                .justify_start()
+                .w_full()
+                .when(selected, |button| {
+                    button.child(
+                        ui.indicator_bar(ui.palette.accent_fill, px(32.))
+                            .top(gpui_kit::relative(0.5))
+                            .mt(-ui.metrics.layout.indicator_height / 2.),
+                    )
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings_active_group = index;
+                    this.settings_index_open = false;
+                    scroll.scroll_to_top_of_item(index);
+                    cx.notify();
+                }))
+            }),
+        );
+        let index = if frame.arrangement == crate::layout::ChartArrangement::Stacked {
+            let active = cards
+                .get(self.settings_active_group)
+                .or_else(|| cards.first())
+                .map(|(heading, _)| *heading)
+                .unwrap_or(Msg::SettingsGroupGeneral);
+            div()
+                .id("settings-compact-index")
+                .relative()
+                .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                .child(
+                    ui.button(
+                        "settings-index-toggle",
+                        Density::Standard,
+                        ButtonContent::IconLabel(
+                            IconName::ChevronDown,
+                            self.formatter.text(active),
+                        ),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings_index_open = !this.settings_index_open;
+                        cx.notify();
+                    })),
+                )
+                .when(self.settings_index_open, |index| {
+                    index.child(gpui_kit::deferred(
+                        ui.menu()
+                            .id("settings-index-menu")
+                            .max_h(px(180.))
+                            .overflow_y_scroll()
+                            .absolute()
+                            .left(px(0.))
+                            .top(
+                                ui.metrics.density(Density::Standard).control_height
+                                    + ui.metrics.space.xs,
+                            )
+                            .child(index_items),
+                    ))
+                })
+                .into_any_element()
+        } else {
+            index_items.into_any_element()
         };
-
-        #[cfg(not(feature = "preview"))]
-        let cards: Vec<AnyElement> = {
-            let mut all = vec![general_card];
-            if let Some(recording) = recording_card {
-                all.push(recording);
-            }
-            all.extend(self.render_selfreg_cards(ui, cx));
-            all.push(data_card);
-            all.push(browser_card);
-            all.push(about_card);
-            all
-        };
-
-        let content = div()
+        let groups = div()
+            .id("settings-scroll")
+            .track_scroll(scroll)
             .flex()
             .flex_col()
-            .gap(space.l)
-            .w_full()
-            .max_w(px(SETTINGS_COLUMN_MAX_WIDTH))
-            .px(if compact { space.l } else { space.xxl })
-            .pt(if compact { space.l } else { space.xxxl })
-            .pb(space.xxl)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Title)
-                    .text_color(ui.palette.text_primary)
-                    .child(self.formatter.text(Msg::NavSettings)),
-            )
-            .children(cards);
-
-        div()
-            .id("settings-scroll")
-            .when_some(self.preview_scroll.as_ref(), |body, scroll| {
-                body.track_scroll(scroll)
-            })
-            .flex_1()
+            .gap(ui.metrics.rhythm.section_gap)
+            .h_full()
             .min_h(px(0.))
+            .min_w(px(0.))
             .overflow_y_scroll()
-            .child(content)
+            .overflow_x_hidden()
+            .children(
+                cards
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (heading, card))| {
+                        let description = match heading {
+                            Msg::SelfregGroup => Some(self.formatter.text(Msg::SelfregDescription)),
+                            Msg::SelfregSources => {
+                                Some(self.formatter.text(Msg::SelfregSourcesHelp))
+                            }
+                            _ => None,
+                        };
+                        ui.settings_group(
+                            ("settings-group", index),
+                            &self.formatter.text(heading),
+                            description.as_deref(),
+                        )
+                        .flex_shrink_0()
+                        .child(card)
+                    }),
+            );
+        let head = ui.page_head(
+            crate::app::widgets::HeaderOptions {
+                title: &self.formatter.text(Msg::NavSettings),
+                description: None,
+                meta: None,
+            },
+            div(),
+            None,
+        );
+        ui.form_page(head, None, frame.arrangement, index, groups)
     }
 
     fn render_general_card(
@@ -832,7 +915,6 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> AnyElement {
         let space = &ui.metrics.space;
-        let palette = ui.palette;
         let save_activity = self.settings.save_activity();
         let saving = save_activity == SaveActivity::Saving;
 
@@ -945,12 +1027,6 @@ impl AppShell {
             .w_full()
             .p(space.l)
             .gap(space.s)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsGroupGeneral)),
-            )
             .children(inline_error)
             .child(
                 div()
@@ -1005,7 +1081,6 @@ impl AppShell {
 
     fn render_recording_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
         let space = &ui.metrics.space;
-        let palette = ui.palette;
         let save_activity = self.settings.save_activity();
         let saving = save_activity == SaveActivity::Saving;
 
@@ -1121,12 +1196,6 @@ impl AppShell {
             .w_full()
             .p(space.l)
             .gap(space.s)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsGroupRecording)),
-            )
             .children(inline_error)
             .child(self.render_setting_row(
                 ui,
@@ -1142,11 +1211,9 @@ impl AppShell {
 
     fn render_data_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
         match self.settings.data_info() {
-            DataInfoLoadState::Loading => self.render_settings_loading_card(
-                ui,
-                Msg::SettingsGroupData,
-                DATA_SKELETON_ROW_COUNT,
-            ),
+            DataInfoLoadState::Loading => {
+                self.render_settings_loading_card(ui, DATA_SKELETON_ROW_COUNT)
+            }
             DataInfoLoadState::Failed(error) => self.render_data_failed_card(ui, error, cx),
             DataInfoLoadState::Ready(info) => self.render_data_ready_card(ui, info, cx),
         }
@@ -1166,12 +1233,6 @@ impl AppShell {
             .w_full()
             .p(space.l)
             .gap(space.m)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsGroupData)),
-            )
             .child(
                 div()
                     .flex()
@@ -1230,7 +1291,6 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> AnyElement {
         let space = &ui.metrics.space;
-        let palette = ui.palette;
 
         ui.card()
             .flex()
@@ -1238,12 +1298,6 @@ impl AppShell {
             .w_full()
             .p(space.l)
             .gap(space.s)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsGroupData)),
-            )
             .child(
                 div()
                     .flex()
@@ -1911,11 +1965,9 @@ impl AppShell {
 
     fn render_browser_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
         match self.settings.browser_hosts() {
-            BrowserHostsLoadState::Loading => self.render_settings_loading_card(
-                ui,
-                Msg::SettingsGroupBrowser,
-                BROWSER_SKELETON_ROW_COUNT,
-            ),
+            BrowserHostsLoadState::Loading => {
+                self.render_settings_loading_card(ui, BROWSER_SKELETON_ROW_COUNT)
+            }
             BrowserHostsLoadState::Failed(error) => self.render_browser_failed_card(ui, error, cx),
             BrowserHostsLoadState::Ready(hosts) => self.render_browser_ready_card(ui, hosts),
         }
@@ -1935,12 +1987,6 @@ impl AppShell {
             .w_full()
             .p(space.l)
             .gap(space.m)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsGroupBrowser)),
-            )
             .child(
                 div()
                     .flex()
@@ -2063,12 +2109,6 @@ impl AppShell {
             .w_full()
             .p(space.l)
             .gap(space.s)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsGroupBrowser)),
-            )
             .child(div().flex().flex_col().w_full().children(rows).child(hint))
             .into_any_element()
     }
@@ -2346,12 +2386,6 @@ impl AppShell {
             .gap(space.s)
             .child(
                 div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsGroupAbout)),
-            )
-            .child(
-                div()
                     .flex()
                     .flex_col()
                     .w_full()
@@ -2524,12 +2558,7 @@ impl AppShell {
             )
     }
 
-    fn render_settings_loading_card(
-        &self,
-        ui: &Widgets<'_>,
-        heading: Msg,
-        row_count: usize,
-    ) -> AnyElement {
+    fn render_settings_loading_card(&self, ui: &Widgets<'_>, row_count: usize) -> AnyElement {
         let space = &ui.metrics.space;
         let palette = ui.palette;
         ui.card()
@@ -2538,12 +2567,6 @@ impl AppShell {
             .w_full()
             .p(space.l)
             .gap(space.s)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(heading)),
-            )
             .children((0..row_count).map(|index| {
                 let mut row = div()
                     .flex()
@@ -2599,12 +2622,6 @@ impl AppShell {
             .w_full()
             .p(space.l)
             .gap(space.m)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsGroupGeneral)),
-            )
             .child(
                 div()
                     .flex()

@@ -27,7 +27,6 @@ use crate::{
         widgets::{ButtonContent, RampExt as _, SkeletonTone, Widgets},
     },
     format::{Arg, Msg},
-    layout::WindowClass,
     link::{LoadDataError, RequestCoreError},
     model::{
         BuiltinCategory, PageVisibility, ProgressUpdate, Share, WEEK_DAY_COUNT, WeekData, WeekDay,
@@ -253,14 +252,13 @@ impl AppShell {
     }
 
     /// Renders the Week page inside the main scroll area.
+    /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::DashboardPage`.
     pub(super) fn render_week(
         &self,
         ui: &Widgets<'_>,
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let space = &ui.metrics.space;
-        let compact = frame.layout.class == WindowClass::Compact;
         let today = self.current_logical_today();
         let has_locale = self.effective_first_weekday().is_some();
 
@@ -277,18 +275,21 @@ impl AppShell {
             }
         };
 
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap(space.s)
-            .w_full()
-            .max_w(ui.metrics.layout.max_content_width)
-            .mx_auto()
-            .px(if compact { space.l } else { space.xxl })
-            .pt(if compact { space.l } else { space.xxxl })
-            .pb(space.xxl)
-            .child(self.render_week_header(ui, today, has_locale, cx))
-            .child(body);
+        let range = self
+            .week
+            .week_start()
+            .zip(self.week.week_end_inclusive())
+            .map(|(start, end)| self.formatter.week_range(start, end));
+        let head = ui.page_head(
+            crate::app::widgets::HeaderOptions {
+                title: &self.formatter.text(Msg::NavWeek),
+                description: range.as_deref(),
+                meta: None,
+            },
+            self.render_week_header(ui, today, has_locale, cx),
+            None,
+        );
+        let content = ui.dashboard_page(head, None).child(body);
 
         div()
             .id("week-scroll")
@@ -444,7 +445,6 @@ impl AppShell {
         today: LocalDate,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let space = &ui.metrics.space;
         let truncation_notice = data.truncated.then(|| {
             div()
                 .ramp(ui, Ramp::Caption)
@@ -455,7 +455,7 @@ impl AppShell {
         div()
             .flex()
             .flex_col()
-            .gap(space.s)
+            .gap(ui.metrics.rhythm.section_gap)
             .children(truncation_notice)
             .child(self.render_week_columns_card(ui, frame, data, today))
             .child(self.render_week_shares_card(ui, frame, data, today, cx))

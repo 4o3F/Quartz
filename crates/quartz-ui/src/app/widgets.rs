@@ -27,8 +27,10 @@ mod control;
 mod feedback;
 mod forms;
 mod gallery;
+mod layout;
 mod navigation;
 mod surfaces;
+mod templates;
 
 pub(crate) use buttons::{ButtonStyle, ControlState};
 pub(crate) use control::{Button, ControlDiv};
@@ -36,6 +38,7 @@ pub(crate) use feedback::{
     ChipTone, EmptyOptions, InfoBarOptions, ProgressWeight, RingSize, RingTone, StatOptions,
 };
 pub(crate) use forms::{ChoiceOptions, FieldOptions, InputOptions, SettingOptions, ToggleOptions};
+pub(crate) use layout::{CompactPane, MasterDetailOptions};
 pub(crate) use navigation::{SegmentOptions, Tab};
 pub(crate) use surfaces::{CardOptions, HeaderOptions, MenuItem};
 

@@ -9,6 +9,7 @@ const sleep = (milliseconds: number) =>
 export const languages = ["zh-CN", "en", "en-XA"] as const;
 export const scenarios = [
   "components",
+  "templates",
   "today",
   "loading",
   "empty-today",

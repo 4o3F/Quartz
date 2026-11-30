@@ -532,7 +532,6 @@ impl AppShell {
         placement: PanelPlacement,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let palette = ui.palette;
         let (header, body, footer) = match self.annotation_editor.draft() {
             Some(draft) => (
                 self.render_annotation_editor_header(ui, draft, cx),
@@ -546,45 +545,27 @@ impl AppShell {
             ),
         };
 
-        div()
-            .id("annotations-panel")
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .flex_shrink_0()
-            .w(ui.metrics.layout.panel_width)
-            .h_full()
-            .bg(palette.fill_layer)
-            .border_l_1()
-            .border_color(palette.stroke_divider)
-            .when(placement == PanelPlacement::Overlay, |panel| {
-                panel.shadow(ui.shadows(&ui.metrics.shadow.overlay))
-            })
-            .track_focus(&self.panel_focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
-                    this.handle_annotations_escape(window, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .child(header)
-            .children(self.render_today_panel_tabs(ui, cx))
-            .child(
-                div()
-                    .id("annotations-scroll")
-                    .track_scroll(&self.details_scroll)
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_y_scroll()
-                    .min_w(px(0.))
-                    .p(ui.metrics.space.l)
-                    .child(body),
-            )
-            .children(footer)
+        ui.panel(
+            "annotations-panel",
+            placement,
+            div()
+                .child(header)
+                .children(self.render_today_panel_tabs(ui, cx)),
+            ui.panel_content("annotations-scroll")
+                .track_scroll(&self.details_scroll)
+                .child(body),
+            footer.map(IntoElement::into_any_element),
+        )
+        .track_focus(&self.panel_focus)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            if event.keystroke.key == "escape" {
+                this.handle_annotations_escape(window, cx);
+                cx.stop_propagation();
+            }
+        }))
     }
 
     fn render_annotations_list_header(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
-        let space = &ui.metrics.space;
         let palette = ui.palette;
         let count_badge = self.annotation_editor.list().map(|list| {
             div()
@@ -616,39 +597,35 @@ impl AppShell {
             )
         };
 
-        div()
-            .flex()
-            .items_center()
-            .gap(space.s)
-            .p(space.l)
-            .child(ui.icon(IconName::FileText, Density::Compact, palette.text_primary))
-            .child(
+        ui.panel_head(
+            crate::app::widgets::HeaderOptions {
+                title: &self.formatter.text(Msg::TodayAnnotationsTitle),
+                description: None,
+                meta: None,
+            },
+            None,
+            Some(
+                ui.icon(IconName::FileText, Density::Standard, palette.text_primary)
+                    .into_any_element(),
+            ),
+            Some(
                 div()
-                    .flex_1()
-                    .min_w(px(0.))
                     .flex()
                     .items_center()
-                    .gap(space.xs)
-                    .child(
-                        div()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .ramp(ui, Ramp::BodyStrong)
-                            .child(self.formatter.text(Msg::TodayAnnotationsTitle)),
-                    )
-                    .children(count_badge),
+                    .gap(ui.metrics.space.xs)
+                    .children(count_badge)
+                    .child(new_button)
+                    .into_any_element(),
+            ),
+            ui.icon_button(
+                "annotations-close",
+                Density::Standard,
+                IconName::Close,
+                self.formatter.text(Msg::SelfregClose),
+                crate::app::widgets::ControlState::Rest,
             )
-            .child(new_button)
-            .child(
-                ui.button(
-                    "annotations-close",
-                    Density::Compact,
-                    ButtonContent::Icon(IconName::Close),
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.close_details(window, cx))),
-            )
+            .on_click(cx.listener(|this, _, window, cx| this.close_details(window, cx))),
+        )
     }
 
     fn render_annotations_list_body(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
@@ -993,7 +970,6 @@ impl AppShell {
         draft: &AnnotationDraft,
         cx: &Context<Self>,
     ) -> Div {
-        let space = &ui.metrics.space;
         let busy = self.annotation_editor.mutating() == MutationActivity::Busy;
         let title_msg = match &draft.mode {
             AnnotationEditorMode::Create { .. } => Msg::TodayAnnotationsEditorCreateTitle,
@@ -1031,23 +1007,17 @@ impl AppShell {
             .on_click(cx.listener(|this, _, window, cx| this.close_details(window, cx)))
         };
 
-        div()
-            .flex()
-            .items_center()
-            .gap(space.s)
-            .p(space.l)
-            .child(back_button)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .ramp(ui, Ramp::BodyStrong)
-                    .child(self.formatter.text(title_msg)),
-            )
-            .child(close_button)
+        ui.panel_head(
+            crate::app::widgets::HeaderOptions {
+                title: &self.formatter.text(title_msg),
+                description: None,
+                meta: None,
+            },
+            Some(back_button.into_any_element()),
+            None,
+            None,
+            close_button,
+        )
     }
 
     /// Renders the H13 write-error notice banner when a direct quick-classify write (H15) fails
@@ -1953,22 +1923,13 @@ impl AppShell {
         div()
             .flex()
             .items_center()
-            .justify_between()
+            .flex_wrap()
+            .w_full()
             .gap(space.s)
-            .px(space.l)
-            .py(space.m)
-            .border_t_1()
-            .border_color(palette.stroke_divider)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(space.s)
-                    .min_w(px(0.))
-                    .child(save_button)
-                    .child(cancel_button),
-            )
             .children(delete_button)
+            .child(div().flex_1())
+            .child(cancel_button)
+            .child(save_button)
     }
 
     fn format_validation_error(&self, error: ValidateAnnotationDraftError) -> String {

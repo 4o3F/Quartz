@@ -208,7 +208,7 @@ impl Widgets<'_> {
                                     .ramp(self, Ramp::Title)
                                     .child(options.title.to_owned()),
                             )
-                            .when_some(options.meta, |body, meta| {
+                            .when_some(options.description.or(options.meta), |body, meta| {
                                 body.child(
                                     div()
                                         .text_color(self.palette.text_secondary)

@@ -1748,3 +1748,6 @@ selfreg.adjudicate.scope_category:
 
 selfreg.history_incomplete:
   en: "Some history was deleted. Handle remaining judgments or create a new chain; missing nodes are not reconstructed."
+
+ui.nav.recording_paused:
+  en: "Recording paused"

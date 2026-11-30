@@ -1141,7 +1141,7 @@ impl AppShell {
                             .rounded(ui.metrics.radius.control),
                     )
             }));
-        let charts = match frame.layout.class.chart_arrangement() {
+        let charts = match frame.arrangement {
             ChartArrangement::SideBySide => div().flex().flex_row(),
             ChartArrangement::Stacked => div().flex().flex_col(),
         };

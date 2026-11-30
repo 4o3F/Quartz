@@ -188,7 +188,7 @@ impl AppShell {
         ui.card()
             .flex()
             .flex_col()
-            .map(|card| match frame.layout.class.chart_arrangement() {
+            .map(|card| match frame.arrangement {
                 ChartArrangement::SideBySide => card.flex_1().min_w(px(0.)),
                 ChartArrangement::Stacked => card.w_full(),
             })

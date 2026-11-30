@@ -456,23 +456,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let space = &ui.metrics.space;
-        let mut card = ui
-            .card()
-            .flex()
-            .flex_col()
-            .w_full()
-            .p(space.l)
-            .gap(space.s)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .child(self.formatter.text(Msg::SelfregGroup)),
-            )
-            .child(
-                div()
-                    .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::SelfregDescription)),
-            );
+        let mut card = ui.card().flex().flex_col().w_full().p(space.l).gap(space.s);
         if self.selfreg_settings.loading {
             card = card.child(self.formatter.text(Msg::SelfregLoading));
         }
@@ -652,23 +636,7 @@ impl AppShell {
                     .on_click(cx.listener(|this, _, _, cx| this.load_selfreg_settings(cx))),
                 );
         }
-        let mut sources = ui
-            .card()
-            .flex()
-            .flex_col()
-            .w_full()
-            .p(space.l)
-            .gap(space.s)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .child(self.formatter.text(Msg::SelfregSources)),
-            )
-            .child(
-                div()
-                    .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::SelfregSourcesHelp)),
-            );
+        let mut sources = ui.card().flex().flex_col().w_full().p(space.l).gap(space.s);
         if !self.selfreg_settings.enabled() {
             sources = sources.child(self.formatter.text(Msg::SelfregSourcesDisabled));
         } else {
@@ -811,16 +779,13 @@ impl AppShell {
         }
         let space = &ui.metrics.space;
         let mut content = div().flex().flex_col().gap(space.m);
+        let title;
+        let mut action_button = None;
         match &self.selfreg_settings.dialog {
             SourceDialog::Closed => return None,
             SourceDialog::Create(draft) => {
-                content = content
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Subtitle)
-                            .child(self.formatter.text(Msg::SelfregSourceAdd)),
-                    )
-                    .child(self.formatter.text(Msg::SelfregSourceName));
+                title = Msg::SelfregSourceAdd;
+                content = content.child(self.formatter.text(Msg::SelfregSourceName));
                 if let Some(input) = &self.selfreg_inputs.name {
                     content = content.child(
                         Input::new(input)
@@ -897,8 +862,8 @@ impl AppShell {
                         ButtonContent::Label(self.formatter.text(Msg::SelfregSourceSave)),
                     )
                 };
-                content = content
-                    .child(button.on_click(cx.listener(|this, _, _, cx| this.create_source(cx))));
+                action_button =
+                    Some(button.on_click(cx.listener(|this, _, _, cx| this.create_source(cx))));
             }
             SourceDialog::Confirm { source, action } => {
                 let message = match action {
@@ -918,29 +883,20 @@ impl AppShell {
                     SourceAction::Rotate => Msg::SelfregSourceConfirmRotate,
                     SourceAction::Delete => Msg::SelfregSourceConfirmDelete,
                 };
-                content = content
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Subtitle)
-                            .child(self.formatter.text(message)),
+                title = message;
+                content = content.child(source.to_string());
+                action_button = Some(
+                    ui.button(
+                        "selfreg-source-confirm",
+                        Density::Standard,
+                        ButtonContent::Label(self.formatter.text(Msg::SelfregConfirm)),
                     )
-                    .child(source.to_string())
-                    .child(
-                        ui.button(
-                            "selfreg-source-confirm",
-                            Density::Standard,
-                            ButtonContent::Label(self.formatter.text(Msg::SelfregConfirm)),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.confirm_source_action(cx))),
-                    );
+                    .on_click(cx.listener(|this, _, _, cx| this.confirm_source_action(cx))),
+                );
             }
             SourceDialog::Secret { source, secret } => {
+                title = Msg::SelfregSourceSecret;
                 content = content
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Subtitle)
-                            .child(self.formatter.text(Msg::SelfregSourceSecret)),
-                    )
                     .child(source.to_string())
                     .child(self.formatter.text(Msg::SelfregSourceSecretHelp))
                     .child(
@@ -982,7 +938,7 @@ impl AppShell {
             ui.button("selfreg-source-close", Density::Standard, label)
                 .on_click(cx.listener(|this, _, _, cx| this.close_source_dialog(cx)))
         };
-        content = content.child(close);
+
         Some(
             div()
                 .id("selfreg-source-modal")
@@ -998,20 +954,11 @@ impl AppShell {
                 .justify_center()
                 .p(space.l)
                 .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-                .child(
-                    div()
-                        .id("selfreg-source-dialog")
-                        .w(px(480.))
-                        .max_w_full()
-                        .max_h_full()
-                        .overflow_y_scroll()
-                        .p(space.l)
-                        .rounded(ui.metrics.radius.overlay)
-                        .bg(ui.palette.bg_flyout)
-                        .border_1()
-                        .border_color(ui.palette.stroke_card)
-                        .child(content),
-                )
+                .child(ui.dialog(
+                    &self.formatter.text(title),
+                    content,
+                    [close].into_iter().chain(action_button),
+                ))
                 .into_any_element(),
         )
     }

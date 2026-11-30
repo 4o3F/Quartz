@@ -30,8 +30,8 @@ use std::{fmt, rc::Rc};
 use gpui_kit::{
     AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, assets::IconName, canvas,
-    component::ActiveTheme as _, deferred, div, prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, component::ActiveTheme as _,
+    deferred, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{
@@ -74,16 +74,16 @@ pub(crate) enum Page {
 
 impl Page {
     /// Pages listed at the top of the navigation; settings sits at the bottom.
-    const NAV_ITEMS: [Self; 4] = [Self::Today, Self::Week, Self::Rules, Self::SelfReg];
+    const NAV_ITEMS: [Self; 4] = [Self::Today, Self::Week, Self::SelfReg, Self::Rules];
 
     /// Navigation icon.
-    const fn icon(self) -> IconName {
+    const fn icon(self) -> super::icons::NavigationIcon {
         match self {
-            Self::Today => IconName::Calendar,
-            Self::Week => IconName::CalendarRange,
-            Self::Rules => IconName::Tag,
-            Self::SelfReg => IconName::Shield,
-            Self::Settings => IconName::Settings,
+            Self::Today => super::icons::NavigationIcon::CalendarToday,
+            Self::Week => super::icons::NavigationIcon::CalendarWorkWeek,
+            Self::Rules => super::icons::NavigationIcon::TagMultiple,
+            Self::SelfReg => super::icons::NavigationIcon::TargetArrow,
+            Self::Settings => super::icons::NavigationIcon::Settings,
         }
     }
 
@@ -145,7 +145,7 @@ pub(super) struct Hover {
 #[derive(Debug)]
 pub(super) struct Frame<'a> {
     pub(super) measure: &'a TextMeasure<'a>,
-    pub(super) layout: ShellLayout,
+    pub(super) arrangement: crate::layout::ChartArrangement,
 }
 
 /// What a bounds-driven layer sees when it builds its elements during prepaint.
@@ -280,6 +280,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     #[cfg(feature = "preview")]
     preview: Option<preview::PreviewDay>,
     component_gallery: bool,
+    templates_gallery: bool,
     preview_scroll: Option<ScrollHandle>,
     calendar: Option<calendar::CalendarMonth>,
     day: Day,
@@ -293,6 +294,10 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     text_scale: LiveTextScale,
     /// Scroll position of the details panel, kept across beside and overlay placement.
     details_scroll: ScrollHandle,
+    settings_scroll: ScrollHandle,
+    settings_active_group: usize,
+    settings_index_open: bool,
+    rules_compact_detail: bool,
     /// The placement the previous frame used, to notice when the panel starts to float.
     placement: PanelPlacement,
     /// Focus of the details panel, so `Esc` reaches it while it floats.
@@ -405,6 +410,7 @@ impl AppShell {
             #[cfg(feature = "preview")]
             preview: None,
             component_gallery: false,
+            templates_gallery: false,
             preview_scroll: None,
             calendar: None,
             day: init.day,
@@ -416,6 +422,10 @@ impl AppShell {
             detail_generation: crate::link::DetailGeneration::default(),
             text_scale: init.text_scale,
             details_scroll: ScrollHandle::new(),
+            settings_scroll: ScrollHandle::new(),
+            settings_active_group: 0,
+            settings_index_open: false,
+            rules_compact_detail: false,
             placement: PanelPlacement::Closed,
             panel_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
@@ -493,9 +503,12 @@ impl AppShell {
             })
     }
 
-    /// Whether the right-hand Today side panel (details or annotations) is open.
+    /// Right-side surfaces sharing `shell.tsx::Panel` participate in the same layout decision.
     fn has_side_panel(&self) -> bool {
-        self.details.is_some() || self.annotation_editor.is_panel_open() || self.adjudication_open()
+        self.details.is_some()
+            || self.annotation_editor.is_panel_open()
+            || self.adjudication_open()
+            || self.selfreg_view.panel.is_some()
     }
 
     /// The layout of a window `window` wide with the current navigation choice and panel.
@@ -508,7 +521,7 @@ impl AppShell {
         };
         ShellLayout::resolve(
             f32::from(window.viewport_size().width),
-            if has_panel { NavLayout::Rail } else { self.nav },
+            self.nav,
             panel,
             &self.tokens.metrics().shell_sizes(),
         )
@@ -534,6 +547,9 @@ impl AppShell {
         if placement == PanelPlacement::Overlay && previous != PanelPlacement::Overlay {
             self.hover = None;
             let focus = self.panel_focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        } else if placement == PanelPlacement::Closed && previous != PanelPlacement::Closed {
+            let focus = self.root_focus.clone();
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
     }
@@ -647,6 +663,7 @@ impl AppShell {
             self.range_select = None;
             self.segment_menu = None;
             self.settings_calendar = None;
+            self.settings_index_open = false;
             self.cancel_details(cx);
             self.annotation_editor.close_panel();
             if page == Page::Rules {
@@ -703,28 +720,39 @@ impl Render for AppShell {
         };
         let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
         let ui = Widgets::new(&tokens, mode, self.text_scale.current());
-        if self.component_gallery {
+        if self.component_gallery || self.templates_gallery {
+            let title = if self.templates_gallery {
+                "Quartz · 页面模板"
+            } else {
+                "Quartz · 组件库"
+            };
+            let gallery = if self.templates_gallery {
+                ui.templates_gallery()
+            } else {
+                ui.component_gallery()
+            };
             return div()
                 .flex()
                 .flex_col()
                 .size_full()
                 .font_family(font_family)
-                .child(ui.title_bar("Quartz · 组件库".into(), window))
-                .child(
-                    div().flex_1().min_h(px(0.)).child(
-                        ui.component_gallery()
-                            .when_some(self.preview_scroll.as_ref(), |gallery, scroll| {
-                                gallery.track_scroll(scroll)
-                            }),
-                    ),
-                );
+                .child(ui.title_bar(title.into(), window))
+                .child(div().flex_1().min_h(px(0.)).child(
+                    gallery.when_some(self.preview_scroll.as_ref(), |gallery, scroll| {
+                        gallery.track_scroll(scroll)
+                    }),
+                ));
         }
         let layout = self.layout_in(window);
         self.enter_placement(layout.panel, window, cx);
         let measure = TextMeasure::new(window, ui, font_family.clone());
         let frame = Frame {
             measure: &measure,
-            layout,
+            arrangement: layout.arrangement(
+                f32::from(window.viewport_size().width),
+                ui.text_scale.for_gpui(),
+                &ui.metrics.shell_sizes(),
+            ),
         };
         let page = match self.page {
             Page::Today => self.render_today(&ui, &frame, cx).into_any_element(),
@@ -747,7 +775,9 @@ impl Render for AppShell {
         let segment_menu = (self.page == Page::Today)
             .then(|| self.render_segment_context_menu(&ui, cx))
             .flatten();
-        let panel = if self.adjudication_open() {
+        let panel = if self.selfreg_view.panel.is_some() {
+            self.render_policy_panel(&ui, layout.panel, cx)
+        } else if self.adjudication_open() {
             Some(self.render_adjudicate_panel(&ui, layout.panel, cx))
         } else if self.annotation_editor.is_panel_open()
             && self.annotation_editor.active_tab() == crate::model::TodayPanelTab::Annotations
@@ -774,7 +804,27 @@ impl Render for AppShell {
             .flex_col()
             .size_full()
             .track_focus(&self.root_focus)
+            .on_any_mouse_down(cx.listener(|this, _, _, cx| {
+                if this.settings_index_open {
+                    this.settings_index_open = false;
+                    cx.notify();
+                }
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && this.settings_index_open {
+                    this.settings_index_open = false;
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                if event.keystroke.key == "escape" && this.selfreg_view.panel.is_some() {
+                    if !this.selfreg_view.busy {
+                        this.close_policy_panel();
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
                 if event.keystroke.key == "escape" && this.adjudication_open() {
                     this.close_review(window, cx);
                     cx.stop_propagation();
@@ -846,7 +896,7 @@ impl Render for AppShell {
                         div()
                             .id("main-area")
                             .flex()
-                            .flex_col()
+                            .flex_row()
                             .flex_1()
                             .min_w(px(0.))
                             .h_full()
@@ -854,16 +904,24 @@ impl Render for AppShell {
                             .border_t_1()
                             .border_l_1()
                             .border_color(ui.palette.stroke_card)
-                            .rounded_tl(ui.metrics.radius.overlay)
-                            .child(page),
-                    )
-                    .children(beside),
+                            .rounded_tl(ui.metrics.radius.card)
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .h_full()
+                                    .child(page),
+                            )
+                            .children(beside),
+                    ),
             )
-            .children(overlay.map(|panel| deferred(self.overlay_layer(&ui, panel, cx))))
+            .children(overlay.map(|panel| deferred(self.overlay_layer(&ui, layout.nav, panel, cx))))
             .children(tooltip.map(deferred))
             .children(segment_menu.map(deferred))
             .children(self.render_source_dialog(&ui, cx).map(deferred))
-            .children(self.render_policy_panel(&ui, cx).map(deferred))
     }
 }
 
@@ -874,6 +932,7 @@ impl AppShell {
     fn overlay_layer(
         &self,
         ui: &Widgets<'_>,
+        nav: NavLayout,
         panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -881,12 +940,17 @@ impl AppShell {
             .id("details-scrim")
             .absolute()
             .top(ui.metrics.layout.title_bar_height)
-            .left(px(0.))
+            .left(ui.metrics.nav_width(nav))
             .right(px(0.))
             .bottom(px(0.))
             .occlude()
             .on_any_mouse_down(cx.listener(|this, _, window, cx| {
-                if this.adjudication_open() {
+                if this.selfreg_view.panel.is_some() {
+                    if !this.selfreg_view.busy {
+                        this.close_policy_panel();
+                        cx.notify();
+                    }
+                } else if this.adjudication_open() {
                     this.close_review(window, cx);
                 } else {
                     this.close_details(window, cx);
@@ -899,9 +963,6 @@ impl AppShell {
                     .right(px(0.))
                     .bottom(px(0.))
                     .occlude()
-                    // The content layer is translucent; the opaque base keeps the content below
-                    // from showing through.
-                    .bg(ui.palette.bg_base)
                     .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     .child(panel),
             )

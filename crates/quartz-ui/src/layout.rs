@@ -1,6 +1,5 @@
-//! Window size classes, the shell layout they imply and content-driven column widths, without
-//! GPUI so the decisions are unit-tested on every platform (07 section 2, 11 sections 5.5
-//! and 5.6). Lengths are logical pixels.
+//! Shell and page layout from `docs/design/redesign/src/quartz/ctx.tsx::computeLayout`.
+//! Decisions use logical pixels and remain independent of GPUI for cross-platform tests.
 
 /// The narrowest width of the Medium class; below it the window is Compact (11 section 5.5).
 /// WinUI `NavigationView` uses the same breakpoints (641 and 1008 DIPs).
@@ -41,15 +40,6 @@ impl WindowClass {
             Self::Medium
         } else {
             Self::Compact
-        }
-    }
-
-    /// How the hourly chart and the ranking share a row (07 section 2.1).
-    #[must_use]
-    pub(crate) const fn chart_arrangement(self) -> ChartArrangement {
-        match self {
-            Self::Expanded => ChartArrangement::SideBySide,
-            Self::Compact | Self::Medium => ChartArrangement::Stacked,
         }
     }
 }
@@ -169,8 +159,40 @@ pub(crate) struct ShellLayout {
 }
 
 impl ShellLayout {
-    pub(crate) fn shows_nav_toggle(self, panel: PanelState) -> bool {
-        self.class == WindowClass::Expanded && panel == PanelState::Closed
+    /// The hamburger remains available in every sidebar mode (`shell.tsx`, `Sidebar`).
+    pub(crate) fn shows_nav_toggle(self, _panel: PanelState) -> bool {
+        true
+    }
+
+    /// Usable page width from `ctx.tsx::computeLayout`, including Windows text scaling.
+    pub(crate) fn effective_width(
+        self,
+        viewport_width: f32,
+        text_scale: f32,
+        sizes: &ShellSizes,
+    ) -> f32 {
+        let main = viewport_width
+            - sizes.nav_width(self.nav)
+            - if self.panel == PanelPlacement::Beside {
+                sizes.panel_width()
+            } else {
+                0.
+            };
+        (main.min(1200.) - 48.) / text_scale
+    }
+
+    /// All page column decisions use the 720 effective-pixel threshold in `shell.tsx`.
+    pub(crate) fn arrangement(
+        self,
+        viewport_width: f32,
+        text_scale: f32,
+        sizes: &ShellSizes,
+    ) -> ChartArrangement {
+        if self.effective_width(viewport_width, text_scale, sizes) < 720. {
+            ChartArrangement::Stacked
+        } else {
+            ChartArrangement::SideBySide
+        }
     }
 
     /// Resolves the layout of a window `viewport_width` wide when the user chose `nav_choice`.
@@ -302,27 +324,39 @@ impl ColumnRange {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn forced_rail_hides_navigation_toggle_and_restores_it_after_details_close() {
-        let sizes = super::ShellSizes::new(240., 48., 360., 24., 16., 1., 8.);
+    fn hamburger_is_available_in_every_sidebar_mode() {
         for width in [640., 800., 1280.] {
-            let open = super::ShellLayout::resolve(
-                width,
-                super::NavLayout::Rail,
-                super::PanelState::Open,
-                &sizes,
-            );
-            assert!(!open.shows_nav_toggle(super::PanelState::Open));
-            let closed = super::ShellLayout::resolve(
-                width,
-                super::NavLayout::Expanded,
-                super::PanelState::Closed,
-                &sizes,
-            );
-            assert_eq!(
-                closed.shows_nav_toggle(super::PanelState::Closed),
-                width >= 1008.
-            );
+            for panel in [super::PanelState::Open, super::PanelState::Closed] {
+                assert!(resolve(width, super::NavLayout::Expanded, panel).shows_nav_toggle(panel));
+            }
         }
+    }
+
+    #[test]
+    fn page_columns_follow_available_width_and_text_scale() {
+        let layout = resolve(1280., super::NavLayout::Expanded, super::PanelState::Closed);
+        assert_eq!(layout.effective_width(1280., 1., &sizes()), 992.);
+        assert_eq!(
+            layout.arrangement(1280., 1., &sizes()),
+            super::ChartArrangement::SideBySide
+        );
+        assert_eq!(
+            layout.arrangement(1280., 1.5, &sizes()),
+            super::ChartArrangement::Stacked
+        );
+        let docked = resolve(1280., super::NavLayout::Expanded, super::PanelState::Open);
+        assert_eq!(docked.effective_width(1280., 1., &sizes()), 824.);
+        let wide = resolve(2000., super::NavLayout::Expanded, super::PanelState::Closed);
+        assert_eq!(wide.effective_width(2000., 1., &sizes()), 1152.);
+        let rail = resolve(816., super::NavLayout::Rail, super::PanelState::Closed);
+        assert_eq!(
+            rail.arrangement(816., 1., &sizes()),
+            super::ChartArrangement::SideBySide
+        );
+        assert_eq!(
+            rail.arrangement(815., 1., &sizes()),
+            super::ChartArrangement::Stacked
+        );
     }
 
     use super::*;
@@ -350,14 +384,33 @@ mod tests {
     }
 
     #[test]
-    fn only_expanded_windows_put_the_charts_side_by_side() {
-        assert_eq!(
-            WindowClass::Expanded.chart_arrangement(),
-            ChartArrangement::SideBySide
-        );
-        for class in [WindowClass::Compact, WindowClass::Medium] {
-            assert_eq!(class.chart_arrangement(), ChartArrangement::Stacked);
+    fn chart_columns_use_content_width_in_every_window_class() {
+        for (width, expected) in [
+            (640., ChartArrangement::Stacked),
+            (800., ChartArrangement::Stacked),
+            (816., ChartArrangement::SideBySide),
+            (1008., ChartArrangement::SideBySide),
+        ] {
+            let layout = resolve(width, NavLayout::Expanded, PanelState::Closed);
+            assert_eq!(
+                layout.arrangement(width, 1., &sizes()),
+                expected,
+                "window width {width}"
+            );
         }
+        let docked = resolve(1331., NavLayout::Expanded, PanelState::Open);
+        assert_eq!(docked.panel, PanelPlacement::Beside);
+        assert_eq!(
+            docked.arrangement(1331., 1., &sizes()),
+            ChartArrangement::Stacked,
+            "731 px main width leaves 683 px after page margins"
+        );
+        let overlay = resolve(1138., NavLayout::Expanded, PanelState::Open);
+        assert_eq!(
+            overlay.effective_width(1138., 1., &sizes()),
+            850.,
+            "overlay does not reduce the main width"
+        );
     }
 
     #[test]

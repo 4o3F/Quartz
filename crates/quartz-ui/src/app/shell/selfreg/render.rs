@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 impl AppShell {
+    /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::DashboardPage`.
     pub(in crate::app::shell) fn render_selfreg(
         &self,
         ui: &Widgets<'_>,
@@ -21,24 +22,19 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> AnyElement {
         let space = &ui.metrics.space;
-        let mut content = div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .min_w(px(0.))
-            .gap(space.l)
-            .p(space.l)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Title)
-                    .child(self.formatter.text(Msg::NavSelfreg)),
-            );
+        let title = self.formatter.text(Msg::NavSelfreg);
+        let head_options = crate::app::widgets::HeaderOptions {
+            title: &title,
+            description: Some(&self.formatter.text(Msg::SelfregDescription)),
+            meta: None,
+        };
         if !self.selfreg_visible() {
-            return content
+            return ui
+                .dashboard_page(ui.page_head(head_options, div(), None), None)
                 .child(self.formatter.text(Msg::SelfregPageDisabled))
                 .into_any_element();
         }
-        content = content.child(ui.segmented(
+        let tabs = ui.segmented(
             "selfreg-tabs",
             [
                 Segment {
@@ -59,9 +55,15 @@ impl AppShell {
                     cx.notify();
                 })
             },
-        ));
+        );
+        let head = ui.page_head(
+            head_options,
+            div(),
+            Some(div().id("selfreg-page-tabs").child(tabs)),
+        );
+        let mut banners = div().flex().flex_col().gap(space.s);
         if let Some(notice) = self.adjudication.notice {
-            content = content.child(
+            banners = banners.child(
                 ui.card()
                     .p(space.m)
                     .child(self.formatter.text(notice))
@@ -79,7 +81,7 @@ impl AppShell {
             );
         }
         if self.selfreg_view.leave.is_some() {
-            content = content.child(
+            banners = banners.child(
                 ui.card()
                     .p(space.m)
                     .child(self.formatter.text(Msg::SelfregDirty))
@@ -124,7 +126,7 @@ impl AppShell {
             );
         }
         if let Some(error) = &self.selfreg_view.error {
-            content = content.child(
+            banners = banners.child(
                 ui.card()
                     .p(space.m)
                     .gap(space.s)
@@ -146,8 +148,13 @@ impl AppShell {
             );
         }
         if self.selfreg.conflicted {
-            content = content.child(div().child(self.formatter.text(Msg::SelfregStale)));
+            banners = banners.child(div().child(self.formatter.text(Msg::SelfregStale)));
         }
+        let has_banners = self.adjudication.notice.is_some()
+            || self.selfreg_view.leave.is_some()
+            || self.selfreg_view.error.is_some()
+            || self.selfreg.conflicted;
+        let mut content = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
         if (self.selfreg_view.loading || self.selfreg.snapshot.is_none())
             && self.selfreg_view.loaded_version.is_none()
         {

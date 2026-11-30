@@ -9,15 +9,13 @@ use crate::{
 };
 use evidence::Source;
 use gpui_kit::{
-    ClipboardItem, Div, InteractiveElement as _, ParentElement as _, Stateful,
-    StatefulInteractiveElement as _, Styled as _,
+    ClipboardItem, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Stateful,
+    Styled as _,
     component::{
         input::{Editor, Input},
         radio::Radio,
     },
-    div,
-    prelude::FluentBuilder as _,
-    px,
+    div, px,
 };
 impl<F> AppShell<F> {
     pub(in crate::app::shell) fn adjudication_open(&self) -> bool {
@@ -32,12 +30,7 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let space = &ui.metrics.space;
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .gap(space.m)
-            .p(space.l);
+        let mut body = div().flex().flex_col().min_w(px(0.)).gap(space.m);
         match &self.adjudication.panel {
             Panel::Closed => {}
             Panel::Loading => {
@@ -313,14 +306,7 @@ impl AppShell {
                         .child(error.code().to_string()),
                 );
         }
-        let mut footer = div()
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .p(space.m)
-            .gap(space.s)
-            .border_t_1()
-            .border_color(ui.palette.stroke_divider);
+        let mut footer = div().flex().flex_col().min_w(px(0.)).w_full().gap(space.s);
         if let Panel::Ready(ready) = &self.adjudication.panel {
             footer = footer.child(
                 div()
@@ -331,7 +317,7 @@ impl AppShell {
             let allow = ButtonContent::Label(self.formatter.text(Msg::AdjudicateAllow));
             let fail = ButtonContent::Label(self.formatter.text(Msg::AdjudicateFail));
             let allow = if self.selfreg_write_ready() && ready.can_allow(selfreg::now()) {
-                ui.button("adjudicate-allow", Density::Standard, allow)
+                ui.accent_button("adjudicate-allow", Density::Standard, allow)
                     .on_click(cx.listener(|this, _, _, cx| this.allow_review(cx)))
             } else {
                 ui.disabled_button("adjudicate-allow", Density::Standard, allow)
@@ -348,59 +334,39 @@ impl AppShell {
                     .flex()
                     .gap(space.s)
                     .min_w(px(0.))
-                    .child(allow)
-                    .child(fail),
+                    .w_full()
+                    .flex_wrap()
+                    .justify_end()
+                    .child(fail)
+                    .child(allow),
             );
         }
-        let header = div()
-            .flex()
-            .items_start()
-            .gap(space.s)
-            .min_w(px(0.))
-            .p(space.m)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .ramp(ui, Ramp::Subtitle)
-                    .child(self.formatter.text(Msg::AdjudicateTitle)),
+        let header = ui.panel_head(
+            crate::app::widgets::HeaderOptions {
+                title: &self.formatter.text(Msg::AdjudicateTitle),
+                description: None,
+                meta: None,
+            },
+            None,
+            None,
+            None,
+            ui.icon_button(
+                "adjudicate-close",
+                Density::Standard,
+                gpui_kit::assets::IconName::Close,
+                self.formatter.text(Msg::SelfregClose),
+                crate::app::widgets::ControlState::Rest,
             )
-            .child(
-                ui.button(
-                    "adjudicate-close",
-                    Density::Compact,
-                    ButtonContent::Label(self.formatter.text(Msg::SelfregClose)),
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.close_review(window, cx))),
-            );
-        div()
-            .id("adjudicate-panel")
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .flex_shrink_0()
-            .w(ui.metrics.layout.panel_width)
-            .h_full()
-            .bg(ui.palette.fill_layer)
-            .border_l_1()
-            .border_color(ui.palette.stroke_divider)
-            .when(placement == PanelPlacement::Overlay, |panel| {
-                panel.shadow(ui.shadows(&ui.metrics.shadow.overlay))
-            })
-            .track_focus(&self.panel_focus)
-            .child(header)
-            .child(
-                div()
-                    .id("adjudicate-scroll")
-                    .flex_1()
-                    .min_h(px(0.))
-                    .w_full()
-                    .min_w(px(0.))
-                    .overflow_y_scroll()
-                    .overflow_x_hidden()
-                    .child(body),
-            )
-            .child(footer)
+            .on_click(cx.listener(|this, _, window, cx| this.close_review(window, cx))),
+        );
+        ui.panel(
+            "adjudicate-panel",
+            placement,
+            header,
+            ui.panel_content("adjudicate-scroll").child(body),
+            Some(footer.into_any_element()),
+        )
+        .track_focus(&self.panel_focus)
     }
     fn review_preview(&self, ui: &Widgets<'_>, ready: &Ready, cx: &Context<Self>) -> Div {
         let space = &ui.metrics.space;

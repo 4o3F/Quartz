@@ -174,6 +174,7 @@ fn stat_cells(summary: &DaySummary) -> [StatCell; STAT_CELL_COUNT] {
 }
 
 impl AppShell {
+    /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::DashboardPage`.
     pub(super) fn render_today(
         &self,
         ui: &Widgets<'_>,
@@ -181,37 +182,41 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let space = &ui.metrics.space;
-        let arrangement = frame.layout.class.chart_arrangement();
-        let charts = div().flex().gap(space.s).map(|row| match arrangement {
-            ChartArrangement::SideBySide => row.flex_row(),
-            ChartArrangement::Stacked => row.flex_col(),
-        });
-        let content = div()
+        let arrangement = frame.arrangement;
+        let charts = div()
             .flex()
-            .flex_col()
-            .gap(space.s)
-            .w_full()
-            .max_w(ui.metrics.layout.max_content_width)
-            .mx_auto()
-            .px(
-                if frame.layout.class == crate::layout::WindowClass::Compact {
-                    space.l
-                } else {
-                    space.xxl
-                },
-            )
-            .pt(
-                if frame.layout.class == crate::layout::WindowClass::Compact {
-                    space.l
-                } else {
-                    space.xxxl
-                },
-            )
-            .pb(space.xxl)
-            .child(self.render_date_bar(ui, cx))
-            .children(self.stop_bar(ui, cx))
-            .children(self.action_notice(ui))
-            .children(self.render_quick_annotation_notice(ui, cx));
+            .gap(ui.metrics.rhythm.card_gap)
+            .map(|row| match arrangement {
+                ChartArrangement::SideBySide => row.flex_row(),
+                ChartArrangement::Stacked => row.flex_col(),
+            });
+        let banners: Vec<_> = [
+            self.stop_bar(ui, cx),
+            self.action_notice(ui),
+            self.render_quick_annotation_notice(ui, cx)
+                .map(IntoElement::into_any_element),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let banners = (!banners.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(space.s)
+                .children(banners)
+                .into_any_element()
+        });
+        let head = ui.page_head(
+            crate::app::widgets::HeaderOptions {
+                title: &self.formatter.text(Msg::NavToday),
+                description: Some(&self.formatter.date(self.day.date())),
+                meta: None,
+            },
+            self.render_date_bar(ui, cx),
+            None,
+        );
+        let content = ui.dashboard_page(head, banners);
         let content = match self.live_notice(ui, frame, cx) {
             Some(notice) => content.child(notice),
             None => content
@@ -245,6 +250,7 @@ impl AppShell {
             .relative()
             .flex()
             .items_center()
+            .flex_wrap()
             .gap(ui.metrics.space.s)
             .child(
                 ui.button(

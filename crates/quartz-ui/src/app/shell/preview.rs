@@ -94,6 +94,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.component_gallery = state == PreviewState::Components;
+        self.templates_gallery = state == PreviewState::Templates;
         self.preview_scroll = crate::app::preview::initial_scroll_handle(scroll_y);
         let scenario = match state {
             PreviewState::TodayData(scenario) => Some(scenario),
@@ -225,6 +226,7 @@ impl AppShell {
             | PreviewState::TodayFullDay
             | PreviewState::TodayData(_)
             | PreviewState::TodayAppDetails
+            | PreviewState::Templates
             | PreviewState::Components
             | PreviewState::Error(_) => {}
         }

@@ -14,9 +14,8 @@ use crate::{
     },
 };
 use gpui_kit::{
-    Context, Div, InteractiveElement as _, ParentElement as _, Stateful,
-    StatefulInteractiveElement as _, Styled as _, assets::IconName, div,
-    prelude::FluentBuilder as _, px,
+    Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Stateful,
+    StatefulInteractiveElement as _, Styled as _, assets::IconName, div, px,
 };
 
 pub(super) use crate::model::live_details::{DetailPhase, DetailUpdate};
@@ -319,75 +318,46 @@ impl AppShell {
             PanelHeading::Text(text) => text.clone(),
             PanelHeading::HiddenDocument => self.formatter.text(Msg::RankingHiddenDocument),
         };
-        div()
-            .id("details-panel")
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .flex_shrink_0()
-            .w(ui.metrics.layout.panel_width)
-            .h_full()
-            .bg(ui.palette.fill_layer)
-            .border_l_1()
-            .border_color(ui.palette.stroke_divider)
-            .when(placement == PanelPlacement::Overlay, |panel| {
-                panel.shadow(ui.shadows(&ui.metrics.shadow.overlay))
-            })
-            .track_focus(&self.panel_focus)
-            .on_key_down(cx.listener(|this, event, window, cx| {
+        let header = ui.panel_head(
+            crate::app::widgets::HeaderOptions {
+                title: &header_text,
+                description: panel.subtitle.as_deref(),
+                meta: None,
+            },
+            None,
+            Some(
+                ui.icon(header_icon, Density::Standard, ui.palette.text_primary)
+                    .into_any_element(),
+            ),
+            None,
+            ui.icon_button(
+                "details-close",
+                Density::Standard,
+                IconName::Close,
+                self.formatter.text(Msg::SelfregClose),
+                crate::app::widgets::ControlState::Rest,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.close_details(window, cx))),
+        );
+        let content = ui
+            .panel_content("details-scroll")
+            .track_scroll(&self.details_scroll)
+            .child(body);
+        ui.panel(
+            "details-panel",
+            placement,
+            div()
+                .child(header)
+                .children(self.render_today_panel_tabs(ui, cx)),
+            content,
+            Some(self.details_actions(ui).into_any_element()),
+        )
+        .track_focus(&self.panel_focus)
+        .on_key_down(
+            cx.listener(|this, event, window, cx| {
                 this.dismiss_overlay_on_escape(event, window, cx)
-            }))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(ui.metrics.space.s)
-                    .p(ui.metrics.space.l)
-                    .child(ui.icon(header_icon, Density::Compact, ui.palette.text_primary))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(
-                                div()
-                                    .min_w(px(0.))
-                                    .whitespace_normal()
-                                    .ramp(ui, Ramp::BodyStrong)
-                                    .child(header_text),
-                            )
-                            .children(panel.subtitle.as_ref().map(|subtitle| {
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(ui.palette.text_secondary)
-                                    .whitespace_normal()
-                                    .child(subtitle.clone())
-                            })),
-                    )
-                    .child(
-                        ui.button(
-                            "details-close",
-                            Density::Compact,
-                            ButtonContent::Icon(IconName::Close),
-                        )
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.close_details(window, cx)),
-                        ),
-                    ),
-            )
-            .children(self.render_today_panel_tabs(ui, cx))
-            .child(
-                div()
-                    .id("details-scroll")
-                    .track_scroll(&self.details_scroll)
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_y_scroll()
-                    .min_w(px(0.))
-                    .px(ui.metrics.space.l)
-                    .pb(ui.metrics.space.l)
-                    .child(body),
-            )
-            .child(self.details_actions(ui))
+            }),
+        )
     }
     fn title_duration(ui: &Widgets<'_>, duration: String, width: f32) -> Div {
         div()

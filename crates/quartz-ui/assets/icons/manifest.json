@@ -674,6 +674,62 @@
       "style": "filled",
       "file": "CircleAlert-20-filled.svg",
       "source": "assets/Error Circle/SVG/ic_fluent_error_circle_20_filled.svg"
+    },
+    {
+      "name": "CalendarToday",
+      "size": 20,
+      "style": "regular",
+      "file": "CalendarToday-20-regular.svg",
+      "source": "assets/Calendar Today/SVG/ic_fluent_calendar_today_20_regular.svg"
+    },
+    {
+      "name": "CalendarToday",
+      "size": 20,
+      "style": "filled",
+      "file": "CalendarToday-20-filled.svg",
+      "source": "assets/Calendar Today/SVG/ic_fluent_calendar_today_20_filled.svg"
+    },
+    {
+      "name": "CalendarWorkWeek",
+      "size": 20,
+      "style": "regular",
+      "file": "CalendarWorkWeek-20-regular.svg",
+      "source": "assets/Calendar Work Week/SVG/ic_fluent_calendar_work_week_20_regular.svg"
+    },
+    {
+      "name": "CalendarWorkWeek",
+      "size": 20,
+      "style": "filled",
+      "file": "CalendarWorkWeek-20-filled.svg",
+      "source": "assets/Calendar Work Week/SVG/ic_fluent_calendar_work_week_20_filled.svg"
+    },
+    {
+      "name": "TagMultiple",
+      "size": 20,
+      "style": "regular",
+      "file": "TagMultiple-20-regular.svg",
+      "source": "assets/Tag Multiple/SVG/ic_fluent_tag_multiple_20_regular.svg"
+    },
+    {
+      "name": "TagMultiple",
+      "size": 20,
+      "style": "filled",
+      "file": "TagMultiple-20-filled.svg",
+      "source": "assets/Tag Multiple/SVG/ic_fluent_tag_multiple_20_filled.svg"
+    },
+    {
+      "name": "TargetArrow",
+      "size": 20,
+      "style": "regular",
+      "file": "TargetArrow-20-regular.svg",
+      "source": "assets/Target Arrow/SVG/ic_fluent_target_arrow_20_regular.svg"
+    },
+    {
+      "name": "TargetArrow",
+      "size": 20,
+      "style": "filled",
+      "file": "TargetArrow-20-filled.svg",
+      "source": "assets/Target Arrow/SVG/ic_fluent_target_arrow_20_filled.svg"
     }
   ],
   "custom_icons": [

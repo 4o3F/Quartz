@@ -1744,6 +1744,7 @@ pub(super) mod tests {
             #[cfg(feature = "preview")]
             preview: None,
             component_gallery: false,
+            templates_gallery: false,
             preview_scroll: None,
             calendar: None,
             day: fixture::day(
@@ -1765,6 +1766,10 @@ pub(super) mod tests {
             text_scale: LiveTextScale::read(TextScaleSource::Fixed(TextScale::UNSCALED))
                 .expect("scale"),
             details_scroll: gpui_kit::ScrollHandle::new(),
+            settings_scroll: gpui_kit::ScrollHandle::new(),
+            settings_active_group: 0,
+            settings_index_open: false,
+            rules_compact_detail: false,
             placement: crate::layout::PanelPlacement::Closed,
             panel_focus: (),
             root_focus: (),

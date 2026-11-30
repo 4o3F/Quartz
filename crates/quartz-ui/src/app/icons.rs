@@ -10,6 +10,61 @@ pub(crate) enum IconVariant {
     Selected,
 }
 
+/// Selected and regular 20 px navigation glyphs from `shell.tsx::Sidebar`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum NavigationIcon {
+    CalendarToday,
+    CalendarWorkWeek,
+    TargetArrow,
+    TagMultiple,
+    Settings,
+}
+impl NavigationIcon {
+    /// Embedded 20 px Regular/Filled pair used by `shell.tsx::Sidebar`.
+    pub(crate) fn path(self, variant: IconVariant) -> SharedString {
+        let style = match variant {
+            IconVariant::Regular => "regular",
+            IconVariant::Selected => "filled",
+        };
+        format!("fluent/{self:?}-20-{style}.svg").into()
+    }
+}
+
+const NAVIGATION_ASSETS: &[(&str, &[u8])] = &[
+    (
+        "fluent/CalendarToday-20-regular.svg",
+        include_bytes!("../../assets/icons/CalendarToday-20-regular.svg"),
+    ),
+    (
+        "fluent/CalendarToday-20-filled.svg",
+        include_bytes!("../../assets/icons/CalendarToday-20-filled.svg"),
+    ),
+    (
+        "fluent/CalendarWorkWeek-20-regular.svg",
+        include_bytes!("../../assets/icons/CalendarWorkWeek-20-regular.svg"),
+    ),
+    (
+        "fluent/CalendarWorkWeek-20-filled.svg",
+        include_bytes!("../../assets/icons/CalendarWorkWeek-20-filled.svg"),
+    ),
+    (
+        "fluent/TagMultiple-20-regular.svg",
+        include_bytes!("../../assets/icons/TagMultiple-20-regular.svg"),
+    ),
+    (
+        "fluent/TagMultiple-20-filled.svg",
+        include_bytes!("../../assets/icons/TagMultiple-20-filled.svg"),
+    ),
+    (
+        "fluent/TargetArrow-20-regular.svg",
+        include_bytes!("../../assets/icons/TargetArrow-20-regular.svg"),
+    ),
+    (
+        "fluent/TargetArrow-20-filled.svg",
+        include_bytes!("../../assets/icons/TargetArrow-20-filled.svg"),
+    ),
+];
+
 /// Optical size variants of the monochrome Quartz Phase mark (`crates/quartz-ui/assets/brand`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BrandMarkSize {
@@ -178,6 +233,9 @@ impl AppAssets {
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        if let Some((_, bytes)) = NAVIGATION_ASSETS.iter().find(|(name, _)| *name == path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
         match path {
             "quartz/ProgressTrack.svg" => {
                 return Ok(Some(Cow::Borrowed(include_bytes!(
@@ -319,6 +377,11 @@ impl AssetSource for AppAssets {
                 }
             }
         }
+        paths.extend(
+            NAVIGATION_ASSETS
+                .iter()
+                .map(|(name, _)| SharedString::from(*name)),
+        );
         paths.retain(|entry| entry.starts_with(path));
         Ok(paths)
     }

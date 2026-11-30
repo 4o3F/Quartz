@@ -2,9 +2,9 @@
 //! explanation tree and actions.
 
 use gpui_kit::{
-    ClickEvent, Context, Div, FontWeight, InteractiveElement as _, ParentElement as _, Stateful,
-    StatefulInteractiveElement as _, Styled as _, assets::IconName, div,
-    prelude::FluentBuilder as _, px, relative,
+    ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, assets::IconName,
+    div, px, relative,
 };
 
 use super::AppShell;
@@ -41,22 +41,10 @@ impl AppShell {
         placement: PanelPlacement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let palette = ui.palette;
-        let space = &ui.metrics.space;
         let category = self.day.category(details.category).color;
-        let body = div()
-            .id("details-scroll")
+        let body = ui
+            .panel_content("details-scroll")
             .track_scroll(&self.details_scroll)
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
-            .w_full()
-            .gap(space.l)
-            .px(space.l)
-            .pb(space.l)
             .children(
                 details
                     .interval
@@ -74,89 +62,44 @@ impl AppShell {
                 Msg::DetailsWhy,
                 self.explanation(ui, details.explanation.as_ref()),
             ));
-        div()
-            .id("details-panel")
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .flex_shrink_0()
-            .w(ui.metrics.layout.panel_width)
-            .h_full()
-            .bg(palette.fill_layer)
-            .border_l_1()
-            .border_color(palette.stroke_divider)
-            .when(placement == PanelPlacement::Overlay, |panel| {
-                panel.shadow(ui.shadows(&ui.metrics.shadow.overlay))
-            })
-            .track_focus(&self.panel_focus)
-            .on_key_down(cx.listener(|this, event, window, cx| {
-                this.dismiss_overlay_on_escape(event, window, cx);
-            }))
-            .child(self.details_header(ui, details, cx))
-            .child(body)
-            .child(self.details_actions(ui))
+        ui.panel(
+            "details-panel",
+            placement,
+            self.details_header(ui, details, cx),
+            body,
+            Some(self.details_actions(ui).into_any_element()),
+        )
+        .track_focus(&self.panel_focus)
+        .on_key_down(cx.listener(|this, event, window, cx| {
+            this.dismiss_overlay_on_escape(event, window, cx);
+        }))
     }
 
     fn details_header(&self, ui: &Widgets<'_>, details: &Details, cx: &mut Context<Self>) -> Div {
-        let palette = ui.palette;
-        let space = &ui.metrics.space;
         let app = self.day.app(details.app);
-        let close_size = ui.metrics.density(Density::Compact).control_height;
-        div()
-            .flex()
-            .flex_row()
-            .items_start()
-            .gap(space.s)
-            .p(space.l)
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .gap(space.s)
-                    .child(div().pt(space.xxs).child(ui.icon(
-                        app.glyph.into(),
-                        Density::Compact,
-                        palette.text_primary,
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(
-                                div()
-                                    .whitespace_normal()
-                                    .ramp(ui, Ramp::BodyStrong)
-                                    .child(app.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(palette.text_secondary)
-                                    .whitespace_normal()
-                                    .child(app.exe.clone()),
-                            ),
-                    ),
+        ui.panel_head(
+            crate::app::widgets::HeaderOptions {
+                title: &app.name,
+                description: Some(&app.exe),
+                meta: None,
+            },
+            None,
+            Some(
+                ui.icon(app.glyph.into(), Density::Standard, ui.palette.text_primary)
+                    .into_any_element(),
+            ),
+            None,
+            ui.icon_button(
+                "details-close",
+                Density::Standard,
+                IconName::Close,
+                self.formatter.text(Msg::SelfregClose),
+                crate::app::widgets::ControlState::Rest,
             )
-            .child(
-                div()
-                    .id("details-close")
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .min_w(close_size)
-                    .min_h(close_size)
-                    .rounded(ui.metrics.radius.control)
-                    .cursor_pointer()
-                    .hover(ui.subtle_hover())
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.close_details(window, cx);
-                    }))
-                    .child(ui.icon(IconName::Close, Density::Compact, palette.text_primary)),
-            )
+            .on_click(
+                cx.listener(|this, _: &ClickEvent, window, cx| this.close_details(window, cx)),
+            ),
+        )
     }
 
     // The actions are inert until classification and privacy rules can be edited.
@@ -170,7 +113,6 @@ impl AppShell {
             .flex_row()
             .flex_wrap()
             .gap(ui.metrics.space.s)
-            .p(ui.metrics.space.l)
             .child(
                 ui.disabled_button(
                     "action-classify",
@@ -207,17 +149,7 @@ impl AppShell {
     }
 
     pub(super) fn section(&self, ui: &Widgets<'_>, title: Msg, content: Div) -> Div {
-        div()
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .gap(ui.metrics.space.s)
-            .child(
-                div()
-                    .ramp(ui, Ramp::BodyStrong)
-                    .text_color(ui.palette.text_primary)
-                    .child(self.formatter.text(title)),
-            )
+        ui.panel_section(Some(self.formatter.text(title)), None)
             .child(content)
     }
 

@@ -291,6 +291,7 @@ messages! {
     LinkRejected => "ui.link.rejected",
     LinkFailed => "ui.link.failed",
     LinkStartCore => "ui.link.start_core",
+    NavRecordingPaused => "ui.nav.recording_paused",
     LinkRecording => "ui.link.recording",
     AppName => "app.name",
     CoreErrorNewerDatabaseTitle => "ui.core_error.newer_database.title",

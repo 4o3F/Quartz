@@ -53,6 +53,8 @@ pub enum PreviewState {
     Today,
     /// Base component gallery from the approved redesign.
     Components,
+    /// Page template documentation from the approved redesign.
+    Templates,
     /// Today with the details sidebar open on a sample interval.
     TodayDetails,
     /// Today with the tooltip of a sample segment showing.
@@ -203,6 +205,7 @@ impl FromStr for PreviewState {
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         match name {
             "components" => Ok(Self::Components),
+            "templates" => Ok(Self::Templates),
             "today" => Ok(Self::Today),
             "today-app-details" => Ok(Self::TodayAppDetails),
             "today-websites" => Ok(Self::TodayWebsites),
@@ -479,6 +482,7 @@ impl PreviewState {
             | Self::AnnotationEditor
             | Self::TimelineSelect
             | Self::ClassifyMenu
+            | Self::Templates
             | Self::Components
             | Self::Error(_) => Page::Today,
         }
@@ -513,6 +517,7 @@ impl PreviewState {
             | Self::AnnotationEditor
             | Self::TimelineSelect
             | Self::ClassifyMenu
+            | Self::Templates
             | Self::Components
             | Self::Error(_) => RangeChoice::Activity,
         }
@@ -544,6 +549,7 @@ impl PreviewState {
             | Self::AnnotationEditor
             | Self::TimelineSelect
             | Self::ClassifyMenu
+            | Self::Templates
             | Self::Components
             | Self::Error(_) => InitialView::default(),
             Self::TodayAppDetails => InitialView {
