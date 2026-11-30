@@ -1,0 +1,497 @@
+use super::*;
+use crate::{
+    app::{
+        metrics::{Density, Ramp},
+        widgets::{ButtonContent, HeaderOptions, RampExt as _, Segment, Widgets},
+    },
+    layout::PanelPlacement,
+};
+use gpui_kit::{
+    Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Stateful, Styled as _, div,
+};
+impl AppShell {
+    pub(in crate::app::shell) fn render_chain_panel(
+        &self,
+        ui: &Widgets<'_>,
+        placement: PanelPlacement,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let Some(Form::Chain(form)) = &self.selfreg_view.form else {
+            return div().id("chain-form-closed");
+        };
+        let mut content = ui.panel_content("chain-form-scroll");
+        let mut fields = div()
+            .flex()
+            .flex_col()
+            .gap(ui.metrics.space.l)
+            .child(
+                div()
+                    .ramp(ui, Ramp::BodyStrong)
+                    .text_color(ui.palette.text_secondary)
+                    .child(self.formatter.text(Msg::R6Basics)),
+            )
+            .child(self.chain_field(ui, Field::Name, Msg::SelfregFormName, None))
+            .child(self.chain_field(
+                ui,
+                Field::Marker,
+                Msg::SelfregFormMarker,
+                Some(self.formatter.text(Msg::R6RitualHelp)),
+            ))
+            .child(self.chain_divider(ui))
+            .child(
+                div()
+                    .ramp(ui, Ramp::BodyStrong)
+                    .text_color(ui.palette.text_secondary)
+                    .child(self.formatter.text(Msg::R6Task)),
+            )
+            .child(self.formatter.text(Msg::R6TaskType))
+            .child(ui.segmented(
+                "chain-task",
+                [
+                    Segment {
+                        id: "chain-fixed",
+                        label: self.formatter.text(Msg::SelfregFixedTask),
+                        value: TaskMode::Fixed,
+                    },
+                    Segment {
+                        id: "chain-open",
+                        label: self.formatter.text(Msg::R6TaskOpen),
+                        value: TaskMode::Open,
+                    },
+                ],
+                form.task,
+                |mode| {
+                    cx.listener(move |this, _, _, cx| {
+                        if let Some(Form::Chain(form)) = &mut this.selfreg_view.form {
+                            form.task = mode;
+                            this.selfreg_view.dirty = true;
+                        }
+                        cx.notify();
+                    })
+                },
+            ));
+        if form.task == TaskMode::Fixed {
+            fields = fields.child(self.chain_field(
+                ui,
+                Field::Duration,
+                Msg::SelfregFormDuration,
+                Some(self.formatter.text(Msg::R6DurationHelp)),
+            ));
+        }
+        fields = fields
+            .child(self.formatter.text(Msg::R6Where))
+            .child(ui.segmented(
+                "chain-where",
+                [
+                    Segment {
+                        id: "chain-pc",
+                        label: self.formatter.text(Msg::SelfregOnComputer),
+                        value: wire::FocusObservability::OnComputer,
+                    },
+                    Segment {
+                        id: "chain-away",
+                        label: self.formatter.text(Msg::SelfregOffComputer),
+                        value: wire::FocusObservability::OffComputer,
+                    },
+                ],
+                form.observability,
+                |mode| {
+                    cx.listener(move |this, _, _, cx| {
+                        if let Some(Form::Chain(form)) = &mut this.selfreg_view.form {
+                            form.observability = mode;
+                            this.selfreg_view.dirty = true;
+                        }
+                        cx.notify();
+                    })
+                },
+            ))
+            .child(self.chain_field(
+                ui,
+                Field::UnitType,
+                Msg::SelfregFormUnit,
+                Some(self.formatter.text(Msg::R6Optional)),
+            ))
+            .child(self.chain_field(
+                ui,
+                Field::Arities,
+                Msg::SelfregFormArities,
+                Some(self.formatter.text(Msg::R6HierarchyHelp)),
+            ))
+            .child(self.chain_divider(ui))
+            .child(
+                div()
+                    .ramp(ui, Ramp::BodyStrong)
+                    .text_color(ui.palette.text_secondary)
+                    .child(self.formatter.text(Msg::R6Reservation)),
+            )
+            .child(ui.segmented(
+                "chain-reservation",
+                [
+                    Segment {
+                        id: "chain-res-none",
+                        label: self.formatter.text(Msg::SelfregFormReservationNone),
+                        value: ReservationMode::None,
+                    },
+                    Segment {
+                        id: "chain-res-one",
+                        label: self.formatter.text(Msg::SelfregSingleStage),
+                        value: ReservationMode::Single,
+                    },
+                    Segment {
+                        id: "chain-res-two",
+                        label: self.formatter.text(Msg::SelfregTwoStages),
+                        value: ReservationMode::Two,
+                    },
+                ],
+                form.reservation,
+                |mode| {
+                    cx.listener(move |this, _, _, cx| {
+                        if let Some(Form::Chain(form)) = &mut this.selfreg_view.form {
+                            form.reservation = mode;
+                            this.selfreg_view.dirty = true;
+                        }
+                        cx.notify();
+                    })
+                },
+            ));
+        if form.reservation != ReservationMode::None {
+            fields = fields.child(self.chain_field(
+                ui,
+                Field::StageOne,
+                Msg::SelfregStageOne,
+                Some(self.formatter.text(Msg::R6DeadlineHelp)),
+            ));
+            if form.reservation == ReservationMode::Two {
+                fields =
+                    fields.child(self.chain_field(ui, Field::StageTwo, Msg::SelfregStageTwo, None));
+            }
+            fields = fields.child(self.chain_field(
+                ui,
+                Field::PerCount,
+                Msg::SelfregPerCount,
+                Some(self.formatter.text(Msg::R6ParameterizedHelp)),
+            ));
+        }
+        fields = fields.child(
+            div()
+                .ramp(ui, Ramp::Caption)
+                .text_color(ui.palette.text_secondary)
+                .child(self.formatter.text(Msg::R6SaveTogether)),
+        );
+        content = content.child(fields);
+        let header = ui.panel_head(
+            HeaderOptions {
+                title: &self.formatter.text(Msg::SelfregNewChain),
+                description: None,
+                meta: None,
+            },
+            None,
+            None,
+            None,
+            ui.icon_button(
+                "close-chain-panel",
+                Density::Standard,
+                gpui_kit::assets::IconName::Close,
+                self.formatter.text(Msg::SelfregClose),
+                crate::app::widgets::ControlState::Rest,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.cancel_chain_form(cx))),
+        );
+        let footer = div()
+            .flex()
+            .justify_end()
+            .gap(ui.metrics.space.s)
+            .child(
+                ui.button(
+                    "cancel-chain-form",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::R6Cancel)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_chain_form(cx))),
+            )
+            .child(
+                ui.accent_button(
+                    "save-chain-form",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::SelfregSaveChain)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.save_complete_chain(cx))),
+            );
+        ui.panel(
+            "chain-form-panel",
+            placement,
+            header,
+            content,
+            Some(footer.into_any_element()),
+        )
+    }
+    fn chain_divider(&self, ui: &Widgets<'_>) -> Div {
+        div()
+            .w_full()
+            .h(ui.metrics.layout.divider)
+            .bg(ui.palette.stroke_divider)
+    }
+    fn chain_field(
+        &self,
+        ui: &Widgets<'_>,
+        field: Field,
+        _label: Msg,
+        help: Option<String>,
+    ) -> Div {
+        use crate::app::widgets::{ControlState, FieldOptions, InputOptions};
+        use gpui_kit::component::input::{Input, Textarea};
+        let Some(Form::Chain(form)) = &self.selfreg_view.form else {
+            return div();
+        };
+        let label = self.formatter.text(match field {
+            Field::Name => Msg::R6Name,
+            Field::Marker => Msg::R6Marker,
+            Field::Duration => Msg::R6Length,
+            Field::UnitType => Msg::R6Unit,
+            Field::Arities => Msg::R6Arities,
+            Field::StageOne => Msg::R6StageOne,
+            Field::StageTwo => Msg::R6StageTwo,
+            _ => Msg::R6PerCount,
+        });
+        let error = if self.selfreg_view.validation.is_some() {
+            match field {
+                Field::Name if form.name.trim().is_empty() => Some(Msg::SelfregFormNameError),
+                Field::Marker if form.marker.trim().is_empty() => Some(Msg::SelfregFormMarkerError),
+                Field::Duration if forms::minutes(&form.duration).is_none() => {
+                    Some(Msg::SelfregFormDurationError)
+                }
+                Field::Arities
+                    if !form.arities.trim().is_empty()
+                        && form
+                            .arities
+                            .split(',')
+                            .any(|n| n.trim().parse::<std::num::NonZeroU32>().is_err()) =>
+                {
+                    Some(Msg::SelfregFormAritiesError)
+                }
+                _ => None,
+            }
+        } else {
+            None
+        }
+        .map(|msg| self.formatter.text(msg));
+        let options = InputOptions {
+            invalid: error.is_some(),
+            mono: matches!(
+                field,
+                Field::Duration
+                    | Field::Arities
+                    | Field::StageOne
+                    | Field::StageTwo
+                    | Field::PerCount
+            ),
+            state: if self.selfreg_view.busy {
+                ControlState::Disabled
+            } else {
+                ControlState::Rest
+            },
+            ..Default::default()
+        };
+        let content = if let Some(input) = self.selfreg_view.inputs.get(&field) {
+            if field == Field::Marker {
+                let Some(input) = self.selfreg_view.marker.as_ref() else {
+                    return div();
+                };
+                ui.text_area(
+                    "chain-marker",
+                    options,
+                    Some(2),
+                    Textarea::new(input)
+                        .appearance(false)
+                        .bordered(false)
+                        .p_0()
+                        .h(ui.line_height(Ramp::Body) * 2.)
+                        .ramp(ui, Ramp::Body)
+                        .disabled(self.selfreg_view.busy),
+                    Some(&format!("{} / 200", form.marker.chars().count())),
+                )
+                .into_any_element()
+            } else {
+                let input = ui.input(
+                    format!("chain-field-{field:?}"),
+                    options,
+                    Input::new(input)
+                        .appearance(false)
+                        .bordered(false)
+                        .p_0()
+                        .ramp(ui, Ramp::Body)
+                        .disabled(self.selfreg_view.busy),
+                );
+                let input = if matches!(
+                    field,
+                    Field::Duration | Field::StageOne | Field::StageTwo | Field::PerCount
+                ) {
+                    input.child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(ui.palette.text_tertiary)
+                            .child(self.formatter.text(Msg::R6Minutes)),
+                    )
+                } else {
+                    input
+                };
+                if matches!(
+                    field,
+                    Field::Duration
+                        | Field::Arities
+                        | Field::StageOne
+                        | Field::StageTwo
+                        | Field::PerCount
+                ) {
+                    div().w(gpui_kit::px(120.)).child(input).into_any_element()
+                } else {
+                    input.into_any_element()
+                }
+            }
+        } else {
+            div().into_any_element()
+        };
+        ui.field(
+            FieldOptions {
+                label: Some(&label),
+                required: matches!(field, Field::Name | Field::Marker),
+                help: help.as_deref(),
+                error: error.as_deref(),
+            },
+            content,
+        )
+    }
+    pub(in crate::app::shell) fn cancel_chain_form(&mut self, cx: &mut Context<Self>) {
+        if self.selfreg_view.dirty {
+            self.selfreg_view.leave = Some(Page::SelfReg);
+        } else {
+            self.selfreg_view.form = None;
+            self.selfreg_view.inputs.clear();
+        }
+        cx.notify();
+    }
+    fn save_complete_chain(&mut self, cx: &mut Context<Self>) {
+        if let Some(Form::Chain(form)) = &self.selfreg_view.form {
+            let valid = form.definition().and_then(|_| {
+                if form.reservation == ReservationMode::None {
+                    Ok(())
+                } else {
+                    form.reservation_definition().map(|_| ())
+                }
+            });
+            if let Err(error) = valid {
+                self.selfreg_view.validation = Some(error);
+                cx.notify();
+                return;
+            }
+        }
+        self.selfreg_view.save_together = true;
+        self.save_chain_form(DefinitionPart::Chain, cx);
+    }
+}
+impl AppShell {
+    pub(in crate::app::shell) fn render_focus_dialog(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        if self.selfreg_view.leave.is_some() {
+            let title = self.formatter.text(Msg::R6DiscardTitle);
+            let name = match self.selfreg_view.form.as_ref() {
+                Some(Form::Chain(form)) => form.name.clone(),
+                Some(Form::Policy(form)) => form.name.clone(),
+                None => self.formatter.text(Msg::PreviewSelfregDeepWork),
+            };
+            let body = div().text_color(ui.palette.text_secondary).child(
+                self.formatter
+                    .text_with(Msg::R6DiscardBody, &[crate::format::Arg::Name.with(&name)]),
+            );
+            let actions = [
+                ui.button(
+                    "discard-focus-changes",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::SelfregDiscard)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(page) = this.selfreg_view.leave.take() {
+                        this.selfreg_view.form = None;
+                        this.selfreg_view.inputs.clear();
+                        this.selfreg_view.dirty = false;
+                        this.set_page(page, cx);
+                    }
+                })),
+                ui.accent_button(
+                    "keep-focus-editing",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::SelfregKeepEditing)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.selfreg_view.leave = None;
+                    cx.notify();
+                })),
+            ];
+            return Some(ui.dialog_smoke(ui.dialog(&title, body, actions)));
+        }
+        if let Some(copy) = &self.adjudication.copy {
+            let body = div()
+                .flex()
+                .flex_col()
+                .gap(ui.metrics.space.m)
+                .child(self.formatter.text(Msg::R6CopyHelp))
+                .child(
+                    ui.text_area(
+                        "ruling-copy-text",
+                        crate::app::widgets::InputOptions {
+                            active: true,
+                            mono: true,
+                            ..Default::default()
+                        },
+                        Some(1),
+                        gpui_kit::component::input::Textarea::new(copy)
+                            .appearance(false)
+                            .bordered(false)
+                            .p_0()
+                            .ramp(ui, Ramp::Caption)
+                            .font(ui.mono_font())
+                            .w_full(),
+                        None,
+                    ),
+                );
+            let actions = [
+                ui.button(
+                    "cancel-ruling-copy",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::R6Cancel)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.adjudication.copy = None;
+                    this.adjudication.copy_text = None;
+                    cx.notify();
+                })),
+                ui.accent_button(
+                    "confirm-ruling-copy",
+                    Density::Standard,
+                    ButtonContent::IconLabel(
+                        gpui_kit::assets::IconName::Copy,
+                        self.formatter.text(Msg::AdjudicateCopy),
+                    ),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(text) = &this.adjudication.copy_text {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
+                    }
+                    this.adjudication.copy = None;
+                    this.adjudication.copy_text = None;
+                    cx.notify();
+                })),
+            ];
+            return Some(
+                ui.dialog_smoke(
+                    ui.dialog(&self.formatter.text(Msg::R6SummaryTitle), body, actions)
+                        .max_w(gpui_kit::px(560.)),
+                ),
+            );
+        }
+        None
+    }
+}

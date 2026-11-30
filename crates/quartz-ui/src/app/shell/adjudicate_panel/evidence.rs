@@ -5,7 +5,7 @@ use crate::{
 use quartz_protocol as wire;
 
 #[derive(Debug, Default)]
-pub(super) struct Evidence {
+pub(in crate::app::shell) struct Evidence {
     pub fields: LadderEvidence,
     pub application: Option<String>,
     pub domain: Option<String>,
@@ -15,13 +15,13 @@ pub(super) struct Evidence {
     pub incomplete: bool,
 }
 #[derive(Debug, Default)]
-pub(super) enum Source {
+pub(in crate::app::shell) enum Source {
     #[default]
     User,
     Monitor,
     External(Option<String>),
 }
-pub(super) struct Loaded {
+pub(in crate::app::shell) struct Loaded {
     pub state: wire::FocusObjectState,
     pub version: wire::SelfregVersion,
     pub pending: wire::FocusPendingSuspect,

@@ -2,19 +2,19 @@ use super::*;
 use crate::{
     app::{
         metrics::{Density, Ramp},
-        widgets::{ButtonContent, RampExt as _, SkeletonTone, Widgets},
+        widgets::{
+            ButtonContent, ButtonStyle, ControlState, HeaderOptions, InfoBarOptions, InfoBarStyle,
+            RampExt as _, RingSize, RingTone, SkeletonTone, Widgets,
+        },
     },
     format::Arg,
     layout::PanelPlacement,
 };
 use evidence::Source;
 use gpui_kit::{
-    ClipboardItem, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Stateful,
+    AnyElement, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Stateful,
     Styled as _,
-    component::{
-        input::{Editor, Input},
-        radio::Radio,
-    },
+    component::input::{Input, Textarea},
     div, px,
 };
 impl<F> AppShell<F> {
@@ -30,321 +30,513 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let space = &ui.metrics.space;
-        let mut body = div().flex().flex_col().min_w(px(0.)).gap(space.m);
-        match &self.adjudication.panel {
-            Panel::Closed => {}
-            Panel::Loading => {
-                body = body.child(self.formatter.text(Msg::AdjudicateLoading));
-                for _ in 0..3 {
-                    body = body.child(ui.skeleton_block(SkeletonTone::Subtle).w_full().h(px(48.)));
+        let mut body = div().flex().flex_col().min_w(px(0.)).gap(space.xl);
+        let mut footer = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .w_full()
+            .gap(space.s);
+        let mut title = self.formatter.text(Msg::R6Ruling);
+        let mut subtitle;
+        if let Panel::Ready(ready) = &self.adjudication.panel {
+            let busy = ready.model.submission == Submission::Submitting;
+            let name = match &ready.definition {
+                wire::FocusDefinitionView::Chain { definition } => definition.name.clone(),
+                wire::FocusDefinitionView::Reservation { .. } => {
+                    self.formatter.text(Msg::SelfregReservationConfig)
                 }
+            };
+            title = format!("{title} · {name}");
+            subtitle = self.formatter.text_with(
+                Msg::AdjudicateChainPosition,
+                &[
+                    Arg::Value.with(&ready.target.generation.0.to_string()),
+                    Arg::Count.with(&ready.node_number.to_string()),
+                ],
+            );
+            let source = match &ready.evidence.source {
+                Source::Monitor => self.formatter.text(Msg::SelfregSourceMonitor),
+                Source::User => self.formatter.text(Msg::SelfregSourceUser),
+                Source::External(name) => format!(
+                    "{} · {}",
+                    self.formatter.text(Msg::SelfregSourceExternal),
+                    name.as_deref().unwrap_or_default()
+                ),
+            };
+            subtitle.push_str(&format!(
+                " · {} · {source}",
+                self.selfreg
+                    .chains
+                    .iter()
+                    .flat_map(|s| &s.pending)
+                    .find(|p| p.target.event_id == ready.target.event_id)
+                    .map(|p| self.deadline_time(p.at))
+                    .unwrap_or_default()
+            ));
+            if self.adjudication.error.is_some() {
+                body = body.child(self.ruling_notice(
+                    ui,
+                    InfoBarStyle::Critical,
+                    Some(self.formatter.text(Msg::R6OperationFailed)),
+                    self.formatter.text(Msg::R6CheckRetry),
+                ));
             }
-            Panel::Handled => body = body.child(self.formatter.text(Msg::AdjudicateHandled)),
-            Panel::Failed => {
-                body = body
-                    .child(self.formatter.text(Msg::AdjudicateLoadFailed))
+            let summary = if self.selfreg_view.preview.is_some() {
+                self.formatter.text(Msg::R6Incident)
+            } else {
+                format!(
+                    "{} · {} · {}",
+                    name,
+                    ready.evidence.domain.as_deref().unwrap_or_default(),
+                    self.formatter
+                        .detail_duration(std::time::Duration::from_millis(
+                            ready.evidence.duration_ms
+                        ))
+                )
+            };
+            body = body.child(
+                self.ruling_step(ui, 1, self.formatter.text(Msg::R6WhatHappened))
+                    .child(summary),
+            );
+            let mut evidence = self.ruling_step(ui, 2, self.formatter.text(Msg::R6Evidence));
+            if ready.evidence_loading {
+                evidence = evidence
                     .child(
-                        ui.button(
-                            "retry-adjudication",
-                            Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::SelfregRetry)),
+                        div()
+                            .flex()
+                            .gap(space.s)
+                            .child(ui.ring(RingSize::Small, RingTone::Accent))
+                            .child(self.formatter.text(Msg::R6EvidenceLoading)),
+                    )
+                    .child(ui.skeleton(px(220.), px(14.)))
+                    .child(ui.skeleton(px(160.), px(14.)));
+            } else if ready.evidence.deleted {
+                evidence = evidence.child(self.ruling_notice(
+                    ui,
+                    InfoBarStyle::Neutral,
+                    None,
+                    self.formatter.text(Msg::R6EvidenceDeleted),
+                ));
+            } else {
+                if ready.evidence.incomplete {
+                    evidence = evidence.child(self.ruling_notice(
+                        ui,
+                        InfoBarStyle::Caution,
+                        None,
+                        self.formatter.text(Msg::R6EvidencePartial),
+                    ));
+                }
+                let mut well = self.focus_well(ui);
+                for (label, value) in [
+                    (
+                        self.formatter.text(Msg::R6Application),
+                        ready.evidence.application.clone().unwrap_or_default(),
+                    ),
+                    (
+                        self.formatter.text(Msg::R6EvidenceTitle),
+                        ready
+                            .evidence
+                            .fields
+                            .title
+                            .clone()
+                            .unwrap_or_else(|| self.formatter.text(Msg::R6TitleUnavailable)),
+                    ),
+                    (
+                        self.formatter.text(Msg::R6Domain),
+                        ready.evidence.domain.clone().unwrap_or_default(),
+                    ),
+                    (
+                        self.formatter.text(Msg::R6Category),
+                        if self.selfreg_view.preview.is_some() {
+                            self.formatter.text(Msg::R6Entertainment)
+                        } else {
+                            ready
+                                .evidence
+                                .fields
+                                .category
+                                .as_ref()
+                                .map(|id| {
+                                    self.rules
+                                        .categories()
+                                        .and_then(|catalog| catalog.find(id))
+                                        .map(|item| {
+                                            self.formatter.category_name(&item.display_name)
+                                        })
+                                        .unwrap_or_else(|| id.to_string())
+                                })
+                                .unwrap_or_default()
+                        },
+                    ),
+                    (
+                        self.formatter.text(Msg::R6Duration),
+                        self.formatter
+                            .detail_duration(std::time::Duration::from_millis(
+                                ready.evidence.duration_ms,
+                            )),
+                    ),
+                ] {
+                    let value = if label == self.formatter.text(Msg::R6Category) {
+                        let color = if self.selfreg_view.preview.is_some() {
+                            crate::model::BuiltinCategory::Entertainment.default_color()
+                        } else {
+                            ready
+                                .evidence
+                                .fields
+                                .category
+                                .as_ref()
+                                .and_then(|uuid| {
+                                    self.rules
+                                        .categories()
+                                        .and_then(|catalog| catalog.find(uuid))
+                                })
+                                .map_or(crate::model::CategoryColor::Neutral, |item| item.color)
+                        };
+                        ui.category_chip(color, value).into_any_element()
+                    } else {
+                        div().w_full().min_w(px(0.)).child(value).into_any_element()
+                    };
+                    well = well.child(
+                        div()
+                            .flex()
+                            .gap(space.s)
+                            .child(
+                                div()
+                                    .w(px(76.))
+                                    .flex_shrink_0()
+                                    .text_color(ui.palette.text_secondary)
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .flex()
+                                    .flex_col()
+                                    .items_start()
+                                    .child(value),
+                            ),
+                    );
+                }
+                evidence = evidence.child(well);
+            }
+            body = body.child(evidence);
+            body = body.child(self.render_ruling_choices(ui, ready, cx));
+            if ready.outcome == Some(true) {
+                let mut precedent_section =
+                    self.ruling_step(ui, 4, self.formatter.text(Msg::R6Precedent));
+                for (index, precedent) in ready.precedents.iter().enumerate() {
+                    let id = precedent.id.clone();
+                    let selected = matches!(ready.model.precedent(),PrecedentDraft::Existing {id:selected} if selected==&id);
+                    precedent_section = precedent_section.child(
+                        ui.radio(
+                            ("adjudicate-precedent", index),
+                            crate::app::widgets::ChoiceOptions {
+                                on: selected,
+                                state: if busy {
+                                    ControlState::Disabled
+                                } else {
+                                    ControlState::Rest
+                                },
+                                label: Some(&precedent.text),
+                                description: Some(&self.formatter.text_with(
+                                    Msg::R6ReuseCount,
+                                    &[Arg::Count.with(&precedent.reuse_count.to_string())],
+                                )),
+                            },
                         )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(target) = this.adjudication.target.clone() {
-                                this.load_adjudication(target, cx);
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Panel::Ready(ready) = &mut this.adjudication.panel
+                                && let Some(precedent) =
+                                    ready.precedents.iter().find(|p| p.id == id)
+                            {
+                                ready.model.reuse(precedent);
+                                ready.machine = false;
+                                this.adjudication.expiry = None;
                                 cx.notify();
                             }
                         })),
                     );
-            }
-            Panel::Ready(ready) => {
-                let busy = ready.model.submission == Submission::Submitting;
-                let name = match &ready.definition {
-                    wire::FocusDefinitionView::Chain { definition } => definition.name.clone(),
-                    wire::FocusDefinitionView::Reservation { definition } => format!(
-                        "{} · {}",
-                        self.formatter.text(Msg::SelfregReservationConfig),
-                        definition.target_chain
-                    ),
-                };
-                body = body
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::BodyStrong)
-                            .whitespace_normal()
-                            .child(name),
+                }
+                let is_new = matches!(ready.model.precedent(), PrecedentDraft::New { .. });
+                precedent_section = precedent_section.child(
+                    ui.radio(
+                        "adjudicate-new-text",
+                        crate::app::widgets::ChoiceOptions {
+                            on: is_new,
+                            state: if busy {
+                                ControlState::Disabled
+                            } else {
+                                ControlState::Rest
+                            },
+                            label: Some(&self.formatter.text(Msg::R6NewOne)),
+                            description: None,
+                        },
                     )
-                    .child(self.formatter.text_with(
-                        Msg::AdjudicateChainPosition,
-                        &[
-                            Arg::Value.with(&ready.target.generation.0.to_string()),
-                            Arg::Count.with(&ready.node_number.to_string()),
-                        ],
-                    ));
-                let source = match &ready.evidence.source {
-                    Source::User => self.formatter.text(Msg::SelfregSourceUser),
-                    Source::Monitor => self.formatter.text(Msg::SelfregSourceMonitor),
-                    Source::External(name) => format!(
-                        "{}{}",
-                        self.formatter.text(Msg::SelfregSourceExternal),
-                        name.as_ref()
-                            .map(|name| format!(" · {name}"))
-                            .unwrap_or_default()
-                    ),
-                };
-                body = body.child(
-                    div()
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(ui.palette.text_secondary)
-                        .child(source),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Panel::Ready(ready) = &mut this.adjudication.panel {
+                            ready
+                                .model
+                                .write_new(ready.new_id.clone(), ready.new_text.clone());
+                            ready.machine = false;
+                            this.adjudication.expiry = None;
+                            cx.notify();
+                        }
+                    })),
                 );
-                if let Some(app) = &ready.evidence.application {
-                    body = body.child(div().whitespace_normal().child(app.clone()));
-                }
-                if let Some(domain) = &ready.evidence.domain {
-                    body = body.child(div().whitespace_normal().child(domain.clone()));
-                }
-                body = body.child(
-                    self.formatter
-                        .detail_duration(std::time::Duration::from_millis(
-                            ready.evidence.duration_ms,
-                        )),
-                );
-                if ready.evidence.deleted {
-                    body = body.child(self.formatter.text(Msg::AdjudicateEvidenceDeleted));
-                } else if ready.evidence.incomplete {
-                    body = body.child(self.formatter.text(Msg::AdjudicateEvidenceIncomplete));
-                }
-                if let Some(copy) = &self.adjudication.copy {
-                    body = body
-                        .child(self.formatter.text(Msg::AdjudicateCopyPreview))
-                        .child(
-                            Editor::new(copy)
-                                .ramp(ui, Ramp::Body)
-                                .font(ui.mono_font())
-                                .h(px(240.))
-                                .w_full()
-                                .min_w(px(0.)),
-                        )
-                        .child(
-                            ui.button(
-                                "confirm-copy-adjudication",
-                                Density::Compact,
-                                ButtonContent::Label(self.formatter.text(Msg::AdjudicateCopy)),
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(text) = &this.adjudication.copy_text {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                                }
-                            })),
-                        )
-                        .child(
-                            ui.button(
-                                "return-from-copy",
-                                Density::Compact,
-                                ButtonContent::Label(self.formatter.text(Msg::AdjudicateBack)),
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.adjudication.copy = None;
-                                this.adjudication.copy_text = None;
-                                cx.notify();
-                            })),
-                        );
-                } else {
-                    body = body.child(
-                        div()
-                            .ramp(ui, Ramp::BodyStrong)
-                            .child(self.formatter.text(Msg::AdjudicateTextTitle)),
-                    );
-                    for (index, precedent) in ready.precedents.iter().enumerate() {
-                        let id = precedent.id.clone();
-                        let selected = matches!(ready.model.precedent(),PrecedentDraft::Existing {id:selected} if selected==&id);
-                        body = body.child(
-                            Radio::new(("adjudicate-precedent", index))
-                                .label(self.formatter.text_with(
-                                    Msg::AdjudicateReuse,
-                                    &[
-                                        Arg::Name.with(&precedent.text),
-                                        Arg::Count.with(&precedent.reuse_count.to_string()),
-                                    ],
-                                ))
-                                .checked(selected)
-                                .disabled(busy)
-                                .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                                    if *checked
-                                        && let Panel::Ready(ready) = &mut this.adjudication.panel
-                                        && let Some(precedent) =
-                                            ready.precedents.iter().find(|p| p.id == id)
-                                    {
-                                        ready.model.reuse(precedent);
-                                        ready.machine = false;
-                                        this.adjudication.expiry = None;
-                                        cx.notify();
-                                    }
-                                })),
-                        );
-                    }
-                    let is_new = matches!(ready.model.precedent(), PrecedentDraft::New { .. });
-                    body = body.child(
-                        Radio::new("adjudicate-new-text")
-                            .label(self.formatter.text(Msg::AdjudicateNewText))
-                            .checked(is_new)
-                            .disabled(busy)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                if *checked
-                                    && let Panel::Ready(ready) = &mut this.adjudication.panel
-                                {
-                                    ready
-                                        .model
-                                        .write_new(ready.new_id.clone(), ready.new_text.clone());
-                                    ready.machine = false;
-                                    this.adjudication.expiry = None;
-                                    cx.notify();
-                                }
-                            })),
-                    );
-                    if let Some(input) = &self.adjudication.text {
-                        body = body.child(
-                            Input::new(input)
+                if let Some(input) = &self.adjudication.text {
+                    precedent_section = precedent_section.child(
+                        ui.text_area(
+                            "ruling-precedent-text",
+                            crate::app::widgets::InputOptions {
+                                active: !ready.machine,
+                                state: if busy || !is_new {
+                                    ControlState::Disabled
+                                } else {
+                                    ControlState::Rest
+                                },
+                                ..Default::default()
+                            },
+                            Some(2),
+                            Textarea::new(input)
+                                .appearance(false)
+                                .bordered(false)
+                                .p_0()
                                 .disabled(busy || !is_new)
                                 .ramp(ui, Ramp::Body)
+                                .h(ui.line_height(Ramp::Body) * 2.)
                                 .w_full()
                                 .min_w(px(0.)),
-                        );
-                    }
-                    if is_new {
-                        let has_fields = ready.model.scopes().next().is_some();
-                        let toggle = if has_fields && !busy {
-                            ui.button(
-                                "adjudicate-machine",
-                                Density::Compact,
-                                ButtonContent::Label(self.formatter.text(Msg::AdjudicateMachine)),
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_review_machine(cx)))
-                        } else {
-                            ui.disabled_button(
-                                "adjudicate-machine",
-                                Density::Compact,
-                                ButtonContent::Label(self.formatter.text(Msg::AdjudicateMachine)),
-                            )
-                        };
-                        body = body.child(toggle);
-                        if ready.evidence.fields.title.is_none() {
-                            body = body.child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(ui.palette.text_secondary)
-                                    .child(self.formatter.text(Msg::AdjudicateNoTitle)),
-                            );
-                        }
-                        if ready.machine {
-                            for (index, scope) in ready.model.scopes().enumerate() {
-                                body = body.child(
-                                    Radio::new(("adjudicate-scope", index))
-                                        .label(self.formatter.text(scope_msg(scope)))
-                                        .checked(scope == ready.model.scope())
-                                        .disabled(busy)
-                                        .on_change(cx.listener(
-                                            move |this, checked: &bool, _, cx| {
-                                                if *checked {
-                                                    this.select_review_scope(scope, cx);
-                                                }
-                                            },
-                                        )),
-                                );
-                            }
-                            for (label, input) in [
-                                (
-                                    Msg::AdjudicateContinuous,
-                                    self.adjudication.continuous.as_ref(),
-                                ),
-                                (
-                                    Msg::AdjudicateCumulative,
-                                    self.adjudication.cumulative.as_ref(),
-                                ),
-                            ] {
-                                body = body.child(self.formatter.text(label));
-                                if let Some(input) = input {
-                                    body = body.child(
-                                        Input::new(input)
-                                            .disabled(busy)
-                                            .ramp(ui, Ramp::Body)
-                                            .w_full()
-                                            .min_w(px(0.)),
-                                    );
-                                }
-                            }
-                            if ready.invalid_caps() {
-                                body = body.child(self.formatter.text(Msg::AdjudicateCapsInvalid));
-                            }
-                            body = body.child(self.review_preview(ui, ready, cx));
-                        }
-                    }
-                    body = body.child(
-                        ui.button(
-                            "adjudicate-copy-preview",
-                            Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::AdjudicateCopyContext)),
-                        )
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.preview_review_copy(window, cx)),
+                            Some(&format!("{} / 2000", ready.new_text.chars().count())),
                         ),
                     );
                 }
-                if busy {
-                    body = body.child(self.formatter.text(Msg::AdjudicateSubmitting));
+                if is_new {
+                    let has_fields = ready.model.scopes().next().is_some();
+                    let toggle = ui
+                        .check(
+                            "adjudicate-machine",
+                            crate::app::widgets::ChoiceOptions {
+                                on: ready.machine,
+                                state: if has_fields && !busy {
+                                    ControlState::Rest
+                                } else {
+                                    ControlState::Disabled
+                                },
+                                label: Some(&self.formatter.text(Msg::AdjudicateMachine)),
+                                description: Some(&self.formatter.text(Msg::R6AutoAllow)),
+                            },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_review_machine(cx)));
+                    precedent_section = precedent_section.child(toggle);
+                    if ready.evidence.fields.title.is_none() {
+                        precedent_section = precedent_section.child(
+                            div()
+                                .ramp(ui, Ramp::Caption)
+                                .text_color(ui.palette.text_secondary)
+                                .child(self.formatter.text(Msg::AdjudicateNoTitle)),
+                        );
+                    }
+                    if ready.machine {
+                        for (index, scope) in ready.model.scopes().enumerate() {
+                            let description = match scope {
+                                wire::PrecedentScope::Title => {
+                                    ready.evidence.fields.title.as_deref().unwrap_or_default()
+                                }
+                                wire::PrecedentScope::Document => ready
+                                    .evidence
+                                    .fields
+                                    .document
+                                    .as_deref()
+                                    .unwrap_or_default(),
+                                wire::PrecedentScope::Website => {
+                                    ready.evidence.domain.as_deref().unwrap_or_default()
+                                }
+                                wire::PrecedentScope::Application => {
+                                    ready.evidence.application.as_deref().unwrap_or_default()
+                                }
+                                wire::PrecedentScope::Category => "",
+                                wire::PrecedentScope::TextOnly => "",
+                            };
+                            precedent_section = precedent_section.child(
+                                ui.radio(
+                                    ("adjudicate-scope", index),
+                                    crate::app::widgets::ChoiceOptions {
+                                        on: scope == ready.model.scope(),
+                                        label: Some(&self.formatter.text(scope_msg(scope))),
+                                        description: Some(description),
+                                        state: if busy {
+                                            ControlState::Disabled
+                                        } else {
+                                            ControlState::Rest
+                                        },
+                                    },
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| this.select_review_scope(scope, cx),
+                                )),
+                            );
+                        }
+                        for (label, input) in [
+                            (
+                                Msg::AdjudicateContinuous,
+                                self.adjudication.continuous.as_ref(),
+                            ),
+                            (
+                                Msg::AdjudicateCumulative,
+                                self.adjudication.cumulative.as_ref(),
+                            ),
+                        ] {
+                            precedent_section = precedent_section.child(self.formatter.text(label));
+                            if let Some(input) = input {
+                                precedent_section = precedent_section.child(
+                                    Input::new(input)
+                                        .disabled(busy)
+                                        .ramp(ui, Ramp::Body)
+                                        .w_full()
+                                        .min_w(px(0.)),
+                                );
+                            }
+                        }
+                        if ready.invalid_caps() {
+                            precedent_section = precedent_section
+                                .child(self.formatter.text(Msg::AdjudicateCapsInvalid));
+                        }
+                        precedent_section =
+                            precedent_section.child(self.review_preview(ui, ready, cx));
+                    }
                 }
+
+                body = body.child(precedent_section);
+            }
+            footer = footer
+                .child(
+                    ui.subtle_button(
+                        "adjudicate-copy-preview",
+                        Density::Compact,
+                        ButtonContent::IconLabel(
+                            gpui_kit::assets::IconName::Copy,
+                            self.formatter.text(Msg::R6CopySummary),
+                        ),
+                    )
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.preview_review_copy(window, cx)),
+                    ),
+                )
+                .child(div().flex_1());
+            let label = if busy {
+                self.formatter.text(Msg::R6SavingRuling)
+            } else {
+                match ready.outcome {
+                    Some(true) => self.formatter.text(Msg::R6SaveAllow),
+                    Some(false) => self.formatter.text(Msg::R6ConfirmFail),
+                    None => self.formatter.text(Msg::R6ChooseOutcome),
+                }
+            };
+            let enabled = self.selfreg_write_ready()
+                && !busy
+                && match ready.outcome {
+                    Some(true) => ready.can_allow(selfreg::now()),
+                    Some(false) => true,
+                    None => false,
+                };
+            let primary = if busy {
+                ui.loading_button("save-ruling", Density::Standard, label, ButtonStyle::Accent)
+            } else {
+                ui.button_in_state(
+                    "save-ruling",
+                    Density::Standard,
+                    ButtonContent::Label(label),
+                    ButtonStyle::Accent,
+                    if enabled {
+                        ControlState::Rest
+                    } else {
+                        ControlState::Disabled
+                    },
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Panel::Ready(ready) = &this.adjudication.panel {
+                        if ready.outcome == Some(true) {
+                            this.allow_review(cx);
+                        } else if ready.outcome == Some(false) {
+                            this.fail_review(cx);
+                        }
+                    }
+                }))
+            };
+            footer = footer.child(primary);
+        } else {
+            let failed = matches!(self.adjudication.panel, Panel::Failed);
+            subtitle = self
+                .selfreg
+                .chains
+                .iter()
+                .find_map(|s| match &s.definition {
+                    wire::FocusDefinitionView::Chain { definition } => {
+                        Some(definition.name.clone())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_default();
+            if matches!(self.adjudication.panel, Panel::Loading) {
+                body = body
+                    .child(
+                        div()
+                            .flex()
+                            .gap(space.s)
+                            .child(ui.ring(RingSize::Small, RingTone::Accent))
+                            .child(self.formatter.text(Msg::R6EvidenceLoading)),
+                    )
+                    .child(ui.skeleton(px(220.), px(14.)))
+                    .child(ui.skeleton(px(160.), px(14.)));
+            } else {
+                body = body.child(self.ruling_notice(
+                    ui,
+                    if failed {
+                        InfoBarStyle::Critical
+                    } else {
+                        InfoBarStyle::Neutral
+                    },
+                    Some(if failed {
+                        self.formatter.text(Msg::R6ItemLoadFailed)
+                    } else {
+                        self.formatter.text(Msg::R6NothingToRule)
+                    }),
+                    if failed {
+                        self.formatter.text(Msg::R6CoreRetry)
+                    } else {
+                        self.formatter.text(Msg::R6Handled)
+                    },
+                ));
+            }
+            footer = footer.child(div().flex_1()).child(
+                ui.button(
+                    "ruling-close-footer",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::SelfregClose)),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.close_review(window, cx))),
+            );
+            if failed {
+                footer = footer.child(
+                    ui.accent_button(
+                        "retry-adjudication",
+                        Density::Standard,
+                        ButtonContent::Label(self.formatter.text(Msg::SelfregRetry)),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(target) = this.adjudication.target.clone() {
+                            this.load_adjudication(target, cx);
+                        }
+                    })),
+                );
             }
         }
-        if let Some(error) = &self.adjudication.error {
-            body = body
-                .child(self.formatter.text(Msg::AdjudicateOperationFailed))
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Caption)
-                        .font(ui.mono_font())
-                        .child(error.code().to_string()),
-                );
-        }
-        let mut footer = div().flex().flex_col().min_w(px(0.)).w_full().gap(space.s);
-        if let Panel::Ready(ready) = &self.adjudication.panel {
-            footer = footer.child(
-                div()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::AdjudicateFailExplanation)),
-            );
-            let allow = ButtonContent::Label(self.formatter.text(Msg::AdjudicateAllow));
-            let fail = ButtonContent::Label(self.formatter.text(Msg::AdjudicateFail));
-            let allow = if self.selfreg_write_ready() && ready.can_allow(selfreg::now()) {
-                ui.accent_button("adjudicate-allow", Density::Standard, allow)
-                    .on_click(cx.listener(|this, _, _, cx| this.allow_review(cx)))
-            } else {
-                ui.disabled_button("adjudicate-allow", Density::Standard, allow)
-            };
-            let fail =
-                if self.selfreg_write_ready() && ready.model.submission == Submission::Editing {
-                    ui.button("adjudicate-fail", Density::Standard, fail)
-                        .on_click(cx.listener(|this, _, _, cx| this.fail_review(cx)))
-                } else {
-                    ui.disabled_button("adjudicate-fail", Density::Standard, fail)
-                };
-            footer = footer.child(
-                div()
-                    .flex()
-                    .gap(space.s)
-                    .min_w(px(0.))
-                    .w_full()
-                    .flex_wrap()
-                    .justify_end()
-                    .child(fail)
-                    .child(allow),
-            );
-        }
         let header = ui.panel_head(
-            crate::app::widgets::HeaderOptions {
-                title: &self.formatter.text(Msg::AdjudicateTitle),
-                description: None,
+            HeaderOptions {
+                title: &title,
+                description: Some(&subtitle),
                 meta: None,
             },
             None,
@@ -355,7 +547,7 @@ impl AppShell {
                 Density::Standard,
                 gpui_kit::assets::IconName::Close,
                 self.formatter.text(Msg::SelfregClose),
-                crate::app::widgets::ControlState::Rest,
+                ControlState::Rest,
             )
             .on_click(cx.listener(|this, _, window, cx| this.close_review(window, cx))),
         );
@@ -368,17 +560,130 @@ impl AppShell {
         )
         .track_focus(&self.panel_focus)
     }
+    fn render_ruling_choices(
+        &self,
+        ui: &Widgets<'_>,
+        ready: &Ready,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let space = &ui.metrics.space;
+        let busy = ready.model.submission == Submission::Submitting;
+        let mut choice = self.ruling_step(ui, 3, self.formatter.text(Msg::R6Ruling));
+        for (allow, label, description) in [
+            (
+                false,
+                self.formatter.text(Msg::R6NotAllowed),
+                self.formatter.text_with(
+                    Msg::R6FailConsequence,
+                    &[Arg::Value.with(&(ready.target.generation.0 + 1).to_string())],
+                ),
+            ),
+            (
+                true,
+                self.formatter.text(Msg::R6Allowed),
+                self.formatter.text(Msg::R6AllowExplanation),
+            ),
+        ] {
+            let selected = ready.outcome == Some(allow);
+            choice = choice.child(
+                div()
+                    .p(space.m)
+                    .border_1()
+                    .border_color(if selected {
+                        ui.palette.accent_fill
+                    } else {
+                        ui.palette.stroke_divider
+                    })
+                    .rounded(ui.metrics.radius.control)
+                    .child(
+                        ui.radio(
+                            if allow {
+                                "outcome-allow"
+                            } else {
+                                "outcome-fail"
+                            },
+                            crate::app::widgets::ChoiceOptions {
+                                on: selected,
+                                label: Some(&label),
+                                description: Some(&description),
+                                state: if busy {
+                                    ControlState::Disabled
+                                } else {
+                                    ControlState::Rest
+                                },
+                            },
+                        )
+                        .w_full()
+                        .min_w(px(0.))
+                        .py(px(0.))
+                        .min_h(px(0.))
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Panel::Ready(ready) = &mut this.adjudication.panel
+                                && ready.model.submission == Submission::Editing
+                            {
+                                ready.outcome = Some(allow);
+                                cx.notify();
+                            }
+                        })),
+                    ),
+            );
+        }
+        choice.into_any_element()
+    }
+
+    fn ruling_step(&self, ui: &Widgets<'_>, n: usize, title: String) -> Div {
+        ui.panel_section(None, None).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(ui.metrics.space.s)
+                .child(
+                    div()
+                        .w(px(20.))
+                        .h(px(20.))
+                        .border_1()
+                        .border_color(ui.palette.stroke_control)
+                        .rounded_full()
+                        .text_center()
+                        .ramp(ui, Ramp::Caption)
+                        .child(n.to_string()),
+                )
+                .child(div().ramp(ui, Ramp::BodyStrong).child(title)),
+        )
+    }
+    fn ruling_notice(
+        &self,
+        ui: &Widgets<'_>,
+        style: InfoBarStyle,
+        title: Option<String>,
+        body: String,
+    ) -> Div {
+        ui.info_bar(
+            InfoBarOptions {
+                style,
+                title: title.as_deref(),
+                body: &body,
+                code: None,
+                page: false,
+            },
+            None,
+            None,
+        )
+    }
     fn review_preview(&self, ui: &Widgets<'_>, ready: &Ready, cx: &Context<Self>) -> Div {
         let space = &ui.metrics.space;
         let mut view = div().flex().flex_col().min_w(px(0.)).gap(space.s);
-        view = view.child(
-            ui.button(
-                "adjudicate-preview",
-                Density::Compact,
-                ButtonContent::Label(self.formatter.text(Msg::AdjudicatePreview)),
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.request_review_preview(cx))),
-        );
+        if ready.model.preview().is_none() {
+            view = view.child(
+                ui.button(
+                    "adjudicate-preview",
+                    Density::Compact,
+                    ButtonContent::Label(self.formatter.text(Msg::AdjudicatePreview)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.request_review_preview(cx))),
+            );
+        }
         if ready.previewing {
             return view
                 .child(self.formatter.text(Msg::AdjudicatePreviewLoading))
@@ -386,7 +691,21 @@ impl AppShell {
         }
         if let Some(preview) = ready.model.preview() {
             if !ready.model.can_save(selfreg::now()) {
-                view = view.child(self.formatter.text(Msg::AdjudicatePreviewExpired));
+                return self
+                    .ruling_notice(
+                        ui,
+                        InfoBarStyle::Caution,
+                        None,
+                        self.formatter.text(Msg::R6PreviewExpired),
+                    )
+                    .child(
+                        ui.button(
+                            "preview-again",
+                            Density::Compact,
+                            ButtonContent::Label(self.formatter.text(Msg::R6PreviewAgain)),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.request_review_preview(cx))),
+                    );
             }
             view = view.child(
                 self.formatter.text_with(
@@ -407,6 +726,44 @@ impl AppShell {
                     ))],
                 ),
             );
+            if self.selfreg_view.preview.is_some() {
+                for row in self.formatter.text(Msg::R6PreviewSamples).lines() {
+                    let mut parts = row.split(" · ");
+                    let date = parts.next().unwrap_or_default();
+                    let title = parts.next().unwrap_or_default();
+                    let duration = parts.next().unwrap_or_default();
+                    view = view.child(
+                        div()
+                            .flex()
+                            .gap(space.s)
+                            .ramp(ui, Ramp::Caption)
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_color(ui.palette.text_secondary)
+                                    .child(date.to_owned()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .child(title.to_owned()),
+                            )
+                            .child(
+                                div()
+                                    .text_color(ui.palette.text_secondary)
+                                    .child(duration.to_owned()),
+                            ),
+                    );
+                }
+                view = view.child(
+                    div()
+                        .ramp(ui, Ramp::Caption)
+                        .text_color(ui.palette.text_secondary)
+                        .child(self.formatter.text(Msg::R6PreviewOtherApps)),
+                );
+            }
             for (index, entity) in preview
                 .application_summaries
                 .iter()
@@ -454,6 +811,6 @@ fn scope_msg(scope: wire::PrecedentScope) -> Msg {
         wire::PrecedentScope::Website => Msg::AdjudicateScopeWebsite,
         wire::PrecedentScope::Application => Msg::AdjudicateScopeApplication,
         wire::PrecedentScope::Category => Msg::AdjudicateScopeCategory,
-        wire::PrecedentScope::TextOnly => Msg::AdjudicateNewText,
+        wire::PrecedentScope::TextOnly => Msg::R6NewOne,
     }
 }

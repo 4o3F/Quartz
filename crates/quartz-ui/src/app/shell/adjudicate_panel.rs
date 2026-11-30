@@ -1,4 +1,4 @@
-mod evidence;
+pub(super) mod evidence;
 mod render;
 #[cfg(test)]
 mod tests;
@@ -14,7 +14,7 @@ use crate::{
 use evidence::{Evidence, Loaded, Target};
 use gpui_kit::{
     AppContext as _, Context, Entity, Task, Window,
-    component::input::{EditorState, InputEvent, InputState},
+    component::input::{InputEvent, InputState, Position, TextareaState},
 };
 use quartz_protocol as wire;
 
@@ -34,7 +34,9 @@ pub(super) struct Ready {
     pub definition: wire::FocusDefinitionView,
     pub node_number: u64,
     pub precedents: Vec<wire::FocusPrecedent>,
-    evidence: Evidence,
+    pub(super) evidence: Evidence,
+    pub outcome: Option<bool>,
+    pub evidence_loading: bool,
     pub new_id: wire::PrecedentId,
     pub new_text: String,
     pub machine: bool,
@@ -43,7 +45,7 @@ pub(super) struct Ready {
     pub cumulative: String,
 }
 impl Ready {
-    fn new(loaded: Loaded, new_id: wire::PrecedentId) -> Self {
+    pub(in crate::app::shell) fn new(loaded: Loaded, new_id: wire::PrecedentId) -> Self {
         let target = wire::FocusSuspectRef {
             object: loaded.pending.target.object,
             generation: loaded.pending.target.generation,
@@ -74,6 +76,8 @@ impl Ready {
             node_number: loaded.state.node_number,
             precedents: loaded.state.precedents,
             evidence: loaded.evidence,
+            outcome: None,
+            evidence_loading: false,
             new_id,
             new_text: String::new(),
             machine: false,
@@ -173,10 +177,10 @@ pub(super) struct Adjudication {
     pub intent: Option<wire::SelfregOpenReview>,
     target: Option<Target>,
     generation: u64,
-    pub text: Option<Entity<InputState>>,
+    pub text: Option<Entity<TextareaState>>,
     pub continuous: Option<Entity<InputState>>,
     pub cumulative: Option<Entity<InputState>>,
-    pub copy: Option<Entity<EditorState>>,
+    pub copy: Option<Entity<TextareaState>>,
     pub copy_text: Option<String>,
     pub error: Option<LoadDataError>,
     pub notice: Option<Msg>,
@@ -274,14 +278,18 @@ impl AppShell {
         }
         if matches!(self.adjudication.panel, Panel::Ready(_)) && self.adjudication.text.is_none() {
             let input = cx.new(|cx| {
-                InputState::new(window, cx)
+                TextareaState::new(window, cx)
                     .placeholder(self.formatter.text(Msg::AdjudicateTextPlaceholder))
             });
             cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change)
                     && let Panel::Ready(ready) = &mut this.adjudication.panel
                 {
-                    ready.new_text = input.read(cx).value().to_string();
+                    let value = input.read(cx).value().to_string();
+                    if ready.new_text == value {
+                        return;
+                    }
+                    ready.new_text = value;
                     ready.model.set_text(&ready.new_text);
                     this.adjudication.expiry = None;
                     cx.notify();
@@ -295,11 +303,16 @@ impl AppShell {
                     if matches!(event, InputEvent::Change)
                         && let Panel::Ready(ready) = &mut this.adjudication.panel
                     {
-                        if continuous {
-                            ready.continuous = input.read(cx).value().to_string();
+                        let value = input.read(cx).value().to_string();
+                        let current = if continuous {
+                            &mut ready.continuous
                         } else {
-                            ready.cumulative = input.read(cx).value().to_string();
+                            &mut ready.cumulative
+                        };
+                        if *current == value {
+                            return;
                         }
+                        *current = value;
                         ready.update_caps();
                         this.adjudication.expiry = None;
                         cx.notify();
@@ -520,7 +533,11 @@ impl AppShell {
         .detach();
         cx.notify();
     }
-    fn preview_review_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::app::shell) fn preview_review_copy(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Panel::Ready(ready) = &self.adjudication.panel else {
             return;
         };
@@ -529,8 +546,13 @@ impl AppShell {
             ready.report(),
             self.formatter.text(Msg::AdjudicateMyNeed)
         );
-        let editor = cx.new(|cx| EditorState::new(window, cx));
-        editor.update(cx, |state, cx| state.set_value(text.clone(), window, cx));
+        let editor = cx.new(|cx| TextareaState::new(window, cx).auto_grow(8, 16));
+        editor.update(cx, |state, cx| {
+            state.set_value(text.clone(), window, cx);
+            let line = u32::try_from(text.bytes().filter(|byte| *byte == b'\n').count())
+                .unwrap_or(u32::MAX);
+            state.set_cursor_position(Position::new(line, 0), window, cx);
+        });
         cx.subscribe(&editor, |this, editor, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.adjudication.copy_text = Some(editor.read(cx).value().to_string());

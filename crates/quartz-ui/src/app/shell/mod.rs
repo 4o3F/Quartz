@@ -146,6 +146,7 @@ pub(super) struct Hover {
 pub(super) struct Frame<'a> {
     pub(super) measure: &'a TextMeasure<'a>,
     pub(super) arrangement: crate::layout::ChartArrangement,
+    pub(super) focus_two_columns: bool,
 }
 
 /// What a bounds-driven layer sees when it builds its elements during prepaint.
@@ -536,6 +537,8 @@ impl AppShell {
             && self.rules.category_editor().is_some())
             || self.details.is_some()
             || self.annotation_editor.is_panel_open()
+            || (self.page == Page::SelfReg
+                && matches!(self.selfreg_view.form, Some(selfreg::Form::Chain(_))))
             || self.adjudication_open()
             || self.selfreg_view.panel.is_some()
             || self.page == Page::Settings
@@ -793,6 +796,11 @@ impl Render for AppShell {
         let measure = TextMeasure::new(window, ui, font_family.clone());
         let frame = Frame {
             measure: &measure,
+            focus_two_columns: layout.effective_width(
+                f32::from(window.viewport_size().width),
+                ui.text_scale.for_gpui(),
+                &ui.metrics.shell_sizes(),
+            ) >= 640.,
             arrangement: layout.arrangement(
                 f32::from(window.viewport_size().width),
                 ui.text_scale.for_gpui(),
@@ -835,6 +843,10 @@ impl Render for AppShell {
             self.rules
                 .category_editor()
                 .map(|draft| self.render_category_editor_pane(&ui, draft, layout.panel, cx))
+        } else if self.page == Page::SelfReg
+            && matches!(self.selfreg_view.form, Some(selfreg::Form::Chain(_)))
+        {
+            Some(self.render_chain_panel(&ui, layout.panel, cx))
         } else if self.selfreg_view.panel.is_some() {
             self.render_policy_panel(&ui, layout.panel, cx)
         } else if self.adjudication_open() {
@@ -887,6 +899,33 @@ impl Render for AppShell {
                         this.close_policy_panel();
                         cx.notify();
                     }
+                    cx.stop_propagation();
+                    return;
+                }
+                if event.keystroke.key == "escape" && this.adjudication.copy.is_some() {
+                    this.adjudication.copy = None;
+                    this.adjudication.copy_text = None;
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                if event.keystroke.key == "escape"
+                    && (this.selfreg_view.start_flyout.is_some()
+                        || this.selfreg_view.menu.is_some()
+                        || this.selfreg_view.leave.is_some())
+                {
+                    this.selfreg_view.start_flyout = None;
+                    this.selfreg_view.menu = None;
+                    this.selfreg_view.leave = None;
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                if event.keystroke.key == "escape"
+                    && this.page == Page::SelfReg
+                    && matches!(this.selfreg_view.form, Some(selfreg::Form::Chain(_)))
+                {
+                    this.cancel_chain_form(cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -1003,6 +1042,7 @@ impl Render for AppShell {
             .children(self.render_today_menu(&ui, cx).map(deferred))
             .children(self.render_rules_menu(&ui, cx).map(deferred))
             .children(self.render_settings_dialog(&ui, cx).map(deferred))
+            .children(self.render_focus_dialog(&ui, cx).map(deferred))
             .children(
                 (!source_panel)
                     .then(|| self.render_source_dialog(&ui, layout.panel, window, cx))

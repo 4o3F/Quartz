@@ -1,9 +1,13 @@
 use super::super::Frame;
 use super::*;
+use crate::app::preview::FocusPreviewState;
 use crate::{
     app::{
         metrics::{Density, Ramp},
-        widgets::{ButtonContent, RampExt as _, Segment, SkeletonTone, Widgets},
+        widgets::{
+            ButtonContent, ButtonStyle, ChipTone, ControlState, EmptyOptions, HeaderOptions,
+            InfoBarOptions, InfoBarStyle, RampExt as _, Segment, SkeletonTone, Widgets,
+        },
     },
     format::Arg,
 };
@@ -14,164 +18,242 @@ use gpui_kit::{
 };
 
 impl AppShell {
-    /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::DashboardPage`.
+    /// Focus dashboard from the approved web design.
     pub(in crate::app::shell) fn render_selfreg(
         &self,
         ui: &Widgets<'_>,
-        _frame: &Frame<'_>,
+        frame: &Frame<'_>,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let space = &ui.metrics.space;
-        let title = self.formatter.text(Msg::NavSelfreg);
-        let head_options = crate::app::widgets::HeaderOptions {
-            title: &title,
-            description: Some(&self.formatter.text(Msg::SelfregDescription)),
-            meta: None,
-        };
-        if !self.selfreg_visible() {
-            return ui
-                .dashboard_page(ui.page_head(head_options, div(), None), None)
-                .child(self.formatter.text(Msg::SelfregPageDisabled))
-                .into_any_element();
-        }
-        let tabs = ui.segmented(
+        let new_chain = ui
+            .button_in_state(
+                "new-chain",
+                Density::Standard,
+                ButtonContent::IconLabel(
+                    gpui_kit::assets::IconName::Plus,
+                    self.formatter.text(Msg::SelfregNewChain),
+                ),
+                ButtonStyle::Standard,
+                if matches!(self.selfreg_view.form, Some(Form::Chain(_))) {
+                    ControlState::Pressed
+                } else {
+                    ControlState::Rest
+                },
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.edit_chain(None, window, cx)));
+        let tabs = ui.tabs(
             "selfreg-tabs",
             [
-                Segment {
-                    id: "selfreg-focus-tab",
+                crate::app::widgets::Tab {
+                    id: "focus-tab",
                     label: self.formatter.text(Msg::SelfregFocusTab),
-                    value: Tab::Focus,
+                    count: None,
                 },
-                Segment {
-                    id: "selfreg-policies-tab",
+                crate::app::widgets::Tab {
+                    id: "policy-tab",
                     label: self.formatter.text(Msg::SelfregPoliciesTab),
-                    value: Tab::Policies,
+                    count: None,
                 },
             ],
-            self.selfreg_view.tab,
-            |tab| {
+            usize::from(self.selfreg_view.tab == Tab::Policies),
+            |index| {
                 cx.listener(move |this, _, _, cx| {
-                    this.select_selfreg_tab(tab);
+                    this.select_selfreg_tab(if index == 0 {
+                        Tab::Focus
+                    } else {
+                        Tab::Policies
+                    });
                     cx.notify();
                 })
             },
         );
         let head = ui.page_head(
-            head_options,
-            div(),
+            HeaderOptions {
+                title: &self.formatter.text(Msg::NavSelfreg),
+                description: Some(&self.formatter.text(Msg::R6Subtitle)),
+                meta: None,
+            },
+            div().child(new_chain),
             Some(div().id("selfreg-page-tabs").child(tabs)),
         );
-        let mut banners = div().flex().flex_col().gap(space.s);
+        let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
+        if self.selfreg_view.error.is_some() {
+            banners = banners.child(
+                ui.info_bar(
+                    InfoBarOptions {
+                        style: InfoBarStyle::Critical,
+                        title: Some(&self.formatter.text(Msg::R6LoadFailure)),
+                        body: &self.formatter.text(Msg::R6CoreRetry),
+                        code: None,
+                        page: true,
+                    },
+                    Some(
+                        self.selfreg_button(ui, "focus-retry", Msg::SelfregRetry)
+                            .on_click(cx.listener(|this, _, _, cx| this.open_selfreg_page(cx)))
+                            .into_any_element(),
+                    ),
+                    None,
+                ),
+            );
+        } else if self.selfreg.conflicted {
+            banners = banners.child(
+                ui.info_bar(
+                    InfoBarOptions {
+                        style: InfoBarStyle::Caution,
+                        title: Some(&self.formatter.text(Msg::R6StateChanged)),
+                        body: &self.formatter.text(Msg::R6ReviewState),
+                        code: None,
+                        page: true,
+                    },
+                    Some(
+                        ui.button(
+                            "focus-latest",
+                            Density::Compact,
+                            ButtonContent::Label(self.formatter.text(Msg::R6ShowLatest)),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.open_selfreg_page(cx)))
+                        .into_any_element(),
+                    ),
+                    None,
+                ),
+            );
+        } else if self.selfreg.chains.iter().any(|s| !s.history_complete) {
+            banners = banners.child(ui.info_bar(
+                InfoBarOptions {
+                    style: InfoBarStyle::Caution,
+                    title: Some(&self.formatter.text(Msg::R6HistoryDeleted)),
+                    body: &self.formatter.text(Msg::R6HistoryNotice),
+                    code: None,
+                    page: true,
+                },
+                None,
+                None,
+            ));
+        } else if !matches!(
+            self.selfreg_view.preview,
+            Some(FocusPreviewState::Cards | FocusPreviewState::Loading | FocusPreviewState::Empty)
+        ) && let Some((state, pending)) = self
+            .selfreg
+            .chains
+            .iter()
+            .flat_map(|state| state.pending.iter().map(move |pending| (state, pending)))
+            .max_by_key(|(_, pending)| pending.at)
+        {
+            let count = self
+                .selfreg
+                .chains
+                .iter()
+                .map(|s| s.pending.len())
+                .sum::<usize>();
+            let target = pending.target.clone();
+            let name = match &state.definition {
+                wire::FocusDefinitionView::Chain { definition } => definition.name.as_str(),
+                _ => "",
+            };
+            banners = banners.child(
+                ui.info_bar_with_icon(
+                    InfoBarOptions {
+                        style: InfoBarStyle::Info,
+                        title: Some(&self.formatter.text_with(
+                            Msg::R6PendingLabel,
+                            &[Arg::Count.with(&count.to_string())],
+                        )),
+                        body: &format!(
+                            "{} {} · {} · {name}",
+                            self.formatter.text(Msg::R6Latest),
+                            self.deadline_time(pending.at),
+                            self.formatter.text(Msg::SelfregSourceMonitor)
+                        ),
+                        code: None,
+                        page: true,
+                    },
+                    Some(
+                        ui.design_icon(
+                            crate::app::icons::DesignIcon::Gavel,
+                            Density::Standard,
+                            ui.palette.accent_fill,
+                        )
+                        .into_any_element(),
+                    ),
+                    Some(
+                        ui.accent_button(
+                            "focus-open-ruling",
+                            Density::Compact,
+                            ButtonContent::Label(self.formatter.text(Msg::R6OpenRuling)),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.review_intent(target.clone());
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                    ),
+                    None,
+                ),
+            );
+        }
         if let Some(notice) = self.adjudication.notice {
             banners = banners.child(
-                ui.card()
-                    .p(space.m)
-                    .child(self.formatter.text(notice))
-                    .child(
-                        ui.button(
-                            "dismiss-toast-feedback",
-                            Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::SelfregClose)),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.adjudication.notice = None;
-                            cx.notify();
-                        })),
+                ui.info_bar(
+                    InfoBarOptions {
+                        style: InfoBarStyle::Neutral,
+                        title: None,
+                        body: &self.formatter.text(notice),
+                        code: None,
+                        page: true,
+                    },
+                    None,
+                    Some(
+                        self.selfreg_button(ui, "dismiss-focus-notice", Msg::SelfregClose)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.adjudication.notice = None;
+                                cx.notify();
+                            })),
                     ),
+                ),
             );
         }
-        if self.selfreg_view.leave.is_some() {
-            banners = banners.child(
-                ui.card()
-                    .p(space.m)
-                    .child(self.formatter.text(Msg::SelfregDirty))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(space.s)
-                            .child(
-                                ui.button(
-                                    "selfreg-discard",
-                                    Density::Compact,
-                                    ButtonContent::Label(self.formatter.text(Msg::SelfregDiscard)),
-                                )
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        if let Some(page) = this.selfreg_view.leave.take() {
-                                            this.selfreg_view.form = None;
-                                            this.selfreg_view.inputs.clear();
-                                            this.selfreg_view.dirty = false;
-                                            this.set_page(page, cx);
-                                        }
-                                    },
-                                )),
-                            )
-                            .child(
-                                ui.button(
-                                    "selfreg-continue",
-                                    Density::Compact,
-                                    ButtonContent::Label(
-                                        self.formatter.text(Msg::SelfregKeepEditing),
-                                    ),
-                                )
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        this.selfreg_view.leave = None;
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
-                    ),
-            );
-        }
-        if let Some(error) = &self.selfreg_view.error {
-            banners = banners.child(
-                ui.card()
-                    .p(space.m)
-                    .gap(space.s)
-                    .child(self.formatter.text(Msg::SelfregPageError))
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .font(ui.mono_font())
-                            .child(error.code().to_string()),
-                    )
-                    .child(
-                        ui.button(
-                            "selfreg-retry-page",
-                            Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::SelfregRetry)),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.open_selfreg_page(cx))),
-                    ),
-            );
-        }
-        if self.selfreg.conflicted {
-            banners = banners.child(div().child(self.formatter.text(Msg::SelfregStale)));
-        }
-        let has_banners = self.adjudication.notice.is_some()
-            || self.selfreg_view.leave.is_some()
-            || self.selfreg_view.error.is_some()
-            || self.selfreg.conflicted;
+        let has_banners = self.selfreg_view.error.is_some()
+            || self.selfreg.conflicted
+            || self.adjudication.notice.is_some()
+            || self.selfreg.chains.iter().any(|s| !s.history_complete)
+            || (!matches!(
+                self.selfreg_view.preview,
+                Some(
+                    FocusPreviewState::Cards
+                        | FocusPreviewState::Loading
+                        | FocusPreviewState::Empty
+                )
+            ) && self.selfreg.chains.iter().any(|s| !s.pending.is_empty()));
         let mut content = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
-        if (self.selfreg_view.loading || self.selfreg.snapshot.is_none())
-            && self.selfreg_view.loaded_version.is_none()
-        {
+        if !self.selfreg_visible() {
+            content = content.child(self.formatter.text(Msg::SelfregPageDisabled));
+        } else if self.selfreg_view.loading && self.selfreg_view.loaded_version.is_none() {
+            let mut cards = div()
+                .grid()
+                .grid_cols(if frame.focus_two_columns { 2 } else { 1 })
+                .gap(ui.metrics.rhythm.card_gap);
             for _ in 0..3 {
-                content = content.child(
+                cards = cards.child(
                     ui.card()
-                        .p(space.l)
-                        .child(ui.skeleton_block(SkeletonTone::Subtle).w_full().h(px(44.))),
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .p(ui.metrics.rhythm.card_padding)
+                        .gap(ui.metrics.space.m)
+                        .child(ui.skeleton(px(120.), px(16.)))
+                        .child(ui.skeleton(px(80.), px(32.)))
+                        .child(ui.skeleton(px(240.), px(12.)))
+                        .child(ui.skeleton_block(SkeletonTone::Subtle).w_full().h(px(56.)))
+                        .child(ui.skeleton(px(110.), px(32.))),
                 );
             }
+            content = content.child(cards);
+        } else if self.selfreg_view.tab == Tab::Focus {
+            content = content.child(self.render_focus_cards(ui, frame, cx));
         } else {
-            content = match self.selfreg_view.tab {
-                Tab::Focus => content.child(self.render_focus_cards(ui, cx)),
-                Tab::Policies => content.child(self.render_policy_tree(ui, cx)),
-            };
+            content = content.child(self.render_policy_tree(ui, cx));
         }
-        if self.selfreg_view.form.is_some() {
+        if matches!(self.selfreg_view.form, Some(Form::Policy(_))) {
             content = content.child(self.render_selfreg_form(ui, cx));
         }
         div()
@@ -188,245 +270,178 @@ impl AppShell {
             .child(content)
             .into_any_element()
     }
-    fn render_focus_cards(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
-        let space = &ui.metrics.space;
-        let mut list = div().flex().flex_col().min_w(px(0.)).gap(space.m).child(
-            self.selfreg_button(ui, "new-chain", Msg::SelfregNewChain)
-                .on_click(cx.listener(|this, _, window, cx| this.edit_chain(None, window, cx))),
-        );
-        if self.selfreg.chains.is_empty() {
-            list = list.child(
-                ui.card()
-                    .p(space.l)
-                    .child(self.formatter.text(Msg::SelfregEmptyChains)),
-            );
+    fn render_focus_cards(
+        &self,
+        ui: &Widgets<'_>,
+        frame: &Frame<'_>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .gap(ui.metrics.rhythm.section_gap)
+            .min_w(px(0.));
+        if self
+            .selfreg
+            .chains
+            .iter()
+            .all(|s| s.archived || !matches!(s.definition, wire::FocusDefinitionView::Chain { .. }))
+        {
+            return list
+                .child(
+                    ui.empty(
+                        EmptyOptions {
+                            title: &self.formatter.text(Msg::R6NoChains),
+                            description: Some(&self.formatter.text(Msg::R6CreateHint)),
+                            compact: false,
+                        },
+                        ui.icon(
+                            gpui_kit::assets::IconName::Target,
+                            Density::Standard,
+                            ui.palette.text_secondary,
+                        ),
+                        Some(
+                            ui.accent_button(
+                                "empty-new-chain",
+                                Density::Standard,
+                                ButtonContent::IconLabel(
+                                    gpui_kit::assets::IconName::Plus,
+                                    self.formatter.text(Msg::SelfregNewChain),
+                                ),
+                            )
+                            .on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.edit_chain(None, window, cx)
+                                }),
+                            )
+                            .into_any_element(),
+                        ),
+                    ),
+                )
+                .into_any_element();
         }
+        let mut grid = div()
+            .grid()
+            .grid_cols(if frame.focus_two_columns { 2 } else { 1 })
+            .gap(ui.metrics.rhythm.card_gap);
         for (index, state) in self
             .selfreg
             .chains
             .iter()
-            .filter(|s| !s.archived)
+            .filter(|state| !state.archived)
             .enumerate()
         {
-            if !state.pending.is_empty() {
-                let mut banner = ui
-                    .card()
-                    .p(space.m)
-                    .border_1()
-                    .border_color(ui.palette.accent_fill)
-                    .child(self.formatter.text_with(
-                        Msg::SelfregPendingCount,
-                        &[Arg::Count.with(&state.pending.len().to_string())],
-                    ));
-                for (pending_index, pending) in state.pending.iter().enumerate() {
-                    if let Some(event) = self
-                        .selfreg
-                        .history
-                        .as_ref()
-                        .and_then(|h| h.events.iter().find(|e| e.id == pending.target.event_id))
-                    {
-                        banner = banner.child(self.formatter.text(source_msg(&event.source)));
-                    }
-                    let target = pending.target.clone();
-                    banner = banner.child(
-                        ui.button(
-                            ("selfreg-review-pending", index * 1000 + pending_index),
-                            Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::SelfregOpenReview)),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.review_intent(target.clone());
-                            cx.notify();
-                        })),
-                    );
-                }
-                list = list.child(banner);
+            if matches!(state.definition, wire::FocusDefinitionView::Chain { .. }) {
+                grid = grid.child(
+                    div()
+                        .min_w(px(0.))
+                        .child(self.render_focus_chain_card(ui, index, state, cx)),
+                );
             }
-            let object = object_id(state);
+        }
+        list = list.child(grid);
+        if self.selfreg_view.error.is_none() {
+            list = list.child(self.render_daily_review(ui, cx));
+        }
+        list.into_any_element()
+    }
+    pub(in crate::app::shell) fn focus_well(&self, ui: &Widgets<'_>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .min_w(px(0.))
+            .gap(ui.metrics.space.xxs)
+            .p(ui.metrics.space.m)
+            .bg(ui.palette.fill_layer)
+            .border_1()
+            .border_color(ui.palette.stroke_divider)
+            .rounded(ui.metrics.radius.control)
+    }
+    fn render_daily_review(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
+        let space = &ui.metrics.space;
+        if self.selfreg_view.preview.is_some() {
             let mut card = ui
                 .card()
                 .flex()
                 .flex_col()
                 .min_w(px(0.))
-                .w_full()
-                .p(space.l)
-                .gap(space.s);
-            if !state.history_complete {
-                card = card.child(self.formatter.text(Msg::SelfregHistoryIncomplete));
-            }
-            card = card.child(self.formatter.text(match state.phase {
-                wire::FocusPhase::Ready => Msg::SelfregPhaseReady,
-                wire::FocusPhase::Running { .. } => Msg::SelfregPhaseRunning,
-                wire::FocusPhase::Waiting { .. } => Msg::SelfregPhaseWaiting,
-                wire::FocusPhase::AwaitingJudgment { .. } => Msg::SelfregPhasePending,
-            }));
-            match &state.definition {
-                wire::FocusDefinitionView::Chain { definition } => {
-                    card = card
+                .gap(space.s)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(space.s)
+                        .px(ui.metrics.rhythm.card_padding)
+                        .pt(space.m)
                         .child(
                             div()
-                                .ramp(ui, Ramp::Subtitle)
-                                .whitespace_normal()
-                                .child(definition.name.clone()),
+                                .flex_1()
+                                .ramp(ui, Ramp::BodyStrong)
+                                .child(self.formatter.text(Msg::SelfregDailyReview)),
                         )
-                        .child(div().whitespace_normal().child(definition.marker.clone()));
-                    let task = match definition.task {
-                        wire::FocusTaskSpecView::Fixed { duration_ms } => self
-                            .formatter
-                            .detail_duration(std::time::Duration::from_millis(duration_ms.get())),
-                        wire::FocusTaskSpecView::Open => self.formatter.text(Msg::SelfregOpenTask),
-                    };
-                    card = card.child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(space.s)
-                            .child(if state.requires_confirmation {
-                                "—".to_owned()
-                            } else {
-                                format!("#{}", state.node_number)
-                            })
-                            .child(task)
-                            .child(self.formatter.text(match definition.observability {
-                                wire::FocusObservability::OnComputer => Msg::SelfregOnComputer,
-                                wire::FocusObservability::OffComputer => Msg::SelfregOffComputer,
+                        .child(
+                            div()
+                                .ramp(ui, Ramp::Caption)
+                                .text_color(ui.palette.text_secondary)
+                                .child(self.formatter.text(Msg::R6ReviewSettled)),
+                        )
+                        .child(
+                            self.selfreg_button(
+                                ui,
+                                "preview-early-settle",
+                                Msg::SelfregEarlySettleAction,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.select_selfreg_tab(Tab::Policies);
+                                cx.notify();
                             })),
-                    );
-                    if let Some(label) = &definition.default_unit_type {
-                        card = card.child(label.clone());
-                    }
-                    for level in state
-                        .hierarchy
-                        .iter()
-                        .filter(|_| !state.requires_confirmation)
-                    {
-                        card = card.child(self.formatter.text_with(
-                            Msg::SelfregHierarchyProgress,
-                            &[
-                                Arg::Name.with(&self.formatter.text_with(
-                                    Msg::SelfregHierarchyName,
-                                    &[
-                                        Arg::Count.with(&level.level.to_string()),
-                                        Arg::Value.with(&level.group.to_string()),
-                                    ],
-                                )),
-                                Arg::Count.with(&level.position.to_string()),
-                                Arg::Total.with(&level.arity.to_string()),
-                            ],
-                        ));
-                    }
-                    if let Some(input) = self.selfreg_view.goals.get(object) {
-                        card = card.child(
-                            Input::new(input)
-                                .disabled(self.selfreg_view.busy)
-                                .ramp(ui, Ramp::Body)
-                                .w_full()
-                                .min_w(px(0.)),
-                        );
-                    }
-                    if let wire::FocusPhase::Running { task }
-                    | wire::FocusPhase::AwaitingJudgment {
-                        active: wire::FocusActivity::Task { task },
-                    } = &state.phase
-                    {
-                        if let Some(goal) = &task.goal {
-                            card = card.child(div().whitespace_normal().child(goal.clone()));
-                        }
-                        if let Some(label) = &task.unit_type {
-                            card = card.child(label.clone());
-                        }
-                        if let Some(deadline) = task.deadline {
-                            card = card.child(self.deadline_label(deadline));
-                        }
-                    }
-                    let id = object.clone();
-                    card = card.child(
-                        self.selfreg_button(ui, ("selfreg-edit-chain", index), Msg::SelfregEdit)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.edit_chain(Some(&id), window, cx)
-                            })),
-                    );
-                }
-                wire::FocusDefinitionView::Reservation { definition } => {
-                    let name = self
-                        .selfreg
-                        .chains
-                        .iter()
-                        .find_map(|s| match &s.definition {
-                            wire::FocusDefinitionView::Chain { definition: chain }
-                                if chain.id == definition.target_chain =>
-                            {
-                                Some(chain.name.clone())
-                            }
-                            _ => None,
-                        })
-                        .unwrap_or_else(|| definition.target_chain.to_string());
-                    card = card.child(div().ramp(ui, Ramp::Subtitle).child(format!(
-                        "{} · {name}",
-                        self.formatter.text(Msg::SelfregReserve)
-                    )));
-                    for (stage_index, stage) in definition.stages.iter().enumerate() {
-                        card = card.child(format!(
-                            "{}. {} · {}",
-                            stage_index + 1,
-                            self.formatter.text(match stage.signal {
-                                wire::FocusStageSignal::Immediate => Msg::SelfregImmediate,
-                                wire::FocusStageSignal::StartTask => Msg::SelfregStart,
-                            }),
-                            stage
-                                .within_ms
-                                .map(|v| self.formatter.whole_minutes(v.get().div_ceil(60_000)))
-                                .unwrap_or_else(|| self
-                                    .formatter
-                                    .text(Msg::SelfregAsSoonAsPossible))
-                        ));
-                    }
-                    if let Some(reservation) = reservation_activity(&state.phase) {
-                        card = card.child(self.formatter.text_with(
-                            Msg::SelfregReservationStage,
-                            &[Arg::Count.with(&(reservation.stage + 1).to_string())],
-                        ));
-                        if let Some(deadline) = reservation.deadline {
-                            card = card.child(self.deadline_label(deadline));
-                        }
-                    }
-                    if let Some(input) = self.selfreg_view.counts.get(object) {
-                        card = card.child(self.formatter.text(Msg::SelfregCount)).child(
-                            Input::new(input)
-                                .disabled(self.selfreg_view.busy)
-                                .ramp(ui, Ramp::Body)
-                                .w_full()
-                                .min_w(px(0.)),
-                        );
-                    }
-                }
-            }
-            let mut actions = div().flex().flex_wrap().gap(space.s);
-            for (action, label) in [
-                (FocusAction::Start, Msg::SelfregStart),
-                (FocusAction::Reserve, Msg::SelfregReserve),
-                (FocusAction::Immediate, Msg::SelfregImmediate),
-                (FocusAction::Complete, Msg::SelfregComplete),
-                (FocusAction::Abandon, Msg::SelfregAbandon),
-                (FocusAction::Report, Msg::SelfregReport),
+                        ),
+                );
+            for (time, kind, text, source) in [
+                (
+                    "19:12",
+                    Msg::SelfregHistoryComplete,
+                    Msg::R6ReviewNode,
+                    Msg::R6Timer,
+                ),
+                (
+                    "17:40",
+                    Msg::SelfregHistoryJudgment,
+                    Msg::R6ReviewRuling,
+                    Msg::R6You,
+                ),
+                (
+                    "08:12",
+                    Msg::SelfregHistoryRecord,
+                    Msg::R6ReviewProtocol,
+                    Msg::R6PhoneRun,
+                ),
             ] {
-                if !focus_available(state, action, self.selfreg_view.display_at) {
-                    continue;
-                }
-                let id = object.clone();
-                actions = actions.child(self.selfreg_write_button(
-                    ui,
-                    (action_id(action), index),
-                    label,
-                    cx.listener(move |this, _, _, cx| this.perform_focus(&id, action, cx)),
-                ));
+                card = card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(space.s)
+                        .px(ui.metrics.rhythm.card_padding)
+                        .py(space.s)
+                        .child(
+                            div()
+                                .w(px(44.))
+                                .text_color(ui.palette.text_secondary)
+                                .child(time),
+                        )
+                        .child(ui.chip(ChipTone::Neutral, self.formatter.text(kind)))
+                        .child(div().flex_1().child(self.formatter.text(text)))
+                        .child(
+                            div()
+                                .ramp(ui, Ramp::Caption)
+                                .text_color(ui.palette.text_tertiary)
+                                .child(self.formatter.text(source)),
+                        ),
+                );
             }
-            list = list.child(card.child(actions));
+            return card;
         }
-        list.child(self.render_daily_review(ui, cx))
-    }
-    fn render_daily_review(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
-        let space = &ui.metrics.space;
         let mut card = ui
             .card()
             .flex()
@@ -560,7 +575,14 @@ impl AppShell {
         id: impl Into<ElementId>,
         label: Msg,
     ) -> crate::app::widgets::Button {
-        let label = ButtonContent::Label(self.formatter.text(label));
+        let label = if label == Msg::SelfregReserve {
+            ButtonContent::DesignIconLabel(
+                crate::app::icons::DesignIcon::CalendarClock,
+                self.formatter.text(label),
+            )
+        } else {
+            ButtonContent::Label(self.formatter.text(label))
+        };
         if self.selfreg_view.busy || !self.selfreg_visible() {
             ui.disabled_button(id, Density::Compact, label)
         } else {
@@ -577,7 +599,14 @@ impl AppShell {
     where
         L: Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     {
-        let label = ButtonContent::Label(self.formatter.text(label));
+        let label = if label == Msg::SelfregReserve {
+            ButtonContent::DesignIconLabel(
+                crate::app::icons::DesignIcon::CalendarClock,
+                self.formatter.text(label),
+            )
+        } else {
+            ButtonContent::Label(self.formatter.text(label))
+        };
         if self.selfreg_write_ready() {
             ui.button(id, Density::Compact, label).on_click(on_click)
         } else {
@@ -585,6 +614,10 @@ impl AppShell {
         }
     }
     pub(in crate::app::shell) fn deadline_time(&self, at: i64) -> String {
+        if self.selfreg_view.preview.is_some() {
+            let minutes = at.div_euclid(60_000).rem_euclid(24 * 60);
+            return format!("{:02}:{:02}", minutes / 60, minutes % 60);
+        }
         let cycle = self
             .live
             .as_ref()
@@ -593,7 +626,7 @@ impl AppShell {
             .backup_timestamp(at, &jiff::tz::TimeZone::system(), cycle)
             .unwrap_or_else(|| at.to_string())
     }
-    fn deadline_label(&self, at: i64) -> String {
+    pub(super) fn deadline_label(&self, at: i64) -> String {
         let minutes = u64::try_from(at.saturating_sub(self.selfreg_view.display_at).max(0))
             .unwrap_or(0)
             .div_ceil(60_000);
@@ -651,7 +684,7 @@ impl AppShell {
                         },
                         Segment {
                             id: "task-open",
-                            label: self.formatter.text(Msg::SelfregOpenTask),
+                            label: self.formatter.text(Msg::R6TaskOpen),
                             value: TaskMode::Open,
                         },
                     ],
@@ -803,16 +836,6 @@ impl AppShell {
             );
         }
         row
-    }
-}
-fn action_id(action: FocusAction) -> &'static str {
-    match action {
-        FocusAction::Start => "chain-start",
-        FocusAction::Reserve => "chain-reserve",
-        FocusAction::Immediate => "chain-immediate",
-        FocusAction::Complete => "chain-complete",
-        FocusAction::Abandon => "chain-abandon",
-        FocusAction::Report => "chain-report",
     }
 }
 fn source_msg(source: &wire::SelfregSignalSource) -> Msg {

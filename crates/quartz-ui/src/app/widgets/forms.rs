@@ -419,6 +419,8 @@ impl Widgets<'_> {
             .disabled(disabled)
             .flex()
             .items_start()
+            .min_w(px(0.))
+            .max_w_full()
             .justify_start()
             .gap(m.space.s)
             .min_h(m.density(Density::Standard).control_height)
@@ -434,11 +436,16 @@ impl Widgets<'_> {
                 div()
                     .flex()
                     .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .whitespace_normal()
                     .when_some(options.label, |body, label| body.child(label.to_owned()))
                     .when_some(options.description, |body, description| {
                         body.child(
                             div()
                                 .ramp(self, Ramp::Caption)
+                                .w_full()
+                                .whitespace_normal()
                                 .text_color(p.text_secondary)
                                 .child(description.to_owned()),
                         )

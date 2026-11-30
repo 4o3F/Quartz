@@ -1526,7 +1526,7 @@ selfreg.page.count:
 selfreg.page.open_task:
   en: "Open-ended task"
 selfreg.page.fixed_task:
-  en: "Fixed duration"
+  en: "Fixed length"
 selfreg.page.on_computer:
   en: "On computer"
 selfreg.page.off_computer:
@@ -1981,3 +1981,244 @@ settings.selfreg.sources.secret_identity:
 
 settings.selfreg.sources.report:
   en: "Report"
+
+focus_redesign.DeepRitual:
+  en: "Put on noise-cancelling headphones and start the timer"
+focus_redesign.RunRitual:
+  en: "Put on running shoes"
+focus_redesign.Vocabulary:
+  en: "Vocabulary"
+focus_redesign.WordsRitual:
+  en: "Open the word list and flip the phone over"
+focus_redesign.MdnPrecedent:
+  en: "Reading MDN docs is part of the task"
+focus_redesign.AdvisorPrecedent:
+  en: "Messaging my advisor on Feishu is part of the task"
+focus_redesign.FocusGoal:
+  en: "Finish timeline drag-select"
+focus_redesign.OperationFailed:
+  en: "Didn’t go through"
+focus_redesign.CheckRetry:
+  en: "Check the current state and try again."
+focus_redesign.Incident:
+  en: "At minute 31 of “Deep work”, bilibili.com was open for 2m 15s — past the 15-second grace period."
+focus_redesign.WhatHappened:
+  en: "What happened"
+focus_redesign.Evidence:
+  en: "Evidence"
+focus_redesign.EvidenceLoading:
+  en: "Loading evidence…"
+focus_redesign.EvidenceDeleted:
+  en: "The original activity records were deleted. You can still rule with a written precedent."
+focus_redesign.EvidencePartial:
+  en: "Some evidence is missing, so machine conditions can’t be attached."
+focus_redesign.Application:
+  en: "App"
+focus_redesign.EvidenceTitle:
+  en: "Title"
+focus_redesign.TitleUnavailable:
+  en: "Title unavailable; title-level scope hidden"
+focus_redesign.Domain:
+  en: "Domain"
+focus_redesign.Category:
+  en: "Category"
+focus_redesign.Entertainment:
+  en: "Entertainment"
+focus_redesign.Duration:
+  en: "Duration"
+focus_redesign.NotAllowed:
+  en: "Not allowed"
+focus_redesign.Restart:
+  en: "This chain restarts from #1 as generation"
+focus_redesign.Allowed:
+  en: "Allowed"
+focus_redesign.AllowExplanation:
+  en: "Write a precedent. The same thing stays allowed for the rest of this generation."
+focus_redesign.Precedent:
+  en: "Precedent"
+focus_redesign.CopySummary:
+  en: "Copy summary…"
+focus_redesign.SavingRuling:
+  en: "Saving ruling…"
+focus_redesign.SaveAllow:
+  en: "Save precedent & allow"
+focus_redesign.ConfirmFail:
+  en: "Confirm: not allowed"
+focus_redesign.ChooseOutcome:
+  en: "Choose an outcome"
+focus_redesign.ItemLoadFailed:
+  en: "Couldn’t load this item"
+focus_redesign.NothingToRule:
+  en: "Nothing to rule on"
+focus_redesign.CoreRetry:
+  en: "Try again when the core is available."
+focus_redesign.Handled:
+  en: "This item was already handled, or belongs to an earlier chain generation."
+focus_redesign.PreviewExpired:
+  en: "The preview expired. Preview again before saving."
+focus_redesign.PreviewAgain:
+  en: "Preview again"
+focus_redesign.GoalFixture:
+  en: "Review unit 7"
+focus_redesign.Assault:
+  en: "Assault"
+focus_redesign.PrecedentFixture:
+  en: "Watching a technical talk directly about the current task is part of the task"
+focus_redesign.Basics:
+  en: "Basics"
+focus_redesign.RitualHelp:
+  en: "The fixed action that starts each task — your “sacred seat”"
+focus_redesign.Task:
+  en: "Task"
+focus_redesign.TaskType:
+  en: "Task type"
+focus_redesign.DurationHelp:
+  en: "Minutes, or “min:sec”"
+focus_redesign.Where:
+  en: "Where"
+focus_redesign.Optional:
+  en: "Optional"
+focus_redesign.HierarchyHelp:
+  en: "e.g. 3,3 — 3 units per group, 3 groups per level. Leave empty for none"
+focus_redesign.DeadlineHelp:
+  en: "Start within this time after reserving"
+focus_redesign.ParameterizedHelp:
+  en: "Parameterized: n actions = n × this many minutes"
+focus_redesign.SaveTogether:
+  en: "The chain and its reservation are saved together."
+focus_redesign.Cancel:
+  en: "Cancel"
+focus_redesign.Subtitle:
+  en: "Your commitments, your rulings"
+focus_redesign.LoadFailure:
+  en: "Couldn’t load or save"
+focus_redesign.StateChanged:
+  en: "State changed"
+focus_redesign.ReviewState:
+  en: "Review the refreshed state before continuing."
+focus_redesign.ShowLatest:
+  en: "Show latest"
+focus_redesign.HistoryDeleted:
+  en: "Some history was deleted"
+focus_redesign.HistoryNotice:
+  en: "Handle the remaining items, or start a new chain. Missing nodes won’t be recalculated."
+focus_redesign.ToRule:
+  en: "To rule on"
+focus_redesign.OpenRuling:
+  en: "Open ruling…"
+focus_redesign.NoChains:
+  en: "No chains yet"
+focus_redesign.CreateHint:
+  en: "Create a chain to begin. Each completed task adds a node."
+focus_redesign.Generation:
+  en: "Gen"
+focus_redesign.Level:
+  en: "Level"
+focus_redesign.Group:
+  en: "group"
+focus_redesign.Fixed:
+  en: "Fixed"
+focus_redesign.PendingItems:
+  en: "item to rule on"
+focus_redesign.MonitorActivity:
+  en: "Monitor · bilibili.com 2m 15s"
+focus_redesign.ReportedActivity:
+  en: "Your report · stopped to take a call"
+focus_redesign.RuleThis:
+  en: "Rule on this…"
+focus_redesign.AutoRecord:
+  en: "Records automatically when time is up"
+focus_redesign.AsOpened:
+  en: "As of when this page opened"
+focus_redesign.ReservationStage:
+  en: "Reservation stage"
+focus_redesign.Ritual:
+  en: "Ritual"
+focus_redesign.Start:
+  en: "Start"
+focus_redesign.DiscardTitle:
+  en: "Discard unsaved changes?"
+focus_redesign.DiscardBody:
+  en: "Changes to “%{name}” haven’t been saved."
+focus_redesign.CopyHelp:
+  en: "Plain text you can edit before copying. Nothing is sent anywhere."
+focus_redesign.Ruling:
+  en: "Ruling"
+focus_redesign.SummaryTitle:
+  en: "Copy summary"
+focus_redesign.TaskOpen:
+  en: "Open-ended"
+focus_redesign.Name:
+  en: "Name"
+focus_redesign.Marker:
+  en: "Ritual"
+focus_redesign.Length:
+  en: "Length"
+focus_redesign.Unit:
+  en: "Default unit label"
+focus_redesign.Arities:
+  en: "Hierarchy"
+focus_redesign.Reservation:
+  en: "Reservation"
+focus_redesign.StageOne:
+  en: "Stage 1 deadline"
+focus_redesign.StageTwo:
+  en: "Stage 2 deadline"
+focus_redesign.PerCount:
+  en: "Minutes per unit (optional)"
+focus_redesign.ReviewNode:
+  en: "Deep work #11 · 45 min"
+focus_redesign.ReviewRuling:
+  en: "Allowed: reading MDN docs is part of the task"
+focus_redesign.ReviewProtocol:
+  en: "Morning run reserved · stage 1"
+focus_redesign.Timer:
+  en: "Timer"
+focus_redesign.You:
+  en: "You"
+focus_redesign.PhoneRun:
+  en: "Phone · run detection"
+focus_redesign.ReviewSettled:
+  en: "Policies settled 3/5"
+focus_redesign.PreviewSamples:
+  en: "11-14 20:31 · Rust async runtime internals (1) · 18m\n11-12 21:05 · Tokio scheduler source tour · 20m\n11-09 22:10 · Rust async runtime internals (2) · 16m"
+focus_redesign.PreviewOtherApps:
+  en: "Includes apps or domains the condition doesn’t name explicitly: 2 segments from browsers other than Edge."
+focus_redesign.GenerationLabel:
+  en: "Gen %{value}"
+focus_redesign.HierarchyLabel:
+  en: "Level %{count} · group %{value} ·"
+focus_redesign.PendingLabel:
+  en: "To rule on: %{count}"
+focus_redesign.Latest:
+  en: "Latest"
+focus_redesign.BriefBody:
+  en: "I use a “chain delay protocol” to hold myself to commitments.\nChain: Deep work (on PC, fixed 45 min), generation 3, now #12.\nAt 21:02, 31 minutes in, I opened a video on bilibili.com, “Rust async runtime internals”, for 2m 15s.\nPrecedents this generation:\n- Reading MDN docs is part of the task (reused 4×)\n- Messaging my advisor on Feishu is part of the task (reused 1×)\n\nWhat I need:\n"
+focus_redesign.Minutes:
+  en: "min"
+focus_redesign.ReuseCount:
+  en: "Reused %{count} times"
+focus_redesign.NewOne:
+  en: "Write a new one"
+focus_redesign.AutoAllow:
+  en: "Auto-allow matching activity from now on"
+focus_redesign.FailConsequence:
+  en: "This chain restarts from #1 as generation %{value}."
+focus_redesign.ReserveSingle:
+  en: "Reserve %{duration}"
+focus_redesign.ReserveTwo:
+  en: "Two-stage reserve · %{duration} each"
+focus_redesign.ReservationChain:
+  en: "Reservation chain #%{count}"
+focus_redesign.FocusRemaining:
+  en: "%{minutes} min left · ends %{end}"
+focus_redesign.FocusElapsed:
+  en: "Running for %{minutes} min"
+focus_redesign.StartTask:
+  en: "Start task"
+focus_redesign.SendSignal:
+  en: "Send instant signal"
+focus_redesign.DurationMinutes:
+  en: "%{minutes} min"
+focus_redesign.MoreActions:
+  en: "More actions"

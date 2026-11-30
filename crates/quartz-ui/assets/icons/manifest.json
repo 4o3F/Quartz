@@ -1112,6 +1112,62 @@
       "style": "regular",
       "file": "ChevronUp-20-regular.svg",
       "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/chevron-up.js"
+    },
+    {
+      "name": "Gavel",
+      "size": 16,
+      "style": "regular",
+      "file": "Gavel-16-regular.svg",
+      "source": "assets/Gavel/SVG/ic_fluent_gavel_16_regular.svg"
+    },
+    {
+      "name": "Gavel",
+      "size": 20,
+      "style": "regular",
+      "file": "Gavel-20-regular.svg",
+      "source": "assets/Gavel/SVG/ic_fluent_gavel_20_regular.svg"
+    },
+    {
+      "name": "Desktop",
+      "size": 16,
+      "style": "regular",
+      "file": "Desktop-16-regular.svg",
+      "source": "assets/Desktop/SVG/ic_fluent_desktop_16_regular.svg"
+    },
+    {
+      "name": "Desktop",
+      "size": 20,
+      "style": "regular",
+      "file": "Desktop-20-regular.svg",
+      "source": "assets/Desktop/SVG/ic_fluent_desktop_20_regular.svg"
+    },
+    {
+      "name": "PersonWalking",
+      "size": 16,
+      "style": "regular",
+      "file": "PersonWalking-16-regular.svg",
+      "source": "assets/Person Walking/SVG/ic_fluent_person_walking_16_regular.svg"
+    },
+    {
+      "name": "PersonWalking",
+      "size": 20,
+      "style": "regular",
+      "file": "PersonWalking-20-regular.svg",
+      "source": "assets/Person Walking/SVG/ic_fluent_person_walking_20_regular.svg"
+    },
+    {
+      "name": "CalendarClock",
+      "size": 16,
+      "style": "regular",
+      "file": "CalendarClock-16-regular.svg",
+      "source": "assets/Calendar Clock/SVG/ic_fluent_calendar_clock_16_regular.svg"
+    },
+    {
+      "name": "CalendarClock",
+      "size": 20,
+      "style": "regular",
+      "file": "CalendarClock-20-regular.svg",
+      "source": "assets/Calendar Clock/SVG/ic_fluent_calendar_clock_20_regular.svg"
     }
   ],
   "custom_icons": [

@@ -51,6 +51,10 @@ const MISMATCH_CORE_PROTOCOL: quartz_protocol::ProtoVersion = quartz_protocol::P
 pub enum PreviewState {
     #[default]
     Today,
+    /// Self-regulation focus page design states.
+    Selfreg(FocusPreviewState),
+    /// Ruling panel design states.
+    Ruling(RulingPreviewState),
     /// Base component gallery from the approved redesign.
     Components,
     /// Page template documentation from the approved redesign.
@@ -140,6 +144,39 @@ pub enum PreviewState {
     SettingsAbout,
     /// The shared failure/connecting screen, without a core or pipe.
     Error(ErrorPreviewState),
+}
+
+/// Focus design fixtures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FocusPreviewState {
+    Normal,
+    Start,
+    ChainForm,
+    ChainFormError,
+    Leave,
+    Cards,
+    Loading,
+    Empty,
+    LoadFailed,
+    Conflict,
+    Missing,
+}
+/// Ruling design fixtures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RulingPreviewState {
+    Choose,
+    Brief,
+    Allow,
+    Fail,
+    Preview,
+    Expired,
+    Submitting,
+    Failed,
+    EvLoading,
+    EvPartial,
+    EvDeleted,
+    Handled,
+    LoadFailed,
 }
 
 /// Fixture-only Today presentation states.
@@ -236,6 +273,30 @@ impl FromStr for PreviewState {
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         match name {
+            "selfreg" => Ok(Self::Selfreg(FocusPreviewState::Normal)),
+            "selfreg-start" => Ok(Self::Selfreg(FocusPreviewState::Start)),
+            "selfreg-chain-form" => Ok(Self::Selfreg(FocusPreviewState::ChainForm)),
+            "selfreg-chain-form-error" => Ok(Self::Selfreg(FocusPreviewState::ChainFormError)),
+            "selfreg-leave" => Ok(Self::Selfreg(FocusPreviewState::Leave)),
+            "selfreg-cards" => Ok(Self::Selfreg(FocusPreviewState::Cards)),
+            "selfreg-loading" => Ok(Self::Selfreg(FocusPreviewState::Loading)),
+            "selfreg-empty" => Ok(Self::Selfreg(FocusPreviewState::Empty)),
+            "selfreg-load-failed" => Ok(Self::Selfreg(FocusPreviewState::LoadFailed)),
+            "selfreg-conflict" => Ok(Self::Selfreg(FocusPreviewState::Conflict)),
+            "selfreg-missing" => Ok(Self::Selfreg(FocusPreviewState::Missing)),
+            "ruling-choose" => Ok(Self::Ruling(RulingPreviewState::Choose)),
+            "ruling-brief" => Ok(Self::Ruling(RulingPreviewState::Brief)),
+            "ruling-allow" => Ok(Self::Ruling(RulingPreviewState::Allow)),
+            "ruling-fail" => Ok(Self::Ruling(RulingPreviewState::Fail)),
+            "ruling-preview" => Ok(Self::Ruling(RulingPreviewState::Preview)),
+            "ruling-expired" => Ok(Self::Ruling(RulingPreviewState::Expired)),
+            "ruling-submitting" => Ok(Self::Ruling(RulingPreviewState::Submitting)),
+            "ruling-failed" => Ok(Self::Ruling(RulingPreviewState::Failed)),
+            "ruling-ev-loading" => Ok(Self::Ruling(RulingPreviewState::EvLoading)),
+            "ruling-ev-partial" => Ok(Self::Ruling(RulingPreviewState::EvPartial)),
+            "ruling-ev-deleted" => Ok(Self::Ruling(RulingPreviewState::EvDeleted)),
+            "ruling-handled" => Ok(Self::Ruling(RulingPreviewState::Handled)),
+            "ruling-load-failed" => Ok(Self::Ruling(RulingPreviewState::LoadFailed)),
             "components" => Ok(Self::Components),
             "templates" => Ok(Self::Templates),
             "today" => Ok(Self::Today),
@@ -506,6 +567,7 @@ impl PreviewState {
     /// The top-level page this preview state opens on.
     const fn page(self) -> Page {
         match self {
+            Self::Selfreg(_) | Self::Ruling(_) => Page::SelfReg,
             Self::Week | Self::WeekLoading | Self::WeekEmpty | Self::WeekError => Page::Week,
             Self::Settings
             | Self::SettingsSaving
@@ -554,7 +616,9 @@ impl PreviewState {
     const fn range(self) -> RangeChoice {
         match self {
             Self::TodayFullDay => RangeChoice::FullDay,
-            Self::Today
+            Self::Selfreg(_)
+            | Self::Ruling(_)
+            | Self::Today
             | Self::TodayDetails
             | Self::TodayAppDetails
             | Self::TodayWebsites
@@ -603,7 +667,9 @@ impl PreviewState {
     /// The details subject and hovered segment this state opens on the sample day.
     fn initial_view(self, sample: &SampleDay) -> InitialView {
         match self {
-            Self::Today
+            Self::Selfreg(_)
+            | Self::Ruling(_)
+            | Self::Today
             | Self::TodayWebsites
             | Self::TodayFullDay
             | Self::TodayData(_)

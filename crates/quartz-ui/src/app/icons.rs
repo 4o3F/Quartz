@@ -236,6 +236,10 @@ pub(crate) enum DesignIcon {
     Target,
     Handle,
     Edit,
+    Gavel,
+    Desktop,
+    PersonWalking,
+    CalendarClock,
 }
 impl DesignIcon {
     pub(crate) fn path(self, density: Density) -> SharedString {
@@ -361,6 +365,46 @@ impl AssetSource for AppAssets {
             _ => {}
         }
         match path {
+            "fluent/Desktop-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Desktop-16-regular.svg"
+                ))));
+            }
+            "fluent/Desktop-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Desktop-20-regular.svg"
+                ))));
+            }
+            "fluent/PersonWalking-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/PersonWalking-16-regular.svg"
+                ))));
+            }
+            "fluent/PersonWalking-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/PersonWalking-20-regular.svg"
+                ))));
+            }
+            "fluent/CalendarClock-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/CalendarClock-16-regular.svg"
+                ))));
+            }
+            "fluent/CalendarClock-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/CalendarClock-20-regular.svg"
+                ))));
+            }
+            "fluent/Gavel-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Gavel-16-regular.svg"
+                ))));
+            }
+            "fluent/Gavel-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Gavel-20-regular.svg"
+                ))));
+            }
             "fluent/Bed-16-regular.svg" => {
                 return Ok(Some(Cow::Borrowed(include_bytes!(
                     "../../assets/icons/Bed-16-regular.svg"
@@ -448,6 +492,10 @@ impl AssetSource for AppAssets {
             DesignIcon::Target,
             DesignIcon::Handle,
             DesignIcon::Edit,
+            DesignIcon::Gavel,
+            DesignIcon::Desktop,
+            DesignIcon::PersonWalking,
+            DesignIcon::CalendarClock,
         ] {
             for density in [Density::Compact, Density::Standard] {
                 paths.push(icon.path(density));

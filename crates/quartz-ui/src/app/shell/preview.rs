@@ -24,6 +24,8 @@ use crate::{
     timeline_scale::RangeSelectGesture,
 };
 
+mod focus;
+
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 /// Vertical offset from the top of the timeline plot to the first application swimlane.
@@ -534,7 +536,9 @@ impl AppShell {
                 );
                 settings_section = SettingsPreviewSection::About;
             }
-            PreviewState::Today
+            PreviewState::Selfreg(_)
+            | PreviewState::Ruling(_)
+            | PreviewState::Today
             | PreviewState::TodayDetails
             | PreviewState::TodayHover
             | PreviewState::TodayFullDay
@@ -544,6 +548,8 @@ impl AppShell {
             | PreviewState::Components
             | PreviewState::Error(_) => {}
         }
+
+        self.configure_focus_preview(state, window, cx);
 
         self.settings_active_group = match settings_section {
             SettingsPreviewSection::All => 0,

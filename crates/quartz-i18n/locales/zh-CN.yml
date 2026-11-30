@@ -1981,3 +1981,244 @@ settings.selfreg.sources.secret_identity:
 
 settings.selfreg.sources.report:
   zh-CN: "报告"
+
+focus_redesign.DeepRitual:
+  zh-CN: "戴上降噪耳机并打开计时"
+focus_redesign.RunRitual:
+  zh-CN: "换上跑鞋"
+focus_redesign.Vocabulary:
+  zh-CN: "背单词"
+focus_redesign.WordsRitual:
+  zh-CN: "打开单词本并把手机翻过来"
+focus_redesign.MdnPrecedent:
+  zh-CN: "查阅 MDN 文档属于任务内"
+focus_redesign.AdvisorPrecedent:
+  zh-CN: "与导师的飞书沟通属于任务内"
+focus_redesign.FocusGoal:
+  zh-CN: "完成时间轴拖选交互"
+focus_redesign.OperationFailed:
+  zh-CN: "操作未完成"
+focus_redesign.CheckRetry:
+  zh-CN: "请核对当前状态后重试。"
+focus_redesign.Incident:
+  zh-CN: "“深度工作”进行到第 31 分钟时，打开了 bilibili.com，持续 2 分 15 秒，超过 15 秒宽限期。"
+focus_redesign.WhatHappened:
+  zh-CN: "发生了什么"
+focus_redesign.Evidence:
+  zh-CN: "证据"
+focus_redesign.EvidenceLoading:
+  zh-CN: "正在加载证据…"
+focus_redesign.EvidenceDeleted:
+  zh-CN: "关联的原始活动记录已删除，仍可完成文字裁决。"
+focus_redesign.EvidencePartial:
+  zh-CN: "部分证据缺失，此事项暂不能附加机器条件。"
+focus_redesign.Application:
+  zh-CN: "应用"
+focus_redesign.EvidenceTitle:
+  zh-CN: "标题"
+focus_redesign.TitleUnavailable:
+  zh-CN: "标题不可用，已隐藏标题级范围"
+focus_redesign.Domain:
+  zh-CN: "域名"
+focus_redesign.Category:
+  zh-CN: "分类"
+focus_redesign.Entertainment:
+  zh-CN: "娱乐"
+focus_redesign.Duration:
+  zh-CN: "持续"
+focus_redesign.NotAllowed:
+  zh-CN: "判失败"
+focus_redesign.Restart:
+  zh-CN: "当前链将从 #1 重新开始，进入第"
+focus_redesign.Allowed:
+  zh-CN: "判允许"
+focus_redesign.AllowExplanation:
+  zh-CN: "写下判例。本代次内同类情况今后都允许（下必为例）。"
+focus_redesign.Precedent:
+  zh-CN: "判例"
+focus_redesign.CopySummary:
+  zh-CN: "复制情况说明…"
+focus_redesign.SavingRuling:
+  zh-CN: "正在保存裁决…"
+focus_redesign.SaveAllow:
+  zh-CN: "保存判例并允许"
+focus_redesign.ConfirmFail:
+  zh-CN: "确认判失败"
+focus_redesign.ChooseOutcome:
+  zh-CN: "选择裁决结果"
+focus_redesign.ItemLoadFailed:
+  zh-CN: "无法加载这条待裁决"
+focus_redesign.NothingToRule:
+  zh-CN: "无需再裁决"
+focus_redesign.CoreRetry:
+  zh-CN: "请在核心可用时重试。"
+focus_redesign.Handled:
+  zh-CN: "此事项已处理，或属于之前的链代次。"
+focus_redesign.PreviewExpired:
+  zh-CN: "预览已过期，请重新预览后保存。"
+focus_redesign.PreviewAgain:
+  zh-CN: "重新预览"
+focus_redesign.GoalFixture:
+  zh-CN: "复习第 7 单元"
+focus_redesign.Assault:
+  zh-CN: "突击"
+focus_redesign.PrecedentFixture:
+  zh-CN: "观看与当前任务直接相关的技术讲解视频属于任务内"
+focus_redesign.Basics:
+  zh-CN: "基本"
+focus_redesign.RitualHelp:
+  zh-CN: "开始任务前的固定动作，也就是你的“神圣座位”"
+focus_redesign.Task:
+  zh-CN: "任务"
+focus_redesign.TaskType:
+  zh-CN: "任务类型"
+focus_redesign.DurationHelp:
+  zh-CN: "分钟，或“分:秒”"
+focus_redesign.Where:
+  zh-CN: "在哪里进行"
+focus_redesign.Optional:
+  zh-CN: "可选"
+focus_redesign.HierarchyHelp:
+  zh-CN: "如 3,3：每 3 个单元成一组，每 3 组成更高一级。留空则不分层"
+focus_redesign.DeadlineHelp:
+  zh-CN: "发出预约后，须在此时间内开始"
+focus_redesign.ParameterizedHelp:
+  zh-CN: "参数化预约：做 n 下动作就是 n × 此值分钟"
+focus_redesign.SaveTogether:
+  zh-CN: "链与预约定义一起保存。"
+focus_redesign.Cancel:
+  zh-CN: "取消"
+focus_redesign.Subtitle:
+  zh-CN: "记录约定，由你裁决"
+focus_redesign.LoadFailure:
+  zh-CN: "加载或保存失败"
+focus_redesign.StateChanged:
+  zh-CN: "状态已更新"
+focus_redesign.ReviewState:
+  zh-CN: "请查看刷新后的状态再操作。"
+focus_redesign.ShowLatest:
+  zh-CN: "查看最新状态"
+focus_redesign.HistoryDeleted:
+  zh-CN: "部分历史已删除"
+focus_redesign.HistoryNotice:
+  zh-CN: "请处理保留的待裁决事项，或新建链继续；缺失节点不会补算。"
+focus_redesign.ToRule:
+  zh-CN: "待裁决"
+focus_redesign.OpenRuling:
+  zh-CN: "打开裁决…"
+focus_redesign.NoChains:
+  zh-CN: "暂无链"
+focus_redesign.CreateHint:
+  zh-CN: "创建一条链后开始。每完成一次任务记一个节点。"
+focus_redesign.Generation:
+  zh-CN: "第"
+focus_redesign.Level:
+  zh-CN: "第"
+focus_redesign.Group:
+  zh-CN: "组"
+focus_redesign.Fixed:
+  zh-CN: "固定"
+focus_redesign.PendingItems:
+  zh-CN: "条待裁决"
+focus_redesign.MonitorActivity:
+  zh-CN: "监视器 · bilibili.com 2 分 15 秒"
+focus_redesign.ReportedActivity:
+  zh-CN: "你的报告 · 中途停下接电话"
+focus_redesign.RuleThis:
+  zh-CN: "裁决这条…"
+focus_redesign.AutoRecord:
+  zh-CN: "到时自动记录"
+focus_redesign.AsOpened:
+  zh-CN: "打开页面时计算"
+focus_redesign.ReservationStage:
+  zh-CN: "预约阶段"
+focus_redesign.Ritual:
+  zh-CN: "标志"
+focus_redesign.Start:
+  zh-CN: "开始"
+focus_redesign.DiscardTitle:
+  zh-CN: "放弃未保存的更改？"
+focus_redesign.DiscardBody:
+  zh-CN: "“%{name}”的定义有改动尚未保存。"
+focus_redesign.CopyHelp:
+  zh-CN: "纯文本，可在复制前编辑。不会发送到任何地方。"
+focus_redesign.Ruling:
+  zh-CN: "裁决"
+focus_redesign.SummaryTitle:
+  zh-CN: "复制情况说明"
+focus_redesign.TaskOpen:
+  zh-CN: "开放式"
+focus_redesign.Name:
+  zh-CN: "名称"
+focus_redesign.Marker:
+  zh-CN: "标志说明"
+focus_redesign.Length:
+  zh-CN: "时长"
+focus_redesign.Unit:
+  zh-CN: "默认单元类型标签"
+focus_redesign.Arities:
+  zh-CN: "层级元数"
+focus_redesign.Reservation:
+  zh-CN: "预约"
+focus_redesign.StageOne:
+  zh-CN: "首阶段期限"
+focus_redesign.StageTwo:
+  zh-CN: "第二阶段期限"
+focus_redesign.PerCount:
+  zh-CN: "每次分钟数（可选）"
+focus_redesign.ReviewNode:
+  zh-CN: "深度工作 #11 · 45 分钟"
+focus_redesign.ReviewRuling:
+  zh-CN: "判允许：查阅 MDN 文档属于任务内"
+focus_redesign.ReviewProtocol:
+  zh-CN: "晨跑预约 · 第 1 阶段"
+focus_redesign.Timer:
+  zh-CN: "计时"
+focus_redesign.You:
+  zh-CN: "你"
+focus_redesign.PhoneRun:
+  zh-CN: "手机 · 跑步检测"
+focus_redesign.ReviewSettled:
+  zh-CN: "国策已结算 3/5"
+focus_redesign.PreviewSamples:
+  zh-CN: "11-14 20:31 · Rust 异步运行时原理（上） · 18 分\n11-12 21:05 · Tokio 调度器源码导读 · 20 分\n11-09 22:10 · Rust 异步运行时原理（下） · 16 分"
+focus_redesign.PreviewOtherApps:
+  zh-CN: "包括条件未明确提及的应用或域名：2 段来自 Microsoft Edge 以外的浏览器。"
+focus_redesign.GenerationLabel:
+  zh-CN: "第 %{value} 代"
+focus_redesign.HierarchyLabel:
+  zh-CN: "第 %{count} 级 · 第 %{value} 组 · 组内"
+focus_redesign.PendingLabel:
+  zh-CN: "待裁决：%{count} 条"
+focus_redesign.Latest:
+  zh-CN: "最近一条"
+focus_redesign.BriefBody:
+  zh-CN: "我在用“链式时延协议”自我约束。\n链：深度工作（电脑上，固定 45 分钟），第 3 代，当前 #12。\n21:02，任务进行到第 31 分钟时，我打开了 bilibili.com 上的视频“【中字】Rust 异步运行时原理”，持续 2 分 15 秒。\n本代次已有判例：\n- 查阅 MDN 文档属于任务内（已复用 4 次）\n- 与导师的飞书沟通属于任务内（已复用 1 次）\n\n我的需求：\n"
+focus_redesign.Minutes:
+  zh-CN: "分钟"
+focus_redesign.ReuseCount:
+  zh-CN: "已复用 %{count} 次"
+focus_redesign.NewOne:
+  zh-CN: "新写一条"
+focus_redesign.AutoAllow:
+  zh-CN: "以后同类情况自动放行，不再产生待裁决"
+focus_redesign.FailConsequence:
+  zh-CN: "当前链将从 #1 重新开始，进入第 %{value} 代。"
+focus_redesign.ReserveSingle:
+  zh-CN: "单级预约 %{duration}"
+focus_redesign.ReserveTwo:
+  zh-CN: "两级预约 · 每次 %{duration}"
+focus_redesign.ReservationChain:
+  zh-CN: "预约链 #%{count}"
+focus_redesign.FocusRemaining:
+  zh-CN: "剩余 %{minutes} 分钟 · %{end} 结束"
+focus_redesign.FocusElapsed:
+  zh-CN: "已持续 %{minutes} 分钟"
+focus_redesign.StartTask:
+  zh-CN: "开始任务"
+focus_redesign.SendSignal:
+  zh-CN: "发出即时信号"
+focus_redesign.DurationMinutes:
+  zh-CN: "%{minutes} 分钟"
+focus_redesign.MoreActions:
+  zh-CN: "更多操作"

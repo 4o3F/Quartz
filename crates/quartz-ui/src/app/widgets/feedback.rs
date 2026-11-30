@@ -1,9 +1,9 @@
 //! Chips, notices and data states from `docs/design/redesign/src/quartz/{ui.tsx,components.css}`.
 
 use gpui_kit::{
-    Div, ElementId, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    PathBuilder, Pixels, Styled, assets::IconName, canvas, div, point, prelude::FluentBuilder as _,
-    px, relative,
+    Div, ElementId, HighlightStyle, Hsla, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, PathBuilder, Pixels, Styled, StyledText, assets::IconName, canvas, div,
+    point, prelude::FluentBuilder as _, px, relative,
 };
 
 use super::Button;
@@ -227,6 +227,17 @@ impl Widgets<'_> {
         actions: Option<gpui_kit::AnyElement>,
         dismiss: Option<Button>,
     ) -> Div {
+        self.info_bar_with_icon(options, None, actions, dismiss)
+    }
+
+    /// InfoBar with the page-specific status glyph from the design.
+    pub(crate) fn info_bar_with_icon(
+        &self,
+        options: InfoBarOptions<'_>,
+        custom_icon: Option<gpui_kit::AnyElement>,
+        actions: Option<gpui_kit::AnyElement>,
+        dismiss: Option<Button>,
+    ) -> Div {
         let m = self.metrics;
         let colors = self.info_bar_colors(options.style);
         let icon = match options.style {
@@ -253,12 +264,20 @@ impl Widgets<'_> {
             .bg(colors.background)
             .text_color(colors.foreground)
             .ramp(self, Ramp::Body)
-            .child(div().mt(m.space.s).flex_shrink_0().child(self.variant_icon(
-                icon,
-                Density::Standard,
-                colors.icon,
-                super::IconVariant::Selected,
-            )))
+            .child(
+                div()
+                    .mt(m.space.s)
+                    .flex_shrink_0()
+                    .child(custom_icon.unwrap_or_else(|| {
+                        self.variant_icon(
+                            icon,
+                            Density::Standard,
+                            colors.icon,
+                            super::IconVariant::Selected,
+                        )
+                        .into_any_element()
+                    })),
+            )
             .child(
                 div()
                     .flex_1()
@@ -277,35 +296,45 @@ impl Widgets<'_> {
                             .flex()
                             .flex_wrap()
                             .items_baseline()
-                            .gap_x(m.space.m)
-                            .when_some(options.title, |body, title| {
-                                body.child(
-                                    div().ramp(self, Ramp::BodyStrong).child(title.to_owned()),
-                                )
-                            })
+                            .gap_x(m.space.xs)
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w(px(0.))
-                                    .child(options.body.to_owned())
-                                    .when_some(options.code, |body, code| {
-                                        body.flex()
-                                            .flex_wrap()
-                                            .items_baseline()
-                                            .gap_x(m.space.xs)
-                                            .child(
-                                                div()
-                                                    .ramp(self, Ramp::Caption)
-                                                    .font(self.mono_font())
-                                                    .text_color(colors.secondary)
-                                                    .child(code.to_owned()),
-                                            )
-                                    }),
-                            ),
+                                    .whitespace_normal()
+                                    .child(self.info_bar_paragraph(options)),
+                            )
+                            .when_some(options.code, |body, code| {
+                                body.child(
+                                    div()
+                                        .ramp(self, Ramp::Caption)
+                                        .font(self.mono_font())
+                                        .text_color(colors.secondary)
+                                        .child(code.to_owned()),
+                                )
+                            }),
                     )
                     .children(actions),
             )
             .when_some(dismiss, |body, dismiss| body.child(dismiss))
+    }
+
+    fn info_bar_paragraph(&self, options: InfoBarOptions<'_>) -> StyledText {
+        let Some(title) = options.title.filter(|title| !title.is_empty()) else {
+            return StyledText::new(options.body.to_owned());
+        };
+        let text = if options.body.is_empty() {
+            title.to_owned()
+        } else {
+            format!("{title}   {}", options.body)
+        };
+        StyledText::new(text).with_highlights([(
+            0..title.len(),
+            HighlightStyle {
+                font_weight: Some(self.step(Ramp::BodyStrong).weight),
+                ..Default::default()
+            },
+        )])
     }
 
     pub(crate) fn empty(

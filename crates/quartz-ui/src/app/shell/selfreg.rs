@@ -1,3 +1,5 @@
+mod chain_card;
+mod chain_panel;
 mod forms;
 mod render;
 #[cfg(test)]
@@ -12,7 +14,7 @@ use crate::{
 pub(super) use forms::{ChainForm, Evaluation, Field, Form, PolicyForm, ReservationMode, TaskMode};
 use gpui_kit::{
     AppContext as _, Context, Entity, Task, Window,
-    component::input::{InputEvent, InputState},
+    component::input::{InputEvent, InputState, TextareaState},
 };
 use quartz_protocol as wire;
 use std::collections::BTreeMap;
@@ -40,6 +42,10 @@ pub(super) enum PolicyPanel {
 #[derive(Debug, Default)]
 pub(super) struct View {
     pub tab: Tab,
+    pub preview: Option<crate::app::preview::FocusPreviewState>,
+    pub preview_task_at: Option<i64>,
+    pub start_flyout: Option<wire::ProtocolObjectId>,
+    pub menu: Option<wire::ProtocolObjectId>,
     pub policies: PoliciesPage,
     pub busy: bool,
     pub loading: bool,
@@ -47,6 +53,7 @@ pub(super) struct View {
     pub validation: Option<Msg>,
     pub form: Option<Form>,
     pub inputs: BTreeMap<Field, Entity<InputState>>,
+    pub marker: Option<Entity<TextareaState>>,
     pub goals: BTreeMap<wire::ProtocolObjectId, Entity<InputState>>,
     pub goal_values: BTreeMap<wire::ProtocolObjectId, String>,
     pub counts: BTreeMap<wire::ProtocolObjectId, Entity<InputState>>,
@@ -65,6 +72,7 @@ pub(super) struct View {
     pub reload_pending: bool,
     pub leave: Option<Page>,
     pub dirty: bool,
+    pub save_together: bool,
 }
 #[derive(Debug)]
 pub(super) enum Write {
@@ -564,6 +572,20 @@ impl AppShell {
                         } else if policy_commit {
                             this.selfreg_view.dirty = false;
                         }
+                        if this.selfreg_view.save_together {
+                            let reservation_pending = matches!(&this.selfreg_view.form, Some(Form::Chain(form)) if (form.reservation == ReservationMode::None && form.reservation_existing) || (form.reservation != ReservationMode::None && form.reservation_definition().ok().as_ref() != form.reservation_original.as_ref()));
+                            if reservation_pending {
+                                this.selfreg_view.loaded_version = this.selfreg.snapshot.as_ref().map(|s| s.version);
+                                this.save_chain_form(DefinitionPart::Reservation, cx);
+                                cx.notify();
+                                return;
+                            } else {
+                                this.selfreg_view.save_together = false;
+                                this.selfreg_view.form = None;
+                                this.selfreg_view.inputs.clear();
+                                this.selfreg_view.dirty = false;
+                            }
+                        }
                         this.close_policy_panel();
                         this.open_selfreg_page(cx);
                     }
@@ -635,6 +657,26 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.selfreg_view.inputs.clear();
+        self.selfreg_view.save_together = false;
+        self.selfreg_view.marker = None;
+        if matches!(form, Form::Chain(_)) {
+            let input = cx.new(|cx| TextareaState::new(window, cx));
+            input.update(cx, |input, cx| {
+                input.set_value(form.field(Field::Marker).to_owned(), window, cx)
+            });
+            cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change)
+                    && let Some(form) = &mut this.selfreg_view.form
+                {
+                    form.set_field(Field::Marker, input.read(cx).value().to_string());
+                    this.selfreg_view.dirty = true;
+                    this.selfreg_view.validation = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.selfreg_view.marker = Some(input);
+        }
         self.selfreg_view.validation = None;
         self.selfreg_view.dirty = false;
         let fields = match &form {
