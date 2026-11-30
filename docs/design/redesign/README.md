@@ -240,3 +240,30 @@ Today 正常、选择范围、归类菜单和标注相关预览共用 `sample.rs
 运行检查使用 `cargo.exe build -j 1 -p quartz-ui --example preview --target-dir target/windows` 和 `deno.exe run -A scripts/preview-smoke.ts`。脚本逐一运行 24 个自控和裁决场景，固定使用离屏模式，不生成截图，并检查进程存活 8 秒且标准错误输出为空；24/24 场景均通过。传入场景名可单独复测。
 
 InfoBar 的标题和正文使用同一个 `StyledText` 段落，标题单独设置半粗字重，续行从段落左侧开始。裁决选项的说明在卡片宽度内换行，分类 Chip 按内容宽度显示。复制说明使用自动随内容增高的普通多行文本框，打开时聚焦末尾空行；开始浮层聚焦目标输入框。复制、更多和开始任务使用对应的 Copy、Ellipsis、Play 图标，自控卡片的分钟数使用完整单位。
+
+### 阶段 6b
+
+国策树复用专注页的自控页头和双标签，主操作为“结算…”或“提前结算…”。主内容按 `policy.tsx` 使用 380 px 左栏和国策详情；左栏包含已点亮列表及国策库，显示父节点、今日点亮和检查结果 Chip，选中条为 3 × 16 px。“加入树”保留每日限制，禁用时显示原因。详情显示说明、累计满足天数、子节点数量、点亮日期和最近 14 天的记录。实时数据通过 `policy_history` 增量分页读取；同一天采用最后一次确认结果，历史不完整时将缺失日期显示为无法判断。
+
+结算与新建、编辑国策使用 360 px Panel。结算先逐项选择结果，再确认提交；保留手动、自动、自动建议和提前结算的请求语义。多项结算依次使用前一项返回的状态版本，部分失败后保留选择并跳过已成功提交的项目。熄灭使用居中 Dialog，显示受影响的国策、累计天数和有效期；界面预览在 5 分钟后失效，过期后改为“重新预览”。
+
+自动检查字段从已有的 `policy_check` 规则中选择，选项显示“条目名 · 规则集名称 v版本”，下方只读显示完整规则名和版本。规则树协议新增该规则类型，核心读取和分类与规则页同步支持读取；从国策表单新建检查规则时保留国策草稿，返回自控页后刷新选项。原有国策定义校验及保存接口继续使用。通用 `rules.preview` 仍拒绝 `policy_check` 类型；这类规则可校验和保存，结算建议通过现有 `policy.evaluate` 获取。
+
+新增 `policy`、`policy-not-lit`、`policy-settle`、`policy-settle-early`、`policy-extinguish`、`policy-extinguish-expired`、`policy-form`、`policy-empty` 八个预览场景，并加入 `scripts/preview-smoke.ts`。列表、详情、结算行、表单字段及对话框分开构建，通过 `AnyElement` 连接，保持调试构建的渲染栈帧较小。新增文案提供简体中文与英文。
+
+| 项 | 设计稿或任务要求 | 实现 | 原因及待完成事项 |
+|---|---|---|---|
+| 冻结、强化与分组 | 任务要求保留这些标记和操作 | 显示点亮状态、父子关系、国策类型和检查方式 | 协议缺少冻结、强化与分组状态及操作；TODO：补齐协议后接入 |
+| 编辑与选择根节点 | 设计中的详情没有独立编辑或根节点按钮 | 点击详情标题或国策库名称进入编辑；树节点右键菜单提供编辑、选择父节点和根节点操作 | 保留现有操作入口，同时保持常态布局与设计一致 |
+| 说明字数 | 样例固定显示 `19 / 500` | 按说明实际字符数计算，中文样例为 `23 / 500` | 输入变化和中英文切换后保持计数准确 |
+| 今日未点亮样例 | `notLit` 复用的静态树仍含“今日点亮”标记 | 该场景隐藏今日点亮标记，启用国策库的“加入树” | 按任务中“今日未点亮”的状态定义展示 |
+
+本阶段仅使用离屏预览检查运行稳定性，没有打开可见窗口或生成截图。浅深色与窄窗口的视觉一致性仍待图像对比验收。
+
+阶段 6b 验证通过：Windows Cargo 执行 `cargo.exe fmt --all`、`cargo.exe clippy -j 1 --workspace --all-targets -- -D warnings`、`cargo.exe test -j 1 -p quartz-ui -- --test-threads=1`（379 项通过）和 `cargo.exe test -j 1 -p quartz-i18n -- --test-threads=1`（12 项通过）。额外执行 `cargo.exe test -j 1 -p quartz --features quartz-ui/preview rules::read::tests -- --test-threads=1`，8 项通过，覆盖国策检查规则的类型读取、名称、规则标识与版本。新增界面测试覆盖八个场景解析、国策树关联和累计天数、五分钟失效边界、结算重试跳过已完成项目，以及逐日历史采用最后一次确认结果。
+
+最终源码使用 `cargo.exe build -j 1 -p quartz-ui --example preview --target-dir target/windows` 构建，再运行 `deno.exe run -A scripts/preview-smoke.ts`；32/32 个场景通过，包括八个国策场景和原有 24 个专注、裁决场景。每个场景均在离屏模式运行 8 秒，标准错误输出为空，没有发生 panic 或栈溢出。`git diff --check` 通过。
+
+预览状态字段、任务样例时钟、专用文案和样例展示按 `preview` 功能开关编译。生产界面使用实际模型数据处理冲突、加载、焦点和时间显示。结算建议 Chip 与树节点共用图标构造，满足建议在文字前显示 Lightbulb，无法判断在文字前显示 Question Circle。
+
+默认功能验证通过：`cargo.exe check -j 1 -p quartz-ui --target-dir target/windows`、`cargo.exe check -j 1 -p quartz-ui --all-targets --target-dir target/windows`、`cargo.exe check -j 1 -p quartz --target-dir target/windows`。三个检查均无编译错误或警告。

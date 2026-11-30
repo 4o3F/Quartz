@@ -2222,3 +2222,148 @@ focus_redesign.DurationMinutes:
   zh-CN: "%{minutes} 分钟"
 focus_redesign.MoreActions:
   zh-CN: "更多操作"
+
+policy_redesign.Settle:
+  zh-CN: "结算…"
+policy_redesign.EarlySettle:
+  zh-CN: "提前结算…"
+policy_redesign.Lit:
+  zh-CN: "已点亮"
+policy_redesign.TreeSummary:
+  zh-CN: "%{count} 个国策 · 新国策将挂在“%{name}”下"
+policy_redesign.LibraryHelp:
+  zh-CN: "未点亮或已熄灭的国策；累计天数会保留"
+policy_redesign.JoinReason:
+  zh-CN: "今日已点亮一个国策，明天可以再加入。"
+policy_redesign.LitTitle:
+  zh-CN: "今日已点亮一个国策"
+policy_redesign.LitBody:
+  zh-CN: "“%{name}”。明天可以再从国策库加入一个。"
+policy_redesign.NotLitTitle:
+  zh-CN: "今天还可以点亮一个国策"
+policy_redesign.NotLitBody:
+  zh-CN: "从国策库加入，它会挂在当前父节点“%{name}”下。"
+policy_redesign.Parent:
+  zh-CN: "父节点"
+policy_redesign.ParentSet:
+  zh-CN: "已设为父节点"
+policy_redesign.TodayLit:
+  zh-CN: "今日点亮"
+policy_redesign.TodayPending:
+  zh-CN: "今日待结算"
+policy_redesign.TodayMet:
+  zh-CN: "今日满足"
+policy_redesign.TodaySuggest:
+  zh-CN: "建议满足 · 待确认"
+policy_redesign.Meta:
+  zh-CN: "%{value} · 累计 %{count} 天"
+policy_redesign.Accumulated:
+  zh-CN: "累计满足"
+policy_redesign.Days:
+  zh-CN: "天"
+policy_redesign.LitOn:
+  zh-CN: "点亮于"
+policy_redesign.Children:
+  zh-CN: "子节点"
+policy_redesign.ChildCount:
+  zh-CN: "%{count} 个"
+policy_redesign.Root:
+  zh-CN: "根节点"
+policy_redesign.Recent:
+  zh-CN: "最近 14 天"
+policy_redesign.Pending:
+  zh-CN: "待结算"
+policy_redesign.EmptyTitle:
+  zh-CN: "暂无已点亮国策"
+policy_redesign.EmptyBody:
+  zh-CN: "请从国策库加入。每天最多点亮一个，熄灭时累计天数保留。"
+policy_redesign.SettleTitle:
+  zh-CN: "结算 %{value}"
+policy_redesign.EarlyTitle:
+  zh-CN: "提前结算今日"
+policy_redesign.SettleSubtitle:
+  zh-CN: "昨日 · %{count} 个国策"
+policy_redesign.EarlySubtitle:
+  zh-CN: "%{value} · %{count} 个国策"
+policy_redesign.EarlyNotice:
+  zh-CN: "这是提前结算今日，之后仍可能发生新活动。"
+policy_redesign.Later:
+  zh-CN: "稍后"
+policy_redesign.ConfirmSettle:
+  zh-CN: "确认结算"
+policy_redesign.Unselected:
+  zh-CN: "“%{name}”尚未选择结果。"
+policy_redesign.SuggestMet:
+  zh-CN: "建议结果：满足，等待你确认"
+policy_redesign.SuggestUnknown:
+  zh-CN: "建议结果：无法判断"
+policy_redesign.Evidence:
+  zh-CN: "证据：命中活跃时长 %{duration}（09:00–18:00）"
+policy_redesign.EvidenceMissing:
+  zh-CN: "部分记录缺失或未覆盖评估窗口"
+policy_redesign.Extinguish:
+  zh-CN: "熄灭…"
+policy_redesign.ExtinguishTitle:
+  zh-CN: "确认熄灭国策"
+policy_redesign.ExtinguishBody:
+  zh-CN: "以下国策将移回国策库，累计满足天数保留，之后可以重新加入树。"
+policy_redesign.ExtinguishCount:
+  zh-CN: "熄灭 %{count} 个国策"
+policy_redesign.Repreview:
+  zh-CN: "重新预览"
+policy_redesign.PreviewTime:
+  zh-CN: "预览生成于 %{value}，5 分钟内有效。"
+policy_redesign.Expired:
+  zh-CN: "预览已过期，树在此期间有变化。请重新预览。"
+policy_redesign.Bed:
+  zh-CN: "23:30 前上床"
+policy_redesign.Shower:
+  zh-CN: "回家 15 分钟内洗澡"
+policy_redesign.Video:
+  zh-CN: "工作时间不打开视频网站"
+policy_redesign.Read:
+  zh-CN: "每天阅读 20 分钟"
+policy_redesign.BedDesc:
+  zh-CN: "每天 23:30 前关灯上床。手机放在卧室外充电。"
+policy_redesign.VideoDesc:
+  zh-CN: "工作日 9:00–18:00 不打开视频网站。"
+policy_redesign.Kind:
+  zh-CN: "类型"
+policy_redesign.KindHelp:
+  zh-CN: "被动：不做某事；主动：去做某事"
+policy_redesign.CheckMode:
+  zh-CN: "检查方式"
+policy_redesign.ManualHelp:
+  zh-CN: "每日结算时由你确认"
+policy_redesign.AutoHelp:
+  zh-CN: "结算时按电脑记录自动判断"
+policy_redesign.SuggestionHelp:
+  zh-CN: "给出建议结果和证据，由你确认"
+policy_redesign.CheckRule:
+  zh-CN: "依据的规则"
+policy_redesign.RuleHelp:
+  zh-CN: "从已有规则中选择“命中即不满足”的条件"
+policy_redesign.RecordedAs:
+  zh-CN: "将记录为"
+policy_redesign.RuleUpgrade:
+  zh-CN: "规则升级到新版本时会提示你确认是否跟随。"
+policy_redesign.NewRule:
+  zh-CN: "在“分类与规则”中新建规则…"
+policy_redesign.ChooseRule:
+  zh-CN: "选择已有规则…"
+policy_redesign.RuleLoading:
+  zh-CN: "正在加载已有规则…"
+policy_redesign.EditTitle:
+  zh-CN: "编辑国策"
+policy_redesign.SaveToLibrary:
+  zh-CN: "保存到国策库"
+policy_redesign.ManualCheck:
+  zh-CN: "手动检查"
+policy_redesign.RuleKind:
+  zh-CN: "国策检查"
+policy_redesign.TreeRootSummary:
+  zh-CN: "%{count} 个国策 · 新国策将作为根节点加入"
+policy_redesign.NotLitRootBody:
+  zh-CN: "从国策库加入，它会作为根节点加入树。"
+policy_redesign.LitBodyUnknown:
+  zh-CN: "明天可以再从国策库加入一个。"

@@ -257,6 +257,10 @@ pub(crate) fn template_for_kind(key: &str, kind: wire::RuleKind, parent: Option<
     let display_name = display_name_for_key(key);
     let mut text = format_set_header(key, kind, &display_name, parent);
     match kind {
+        wire::RuleKind::PolicyCheck => {
+            text.push_str("\n[[rule]]\nid = \"example-check\"\nlabel = \"First activity before 09:00\"\npredicate = { kind = \"active_time\", edge = \"first\", comparison = \"before\", time = \"09:00\" }\n");
+        }
+
         wire::RuleKind::Classification => {
             text.push_str(
                 "\n[[rule]]\n\
@@ -320,6 +324,8 @@ pub(crate) fn override_child_template(
          # target = {escaped_target}\n"
     ));
     match kind {
+        wire::RuleKind::PolicyCheck => text.push_str("# label = \"Custom policy check\"\n# predicate = { kind = \"active_time\", edge = \"first\", comparison = \"before\", time = \"09:00\" }\n"),
+
         wire::RuleKind::Classification => {
             text.push_str(
                 "# label = \"Custom override\"\n\
@@ -1574,6 +1580,7 @@ const fn rule_kind_wire_str(kind: wire::RuleKind) -> &'static str {
         wire::RuleKind::Classification => "classification",
         wire::RuleKind::Extraction => "extraction",
         wire::RuleKind::Privacy => "privacy",
+        wire::RuleKind::PolicyCheck => "policy_check",
     }
 }
 
@@ -1687,6 +1694,7 @@ mod tests {
                 "preset = \"title_hidden\"",
             ),
             (RuleKind::Classification, "classification", None, "[[rule]]"),
+            (RuleKind::PolicyCheck, "policy_check", None, "predicate ="),
         ];
         for (kind, kind_str, parent, body_marker) in cases {
             let text = template_for_kind("user.sample", kind, parent);

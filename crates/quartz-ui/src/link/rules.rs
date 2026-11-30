@@ -13,10 +13,11 @@ use quartz_protocol::{
 use tokio::sync::watch;
 
 /// All rule families queried when building the Rules page tree, in display order.
-const RULE_KINDS: [RuleKind; 3] = [
+const RULE_KINDS: [RuleKind; 4] = [
     RuleKind::Classification,
     RuleKind::Extraction,
     RuleKind::Privacy,
+    RuleKind::PolicyCheck,
 ];
 
 impl Link {

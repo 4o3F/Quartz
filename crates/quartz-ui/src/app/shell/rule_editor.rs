@@ -462,7 +462,7 @@ impl AppShell {
         }
     }
 
-    fn set_rule_editor_kind(&mut self, kind: RuleKind, cx: &mut Context<Self>) {
+    pub(super) fn set_rule_editor_kind(&mut self, kind: RuleKind, cx: &mut Context<Self>) {
         let before_text = self
             .rule_editor
             .session()
@@ -1140,7 +1140,13 @@ impl AppShell {
                     label: self.formatter.text(Msg::RulesKindPrivacy),
                     value: RuleKind::Privacy,
                 },
-            ],
+            ]
+            .into_iter()
+            .chain((kind == RuleKind::PolicyCheck).then(|| Segment {
+                id: "rule-editor-kind-policy",
+                label: self.formatter.text(Msg::P6RuleKind),
+                value: RuleKind::PolicyCheck,
+            })),
             kind,
             |next_kind| {
                 cx.listener(move |this, _, _, cx| {
@@ -1687,6 +1693,10 @@ impl AppShell {
             );
         let category_rows = self.render_preview_category_totals(ui, response);
         let rules_block = self.render_preview_rules(ui, &response.rules);
+        #[cfg(not(feature = "preview"))]
+        let show_samples = true;
+        #[cfg(feature = "preview")]
+        let show_samples = self.preview.is_none();
         let samples_block =
             self.render_preview_samples(ui, &response.samples, response.samples_truncated);
 
@@ -1717,7 +1727,7 @@ impl AppShell {
             .child(summary_row)
             .children(category_rows)
             .child(rules_block)
-            .when(self.preview.is_none(), |report| report.child(samples_block))
+            .when(show_samples, |report| report.child(samples_block))
     }
 
     fn render_preview_category_totals(

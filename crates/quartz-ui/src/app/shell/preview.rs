@@ -537,6 +537,7 @@ impl AppShell {
                 settings_section = SettingsPreviewSection::About;
             }
             PreviewState::Selfreg(_)
+            | PreviewState::Policy(_)
             | PreviewState::Ruling(_)
             | PreviewState::Today
             | PreviewState::TodayDetails
@@ -550,6 +551,7 @@ impl AppShell {
         }
 
         self.configure_focus_preview(state, window, cx);
+        self.configure_policy_preview(state, window, cx);
 
         self.settings_active_group = match settings_section {
             SettingsPreviewSection::All => 0,

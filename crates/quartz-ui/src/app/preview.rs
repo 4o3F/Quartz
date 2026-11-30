@@ -53,6 +53,7 @@ pub enum PreviewState {
     Today,
     /// Self-regulation focus page design states.
     Selfreg(FocusPreviewState),
+    Policy(PolicyPreviewState),
     /// Ruling panel design states.
     Ruling(RulingPreviewState),
     /// Base component gallery from the approved redesign.
@@ -160,6 +161,18 @@ pub enum FocusPreviewState {
     LoadFailed,
     Conflict,
     Missing,
+}
+/// Policy tree design fixtures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PolicyPreviewState {
+    Normal,
+    NotLit,
+    Settle,
+    SettleEarly,
+    Extinguish,
+    ExtinguishExpired,
+    Form,
+    Empty,
 }
 /// Ruling design fixtures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -273,6 +286,14 @@ impl FromStr for PreviewState {
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         match name {
+            "policy" => Ok(Self::Policy(PolicyPreviewState::Normal)),
+            "policy-not-lit" => Ok(Self::Policy(PolicyPreviewState::NotLit)),
+            "policy-settle" => Ok(Self::Policy(PolicyPreviewState::Settle)),
+            "policy-settle-early" => Ok(Self::Policy(PolicyPreviewState::SettleEarly)),
+            "policy-extinguish" => Ok(Self::Policy(PolicyPreviewState::Extinguish)),
+            "policy-extinguish-expired" => Ok(Self::Policy(PolicyPreviewState::ExtinguishExpired)),
+            "policy-form" => Ok(Self::Policy(PolicyPreviewState::Form)),
+            "policy-empty" => Ok(Self::Policy(PolicyPreviewState::Empty)),
             "selfreg" => Ok(Self::Selfreg(FocusPreviewState::Normal)),
             "selfreg-start" => Ok(Self::Selfreg(FocusPreviewState::Start)),
             "selfreg-chain-form" => Ok(Self::Selfreg(FocusPreviewState::ChainForm)),
@@ -567,7 +588,7 @@ impl PreviewState {
     /// The top-level page this preview state opens on.
     const fn page(self) -> Page {
         match self {
-            Self::Selfreg(_) | Self::Ruling(_) => Page::SelfReg,
+            Self::Selfreg(_) | Self::Policy(_) | Self::Ruling(_) => Page::SelfReg,
             Self::Week | Self::WeekLoading | Self::WeekEmpty | Self::WeekError => Page::Week,
             Self::Settings
             | Self::SettingsSaving
@@ -617,6 +638,7 @@ impl PreviewState {
         match self {
             Self::TodayFullDay => RangeChoice::FullDay,
             Self::Selfreg(_)
+            | Self::Policy(_)
             | Self::Ruling(_)
             | Self::Today
             | Self::TodayDetails
@@ -668,6 +690,7 @@ impl PreviewState {
     fn initial_view(self, sample: &SampleDay) -> InitialView {
         match self {
             Self::Selfreg(_)
+            | Self::Policy(_)
             | Self::Ruling(_)
             | Self::Today
             | Self::TodayWebsites

@@ -2222,3 +2222,148 @@ focus_redesign.DurationMinutes:
   en: "%{minutes} min"
 focus_redesign.MoreActions:
   en: "More actions"
+
+policy_redesign.Settle:
+  en: "Settle…"
+policy_redesign.EarlySettle:
+  en: "Settle early…"
+policy_redesign.Lit:
+  en: "Lit policies"
+policy_redesign.TreeSummary:
+  en: "%{count} policies · New policies will be added under “%{name}”"
+policy_redesign.LibraryHelp:
+  en: "Unlit or extinguished policies; accumulated days are retained"
+policy_redesign.JoinReason:
+  en: "You lit a policy today. You can add another tomorrow."
+policy_redesign.LitTitle:
+  en: "You lit a policy today"
+policy_redesign.LitBody:
+  en: "“%{name}”. You can add another from the library tomorrow."
+policy_redesign.NotLitTitle:
+  en: "You can still light one policy today"
+policy_redesign.NotLitBody:
+  en: "Add one from the library under the current parent “%{name}”."
+policy_redesign.Parent:
+  en: "Parent"
+policy_redesign.ParentSet:
+  en: "Already the parent"
+policy_redesign.TodayLit:
+  en: "Lit today"
+policy_redesign.TodayPending:
+  en: "Awaiting settlement today"
+policy_redesign.TodayMet:
+  en: "Satisfied today"
+policy_redesign.TodaySuggest:
+  en: "Suggested satisfied · Awaiting confirmation"
+policy_redesign.Meta:
+  en: "%{value} · %{count} accumulated days"
+policy_redesign.Accumulated:
+  en: "Accumulated satisfied"
+policy_redesign.Days:
+  en: "days"
+policy_redesign.LitOn:
+  en: "Lit on"
+policy_redesign.Children:
+  en: "Children"
+policy_redesign.ChildCount:
+  en: "%{count}"
+policy_redesign.Root:
+  en: "Root"
+policy_redesign.Recent:
+  en: "Last 14 days"
+policy_redesign.Pending:
+  en: "Pending"
+policy_redesign.EmptyTitle:
+  en: "No lit policies"
+policy_redesign.EmptyBody:
+  en: "Add a policy from the library. Light at most one each day; accumulated days are retained when extinguished."
+policy_redesign.SettleTitle:
+  en: "Settle %{value}"
+policy_redesign.EarlyTitle:
+  en: "Settle today early"
+policy_redesign.SettleSubtitle:
+  en: "Yesterday · %{count} policies"
+policy_redesign.EarlySubtitle:
+  en: "%{value} · %{count} policies"
+policy_redesign.EarlyNotice:
+  en: "This settles today early. More activity may occur later."
+policy_redesign.Later:
+  en: "Later"
+policy_redesign.ConfirmSettle:
+  en: "Confirm settlement"
+policy_redesign.Unselected:
+  en: "Choose a result for “%{name}”."
+policy_redesign.SuggestMet:
+  en: "Suggested result: satisfied, awaiting your confirmation"
+policy_redesign.SuggestUnknown:
+  en: "Suggested result: unknown"
+policy_redesign.Evidence:
+  en: "Evidence: matching active time %{duration} (09:00–18:00)"
+policy_redesign.EvidenceMissing:
+  en: "Some records are missing or do not cover the evaluation window"
+policy_redesign.Extinguish:
+  en: "Extinguish…"
+policy_redesign.ExtinguishTitle:
+  en: "Confirm extinguishing policies"
+policy_redesign.ExtinguishBody:
+  en: "These policies will return to the library with accumulated satisfied days retained. You can add them to the tree again later."
+policy_redesign.ExtinguishCount:
+  en: "Extinguish %{count} policies"
+policy_redesign.Repreview:
+  en: "Preview again"
+policy_redesign.PreviewTime:
+  en: "Preview generated at %{value}; valid for 5 minutes."
+policy_redesign.Expired:
+  en: "The preview expired or the tree changed. Please preview again."
+policy_redesign.Bed:
+  en: "In bed before 23:30"
+policy_redesign.Shower:
+  en: "Shower within 15 minutes of getting home"
+policy_redesign.Video:
+  en: "No video sites during work hours"
+policy_redesign.Read:
+  en: "Read for 20 minutes daily"
+policy_redesign.BedDesc:
+  en: "Turn off the lights and go to bed before 23:30. Charge the phone outside the bedroom."
+policy_redesign.VideoDesc:
+  en: "No video sites on weekdays from 09:00 to 18:00."
+policy_redesign.Kind:
+  en: "Type"
+policy_redesign.KindHelp:
+  en: "Passive: avoid something; active: do something"
+policy_redesign.CheckMode:
+  en: "Check method"
+policy_redesign.ManualHelp:
+  en: "You confirm at daily settlement"
+policy_redesign.AutoHelp:
+  en: "Evaluate computer records at settlement"
+policy_redesign.SuggestionHelp:
+  en: "Suggest a result with evidence for your confirmation"
+policy_redesign.CheckRule:
+  en: "Check rule"
+policy_redesign.RuleHelp:
+  en: "Choose an existing rule whose matches count as unsatisfied"
+policy_redesign.RecordedAs:
+  en: "Recorded as"
+policy_redesign.RuleUpgrade:
+  en: "When a rule is upgraded, you will be asked whether to follow the new version."
+policy_redesign.NewRule:
+  en: "Create a rule in “Categories & rules”…"
+policy_redesign.ChooseRule:
+  en: "Choose an existing rule…"
+policy_redesign.RuleLoading:
+  en: "Loading existing rules…"
+policy_redesign.EditTitle:
+  en: "Edit policy"
+policy_redesign.SaveToLibrary:
+  en: "Save to policy library"
+policy_redesign.ManualCheck:
+  en: "Manual check"
+policy_redesign.RuleKind:
+  en: "Policy check"
+policy_redesign.TreeRootSummary:
+  en: "%{count} policies · New policies will be added at the root"
+policy_redesign.NotLitRootBody:
+  en: "Add one from the library as a root node."
+policy_redesign.LitBodyUnknown:
+  en: "You can add another policy from the library tomorrow."

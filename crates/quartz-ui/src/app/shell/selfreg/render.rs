@@ -1,12 +1,15 @@
 use super::super::Frame;
 use super::*;
+#[cfg(feature = "preview")]
 use crate::app::preview::FocusPreviewState;
+#[cfg(feature = "preview")]
+use crate::app::widgets::ChipTone;
 use crate::{
     app::{
         metrics::{Density, Ramp},
         widgets::{
-            ButtonContent, ButtonStyle, ChipTone, ControlState, EmptyOptions, HeaderOptions,
-            InfoBarOptions, InfoBarStyle, RampExt as _, Segment, SkeletonTone, Widgets,
+            ButtonContent, ButtonStyle, ControlState, EmptyOptions, HeaderOptions, InfoBarOptions,
+            InfoBarStyle, RampExt as _, SkeletonTone, Widgets,
         },
     },
     format::Arg,
@@ -14,7 +17,7 @@ use crate::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, component::input::Input, div, px,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
 impl AppShell {
@@ -25,56 +28,16 @@ impl AppShell {
         frame: &Frame<'_>,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let new_chain = ui
-            .button_in_state(
-                "new-chain",
-                Density::Standard,
-                ButtonContent::IconLabel(
-                    gpui_kit::assets::IconName::Plus,
-                    self.formatter.text(Msg::SelfregNewChain),
-                ),
-                ButtonStyle::Standard,
-                if matches!(self.selfreg_view.form, Some(Form::Chain(_))) {
-                    ControlState::Pressed
-                } else {
-                    ControlState::Rest
-                },
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.edit_chain(None, window, cx)));
-        let tabs = ui.tabs(
-            "selfreg-tabs",
-            [
-                crate::app::widgets::Tab {
-                    id: "focus-tab",
-                    label: self.formatter.text(Msg::SelfregFocusTab),
-                    count: None,
-                },
-                crate::app::widgets::Tab {
-                    id: "policy-tab",
-                    label: self.formatter.text(Msg::SelfregPoliciesTab),
-                    count: None,
-                },
-            ],
-            usize::from(self.selfreg_view.tab == Tab::Policies),
-            |index| {
-                cx.listener(move |this, _, _, cx| {
-                    this.select_selfreg_tab(if index == 0 {
-                        Tab::Focus
-                    } else {
-                        Tab::Policies
-                    });
-                    cx.notify();
-                })
-            },
-        );
-        let head = ui.page_head(
-            HeaderOptions {
-                title: &self.formatter.text(Msg::NavSelfreg),
-                description: Some(&self.formatter.text(Msg::R6Subtitle)),
-                meta: None,
-            },
-            div().child(new_chain),
-            Some(div().id("selfreg-page-tabs").child(tabs)),
+        let head = self.render_selfreg_head(ui, cx);
+        if self.selfreg_view.tab == Tab::Policies {
+            return self.render_policy_page(ui, head, frame, cx);
+        }
+        #[cfg(not(feature = "preview"))]
+        let show_pending_banner = true;
+        #[cfg(feature = "preview")]
+        let show_pending_banner = !matches!(
+            self.selfreg_view.preview,
+            Some(FocusPreviewState::Cards | FocusPreviewState::Loading | FocusPreviewState::Empty)
         );
         let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
         if self.selfreg_view.error.is_some() {
@@ -129,15 +92,13 @@ impl AppShell {
                 None,
                 None,
             ));
-        } else if !matches!(
-            self.selfreg_view.preview,
-            Some(FocusPreviewState::Cards | FocusPreviewState::Loading | FocusPreviewState::Empty)
-        ) && let Some((state, pending)) = self
-            .selfreg
-            .chains
-            .iter()
-            .flat_map(|state| state.pending.iter().map(move |pending| (state, pending)))
-            .max_by_key(|(_, pending)| pending.at)
+        } else if show_pending_banner
+            && let Some((state, pending)) = self
+                .selfreg
+                .chains
+                .iter()
+                .flat_map(|state| state.pending.iter().map(move |pending| (state, pending)))
+                .max_by_key(|(_, pending)| pending.at)
         {
             let count = self
                 .selfreg
@@ -216,14 +177,7 @@ impl AppShell {
             || self.selfreg.conflicted
             || self.adjudication.notice.is_some()
             || self.selfreg.chains.iter().any(|s| !s.history_complete)
-            || (!matches!(
-                self.selfreg_view.preview,
-                Some(
-                    FocusPreviewState::Cards
-                        | FocusPreviewState::Loading
-                        | FocusPreviewState::Empty
-                )
-            ) && self.selfreg.chains.iter().any(|s| !s.pending.is_empty()));
+            || (show_pending_banner && self.selfreg.chains.iter().any(|s| !s.pending.is_empty()));
         let mut content = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
         if !self.selfreg_visible() {
             content = content.child(self.formatter.text(Msg::SelfregPageDisabled));
@@ -248,13 +202,8 @@ impl AppShell {
                 );
             }
             content = content.child(cards);
-        } else if self.selfreg_view.tab == Tab::Focus {
-            content = content.child(self.render_focus_cards(ui, frame, cx));
         } else {
-            content = content.child(self.render_policy_tree(ui, cx));
-        }
-        if matches!(self.selfreg_view.form, Some(Form::Policy(_))) {
-            content = content.child(self.render_selfreg_form(ui, cx));
+            content = content.child(self.render_focus_cards(ui, frame, cx));
         }
         div()
             .id("selfreg-scroll")
@@ -269,6 +218,64 @@ impl AppShell {
             .overflow_x_hidden()
             .child(content)
             .into_any_element()
+    }
+    fn render_selfreg_head(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
+        let new_chain = ui
+            .button_in_state(
+                "new-chain",
+                Density::Standard,
+                ButtonContent::IconLabel(
+                    gpui_kit::assets::IconName::Plus,
+                    self.formatter.text(Msg::SelfregNewChain),
+                ),
+                ButtonStyle::Standard,
+                if matches!(self.selfreg_view.form, Some(Form::Chain(_))) {
+                    ControlState::Pressed
+                } else {
+                    ControlState::Rest
+                },
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.edit_chain(None, window, cx)));
+        let tabs = ui.tabs(
+            "selfreg-tabs",
+            [
+                crate::app::widgets::Tab {
+                    id: "focus-tab",
+                    label: self.formatter.text(Msg::SelfregFocusTab),
+                    count: None,
+                },
+                crate::app::widgets::Tab {
+                    id: "policy-tab",
+                    label: self.formatter.text(Msg::SelfregPoliciesTab),
+                    count: None,
+                },
+            ],
+            usize::from(self.selfreg_view.tab == Tab::Policies),
+            |index| {
+                cx.listener(move |this, _, _, cx| {
+                    this.select_selfreg_tab(if index == 0 {
+                        Tab::Focus
+                    } else {
+                        Tab::Policies
+                    });
+                    cx.notify();
+                })
+            },
+        );
+        ui.page_head(
+            HeaderOptions {
+                title: &self.formatter.text(Msg::NavSelfreg),
+                description: Some(&self.formatter.text(Msg::R6Subtitle)),
+                meta: None,
+            },
+            if self.selfreg_view.tab == Tab::Policies {
+                self.render_policy_head_action(ui, cx)
+            } else {
+                div().child(new_chain)
+            },
+            Some(div().id("selfreg-page-tabs").child(tabs)),
+        )
+        .into_any_element()
     }
     fn render_focus_cards(
         &self,
@@ -359,7 +366,8 @@ impl AppShell {
     }
     fn render_daily_review(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
         let space = &ui.metrics.space;
-        if self.selfreg_view.preview.is_some() {
+        #[cfg(feature = "preview")]
+        if self.selfreg_view.is_focus_preview() {
             let mut card = ui
                 .card()
                 .flex()
@@ -614,7 +622,8 @@ impl AppShell {
         }
     }
     pub(in crate::app::shell) fn deadline_time(&self, at: i64) -> String {
-        if self.selfreg_view.preview.is_some() {
+        #[cfg(feature = "preview")]
+        if self.selfreg_view.is_focus_preview() {
             let minutes = at.div_euclid(60_000).rem_euclid(24 * 60);
             return format!("{:02}:{:02}", minutes / 60, minutes % 60);
         }
@@ -637,205 +646,6 @@ impl AppShell {
                 Arg::Minutes.with(&minutes.to_string()),
             ],
         )
-    }
-    fn render_selfreg_form(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
-        let space = &ui.metrics.space;
-        let Some(form) = &self.selfreg_view.form else {
-            return div();
-        };
-        let mut card = ui
-            .card()
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .w_full()
-            .p(space.l)
-            .gap(space.m)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .child(self.formatter.text(Msg::SelfregDefinition)),
-            );
-        let fields = match form {
-            Form::Chain(_) => vec![
-                (Field::Name, Msg::SelfregFormName),
-                (Field::Marker, Msg::SelfregFormMarker),
-                (Field::Duration, Msg::SelfregFormDuration),
-                (Field::UnitType, Msg::SelfregFormUnit),
-                (Field::Arities, Msg::SelfregFormArities),
-            ],
-            Form::Policy(_) => vec![
-                (Field::Name, Msg::SelfregFormName),
-                (Field::Description, Msg::SelfregFormDescription),
-            ],
-        };
-        for (field, label) in fields {
-            card = card.child(self.form_input(ui, field, label));
-        }
-        match form {
-            Form::Chain(form) => {
-                card = card.child(ui.segmented(
-                    "selfreg-task-mode",
-                    [
-                        Segment {
-                            id: "task-fixed",
-                            label: self.formatter.text(Msg::SelfregFixedTask),
-                            value: TaskMode::Fixed,
-                        },
-                        Segment {
-                            id: "task-open",
-                            label: self.formatter.text(Msg::R6TaskOpen),
-                            value: TaskMode::Open,
-                        },
-                    ],
-                    form.task,
-                    |mode| {
-                        cx.listener(move |this, _, _, cx| {
-                            if let Some(Form::Chain(f)) = &mut this.selfreg_view.form {
-                                f.task = mode;
-                                this.selfreg_view.dirty = true;
-                            }
-                            cx.notify();
-                        })
-                    },
-                ));
-                card = card.child(ui.segmented(
-                    "selfreg-observability",
-                    [
-                        Segment {
-                            id: "task-on-computer",
-                            label: self.formatter.text(Msg::SelfregOnComputer),
-                            value: wire::FocusObservability::OnComputer,
-                        },
-                        Segment {
-                            id: "task-off-computer",
-                            label: self.formatter.text(Msg::SelfregOffComputer),
-                            value: wire::FocusObservability::OffComputer,
-                        },
-                    ],
-                    form.observability,
-                    |mode| {
-                        cx.listener(move |this, _, _, cx| {
-                            if let Some(Form::Chain(f)) = &mut this.selfreg_view.form {
-                                f.observability = mode;
-                                this.selfreg_view.dirty = true;
-                            }
-                            cx.notify();
-                        })
-                    },
-                ));
-                card = card.child(self.selfreg_write_button(
-                    ui,
-                    "save-chain-definition",
-                    Msg::SelfregSaveChain,
-                    cx.listener(|this, _, _, cx| this.save_chain_form(DefinitionPart::Chain, cx)),
-                ));
-                card = card
-                    .child(self.formatter.text(Msg::SelfregReservationConfig))
-                    .child(ui.segmented(
-                        "selfreg-reservation-mode",
-                        [
-                            Segment {
-                                id: "reservation-none",
-                                label: self.formatter.text(Msg::SelfregFormReservationNone),
-                                value: ReservationMode::None,
-                            },
-                            Segment {
-                                id: "reservation-one",
-                                label: self.formatter.text(Msg::SelfregSingleStage),
-                                value: ReservationMode::Single,
-                            },
-                            Segment {
-                                id: "reservation-two",
-                                label: self.formatter.text(Msg::SelfregTwoStages),
-                                value: ReservationMode::Two,
-                            },
-                        ],
-                        form.reservation,
-                        |mode| {
-                            cx.listener(move |this, _, _, cx| {
-                                if let Some(Form::Chain(f)) = &mut this.selfreg_view.form {
-                                    f.reservation = mode;
-                                    this.selfreg_view.dirty = true;
-                                }
-                                cx.notify();
-                            })
-                        },
-                    ));
-                if form.reservation == ReservationMode::None && form.reservation_existing {
-                    card = card.child(self.selfreg_write_button(
-                        ui,
-                        "archive-reservation-definition",
-                        Msg::SelfregSaveReservation,
-                        cx.listener(|this, _, _, cx| {
-                            this.save_chain_form(DefinitionPart::Reservation, cx)
-                        }),
-                    ));
-                }
-                if form.reservation != ReservationMode::None {
-                    card = card.child(self.form_input(ui, Field::StageOne, Msg::SelfregStageOne));
-                    if form.reservation == ReservationMode::Two {
-                        card =
-                            card.child(self.form_input(ui, Field::StageTwo, Msg::SelfregStageTwo));
-                    }
-                    card = card.child(self.form_input(ui, Field::PerCount, Msg::SelfregPerCount));
-                    if form.existing {
-                        card = card.child(self.selfreg_write_button(
-                            ui,
-                            "save-reservation-definition",
-                            Msg::SelfregSaveReservation,
-                            cx.listener(|this, _, _, cx| {
-                                this.save_chain_form(DefinitionPart::Reservation, cx)
-                            }),
-                        ));
-                    } else {
-                        card = card.child(self.formatter.text(Msg::SelfregSaveChainFirst));
-                    }
-                }
-            }
-            Form::Policy(form) => {
-                card = card.child(self.render_policy_form_options(ui, form, cx));
-            }
-        }
-        if let Some(error) = self.selfreg_view.validation {
-            card = card.child(self.formatter.text(error));
-        }
-        card.child(
-            self.selfreg_button(ui, "close-selfreg-form", Msg::SelfregClose)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.selfreg_view.dirty {
-                        this.selfreg_view.leave = Some(Page::SelfReg);
-                    } else {
-                        this.selfreg_view.form = None;
-                        this.selfreg_view.inputs.clear();
-                    }
-                    cx.notify();
-                })),
-        )
-    }
-    pub(in crate::app::shell) fn form_input(
-        &self,
-        ui: &Widgets<'_>,
-        field: Field,
-        label: Msg,
-    ) -> Div {
-        let mut row = div()
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .w_full()
-            .gap(ui.metrics.space.xs)
-            .child(self.formatter.text(label));
-        if let Some(input) = self.selfreg_view.inputs.get(&field) {
-            row = row.child(
-                Input::new(input)
-                    .disabled(self.selfreg_view.busy)
-                    .ramp(ui, Ramp::Body)
-                    .w_full()
-                    .min_w(px(0.)),
-            );
-        }
-        row
     }
 }
 fn source_msg(source: &wire::SelfregSignalSource) -> Msg {

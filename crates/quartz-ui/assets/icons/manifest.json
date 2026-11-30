@@ -1168,6 +1168,91 @@
       "style": "regular",
       "file": "CalendarClock-20-regular.svg",
       "source": "assets/Calendar Clock/SVG/ic_fluent_calendar_clock_20_regular.svg"
+    },
+    {
+      "name": "Branch",
+      "size": 16,
+      "style": "regular",
+      "file": "Branch-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/branch.js"
+    },
+    {
+      "name": "Branch",
+      "size": 20,
+      "style": "regular",
+      "file": "Branch-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/branch.js"
+    },
+    {
+      "name": "TreeDeciduous",
+      "size": 16,
+      "style": "regular",
+      "file": "TreeDeciduous-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/tree-deciduous.js",
+      "view_box_size": 20
+    },
+    {
+      "name": "TreeDeciduous",
+      "size": 20,
+      "style": "regular",
+      "file": "TreeDeciduous-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/tree-deciduous.js"
+    },
+    {
+      "name": "Lightbulb",
+      "size": 16,
+      "style": "regular",
+      "file": "Lightbulb-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/lightbulb.js"
+    },
+    {
+      "name": "Lightbulb",
+      "size": 20,
+      "style": "regular",
+      "file": "Lightbulb-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/lightbulb.js"
+    },
+    {
+      "name": "QuestionCircle",
+      "size": 16,
+      "style": "regular",
+      "file": "QuestionCircle-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/question-circle.js"
+    },
+    {
+      "name": "QuestionCircle",
+      "size": 20,
+      "style": "regular",
+      "file": "QuestionCircle-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/question-circle.js"
+    },
+    {
+      "name": "Circle",
+      "size": 16,
+      "style": "regular",
+      "file": "Circle-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/circle.js"
+    },
+    {
+      "name": "Circle",
+      "size": 20,
+      "style": "regular",
+      "file": "Circle-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/circle.js"
+    },
+    {
+      "name": "ArrowRight",
+      "size": 16,
+      "style": "regular",
+      "file": "ArrowRight-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/arrow-right.js"
+    },
+    {
+      "name": "ArrowRight",
+      "size": 20,
+      "style": "regular",
+      "file": "ArrowRight-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/arrow-right.js"
     }
   ],
   "custom_icons": [

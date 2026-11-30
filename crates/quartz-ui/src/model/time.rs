@@ -184,10 +184,6 @@ impl TimeSpan {
 
     /// Time shared with `other`, zero when disjoint.
     #[must_use]
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
     pub(crate) fn overlap(self, other: Self) -> Duration {
         self.intersection(other)
             .map_or(Duration::ZERO, Self::duration)

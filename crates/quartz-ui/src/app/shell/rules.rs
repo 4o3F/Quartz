@@ -876,6 +876,13 @@ impl AppShell {
                         },
                     )
                     .child(right_pane);
+                #[cfg(not(feature = "preview"))]
+                let preview_conflict = false;
+                #[cfg(feature = "preview")]
+                let preview_conflict = self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.rules_conflict);
                 let banners = if let LoadState::Failed(error) = self.rules.tree_state() {
                     Some(
                         self.render_rules_error_block(
@@ -888,10 +895,7 @@ impl AppShell {
                         )
                         .into_any_element(),
                     )
-                } else if self
-                    .preview
-                    .as_ref()
-                    .is_some_and(|preview| preview.rules_conflict)
+                } else if preview_conflict
                     || self
                         .rule_editor
                         .session()
@@ -936,6 +940,7 @@ impl AppShell {
                                                 if this.rule_editor.is_open() {
                                                     this.reload_rule_editor_stale(cx);
                                                 } else {
+                                                    #[cfg(feature = "preview")]
                                                     if let Some(preview) = this.preview.as_mut() {
                                                         preview.rules_conflict = false;
                                                     }
@@ -2527,8 +2532,12 @@ impl AppShell {
         let clamped_depth = item.depth.min(MAX_INDENT_DEPTH);
         let indent = f32::from(u16::try_from(clamped_depth).unwrap_or(0)) * CATEGORY_INDENT_STEP;
         let row_height = ui.metrics.density(Density::Standard).row_height;
+        #[cfg(not(feature = "preview"))]
+        let (preview_hover, preview_selected) = (false, false);
+        #[cfg(feature = "preview")]
         let preview_hover = self.preview.is_some()
             && item.origin == CategoryOrigin::Builtin(crate::model::BuiltinCategory::Learning);
+        #[cfg(feature = "preview")]
         let preview_selected = self.preview.is_some()
             && self.rules.category_editor().is_none()
             && item.display_name == CategoryName::Custom("Research".into());
@@ -2833,7 +2842,16 @@ impl AppShell {
                 .input(
                     "category-name-chrome",
                     crate::app::widgets::InputOptions {
-                        active: self.preview.is_some() || self.category_name_focused,
+                        active: {
+                            #[cfg(feature = "preview")]
+                            {
+                                self.preview.is_some() || self.category_name_focused
+                            }
+                            #[cfg(not(feature = "preview"))]
+                            {
+                                self.category_name_focused
+                            }
+                        },
                         ..Default::default()
                     },
                     Input::new(input_state)
@@ -3172,5 +3190,6 @@ const fn rule_kind_msg(kind: RuleKind) -> Msg {
         RuleKind::Classification => Msg::RulesKindClassification,
         RuleKind::Extraction => Msg::RulesKindExtraction,
         RuleKind::Privacy => Msg::RulesKindPrivacy,
+        RuleKind::PolicyCheck => Msg::P6RuleKind,
     }
 }

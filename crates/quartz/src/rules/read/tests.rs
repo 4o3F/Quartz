@@ -395,6 +395,10 @@ fn family_trees_reuse_evaluator_hashes_and_format_specific_fields() {
             RuleKind::Classification => &inputs.snapshot.hashes().classification,
             RuleKind::Extraction => &inputs.snapshot.hashes().extraction,
             RuleKind::Privacy => &inputs.snapshot.hashes().privacy,
+            RuleKind::PolicyCheck => inputs
+                .snapshot
+                .family_hash(domain::RuleKind::PolicyCheck)
+                .expect("policy family hash"),
         };
         assert_eq!(tree.effective_version, hash.as_str());
     }
@@ -512,4 +516,36 @@ fn text_exports_preserve_saved_headers_and_overlays_after_reopening() {
         .export_text(Fixture::export_request(key))
         .expect("restored header");
     assert_eq!(restored.text, first.text);
+}
+
+#[test]
+fn policy_check_tree_and_entries_expose_selectable_rule_identity() {
+    let mut fixture = Fixture::new();
+    fixture.run(RegistryCommand::Apply {
+        key: "user.policy".parse().expect("policy set key"),
+        file: "policy.toml".into(),
+        text: "format='quartz-rules/1'\n[set]\nkey='user.policy'\nkind='policy_check'\nname='Daily checks'\n[[rule]]\nid='first'\nlabel='First activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:00'}\n".into(),
+        base_version: 0,
+    });
+    let inputs = fixture.inputs();
+    let response = inputs
+        .tree(
+            RuleSetsTreeRequest {
+                kind: RuleKind::PolicyCheck,
+            },
+            inputs.versions(),
+        )
+        .expect("policy tree");
+    let node = response
+        .nodes
+        .iter()
+        .find(|node| node.key == "user.policy")
+        .expect("policy node");
+    assert_eq!(node.version, 1);
+    assert_eq!(node.name, "Daily checks");
+    let detail = fixture.get("user.policy", RuleView::Own);
+    let entry = detail.entries.first().expect("check entry");
+    assert_eq!(entry.content.id.as_deref(), Some("first"));
+    assert_eq!(entry.content.label.as_deref(), Some("First activity"));
+    assert_eq!(entry.state, RuleEntryState::Effective);
 }

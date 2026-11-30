@@ -282,7 +282,7 @@ impl AppShell {
             .child(format!(
                 "{} · {}",
                 self.deadline_time(pending.at),
-                if self.selfreg_view.preview.is_some() {
+                if self.selfreg_view.is_focus_preview() {
                     if index == 0 {
                         self.formatter.text(Msg::R6MonitorActivity)
                     } else {
@@ -320,6 +320,9 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
         let id = object_id(state);
+        #[cfg(not(feature = "preview"))]
+        let display_at = self.selfreg_view.display_at;
+        #[cfg(feature = "preview")]
         let display_at = self
             .selfreg_view
             .preview_task_at

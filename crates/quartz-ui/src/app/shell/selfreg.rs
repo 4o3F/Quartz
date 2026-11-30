@@ -17,7 +17,7 @@ use gpui_kit::{
     component::input::{InputEvent, InputState, TextareaState},
 };
 use quartz_protocol as wire;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Tab {
@@ -42,8 +42,17 @@ pub(super) enum PolicyPanel {
 #[derive(Debug, Default)]
 pub(super) struct View {
     pub tab: Tab,
+    #[cfg(feature = "preview")]
     pub preview: Option<crate::app::preview::FocusPreviewState>,
+    #[cfg(feature = "preview")]
     pub preview_task_at: Option<i64>,
+    #[cfg(feature = "preview")]
+    pub policy_preview_state: Option<crate::app::preview::PolicyPreviewState>,
+    pub settlement_completed: BTreeSet<wire::ProtocolObjectId>,
+    pub settlement_results: BTreeMap<wire::ProtocolObjectId, wire::PolicyCheckResult>,
+    pub rule_choices: Vec<(String, String, u32)>,
+    pub rule_choices_open: bool,
+    pub rule_choices_loading: bool,
     pub start_flyout: Option<wire::ProtocolObjectId>,
     pub menu: Option<wire::ProtocolObjectId>,
     pub policies: PoliciesPage,
@@ -74,6 +83,28 @@ pub(super) struct View {
     pub dirty: bool,
     pub save_together: bool,
 }
+impl View {
+    pub fn is_focus_preview(&self) -> bool {
+        #[cfg(feature = "preview")]
+        {
+            self.preview.is_some()
+        }
+        #[cfg(not(feature = "preview"))]
+        {
+            false
+        }
+    }
+    pub fn is_policy_preview(&self) -> bool {
+        #[cfg(feature = "preview")]
+        {
+            self.policy_preview_state.is_some()
+        }
+        #[cfg(not(feature = "preview"))]
+        {
+            false
+        }
+    }
+}
 #[derive(Debug)]
 pub(super) enum Write {
     Create(wire::FocusCreateRequest),
@@ -92,7 +123,7 @@ pub(super) enum Write {
     Settle(wire::PolicySettleRequest),
 }
 impl Write {
-    async fn execute(self, link: &Link) -> Result<wire::SelfregReceipt, LoadDataError> {
+    pub(super) async fn execute(self, link: &Link) -> Result<wire::SelfregReceipt, LoadDataError> {
         match self {
             Self::Create(r) => link.focus_create(r).await,
             Self::Archive(r) => link.focus_archive(r).await,
@@ -185,7 +216,10 @@ impl<F> AppShell<F> {
             self.close_policy_panel();
             return true;
         }
-        if self.selfreg_view.tab != Tab::Policies || self.selfreg_view.form.is_some() {
+        if self.selfreg_view.tab != Tab::Policies
+            || self.selfreg_view.form.is_some()
+            || self.selfreg_view.panel.is_some()
+        {
             return false;
         }
         let rows = &self.selfreg_view.policies.rows;
@@ -399,6 +433,13 @@ impl AppShell {
             .as_ref()
             .and_then(|h| h.events.last())
             .map(|e| e.id);
+        let policy_after = self
+            .selfreg_view
+            .policies
+            .history
+            .as_ref()
+            .and_then(|history| history.events.last())
+            .map(|event| event.id);
         let day = self
             .selfreg_view
             .review_day
@@ -412,7 +453,7 @@ impl AppShell {
         self.selfreg_view.loading = true;
         self.selfreg_view.error = None;
         cx.spawn(async move |this, cx| {
-            let result = load_page(&link, day, after).await;
+            let result = load_page(&link, day, after, policy_after).await;
             let _ = this.update(cx, |this, cx| {
                 if generation != this.selfreg_view.generation || !this.selfreg_visible() {
                     return;
@@ -438,6 +479,15 @@ impl AppShell {
                                 history.history_complete &= data.history.history_complete;
                             } else {
                                 this.selfreg.history = Some(data.history);
+                            }
+                            if policy_after.is_some()
+                                && let Some(history) = &mut this.selfreg_view.policies.history
+                            {
+                                history.events.extend(data.policy_history.events);
+                                history.version = data.policy_history.version;
+                                history.history_complete &= data.policy_history.history_complete;
+                            } else {
+                                this.selfreg_view.policies.history = Some(data.policy_history);
                             }
                             this.selfreg.review = Some(data.review);
                             this.finish_review_target();
@@ -571,6 +621,9 @@ impl AppShell {
                             this.selfreg_view.dirty = form.dirty();
                         } else if policy_commit {
                             this.selfreg_view.dirty = false;
+                            this.selfreg_view.form = None;
+                            this.selfreg_view.inputs.clear();
+                            this.selfreg_view.marker = None;
                         }
                         if this.selfreg_view.save_together {
                             let reservation_pending = matches!(&this.selfreg_view.form, Some(Form::Chain(form)) if (form.reservation == ReservationMode::None && form.reservation_existing) || (form.reservation != ReservationMode::None && form.reservation_definition().ok().as_ref() != form.reservation_original.as_ref()));
@@ -659,16 +712,21 @@ impl AppShell {
         self.selfreg_view.inputs.clear();
         self.selfreg_view.save_together = false;
         self.selfreg_view.marker = None;
-        if matches!(form, Form::Chain(_)) {
+        {
+            let textarea_field = if matches!(form, Form::Chain(_)) {
+                Field::Marker
+            } else {
+                Field::Description
+            };
             let input = cx.new(|cx| TextareaState::new(window, cx));
             input.update(cx, |input, cx| {
-                input.set_value(form.field(Field::Marker).to_owned(), window, cx)
+                input.set_value(form.field(textarea_field).to_owned(), window, cx)
             });
-            cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
+            cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change)
                     && let Some(form) = &mut this.selfreg_view.form
                 {
-                    form.set_field(Field::Marker, input.read(cx).value().to_string());
+                    form.set_field(textarea_field, input.read(cx).value().to_string());
                     this.selfreg_view.dirty = true;
                     this.selfreg_view.validation = None;
                     cx.notify();
@@ -942,12 +1000,14 @@ struct Data {
     tree: wire::PolicyTreeResponse,
     library: wire::PolicyLibraryResponse,
     review: wire::PolicyReviewResponse,
+    policy_history: wire::SelfregHistoryResponse,
     day: wire::SelfregLogicalDayView,
 }
 async fn load_page(
     link: &Link,
     day_value: wire::SelfregLogicalDayView,
     after: Option<wire::SelfregEventId>,
+    policy_after: Option<wire::SelfregEventId>,
 ) -> Result<Data, LoadDataError> {
     let mut chains = link
         .focus_chains(wire::FocusChainsRequest {
@@ -1013,6 +1073,28 @@ async fn load_page(
         history.events.extend(next.events);
         history.next = next.next;
     }
+    let mut policy_history = link
+        .policy_history(wire::PolicyHistoryRequest {
+            object: None,
+            after: policy_after,
+            limit: None,
+        })
+        .await?;
+    while let Some(after) = policy_history.next.take() {
+        let next = link
+            .policy_history(wire::PolicyHistoryRequest {
+                object: None,
+                after: Some(after),
+                limit: None,
+            })
+            .await?;
+        if next.version != policy_history.version {
+            return Err(LoadDataError::Stale);
+        }
+        policy_history.events.extend(next.events);
+        policy_history.history_complete &= next.history_complete;
+        policy_history.next = next.next;
+    }
     let review = link
         .policy_review(wire::PolicyReviewRequest {
             logical_day: day(&day_value),
@@ -1023,6 +1105,7 @@ async fn load_page(
         library.version,
         history.version,
         review.version,
+        policy_history.version,
     ]
     .iter()
     .any(|v| *v != chains.version)
@@ -1035,6 +1118,7 @@ async fn load_page(
         tree,
         library,
         review,
+        policy_history,
         day: day_value,
     })
 }

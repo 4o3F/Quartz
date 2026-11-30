@@ -114,6 +114,7 @@ impl ReadInputs {
             RuleKind::Classification => domain::RuleKind::Classification,
             RuleKind::Extraction => domain::RuleKind::Extraction,
             RuleKind::Privacy => domain::RuleKind::Privacy,
+            RuleKind::PolicyCheck => domain::RuleKind::PolicyCheck,
         }
     }
     fn tree(

@@ -4,7 +4,7 @@
 
 use quartz_i18n::MessageKey;
 
-/// Defines [`Msg`] with its catalog key and placeholders per variant.
+/// Defines [`Msg`] with its catalog key, feature gates and placeholders per variant.
 macro_rules! messages {
     ($($(#[$doc:meta])* $variant:ident => $key:literal $([$($arg:ident),+])?,)+) => {
         /// A translation the UI shows.
@@ -16,13 +16,13 @@ macro_rules! messages {
         impl Msg {
             /// Every message.
             #[cfg(test)]
-            pub(crate) const ALL: &[Self] = &[$(Self::$variant,)+];
+            pub(crate) const ALL: &[Self] = &[$($(#[$doc])* Self::$variant,)+];
 
             /// The catalog key.
             #[must_use]
             pub(crate) const fn key(self) -> MessageKey<'static> {
                 MessageKey::new(match self {
-                    $(Self::$variant => $key,)+
+                    $( $(#[$doc])* Self::$variant => $key,)+
                 })
             }
 
@@ -30,7 +30,7 @@ macro_rules! messages {
             #[must_use]
             pub(crate) const fn args(self) -> &'static [Arg] {
                 match self {
-                    $(Self::$variant => &[$($(Arg::$arg),+)?],)+
+                    $( $(#[$doc])* Self::$variant => &[$($(Arg::$arg),+)?],)+
                 }
             }
         }
@@ -38,6 +38,86 @@ macro_rules! messages {
 }
 
 messages! {
+    P6LitBodyUnknown => "policy_redesign.LitBodyUnknown",
+    P6TreeRootSummary => "policy_redesign.TreeRootSummary" [Count],
+    P6NotLitRootBody => "policy_redesign.NotLitRootBody",
+    P6RuleKind => "policy_redesign.RuleKind",
+    P6SaveToLibrary => "policy_redesign.SaveToLibrary",
+    P6ManualCheck => "policy_redesign.ManualCheck",
+    SelfregEvidenceDuration => "selfreg.page.evidence_duration" [Duration],
+    P6Settle => "policy_redesign.Settle",
+    P6EarlySettle => "policy_redesign.EarlySettle",
+    P6Lit => "policy_redesign.Lit",
+    P6TreeSummary => "policy_redesign.TreeSummary" [Count, Name],
+    P6LibraryHelp => "policy_redesign.LibraryHelp",
+    P6JoinReason => "policy_redesign.JoinReason",
+    P6LitTitle => "policy_redesign.LitTitle",
+    P6LitBody => "policy_redesign.LitBody" [Name],
+    P6NotLitTitle => "policy_redesign.NotLitTitle",
+    P6NotLitBody => "policy_redesign.NotLitBody" [Name],
+    P6Parent => "policy_redesign.Parent",
+    P6ParentSet => "policy_redesign.ParentSet",
+    P6TodayLit => "policy_redesign.TodayLit",
+    P6TodayPending => "policy_redesign.TodayPending",
+    P6TodayMet => "policy_redesign.TodayMet",
+    P6TodaySuggest => "policy_redesign.TodaySuggest",
+    P6Meta => "policy_redesign.Meta" [Value, Count],
+    P6Accumulated => "policy_redesign.Accumulated",
+    P6Days => "policy_redesign.Days",
+    P6LitOn => "policy_redesign.LitOn",
+    P6Children => "policy_redesign.Children",
+    P6ChildCount => "policy_redesign.ChildCount" [Count],
+    P6Root => "policy_redesign.Root",
+    P6Recent => "policy_redesign.Recent",
+    P6Pending => "policy_redesign.Pending",
+    P6EmptyTitle => "policy_redesign.EmptyTitle",
+    P6EmptyBody => "policy_redesign.EmptyBody",
+    P6SettleTitle => "policy_redesign.SettleTitle" [Value],
+    P6EarlyTitle => "policy_redesign.EarlyTitle",
+    P6SettleSubtitle => "policy_redesign.SettleSubtitle" [Count],
+    P6EarlySubtitle => "policy_redesign.EarlySubtitle" [Value, Count],
+    P6EarlyNotice => "policy_redesign.EarlyNotice",
+    P6Later => "policy_redesign.Later",
+    P6ConfirmSettle => "policy_redesign.ConfirmSettle",
+    P6Unselected => "policy_redesign.Unselected" [Name],
+    P6SuggestMet => "policy_redesign.SuggestMet",
+    P6SuggestUnknown => "policy_redesign.SuggestUnknown",
+    P6Evidence => "policy_redesign.Evidence" [Duration],
+    P6EvidenceMissing => "policy_redesign.EvidenceMissing",
+    P6Extinguish => "policy_redesign.Extinguish",
+    P6ExtinguishTitle => "policy_redesign.ExtinguishTitle",
+    P6ExtinguishBody => "policy_redesign.ExtinguishBody",
+    P6ExtinguishCount => "policy_redesign.ExtinguishCount" [Count],
+    P6Repreview => "policy_redesign.Repreview",
+    P6PreviewTime => "policy_redesign.PreviewTime" [Value],
+    P6Expired => "policy_redesign.Expired",
+    #[cfg(feature = "preview")]
+    P6Bed => "policy_redesign.Bed",
+    #[cfg(feature = "preview")]
+    P6Shower => "policy_redesign.Shower",
+    #[cfg(feature = "preview")]
+    P6Video => "policy_redesign.Video",
+    #[cfg(feature = "preview")]
+    P6Read => "policy_redesign.Read",
+    #[cfg(feature = "preview")]
+    P6BedDesc => "policy_redesign.BedDesc",
+    #[cfg(feature = "preview")]
+    P6VideoDesc => "policy_redesign.VideoDesc",
+    P6Kind => "policy_redesign.Kind",
+    P6KindHelp => "policy_redesign.KindHelp",
+    P6CheckMode => "policy_redesign.CheckMode",
+    P6ManualHelp => "policy_redesign.ManualHelp",
+    P6AutoHelp => "policy_redesign.AutoHelp",
+    P6SuggestionHelp => "policy_redesign.SuggestionHelp",
+    P6CheckRule => "policy_redesign.CheckRule",
+    P6RuleHelp => "policy_redesign.RuleHelp",
+    P6RecordedAs => "policy_redesign.RecordedAs",
+    P6RuleUpgrade => "policy_redesign.RuleUpgrade",
+    P6NewRule => "policy_redesign.NewRule",
+    P6ChooseRule => "policy_redesign.ChooseRule",
+    P6RuleLoading => "policy_redesign.RuleLoading",
+    P6EditTitle => "policy_redesign.EditTitle",
+
     R6MoreActions => "focus_redesign.MoreActions",
     R6StartTask => "focus_redesign.StartTask",
     R6SendSignal => "focus_redesign.SendSignal",
@@ -55,6 +135,7 @@ messages! {
     R6ReservationChain => "focus_redesign.ReservationChain" [Count],
 
     R6Minutes => "focus_redesign.Minutes",
+    #[cfg(feature = "preview")]
     R6BriefBody => "focus_redesign.BriefBody",
     R6GenerationLabel => "focus_redesign.GenerationLabel" [Value],
     R6HierarchyLabel => "focus_redesign.HierarchyLabel" [Count, Value],
@@ -73,25 +154,41 @@ messages! {
     R6StageOne => "focus_redesign.StageOne",
     R6StageTwo => "focus_redesign.StageTwo",
     R6PerCount => "focus_redesign.PerCount",
+    #[cfg(feature = "preview")]
     R6ReviewNode => "focus_redesign.ReviewNode",
+    #[cfg(feature = "preview")]
     R6ReviewRuling => "focus_redesign.ReviewRuling",
+    #[cfg(feature = "preview")]
     R6ReviewProtocol => "focus_redesign.ReviewProtocol",
+    #[cfg(feature = "preview")]
     R6Timer => "focus_redesign.Timer",
+    #[cfg(feature = "preview")]
     R6You => "focus_redesign.You",
+    #[cfg(feature = "preview")]
     R6PhoneRun => "focus_redesign.PhoneRun",
+    #[cfg(feature = "preview")]
     R6ReviewSettled => "focus_redesign.ReviewSettled",
+    #[cfg(feature = "preview")]
     R6PreviewSamples => "focus_redesign.PreviewSamples",
+    #[cfg(feature = "preview")]
     R6PreviewOtherApps => "focus_redesign.PreviewOtherApps",
 
     R6DiscardTitle => "focus_redesign.DiscardTitle",
     R6DiscardBody => "focus_redesign.DiscardBody" [Name],
     R6CopyHelp => "focus_redesign.CopyHelp",
+    #[cfg(feature = "preview")]
     R6DeepRitual => "focus_redesign.DeepRitual",
+    #[cfg(feature = "preview")]
     R6RunRitual => "focus_redesign.RunRitual",
+    #[cfg(feature = "preview")]
     R6Vocabulary => "focus_redesign.Vocabulary",
+    #[cfg(feature = "preview")]
     R6WordsRitual => "focus_redesign.WordsRitual",
+    #[cfg(feature = "preview")]
     R6MdnPrecedent => "focus_redesign.MdnPrecedent",
+    #[cfg(feature = "preview")]
     R6AdvisorPrecedent => "focus_redesign.AdvisorPrecedent",
+    #[cfg(feature = "preview")]
     R6FocusGoal => "focus_redesign.FocusGoal",
     R6OperationFailed => "focus_redesign.OperationFailed",
     R6CheckRetry => "focus_redesign.CheckRetry",
@@ -123,8 +220,11 @@ messages! {
     R6Handled => "focus_redesign.Handled",
     R6PreviewExpired => "focus_redesign.PreviewExpired",
     R6PreviewAgain => "focus_redesign.PreviewAgain",
+    #[cfg(feature = "preview")]
     R6GoalFixture => "focus_redesign.GoalFixture",
+    #[cfg(feature = "preview")]
     R6Assault => "focus_redesign.Assault",
+    #[cfg(feature = "preview")]
     R6PrecedentFixture => "focus_redesign.PrecedentFixture",
     R6Basics => "focus_redesign.Basics",
     R6RitualHelp => "focus_redesign.RitualHelp",
@@ -172,6 +272,7 @@ messages! {
     RulesImportPreview => "rules.import.preview",
     RulesHiddenAppCount => "rules.unclassified.hidden_count" [Count],
     RulesUnclassifiedComputing => "rules.unclassified.computing" [Value, Count],
+    #[cfg(feature = "preview")]
     RulesUnclassifiedPartial => "rules.unclassified.partial",
 
     RulesPreviewActive => "rules.preview.active",
@@ -230,7 +331,6 @@ messages! {
     AdjudicateScopeCategory => "selfreg.adjudicate.scope_category",
 
     SelfregEarlySettleAction => "selfreg.page.early_settle_action",
-    SelfregParentSelected => "selfreg.page.parent_selected",
     SelfregFormMarkerError => "selfreg.page.form_marker_error",
     SelfregPhaseReady => "selfreg.focus.ready",
     SelfregPhaseRunning => "selfreg.focus.running",
@@ -261,7 +361,6 @@ messages! {
     SelfregSourceMonitor => "selfreg.page.source_monitor",
     SelfregSourceExternal => "selfreg.page.source_external",
     SelfregSourceUser => "selfreg.page.source_user",
-    SelfregDefinition => "selfreg.page.definition",
     SelfregFormName => "selfreg.page.form_name",
     SelfregFormMarker => "selfreg.page.form_marker",
     SelfregFormDuration => "selfreg.page.form_duration",
@@ -278,19 +377,9 @@ messages! {
     SelfregStageOne => "selfreg.page.stage_one",
     SelfregStageTwo => "selfreg.page.stage_two",
     SelfregPerCount => "selfreg.page.per_count",
-    SelfregSaveReservation => "selfreg.page.save_reservation",
-    SelfregSaveChainFirst => "selfreg.page.save_chain_first",
     SelfregFormDescription => "selfreg.page.form_description",
     SelfregFormRuleError => "selfreg.page.form_rule_error",
     SelfregNewPolicy => "selfreg.page.new_policy",
-    SelfregEvaluate => "selfreg.page.evaluate",
-    SelfregDailyLimit => "selfreg.policy.daily_limit",
-    SelfregTreeTitle => "selfreg.page.tree_title",
-    SelfregRoot => "selfreg.page.root",
-    SelfregEmptyPolicies => "selfreg.page.empty_policies",
-    SelfregInternalized => "selfreg.page.internalized" [Count],
-    SelfregSuggestion => "selfreg.policy.suggestion",
-    SelfregExtinguish => "selfreg.page.extinguish",
     SelfregParent => "selfreg.page.parent",
     SelfregLibrary => "selfreg.page.library",
     SelfregJoinTree => "selfreg.page.join_tree",
@@ -300,16 +389,7 @@ messages! {
     SelfregManual => "selfreg.page.manual",
     SelfregAutomatic => "selfreg.page.automatic",
     SelfregAutomaticSuggestion => "selfreg.page.automatic_suggestion",
-    SelfregRuleName => "selfreg.page.rule_name",
-    SelfregRuleVersion => "selfreg.page.rule_version",
     SelfregSavePolicy => "selfreg.page.save_policy",
-    SelfregExtinguishTitle => "selfreg.page.extinguish_title",
-    SelfregExtinguishExplanation => "selfreg.page.extinguish_explanation",
-    SelfregSettlementTitle => "selfreg.page.settlement_title",
-    SelfregExplicitConfirmation => "selfreg.page.explicit_confirmation",
-    SelfregEarlySettlement => "selfreg.page.early_settlement",
-    SelfregEvidenceDuration => "selfreg.page.evidence_duration" [Duration],
-    SelfregEvidenceUnknown => "selfreg.page.evidence_unknown",
     SelfregSatisfied => "selfreg.policy.satisfied",
     SelfregUnsatisfied => "selfreg.policy.unsatisfied",
     SelfregUnknown => "selfreg.policy.unknown",
@@ -813,11 +893,17 @@ messages! {
     WeekSharesNote => "week.shares.note",
     WeekTimeout => "week.timeout",
     TodayAnnotationsSubtitle => "today.annotations.subtitle" [Value, Count],
+    #[cfg(feature = "preview")]
     PreviewAnnotationLunch => "preview.annotation.lunch",
+    #[cfg(feature = "preview")]
     PreviewAnnotationDiscussion => "preview.annotation.discussion",
+    #[cfg(feature = "preview")]
     PreviewAnnotationTalk => "preview.annotation.talk",
+    #[cfg(feature = "preview")]
     PreviewAnnotationReboot => "preview.annotation.reboot",
+    #[cfg(feature = "preview")]
     PreviewCategoryBrowsing => "preview.category.browsing",
+    #[cfg(feature = "preview")]
     PreviewAnnotationReading => "preview.annotation.reading",
     WeekThisWeek => "week.this_week",
     WeekTotal => "week.total" [Duration],
@@ -862,7 +948,9 @@ messages! {
     SelfregSecretSaved => "settings.selfreg.sources.secret_saved",
     SelfregSecretClose => "settings.selfreg.sources.secret_close",
     PreviewSelfregDeepWork => "preview.selfreg.deep_work",
+    #[cfg(feature = "preview")]
     PreviewSelfregRun => "preview.selfreg.run",
+    #[cfg(feature = "preview")]
     PreviewSelfregSource => "preview.selfreg.source",
     SettingsGroupGeneral => "settings.group.general",
     SettingsLoadFailedTitle => "settings.load_failed.title",

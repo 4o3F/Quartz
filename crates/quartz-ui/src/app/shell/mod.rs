@@ -537,10 +537,12 @@ impl AppShell {
             && self.rules.category_editor().is_some())
             || self.details.is_some()
             || self.annotation_editor.is_panel_open()
-            || (self.page == Page::SelfReg
-                && matches!(self.selfreg_view.form, Some(selfreg::Form::Chain(_))))
+            || (self.page == Page::SelfReg && self.selfreg_view.form.is_some())
             || self.adjudication_open()
-            || self.selfreg_view.panel.is_some()
+            || matches!(
+                self.selfreg_view.panel,
+                Some(selfreg::PolicyPanel::Settle(_))
+            )
             || self.page == Page::Settings
                 && matches!(
                     self.selfreg_settings.dialog,
@@ -721,6 +723,9 @@ impl AppShell {
             }
             if page == Page::SelfReg {
                 self.open_selfreg_page(cx);
+                if matches!(self.selfreg_view.form, Some(selfreg::Form::Policy(_))) {
+                    self.load_policy_rule_choices(cx);
+                }
             }
             if page == Page::Settings {
                 self.open_settings_page(cx);
@@ -847,7 +852,14 @@ impl Render for AppShell {
             && matches!(self.selfreg_view.form, Some(selfreg::Form::Chain(_)))
         {
             Some(self.render_chain_panel(&ui, layout.panel, cx))
-        } else if self.selfreg_view.panel.is_some() {
+        } else if self.page == Page::SelfReg
+            && matches!(self.selfreg_view.form, Some(selfreg::Form::Policy(_)))
+        {
+            Some(self.render_policy_form_panel(&ui, layout.panel, cx))
+        } else if matches!(
+            self.selfreg_view.panel,
+            Some(selfreg::PolicyPanel::Settle(_))
+        ) {
             self.render_policy_panel(&ui, layout.panel, cx)
         } else if self.adjudication_open() {
             Some(self.render_adjudicate_panel(&ui, layout.panel, cx))
@@ -923,7 +935,7 @@ impl Render for AppShell {
                 }
                 if event.keystroke.key == "escape"
                     && this.page == Page::SelfReg
-                    && matches!(this.selfreg_view.form, Some(selfreg::Form::Chain(_)))
+                    && this.selfreg_view.form.is_some()
                 {
                     this.cancel_chain_form(cx);
                     cx.stop_propagation();
@@ -1043,6 +1055,7 @@ impl Render for AppShell {
             .children(self.render_rules_menu(&ui, cx).map(deferred))
             .children(self.render_settings_dialog(&ui, cx).map(deferred))
             .children(self.render_focus_dialog(&ui, cx).map(deferred))
+            .children(self.render_policy_dialog(&ui, cx).map(deferred))
             .children(
                 (!source_panel)
                     .then(|| self.render_source_dialog(&ui, layout.panel, window, cx))
@@ -1083,6 +1096,10 @@ impl AppShell {
                     if !this.selfreg_view.busy {
                         this.close_policy_panel();
                         cx.notify();
+                    }
+                } else if this.page == Page::SelfReg && this.selfreg_view.form.is_some() {
+                    if !this.selfreg_view.busy {
+                        this.cancel_chain_form(cx);
                     }
                 } else if this.adjudication_open() {
                     this.close_review(window, cx);

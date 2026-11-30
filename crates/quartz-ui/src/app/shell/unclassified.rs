@@ -325,6 +325,7 @@ impl AppShell {
                     Arg::Count.with(&current.total.to_string()),
                 ],
             );
+            #[cfg(feature = "preview")]
             let caption = if self
                 .preview
                 .as_ref()
@@ -356,25 +357,30 @@ impl AppShell {
                 ))
         });
         let body = match self.unclassified.state() {
-            LoadState::Loading => match self
-                .preview
-                .as_ref()
-                .and_then(|preview| preview.unclassified_partial.as_ref())
-            {
-                Some(list) => self
-                    .render_unclassified_list(ui, list, cx)
-                    .into_any_element(),
-                None => div()
-                    .flex()
-                    .flex_col()
-                    .gap(space.xs)
-                    .children((0..SKELETON_UNCLASSIFIED_ROWS).map(|_| {
-                        ui.skeleton_block(SkeletonTone::Subtle)
-                            .h(px(SKELETON_UNCLASSIFIED_HEIGHT))
-                            .w_full()
-                    }))
-                    .into_any_element(),
-            },
+            LoadState::Loading => {
+                #[cfg(not(feature = "preview"))]
+                let partial: Option<&crate::model::UnclassifiedList> = None;
+                #[cfg(feature = "preview")]
+                let partial = self
+                    .preview
+                    .as_ref()
+                    .and_then(|preview| preview.unclassified_partial.as_ref());
+                match partial {
+                    Some(list) => self
+                        .render_unclassified_list(ui, list, cx)
+                        .into_any_element(),
+                    None => div()
+                        .flex()
+                        .flex_col()
+                        .gap(space.xs)
+                        .children((0..SKELETON_UNCLASSIFIED_ROWS).map(|_| {
+                            ui.skeleton_block(SkeletonTone::Subtle)
+                                .h(px(SKELETON_UNCLASSIFIED_HEIGHT))
+                                .w_full()
+                        }))
+                        .into_any_element(),
+                }
+            }
             LoadState::Failed(error) => self
                 .render_rules_error_block(
                     ui,

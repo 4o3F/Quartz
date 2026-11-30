@@ -16,13 +16,14 @@ pub use preview::{
     RulePreviewTotals, RulesPreviewRequest, RulesPreviewResponse, ValidatePreviewDatesError,
 };
 
-/// Rule families available to the M4 editor.
+/// Rule families available to the editor and policy check selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleKind {
     Classification,
     Extraction,
     Privacy,
+    PolicyCheck,
 }
 /// Contents authored in a set or the resolved root tree containing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

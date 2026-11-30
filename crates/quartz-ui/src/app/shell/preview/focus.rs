@@ -334,9 +334,223 @@ fn fixture_focus_chains(
     Ok(chains)
 }
 
+impl AppShell {
+    pub(super) fn configure_policy_preview(
+        &mut self,
+        state: PreviewState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::app::preview::PolicyPreviewState as Policy;
+        use crate::app::shell::selfreg::{Evaluation, PolicyForm, PolicyPanel, Tab};
+        let PreviewState::Policy(state) = state else {
+            return;
+        };
+        self.selfreg_view.tab = Tab::Policies;
+        self.selfreg_view.policy_preview_state = Some(state);
+        self.selfreg_view.loaded_version = Some(wire::SelfregVersion(1));
+        self.selfreg_view.instance = Some(wire::InstanceId("preview".into()));
+        self.selfreg.chains.clear();
+        let Ok(today) = serde_json::from_value::<wire::SelfregLogicalDayView>(
+            serde_json::json!({"date":"2026-11-16","start_utc_ms":86400000,"end_utc_ms":172800000}),
+        ) else {
+            return;
+        };
+        let Ok(yesterday) = serde_json::from_value::<wire::SelfregLogicalDayView>(
+            serde_json::json!({"date":"2026-11-15","start_utc_ms":0,"end_utc_ms":86400000}),
+        ) else {
+            return;
+        };
+        if let Some(snapshot) = &mut self.selfreg.snapshot {
+            snapshot.logical_day = today.clone();
+        }
+        self.selfreg_view.review_day = Some(if state == Policy::SettleEarly {
+            today.clone()
+        } else {
+            yesterday.clone()
+        });
+        let Ok(policies) = fixture_policy_states(self.formatter) else {
+            return;
+        };
+        self.selfreg_view.policies.version = wire::SelfregVersion(1);
+        self.selfreg_view.policies.lit_today = !matches!(state, Policy::NotLit | Policy::Empty);
+        self.selfreg_view.policies.library = policies.clone();
+        if let Some(policy) = self.selfreg_view.policies.library.last_mut() {
+            policy.definition.evaluation = wire::PolicyEvaluationModeView::Manual;
+        }
+        if state != Policy::Empty {
+            self.selfreg_view.policies.rows = policies
+                .iter()
+                .take(3)
+                .enumerate()
+                .map(|(index, p)| wire::PolicyTreeRow {
+                    policy: p.clone(),
+                    depth: u32::try_from(index).unwrap_or(0),
+                })
+                .collect();
+        }
+        self.selfreg_view.parent = policies.first().map(|p| p.definition.id.clone());
+        self.selfreg_view.tree_selected = self.selfreg_view.parent.clone();
+        let suggestions: Vec<wire::PolicySuggestion> = policies.iter().skip(2).filter_map(|p| serde_json::from_value(serde_json::json!({"policy":p.definition.id,"configuration_version":1,"check":null,"logical_day":today,"result":if p.internalized_days==7 {"satisfied"} else {"unknown"},"evidence":{"first_fact":null,"last_fact":null,"duration_ms":0,"active_time":null},"unknown":if p.internalized_days==3 {vec!["missing"]} else {vec![]}})).ok()).collect();
+        self.selfreg_view.policies.suggestions = suggestions;
+        self.selfreg.review = Some(wire::PolicyReviewResponse {
+            logical_day: yesterday,
+            policies: policies
+                .iter()
+                .enumerate()
+                .map(|(index, p)| wire::PolicyReviewEntry {
+                    policy: p.clone(),
+                    result: if index == 1 {
+                        wire::PolicyCheckResult::Satisfied
+                    } else {
+                        wire::PolicyCheckResult::Unknown
+                    },
+                    suggestions: vec![],
+                })
+                .collect(),
+            version: wire::SelfregVersion(1),
+            history_complete: true,
+        });
+        match state {
+            Policy::Settle | Policy::SettleEarly => {
+                if let Some(p) = policies.first() {
+                    self.selfreg_view.panel = Some(PolicyPanel::Settle(p.definition.id.clone()));
+                }
+                for p in policies.iter().skip(1) {
+                    self.selfreg_view.settlement_results.insert(
+                        p.definition.id.clone(),
+                        if p.internalized_days == 3 {
+                            wire::PolicyCheckResult::Unknown
+                        } else {
+                            wire::PolicyCheckResult::Satisfied
+                        },
+                    );
+                }
+            }
+            Policy::Extinguish | Policy::ExtinguishExpired => {
+                if let Some(p) = policies.get(1) {
+                    self.selfreg_view.panel =
+                        Some(PolicyPanel::Extinguish(p.definition.id.clone()));
+                    self.selfreg_view.policies.accept_preview(
+                        p.definition.id.clone(),
+                        wire::PolicyPreviewExtinguishResponse {
+                            token: wire::SelfregPreviewToken("preview".into()),
+                            policies: policies
+                                .iter()
+                                .skip(1)
+                                .take(2)
+                                .map(|p| p.definition.id.clone())
+                                .collect(),
+                            version: wire::SelfregVersion(1),
+                        },
+                        selfreg::now()
+                            - if state == Policy::ExtinguishExpired {
+                                600_000
+                            } else {
+                                0
+                            },
+                    );
+                }
+            }
+            Policy::Form => {
+                if let Some(p) = policies.get(2) {
+                    let mut form = PolicyForm::new(p.definition.id.clone());
+                    form.name = self.formatter.text(Msg::P6Video);
+                    form.description = self.formatter.text(Msg::P6VideoDesc);
+                    form.evaluation = Evaluation::Suggestion;
+                    form.rule_name = "user.study-sites/study-video-portals".into();
+                    form.rule_version = "3".into();
+                    self.selfreg_view.rule_choices = vec![(
+                        "Study video portals · Study sites v3".into(),
+                        form.rule_name.clone(),
+                        3,
+                    )];
+                    self.show_selfreg_form(Form::Policy(form), window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn fixture_policy_states(
+    formatter: Formatter,
+) -> Result<Vec<wire::PolicyState>, serde_json::Error> {
+    let fixtures = [
+        (Msg::P6Bed, Msg::P6BedDesc, "passive", 41),
+        (Msg::P6Shower, Msg::P6Shower, "semi_passive", 12),
+        (Msg::P6Video, Msg::P6VideoDesc, "passive", 7),
+        (Msg::P6Read, Msg::P6Read, "active", 3),
+    ];
+    let mut policies = Vec::new();
+    for (index, (name, description, kind, days)) in fixtures.into_iter().enumerate() {
+        let id = format!("00000000-0000-4000-8000-{:012}", index + 101);
+        let evaluation = if index >= 2 {
+            serde_json::json!({"kind":"automatic_suggestion","check":{"full_name":"user.study-sites/study-video-portals","version":3}})
+        } else {
+            serde_json::json!({"kind":"manual"})
+        };
+        let policy = serde_json::from_value::<wire::PolicyState>(
+            serde_json::json!({"definition":{"version":1,"id":id,"name":formatter.text(name),"description":formatter.text(description),"kind":kind,"evaluation":evaluation},"configuration_version":1,"generation":1,"parent":if index > 0 && index < 3 { Some(format!("00000000-0000-4000-8000-{:012}",index+100)) } else {None},"lit":index<3,"archived":false,"internalized_days":days}),
+        );
+        let policy = policy?;
+        policies.push(policy);
+    }
+    Ok(policies)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn policy_fixtures_preserve_tree_library_counts_and_rule_versions() {
+        for language in [
+            quartz_i18n::Language::SimplifiedChinese,
+            quartz_i18n::Language::English,
+        ] {
+            let policies =
+                fixture_policy_states(Formatter::new(language)).expect("valid policy fixtures");
+            let [root, shower, video, reading] = policies.as_slice() else {
+                panic!("four policy fixtures");
+            };
+            assert_eq!(
+                policies
+                    .iter()
+                    .map(|p| p.internalized_days)
+                    .collect::<Vec<_>>(),
+                [41, 12, 7, 3]
+            );
+            assert_eq!(policies.iter().filter(|p| p.lit).count(), 3);
+            assert_eq!(shower.parent.as_ref(), Some(&root.definition.id));
+            assert_eq!(video.parent.as_ref(), Some(&shower.definition.id));
+            assert!(!reading.lit);
+            let wire::PolicyEvaluationModeView::AutomaticSuggestion { check } =
+                &video.definition.evaluation
+            else {
+                panic!("automatic suggestion fixture");
+            };
+            assert_eq!(check.full_name, "user.study-sites/study-video-portals");
+            assert_eq!(check.version.get(), 3);
+        }
+    }
+    #[test]
+    fn policy_scenarios_parse_into_distinct_fixture_states() {
+        use crate::app::preview::PolicyPreviewState as Policy;
+        let cases = [
+            ("policy", Policy::Normal),
+            ("policy-not-lit", Policy::NotLit),
+            ("policy-settle", Policy::Settle),
+            ("policy-settle-early", Policy::SettleEarly),
+            ("policy-extinguish", Policy::Extinguish),
+            ("policy-extinguish-expired", Policy::ExtinguishExpired),
+            ("policy-form", Policy::Form),
+            ("policy-empty", Policy::Empty),
+        ];
+        for (name, state) in cases {
+            let parsed = name.parse::<PreviewState>().expect("policy scenario");
+            assert_eq!(parsed, PreviewState::Policy(state));
+        }
+    }
     #[test]
     fn focus_fixtures_keep_reservations_attached_and_pending_targets_valid() {
         for language in [

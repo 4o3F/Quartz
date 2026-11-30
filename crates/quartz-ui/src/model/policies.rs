@@ -9,6 +9,7 @@ pub(crate) struct PoliciesPage {
     pub suggestions: Vec<wire::PolicySuggestion>,
     pub review: Option<wire::PolicyReviewResponse>,
     pub loading: bool,
+    pub history: Option<wire::SelfregHistoryResponse>,
     preview: Option<ExtinguishPreview>,
 }
 #[derive(Debug)]
@@ -18,6 +19,74 @@ struct ExtinguishPreview {
     requested_at: i64,
 }
 impl PoliciesPage {
+    pub fn latest_activation(
+        &self,
+        policy: &wire::ProtocolObjectId,
+    ) -> Option<&wire::SelfregEventRecord> {
+        self.history.as_ref()?.events.iter().rev().find(|event| {
+            event.object == *policy
+                && event
+                    .payload
+                    .data
+                    .pointer("/event/kind")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("policy_lit")
+        })
+    }
+    pub fn result_on(
+        &self,
+        policy: &wire::ProtocolObjectId,
+        date: wire::LocalDate,
+    ) -> Option<wire::PolicyCheckResult> {
+        let event = self.history.as_ref()?.events.iter().rev().find(|event| {
+            event.object == *policy
+                && event.logical_day.date == date
+                && matches!(
+                    event
+                        .payload
+                        .data
+                        .pointer("/event/kind")
+                        .and_then(serde_json::Value::as_str),
+                    Some("policy_settled" | "settlement_deferred")
+                )
+        })?;
+        match event
+            .payload
+            .data
+            .pointer("/event/result")
+            .and_then(serde_json::Value::as_str)
+        {
+            Some("satisfied") => Some(wire::PolicyCheckResult::Satisfied),
+            Some("unsatisfied") => Some(wire::PolicyCheckResult::Unsatisfied),
+            _ => Some(wire::PolicyCheckResult::Unknown),
+        }
+    }
+    pub fn recent_results(
+        &self,
+        policy: &wire::ProtocolObjectId,
+        today: wire::LocalDate,
+    ) -> Vec<u8> {
+        (0..14)
+            .map(|index| {
+                let date = today
+                    .checked_sub(jiff::Span::new().days(i64::from(13 - index)))
+                    .ok();
+                match date.and_then(|date| self.result_on(policy, date)) {
+                    Some(wire::PolicyCheckResult::Satisfied) => 0,
+                    Some(wire::PolicyCheckResult::Unsatisfied) => 1,
+                    Some(wire::PolicyCheckResult::Unknown) => 2,
+                    None if self
+                        .history
+                        .as_ref()
+                        .is_some_and(|history| !history.history_complete) =>
+                    {
+                        2
+                    }
+                    None => 3,
+                }
+            })
+            .collect()
+    }
     pub fn apply_tree(&mut self, tree: wire::PolicyTreeResponse) {
         if tree.version < self.version {
             return;
@@ -59,12 +128,15 @@ impl PoliciesPage {
             .as_ref()
             .map(|p| p.response.policies.as_slice())
     }
+    pub fn preview_requested_at(&self) -> Option<i64> {
+        self.preview.as_ref().map(|preview| preview.requested_at)
+    }
     pub fn can_extinguish(&self, policy: &wire::ProtocolObjectId, now: i64) -> bool {
         self.preview.as_ref().is_some_and(|p| {
             &p.policy == policy
                 && p.response.version == self.version
                 && now >= p.requested_at
-                && now.saturating_sub(p.requested_at) < 600_000
+                && now.saturating_sub(p.requested_at) < 300_000
         })
     }
     pub fn extinguish_request(
@@ -77,7 +149,7 @@ impl PoliciesPage {
         if &preview.policy != policy
             || preview.response.version != self.version
             || now < preview.requested_at
-            || now.saturating_sub(preview.requested_at) >= 600_000
+            || now.saturating_sub(preview.requested_at) >= 300_000
         {
             return None;
         }
@@ -99,6 +171,87 @@ impl PoliciesPage {
 mod tests {
     use super::*;
     #[test]
+    fn policy_history_uses_the_latest_result_for_each_day() {
+        let object: wire::ProtocolObjectId = "00000000-0000-4000-8000-000000000001"
+            .parse()
+            .expect("policy id");
+        let date: wire::LocalDate = "2026-11-16".parse().expect("day");
+        let event = |id, kind, result| {
+            serde_json::from_value::<wire::SelfregEventRecord>(serde_json::json!({
+            "id": id, "object": object, "kind": kind, "at": id,
+            "logical_day":{"date":"2026-11-16","start_utc_ms":0,"end_utc_ms":86400000},
+            "configuration_version":1,"generation":1,"source":{"kind":"user"},"evidence":{"kind":"none"},
+            "payload":{"version":1,"data":{"protocol":"rsip","event":{"kind":kind,"result":result}}}
+        })).expect("policy event")
+        };
+        let mut page = PoliciesPage {
+            history: Some(wire::SelfregHistoryResponse {
+                events: vec![
+                    event(1, "policy_lit", "pending"),
+                    event(2, "policy_settled", "satisfied"),
+                    event(3, "policy_settled", "unsatisfied"),
+                ],
+                next: None,
+                version: wire::SelfregVersion(3),
+                history_complete: true,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            page.latest_activation(&object).expect("activation").id,
+            wire::SelfregEventId(1)
+        );
+        assert_eq!(
+            page.result_on(&object, date),
+            Some(wire::PolicyCheckResult::Unsatisfied)
+        );
+        let results = page.recent_results(&object, date);
+        assert_eq!(results.len(), 14);
+        assert_eq!(results.last(), Some(&1));
+        assert!(results.iter().take(13).all(|state| *state == 3));
+        if let Some(history) = &mut page.history {
+            history.history_complete = false;
+        }
+        assert!(
+            page.recent_results(&object, date)
+                .iter()
+                .take(13)
+                .all(|state| *state == 2)
+        );
+    }
+    #[test]
+    fn extinguish_preview_expires_at_five_minutes_and_rejects_clock_rollback() {
+        let policy = "00000000-0000-4000-8000-000000000001"
+            .parse()
+            .expect("policy id");
+        let uuid: wire::SelfregRequestUuid = "00000000-0000-4000-8000-000000000002"
+            .parse()
+            .expect("request id");
+        let mut page = PoliciesPage::default();
+        assert!(page.accept_preview(
+            policy,
+            wire::PolicyPreviewExtinguishResponse {
+                token: wire::SelfregPreviewToken("ticket".into()),
+                policies: vec!["00000000-0000-4000-8000-000000000001".parse().expect("policy id")],
+                version: wire::SelfregVersion(0)
+            },
+            100
+        ));
+        let policy = page
+            .preview_policies()
+            .expect("affected policies")
+            .first()
+            .expect("root policy");
+        assert!(!page.can_extinguish(policy, 99));
+        assert!(page.can_extinguish(policy, 300_099));
+        assert!(
+            page.extinguish_request(uuid.clone(), policy, 300_099)
+                .is_some()
+        );
+        assert!(!page.can_extinguish(policy, 300_100));
+        assert!(page.extinguish_request(uuid, policy, 300_100).is_none());
+    }
+    #[test]
     fn daily_limit_and_versioned_preview() {
         let mut page = PoliciesPage {
             lit_today: true,
@@ -115,9 +268,11 @@ mod tests {
             version: wire::SelfregVersion(0),
         };
         assert!(page.accept_preview(policy.clone(), response, 100));
-        let uuid = "00000000-0000-4000-8000-000000000002".parse().expect("id");
+        let uuid: wire::SelfregRequestUuid =
+            "00000000-0000-4000-8000-000000000002".parse().expect("id");
         assert!(page.extinguish_request(uuid, &policy, 101).is_some());
-        let uuid = "00000000-0000-4000-8000-000000000002".parse().expect("id");
+        let uuid: wire::SelfregRequestUuid =
+            "00000000-0000-4000-8000-000000000002".parse().expect("id");
         assert!(page.extinguish_request(uuid, &policy, 600_100).is_none());
     }
     #[test]

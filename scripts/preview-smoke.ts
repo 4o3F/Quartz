@@ -1,5 +1,14 @@
-// Exercise the focus and ruling debug render paths without showing a window or taking screenshots.
+// Exercise the focus, policy and ruling debug render paths without showing a window or taking screenshots.
 const scenarios = [
+  "policy",
+  "policy-not-lit",
+  "policy-settle",
+  "policy-settle-early",
+  "policy-extinguish",
+  "policy-extinguish-expired",
+  "policy-form",
+  "policy-empty",
+
   "selfreg",
   "selfreg-start",
   "selfreg-chain-form",

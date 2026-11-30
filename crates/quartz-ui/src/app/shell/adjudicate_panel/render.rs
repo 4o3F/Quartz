@@ -83,7 +83,7 @@ impl AppShell {
                     self.formatter.text(Msg::R6CheckRetry),
                 ));
             }
-            let summary = if self.selfreg_view.preview.is_some() {
+            let summary = if self.selfreg_view.is_focus_preview() {
                 self.formatter.text(Msg::R6Incident)
             } else {
                 format!(
@@ -149,7 +149,7 @@ impl AppShell {
                     ),
                     (
                         self.formatter.text(Msg::R6Category),
-                        if self.selfreg_view.preview.is_some() {
+                        if self.selfreg_view.is_focus_preview() {
                             self.formatter.text(Msg::R6Entertainment)
                         } else {
                             ready
@@ -178,7 +178,7 @@ impl AppShell {
                     ),
                 ] {
                     let value = if label == self.formatter.text(Msg::R6Category) {
-                        let color = if self.selfreg_view.preview.is_some() {
+                        let color = if self.selfreg_view.is_focus_preview() {
                             crate::model::BuiltinCategory::Entertainment.default_color()
                         } else {
                             ready
@@ -726,7 +726,8 @@ impl AppShell {
                     ))],
                 ),
             );
-            if self.selfreg_view.preview.is_some() {
+            #[cfg(feature = "preview")]
+            if self.selfreg_view.is_focus_preview() {
                 for row in self.formatter.text(Msg::R6PreviewSamples).lines() {
                     let mut parts = row.split(" · ");
                     let date = parts.next().unwrap_or_default();

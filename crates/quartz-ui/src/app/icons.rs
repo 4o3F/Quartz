@@ -225,6 +225,13 @@ fluent_icons! {
 /// Fluent glyphs used by `docs/design/redesign/src/quartz/docs/components.tsx`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DesignIcon {
+    Branch,
+    TreeDeciduous,
+    Lightbulb,
+    QuestionCircle,
+    Circle,
+    ArrowRight,
+
     Hand,
     CursorClick,
     ZoomOut,
@@ -327,6 +334,67 @@ impl AssetSource for AppAssets {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
         match path {
+            "fluent/Branch-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Branch-16-regular.svg"
+                ))));
+            }
+            "fluent/Branch-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Branch-20-regular.svg"
+                ))));
+            }
+            "fluent/TreeDeciduous-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/TreeDeciduous-16-regular.svg"
+                ))));
+            }
+            "fluent/TreeDeciduous-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/TreeDeciduous-20-regular.svg"
+                ))));
+            }
+            "fluent/Lightbulb-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Lightbulb-16-regular.svg"
+                ))));
+            }
+            "fluent/Lightbulb-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Lightbulb-20-regular.svg"
+                ))));
+            }
+            "fluent/QuestionCircle-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/QuestionCircle-16-regular.svg"
+                ))));
+            }
+            "fluent/QuestionCircle-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/QuestionCircle-20-regular.svg"
+                ))));
+            }
+            "fluent/Circle-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Circle-16-regular.svg"
+                ))));
+            }
+            "fluent/Circle-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/Circle-20-regular.svg"
+                ))));
+            }
+            "fluent/ArrowRight-16-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/ArrowRight-16-regular.svg"
+                ))));
+            }
+            "fluent/ArrowRight-20-regular.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/icons/ArrowRight-20-regular.svg"
+                ))));
+            }
+
             "quartz/ProgressTrack.svg" => {
                 return Ok(Some(Cow::Borrowed(include_bytes!(
                     "../../assets/icons/ProgressTrack.svg"
