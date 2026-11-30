@@ -73,6 +73,7 @@ impl SelfregSettingsCard {
         self.saving = false;
         self.error = None;
         if values.enabled == wire::SelfregEnabled::Disabled {
+            self.source_version = wire::SelfregVersion::default();
             self.conflicted = false;
             self.sources.clear();
             self.force_close_dialog();

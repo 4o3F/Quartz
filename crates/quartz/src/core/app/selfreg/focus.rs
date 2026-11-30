@@ -20,7 +20,8 @@ use std::{
 };
 
 const MAX_PRECEDENT_TEXT_CHARS: usize = 2000;
-const MAX_GENERATION_PRECEDENT_TEXT_BYTES: usize = 256 * 1024;
+const MAX_GENERATION_PRECEDENT_BYTES: usize = 256 * 1024;
+const PRECEDENT_RECORD_OVERHEAD_BYTES: usize = 256;
 
 pub(super) fn validate_precedent_text(
     state: &ctdp::State,
@@ -34,12 +35,17 @@ pub(super) fn validate_precedent_text(
         .precedents(object)
         .map_err(|source| Error::Ctdp { source })?
         .iter()
-        .map(|record| record.precedent.text.len())
-        .sum();
-    if existing_bytes + text.len() > MAX_GENERATION_PRECEDENT_TEXT_BYTES {
+        .try_fold(0, |bytes, record| {
+            precedent_bytes(&record.precedent.text).map(|size| bytes + size)
+        })?;
+    if existing_bytes + precedent_bytes(text)? > MAX_GENERATION_PRECEDENT_BYTES {
         return Err(reject());
     }
     Ok(())
+}
+
+fn precedent_bytes(text: &str) -> Result<usize, Error> {
+    Ok(crate::query::JsonBytes::measure(&text)? + PRECEDENT_RECORD_OVERHEAD_BYTES)
 }
 
 fn reject() -> Error {

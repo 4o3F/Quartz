@@ -403,12 +403,12 @@ impl AppShell {
                     continue;
                 }
                 let id = object.clone();
-                actions = actions.child(
-                    self.selfreg_button(ui, (action_id(action), index), label)
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.perform_focus(&id, action, cx)),
-                        ),
-                );
+                actions = actions.child(self.selfreg_write_button(
+                    ui,
+                    (action_id(action), index),
+                    label,
+                    cx.listener(move |this, _, _, cx| this.perform_focus(&id, action, cx)),
+                ));
             }
             list = list.child(card.child(actions));
         }
@@ -556,6 +556,23 @@ impl AppShell {
             ui.button(id, Density::Compact, label)
         }
     }
+    pub(in crate::app::shell) fn selfreg_write_button<L>(
+        &self,
+        ui: &Widgets<'_>,
+        id: impl Into<ElementId>,
+        label: Msg,
+        on_click: L,
+    ) -> Stateful<Div>
+    where
+        L: Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    {
+        let label = ButtonContent::Label(self.formatter.text(label));
+        if self.selfreg_write_ready() {
+            ui.button(id, Density::Compact, label).on_click(on_click)
+        } else {
+            ui.disabled_button(id, Density::Compact, label)
+        }
+    }
     pub(in crate::app::shell) fn deadline_time(&self, at: i64) -> String {
         let cycle = self
             .live
@@ -663,12 +680,12 @@ impl AppShell {
                         })
                     },
                 ));
-                card = card.child(
-                    self.selfreg_button(ui, "save-chain-definition", Msg::SelfregSaveChain)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.save_chain_form(DefinitionPart::Chain, cx)
-                        })),
-                );
+                card = card.child(self.selfreg_write_button(
+                    ui,
+                    "save-chain-definition",
+                    Msg::SelfregSaveChain,
+                    cx.listener(|this, _, _, cx| this.save_chain_form(DefinitionPart::Chain, cx)),
+                ));
                 card = card
                     .child(self.formatter.text(Msg::SelfregReservationConfig))
                     .child(ui.segmented(
@@ -702,16 +719,14 @@ impl AppShell {
                         },
                     ));
                 if form.reservation == ReservationMode::None && form.reservation_existing {
-                    card = card.child(
-                        self.selfreg_button(
-                            ui,
-                            "archive-reservation-definition",
-                            Msg::SelfregSaveReservation,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
+                    card = card.child(self.selfreg_write_button(
+                        ui,
+                        "archive-reservation-definition",
+                        Msg::SelfregSaveReservation,
+                        cx.listener(|this, _, _, cx| {
                             this.save_chain_form(DefinitionPart::Reservation, cx)
-                        })),
-                    );
+                        }),
+                    ));
                 }
                 if form.reservation != ReservationMode::None {
                     card = card.child(self.form_input(ui, Field::StageOne, Msg::SelfregStageOne));
@@ -721,16 +736,14 @@ impl AppShell {
                     }
                     card = card.child(self.form_input(ui, Field::PerCount, Msg::SelfregPerCount));
                     if form.existing {
-                        card = card.child(
-                            self.selfreg_button(
-                                ui,
-                                "save-reservation-definition",
-                                Msg::SelfregSaveReservation,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
+                        card = card.child(self.selfreg_write_button(
+                            ui,
+                            "save-reservation-definition",
+                            Msg::SelfregSaveReservation,
+                            cx.listener(|this, _, _, cx| {
                                 this.save_chain_form(DefinitionPart::Reservation, cx)
-                            })),
-                        );
+                            }),
+                        ));
                     } else {
                         card = card.child(self.formatter.text(Msg::SelfregSaveChainFirst));
                     }

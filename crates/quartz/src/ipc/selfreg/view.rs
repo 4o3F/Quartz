@@ -14,6 +14,62 @@ use std::{
     time::Duration,
 };
 
+const MAX_FOCUS_PAGE_BYTES: usize = 768 * 1024;
+const FOCUS_PAGE_OVERHEAD_BYTES: usize = 256;
+
+pub(super) fn chains(
+    store: &mut Store,
+    snapshot: &Snapshot,
+    request: wire::FocusChainsRequest,
+) -> Result<wire::FocusChainsResponse, wire::ProtocolError> {
+    let mut chains = Vec::new();
+    let mut used_bytes = FOCUS_PAGE_OVERHEAD_BYTES;
+    let mut more = false;
+    let ids: std::collections::BTreeSet<_> = snapshot
+        .ctdp
+        .chains()
+        .keys()
+        .chain(snapshot.ctdp.reservations().keys())
+        .collect();
+    for id in ids {
+        if request
+            .after
+            .as_ref()
+            .is_some_and(|after| id.as_str() <= after.to_string().as_str())
+        {
+            continue;
+        }
+        let state = focus(store, snapshot, id)?;
+        if !include(request.archived, state.archived) {
+            continue;
+        }
+        let bytes = crate::query::JsonBytes::measure(&state).map_err(internal)? + 1;
+        if chains.len() >= limit(request.limit)
+            || used_bytes.saturating_add(bytes) > MAX_FOCUS_PAGE_BYTES
+        {
+            if chains.is_empty() {
+                return Err(error(wire::ErrorKind::PageTooLarge));
+            }
+            more = true;
+            break;
+        }
+        used_bytes += bytes;
+        chains.push(state);
+    }
+    let next = more
+        .then(|| {
+            chains
+                .last()
+                .map(|state| definition_id(&state.definition).clone())
+        })
+        .flatten();
+    Ok(wire::FocusChainsResponse {
+        chains,
+        next,
+        version: version(snapshot)?,
+    })
+}
+
 fn convert<T: DeserializeOwned>(value: &impl Serialize) -> Result<T, wire::ProtocolError> {
     serde_json::from_value(json(value)?).map_err(internal)
 }
@@ -582,7 +638,13 @@ pub(super) fn history(
         })
         .map_err(internal)?;
     let mut events = Vec::new();
+    let mut used_bytes = FOCUS_PAGE_OVERHEAD_BYTES;
+    let mut more = false;
     for row in rows {
+        if events.len() >= limit(size) {
+            more = true;
+            break;
+        }
         let value = json(&row.event)?;
         let e = &value["event"];
         let metadata = row.event.metadata();
@@ -640,7 +702,7 @@ pub(super) fn history(
                     .map_err(internal)?,
             },
         };
-        events.push(wire::SelfregEventRecord {
+        let event = wire::SelfregEventRecord {
             id: wire::SelfregEventId(row.id.try_into().map_err(internal)?),
             object: object(metadata.object)?,
             kind: row.kind,
@@ -659,14 +721,19 @@ pub(super) fn history(
                 version: storage::PAYLOAD_VERSION,
                 data: value,
             },
-        });
+        };
+        let bytes = crate::query::JsonBytes::measure(&event).map_err(internal)? + 1;
+        if used_bytes.saturating_add(bytes) > MAX_FOCUS_PAGE_BYTES {
+            if events.is_empty() {
+                return Err(error(wire::ErrorKind::PageTooLarge));
+            }
+            more = true;
+            break;
+        }
+        used_bytes += bytes;
+        events.push(event);
     }
-    let next = if events.len() > limit(size) {
-        events.pop();
-        events.last().map(|event| event.id)
-    } else {
-        None
-    };
+    let next = more.then(|| events.last().map(|event| event.id)).flatten();
     json(wire::SelfregHistoryResponse {
         events,
         next,

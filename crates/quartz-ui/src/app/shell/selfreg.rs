@@ -457,7 +457,10 @@ impl AppShell {
         let instance_changed = self.sync_selfreg_instance();
         if !self.selfreg_visible() {
             self.selfreg.conflicted = false;
-            self.selfreg_view = View::default();
+            self.selfreg_view = View {
+                instance: self.selfreg_view.instance.take(),
+                ..View::default()
+            };
             self.close_review_state();
             if self.page == Page::SelfReg {
                 self.page = Page::Today;

@@ -185,7 +185,6 @@ impl AppShell {
                         if sources.version >= this.selfreg_settings.source_version {
                             this.selfreg_settings.source_version = sources.version;
                             this.selfreg_settings.sources = sources.sources;
-                            this.selfreg_settings.conflicted = false;
                         }
                         this.selfreg.apply_chains(chains);
                     }
@@ -215,6 +214,7 @@ impl AppShell {
             values.enabled = snapshot.enabled.into();
         }
         if !snapshot.enabled {
+            self.selfreg_settings.source_version = wire::SelfregVersion::default();
             self.selfreg_settings.conflicted = false;
             self.selfreg_settings.force_close_dialog();
             self.selfreg_inputs.name = None;
@@ -231,7 +231,9 @@ impl AppShell {
         cx.notify();
     }
     pub(crate) fn selfreg_conflict(&mut self, cx: &mut Context<Self>) {
-        self.selfreg.version_conflict();
+        if self.page == super::super::Page::SelfReg {
+            self.selfreg.version_conflict();
+        }
         self.load_selfreg_data(cx);
         if self.page == super::super::Page::SelfReg {
             self.open_selfreg_page(cx);
@@ -239,12 +241,14 @@ impl AppShell {
         cx.notify();
     }
     fn selfreg_settings_write_error(&mut self, error: LoadDataError, cx: &mut Context<Self>) {
-        if matches!(
-            error.code(),
-            LoadDataErrorCode::Protocol(
-                wire::ErrorKind::VersionConflict { .. } | wire::ErrorKind::SelfregStale { .. }
+        if self.selfreg_settings.enabled()
+            && matches!(
+                error.code(),
+                LoadDataErrorCode::Protocol(
+                    wire::ErrorKind::VersionConflict { .. } | wire::ErrorKind::SelfregStale { .. }
+                )
             )
-        ) {
+        {
             self.selfreg_settings.conflicted = true;
             self.load_selfreg_data(cx);
         }

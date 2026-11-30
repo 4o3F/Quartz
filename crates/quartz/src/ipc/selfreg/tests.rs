@@ -634,3 +634,104 @@ async fn publication_busy_retries_the_latest_snapshot_without_disconnecting() {
     let snapshot: wire::SelfregSnapshot = serde_json::from_value(event.body).expect("snapshot");
     assert_eq!(snapshot.focus.len(), 3);
 }
+
+#[test]
+fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
+    fn apply(state: &mut ctdp::State, command: ctdp::Command) {
+        for event in ctdp::decide(state, &command, &context()).expect("decide") {
+            *state = ctdp::apply(state, &event).expect("apply");
+        }
+    }
+    let mut snapshot = Snapshot::default();
+    for n in 1..=4 {
+        let mut sequence = n * 1000;
+        for action in [
+            ctdp::UserAction::CreateChain(definition(n)),
+            ctdp::UserAction::Start {
+                object: id(n),
+                goal: None,
+                unit_type: None,
+            },
+        ] {
+            sequence += 1;
+            apply(
+                &mut snapshot.ctdp,
+                ctdp::Command::User(ctdp::UserCommand {
+                    request_uuid: request(sequence),
+                    action,
+                }),
+            );
+        }
+        for index in 0..131 {
+            sequence += 1;
+            apply(
+                &mut snapshot.ctdp,
+                ctdp::Command::Signal(quartz_protocols::signal::Signal {
+                    source: quartz_protocols::signal::SignalSource::User,
+                    kind: quartz_protocols::signal::SignalKind::ReportSuspected,
+                    object: Some(id(n)),
+                    at: context().at,
+                    request_uuid: request(sequence),
+                    evidence: quartz_protocols::signal::Evidence::None,
+                }),
+            );
+            let target = snapshot.ctdp.pending(&id(n)).expect("pending")[0].target();
+            sequence += 1;
+            apply(
+                &mut snapshot.ctdp,
+                ctdp::Command::User(ctdp::UserCommand {
+                    request_uuid: request(sequence),
+                    action: ctdp::UserAction::JudgeAllow {
+                        target,
+                        precedent: ctdp::PrecedentChoice::New(ctdp::Precedent {
+                            id: ctdp::PrecedentId::new(request(sequence)),
+                            text: format!("{:04}{}", index, "x".repeat(1996)),
+                            machine_condition: None,
+                        }),
+                    },
+                }),
+            );
+        }
+    }
+    let mut data = Data::new();
+    let snapshot = Arc::new(snapshot);
+    let mut after = None;
+    let mut seen = Vec::new();
+    let mut pages = 0;
+    loop {
+        let body = ReadRequest::Chains(wire::FocusChainsRequest {
+            after: after.clone(),
+            limit: None,
+            archived: None,
+        })
+        .execute(&mut data.store, Some(snapshot.clone()), &context())
+        .expect("page");
+        assert!(serde_json::to_vec(&body).expect("encoded page").len() <= 768 * 1024);
+        let page: wire::FocusChainsResponse = serde_json::from_value(body).expect("page");
+        assert!(!page.chains.is_empty());
+        for chain in page.chains {
+            assert_eq!(chain.precedents.len(), 131);
+            let object = view::definition_id(&chain.definition).clone();
+            let body = ReadRequest::Get(wire::FocusGetRequest {
+                object: object.clone(),
+            })
+            .execute(&mut data.store, Some(snapshot.clone()), &context())
+            .expect("single object");
+            assert!(serde_json::to_vec(&body).expect("encoded object").len() < wire::MAX_FRAME_LEN);
+            seen.push(object);
+        }
+        pages += 1;
+        let Some(next) = page.next else {
+            break;
+        };
+        assert!(after.as_ref().is_none_or(|old| old < &next));
+        after = Some(next);
+    }
+    assert!(pages > 1);
+    assert_eq!(
+        seen,
+        (1..=4)
+            .map(|n| id(n).to_string().parse().expect("wire id"))
+            .collect::<Vec<wire::ProtocolObjectId>>()
+    );
+}

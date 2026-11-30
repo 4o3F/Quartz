@@ -391,22 +391,26 @@ impl AppShell {
                 (TreeAction::Parent, Msg::SelfregParent),
             ] {
                 let id = row.node.definition.id.clone();
-                actions = actions.child(
+                let on_click = cx.listener(move |this: &mut Self, _, window, cx| match action {
+                    TreeAction::Settle => {
+                        this.close_policy_panel();
+                        this.selfreg_view.panel = Some(PolicyPanel::Settle(id.clone()));
+                        cx.notify();
+                    }
+                    TreeAction::Extinguish => this.preview_extinguish(id.clone(), cx),
+                    TreeAction::Edit => this.edit_policy(Some(&id), window, cx),
+                    TreeAction::Parent => {
+                        this.selfreg_view.parent = Some(id.clone());
+                        cx.notify();
+                    }
+                });
+                let button = if matches!(action, TreeAction::Extinguish) {
+                    self.selfreg_write_button(ui, (action.element_id(), index), label, on_click)
+                } else {
                     self.selfreg_button(ui, (action.element_id(), index), label)
-                        .on_click(cx.listener(move |this, _, window, cx| match action {
-                            TreeAction::Settle => {
-                                this.close_policy_panel();
-                                this.selfreg_view.panel = Some(PolicyPanel::Settle(id.clone()));
-                                cx.notify();
-                            }
-                            TreeAction::Extinguish => this.preview_extinguish(id.clone(), cx),
-                            TreeAction::Edit => this.edit_policy(Some(&id), window, cx),
-                            TreeAction::Parent => {
-                                this.selfreg_view.parent = Some(id.clone());
-                                cx.notify();
-                            }
-                        })),
-                );
+                        .on_click(on_click)
+                };
+                actions = actions.child(button);
             }
             tree = tree.child(line.child(actions));
         }
@@ -556,10 +560,12 @@ impl AppShell {
                 .child(self.form_input(ui, Field::RuleName, Msg::SelfregRuleName))
                 .child(self.form_input(ui, Field::RuleVersion, Msg::SelfregRuleVersion));
         }
-        body.child(
-            self.selfreg_button(ui, "save-policy", Msg::SelfregSavePolicy)
-                .on_click(cx.listener(|this, _, _, cx| this.save_policy_form(cx))),
-        )
+        body.child(self.selfreg_write_button(
+            ui,
+            "save-policy",
+            Msg::SelfregSavePolicy,
+            cx.listener(|this, _, _, cx| this.save_policy_form(cx)),
+        ))
     }
     pub(super) fn render_policy_panel(
         &self,
@@ -689,16 +695,14 @@ impl AppShell {
                     (wire::PolicyCheckResult::Unknown, Msg::SelfregUnknown),
                 ] {
                     let id = object.clone();
-                    content = content.child(
-                        self.selfreg_button(
-                            ui,
-                            ("confirm-policy-result", result_id(result)),
-                            label,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    content = content.child(self.selfreg_write_button(
+                        ui,
+                        ("confirm-policy-result", result_id(result)),
+                        label,
+                        cx.listener(move |this, _, _, cx| {
                             this.settle_policy(id.clone(), result, cx)
-                        })),
-                    );
+                        }),
+                    ));
                 }
             }
         }

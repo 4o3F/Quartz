@@ -85,42 +85,7 @@ impl ReadRequest {
         let snapshot = snapshot.ok_or_else(|| error(wire::ErrorKind::SelfregDisabled))?;
         let version = view::version(&snapshot)?;
         match self {
-            Self::Chains(request) => {
-                let mut chains = Vec::new();
-                let ids: std::collections::BTreeSet<_> = snapshot
-                    .ctdp
-                    .chains()
-                    .keys()
-                    .chain(snapshot.ctdp.reservations().keys())
-                    .collect();
-                for id in ids {
-                    let state = view::focus(store, &snapshot, id)?;
-                    if view::include(request.archived, state.archived)
-                        && request
-                            .after
-                            .as_ref()
-                            .is_none_or(|after| id.as_str() > after.to_string().as_str())
-                    {
-                        chains.push(state);
-                    }
-                    if chains.len() > view::limit(request.limit) {
-                        break;
-                    }
-                }
-                let next = if chains.len() > view::limit(request.limit) {
-                    chains.pop();
-                    chains
-                        .last()
-                        .map(|state| view::definition_id(&state.definition).clone())
-                } else {
-                    None
-                };
-                json(wire::FocusChainsResponse {
-                    chains,
-                    next,
-                    version,
-                })
-            }
+            Self::Chains(request) => json(view::chains(store, &snapshot, request)?),
             Self::Get(request) => json(wire::FocusGetResponse {
                 state: view::focus(
                     store,

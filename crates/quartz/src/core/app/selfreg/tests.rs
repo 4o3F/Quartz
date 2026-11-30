@@ -640,12 +640,12 @@ fn precedent_text_limit_applies_to_text_and_machine_writes() {
 fn precedent_text_bytes_are_bounded_per_chain_generation() {
     let mut fixture = Fixture::new();
     fixture.setup_running();
-    for index in 0..33 {
+    for index in 0..32 {
         let target = fixture.report(3 + index * 2);
         let text = char::from_u32(0x1f600 + index as u32)
             .expect("Unicode character")
             .to_string()
-            .repeat(if index == 32 { 1536 } else { 2000 });
+            .repeat(if index == 31 { 1472 } else { 2000 });
         fixture.send(
             ctdp::UserAction::JudgeAllow {
                 target,
@@ -665,7 +665,12 @@ fn precedent_text_bytes_are_bounded_per_chain_generation() {
         .precedents(&object(1))
         .expect("precedents")
         .iter()
-        .map(|record| record.precedent.text.len())
+        .map(|record| {
+            serde_json::to_vec(&record.precedent.text)
+                .expect("encoded text")
+                .len()
+                + 256
+        })
         .sum();
     assert_eq!(bytes, 256 * 1024);
     for machine in [false, true] {
@@ -695,6 +700,14 @@ fn precedent_text_bytes_are_bounded_per_chain_generation() {
         );
         assert_eq!(before, fixture.service.snapshot().expect("unchanged"));
     }
+    fixture.send(
+        ctdp::UserAction::JudgeAllow {
+            target,
+            precedent: ctdp::PrecedentChoice::Existing(ctdp::PrecedentId::new(uuid(1000))),
+        },
+        71,
+    );
+    let target = fixture.report(72);
     fixture.send(ctdp::UserAction::JudgeFail(target), 72);
     fixture.send(
         ctdp::UserAction::Start {
@@ -717,6 +730,52 @@ fn precedent_text_bytes_are_bounded_per_chain_generation() {
         75,
     );
 }
+#[test]
+fn escaped_precedent_text_is_bounded_before_one_hundred_records() {
+    let mut fixture = Fixture::new();
+    fixture.setup_running();
+    let mut accepted = 0;
+    for index in 0..100 {
+        let target = fixture.report(3 + index * 2);
+        let text = format!("{}{:04}", "\u{0001}".repeat(1996), index);
+        let request = fixture.request(ctdp::UserAction::JudgeAllow {
+            target,
+            precedent: ctdp::PrecedentChoice::New(ctdp::Precedent {
+                id: ctdp::PrecedentId::new(uuid(1000 + index as u64)),
+                text,
+                machine_condition: None,
+            }),
+        });
+        let before = fixture.service.snapshot().expect("snapshot");
+        match fixture.handle(request, 4 + index * 2) {
+            Ok(_) => accepted += 1,
+            Err(error) => {
+                assert_eq!(
+                    crate::ipc::selfreg::focus::protocol_error(error),
+                    quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::BadRequest)
+                );
+                assert_eq!(before, fixture.service.snapshot().expect("unchanged"));
+                break;
+            }
+        }
+    }
+    assert!(accepted > 0 && accepted < 100);
+    let snapshot = fixture.service.snapshot().expect("snapshot");
+    let encoded_bytes: usize = snapshot
+        .ctdp
+        .precedents(&object(1))
+        .expect("precedents")
+        .iter()
+        .map(|record| {
+            serde_json::to_vec(&record.precedent.text)
+                .expect("encoded text")
+                .len()
+                + 256
+        })
+        .sum();
+    assert!(encoded_bytes <= 256 * 1024);
+}
+
 #[test]
 fn machine_precedent_and_judgment_commit_and_rollback_together() {
     let mut fixture = Fixture::new();
