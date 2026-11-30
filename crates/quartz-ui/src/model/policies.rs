@@ -7,7 +7,6 @@ pub(crate) struct PoliciesPage {
     pub lit_today: bool,
     pub version: wire::SelfregVersion,
     pub suggestions: Vec<wire::PolicySuggestion>,
-    pub review: Option<wire::PolicyReviewResponse>,
     pub loading: bool,
     pub history: Option<wire::SelfregHistoryResponse>,
     preview: Option<ExtinguishPreview>,

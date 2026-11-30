@@ -1,8 +1,8 @@
 # 11 设计系统
 
-Quartz 界面采用 **Fluent 2**，以 Windows 11 的 WinUI 3 实现为准（用户决策 10）。分类色使用 **Carbon 数据可视化的 14 色分类色板**，弥补 Fluent 缺少经过验证的图表配色。
+Quartz 使用 Fluent 2 的颜色、字体与控件语义，分类使用 Carbon 14 色分类色板。当前视觉依据为 [redesign/](redesign/README.md)，本章记录原生实现的令牌、组件和布局规则。
 
-本章是界面视觉的唯一规范。实现时所有值来自主题 JSON（第 9 节），组件中不写死颜色、字号与尺寸。
+通用颜色、字号与几何令牌来自 `crates/quartz-ui/themes/fluent.json`，由 `tokens.rs` 与 `metrics.rs` 解析；页面专用尺寸在对应视图中定义。
 
 来源（2026-11-16 读取）：
 
@@ -11,12 +11,15 @@ Quartz 界面采用 **Fluent 2**，以 Windows 11 的 WinUI 3 实现为准（用
 - 间距、阴影、时长与缓动：`@fluentui/tokens`（MIT）。
 - 分类色：carbon-charts `packages/core/scss/_color-palette.scss` 与 `@carbon/colors` 令牌（Apache-2.0）。
 
-## 1. 原则
+## 1. 设计规则
 
-1. **与 Windows 一致。** 从托盘打开时，外观与 Windows 设置、托盘弹出层一致：Mica 底、系统强调色、Segoe UI Variable、4/8 px 圆角。
-2. **数据优先。** 颜色主要留给分类。界面框架只用中性色与强调色，状态色只用于状态。
-3. **静止不重绘。** 动效只用于响应操作，没有循环动画（08 第 1.3 节）。
-4. **可读与可及。** 文字对比度满足 WCAG AA，图形元素与背景对比度不低于 3:1，支持高对比度模式与“减少动画”。
+1. 侧边栏、标签、分段、列表和树节点共用 3 × 16 px 选中指示条。
+2. 每个页头、卡片、面板或对话框最多一个强调色按钮；其他操作使用普通按钮或更多菜单。
+3. 图表直接放在内容层；列表、表单和可操作对象使用卡片。
+4. 加载失败、保存失败、暂停、冲突、历史缺失与待裁决等提示使用 InfoBar；字段校验放在对应字段下。
+5. 状态文字描述时长、占比和事件事实，不评分。红色用于系统故障与数据错误。
+6. 应用内相位标志始终单色，跟随 `text.primary`；双色用于应用图标。
+7. 页面列数由可用宽度与文字缩放计算，文字列按实际字体测量。静止页面不请求持续动画帧。
 
 ## 2. 材质与层级
 
@@ -27,7 +30,7 @@ Quartz 界面采用 **Fluent 2**，以 Windows 11 的 WinUI 3 实现为准（用
 | 卡片 | 半透明填充 + 1 px 边框 | `fill.card`、`stroke.card` |
 | 弹出层（菜单、下拉、tooltip、对话框） | 不透明 | `bg.flyout`、`stroke.surface`，阴影见第 6 节 |
 
-- 侧边栏直接放在 Mica 上，不加填充；主区域使用内容层；状态行、排行等分组使用卡片。
+- 侧边栏直接放在 Mica 上，不加填充；主区域使用内容层；概览统计与图表直接放在内容层，排行和可操作列表使用卡片。
 - WinUI 的弹出层使用 Acrylic。GPUI 不支持窗口内 Acrylic，弹出层改用不透明的 `bg.flyout`。
 - Mica 在以下情况由系统回退为纯色，界面要同样可用：Windows 10、关闭透明效果、节电模式、窗口失去焦点。回退后窗口底色为 `bg.base`。
 - 高对比度模式（`SystemParametersInfo(SPI_GETHIGHCONTRAST)`）下不使用 Mica 与半透明令牌，全部改用系统颜色（`GetSysColor`：窗口、窗口文字、高亮、高亮文字、灰色文字、按钮面）。分类色在高对比度下以文字标签和图案区分，不依赖颜色。数据标记使用不透明填充和绘制在区间内部的 1 px 系统窗口文字色描边；分类按色板序号循环分配实心高亮、密集斜线、反斜线、交叉线、横线、竖线和点阵，图例采用相同图案。
@@ -57,7 +60,7 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 | `fill.card` | `CardBackgroundFillColorDefault` | `#FFFFFFB3` | `#FFFFFF0D` | 卡片 |
 | `fill.card_secondary` | `CardBackgroundFillColorSecondary` | `#F6F6F680` | `#FFFFFF08` | 卡片内的次级区域 |
 | `fill.smoke` | `SmokeFillColorDefault` | `#0000004D` | `#0000004D` | 对话框遮罩 |
-| `bg.base` | `SolidBackgroundFillColorBase` | `#F3F3F3` | `#202020` | Mica 不可用时的窗口底色；暗色图表绘图区 |
+| `bg.base` | `SolidBackgroundFillColorBase` | `#F3F3F3` | `#202020` | Mica 不可用时的窗口底色 |
 | `bg.secondary` | `SolidBackgroundFillColorSecondary` | `#EEEEEE` | `#1C1C1C` | — |
 | `bg.tertiary` | `SolidBackgroundFillColorTertiary` | `#F9F9F9` | `#282828` | — |
 | `bg.flyout` | `SolidBackgroundFillColorQuarternary` | `#FFFFFF` | `#2C2C2C` | 弹出菜单、下拉、tooltip 底色 |
@@ -84,9 +87,13 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 |---|---|---|---|
 | `accent.fill` | AccentDark1 | AccentLight2 | 主按钮、选中的开关、进度条、侧边栏选中指示条 |
 | `accent.fill_hover` | `accent.fill` 90% 不透明度 | 同左 | 主按钮悬停 |
+| `accent.fill_pressed` | `accent.fill` 80% 不透明度 | 同左 | 主按钮按下 |
+| `accent.fill_disabled` | `#00000037` | `#FFFFFF28` | 主按钮禁用 |
+| `accent.fill_subtle` | `accent.fill` 10% 不透明度 | 12% 不透明度 | 选项与轻强调背景 |
+| `accent.selection` | `accent.fill` 20% 不透明度 | 同左 | 文本或范围选择 |
 | `accent.text` | AccentDark2 | AccentLight3 | 链接、强调文字 |
 
-强调色只用于交互元素与选中状态，不用于数据。系统强调色可能与某个分类色接近，二者用途分开，不会混淆含义。
+强调色用于主操作、选中、进度与链接，分类数据使用 `cat.*`。未取得系统强调色时，浅色默认 `#005FB8`，深色默认 `#60CDFF`。
 
 ### 3.3 分类色
 
@@ -122,12 +129,13 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 | 状态 | 表现 |
 |---|---|
 | 活跃 | 分类色实心块 |
-| 空闲（idle） | 分类色 40% 不透明度，叠加 `stroke.control_strong` 斜纹（45°，间距 4 px） |
+| 空闲（idle） | 中性色斜纹，图例使用相同纹理 |
 | 锁屏、睡眠、断开、暂停、核心未运行 | `fill.subtle_hover` 实心，无文字 |
 | 无前台、已排除、采集缺口 | `status.neutral` 30% 不透明度，宽度足够时显示文字（如“已排除 25 分钟”） |
 | 时钟异常 | 顶部 2 px `status.caution` 标记 |
 | 悬停 | 1 px `text.primary` 描边 |
-| 选中 / 拖选范围 | `accent.fill` 20% 不透明度覆盖，边缘 1 px `accent.fill` |
+| 选中片段 | `text.primary` 轮廓 |
+| 拖选范围 | `accent.fill` 20% 不透明度覆盖，边缘使用强调色 |
 
 ## 4. 字体
 
@@ -142,7 +150,7 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 | 中文回退 | 按界面语言，见 10 第 6.2 节（zh-CN 为 `Microsoft YaHei UI`） |
 | 等宽（规则编辑器正则、路径） | `Cascadia Mono`，回退 `Consolas` |
 
-时长、时间、百分比等会实时变化的数字启用等宽数字（OpenType `tnum`），避免数字跳动时宽度变化。M3 验证 GPUI 能否通过 DirectWrite 选中可变字体的光学尺寸实例与 `tnum` 特性；不能时统一使用 `Segoe UI Variable`。
+时长、时间和百分比启用 OpenType `tnum` 等宽数字。`Widgets::step` 按字号阶梯选择光学尺寸字族，并应用系统文字缩放。
 
 ### 4.2 字号阶梯
 
@@ -156,8 +164,6 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 | `type.body_large` | 18/24 | Regular | 状态行数值的单位 |
 | `type.subtitle` | 20/28 | Semibold | 页面区块标题（时间轴、排行） |
 | `type.title` | 28/36 | Semibold | 页面标题、状态行主数值（活跃时长） |
-| `type.title_large` | 40/52 | Semibold | 不使用 |
-| `type.display` | 68/92 | Semibold | 不使用 |
 
 中文按同一阶梯排版。12 px 是中文可读的下限（Windows 排版指南：最小 12 px Regular、14 px Semibold），不使用更小的字号。
 
@@ -168,8 +174,10 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 | 令牌 | 值 | 用于 |
 |---|---|---|
 | `radius.control` | 4 px | 按钮、输入框、复选框、列表行背景、tooltip、进度条、滚动条、时间轴色块 |
-| `radius.overlay` | 8 px | 窗口、卡片、弹出菜单、下拉、对话框 |
-| `radius.none` | 0 | 与其他直边相接的边；窗口最大化或贴靠时 |
+| `radius.overlay` | 8 px | 窗口、弹出菜单、下拉、对话框 |
+| `radius.card` | 8 px | 卡片 |
+| `radius.narrow` | 2 px | 窄色条、指示条 |
+| 无圆角 | 0 | 与其他直边相接的边；窗口最大化或贴靠时 |
 
 对应 gpui-component 的 `radius = 4`、`radius_lg = 8`。
 
@@ -181,12 +189,14 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 |---|---|---|
 | `space.xxs` | 2 | 图标与紧贴文字 |
 | `space.xs` | 4 | 紧凑密度的行内间距 |
-| `space.s` | 8 | 控件之间、卡片之间 |
-| `space.m` | 12 | 卡片内元素之间 |
+| `space.s` | 8 | 控件之间 |
+| `space.m` | 12 | 卡片之间、卡片内元素之间 |
 | `space.l` | 16 | 卡片内边距 |
 | `space.xl` | 20 | — |
 | `space.xxl` | 24 | 页面左右边距、区块之间 |
 | `space.xxxl` | 32 | 页面顶部到第一个区块 |
+
+页面节奏使用 `rhythm`：左右边距 24 px，上下边距 32 px，区块间距 24 px，卡片内边距 16 px，卡片间距与内部间距均为 12 px。
 
 ### 5.3 密度
 
@@ -200,19 +210,19 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 ### 5.4 窗口布局
 
 - 侧边栏宽 240 px，可折叠为 48 px 的图标栏；放在 Mica 上，选中项左侧显示 3 px × 16 px 的 `accent.fill` 圆角指示条。
-- 主区域左右边距 `space.xxl`，最大内容宽度 1200 px，超出时居中。
+- 主区域左右边距 24 px，上下边距 32 px，最大内容宽度 1200 px，超出时居中。
 - 详情侧栏宽 360 px，使用内容层，左侧 1 px `stroke.divider`。并排显示，或在窗口较窄时作为浮层（第 5.5 节），浮层另加 `shadow.28`。
 - 标题栏与 Mica 连成一体（自绘标题栏，高 32 px），系统按钮保持 Windows 样式。
 
 ### 5.5 断点 / 窗口尺寸档位
 
-断点取 WinUI `NavigationView` 的标准值，单位为逻辑像素（DIP），与系统缩放和文字大小无关。档位由窗口宽度在每次渲染时推导，没有媒体查询。
+外壳档位使用逻辑像素，决定导航与面板位置；页面分栏使用有效宽度 `(min(1200, 主区域宽度) − 48) ÷ 文字缩放`，达到 720 px 时并排，否则堆叠或切换主从区域。专注卡片以有效宽度 640 px 切换列数。
 
-| 档位 | 窗口宽度 | 侧边栏 | 详情侧栏 | 小时柱与排行 |
-|---|---|---|---|---|
-| Compact | < 641 | 48 px 图标栏 | 360 px 浮层 | 堆叠 |
-| Medium | 641–1007 | 48 px 图标栏 | 360 px 浮层 | 堆叠 |
-| Expanded | ≥ 1008 | 240 px，可折叠 | 并排，主区域不足时为浮层 | 并排 |
+| 档位 | 窗口宽度 | 侧边栏 | 详情侧栏 |
+|---|---|---|---|
+| Compact | < 641 | 48 px 图标栏 | 360 px 浮层 |
+| Medium | 641–1007 | 48 px 图标栏 | 360 px 浮层 |
+| Expanded | ≥ 1008 | 240 px，可折叠 | 并排，主区域不足时为浮层 |
 
 - 边界值：640 为 Compact，641 为 Medium，1007 为 Medium，1008 为 Expanded。
 - 最小窗口 640×480。
@@ -245,7 +255,7 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 
 - 字号阶梯（第 4.2 节）的字号与行高都乘以缩放因子；字重、字族不变。
 - 依赖文字的尺寸增长：行高、轨道与坐标轴高度（取令牌值与缩放后行高中较大者）、文字列宽（重新测量）。控件与列表行的高度保持第 5.3 节的值为下限，文字变大时随之增高（与 WinUI 一致）。
-- 不随文字缩放：间距、圆角、描边、图标尺寸、侧边栏与面板宽度、窗口断点与最小窗口尺寸。
+- 不随文字缩放：间距、圆角、描边、图标尺寸、侧边栏与面板宽度、外壳档位阈值与最小窗口尺寸。页面列数随有效宽度变化。
 - 运行中变化：窗口激活时重新读取，因缩放因子变化重新布局，不重启。预览用 `QUARTZ_PREVIEW_TEXT_SCALE` 覆盖。
 
 ## 6. 阴影与层级
@@ -260,19 +270,33 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 | `shadow.28` | `0 0 8px ambient, 0 14px 28px key` | 弹出层（32） | 菜单、下拉、日期选择 |
 | `shadow.64` | `0 0 8px ambient, 0 32px 64px key` | 对话框（128） | 对话框 |
 
-阴影只用于浮在内容之上的元素。卡片和列表靠边框与填充区分层次，不靠阴影。
+原生阴影字段 `shadow.button`、`card`、`tooltip`、`overlay`、`dialog` 分别对应设计稿的 2、8、16、28、64 档。静止卡片和列表使用边框与填充，不加阴影。
 
 ## 7. 图标
 
 - 使用 Fluent UI System Icons（MIT）。正常状态用 Regular，选中状态（侧边栏当前页、开启的开关型按钮）用 Filled。
 - 尺寸：标准密度 20 px，紧凑密度 16 px。颜色跟随文字令牌，不单独着色；状态图标使用对应状态色。
 - gpui-component 按 `IconName` 的文件名加载 SVG。Quartz 关闭组件自带的 Lucide 图标集，为用到的 `IconName` 提供 Fluent 图标文件；只提供实际用到的图标，构建时检查没有缺失，避免混用两套图标。
-- 应用图标来自 exe 或 AUMID（`apps.icon`，04），按原样显示在 16 或 20 px 的方框内。
-- 托盘图标是单独的一组 16/20/24/32 px ICO，按系统亮暗切换（07 第 1.1 节）。
+- 页面中的应用使用模型提供的应用类型图标；当前模型未提供 exe 或 AUMID 图像资源。
+- 图标文件与来源记录在 `assets/icons/manifest.json`；`AppAssets` 嵌入资源，测试检查代码调用与清单一致。
+
+### 7.1 相位标志与托盘状态位
+
+相位（Phase）标志以 24 单位网格、两个对角偏移圆和中间通道构成。应用内使用 `QuartzMark-small.svg`、`QuartzMark-text.svg`、`QuartzMark-display.svg` 单色资源：≤16 px、20–32 px、≥48 px 三档通道宽分别为 1.8、1.2、0.8。标题栏使用 16 px，连接页使用 48 px。`quartz.ico` 使用墨底双色图标并嵌入 exe。
+
+托盘由 `crates/quartz/src/tray_mark.rs` 按任务栏主题与 DPI 运行时绘制并缓存，浅任务栏用深色，深任务栏用白色。左上系统状态位与右下自控状态位独立组合：
+
+| 位置 | 状态 | 图形 |
+|---|---|---|
+| 标志本体 | 记录／暂停 | 实心／轮廓 |
+| 左上 | 隐私／异常 | 横条／黄色警告三角 |
+| 右下 | 专注／预约／待裁决 | 实心圆点／圆环／菱形 |
+
+标志资源由 `redesign/brand-export.mjs` 生成，托盘几何对应设计稿 `brand.tsx`。
 
 ## 8. 动效
 
-取 Windows 动效规范中的时长与缓动，并按原则 3 收窄：
+动效令牌使用以下时长与缓动：
 
 | 用途 | 时长 | 缓动 |
 |---|---|---|
@@ -317,7 +341,7 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 
 | gpui-component 补充字段 | Fluent 令牌 |
 |---|---|
-| `primary.active.background` | `accent.fill` |
+| `primary.active.background` | `accent.fill_pressed` |
 | `secondary.foreground`、`popover.foreground`、`sidebar.foreground` | `text.primary` |
 | `accent.background`、`sidebar.accent.background`、`muted.background` | `fill.subtle_hover` |
 | `accent.foreground`、`sidebar.accent.foreground` | `text.primary` |
@@ -338,12 +362,28 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 
 `Palette` 包含全部颜色字段，强调色、材质和高对比度覆盖直接生成类型化调色板；高对比度以完整结构构造逐一设置字段。系统变化不重新解析 JSON。组件颜色及绘制令牌在一次 `Theme::update` 中同步更新，高对比度下保持不透明。预览高对比度颜色只从 `preview` 功能内包含的独立 JSON 加载。标题栏使用原生 Windows 命中区域和 16 px Fluent 图标，按钮宽 46 px、高 32 px。图标的来源路径、提交与许可证保存在图标目录的 `manifest.json` 和 `LICENSE` 中。
 
-gpui-component 控件形态与 Fluent 不同的地方（开关、复选框、滑块、标签页、焦点框为双层描边），在 M3 逐个检查，必要时在 `quartz-ui` 中包装或自绘。
+共享控件由 `Widgets` 构造，`Button` 与 `ControlDiv` 保留 Fluent 的交互状态、事件和焦点描边。页面按第 10 节组合组件。
 
 ### 9.3 检查
 
 - 测试读取嵌入主题，检查全部 14 个分类色及 `neutral` 对 `bg.base` 不低于 3:1，以及每个分类色上的黑白自适应文字不低于 4.5:1。`neutral` 绘图色先与 `bg.base` 合成，再选择黑色或白色文字。
 - 两个主题分别检查 `text.primary`、`text.secondary`、`accent.text` 对以下九种背景不低于 4.5:1：`bg.base`、其上的 `fill.layer`、层上的 `fill.card`、卡片上的控件默认/悬停/按下填充、底层上的列表悬停/按下填充、`bg.flyout`。透明填充先逐层与背景合成，再计算文字对比度。
 - 另外检查 `text.on_accent` 对强调色默认/悬停填充，`status.success` 对 `status.success_bg`，以及 `text.on_critical`、`text.on_success`、`text.on_caution` 对各自状态填充。`text.tertiary` 用于坐标轴和辅助说明，`text.disabled` 用于禁用文字。测试 `embedded_categories_and_body_text_meet_wcag_contrast` 加 `--nocapture` 可输出各主题的实际对比度。
-- 截图评审（07 第 11 节、10 第 7 节）覆盖：亮色、暗色、Mica 回退（关闭透明效果）、高对比度，每种都有 zh-CN 与 en。
+- 预览支持浅色、深色、Mica 回退、高对比度、简体中文、英文与文字缩放；离屏运行检查见 07 第 11 节，视觉对比记录见 redesign README。
 - 代码检查遍历 `crates/quartz-ui/src` 内全部 Rust 文件，禁止 `rgb(`、`rgba(`、`hsl(`、`hsla(`、`#RGB[A]`、`#RRGGBB[AA]` 与六/八位 `0x` 十六进制颜色。唯一豁免是主题解码模块 `src/app/tokens.rs`，其中含检查器自己的测试样本；系统事件模块与所有视图均受检查。
+
+## 10. 共享组件目录
+
+实现位于 `crates/quartz-ui/src/app/widgets/`，通过 `Widgets` 的方法组合，方法名与代码一致。
+
+| 文件 | 方法或类型 | 用途 |
+|---|---|---|
+| `buttons.rs`、`control.rs` | `button`、`accent_button`、`subtle_button`、`icon_button`、`disabled_button`、`loading_button`、`button_in_state`；`Button`、`ControlDiv`、`ButtonStyle`、`ControlState` | 普通、强调、无边框、图标、禁用与等待按钮；默认、悬停、按下、聚焦、禁用状态 |
+| `navigation.rs` | `segmented`、`segmented_in_state`、`tabs`；`Segment`、`SegmentOptions`、`Tab` | 分段选择与标签页 |
+| `feedback.rs` | `chip`、`category_chip`、`info_bar`、`info_bar_with_icon`、`info_bar_custom`、`empty`、`skeleton`、`skeleton_block`、`progress`、`ring`、`stat` | 状态标签、提示、空状态、骨架、进度与统计 |
+| `forms.rs` | `input`、`input_value`、`text_area`、`select`、`toggle`、`check`、`radio`、`kbd`、`field`、`setting`、`setting_with_title` | 输入、选择、热键、字段错误与设置行；选项由 `InputOptions`、`ToggleOptions`、`ChoiceOptions`、`FieldOptions`、`SettingOptions` 传入 |
+| `surfaces.rs` | `card_with`、`section_head`、`page_head`、`menu`、`menu_item`、`menu_header`、`menu_separator`、`dialog`、`dialog_smoke`、`kv` | 卡片、标题、菜单、对话框与键值行；使用 `CardOptions`、`HeaderOptions`、`MenuItem` |
+| `layout.rs` | `dashboard_page`、`master_detail_page`、`master_detail_region`、`master_detail_region_with_width`、`form_page`、`settings_group`、`panel`、`panel_head`、`panel_content`、`panel_footer`、`panel_section` | 三种页面模板与统一右侧面板；`MasterDetailOptions`、`CompactPane` 控制主从布局 |
+| `gallery.rs`、`gallery/`、`templates.rs` | `component_gallery`、`templates_gallery` | `components` 与 `templates` 预览，按设计稿顺序展示状态 |
+
+`app/widgets.rs` 还提供 `card`、`plot_area`、`flyout`、`title_bar`、`indicator_bar`、`category_mark`、`axis_label` 与字体、图标、阴影辅助方法。日历、时间轴和页面专用图表位于 `app/shell/`，复用这些令牌与基础组件。

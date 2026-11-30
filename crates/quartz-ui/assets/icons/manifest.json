@@ -130,34 +130,6 @@
       "source": "assets/Calendar Week Start/SVG/ic_fluent_calendar_week_start_20_filled.svg"
     },
     {
-      "name": "Tag",
-      "size": 16,
-      "style": "regular",
-      "file": "Tag-16-regular.svg",
-      "source": "assets/Tag/SVG/ic_fluent_tag_16_regular.svg"
-    },
-    {
-      "name": "Tag",
-      "size": 16,
-      "style": "filled",
-      "file": "Tag-16-filled.svg",
-      "source": "assets/Tag/SVG/ic_fluent_tag_16_filled.svg"
-    },
-    {
-      "name": "Tag",
-      "size": 20,
-      "style": "regular",
-      "file": "Tag-20-regular.svg",
-      "source": "assets/Tag/SVG/ic_fluent_tag_20_regular.svg"
-    },
-    {
-      "name": "Tag",
-      "size": 20,
-      "style": "filled",
-      "file": "Tag-20-filled.svg",
-      "source": "assets/Tag/SVG/ic_fluent_tag_20_filled.svg"
-    },
-    {
       "name": "Settings",
       "size": 16,
       "style": "regular",
@@ -226,20 +198,6 @@
       "style": "regular",
       "file": "ChevronDown-20-regular.svg",
       "source": "assets/Chevron Down/SVG/ic_fluent_chevron_down_20_regular.svg"
-    },
-    {
-      "name": "Minus",
-      "size": 16,
-      "style": "regular",
-      "file": "Minus-16-regular.svg",
-      "source": "assets/Subtract/SVG/ic_fluent_subtract_16_regular.svg"
-    },
-    {
-      "name": "Minus",
-      "size": 20,
-      "style": "regular",
-      "file": "Minus-20-regular.svg",
-      "source": "assets/Subtract/SVG/ic_fluent_subtract_20_regular.svg"
     },
     {
       "name": "Plus",

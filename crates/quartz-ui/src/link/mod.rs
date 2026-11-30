@@ -9,10 +9,6 @@ mod details;
 #[cfg(windows)]
 mod rules;
 #[cfg(windows)]
-#[expect(
-    dead_code,
-    reason = "focus and policy pages consume the remaining typed requests in F4 and F5"
-)]
 mod selfreg;
 #[cfg(windows)]
 mod settings;

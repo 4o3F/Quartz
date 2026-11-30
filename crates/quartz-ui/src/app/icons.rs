@@ -193,12 +193,10 @@ fluent_icons! {
     Menu,
     Calendar => filled,
     CalendarRange => filled,
-    Tag => filled,
     Settings => filled,
     ChevronLeft,
     ChevronRight,
     ChevronDown,
-    Minus,
     Plus,
     Close,
     Clock,
@@ -706,7 +704,6 @@ mod tests {
         for name in [
             IconName::Calendar,
             IconName::CalendarRange,
-            IconName::Tag,
             IconName::Settings,
             IconName::Shield,
         ] {

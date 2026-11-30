@@ -61,8 +61,6 @@ today.stat.longest_focus:
   zh-CN: "最长连续专注"
 today.stat.switches:
   zh-CN: "每小时切换"
-today.stat.switch_count:
-  zh-CN: "%{count} 次"
 today.legend_item:
   zh-CN: "%{name} %{duration}"
 today.hourly.title:
@@ -87,16 +85,12 @@ today.ranking.documents_empty.message:
   zh-CN: "尚未提取到文档标题，或标题已被隐私规则隐藏。可在“分类与规则”中查看文档提取与隐私规则。"
 today.ranking.documents_empty.action:
   zh-CN: "前往分类与规则"
-today.websites.title:
-  zh-CN: "网站"
 today.websites.internal:
   zh-CN: "浏览器内部页面"
 today.websites.local_file:
   zh-CN: "本地文件"
 today.pending.title:
   zh-CN: "待标注的离开"
-today.pending.range:
-  zh-CN: "%{range} · %{duration}"
 today.pending.rest:
   zh-CN: "休息"
 today.pending.meeting:
@@ -119,8 +113,6 @@ timeline.full_day:
   zh-CN: "整 24 小时"
 timeline.fit_activity:
   zh-CN: "活动范围"
-timeline.block_label:
-  zh-CN: "%{name} %{duration}"
 timeline.state_label:
   zh-CN: "%{state} %{duration}"
 timeline.state.idle:
@@ -295,8 +287,6 @@ tray.summary:
   zh-CN: "Quartz · 今天 %{duration} · 专注 %{focus}% · 分心 %{distraction}%"
 tray.current:
   zh-CN: "当前：%{current}，已 %{minutes} 分钟"
-tray.recent:
-  zh-CN: "最近 1 小时：%{activity}"
 tray.no_activity:
   zh-CN: "暂无活动"
 tray.loading:
@@ -323,8 +313,6 @@ tray.duration_m:
   zh-CN: "%{minutes}m"
 ui.link.connecting:
   zh-CN: "正在连接 Quartz 核心…"
-ui.link.connected:
-  zh-CN: "已连接 Quartz 核心"
 ui.link.offline:
   zh-CN: "Quartz 核心未运行"
 ui.link.mismatch:
@@ -333,18 +321,12 @@ ui.link.rejected:
   zh-CN: "核心拒绝了连接"
 ui.link.failed:
   zh-CN: "无法连接 Quartz 核心"
-ui.link.core_version:
-  zh-CN: "核心版本：%{version}"
 ui.link.start_core:
   zh-CN: "启动核心"
 ui.link.recording:
   zh-CN: "正在记录"
 ui.link.stopped:
   zh-CN: "记录已停止"
-ui.link.foreground:
-  zh-CN: "前台应用：%{app}"
-ui.link.no_foreground:
-  zh-CN: "当前没有前台应用"
 ui.failure.retry:
   zh-CN: "重试"
 ui.failure.copy_details:
@@ -540,14 +522,6 @@ rules.source.user:
   zh-CN: "用户"
 rules.badge.disabled:
   zh-CN: "已停用"
-rules.badge.overridden:
-  zh-CN: "已被覆盖"
-rules.counts.added:
-  zh-CN: "+%{count}"
-rules.counts.overridden:
-  zh-CN: "~%{count}"
-rules.counts.disabled:
-  zh-CN: "−%{count}"
 rules.warning.target_deleted:
   zh-CN: "目标已删除"
 rules.warning.conflict:
@@ -562,10 +536,6 @@ rules.detail.empty:
   zh-CN: "此规则集没有条目。"
 rules.detail.truncated:
   zh-CN: "仅显示前 %{count} 条规则，列表已截断。"
-rules.detail.parent:
-  zh-CN: "父级：%{name}"
-rules.detail.parent_version:
-  zh-CN: "父级：%{name}（v%{value}）"
 rules.detail.entries_heading:
   zh-CN: "条目"
 rules.detail.builtin_readonly:
@@ -626,8 +596,6 @@ rules.entry.unnamed:
   zh-CN: "未命名规则"
 rules.entry.priority:
   zh-CN: "优先级 %{priority}"
-rules.entry.provenance:
-  zh-CN: "来源：%{value}"
 rules.entry.disables:
   zh-CN: "停用 %{value}"
 rules.entry.match_all:
@@ -642,8 +610,6 @@ rules.entry.not_condition:
   zh-CN: "非 %{condition}"
 rules.entry.no_conditions:
   zh-CN: "无条件"
-rules.entry.target:
-  zh-CN: "目标：%{value}"
 rules.entry.category_missing:
   zh-CN: "分类已缺失"
 rules.tab.rule_sets:
@@ -656,12 +622,6 @@ rules.categories.empty:
   zh-CN: "没有启用中的分类。"
 rules.categories.truncated:
   zh-CN: "仅显示前 %{count} 个分类，列表已截断。"
-rules.categories.col.name:
-  zh-CN: "分类"
-rules.categories.col.tendency:
-  zh-CN: "倾向"
-rules.categories.col.actions:
-  zh-CN: "操作"
 rules.categories.tendency.focus:
   zh-CN: "专注"
 rules.categories.tendency.neutral:
@@ -674,8 +634,6 @@ rules.categories.badge.archived:
   zh-CN: "已归档"
 rules.categories.action.new:
   zh-CN: "新建分类"
-rules.categories.action.edit:
-  zh-CN: "编辑"
 rules.categories.action.archive:
   zh-CN: "归档"
 rules.categories.action.restore:
@@ -684,14 +642,8 @@ rules.categories.action.move_up:
   zh-CN: "上移"
 rules.categories.action.move_down:
   zh-CN: "下移"
-rules.categories.action.show_archived:
-  zh-CN: "显示已归档（%{count}）"
-rules.categories.action.hide_archived:
-  zh-CN: "隐藏已归档（%{count}）"
 rules.categories.archived.info:
   zh-CN: "已归档分类保留历史记录与已有规则引用，但不会出现在新选择器中。"
-rules.categories.archived.empty:
-  zh-CN: "没有已归档分类。"
 rules.categories.archive_confirm.prompt:
   zh-CN: "确定归档分类“%{name}”吗？"
 rules.categories.archive_confirm.confirm:
@@ -750,8 +702,6 @@ rules.editor.title.edit:
   zh-CN: "编辑 %{name}"
 rules.editor.title.new:
   zh-CN: "新建规则集"
-rules.editor.badge.dirty:
-  zh-CN: "未保存"
 rules.editor.loading:
   zh-CN: "正在加载规则文本…"
 rules.editor.load_failed:
@@ -766,8 +716,6 @@ rules.editor.parent.label:
   zh-CN: "父规则集"
 rules.editor.parent.none:
   zh-CN: "无父级（根规则集）"
-rules.editor.text.label:
-  zh-CN: "规则文本（quartz-rules/1）"
 rules.editor.text.placeholder:
   zh-CN: "输入 TOML 格式的规则集文本…"
 rules.editor.key_error.empty:
@@ -784,8 +732,6 @@ rules.editor.validation.pending:
   zh-CN: "等待校验…"
 rules.editor.validation.checking:
   zh-CN: "正在校验规则…"
-rules.editor.validation.valid:
-  zh-CN: "校验通过"
 rules.editor.validation.invalid_count:
   zh-CN: "校验失败 · %{count} 个错误"
 rules.editor.validation.failed:
@@ -826,8 +772,6 @@ rules.editor.action.save:
   zh-CN: "保存"
 rules.editor.action.saving:
   zh-CN: "正在保存…"
-rules.editor.action.close:
-  zh-CN: "关闭"
 rules.editor.stale.title:
   zh-CN: "规则集已更新"
 rules.editor.stale.message:
@@ -850,24 +794,12 @@ rules.preview.loading:
   zh-CN: "正在计算最近 7 天预览…"
 rules.preview.failed:
   zh-CN: "预览失败，请重试。"
-rules.preview.summary.before:
-  zh-CN: "修改前活跃：%{duration}"
-rules.preview.summary.after:
-  zh-CN: "修改后活跃：%{duration}"
-rules.preview.summary.document_changes:
-  zh-CN: "文档变更：%{count}"
-rules.preview.summary.further_hidden:
-  zh-CN: "额外隐藏：%{count}"
 rules.preview.categories.heading:
   zh-CN: "按分类"
-rules.preview.categories.before_after:
-  zh-CN: "%{name}：%{value}"
 rules.preview.rules.heading:
   zh-CN: "每条规则的命中"
 rules.preview.rules.empty:
   zh-CN: "所选 7 天内没有规则命中记录。"
-rules.preview.rule_stats:
-  zh-CN: "命中 %{count} 次 · 匹配 %{duration} · 生效 %{value}"
 rules.preview.samples.heading:
   zh-CN: "变更样本（%{count}）"
 rules.preview.samples.empty:
@@ -884,8 +816,6 @@ rules.action.paste_import:
   zh-CN: "粘贴导入"
 rules.import.title:
   zh-CN: "粘贴导入规则集"
-rules.import.text.label:
-  zh-CN: "粘贴完整的规则集文本（quartz-rules/1）"
 rules.import.text.placeholder:
   zh-CN: "在此粘贴包含 format 与 [set] 的 TOML 规则集文本…"
 rules.import.action.import:
@@ -908,8 +838,6 @@ rules.import.failed.generic:
   zh-CN: "导入规则集失败，请重试。"
 rules.tab.unclassified:
   zh-CN: "未分类"
-rules.unclassified.heading:
-  zh-CN: "未分类队列"
 rules.unclassified.range:
   zh-CN: "%{range} · 最近 7 天"
 rules.unclassified.group.app:
@@ -1118,12 +1046,8 @@ settings.general.prewarm.description:
   zh-CN: "常驻关闭时，在空闲时提前准备界面"
 settings.general.prewarm_battery.label:
   zh-CN: "电池供电时也预热"
-settings.general.prewarm_battery.description:
-  zh-CN: "允许设备使用电池供电时执行托盘悬停预热"
 settings.general.language.label:
   zh-CN: "界面语言"
-settings.general.language.description:
-  zh-CN: "选择 Quartz 界面与托盘的显示语言"
 settings.general.language.auto:
   zh-CN: "跟随系统"
 settings.general.language.zh_cn:
@@ -1132,8 +1056,6 @@ settings.general.language.en:
   zh-CN: "English"
 settings.general.hour_cycle.label:
   zh-CN: "时间格式"
-settings.general.hour_cycle.description:
-  zh-CN: "控制时间轴与详情中的时钟显示方式"
 settings.general.hour_cycle.auto:
   zh-CN: "跟随系统"
 settings.general.hour_cycle.h12:
@@ -1142,8 +1064,6 @@ settings.general.hour_cycle.h24:
   zh-CN: "24 小时"
 settings.general.first_weekday.label:
   zh-CN: "每周第一天"
-settings.general.first_weekday.description:
-  zh-CN: "决定日历与本周页的起始星期"
 settings.general.first_weekday.auto:
   zh-CN: "跟随系统"
 settings.general.first_weekday.monday:
@@ -1192,8 +1112,6 @@ settings.recording.title_retention.days_90:
   zh-CN: "90 天"
 settings.recording.title_retention.days_365:
   zh-CN: "365 天"
-settings.recording.title_retention.confirm_prompt:
-  zh-CN: "将标题保留期缩短为 %{value} 会立即清除超出期限的历史窗口与标签标题，且无法恢复。已有备份不受影响。"
 settings.recording.title_retention.confirm_action:
   zh-CN: "确认缩短"
 settings.data.load_failed.title:
@@ -1204,14 +1122,8 @@ settings.data.db_location.label:
   zh-CN: "数据库位置"
 settings.data.open_folder:
   zh-CN: "打开所在文件夹"
-settings.data.copy_path:
-  zh-CN: "复制路径"
-settings.data.db_size.label:
-  zh-CN: "数据库大小"
 settings.data.backup.title:
   zh-CN: "备份"
-settings.data.backup.note:
-  zh-CN: "删除数据或清除标题不会修改已有备份"
 settings.data.backup.now:
   zh-CN: "立即备份"
 settings.data.backup.running:
@@ -1240,8 +1152,6 @@ settings.data.compact.failed:
   zh-CN: "压缩数据库失败，请重试。"
 settings.data.delete.title:
   zh-CN: "按日期范围删除"
-settings.data.delete.description:
-  zh-CN: "仅可删除已结束的完整逻辑日（最晚为昨天）"
 settings.data.delete.start_label:
   zh-CN: "开始日期"
 settings.data.delete.end_label:
@@ -1256,8 +1166,6 @@ settings.data.delete.running:
   zh-CN: "正在删除…"
 settings.data.delete.confirm_prompt:
   zh-CN: "确定删除 %{range}（共 %{count} 天）的全部记录吗？"
-settings.data.delete.confirm_action:
-  zh-CN: "确认删除"
 settings.data.delete.success:
   zh-CN: "已删除 %{hours} 小时 %{minutes} 分钟的前台记录"
 settings.data.delete.validation.order:
@@ -1290,14 +1198,6 @@ settings.browser.load_failed.title:
   zh-CN: "暂时无法读取浏览器状态"
 settings.browser.load_failed.message:
   zh-CN: "请重试以检查浏览器扩展宿主注册状态。"
-settings.about.version.label:
-  zh-CN: "版本"
-settings.about.version.ui:
-  zh-CN: "界面 %{value}"
-settings.about.version.core:
-  zh-CN: "核心 %{value}"
-settings.about.status.label:
-  zh-CN: "核心状态"
 settings.about.status.loading:
   zh-CN: "正在读取…"
 settings.about.status.failed:
@@ -1306,9 +1206,6 @@ settings.about.logs.label:
   zh-CN: "日志目录"
 settings.about.open:
   zh-CN: "打开"
-settings.about.local_only:
-  zh-CN: "所有记录仅保存在本机，Quartz 不会发起网络连接。"
-
 toast.selfreg.violation.title:
   zh-CN: "%{chain}：有一项记录待裁决"
 toast.selfreg.violation.summary:
@@ -1347,8 +1244,6 @@ tray.selfreg.complete:
   zh-CN: "完成并记录节点"
 tray.selfreg.report:
   zh-CN: "主动报告偏离…"
-tray.selfreg.more:
-  zh-CN: "更多…"
 tray.selfreg.no_chains:
   zh-CN: "尚无专注链"
 tray.selfreg.review_required:
@@ -1399,8 +1294,6 @@ settings.selfreg.sources.empty:
   zh-CN: "暂无外部源"
 settings.selfreg.sources.add:
   zh-CN: "添加外部源"
-settings.selfreg.sources.enable:
-  zh-CN: "启用"
 settings.selfreg.sources.disable:
   zh-CN: "停用"
 settings.selfreg.sources.rotate:
@@ -1415,10 +1308,6 @@ settings.selfreg.sources.objects:
   zh-CN: "作用于"
 settings.selfreg.sources.rate:
   zh-CN: "每分钟最多请求数"
-settings.selfreg.sources.generation:
-  zh-CN: "密钥代次"
-settings.selfreg.sources.last_seen:
-  zh-CN: "上次信号"
 settings.selfreg.sources.never:
   zh-CN: "尚未收到信号"
 settings.selfreg.sources.on:
@@ -1457,8 +1346,6 @@ nav.selfreg:
   zh-CN: "自控"
 selfreg.tab.focus:
   zh-CN: "专注与复盘"
-selfreg.tab.review:
-  zh-CN: "复盘"
 selfreg.tab.policies:
   zh-CN: "国策树"
 selfreg.focus.ready:
@@ -1471,42 +1358,16 @@ selfreg.focus.pending:
   zh-CN: "待裁决"
 selfreg.adjudicate.text:
   zh-CN: "写下允许的理由"
-selfreg.adjudicate.reuse:
-  zh-CN: "%{name} · 已复用 %{count} 次"
 selfreg.adjudicate.machine:
   zh-CN: "附加机器条件"
 selfreg.adjudicate.preview:
   zh-CN: "预览过去 30 天"
-selfreg.adjudicate.preview_expired:
-  zh-CN: "预览已过期，请重新预览后保存。"
-selfreg.adjudicate.preview_unmentioned:
-  zh-CN: "包括条件未明确提及的应用或域名"
-selfreg.ladder.title:
-  zh-CN: "相同标题"
-selfreg.ladder.document:
-  zh-CN: "相同文档"
-selfreg.ladder.website:
-  zh-CN: "相同网站"
-selfreg.ladder.application:
-  zh-CN: "相同应用"
-selfreg.ladder.category:
-  zh-CN: "相同分类"
-selfreg.ladder.text_only:
-  zh-CN: "仅文字判例"
-selfreg.policy.daily_limit:
-  zh-CN: "今日已点亮一个国策"
-selfreg.policy.extinguish_preview:
-  zh-CN: "预览将熄灭的国策"
 selfreg.policy.satisfied:
   zh-CN: "满足"
 selfreg.policy.unsatisfied:
   zh-CN: "未满足"
 selfreg.policy.unknown:
   zh-CN: "无法判断"
-selfreg.policy.suggestion:
-  zh-CN: "建议结果，等待你确认"
-selfreg.review.empty:
-  zh-CN: "暂无复盘事项"
 settings.selfreg.sources.confirm_enable:
   zh-CN: "启用此外部源？它将接受允许范围内的信号。"
 settings.selfreg.sources.rate_status:
@@ -1517,14 +1378,10 @@ selfreg.page.page_error:
   zh-CN: "加载或保存失败，请在核心可用时重试。"
 selfreg.page.new_chain:
   zh-CN: "新建链"
-selfreg.page.empty_chains:
-  zh-CN: "暂无链，创建一条链后开始。"
 selfreg.page.goal:
   zh-CN: "目标声明（可选）"
 selfreg.page.count:
   zh-CN: "次数（正整数）"
-selfreg.page.open_task:
-  zh-CN: "开放式任务"
 selfreg.page.fixed_task:
   zh-CN: "固定时长"
 selfreg.page.on_computer:
@@ -1537,16 +1394,6 @@ selfreg.page.complete:
   zh-CN: "完成并记录节点"
 selfreg.page.abandon:
   zh-CN: "放弃"
-selfreg.page.open_review:
-  zh-CN: "打开裁决…"
-selfreg.page.pending_count:
-  zh-CN: "待裁决：%{count} 条"
-selfreg.page.hierarchy_progress:
-  zh-CN: "%{name} · 组内 %{count}/%{total}"
-selfreg.page.as_soon_as_possible:
-  zh-CN: "尽快开始"
-selfreg.page.reservation_stage:
-  zh-CN: "预约阶段 %{count}"
 selfreg.page.deadline:
   zh-CN: "截止 %{end} · 剩余 %{minutes} 分钟"
 selfreg.page.daily_review:
@@ -1567,8 +1414,6 @@ selfreg.page.source_external:
   zh-CN: "外部源"
 selfreg.page.source_user:
   zh-CN: "你的报告或操作"
-selfreg.page.definition:
-  zh-CN: "定义"
 selfreg.page.form_name:
   zh-CN: "名称"
 selfreg.page.form_marker:
@@ -1601,28 +1446,12 @@ selfreg.page.stage_two:
   zh-CN: "第二阶段期限（留空表示尽快）"
 selfreg.page.per_count:
   zh-CN: "每次分钟数（可选，用于参数化倍数）"
-selfreg.page.save_reservation:
-  zh-CN: "保存预约定义"
-selfreg.page.save_chain_first:
-  zh-CN: "请先保存链，再保存其预约定义。"
 selfreg.page.form_description:
   zh-CN: "说明"
 selfreg.page.form_rule_error:
   zh-CN: "请输入规则全名和正整数版本。"
 selfreg.page.new_policy:
   zh-CN: "新建国策"
-selfreg.page.evaluate:
-  zh-CN: "评估建议"
-selfreg.page.tree_title:
-  zh-CN: "已点亮国策"
-selfreg.page.root:
-  zh-CN: "下一项加入为根节点"
-selfreg.page.empty_policies:
-  zh-CN: "暂无已点亮国策，请从国策库加入。"
-selfreg.page.internalized:
-  zh-CN: "累计满足 %{count} 天"
-selfreg.page.extinguish:
-  zh-CN: "熄灭…"
 selfreg.page.parent:
   zh-CN: "设为父节点"
 selfreg.page.library:
@@ -1641,66 +1470,28 @@ selfreg.page.automatic:
   zh-CN: "自动"
 selfreg.page.automatic_suggestion:
   zh-CN: "自动建议"
-selfreg.page.rule_name:
-  zh-CN: "国策检查规则全名（规则集/条目）"
-selfreg.page.rule_version:
-  zh-CN: "规则版本"
 selfreg.page.save_policy:
   zh-CN: "保存国策"
-selfreg.page.extinguish_title:
-  zh-CN: "确认熄灭国策"
-selfreg.page.extinguish_explanation:
-  zh-CN: "以下国策将移回国策库，累计满足天数保留。"
-selfreg.page.settlement_title:
-  zh-CN: "确认结算"
-selfreg.page.explicit_confirmation:
-  zh-CN: "请核对建议，由你选择并确认结果。"
-selfreg.page.early_settlement:
-  zh-CN: "这是提前结算今日，之后仍可能发生新活动。"
 selfreg.page.evidence_duration:
   zh-CN: "命中活跃时长：%{duration}"
-selfreg.page.evidence_unknown:
-  zh-CN: "部分记录缺失或未覆盖评估窗口。"
-selfreg.page.dirty:
-  zh-CN: "是否放弃尚未保存的定义更改？"
 selfreg.page.discard:
   zh-CN: "放弃更改"
 selfreg.page.keep_editing:
   zh-CN: "继续编辑"
 selfreg.page.form_marker_error:
   zh-CN: "请填写标志说明。"
-selfreg.page.hierarchy_name:
-  zh-CN: "第 %{count} 级，第 %{value} 组"
 selfreg.page.early_settle_action:
   zh-CN: "提前结算…"
-selfreg.page.parent_selected:
-  zh-CN: "下一项国策的父节点"
-selfreg.adjudicate.title:
-  zh-CN: "裁决疑似偏离"
 selfreg.adjudicate.chain_position:
   zh-CN: "第 %{value} 代 · 当前 #%{count}"
-selfreg.adjudicate.loading:
-  zh-CN: "正在加载证据…"
 selfreg.adjudicate.handled:
   zh-CN: "此事项已处理，或属于之前的链代次。"
 selfreg.adjudicate.expired:
   zh-CN: "通知已过期或已处理。"
-selfreg.adjudicate.load_failed:
-  zh-CN: "无法加载裁决，请重试以读取当前状态。"
-selfreg.adjudicate.evidence_deleted:
-  zh-CN: "关联的原始活动记录已删除，仍可完成文字裁决。"
 selfreg.adjudicate.evidence_incomplete:
   zh-CN: "部分证据缺失，此事项暂不能附加机器条件。"
-selfreg.adjudicate.copy_preview:
-  zh-CN: "请先检查并编辑全文，再确认复制。"
 selfreg.adjudicate.copy:
   zh-CN: "复制"
-selfreg.adjudicate.back:
-  zh-CN: "返回"
-selfreg.adjudicate.text_title:
-  zh-CN: "文字判例"
-selfreg.adjudicate.new_text:
-  zh-CN: "新写一句判例"
 selfreg.adjudicate.text_placeholder:
   zh-CN: "写下允许的理由"
 selfreg.adjudicate.no_title:
@@ -1721,20 +1512,8 @@ selfreg.adjudicate.preview_summary:
   zh-CN: "过去 30 天将放行 %{count} 段，累计 %{duration}"
 selfreg.adjudicate.unmentioned:
   zh-CN: "条件中未明确提及"
-selfreg.adjudicate.copy_context:
-  zh-CN: "复制情况说明…"
 selfreg.adjudicate.my_need:
   zh-CN: "我的需求："
-selfreg.adjudicate.submitting:
-  zh-CN: "正在保存裁决…"
-selfreg.adjudicate.operation_failed:
-  zh-CN: "操作未完成，请核对当前状态后重试。"
-selfreg.adjudicate.fail_explanation:
-  zh-CN: "判失败后，当前链将从 #1 重新开始。"
-selfreg.adjudicate.allow:
-  zh-CN: "判允许"
-selfreg.adjudicate.fail:
-  zh-CN: "判失败"
 selfreg.adjudicate.scope_title:
   zh-CN: "1 · 这个标题"
 selfreg.adjudicate.scope_document:
@@ -1745,9 +1524,6 @@ selfreg.adjudicate.scope_application:
   zh-CN: "4 · 这个应用"
 selfreg.adjudicate.scope_category:
   zh-CN: "5 · 这个分类"
-
-selfreg.history_incomplete:
-  zh-CN: "部分历史已删除。请处理保留的待裁决事项，或新建链继续；缺失节点不会补算。"
 
 ui.nav.recording_paused:
   zh-CN: "记录已暂停"
@@ -2028,8 +1804,6 @@ focus_redesign.Duration:
   zh-CN: "持续"
 focus_redesign.NotAllowed:
   zh-CN: "判失败"
-focus_redesign.Restart:
-  zh-CN: "当前链将从 #1 重新开始，进入第"
 focus_redesign.Allowed:
   zh-CN: "判允许"
 focus_redesign.AllowExplanation:
@@ -2102,8 +1876,6 @@ focus_redesign.HistoryDeleted:
   zh-CN: "部分历史已删除"
 focus_redesign.HistoryNotice:
   zh-CN: "请处理保留的待裁决事项，或新建链继续；缺失节点不会补算。"
-focus_redesign.ToRule:
-  zh-CN: "待裁决"
 focus_redesign.OpenRuling:
   zh-CN: "打开裁决…"
 focus_redesign.NoChains:
@@ -2112,10 +1884,6 @@ focus_redesign.CreateHint:
   zh-CN: "创建一条链后开始。每完成一次任务记一个节点。"
 focus_redesign.Generation:
   zh-CN: "第"
-focus_redesign.Level:
-  zh-CN: "第"
-focus_redesign.Group:
-  zh-CN: "组"
 focus_redesign.Fixed:
   zh-CN: "固定"
 focus_redesign.PendingItems:

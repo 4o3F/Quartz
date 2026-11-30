@@ -8,7 +8,6 @@ mod day;
 mod details;
 pub(crate) mod live_details;
 mod palette;
-#[expect(dead_code, reason = "policy page rendering is delivered in F4")]
 pub(crate) mod policies;
 mod progress;
 mod ranking;

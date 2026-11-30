@@ -1,3 +1,5 @@
+本文已由 [../redesign/](../redesign/README.md) 取代，仅作历史记录。
+
 # Quartz UI mockups
 
 > 2026-11-26：M4 收缩后，explain / 版本历史 / 三方对比 / 历史隐私清理相关 mockup 暂不实现，保留作参考。

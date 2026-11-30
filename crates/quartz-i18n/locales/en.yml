@@ -61,8 +61,6 @@ today.stat.longest_focus:
   en: "Longest focus streak"
 today.stat.switches:
   en: "Switches per hour"
-today.stat.switch_count:
-  en: "%{count}"
 today.legend_item:
   en: "%{name} %{duration}"
 today.hourly.title:
@@ -87,16 +85,12 @@ today.ranking.documents_empty.message:
   en: "No document titles were extracted yet, or titles are hidden by privacy rules. Review extraction and privacy rules in Categories & rules."
 today.ranking.documents_empty.action:
   en: "Open Categories & rules"
-today.websites.title:
-  en: "Websites"
 today.websites.internal:
   en: "Browser pages"
 today.websites.local_file:
   en: "Local files"
 today.pending.title:
   en: "Away to label"
-today.pending.range:
-  en: "%{range} · %{duration}"
 today.pending.rest:
   en: "Break"
 today.pending.meeting:
@@ -119,8 +113,6 @@ timeline.full_day:
   en: "Full 24 h"
 timeline.fit_activity:
   en: "Activity range"
-timeline.block_label:
-  en: "%{name} %{duration}"
 timeline.state_label:
   en: "%{state} %{duration}"
 timeline.state.idle:
@@ -295,8 +287,6 @@ tray.summary:
   en: "Quartz · Today %{duration} · Focus %{focus}% · Distraction %{distraction}%"
 tray.current:
   en: "Current: %{current} · %{minutes} min"
-tray.recent:
-  en: "Last hour: %{activity}"
 tray.no_activity:
   en: "No activity"
 tray.loading:
@@ -323,8 +313,6 @@ tray.duration_m:
   en: "%{minutes}m"
 ui.link.connecting:
   en: "Connecting to the Quartz core…"
-ui.link.connected:
-  en: "Connected to Quartz core"
 ui.link.offline:
   en: "The Quartz core isn’t running"
 ui.link.mismatch:
@@ -333,18 +321,12 @@ ui.link.rejected:
   en: "The core rejected the connection"
 ui.link.failed:
   en: "Can’t reach the Quartz core"
-ui.link.core_version:
-  en: "Core version: %{version}"
 ui.link.start_core:
   en: "Start core"
 ui.link.recording:
   en: "Recording"
 ui.link.stopped:
   en: "Recording stopped"
-ui.link.foreground:
-  en: "Foreground application: %{app}"
-ui.link.no_foreground:
-  en: "No foreground application"
 ui.failure.retry:
   en: "Retry"
 ui.failure.copy_details:
@@ -540,14 +522,6 @@ rules.source.user:
   en: "User"
 rules.badge.disabled:
   en: "Disabled"
-rules.badge.overridden:
-  en: "Overridden"
-rules.counts.added:
-  en: "+%{count}"
-rules.counts.overridden:
-  en: "~%{count}"
-rules.counts.disabled:
-  en: "−%{count}"
 rules.warning.target_deleted:
   en: "Target deleted"
 rules.warning.conflict:
@@ -562,10 +536,6 @@ rules.detail.empty:
   en: "This rule set has no entries."
 rules.detail.truncated:
   en: "Showing first %{count} entries; list was truncated."
-rules.detail.parent:
-  en: "Parent: %{name}"
-rules.detail.parent_version:
-  en: "Parent: %{name} (v%{value})"
 rules.detail.entries_heading:
   en: "Entries"
 rules.detail.builtin_readonly:
@@ -626,8 +596,6 @@ rules.entry.unnamed:
   en: "Unnamed rule"
 rules.entry.priority:
   en: "Priority %{priority}"
-rules.entry.provenance:
-  en: "Source: %{value}"
 rules.entry.disables:
   en: "Disables %{value}"
 rules.entry.match_all:
@@ -642,8 +610,6 @@ rules.entry.not_condition:
   en: "NOT %{condition}"
 rules.entry.no_conditions:
   en: "No conditions"
-rules.entry.target:
-  en: "Target: %{value}"
 rules.entry.category_missing:
   en: "Missing category"
 rules.tab.rule_sets:
@@ -656,12 +622,6 @@ rules.categories.empty:
   en: "No active categories."
 rules.categories.truncated:
   en: "Showing first %{count} categories; list was truncated."
-rules.categories.col.name:
-  en: "Category"
-rules.categories.col.tendency:
-  en: "Tendency"
-rules.categories.col.actions:
-  en: "Actions"
 rules.categories.tendency.focus:
   en: "Focus"
 rules.categories.tendency.neutral:
@@ -674,8 +634,6 @@ rules.categories.badge.archived:
   en: "Archived"
 rules.categories.action.new:
   en: "New category"
-rules.categories.action.edit:
-  en: "Edit"
 rules.categories.action.archive:
   en: "Archive"
 rules.categories.action.restore:
@@ -684,14 +642,8 @@ rules.categories.action.move_up:
   en: "Move up"
 rules.categories.action.move_down:
   en: "Move down"
-rules.categories.action.show_archived:
-  en: "Show archived (%{count})"
-rules.categories.action.hide_archived:
-  en: "Hide archived (%{count})"
 rules.categories.archived.info:
   en: "Archived categories keep history and existing rule references, but are hidden from new pickers."
-rules.categories.archived.empty:
-  en: "No archived categories."
 rules.categories.archive_confirm.prompt:
   en: "Archive category %{name}?"
 rules.categories.archive_confirm.confirm:
@@ -750,8 +702,6 @@ rules.editor.title.edit:
   en: "Edit %{name}"
 rules.editor.title.new:
   en: "New rule set"
-rules.editor.badge.dirty:
-  en: "Unsaved"
 rules.editor.loading:
   en: "Loading rule text…"
 rules.editor.load_failed:
@@ -766,8 +716,6 @@ rules.editor.parent.label:
   en: "Parent rule set"
 rules.editor.parent.none:
   en: "No parent (root set)"
-rules.editor.text.label:
-  en: "Rule text (quartz-rules/1)"
 rules.editor.text.placeholder:
   en: "Enter quartz-rules/1 TOML…"
 rules.editor.key_error.empty:
@@ -784,8 +732,6 @@ rules.editor.validation.pending:
   en: "Waiting to validate…"
 rules.editor.validation.checking:
   en: "Validating…"
-rules.editor.validation.valid:
-  en: "Valid"
 rules.editor.validation.invalid_count:
   en: "Validation failed · %{count} errors"
 rules.editor.validation.failed:
@@ -826,8 +772,6 @@ rules.editor.action.save:
   en: "Save"
 rules.editor.action.saving:
   en: "Saving…"
-rules.editor.action.close:
-  en: "Close"
 rules.editor.stale.title:
   en: "Rule set updated"
 rules.editor.stale.message:
@@ -850,24 +794,12 @@ rules.preview.loading:
   en: "Computing 7-day preview…"
 rules.preview.failed:
   en: "Preview failed. Try again."
-rules.preview.summary.before:
-  en: "Active before: %{duration}"
-rules.preview.summary.after:
-  en: "Active after: %{duration}"
-rules.preview.summary.document_changes:
-  en: "Document changes: %{count}"
-rules.preview.summary.further_hidden:
-  en: "Further hidden: %{count}"
 rules.preview.categories.heading:
   en: "By category"
-rules.preview.categories.before_after:
-  en: "%{name}: %{value}"
 rules.preview.rules.heading:
   en: "Matches per rule"
 rules.preview.rules.empty:
   en: "No rules matched during these 7 days."
-rules.preview.rule_stats:
-  en: "%{count} matches · matched %{duration} · effective %{value}"
 rules.preview.samples.heading:
   en: "Samples (%{count})"
 rules.preview.samples.empty:
@@ -884,8 +816,6 @@ rules.action.paste_import:
   en: "Paste import"
 rules.import.title:
   en: "Paste import rule set"
-rules.import.text.label:
-  en: "Paste complete rule set text (quartz-rules/1)"
 rules.import.text.placeholder:
   en: "Paste TOML rule set text with format and [set]…"
 rules.import.action.import:
@@ -908,8 +838,6 @@ rules.import.failed.generic:
   en: "Could not import rule set. Try again."
 rules.tab.unclassified:
   en: "Unclassified"
-rules.unclassified.heading:
-  en: "Unclassified queue"
 rules.unclassified.range:
   en: "%{range} · Last 7 days"
 rules.unclassified.group.app:
@@ -1118,12 +1046,8 @@ settings.general.prewarm.description:
   en: "When not kept in memory, prepare the UI while idle"
 settings.general.prewarm_battery.label:
   en: "Prewarm on battery"
-settings.general.prewarm_battery.description:
-  en: "Allow tray hover prewarming while running on battery power"
 settings.general.language.label:
   en: "Language"
-settings.general.language.description:
-  en: "Choose the display language for the UI and tray"
 settings.general.language.auto:
   en: "Follow system"
 settings.general.language.zh_cn:
@@ -1132,8 +1056,6 @@ settings.general.language.en:
   en: "English"
 settings.general.hour_cycle.label:
   en: "Time format"
-settings.general.hour_cycle.description:
-  en: "Control how clock times appear on the timeline and details"
 settings.general.hour_cycle.auto:
   en: "Follow system"
 settings.general.hour_cycle.h12:
@@ -1142,8 +1064,6 @@ settings.general.hour_cycle.h24:
   en: "24-hour"
 settings.general.first_weekday.label:
   en: "First day of week"
-settings.general.first_weekday.description:
-  en: "Set the starting weekday for the calendar and Week page"
 settings.general.first_weekday.auto:
   en: "Follow system"
 settings.general.first_weekday.monday:
@@ -1192,8 +1112,6 @@ settings.recording.title_retention.days_90:
   en: "90 days"
 settings.recording.title_retention.days_365:
   en: "365 days"
-settings.recording.title_retention.confirm_prompt:
-  en: "Shortening title retention to %{value} will immediately clear older window and tab titles permanently. Existing backups are unaffected."
 settings.recording.title_retention.confirm_action:
   en: "Shorten"
 settings.data.load_failed.title:
@@ -1204,14 +1122,8 @@ settings.data.db_location.label:
   en: "Database location"
 settings.data.open_folder:
   en: "Open folder"
-settings.data.copy_path:
-  en: "Copy path"
-settings.data.db_size.label:
-  en: "Database size"
 settings.data.backup.title:
   en: "Backups"
-settings.data.backup.note:
-  en: "Deleting data or clearing titles does not modify existing backups"
 settings.data.backup.now:
   en: "Back up now"
 settings.data.backup.running:
@@ -1240,8 +1152,6 @@ settings.data.compact.failed:
   en: "Could not compact database. Try again."
 settings.data.delete.title:
   en: "Delete by date range"
-settings.data.delete.description:
-  en: "Only finished logical days can be deleted (up to yesterday)"
 settings.data.delete.start_label:
   en: "Start date"
 settings.data.delete.end_label:
@@ -1256,8 +1166,6 @@ settings.data.delete.running:
   en: "Deleting…"
 settings.data.delete.confirm_prompt:
   en: "Delete all records from %{range} (%{count} days)?"
-settings.data.delete.confirm_action:
-  en: "Confirm delete"
 settings.data.delete.success:
   en: "Deleted %{hours} h %{minutes} min of foreground records"
 settings.data.delete.validation.order:
@@ -1290,14 +1198,6 @@ settings.browser.load_failed.title:
   en: "Could not load browser status"
 settings.browser.load_failed.message:
   en: "Retry to check browser native host registration status."
-settings.about.version.label:
-  en: "Version"
-settings.about.version.ui:
-  en: "UI %{value}"
-settings.about.version.core:
-  en: "Core %{value}"
-settings.about.status.label:
-  en: "Core status"
 settings.about.status.loading:
   en: "Loading…"
 settings.about.status.failed:
@@ -1306,9 +1206,6 @@ settings.about.logs.label:
   en: "Logs directory"
 settings.about.open:
   en: "Open"
-settings.about.local_only:
-  en: "All data stays on this device. Quartz makes no network connections."
-
 toast.selfreg.violation.title:
   en: "%{chain}: a record needs review"
 toast.selfreg.violation.summary:
@@ -1347,8 +1244,6 @@ tray.selfreg.complete:
   en: "Complete node"
 tray.selfreg.report:
   en: "Report deviation…"
-tray.selfreg.more:
-  en: "More…"
 tray.selfreg.no_chains:
   en: "No focus chains"
 tray.selfreg.review_required:
@@ -1399,8 +1294,6 @@ settings.selfreg.sources.empty:
   en: "No external sources"
 settings.selfreg.sources.add:
   en: "Add source"
-settings.selfreg.sources.enable:
-  en: "Enable"
 settings.selfreg.sources.disable:
   en: "Disable"
 settings.selfreg.sources.rotate:
@@ -1415,10 +1308,6 @@ settings.selfreg.sources.objects:
   en: "Applies to"
 settings.selfreg.sources.rate:
   en: "Maximum requests per minute"
-settings.selfreg.sources.generation:
-  en: "Key generation"
-settings.selfreg.sources.last_seen:
-  en: "Last seen"
 settings.selfreg.sources.never:
   en: "No signals yet"
 settings.selfreg.sources.on:
@@ -1457,8 +1346,6 @@ nav.selfreg:
   en: "Self-regulation"
 selfreg.tab.focus:
   en: "Focus & review"
-selfreg.tab.review:
-  en: "Review"
 selfreg.tab.policies:
   en: "Policies"
 selfreg.focus.ready:
@@ -1471,42 +1358,16 @@ selfreg.focus.pending:
   en: "Awaiting judgment"
 selfreg.adjudicate.text:
   en: "Explain why this is allowed"
-selfreg.adjudicate.reuse:
-  en: "%{name} · reused %{count} times"
 selfreg.adjudicate.machine:
   en: "Additional machine conditions"
 selfreg.adjudicate.preview:
   en: "Preview the past 30 days"
-selfreg.adjudicate.preview_expired:
-  en: "Preview expired. Preview again before saving."
-selfreg.adjudicate.preview_unmentioned:
-  en: "Includes apps or domains not explicitly mentioned in the condition"
-selfreg.ladder.title:
-  en: "Same title"
-selfreg.ladder.document:
-  en: "Same document"
-selfreg.ladder.website:
-  en: "Same website"
-selfreg.ladder.application:
-  en: "Same application"
-selfreg.ladder.category:
-  en: "Same category"
-selfreg.ladder.text_only:
-  en: "Text precedent only"
-selfreg.policy.daily_limit:
-  en: "One policy has already been lit today"
-selfreg.policy.extinguish_preview:
-  en: "Review the policies to extinguish"
 selfreg.policy.satisfied:
   en: "Satisfied"
 selfreg.policy.unsatisfied:
   en: "Unsatisfied"
 selfreg.policy.unknown:
   en: "Unknown"
-selfreg.policy.suggestion:
-  en: "Suggestion; awaiting your confirmation"
-selfreg.review.empty:
-  en: "Nothing to review"
 settings.selfreg.sources.confirm_enable:
   en: "Enable this source? It will accept signals within its allowed scope."
 settings.selfreg.sources.rate_status:
@@ -1517,14 +1378,10 @@ selfreg.page.page_error:
   en: "Could not load or save. Retry when the core is available."
 selfreg.page.new_chain:
   en: "New chain"
-selfreg.page.empty_chains:
-  en: "No chains yet. Create a chain to begin."
 selfreg.page.goal:
   en: "Goal statement (optional)"
 selfreg.page.count:
   en: "Repetition count (positive integer)"
-selfreg.page.open_task:
-  en: "Open-ended task"
 selfreg.page.fixed_task:
   en: "Fixed length"
 selfreg.page.on_computer:
@@ -1537,16 +1394,6 @@ selfreg.page.complete:
   en: "Complete and record node"
 selfreg.page.abandon:
   en: "Abandon"
-selfreg.page.open_review:
-  en: "Open adjudication…"
-selfreg.page.pending_count:
-  en: "Pending judgments: %{count}"
-selfreg.page.hierarchy_progress:
-  en: "%{name} · %{count}/%{total}"
-selfreg.page.as_soon_as_possible:
-  en: "As soon as possible"
-selfreg.page.reservation_stage:
-  en: "Reservation stage %{count}"
 selfreg.page.deadline:
   en: "Until %{end} · %{minutes} min remaining"
 selfreg.page.daily_review:
@@ -1567,8 +1414,6 @@ selfreg.page.source_external:
   en: "External source"
 selfreg.page.source_user:
   en: "Your report or action"
-selfreg.page.definition:
-  en: "Definition"
 selfreg.page.form_name:
   en: "Name"
 selfreg.page.form_marker:
@@ -1601,28 +1446,12 @@ selfreg.page.stage_two:
   en: "Stage two limit (blank: as soon as possible)"
 selfreg.page.per_count:
   en: "Minutes per repetition (optional)"
-selfreg.page.save_reservation:
-  en: "Save reservation definition"
-selfreg.page.save_chain_first:
-  en: "Save the chain first, then save its reservation definition."
 selfreg.page.form_description:
   en: "Description"
 selfreg.page.form_rule_error:
   en: "Enter a rule full name and a positive version."
 selfreg.page.new_policy:
   en: "New policy"
-selfreg.page.evaluate:
-  en: "Evaluate suggestions"
-selfreg.page.tree_title:
-  en: "Lit policies"
-selfreg.page.root:
-  en: "Attach the next policy as a root"
-selfreg.page.empty_policies:
-  en: "No lit policies. Add one from the library."
-selfreg.page.internalized:
-  en: "Accumulated: %{count} days"
-selfreg.page.extinguish:
-  en: "Extinguish…"
 selfreg.page.parent:
   en: "Use as parent"
 selfreg.page.library:
@@ -1641,66 +1470,28 @@ selfreg.page.automatic:
   en: "Automatic"
 selfreg.page.automatic_suggestion:
   en: "Automatic suggestion"
-selfreg.page.rule_name:
-  en: "Policy-check rule full name (set/rule)"
-selfreg.page.rule_version:
-  en: "Rule version"
 selfreg.page.save_policy:
   en: "Save policy"
-selfreg.page.extinguish_title:
-  en: "Confirm extinguishing"
-selfreg.page.extinguish_explanation:
-  en: "These policies return to the library. Accumulated days are kept."
-selfreg.page.settlement_title:
-  en: "Confirm settlement"
-selfreg.page.explicit_confirmation:
-  en: "Review the suggestion and choose a result yourself."
-selfreg.page.early_settlement:
-  en: "This settles today early. New activity may still occur."
 selfreg.page.evidence_duration:
   en: "Matched active time: %{duration}"
-selfreg.page.evidence_unknown:
-  en: "Some records are missing or do not cover the evaluation window."
-selfreg.page.dirty:
-  en: "Discard unsaved definition changes?"
 selfreg.page.discard:
   en: "Discard changes"
 selfreg.page.keep_editing:
   en: "Keep editing"
 selfreg.page.form_marker_error:
   en: "Describe the trigger sign."
-selfreg.page.hierarchy_name:
-  en: "Level %{count}, group %{value}"
 selfreg.page.early_settle_action:
   en: "Settle today early…"
-selfreg.page.parent_selected:
-  en: "Parent for the next policy"
-selfreg.adjudicate.title:
-  en: "Review possible deviation"
 selfreg.adjudicate.chain_position:
   en: "Generation %{value} · current #%{count}"
-selfreg.adjudicate.loading:
-  en: "Loading evidence…"
 selfreg.adjudicate.handled:
   en: "This item has been handled or belongs to an earlier generation."
 selfreg.adjudicate.expired:
   en: "The notification has expired or was already handled."
-selfreg.adjudicate.load_failed:
-  en: "Could not load the review. Retry to read the current state."
-selfreg.adjudicate.evidence_deleted:
-  en: "Linked activity records were deleted. You can still record a text judgment."
 selfreg.adjudicate.evidence_incomplete:
   en: "Some evidence is missing. Machine matching is unavailable for this item."
-selfreg.adjudicate.copy_preview:
-  en: "Review and edit this text before copying."
 selfreg.adjudicate.copy:
   en: "Copy"
-selfreg.adjudicate.back:
-  en: "Back"
-selfreg.adjudicate.text_title:
-  en: "Text precedent"
-selfreg.adjudicate.new_text:
-  en: "Write a new precedent"
 selfreg.adjudicate.text_placeholder:
   en: "Explain why this is allowed"
 selfreg.adjudicate.no_title:
@@ -1721,20 +1512,8 @@ selfreg.adjudicate.preview_summary:
   en: "%{count} segments · %{duration} in the past 30 days"
 selfreg.adjudicate.unmentioned:
   en: "Not explicitly mentioned in this condition"
-selfreg.adjudicate.copy_context:
-  en: "Copy situation description…"
 selfreg.adjudicate.my_need:
   en: "My requirement:"
-selfreg.adjudicate.submitting:
-  en: "Saving your judgment…"
-selfreg.adjudicate.operation_failed:
-  en: "The operation could not complete. Check the current state and retry."
-selfreg.adjudicate.fail_explanation:
-  en: "If confirmed as failed, this chain will restart from #1."
-selfreg.adjudicate.allow:
-  en: "Allow"
-selfreg.adjudicate.fail:
-  en: "Fail"
 selfreg.adjudicate.scope_title:
   en: "1 · This title"
 selfreg.adjudicate.scope_document:
@@ -1745,9 +1524,6 @@ selfreg.adjudicate.scope_application:
   en: "4 · This application"
 selfreg.adjudicate.scope_category:
   en: "5 · This category"
-
-selfreg.history_incomplete:
-  en: "Some history was deleted. Handle remaining judgments or create a new chain; missing nodes are not reconstructed."
 
 ui.nav.recording_paused:
   en: "Recording paused"
@@ -2028,8 +1804,6 @@ focus_redesign.Duration:
   en: "Duration"
 focus_redesign.NotAllowed:
   en: "Not allowed"
-focus_redesign.Restart:
-  en: "This chain restarts from #1 as generation"
 focus_redesign.Allowed:
   en: "Allowed"
 focus_redesign.AllowExplanation:
@@ -2102,8 +1876,6 @@ focus_redesign.HistoryDeleted:
   en: "Some history was deleted"
 focus_redesign.HistoryNotice:
   en: "Handle the remaining items, or start a new chain. Missing nodes won’t be recalculated."
-focus_redesign.ToRule:
-  en: "To rule on"
 focus_redesign.OpenRuling:
   en: "Open ruling…"
 focus_redesign.NoChains:
@@ -2112,10 +1884,6 @@ focus_redesign.CreateHint:
   en: "Create a chain to begin. Each completed task adds a node."
 focus_redesign.Generation:
   en: "Gen"
-focus_redesign.Level:
-  en: "Level"
-focus_redesign.Group:
-  en: "group"
 focus_redesign.Fixed:
   en: "Fixed"
 focus_redesign.PendingItems:
