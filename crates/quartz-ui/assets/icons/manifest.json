@@ -1253,6 +1253,20 @@
       "style": "regular",
       "file": "ArrowRight-20-regular.svg",
       "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/arrow-right.js"
+    },
+    {
+      "name": "CircleX",
+      "size": 16,
+      "style": "filled",
+      "file": "CircleX-16-filled.svg",
+      "source": "assets/Dismiss Circle/SVG/ic_fluent_dismiss_circle_16_filled.svg"
+    },
+    {
+      "name": "CircleX",
+      "size": 20,
+      "style": "filled",
+      "file": "CircleX-20-filled.svg",
+      "source": "assets/Dismiss Circle/SVG/ic_fluent_dismiss_circle_20_filled.svg"
     }
   ],
   "custom_icons": [

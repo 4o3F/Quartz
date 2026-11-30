@@ -82,19 +82,6 @@ impl SelfregIndicator {
         };
         Some(MessageKey::new(key).format(language, &[MessageArgument::new(argument, &value)]))
     }
-    pub(crate) fn prepend(
-        self,
-        original: &str,
-        now: i64,
-        language: quartz_i18n::Language,
-    ) -> String {
-        match self.text(now, language) {
-            Some(prefix) => {
-                crate::tray_summary::TrayText::truncate(&format!("{prefix} · {original}"))
-            }
-            None => original.to_owned(),
-        }
-    }
 }
 
 /// All shell tooltip templates, shared with catalog verification on Linux.
@@ -124,10 +111,21 @@ impl TrayTooltip {
     pub(crate) fn text(self, language: quartz_i18n::Language) -> String {
         self.text_with_zone(language, jiff::tz::TimeZone::try_system)
     }
+    pub(crate) fn hover_text(self, language: quartz_i18n::Language) -> String {
+        self.text_with_zone_template(language, jiff::tz::TimeZone::try_system, true)
+    }
     fn text_with_zone(
         self,
         language: quartz_i18n::Language,
         resolve: impl FnOnce() -> Result<jiff::tz::TimeZone, jiff::Error>,
+    ) -> String {
+        self.text_with_zone_template(language, resolve, false)
+    }
+    fn text_with_zone_template(
+        self,
+        language: quartz_i18n::Language,
+        resolve: impl FnOnce() -> Result<jiff::tz::TimeZone, jiff::Error>,
+        hover: bool,
     ) -> String {
         if let Self::Paused {
             until_utc_ms,
@@ -144,7 +142,16 @@ impl TrayTooltip {
                         .into_owned();
                 }
             };
-            return self.paused_text(language, time, hour_cycle);
+            return if hover {
+                self.paused_text_using(
+                    language,
+                    time,
+                    hour_cycle,
+                    quartz_i18n::MessageKey::new("tray.paused_hover"),
+                )
+            } else {
+                self.paused_text(language, time, hour_cycle)
+            };
         }
         self.key().in_language(language).into_owned()
     }
@@ -162,6 +169,15 @@ impl TrayTooltip {
         language: quartz_i18n::Language,
         time: jiff::civil::Time,
         hour_cycle: Option<quartz_protocol::HourCycle>,
+    ) -> String {
+        self.paused_text_using(language, time, hour_cycle, self.key())
+    }
+    fn paused_text_using(
+        self,
+        language: quartz_i18n::Language,
+        time: jiff::civil::Time,
+        hour_cycle: Option<quartz_protocol::HourCycle>,
+        key: quartz_i18n::MessageKey<'_>,
     ) -> String {
         let template = match hour_cycle {
             Some(quartz_protocol::HourCycle::H24) => "tray.time_24",
@@ -190,9 +206,7 @@ impl TrayTooltip {
             .replace("%{hour}", &format!("{hour:02}"))
             .replace("%{minute}", &format!("{:02}", time.minute()))
             .replace("%{period}", &period);
-        self.key()
-            .in_language(language)
-            .replace("%{time}", &formatted)
+        key.in_language(language).replace("%{time}", &formatted)
     }
     pub(crate) fn key(self) -> quartz_i18n::MessageKey<'static> {
         quartz_i18n::MessageKey::new(match self {
@@ -259,53 +273,25 @@ impl TryFrom<&str> for TrayTooltipText {
 mod tests {
     use super::*;
     #[test]
-    fn selfreg_prefix_uses_refresh_time_and_truncates_at_complete_utf16_characters() {
+    fn selfreg_lines_use_refresh_time() {
         use quartz_i18n::Language;
-        assert_eq!(remaining_minutes(60000, 0), 1);
-        assert_eq!(remaining_minutes(60001, 0), 2);
-        assert_eq!(remaining_minutes(1, 0), 1);
-        assert_eq!(remaining_minutes(0, 0), 0);
+        assert_eq!(remaining_minutes(60_000, 0), 1);
+        assert_eq!(remaining_minutes(60_001, 0), 2);
         assert_eq!(remaining_minutes(0, 1), 0);
-        assert_eq!(elapsed_minutes(60000, 0), 0);
+        assert_eq!(elapsed_minutes(60_000, 0), 0);
         assert!(remaining_minutes(i64::MAX, i64::MIN) > 0);
         for language in [Language::English, Language::SimplifiedChinese] {
-            for indicator in [
-                SelfregIndicator::Pending { count: 99 },
-                SelfregIndicator::Reserved {
-                    deadline: Some(60001),
-                },
-                SelfregIndicator::Reserved { deadline: None },
-                SelfregIndicator::Focus {
-                    deadline: Some(60001),
-                    started: 0,
-                },
-                SelfregIndicator::Focus {
-                    deadline: None,
-                    started: 0,
-                },
-            ] {
-                let original = "Quartz · 😀 ".repeat(40);
-                let text = indicator.prepend(&original, 0, language);
-                assert!(text.encode_utf16().count() <= TOOLTIP_TEXT_UNITS);
-                assert!(text.ends_with('…'));
-                assert!(!text.contains("tray.selfreg."));
-                TrayTooltipText::try_from(text.as_str()).expect("encoded prefix");
-            }
             let indicator = SelfregIndicator::Focus {
-                deadline: Some(60001),
+                deadline: Some(60_001),
                 started: 0,
             };
             assert_ne!(
-                indicator.prepend("Quartz", 0, language),
-                indicator.prepend("Quartz", 60001, language)
+                indicator.text(0, language),
+                indicator.text(60_001, language)
             );
-            assert_eq!(
-                SelfregIndicator::None.prepend("Quartz", 0, language),
-                "Quartz"
-            );
+            assert_eq!(SelfregIndicator::None.text(0, language), None);
         }
     }
-
     #[test]
     fn unresolved_resume_timezone_displays_localized_unknown_time() {
         for &language in quartz_i18n::Language::ALL {
@@ -381,8 +367,8 @@ mod tests {
                         HourCycle::H24 => "Paused · resumes at 14:30",
                     },
                     Language::SimplifiedChinese => match cycle {
-                        HourCycle::H12 => "已暂停 · 下午02:30 自动恢复",
-                        HourCycle::H24 => "已暂停 · 14:30 自动恢复",
+                        HourCycle::H12 => "记录已暂停 · 下午02:30 自动恢复",
+                        HourCycle::H24 => "记录已暂停 · 14:30 自动恢复",
                     },
                     #[cfg(debug_assertions)]
                     Language::PseudoEnglish => unreachable!("production language cases"),

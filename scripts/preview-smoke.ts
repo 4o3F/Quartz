@@ -1,5 +1,20 @@
-// Exercise the focus, policy and ruling debug render paths without showing a window or taking screenshots.
+// Exercise the system, focus, policy and ruling debug render paths without showing a window or taking screenshots.
 const scenarios = [
+  "connecting",
+  "core-starting",
+  "core-not-running",
+  "core-start-failed",
+  "connect-failed",
+  "migration-failed",
+  "newer-database",
+  "version-mismatch",
+  "other-session",
+  "identity-rejected",
+  "handshake-rejected",
+  "invalid-response",
+  "interface-unavailable",
+  "query-failed",
+
   "policy",
   "policy-not-lit",
   "policy-settle",

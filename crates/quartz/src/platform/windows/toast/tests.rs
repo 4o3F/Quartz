@@ -100,6 +100,7 @@ fn publication() -> SelfregPublication {
         }
     }
     SelfregPublication {
+        toast_observations: Default::default(),
         review: None,
         settings: SelfregSettings {
             enabled: SelfregEnabled::Enabled,
@@ -137,8 +138,9 @@ fn disabled_performs_no_registration_or_delivery_and_enabled_notifications_are_d
     assert_eq!(port.registry.writes, 4);
     assert_eq!(port.notifier.xml.len(), 1);
     let xml = &port.notifier.xml[0];
-    assert!(!xml.contains("private") && !xml.contains("goal") && !xml.contains("marker"));
-    assert!(xml.contains("15 seconds"));
+    assert!(xml.contains("private chain name"));
+    assert!(!xml.contains("private title and goal") && !xml.contains("private marker"));
+    assert!(xml.contains("15 sec"));
     assert_eq!(publication.pending_count, 1);
 }
 

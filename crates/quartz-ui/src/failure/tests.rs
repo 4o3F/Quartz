@@ -159,7 +159,7 @@ fn offline_and_version_mismatch_have_exact_text_in_both_languages() {
             FailurePresentation::new(&Failure::new(FailureKind::CoreNotRunning), formatter);
         let expected = match language {
             Language::SimplifiedChinese => "Quartz 核心未运行",
-            Language::English => "Quartz core is not running",
+            Language::English => "The Quartz core isn’t running",
             #[cfg(debug_assertions)]
             Language::PseudoEnglish => unreachable!("production languages only"),
         };
@@ -177,7 +177,7 @@ fn offline_and_version_mismatch_have_exact_text_in_both_languages() {
         let presentation = FailurePresentation::new(&mismatch, formatter);
         let expected = match language {
             Language::SimplifiedChinese => "核心与界面版本不一致",
-            Language::English => "Core and window versions don’t match",
+            Language::English => "Core and UI versions don’t match",
             #[cfg(debug_assertions)]
             Language::PseudoEnglish => unreachable!("production languages only"),
         };
@@ -202,7 +202,7 @@ fn pseudo_locale_uses_the_same_screen_model() {
 }
 
 #[test]
-fn expansion_and_copy_placement_cover_every_kind() {
+fn initial_details_expansion_covers_every_kind() {
     use DetailsExpansion::{Collapsed, Expanded};
     use FailureKind::{
         ConnectIo, ConnectTimeout, CoreNotRunning, CoreStartFailed, HandshakeRejected,
@@ -232,7 +232,7 @@ fn expansion_and_copy_placement_cover_every_kind() {
         },
         ExpansionCase {
             kind: CoreStartFailed,
-            expansion: Expanded,
+            expansion: Collapsed,
         },
         ExpansionCase {
             kind: MigrationFailed,
@@ -240,11 +240,11 @@ fn expansion_and_copy_placement_cover_every_kind() {
         },
         ExpansionCase {
             kind: NewerDatabase,
-            expansion: Expanded,
+            expansion: Collapsed,
         },
         ExpansionCase {
             kind: VersionMismatch,
-            expansion: Expanded,
+            expansion: Collapsed,
         },
         ExpansionCase {
             kind: OtherSession,
@@ -274,18 +274,6 @@ fn expansion_and_copy_placement_cover_every_kind() {
             .find(|case| case.kind == kind)
             .expect("every kind");
         assert_eq!(kind.details_expansion(), expected.expansion, "{kind:?}");
-        let main_copies = kind
-            .actions()
-            .iter()
-            .filter(|action| **action == FailureAction::CopyDetails)
-            .count();
-        match kind.copy_placement() {
-            CopyPlacement::PrimaryAction => {
-                assert_eq!(main_copies, 1);
-                assert_eq!(kind.actions().first(), Some(&FailureAction::CopyDetails));
-            }
-            CopyPlacement::DetailsFooter => assert_eq!(main_copies, 0),
-        }
     }
 }
 

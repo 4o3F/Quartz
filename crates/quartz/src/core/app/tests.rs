@@ -392,6 +392,7 @@ mod selfreg_wiring {
             (SelfregIntent::Snapshot, None),
         ] {
             port.send(MainCommand::Selfreg(app::SelfregPublication {
+                toast_observations: Default::default(),
                 review,
                 settings: quartz_protocol::SelfregSettings {
                     enabled: quartz_protocol::SelfregEnabled::Enabled,
@@ -412,6 +413,15 @@ mod selfreg_wiring {
         assert_eq!(publication.pending_count, 1);
         for intent in [SelfregIntent::Notify, SelfregIntent::ToastExpired] {
             port.send(MainCommand::Selfreg(app::SelfregPublication {
+                toast_observations: [(
+                    uuid(101),
+                    crate::store::selfreg::notice::Observation::External {
+                        name: "Phone".into(),
+                        interrupted: true,
+                    },
+                )]
+                .into_iter()
+                .collect(),
                 review: None,
                 settings: Default::default(),
                 version: 1,
@@ -426,6 +436,7 @@ mod selfreg_wiring {
         };
         assert_eq!(publication.intent, SelfregIntent::Notify);
         assert_eq!(publication.pending_count, 1);
+        assert!(publication.toast_observations.contains_key(&uuid(101)));
     }
     #[test]
     fn toast_judge_fail_is_user_sourced_and_idempotent_and_open_review_only_publishes() {
@@ -1053,6 +1064,7 @@ mod selfreg_wiring {
             .expect("ordinary queue full");
         for version in 1..=3 {
             port.send(MainCommand::Selfreg(app::SelfregPublication {
+                toast_observations: Default::default(),
                 review: None,
                 settings: Default::default(),
                 version,

@@ -271,6 +271,34 @@ impl DatabaseLoop {
                         source: crate::store::selfreg::Error::Setting { source },
                     }),
                 })?;
+        if publication.pending_count > 0
+            && let Some(snapshot) = &publication.snapshot
+        {
+            for object in snapshot
+                .ctdp
+                .chains()
+                .keys()
+                .chain(snapshot.ctdp.reservations().keys())
+            {
+                for pending in snapshot.ctdp.pending(object).map_err(|source| {
+                    RunDatabaseLoopError::Selfreg {
+                        source: Box::new(super::selfreg::Error::Ctdp { source }),
+                    }
+                })? {
+                    match self.store.with_selfreg_writer(|connection| {
+                        crate::store::selfreg::notice::read(connection, pending)
+                    }) {
+                        Ok(Some(observation)) => {
+                            publication
+                                .toast_observations
+                                .insert(pending.metadata.request_uuid.clone(), observation);
+                        }
+                        Ok(None) => {}
+                        Err(error) => tracing::warn!(%error, "could not read notification facts"),
+                    }
+                }
+            }
+        }
         let deadlines = if publication.snapshot.is_some() {
             match &self.selfreg {
                 Some(service) => self

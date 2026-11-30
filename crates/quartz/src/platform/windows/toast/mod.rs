@@ -128,23 +128,24 @@ impl<R: Registry, N: Notifier> Toasts<R, N> {
                 let key = (object.clone(), event.clone());
                 pending.insert(key.clone());
                 if publication.intent == SelfregIntent::Notify && !self.seen.contains(&key) {
-                    let duration =
+                    let chain = snapshot.ctdp.chains().get(object).or_else(|| {
                         snapshot
                             .ctdp
-                            .chains()
+                            .reservations()
                             .get(object)
-                            .and_then(|chain| match &chain.phase {
-                                ctdp::ChainPhase::Running(task)
-                                | ctdp::ChainPhase::AwaitingJudgment(task) => violation
-                                    .metadata
-                                    .context
-                                    .at
-                                    .get()
-                                    .checked_sub(task.started_at.get())
-                                    .filter(|duration| *duration >= 0)
-                                    .map(|duration| duration as u64 / 1000),
-                                ctdp::ChainPhase::Ready => None,
-                            });
+                            .and_then(|reservation| {
+                                snapshot
+                                    .ctdp
+                                    .chains()
+                                    .get(&reservation.definition.target_chain)
+                            })
+                    });
+                    let task_started = chain.and_then(|chain| match &chain.phase {
+                        ctdp::ChainPhase::Running(task)
+                        | ctdp::ChainPhase::AwaitingJudgment(task) => Some(task.started_at.get()),
+                        ctdp::ChainPhase::Ready => None,
+                    });
+                    let chain_name = chain.map_or("Quartz", |chain| chain.definition.name.as_str());
                     let target = Activation {
                         action: Action::OpenReview,
                         event,
@@ -152,7 +153,22 @@ impl<R: Registry, N: Notifier> Toasts<R, N> {
                         generation: violation.generation,
                         version: snapshot.last_event_id,
                     };
-                    let payload = xml::violation(&target, duration, language);
+                    let payload = xml::violation(
+                        &target,
+                        &xml::Content {
+                            chain: chain_name,
+                            task_started,
+                            occurred: violation
+                                .metadata
+                                .signal_at
+                                .unwrap_or(violation.metadata.context.at)
+                                .get(),
+                            observation: publication
+                                .toast_observations
+                                .get(&violation.metadata.request_uuid),
+                        },
+                        language,
+                    );
                     self.notifier.show(&payload)?;
                     self.seen.insert(key);
                 } else {

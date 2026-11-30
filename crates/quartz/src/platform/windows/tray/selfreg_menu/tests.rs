@@ -73,6 +73,7 @@ impl Fixture {
             .map(|id| self.snapshot.ctdp.pending(id).expect("pending").len())
             .sum();
         SelfregPublication {
+            toast_observations: Default::default(),
             review: None,
             settings: quartz_protocol::SelfregSettings {
                 enabled: SelfregEnabled::Enabled,
@@ -152,7 +153,7 @@ fn disabled_is_empty_and_pending_review_is_the_first_row() {
     else {
         panic!("pending first");
     };
-    assert!(label.starts_with("Pending review: 1"));
+    assert!(label.starts_with("Records to review: 1"));
     assert_eq!(target.chain, object(1));
     assert_eq!(target.version, fixture.snapshot.last_event_id);
     assert_eq!(
@@ -162,7 +163,7 @@ fn disabled_is_empty_and_pending_review_is_the_first_row() {
 }
 
 #[test]
-fn many_chains_keep_the_hotkey_chain_inline_and_fold_the_rest() {
+fn multiple_chains_keep_only_the_hotkey_chain_inline_and_check_its_submenu() {
     let mut fixture = Fixture::default();
     for n in 1..=4 {
         fixture.chain(n, ctdp::TaskSpec::Open);
@@ -171,12 +172,22 @@ fn many_chains_keep_the_hotkey_chain_inline_and_fold_the_rest() {
     publication.settings.hotkey_chain = Some(object(3).as_str().parse().expect("hotkey chain"));
     let model = Model::build(Some(&publication), 0, Language::English);
     assert!(matches!(&model.entries[0], Entry::Label(label) if label.starts_with("Chain 3")));
-    let Entry::Submenu { label, entries } = model.entries.last().expect("more") else {
+    let Entry::Submenu { label, entries, .. } = model.entries.last().expect("more") else {
         panic!("more submenu");
     };
-    assert_eq!(label, "More…");
-    assert_eq!(entries.len(), 3);
-    assert_eq!(commands(&model).len(), 4);
+    assert_eq!(label, "Self-control");
+    assert_eq!(entries.len(), 4);
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|entry| matches!(entry, Entry::Submenu { checked: true, .. }))
+            .count(),
+        1
+    );
+    assert!(
+        matches!(&entries[2], Entry::Submenu { checked: true, label, .. } if label == "Chain: Chain 3")
+    );
+    assert_eq!(commands(&model).len(), 5);
 }
 
 #[test]
@@ -198,7 +209,7 @@ fn reservation_stages_and_open_completion_map_to_tray_sourced_commands() {
         }
     );
     assert!(
-        matches!(&fixture.model(1000).entries[0], Entry::Label(label) if label.contains("15 min left"))
+        matches!(&fixture.model(1000).entries[0], Entry::Label(label) if label.contains("Reservation stage 1/2"))
     );
     fixture.tray(Action::Immediate, 1000);
     assert_eq!(

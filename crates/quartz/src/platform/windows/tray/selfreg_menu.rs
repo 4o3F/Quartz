@@ -13,10 +13,9 @@ use quartz_i18n::{Language, MessageKey};
 use quartz_protocol::SelfregEnabled;
 use quartz_protocols::{ctdp, signal::ObjectId};
 use std::num::NonZeroU32;
-use windows::Win32::UI::WindowsAndMessaging::{MF_GRAYED, MF_POPUP, MF_STRING};
+use windows::Win32::UI::WindowsAndMessaging::{MF_CHECKED, MF_GRAYED, MF_POPUP, MF_STRING};
 
 const FIRST_COMMAND: usize = 0x4000;
-const INLINE_CHAINS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::platform::windows) enum Command {
@@ -26,8 +25,15 @@ pub(in crate::platform::windows) enum Command {
 #[derive(Debug)]
 enum Entry {
     Label(String),
-    Item { label: String, command: Command },
-    Submenu { label: String, entries: Vec<Entry> },
+    Item {
+        label: String,
+        command: Command,
+    },
+    Submenu {
+        label: String,
+        entries: Vec<Entry>,
+        checked: bool,
+    },
 }
 #[derive(Debug, Default)]
 pub(super) struct Model {
@@ -85,41 +91,39 @@ impl Model {
             .iter()
             .filter(|(_, c)| c.status == ctdp::DefinitionStatus::Active)
             .collect();
-        if chains.len() > INLINE_CHAINS {
-            let primary = chains
+        let primary = chains
+            .iter()
+            .find(|(id, _)| {
+                publication
+                    .settings
+                    .hotkey_chain
+                    .as_ref()
+                    .is_some_and(|hotkey| hotkey.to_string() == id.as_str())
+            })
+            .or_else(|| chains.first());
+        if let Some((id, chain)) = primary {
+            entries.extend(chain_entries(publication, id, chain, now, language));
+        }
+        if !chains.is_empty() {
+            let chain_menu = chains
                 .iter()
-                .position(|(id, _)| {
-                    publication
-                        .settings
-                        .hotkey_chain
-                        .as_ref()
-                        .is_some_and(|hotkey| hotkey.to_string() == id.as_str())
-                })
-                .unwrap_or(0);
-            entries.extend(chain_entries(
-                publication,
-                chains[primary].0,
-                chains[primary].1,
-                now,
-                language,
-            ));
-            let more = chains
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| *index != primary)
-                .map(|(_, (id, chain))| Entry::Submenu {
-                    label: chain_label(publication, id, chain, now, language),
+                .map(|(id, chain)| Entry::Submenu {
+                    label: MessageKey::new("tray.selfreg.chain").format(
+                        language,
+                        &[quartz_i18n::MessageArgument::new(
+                            "name",
+                            &safe_name(&chain.definition.name),
+                        )],
+                    ),
                     entries: chain_actions(publication, id, chain, now, language),
+                    checked: primary.is_some_and(|(primary_id, _)| primary_id == id),
                 })
                 .collect();
             entries.push(Entry::Submenu {
-                label: text("tray.selfreg.more"),
-                entries: more,
+                label: text("tray.selfreg.section"),
+                entries: chain_menu,
+                checked: false,
             });
-        } else {
-            for (id, chain) in &chains {
-                entries.extend(chain_entries(publication, id, chain, now, language));
-            }
         }
         if chains.is_empty() {
             entries.push(Entry::Label(text("tray.selfreg.no_chains")));
@@ -131,7 +135,6 @@ impl Model {
         if self.entries.is_empty() {
             return Ok(commands);
         }
-        menu.separator()?;
         append_entries(menu, &self.entries, &mut commands)?;
         menu.separator()?;
         Ok(commands)
@@ -266,6 +269,42 @@ fn chain_label(
     now: i64,
     language: Language,
 ) -> String {
+    if let Some(reservation) = active_reservation(publication, id)
+        && let ctdp::ReservationPhase::Waiting(active)
+        | ctdp::ReservationPhase::AwaitingJudgment(active) = &reservation.phase
+    {
+        let deadline = active
+            .deadline
+            .and_then(|deadline| {
+                Some(
+                    jiff::Timestamp::from_millisecond(deadline.get())
+                        .ok()?
+                        .to_zoned_datetime(jiff::tz::TimeZone::try_system().ok()?)
+                        .time(),
+                )
+            })
+            .map(|time| format!("{:02}:{:02}", time.hour(), time.minute()));
+        return MessageKey::new(if deadline.is_some() {
+            "tray.selfreg.reservation_stage"
+        } else {
+            "tray.selfreg.reservation_stage_open"
+        })
+        .format(
+            language,
+            &[
+                quartz_i18n::MessageArgument::new("name", &safe_name(&chain.definition.name)),
+                quartz_i18n::MessageArgument::new(
+                    "stage",
+                    &active.stage.saturating_add(1).to_string(),
+                ),
+                quartz_i18n::MessageArgument::new(
+                    "total",
+                    &active.definition.stages.len().to_string(),
+                ),
+                quartz_i18n::MessageArgument::new("time", deadline.as_deref().unwrap_or("")),
+            ],
+        );
+    }
     let status = chain_status(publication, id, chain)
         .text(now, language)
         .unwrap_or_else(|| {
@@ -273,7 +312,50 @@ fn chain_label(
                 .in_language(language)
                 .into_owned()
         });
-    format!("{} · {status}", safe_name(&chain.definition.name))
+    format!(
+        "{} #{} · {status}",
+        safe_name(&chain.definition.name),
+        chain.nodes.saturating_add(1)
+    )
+}
+
+pub(super) fn tooltip_line(
+    publication: Option<&SelfregPublication>,
+    now: i64,
+    language: Language,
+) -> Option<String> {
+    let publication = publication.filter(|p| p.settings.enabled == SelfregEnabled::Enabled)?;
+    if publication.pending_count > 0 {
+        return Some(MessageKey::new("tray.selfreg.pending_tooltip").format(
+            language,
+            &[quartz_i18n::MessageArgument::new(
+                "count",
+                &publication.pending_count.to_string(),
+            )],
+        ));
+    }
+    let snapshot = publication.snapshot.as_ref()?;
+    let active = |(id, chain): &(&ObjectId, &ctdp::ChainState)| {
+        chain.status == ctdp::DefinitionStatus::Active
+            && chain_status(publication, id, chain).badge()
+                != crate::tray_tooltip::SelfregBadge::None
+    };
+    let chain = snapshot
+        .ctdp
+        .chains()
+        .iter()
+        .filter(active)
+        .find(|(id, _)| {
+            publication
+                .settings
+                .hotkey_chain
+                .as_ref()
+                .is_some_and(|hotkey| hotkey.to_string() == id.as_str())
+        })
+        .or_else(|| snapshot.ctdp.chains().iter().find(active))?;
+    let label = chain_label(publication, chain.0, chain.1, now, language).replace("&&", "&");
+    let node = chain.1.nodes.saturating_add(1);
+    Some(label.replacen(&format!("#{node} · "), &format!("#{node} "), 1))
 }
 fn chain_entries(
     publication: &SelfregPublication,
@@ -400,10 +482,23 @@ fn append_entries(
                 menu.append_text(diagnostic, label, id, MF_STRING)?;
                 commands.push(command.clone());
             }
-            Entry::Submenu { label, entries } => {
+            Entry::Submenu {
+                label,
+                entries,
+                checked,
+            } => {
                 let submenu = Menu::new()?;
                 append_entries(&submenu, entries, commands)?;
-                menu.append_text(diagnostic, label, submenu.0.0.addr(), MF_POPUP)?;
+                menu.append_text(
+                    diagnostic,
+                    label,
+                    submenu.0.0.addr(),
+                    if *checked {
+                        MF_POPUP | MF_CHECKED
+                    } else {
+                        MF_POPUP
+                    },
+                )?;
                 std::mem::forget(submenu);
             }
         }

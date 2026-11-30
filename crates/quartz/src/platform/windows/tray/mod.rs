@@ -192,7 +192,7 @@ impl Tray {
                 }
                 CoreEvent::ShowTrayMenu => {
                     self.refresh_summary();
-                    match self.icon.menu(self.state.timed) {
+                    match self.icon.menu(self.state) {
                         Ok(Some(icon::MenuSelection::Selfreg(command))) => {
                             commands.push(TrayCommand::Selfreg(command))
                         }

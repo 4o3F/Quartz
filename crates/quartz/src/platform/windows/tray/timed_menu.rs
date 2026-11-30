@@ -8,7 +8,7 @@ use crate::{
 use quartz_i18n::{Language, MessageKey};
 use std::time::Duration;
 use windows::{
-    Win32::UI::WindowsAndMessaging::{self, MF_POPUP, MF_STRING},
+    Win32::UI::WindowsAndMessaging::{self, MF_CHECKED, MF_POPUP, MF_STRING},
     core::PCWSTR,
 };
 
@@ -78,6 +78,7 @@ impl Menu {
         &self,
         key: MessageKey<'static>,
         items: &[TrayMenuItem],
+        checked: bool,
         language: Language,
     ) -> Result<(), ShowTrayMenuError> {
         let submenu = Self::new()?;
@@ -85,7 +86,16 @@ impl Menu {
             submenu.append(*item, language)?;
         }
         // Windows represents popup handles in the command slot; retain ownership until attachment succeeds.
-        self.append_label(key, submenu.0.0.addr(), MF_POPUP, language)?;
+        self.append_label(
+            key,
+            submenu.0.0.addr(),
+            if checked {
+                MF_POPUP | MF_CHECKED
+            } else {
+                MF_POPUP
+            },
+            language,
+        )?;
         std::mem::forget(submenu);
         Ok(())
     }
@@ -95,21 +105,32 @@ impl Menu {
         language: Language,
     ) -> Result<(), ShowTrayMenuError> {
         use TrayMenuItem::*;
-        let mut pause = vec![Pause15, PauseHour, PauseTomorrow];
         if timed.pause_until_utc_ms.is_some() {
-            pause.push(Resume);
+            self.append(Resume, language)?;
+        } else {
+            self.submenu(
+                MessageKey::new("tray.pause"),
+                &[Pause15, PauseHour, PauseTomorrow],
+                false,
+                language,
+            )?;
         }
-        self.submenu(MessageKey::new("tray.pause"), &pause, language)?;
-        self.submenu(
-            MessageKey::new("tray.keep_timing"),
-            &[Keep30, KeepHour],
-            language,
-        )?;
         let mut privacy = vec![Private15, PrivateHour, PrivateTomorrow];
         if timed.privacy_mode.is_some() {
             privacy.push(PrivateOff);
         }
-        self.submenu(MessageKey::new("tray.privacy"), &privacy, language)
+        self.submenu(
+            MessageKey::new("tray.privacy"),
+            &privacy,
+            timed.privacy_mode.is_some(),
+            language,
+        )?;
+        self.submenu(
+            MessageKey::new("tray.keep_timing"),
+            &[Keep30, KeepHour],
+            timed.keep_timing_until_utc_ms.is_some(),
+            language,
+        )
     }
 }
 
@@ -133,24 +154,43 @@ mod tests {
             ] {
                 let menu = Menu::new().expect("menu");
                 menu.append_timed(timed, language).expect("timed sections");
-                // SAFETY: The parent owns three live submenu handles until the end of this iteration.
+                // SAFETY: Every inspected submenu is owned by the live parent menu.
                 unsafe {
                     assert_eq!(WindowsAndMessaging::GetMenuItemCount(Some(menu.0)), 3);
                     let pause = WindowsAndMessaging::GetSubMenu(menu.0, 0);
-                    let keep = WindowsAndMessaging::GetSubMenu(menu.0, 1);
-                    let privacy = WindowsAndMessaging::GetSubMenu(menu.0, 2);
-                    assert_eq!(
-                        WindowsAndMessaging::GetMenuItemCount(Some(pause)),
-                        if timed.pause_until_utc_ms.is_some() {
-                            4
-                        } else {
-                            3
-                        }
-                    );
+                    let keep = WindowsAndMessaging::GetSubMenu(menu.0, 2);
+                    let privacy = WindowsAndMessaging::GetSubMenu(menu.0, 1);
+                    if timed.pause_until_utc_ms.is_some() {
+                        assert!(pause.is_invalid());
+                        assert_eq!(
+                            WindowsAndMessaging::GetMenuItemID(menu.0, 0),
+                            usize::from(TrayMenuItem::Resume) as u32
+                        );
+                    } else {
+                        assert_eq!(WindowsAndMessaging::GetMenuItemCount(Some(pause)), 3);
+                    }
                     assert_eq!(WindowsAndMessaging::GetMenuItemCount(Some(keep)), 2);
                     assert_eq!(
                         WindowsAndMessaging::GetMenuItemCount(Some(privacy)),
                         if timed.privacy_mode.is_some() { 4 } else { 3 }
+                    );
+                    assert_eq!(
+                        WindowsAndMessaging::GetMenuState(
+                            menu.0,
+                            1,
+                            WindowsAndMessaging::MF_BYPOSITION
+                        ) & MF_CHECKED.0
+                            != 0,
+                        timed.privacy_mode.is_some(),
+                    );
+                    assert_eq!(
+                        WindowsAndMessaging::GetMenuState(
+                            menu.0,
+                            2,
+                            WindowsAndMessaging::MF_BYPOSITION
+                        ) & MF_CHECKED.0
+                            != 0,
+                        timed.keep_timing_until_utc_ms.is_some(),
                     );
                     let mut label = [0_u16; 128];
                     let count = WindowsAndMessaging::GetMenuStringW(
@@ -162,7 +202,12 @@ mod tests {
                     let count = usize::try_from(count).expect("positive label length");
                     assert_eq!(
                         String::from_utf16(&label[..count]).expect("menu label"),
-                        MessageKey::new("tray.pause").in_language(language)
+                        MessageKey::new(if timed.pause_until_utc_ms.is_some() {
+                            "tray.resume"
+                        } else {
+                            "tray.pause"
+                        })
+                        .in_language(language)
                     );
                 }
             }

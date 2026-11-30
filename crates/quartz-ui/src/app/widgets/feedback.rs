@@ -61,13 +61,6 @@ pub(crate) enum ProgressWeight {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum RingSize {
     Small,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "The large ring is specified in ui.tsx and awaits page integration."
-        )
-    )]
     Large,
 }
 #[derive(Debug, Clone, Copy)]
@@ -299,8 +292,8 @@ impl Widgets<'_> {
                             .gap_x(m.space.xs)
                             .child(
                                 div()
-                                    .flex_1()
                                     .min_w(px(0.))
+                                    .max_w_full()
                                     .whitespace_normal()
                                     .child(self.info_bar_paragraph(options)),
                             )

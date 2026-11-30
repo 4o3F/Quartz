@@ -219,7 +219,7 @@ fluent_icons! {
     Search,
     Ellipsis,
     TriangleAlert => filled,
-    CircleX,
+    CircleX => filled,
 }
 
 /// Fluent glyphs used by `docs/design/redesign/src/quartz/docs/components.tsx`.
@@ -305,8 +305,8 @@ impl AppAssets {
     }
     pub(crate) fn status_path(severity: crate::failure::Severity) -> SharedString {
         match severity {
-            crate::failure::Severity::Recoverable => "fluent/TriangleAlert-28-regular.svg",
-            crate::failure::Severity::Unrecoverable => "fluent/CircleX-28-regular.svg",
+            crate::failure::Severity::Recoverable => "fluent/TriangleAlert-20-filled.svg",
+            crate::failure::Severity::Unrecoverable => "fluent/CircleX-20-filled.svg",
         }
         .into()
     }

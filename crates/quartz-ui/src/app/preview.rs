@@ -245,7 +245,7 @@ impl ErrorPreviewState {
             Self::MigrationFailed => Failure::from_startup(CoreError::new(
                 CoreErrorCode::MigrationFailed,
                 vec![std::path::PathBuf::from(
-                    r"C:\Users\alice\AppData\Local\Quartz\backups\quartz-2026-11-21T093012Z-before-v4.db",
+                    r"C:\Users\lin\AppData\Local\Quartz\backups\quartz-2026-11-29-pre-v15.db",
                 )],
             )),
             Self::NewerDatabase => Failure::new(FailureKind::NewerDatabase),
@@ -382,7 +382,7 @@ impl FromStr for PreviewState {
             "settings-about" => Ok(Self::SettingsAbout),
             "connecting" => Ok(Self::Error(ErrorPreviewState::Connecting)),
             "core-not-running" => Ok(Self::Error(ErrorPreviewState::CoreNotRunning)),
-            "core-not-running-starting" => {
+            "core-starting" | "core-not-running-starting" => {
                 Ok(Self::Error(ErrorPreviewState::CoreNotRunningStarting))
             }
             "core-start-failed" => Ok(Self::Error(ErrorPreviewState::CoreStartFailed)),
@@ -1002,6 +1002,12 @@ mod tests {
 
     #[test]
     fn every_error_fixture_uses_the_shared_model_without_creating_a_window() {
+        assert_eq!(
+            "core-starting".parse::<PreviewState>(),
+            Ok(PreviewState::Error(
+                ErrorPreviewState::CoreNotRunningStarting
+            ))
+        );
         use strum::VariantArray as _;
         let names = [
             "connecting",
@@ -1325,6 +1331,19 @@ mod tests {
             assert!(
                 name.parse::<PreviewState>().is_ok(),
                 "scenario {name:?} in scripts/preview-screenshots.ts failed to parse in PreviewState"
+            );
+        }
+
+        let smoke = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/preview-smoke.ts"),
+        )
+        .expect("smoke script");
+        let smoke_scenarios = extract_ts_string_array(&smoke, "const scenarios = [");
+        assert!(!smoke_scenarios.is_empty());
+        for name in smoke_scenarios {
+            assert!(
+                name.parse::<PreviewState>().is_ok(),
+                "smoke scenario {name:?} must parse"
             );
         }
 

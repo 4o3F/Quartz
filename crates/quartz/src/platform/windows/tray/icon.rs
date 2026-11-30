@@ -327,17 +327,27 @@ impl TrayIcon {
     /// Returns tooltip encoding, icon generation, or Shell update failures.
     pub(super) fn update(&mut self, state: super::TrayState) -> Result<(), UpdateTrayTooltipError> {
         let now = jiff::Timestamp::now().as_millisecond();
+        let selfreg =
+            super::selfreg_menu::tooltip_line(self.content.selfreg.as_ref(), now, self.language);
         let text = match (&self.content.summary, state.tooltip) {
-            (Some(summary), crate::tray_tooltip::TrayTooltip::Ready) => {
-                summary.tooltip(self.content.foreground.as_ref(), now, self.language)
-            }
-            _ => state.tooltip.text(self.language),
+            (Some(summary), tooltip) => summary
+                .status_tooltip(tooltip, selfreg.as_deref(), self.language)
+                .unwrap_or_else(|| {
+                    if tooltip == crate::tray_tooltip::TrayTooltip::Ready {
+                        summary.tooltip(self.content.foreground.as_ref(), now, self.language)
+                    } else {
+                        crate::tray_summary::TrayText::truncate(&format!(
+                            "Quartz · {}\n{}",
+                            tooltip.text(self.language),
+                            summary.summary_text("tray.today_duration", self.language)
+                        ))
+                    }
+                }),
+            (None, tooltip) => crate::tray_summary::TrayText::truncate(&match selfreg {
+                Some(line) => format!("{}\n{line}", tooltip.text(self.language)),
+                None => tooltip.text(self.language),
+            }),
         };
-        let text = super::selfreg_menu::indicator(self.content.selfreg.as_ref()).prepend(
-            &text,
-            now,
-            self.language,
-        );
         let tooltip = TrayTooltipText::try_from(text.as_str()).context(FormatTooltipSnafu)?;
         let tip_buffer = tooltip.clone().into_buffer();
         let presentation = Presentation {
@@ -380,24 +390,29 @@ impl TrayIcon {
     /// Returns menu creation, item insertion, or cursor lookup failures.
     pub(super) fn menu(
         &self,
-        timed: quartz_protocol::TimedPolicies,
+        state: super::TrayState,
     ) -> Result<Option<MenuSelection>, ShowTrayMenuError> {
         // SAFETY: Creates an empty, uniquely owned menu without pointer arguments.
         let menu =
             Menu(unsafe { WindowsAndMessaging::CreatePopupMenu() }.context(CreatePopupMenuSnafu)?);
-        menu.append_summary(&self.content, self.language)?;
-        menu.append(TrayMenuItem::Open, self.language)?;
-        menu.set_default(TrayMenuItem::Open)?;
+        let paused = matches!(
+            state.tooltip,
+            crate::tray_tooltip::TrayTooltip::Paused { .. }
+        )
+        .then_some(state.tooltip);
+        menu.append_summary(&self.content, paused, self.language)?;
         let selfreg = super::selfreg_menu::Model::build(
             self.content.selfreg.as_ref(),
             jiff::Timestamp::now().as_millisecond(),
             self.language,
         );
         let commands = selfreg.append(&menu)?;
+        menu.append(TrayMenuItem::Open, self.language)?;
+        menu.set_default(TrayMenuItem::Open)?;
         menu.append_annotation(self.content.idle, self.language)?;
-        menu.append_timed(timed, self.language)?;
-        menu.append_browser_status(self.content.browser_count, self.language)?;
+        menu.append_timed(state.timed, self.language)?;
         menu.separator()?;
+        menu.append_browser_status(self.content.browser_count, self.language)?;
         menu.append(TrayMenuItem::Settings, self.language)?;
         menu.append(TrayMenuItem::Exit, self.language)?;
         let mut point = POINT::default();

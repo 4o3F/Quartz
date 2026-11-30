@@ -100,11 +100,11 @@ impl FailureKind {
     /// Initial expander state from the approved error mockup (07 section 2.5).
     pub(crate) const fn details_expansion(self) -> DetailsExpansion {
         match self {
+            Self::MigrationFailed => DetailsExpansion::Expanded,
             Self::CoreStartFailed
-            | Self::MigrationFailed
             | Self::NewerDatabase
-            | Self::VersionMismatch => DetailsExpansion::Expanded,
-            Self::CoreNotRunning
+            | Self::VersionMismatch
+            | Self::CoreNotRunning
             | Self::PipeBusy
             | Self::ConnectTimeout
             | Self::ConnectIo
@@ -113,12 +113,6 @@ impl FailureKind {
             | Self::HandshakeRejected
             | Self::InvalidResponse
             | Self::InterfaceUnavailable => DetailsExpansion::Collapsed,
-        }
-    }
-    pub(crate) const fn copy_placement(self) -> CopyPlacement {
-        match self.severity() {
-            Severity::Recoverable => CopyPlacement::DetailsFooter,
-            Severity::Unrecoverable => CopyPlacement::PrimaryAction,
         }
     }
     fn code(self) -> &'static str {
@@ -352,13 +346,6 @@ impl DetailsExpansion {
         };
     }
 }
-/// Copy details appears once, either in the action bar or the footer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CopyPlacement {
-    PrimaryAction,
-    DetailsFooter,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DetailLine {
     Value { label: String, value: String },

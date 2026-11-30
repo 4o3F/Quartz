@@ -115,6 +115,10 @@ pub(crate) enum SelfregIntent {
 
 #[derive(Debug, Clone)]
 pub(crate) struct SelfregPublication {
+    pub toast_observations: std::collections::BTreeMap<
+        quartz_protocols::signal::RequestId,
+        crate::store::selfreg::notice::Observation,
+    >,
     pub review: Option<selfreg::toast::Activation>,
     pub settings: quartz_protocol::SelfregSettings,
     pub version: i64,
@@ -140,6 +144,7 @@ impl SelfregPublication {
             })
             .map_err(|source| selfreg::Error::Ctdp { source })?;
         Ok(Self {
+            toast_observations: Default::default(),
             review: None,
             settings: quartz_protocol::SelfregSettings {
                 enabled: quartz_protocol::SelfregEnabled::Enabled,
@@ -153,6 +158,7 @@ impl SelfregPublication {
     }
     fn disabled(version: i64) -> Self {
         Self {
+            toast_observations: Default::default(),
             review: None,
             settings: quartz_protocol::SelfregSettings {
                 enabled: quartz_protocol::SelfregEnabled::Disabled,

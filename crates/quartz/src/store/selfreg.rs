@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use snafu::Snafu;
 
+pub(crate) mod notice;
 pub(crate) mod redaction;
 
 pub(crate) const PAYLOAD_VERSION: u32 = 1;

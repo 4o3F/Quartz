@@ -53,9 +53,10 @@ impl Menu {
     pub(super) fn append_summary(
         &self,
         content: &TrayContent,
+        paused: Option<crate::tray_tooltip::TrayTooltip>,
         language: Language,
     ) -> Result<(), ShowTrayMenuError> {
-        content.append_summary_lines(language, |item, text| {
+        content.append_summary_lines(paused, language, |item, text| {
             self.append_text(item, text, 0, MF_STRING | MF_GRAYED)
         })?;
         self.separator()
@@ -104,21 +105,21 @@ impl Menu {
 impl TrayContent {
     fn append_summary_lines(
         &self,
+        paused: Option<crate::tray_tooltip::TrayTooltip>,
         language: Language,
         mut append: impl FnMut(MenuItemLabel, &str) -> Result<(), ShowTrayMenuError>,
     ) -> Result<(), ShowTrayMenuError> {
         if let Some(summary) = &self.summary {
             append(
                 MessageKey::new("tray.today").into(),
-                &summary.today_text(language),
+                &paused.map_or_else(
+                    || summary.today_text(language),
+                    |paused| paused.text(language),
+                ),
             )?;
             append(
                 MenuItemLabel::Categories,
-                &summary.categories_text(language),
-            )?;
-            append(
-                MessageKey::new("tray.recent").into(),
-                &summary.recent_text(language),
+                &format!("    {}", summary.categories_text(language)),
             )?;
         } else {
             let key = MessageKey::new("tray.loading");
@@ -162,14 +163,10 @@ mod tests {
                 position: 1,
                 item: MenuItemLabel::Categories,
             },
-            FailureCase {
-                position: 2,
-                item: MenuItemLabel::Catalog(MessageKey::new("tray.recent")),
-            },
         ] {
             let mut position = 0;
             let error = content
-                .append_summary_lines(Language::English, |item, _| {
+                .append_summary_lines(None, Language::English, |item, _| {
                     if position == case.position {
                         return Err(ShowTrayMenuError::AppendMenu {
                             item,
@@ -212,7 +209,8 @@ mod tests {
                 }),
                 ..Default::default()
             };
-            menu.append_summary(&content, language).expect("summary");
+            menu.append_summary(&content, None, language)
+                .expect("summary");
             menu.append(TrayMenuItem::Open, language).expect("open");
             menu.set_default(TrayMenuItem::Open).expect("default");
             menu.append_annotation(content.idle, language)
@@ -221,7 +219,7 @@ mod tests {
                 .expect("browser status");
             // SAFETY: All inspected menus are owned by the live parent for this iteration.
             unsafe {
-                for position in 0..3 {
+                for position in 0..2 {
                     assert_ne!(
                         WindowsAndMessaging::GetMenuState(
                             menu.0,
@@ -235,12 +233,12 @@ mod tests {
                     WindowsAndMessaging::GetMenuDefaultItem(menu.0, 0, Default::default()),
                     u32::try_from(usize::from(TrayMenuItem::Open)).expect("command ID")
                 );
-                let submenu = WindowsAndMessaging::GetSubMenu(menu.0, 5);
+                let submenu = WindowsAndMessaging::GetSubMenu(menu.0, 4);
                 assert_eq!(WindowsAndMessaging::GetMenuItemCount(Some(submenu)), 4);
                 let mut label = [0_u16; 128];
                 let count = WindowsAndMessaging::GetMenuStringW(
                     menu.0,
-                    5,
+                    4,
                     Some(&mut label),
                     WindowsAndMessaging::MF_BYPOSITION,
                 );
@@ -254,7 +252,7 @@ mod tests {
                 assert_ne!(
                     WindowsAndMessaging::GetMenuState(
                         menu.0,
-                        6,
+                        5,
                         WindowsAndMessaging::MF_BYPOSITION
                     ) & MF_GRAYED.0,
                     0

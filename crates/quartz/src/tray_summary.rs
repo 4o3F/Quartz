@@ -45,12 +45,25 @@ impl TraySummary {
         }
     }
     pub(crate) fn today_text(&self, language: Language) -> String {
-        MessageKey::new("tray.today").format(
+        self.summary_text("tray.today", language)
+    }
+    pub(crate) fn summary_text(&self, key: &str, language: Language) -> String {
+        MessageKey::new(key).format(
             language,
-            &[MessageArgument::new(
-                "duration",
-                &TrayText::duration(self.metrics.active_ms, language),
-            )],
+            &[
+                MessageArgument::new(
+                    "duration",
+                    &TrayText::duration(self.metrics.active_ms, language),
+                ),
+                MessageArgument::new(
+                    "focus",
+                    &format!("{:.0}", self.metrics.focus_ratio * PERCENT),
+                ),
+                MessageArgument::new(
+                    "distraction",
+                    &format!("{:.0}", self.metrics.distract_ratio * PERCENT),
+                ),
+            ],
         )
     }
     pub(crate) fn categories_text(&self, language: Language) -> String {
@@ -77,28 +90,26 @@ impl TraySummary {
             .collect::<Vec<_>>()
             .join(" · ")
     }
-    pub(crate) fn recent_text(&self, language: Language) -> String {
-        let value = self
-            .recent
-            .as_ref()
-            .map(|row| {
-                MessageKey::new("today.legend_item").format(
-                    language,
-                    &[
-                        MessageArgument::new("name", &TrayText::menu_value(&row.app.display_name)),
-                        MessageArgument::new(
-                            "duration",
-                            &TrayText::duration(row.active_ms, language),
-                        ),
-                    ],
-                )
-            })
-            .unwrap_or_else(|| {
-                MessageKey::new("tray.no_activity")
-                    .in_language(language)
-                    .into_owned()
-            });
-        MessageKey::new("tray.recent").format(language, &[MessageArgument::new("activity", &value)])
+    pub(crate) fn status_tooltip(
+        &self,
+        state: crate::tray_tooltip::TrayTooltip,
+        selfreg: Option<&str>,
+        language: Language,
+    ) -> Option<String> {
+        use crate::tray_tooltip::TrayTooltip;
+        if matches!(state, TrayTooltip::Paused { .. }) {
+            return Some(TrayText::truncate(&format!(
+                "Quartz · {}\n{}",
+                state.hover_text(language),
+                self.summary_text("tray.today_duration", language)
+            )));
+        }
+        selfreg.filter(|_| state == TrayTooltip::Ready).map(|line| {
+            TrayText::truncate(&format!(
+                "{}\n{line}",
+                self.summary_text("tray.summary_focus", language)
+            ))
+        })
     }
     pub(crate) fn tooltip(
         &self,
@@ -106,23 +117,7 @@ impl TraySummary {
         now_ms: i64,
         language: Language,
     ) -> String {
-        let mut text = MessageKey::new("tray.summary").format(
-            language,
-            &[
-                MessageArgument::new(
-                    "duration",
-                    &TrayText::duration(self.metrics.active_ms, language),
-                ),
-                MessageArgument::new(
-                    "focus",
-                    &format!("{:.0}", self.metrics.focus_ratio * PERCENT),
-                ),
-                MessageArgument::new(
-                    "distraction",
-                    &format!("{:.0}", self.metrics.distract_ratio * PERCENT),
-                ),
-            ],
-        );
+        let mut text = self.summary_text("tray.summary", language);
         if let Some(view) = foreground
             && let Some(app) = &view.app
         {
@@ -246,6 +241,40 @@ mod tests {
         }
     }
     #[test]
+    fn active_and_paused_tooltips_use_two_lines_with_today_summary() {
+        use crate::tray_tooltip::{TrayTooltip, TrayTooltipText};
+        for language in [Language::English, Language::SimplifiedChinese] {
+            let summary = summary();
+            let active = summary
+                .status_tooltip(
+                    TrayTooltip::Ready,
+                    Some("深度工作 #12 专注中 · 剩 23 分钟"),
+                    language,
+                )
+                .expect("active tooltip");
+            assert_eq!(active.matches('\n').count(), 1);
+            assert!(active.starts_with("Quartz · "));
+            assert!(active.contains("5h12m") && active.contains("62%"));
+            assert!(!active.contains("18%"));
+            assert!(active.ends_with("深度工作 #12 专注中 · 剩 23 分钟"));
+            TrayTooltipText::try_from(active.as_str()).expect("active tooltip fits");
+            let paused = summary
+                .status_tooltip(
+                    TrayTooltip::Paused {
+                        until_utc_ms: 0,
+                        hour_cycle: Some(quartz_protocol::HourCycle::H24),
+                    },
+                    Some("must not replace resume time"),
+                    language,
+                )
+                .expect("paused tooltip");
+            assert_eq!(paused.matches('\n').count(), 1);
+            assert!(paused.ends_with(&summary.summary_text("tray.today_duration", language)));
+            assert!(!paused.contains("must not replace"));
+            TrayTooltipText::try_from(paused.as_str()).expect("paused tooltip fits");
+        }
+    }
+    #[test]
     fn placeholder_like_user_text_is_preserved_in_tooltips_and_menus() {
         let mut summary = summary();
         let foreground = ForegroundState {
@@ -269,15 +298,7 @@ mod tests {
             },
             duration_ms: MINUTE_MS,
         });
-        summary.recent = Some(serde_json::from_value(serde_json::json!({
-            "app": {"id":1, "exe_name":null, "display_name":"literal %{duration}"}, "active_ms":MINUTE_MS,
-        })).expect("recent app"));
         for language in [Language::English, Language::SimplifiedChinese] {
-            assert!(
-                summary
-                    .recent_text(language)
-                    .contains("literal %{duration}")
-            );
             assert!(
                 summary
                     .tooltip(Some(&foreground), MINUTE_MS, language)
@@ -305,7 +326,7 @@ mod tests {
                     "Quartz · Today 5h12m · Focus 62% · Distraction 18%\nCurrent: Code · quartz · 23 min"
                 }
                 Language::SimplifiedChinese => {
-                    "Quartz · 今日 5h12m · 专注 62% · 分心 18%\n当前：Code · quartz 已 23 分钟"
+                    "Quartz · 今天 5h12m · 专注 62% · 分心 18%\n当前：Code · quartz，已 23 分钟"
                 }
                 #[cfg(debug_assertions)]
                 Language::PseudoEnglish => unreachable!("production catalogs"),

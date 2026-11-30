@@ -1,32 +1,26 @@
 //! The approved error card and connecting state, shared by startup and main windows.
 
 use super::{
-    Ramp, RampExt as _, Widgets, icons::AppAssets, metrics::Density, tokens::ContrastMode,
-    widgets::ButtonContent,
+    Ramp, RampExt as _, Widgets,
+    icons::{AppAssets, BrandMarkSize, IconVariant},
+    metrics::Density,
+    widgets::{ButtonContent, ChipTone, RingSize, RingTone},
 };
 use crate::{
     failure::{
-        CopyPlacement, DetailGroup, DetailLine, DetailsExpansion, Failure, FailureAction,
-        FailurePresentation, Severity,
+        DetailGroup, DetailLine, DetailsExpansion, Failure, FailureAction, FailurePresentation,
+        Severity,
     },
     format::{Formatter, Msg},
     text_scale::TextScale,
 };
 use gpui_kit::{
-    ClipboardItem, Context, Div, EventEmitter, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window,
+    AnyElement, ClipboardItem, Context, Div, EventEmitter, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled as _, Window,
     assets::IconName,
-    component::{
-        ActiveTheme as _, Icon, Sizable as _, scroll::ScrollableElement as _, spinner::Spinner,
-    },
+    component::{ActiveTheme as _, Icon, scroll::ScrollableElement as _},
     div, px,
 };
-
-#[derive(Debug, Clone, Copy)]
-enum ProgressSize {
-    Inline,
-    Standalone,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActionEmphasis {
@@ -64,20 +58,18 @@ impl FailureScreen {
         } else {
             ButtonContent::Label(label)
         };
-        let button =
-            if self.activity == RecoveryActivity::StartingCore && action != FailureAction::Exit {
-                ui.disabled_button(action.element_id(), Density::Standard, content)
-            } else {
-                match emphasis {
-                    ActionEmphasis::Primary => {
-                        ui.accent_button(action.element_id(), Density::Standard, content)
-                    }
-                    ActionEmphasis::Secondary => {
-                        ui.button(action.element_id(), Density::Standard, content)
-                    }
+        if self.activity == RecoveryActivity::StartingCore && action != FailureAction::Exit {
+            ui.disabled_button(action.element_id(), Density::Standard, content)
+        } else {
+            match emphasis {
+                ActionEmphasis::Primary => {
+                    ui.accent_button(action.element_id(), Density::Standard, content)
                 }
-            };
-        button.px(ui.metrics.space.l)
+                ActionEmphasis::Secondary => {
+                    ui.button(action.element_id(), Density::Standard, content)
+                }
+            }
+        }
     }
 
     pub(crate) fn new(
@@ -142,156 +134,34 @@ impl FailureScreen {
             cx.emit(action);
         }
     }
-    fn ring(ui: &Widgets<'_>, size: ProgressSize, color: gpui_kit::Hsla) -> impl IntoElement {
-        let diameter = match size {
-            ProgressSize::Inline => ui.metrics.density(Density::Compact).icon_size,
-            ProgressSize::Standalone => ui.metrics.failure.glyph_size,
-        };
-        let track = match size {
-            ProgressSize::Inline if ui.palette.contrast == ContrastMode::Standard => {
-                color.opacity(ui.metrics.failure.busy_track_opacity)
-            }
-            ProgressSize::Inline => color,
-            ProgressSize::Standalone => ui.palette.stroke_control_strong,
-        };
-        div()
-            .relative()
-            .size(diameter)
-            .flex_shrink_0()
-            .child(
-                Icon::default()
-                    .path(AppAssets::progress_track_path())
-                    .size(diameter)
-                    .text_color(track)
-                    .absolute()
-                    .inset_0(),
-            )
-            .child(
-                div().absolute().inset_0().child(
-                    Spinner::new()
-                        .icon(Icon::default().path(AppAssets::progress_path()))
-                        .color(color)
-                        .with_size(diameter),
-                ),
-            )
-    }
-    fn card(
+    fn actions(
         &self,
-        failure: &Failure,
+        presentation: &FailurePresentation,
         ui: &Widgets<'_>,
-        window: &Window,
         cx: &Context<Self>,
-    ) -> Div {
-        let presentation = FailurePresentation::new(failure, self.formatter);
-        let space = &ui.metrics.space;
-        let geometry = &ui.metrics.failure;
-        let palette = ui.palette;
-        let foreground = match failure.severity() {
-            Severity::Recoverable => palette.status_caution,
-            Severity::Unrecoverable => palette.status_critical,
-        };
-        let background = match failure.severity() {
-            Severity::Recoverable => palette.status_caution_bg,
-            Severity::Unrecoverable => palette.status_critical_bg,
-        };
-        // High contrast uses opaque system colors rather than tinted surfaces.
-        let status_text = if palette.contrast == ContrastMode::High {
-            palette.text_on_accent
-        } else {
-            foreground
-        };
-        let status_border = if palette.contrast == ContrastMode::High {
-            palette.text_primary
-        } else {
-            foreground.opacity(geometry.status_border_opacity)
-        };
-        let badge = div()
+    ) -> AnyElement {
+        let mut row = div()
             .flex()
             .items_center()
-            .gap(geometry.badge_dot)
-            .px(space.s)
-            .min_h(ui.height_for_text(
-                ui.metrics.density(Density::Standard).icon_size,
-                Ramp::Caption,
-            ))
-            .rounded(ui.metrics.radius.control)
-            .bg(background)
-            .text_color(status_text)
-            .ramp(ui, Ramp::Caption)
-            .child(
-                div()
-                    .size(geometry.badge_dot)
-                    .rounded_full()
-                    .bg(status_text),
-            )
-            .child(self.formatter.text(match failure.severity() {
-                Severity::Recoverable => Msg::FailureRecoverable,
-                Severity::Unrecoverable => Msg::FailureUnrecoverable,
-            }));
-        let header = div()
-            .flex()
-            .items_start()
-            .gap(space.l)
-            .px(space.xxl)
-            .pt(space.xxl)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .mt(space.xxs)
-                    .size(geometry.tile_size)
-                    .rounded(ui.metrics.radius.overlay)
-                    .bg(background)
-                    .border(ui.metrics.layout.divider)
-                    .border_color(status_border)
-                    .child(
-                        Icon::default()
-                            .path(AppAssets::status_path(failure.severity()))
-                            .size(geometry.glyph_size)
-                            .text_color(status_text),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .gap(space.xs)
-                    .child(div().flex().child(badge))
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Subtitle)
-                            .whitespace_normal()
-                            .child(presentation.title),
-                    ),
-            );
-        let mut actions = div().flex().items_center().flex_wrap().gap(space.s);
+            .flex_wrap()
+            .gap(ui.metrics.space.s)
+            .mt(ui.metrics.space.s);
+        let busy = self.activity == RecoveryActivity::StartingCore;
         for (index, &action) in presentation.actions.iter().enumerate() {
-            let primary = index == 0;
-            let busy = self.activity == RecoveryActivity::StartingCore;
-            if busy && primary && action != FailureAction::Exit {
-                let color = palette.text_on_accent;
-                // Keep the ring before the label by using a separate content row.
-                actions = actions.child(
+            if busy && index == 0 && action != FailureAction::Exit {
+                row = row.child(
                     div()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .gap(space.s)
-                        .px(space.l)
+                        .gap(ui.metrics.space.s)
+                        .px(ui.metrics.space.m)
                         .min_h(ui.metrics.density(Density::Standard).control_height)
                         .rounded(ui.metrics.radius.control)
-                        .bg(if palette.contrast == ContrastMode::Standard {
-                            palette.accent_fill.opacity(geometry.busy_opacity)
-                        } else {
-                            palette.accent_fill
-                        })
-                        .text_color(color)
+                        .bg(ui.palette.accent_fill_disabled)
+                        .text_color(ui.palette.text_on_accent)
                         .ramp(ui, Ramp::Body)
-                        .child(Self::ring(ui, ProgressSize::Inline, color))
+                        .child(ui.ring(RingSize::Small, RingTone::OnAccent))
                         .child(self.formatter.text(Msg::FailureStarting)),
                 );
                 continue;
@@ -299,7 +169,7 @@ impl FailureScreen {
             let mut button = self.action_button(
                 ui,
                 action,
-                if primary {
+                if index == 0 {
                     ActionEmphasis::Primary
                 } else {
                     ActionEmphasis::Secondary
@@ -309,129 +179,219 @@ impl FailureScreen {
                 button = button
                     .on_click(cx.listener(move |this, _, _, cx| this.emit_action(action, cx)));
             }
-            actions = actions.child(button);
+            row = row.child(button);
         }
-        let main = div()
-            .flex()
-            .flex_col()
-            .gap(space.l)
-            .pt(space.s)
-            .pr(space.xxl)
-            .pb(space.xxl)
-            .pl(space.xxl + geometry.tile_size + space.l)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Body)
-                    .text_color(palette.text_secondary)
-                    .whitespace_normal()
-                    .child(presentation.message),
+        row.into_any_element()
+    }
+
+    fn heading(
+        &self,
+        failure: &Failure,
+        presentation: &FailurePresentation,
+        ui: &Widgets<'_>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let recoverable = failure.severity() == Severity::Recoverable;
+        let foreground = if recoverable {
+            ui.palette.status_caution
+        } else {
+            ui.palette.text_secondary
+        };
+        let background = if recoverable {
+            ui.palette.status_caution_bg
+        } else {
+            ui.palette.fill_card_secondary
+        };
+        let icon = if recoverable {
+            ui.variant_icon(
+                IconName::TriangleAlert,
+                Density::Standard,
+                foreground,
+                IconVariant::Selected,
             )
-            .child(actions);
-        let mut footer_header = div()
+        } else {
+            Icon::default()
+                .path(AppAssets::status_path(Severity::Unrecoverable))
+                .size(ui.metrics.density(Density::Standard).icon_size)
+                .text_color(foreground)
+        };
+        div()
             .flex()
-            .items_center()
-            .gap(space.s)
-            .px(space.xxl)
-            .py(space.xs)
-            .min_h(ui.metrics.density(Density::Standard).row_height)
+            .items_start()
+            .gap(ui.metrics.space.l)
             .child(
                 div()
-                    .id("toggle-error-details")
                     .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .size(ui.metrics.failure.tile_size)
+                    .rounded_full()
+                    .bg(background)
+                    .border(ui.metrics.layout.divider)
+                    .border_color(ui.palette.stroke_divider)
+                    .child(icon),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_w(px(0.))
-                    .items_center()
-                    .gap(space.s)
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.expansion.toggle();
-                        cx.notify();
-                    }))
-                    .child(ui.icon(
-                        if self.expansion == DetailsExpansion::Expanded {
-                            IconName::ChevronDown
+                    .gap(ui.metrics.space.s)
+                    .child(div().flex().child(ui.chip(
+                        if recoverable {
+                            ChipTone::Caution
                         } else {
-                            IconName::ChevronRight
+                            ChipTone::Neutral
                         },
-                        Density::Compact,
-                        palette.text_secondary,
-                    ))
+                        self.formatter.text(if recoverable {
+                            Msg::FailureRecoverable
+                        } else {
+                            Msg::FailureUnrecoverable
+                        }),
+                    )))
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Subtitle)
+                            .whitespace_normal()
+                            .child(presentation.title.clone()),
+                    )
                     .child(
                         div()
                             .ramp(ui, Ramp::Body)
-                            .text_color(if self.expansion == DetailsExpansion::Expanded {
-                                palette.text_primary
-                            } else {
-                                palette.text_secondary
-                            })
-                            .child(self.formatter.text(Msg::FailureDetails)),
-                    ),
-            );
-        if failure.kind().copy_placement() == CopyPlacement::DetailsFooter {
-            footer_header = footer_header.child(
-                ui.button(
-                    "copy-error-footer",
-                    Density::Compact,
-                    ButtonContent::IconLabel(
-                        IconName::Copy,
-                        self.formatter.text(Msg::FailureCopyDetails),
-                    ),
-                )
-                .bg(palette.transparent)
-                .border_color(palette.transparent)
-                .text_color(palette.text_secondary)
-                .px(space.s)
-                .on_click(cx.listener(|this, _, _, cx| this.copy_details(cx))),
-            );
-        }
-        let mut footer = div()
-            .bg(palette.fill_card_secondary)
-            .border_t(ui.metrics.layout.divider)
-            .border_color(palette.stroke_divider)
-            .child(footer_header);
-        if self.expansion == DetailsExpansion::Expanded {
-            footer = footer.child(self.details(presentation.details, ui, window, cx));
-        }
-        ui.card()
-            .w(geometry.card_width)
+                            .text_color(ui.palette.text_secondary)
+                            .whitespace_normal()
+                            .child(presentation.message.clone()),
+                    )
+                    .child(self.actions(presentation, ui, cx)),
+            )
+            .into_any_element()
+    }
+
+    fn card(
+        &self,
+        failure: &Failure,
+        ui: &Widgets<'_>,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let presentation = FailurePresentation::new(failure, self.formatter);
+        let expanded = self.expansion == DetailsExpansion::Expanded;
+        let mut card = ui
+            .card()
+            .w(ui.metrics.failure.card_width)
             .max_w_full()
             .flex()
             .flex_col()
             .flex_shrink_0()
             .m_auto()
-            .overflow_hidden()
-            .child(header)
-            .child(main)
-            .child(footer)
+            .p(ui.metrics.space.xxl)
+            .gap(ui.metrics.rhythm.card_inner_gap)
+            .child(self.heading(failure, &presentation, ui, cx))
+            .child(
+                div()
+                    .h(ui.metrics.layout.divider)
+                    .flex_shrink_0()
+                    .bg(ui.palette.stroke_divider)
+                    .my(ui.metrics.space.xs),
+            )
+            .child(
+                ui.subtle_button(
+                    "toggle-error-details",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::FailureDetails)),
+                )
+                .w_full()
+                .justify_between()
+                .child(ui.icon(
+                    if expanded {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    },
+                    Density::Compact,
+                    ui.palette.text_primary,
+                ))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.expansion.toggle();
+                    cx.notify();
+                })),
+            );
+        if expanded {
+            card = card.child(self.details(presentation.details, ui, window, cx));
+        }
+        card
+    }
+    fn restore_command(
+        &self,
+        command: String,
+        index: usize,
+        ui: &Widgets<'_>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let space = &ui.metrics.space;
+        let copied = command.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap(space.xs)
+            .child(
+                div()
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(ui.palette.text_secondary)
+                    .child(self.formatter.text(Msg::FailureRestoreCommand)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(space.s)
+                    .p(space.s)
+                    .pl(space.m)
+                    .bg(ui.palette.fill_card_secondary)
+                    .border(ui.metrics.layout.divider)
+                    .border_color(ui.palette.stroke_divider)
+                    .rounded(ui.metrics.radius.control)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .ramp(ui, Ramp::Caption)
+                            .line_height(
+                                ui.metrics.failure.command_line_height * ui.text_scale.for_gpui(),
+                            )
+                            .font(ui.mono_font())
+                            .whitespace_normal()
+                            .child(command),
+                    )
+                    .child(
+                        ui.icon_button(
+                            ("copy-restore-command", index),
+                            Density::Compact,
+                            IconName::Copy,
+                            self.formatter.text(Msg::FailureCopyCommand),
+                            super::widgets::ControlState::Rest,
+                        )
+                        .flex_shrink_0()
+                        .px(space.s)
+                        .ramp(ui, Ramp::Caption)
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+                        })),
+                    ),
+            )
+            .into_any_element()
     }
     fn details(
         &self,
         lines: Vec<DetailLine>,
         ui: &Widgets<'_>,
-        window: &Window,
+        _window: &Window,
         cx: &Context<Self>,
     ) -> Div {
         let space = &ui.metrics.space;
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(space.m)
-            .px(space.xxl)
-            .pt(space.m)
-            .pb(space.l)
-            .border_t(ui.metrics.layout.divider)
-            .border_color(ui.palette.stroke_divider);
-        // The widest actual localized label defines the shared key column.
-        let measure =
-            super::measure::TextMeasure::new(window, *ui, window.text_style().font_family);
-        let key_width = lines
-            .iter()
-            .filter_map(|line| match line {
-                DetailLine::Value { label, .. } => Some(label),
-                DetailLine::Command(_) | DetailLine::Text(_) => None,
-            })
-            .map(|label| px(measure.width(label, Ramp::Caption)))
-            .fold(px(0.), gpui_kit::Pixels::max);
+        let mut body = div().flex().flex_col().gap(space.m);
         for (index, group) in DetailLine::grouped(lines).into_iter().enumerate() {
             match group {
                 DetailGroup::Values(values) => {
@@ -440,18 +400,20 @@ impl FailureScreen {
                             div()
                                 .flex()
                                 .items_start()
-                                .gap(space.l)
+                                .flex_wrap()
+                                .gap(space.m)
                                 .ramp(ui, Ramp::Caption)
                                 .child(
                                     div()
-                                        .w(key_width)
+                                        .min_w(ui.metrics.components.kv_key_width)
                                         .flex_shrink_0()
                                         .text_color(ui.palette.text_secondary)
                                         .child(value.label),
                                 )
                                 .child(
                                     div()
-                                        .flex_1()
+                                        .flex_grow(1.)
+                                        .flex_basis(ui.metrics.components.kv_value_width)
                                         .min_w(px(0.))
                                         .font(ui.mono_font())
                                         .whitespace_normal()
@@ -470,68 +432,23 @@ impl FailureScreen {
                     );
                 }
                 DetailGroup::Command(command) => {
-                    let copied = command.clone();
-                    body = body.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(space.xs)
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(ui.palette.text_secondary)
-                                    .child(self.formatter.text(Msg::FailureRestoreCommand)),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_start()
-                                    .gap(space.s)
-                                    .p(space.s)
-                                    .pl(space.m)
-                                    .bg(ui.palette.bg_base)
-                                    .border(ui.metrics.layout.divider)
-                                    .border_color(ui.palette.stroke_control)
-                                    .rounded(ui.metrics.radius.control)
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w(px(0.))
-                                            .ramp(ui, Ramp::Caption)
-                                            .line_height(
-                                                ui.metrics.failure.command_line_height
-                                                    * ui.text_scale.for_gpui(),
-                                            )
-                                            .font(ui.mono_font())
-                                            .whitespace_normal()
-                                            .child(command),
-                                    )
-                                    .child(
-                                        ui.button(
-                                            ("copy-restore-command", index),
-                                            Density::Compact,
-                                            ButtonContent::IconLabel(
-                                                IconName::Copy,
-                                                self.formatter.text(Msg::FailureCopyCommand),
-                                            ),
-                                        )
-                                        .flex_shrink_0()
-                                        .px(space.s)
-                                        .ramp(ui, Ramp::Caption)
-                                        .on_click(
-                                            cx.listener(move |_, _, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    copied.clone(),
-                                                ))
-                                            }),
-                                        ),
-                                    ),
-                            ),
-                    );
+                    body = body.child(self.restore_command(command, index, ui, cx));
                 }
             }
         }
-        body
+        body.child(
+            div().flex().child(
+                ui.button(
+                    "copy-error-footer",
+                    Density::Compact,
+                    ButtonContent::IconLabel(
+                        IconName::Copy,
+                        self.formatter.text(Msg::FailureCopyDetails),
+                    ),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.copy_details(cx))),
+            ),
+        )
     }
 }
 impl Render for FailureScreen {
@@ -544,14 +461,16 @@ impl Render for FailureScreen {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(ui.metrics.space.m)
+                .gap(ui.metrics.space.l)
                 .m_auto()
                 .flex_shrink_0()
-                .child(Self::ring(
-                    &ui,
-                    ProgressSize::Standalone,
-                    ui.palette.accent_fill,
-                ))
+                .child(
+                    Icon::default()
+                        .path(AppAssets::brand_mark_path(BrandMarkSize::Display))
+                        .size(ui.metrics.failure.tile_size)
+                        .text_color(ui.palette.text_primary),
+                )
+                .child(ui.ring(RingSize::Large, RingTone::Accent))
                 .child(
                     div()
                         .ramp(&ui, Ramp::Body)
@@ -565,7 +484,8 @@ impl Render for FailureScreen {
             .flex_col()
             .size_full()
             .min_h(px(0.))
-            .p(ui.metrics.space.xxl)
+            .px(ui.metrics.space.xxl)
+            .py(ui.metrics.failure.tile_size)
             .child(content)
             .overflow_y_scrollbar()
     }
