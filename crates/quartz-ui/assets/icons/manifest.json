@@ -940,6 +940,178 @@
       "style": "regular",
       "file": "ClipboardPaste-20-regular.svg",
       "source": "assets/Clipboard Paste/SVG/ic_fluent_clipboard_paste_20_regular.svg"
+    },
+    {
+      "name": "Power",
+      "size": 16,
+      "style": "regular",
+      "file": "Power-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/power.js",
+      "view_box": 20
+    },
+    {
+      "name": "Power",
+      "size": 20,
+      "style": "regular",
+      "file": "Power-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/power.js",
+      "view_box": 20
+    },
+    {
+      "name": "AppWindow",
+      "size": 16,
+      "style": "regular",
+      "file": "AppWindow-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/window.js",
+      "view_box": 16
+    },
+    {
+      "name": "AppWindow",
+      "size": 20,
+      "style": "regular",
+      "file": "AppWindow-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/window.js",
+      "view_box": 20
+    },
+    {
+      "name": "Languages",
+      "size": 16,
+      "style": "regular",
+      "file": "Languages-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/local-language.js",
+      "view_box": 16
+    },
+    {
+      "name": "Languages",
+      "size": 20,
+      "style": "regular",
+      "file": "Languages-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/local-language.js",
+      "view_box": 20
+    },
+    {
+      "name": "Bot",
+      "size": 16,
+      "style": "regular",
+      "file": "Bot-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/bot.js",
+      "view_box": 16
+    },
+    {
+      "name": "Bot",
+      "size": 20,
+      "style": "regular",
+      "file": "Bot-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/bot.js",
+      "view_box": 20
+    },
+    {
+      "name": "Database",
+      "size": 16,
+      "style": "regular",
+      "file": "Database-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/database.js",
+      "view_box": 16
+    },
+    {
+      "name": "Database",
+      "size": 20,
+      "style": "regular",
+      "file": "Database-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/database.js",
+      "view_box": 20
+    },
+    {
+      "name": "Download",
+      "size": 16,
+      "style": "regular",
+      "file": "Download-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/arrow-download.js",
+      "view_box": 16
+    },
+    {
+      "name": "Download",
+      "size": 20,
+      "style": "regular",
+      "file": "Download-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/arrow-download.js",
+      "view_box": 20
+    },
+    {
+      "name": "ShieldLock",
+      "size": 16,
+      "style": "regular",
+      "file": "ShieldLock-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/shield-lock.js",
+      "view_box": 16
+    },
+    {
+      "name": "ShieldLock",
+      "size": 20,
+      "style": "regular",
+      "file": "ShieldLock-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/shield-lock.js",
+      "view_box": 20
+    },
+    {
+      "name": "TimerReset",
+      "size": 16,
+      "style": "regular",
+      "file": "TimerReset-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/history.js",
+      "view_box": 16
+    },
+    {
+      "name": "TimerReset",
+      "size": 20,
+      "style": "regular",
+      "file": "TimerReset-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/history.js",
+      "view_box": 20
+    },
+    {
+      "name": "FolderOpen",
+      "size": 16,
+      "style": "regular",
+      "file": "FolderOpen-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/folder-open.js",
+      "view_box": 16
+    },
+    {
+      "name": "FolderOpen",
+      "size": 20,
+      "style": "regular",
+      "file": "FolderOpen-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/folder-open.js",
+      "view_box": 20
+    },
+    {
+      "name": "Key",
+      "size": 16,
+      "style": "regular",
+      "file": "Key-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/key.js"
+    },
+    {
+      "name": "Key",
+      "size": 20,
+      "style": "regular",
+      "file": "Key-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/key.js"
+    },
+    {
+      "name": "ChevronUp",
+      "size": 16,
+      "style": "regular",
+      "file": "ChevronUp-16-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/chevron-up.js"
+    },
+    {
+      "name": "ChevronUp",
+      "size": 20,
+      "style": "regular",
+      "file": "ChevronUp-20-regular.svg",
+      "source": "https://unpkg.com/@fluentui/react-icons@2.0.347/lib/atoms/svg/chevron-up.js"
     }
   ],
   "custom_icons": [

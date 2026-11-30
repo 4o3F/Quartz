@@ -63,6 +63,7 @@ pub(crate) struct SettingOptions<'a> {
     pub(crate) icon: Option<IconName>,
     pub(crate) title: &'a str,
     pub(crate) description: Option<&'a str>,
+    pub(crate) mono_description: bool,
     pub(crate) error: Option<&'a str>,
     pub(crate) sub: bool,
 }
@@ -418,6 +419,7 @@ impl Widgets<'_> {
             .disabled(disabled)
             .flex()
             .items_start()
+            .justify_start()
             .gap(m.space.s)
             .min_h(m.density(Density::Standard).control_height)
             .py(m.components.chip_padding)
@@ -526,6 +528,15 @@ impl Widgets<'_> {
     }
 
     pub(crate) fn setting(&self, options: SettingOptions<'_>, control: impl IntoElement) -> Div {
+        self.setting_with_title(options, options.title.to_owned(), control)
+    }
+
+    pub(crate) fn setting_with_title(
+        &self,
+        options: SettingOptions<'_>,
+        title: impl IntoElement,
+        control: impl IntoElement,
+    ) -> Div {
         let m = self.metrics;
         div()
             .flex()
@@ -554,11 +565,12 @@ impl Widgets<'_> {
                     .flex_grow(1.)
                     .flex_basis(m.components.setting_text_width)
                     .min_w(px(0.))
-                    .child(options.title.to_owned())
+                    .child(title)
                     .when_some(options.description, |body, text| {
                         body.child(
                             div()
                                 .ramp(self, Ramp::Caption)
+                                .when(options.mono_description, |text| text.font(self.mono_font()))
                                 .text_color(self.palette.text_secondary)
                                 .child(text.to_owned()),
                         )

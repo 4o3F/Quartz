@@ -366,13 +366,6 @@ impl Widgets<'_> {
             )
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "The gallery shows an inline dialog; page hosts supply modal placement."
-        )
-    )]
     pub(crate) fn dialog_smoke(&self, dialog: impl IntoElement) -> Div {
         div()
             .occlude()

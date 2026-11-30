@@ -9,6 +9,9 @@
 //!   `timeline-select`, `classify-menu`.
 //! - Week & Settings views: `week`, `week-loading`, `settings`, `settings-resident-off`,
 //!   `settings-data`, `settings-delete-confirm`, `settings-browser`, `settings-about`.
+//! - Settings design states: `settings-saving`, `settings-item-failed`, `settings-shorten-confirm`,
+//!   `settings-selfreg`, `settings-hotkey-recording`, `settings-hotkey-failed`,
+//!   `settings-add-source`, `settings-source-secret`, `settings-load-failed`.
 //! - Error states (shared error component with sample diagnostics): `connecting`,
 //!   `core-not-running`, `core-not-running-starting`, `core-start-failed`, `connect-failed`,
 //!   `migration-failed`, `newer-database`, `version-mismatch`, `other-session`,

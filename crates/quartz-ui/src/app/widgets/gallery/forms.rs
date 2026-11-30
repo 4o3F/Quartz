@@ -402,6 +402,7 @@ impl Widgets<'_> {
                         description,
                         error,
                         sub,
+                        ..Default::default()
                     },
                     controls,
                 )

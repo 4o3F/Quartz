@@ -41,6 +41,7 @@ pub(crate) struct SelfregSettingsCard {
     pub chains: Vec<(wire::ProtocolObjectId, String)>,
     pub dialog: SourceDialog,
     pub sources_loading: bool,
+    pub secret_saved: bool,
     epoch: u64,
     shown_secrets: Vec<wire::SelfregRequestUuid>,
 }
@@ -59,6 +60,7 @@ impl Default for SelfregSettingsCard {
             chains: vec![],
             dialog: SourceDialog::Closed,
             sources_loading: false,
+            secret_saved: false,
             epoch: 0,
             shown_secrets: vec![],
         }
@@ -124,6 +126,9 @@ impl SelfregSettingsCard {
             .flat_map(|v| &v.hotkey_status)
             .filter(|r| matches!(r.result, wire::HotkeyRegistrationResult::Failed { .. }))
     }
+    pub fn can_close_dialog(&self) -> bool {
+        !self.saving && (!matches!(self.dialog, SourceDialog::Secret { .. }) || self.secret_saved)
+    }
     pub fn close_dialog(&mut self) {
         if self.saving {
             return;
@@ -132,6 +137,7 @@ impl SelfregSettingsCard {
     }
     pub fn force_close_dialog(&mut self) {
         self.dialog = SourceDialog::Closed;
+        self.secret_saved = false;
         self.epoch = self.epoch.wrapping_add(1);
     }
     pub fn open_create(&mut self) {
@@ -205,6 +211,7 @@ impl SelfregSettingsCard {
             self.shown_secrets.push(response.receipt.request_uuid);
         }
         if epoch == self.epoch && !seen && self.enabled() {
+            self.secret_saved = false;
             self.dialog = match response.secret {
                 Some(secret) => SourceDialog::Secret {
                     source: response.source.id,
@@ -317,6 +324,34 @@ mod tests {
         }))
         .expect("response")
     }
+    #[test]
+    fn secret_close_requires_acknowledgment_and_resets_for_next_secret() {
+        let mut model = SelfregSettingsCard::default();
+        model.apply_settings(wire::SelfregSettings {
+            enabled: wire::SelfregEnabled::Enabled,
+            ..Default::default()
+        });
+        model.open_create();
+        let epoch = model.epoch();
+        model.apply_secret(response(), epoch);
+        assert!(!model.can_close_dialog());
+        model.secret_saved = true;
+        assert!(model.can_close_dialog());
+        model.saving = true;
+        assert!(!model.can_close_dialog());
+        model.saving = false;
+        model.close_dialog();
+        assert!(!model.secret_saved);
+        model.open_create();
+        let epoch = model.epoch();
+        let mut next = response();
+        next.receipt.request_uuid = "00000000-0000-4000-8000-000000000004"
+            .parse()
+            .expect("request id");
+        model.apply_secret(next, epoch);
+        assert!(!model.can_close_dialog());
+    }
+
     #[test]
     fn hotkey_changes_and_conflicts() {
         let mut model = SelfregSettingsCard::default();

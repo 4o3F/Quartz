@@ -107,8 +107,27 @@ pub enum PreviewState {
     WeekEmpty,
     /// Week page with a recoverable timeout.
     WeekError,
-    /// Settings page General card with resident UI enabled (prewarm rows hidden).
+    /// Settings design with resident UI off and its prewarm rows expanded.
     Settings,
+    /// Settings design state: settings-saving.
+    SettingsSaving,
+    /// Settings design state: settings-item-failed.
+    SettingsItemFailed,
+    /// Settings design state: settings-shorten-confirm.
+    SettingsShortenConfirm,
+    /// Settings design state: settings-selfreg.
+    SettingsSelfreg,
+    /// Settings design state: settings-hotkey-recording.
+    SettingsHotkeyRecording,
+    /// Settings design state: settings-hotkey-failed.
+    SettingsHotkeyFailed,
+    /// Settings design state: settings-add-source.
+    SettingsAddSource,
+    /// Settings design state: settings-source-secret.
+    SettingsSourceSecret,
+    /// Settings design state: settings-load-failed.
+    SettingsLoadFailed,
+
     /// Settings page General card with resident UI disabled and prewarm enabled (both prewarm rows shown).
     SettingsResidentOff,
     /// Settings page Data group with database info and 3 backups.
@@ -264,6 +283,16 @@ impl FromStr for PreviewState {
             "week-empty" => Ok(Self::WeekEmpty),
             "week-error" => Ok(Self::WeekError),
             "settings" => Ok(Self::Settings),
+            "settings-saving" => Ok(Self::SettingsSaving),
+            "settings-item-failed" => Ok(Self::SettingsItemFailed),
+            "settings-shorten-confirm" => Ok(Self::SettingsShortenConfirm),
+            "settings-selfreg" => Ok(Self::SettingsSelfreg),
+            "settings-hotkey-recording" => Ok(Self::SettingsHotkeyRecording),
+            "settings-hotkey-failed" => Ok(Self::SettingsHotkeyFailed),
+            "settings-add-source" => Ok(Self::SettingsAddSource),
+            "settings-source-secret" => Ok(Self::SettingsSourceSecret),
+            "settings-load-failed" => Ok(Self::SettingsLoadFailed),
+
             "settings-resident-off" => Ok(Self::SettingsResidentOff),
             "settings-data" => Ok(Self::SettingsData),
             "settings-delete-confirm" => Ok(Self::SettingsDeleteConfirm),
@@ -479,6 +508,15 @@ impl PreviewState {
         match self {
             Self::Week | Self::WeekLoading | Self::WeekEmpty | Self::WeekError => Page::Week,
             Self::Settings
+            | Self::SettingsSaving
+            | Self::SettingsItemFailed
+            | Self::SettingsShortenConfirm
+            | Self::SettingsSelfreg
+            | Self::SettingsHotkeyRecording
+            | Self::SettingsHotkeyFailed
+            | Self::SettingsAddSource
+            | Self::SettingsSourceSecret
+            | Self::SettingsLoadFailed
             | Self::SettingsResidentOff
             | Self::SettingsData
             | Self::SettingsDeleteConfirm
@@ -527,6 +565,15 @@ impl PreviewState {
             | Self::WeekEmpty
             | Self::WeekError
             | Self::Settings
+            | Self::SettingsSaving
+            | Self::SettingsItemFailed
+            | Self::SettingsShortenConfirm
+            | Self::SettingsSelfreg
+            | Self::SettingsHotkeyRecording
+            | Self::SettingsHotkeyFailed
+            | Self::SettingsAddSource
+            | Self::SettingsSourceSecret
+            | Self::SettingsLoadFailed
             | Self::SettingsResidentOff
             | Self::SettingsData
             | Self::SettingsDeleteConfirm
@@ -565,6 +612,15 @@ impl PreviewState {
             | Self::WeekEmpty
             | Self::WeekError
             | Self::Settings
+            | Self::SettingsSaving
+            | Self::SettingsItemFailed
+            | Self::SettingsShortenConfirm
+            | Self::SettingsSelfreg
+            | Self::SettingsHotkeyRecording
+            | Self::SettingsHotkeyFailed
+            | Self::SettingsAddSource
+            | Self::SettingsSourceSecret
+            | Self::SettingsLoadFailed
             | Self::SettingsResidentOff
             | Self::SettingsData
             | Self::SettingsDeleteConfirm
@@ -1063,6 +1119,51 @@ mod tests {
             ("week-empty", PreviewState::WeekEmpty, Page::Week),
             ("week-error", PreviewState::WeekError, Page::Week),
             ("settings", PreviewState::Settings, Page::Settings),
+            (
+                "settings-saving",
+                PreviewState::SettingsSaving,
+                Page::Settings,
+            ),
+            (
+                "settings-item-failed",
+                PreviewState::SettingsItemFailed,
+                Page::Settings,
+            ),
+            (
+                "settings-shorten-confirm",
+                PreviewState::SettingsShortenConfirm,
+                Page::Settings,
+            ),
+            (
+                "settings-selfreg",
+                PreviewState::SettingsSelfreg,
+                Page::Settings,
+            ),
+            (
+                "settings-hotkey-recording",
+                PreviewState::SettingsHotkeyRecording,
+                Page::Settings,
+            ),
+            (
+                "settings-hotkey-failed",
+                PreviewState::SettingsHotkeyFailed,
+                Page::Settings,
+            ),
+            (
+                "settings-add-source",
+                PreviewState::SettingsAddSource,
+                Page::Settings,
+            ),
+            (
+                "settings-source-secret",
+                PreviewState::SettingsSourceSecret,
+                Page::Settings,
+            ),
+            (
+                "settings-load-failed",
+                PreviewState::SettingsLoadFailed,
+                Page::Settings,
+            ),
             (
                 "settings-resident-off",
                 PreviewState::SettingsResidentOff,

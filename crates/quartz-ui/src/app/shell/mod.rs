@@ -296,7 +296,9 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     details_scroll: ScrollHandle,
     settings_scroll: ScrollHandle,
     settings_active_group: usize,
+    settings_scroll_target: Option<usize>,
     settings_index_open: bool,
+    settings_backups_expanded: bool,
     rules_compact_detail: bool,
     rules_collapsed: std::collections::BTreeSet<String>,
     rules_menu: Option<rules::RulesMenu>,
@@ -435,7 +437,9 @@ impl AppShell {
             details_scroll: ScrollHandle::new(),
             settings_scroll: ScrollHandle::new(),
             settings_active_group: 0,
+            settings_scroll_target: None,
             settings_index_open: false,
+            settings_backups_expanded: true,
             rules_compact_detail: false,
             rules_collapsed: Default::default(),
             rules_menu: None,
@@ -534,6 +538,11 @@ impl AppShell {
             || self.annotation_editor.is_panel_open()
             || self.adjudication_open()
             || self.selfreg_view.panel.is_some()
+            || self.page == Page::Settings
+                && matches!(
+                    self.selfreg_settings.dialog,
+                    crate::model::selfreg::settings::SourceDialog::Create(_)
+                )
     }
 
     /// The layout of a window `window` wide with the current navigation choice and panel.
@@ -643,6 +652,9 @@ impl AppShell {
     }
 
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == Page::Settings && !self.selfreg_settings.can_close_dialog() {
+            return;
+        }
         if self.page == Page::SelfReg && self.selfreg_view.busy {
             return;
         }
@@ -792,8 +804,11 @@ impl Render for AppShell {
             Page::Week => self.render_week(&ui, &frame, cx).into_any_element(),
             Page::Rules => self.render_rules(&ui, &frame, cx).into_any_element(),
             Page::SelfReg => self.render_selfreg(&ui, &frame, cx).into_any_element(),
-            Page::Settings => self.render_settings(&ui, &frame, cx).into_any_element(),
+            Page::Settings => self
+                .render_settings(&ui, frame.arrangement, window, cx)
+                .into_any_element(),
         };
+        let measure = TextMeasure::new(window, ui, font_family.clone());
         let suppress_tooltip = self.segment_menu.is_some()
             || self
                 .range_select
@@ -808,6 +823,11 @@ impl Render for AppShell {
         let segment_menu = (self.page == Page::Today)
             .then(|| self.render_segment_context_menu(&ui, cx))
             .flatten();
+        let source_panel = self.page == Page::Settings
+            && matches!(
+                self.selfreg_settings.dialog,
+                crate::model::selfreg::settings::SourceDialog::Create(_)
+            );
         let panel = if self.page == Page::Rules
             && self.rules.active_tab() == crate::model::RulesTab::Categories
             && self.rules.category_editor().is_some()
@@ -832,6 +852,11 @@ impl Render for AppShell {
                     self.render_live_details(&ui, &measure, panel, layout.panel, cx)
                 }
             })
+        };
+        let panel = if source_panel {
+            self.render_source_dialog(&ui, layout.panel, window, cx)
+        } else {
+            panel.map(IntoElement::into_any_element)
         };
         let (beside, overlay) = match layout.panel {
             PanelPlacement::Closed => (None, None),
@@ -893,6 +918,20 @@ impl Render for AppShell {
                     return;
                 }
                 if event.keystroke.key == "escape" {
+                    if this.page == Page::Settings
+                        && (!matches!(
+                            this.settings.retention_confirm(),
+                            crate::model::RetentionConfirm::None
+                        ) || !matches!(
+                            this.settings.delete_confirm(),
+                            crate::model::DeleteRangeConfirm::None
+                        ))
+                    {
+                        this.cancel_title_retention(cx);
+                        this.cancel_delete_range(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     if this.dismiss_timeline_transient(cx) {
                         cx.stop_propagation();
                         return;
@@ -963,7 +1002,13 @@ impl Render for AppShell {
             .children(segment_menu.map(deferred))
             .children(self.render_today_menu(&ui, cx).map(deferred))
             .children(self.render_rules_menu(&ui, cx).map(deferred))
-            .children(self.render_source_dialog(&ui, cx).map(deferred))
+            .children(self.render_settings_dialog(&ui, cx).map(deferred))
+            .children(
+                (!source_panel)
+                    .then(|| self.render_source_dialog(&ui, layout.panel, window, cx))
+                    .flatten()
+                    .map(deferred),
+            )
     }
 }
 
@@ -975,7 +1020,7 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         nav: NavLayout,
-        panel: Stateful<Div>,
+        panel: impl IntoElement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         div()
@@ -987,7 +1032,14 @@ impl AppShell {
             .bottom(px(0.))
             .occlude()
             .on_any_mouse_down(cx.listener(|this, _, window, cx| {
-                if this.selfreg_view.panel.is_some() {
+                if this.page == Page::Settings
+                    && matches!(
+                        this.selfreg_settings.dialog,
+                        crate::model::selfreg::settings::SourceDialog::Create(_)
+                    )
+                {
+                    this.close_source_dialog(cx);
+                } else if this.selfreg_view.panel.is_some() {
                     if !this.selfreg_view.busy {
                         this.close_policy_panel();
                         cx.notify();

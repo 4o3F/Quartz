@@ -487,6 +487,7 @@ pub(crate) struct SettingsPage {
     save_generation: SettingsGeneration,
     pending_save: PendingSave,
     general_error: Option<LoadDataError>,
+    general_change: Option<GeneralSettingChange>,
     recording_error: Option<LoadDataError>,
     retention_confirm: RetentionConfirm,
     data_info: DataInfoLoadState,
@@ -521,6 +522,7 @@ impl SettingsPage {
             save_generation: SettingsGeneration::default(),
             pending_save: PendingSave::Idle,
             general_error: None,
+            general_change: None,
             recording_error: None,
             retention_confirm: RetentionConfirm::None,
             data_info: DataInfoLoadState::Loading,
@@ -553,6 +555,20 @@ impl SettingsPage {
             SettingsLoadState::Ready(values) => Some(values),
             SettingsLoadState::Loading | SettingsLoadState::Failed(_) => None,
         }
+    }
+
+    pub(crate) const fn saving_retention(&self) -> bool {
+        matches!(
+            self.pending_save,
+            PendingSave::InFlight {
+                group: SaveGroup::Recording,
+                ..
+            }
+        )
+    }
+
+    pub(crate) const fn general_change(&self) -> Option<GeneralSettingChange> {
+        self.general_change
     }
 
     /// Title retention value shown in the dropdown (reflects pending confirmation target if open).
@@ -862,6 +878,7 @@ impl SettingsPage {
         }
         let previous = *current;
         current.apply_general_change(change);
+        self.general_change = Some(change);
         self.general_error = None;
         self.save_generation = self.save_generation.next();
         self.pending_save = PendingSave::InFlight {
@@ -1281,6 +1298,13 @@ mod tests {
             wire::AutostartEnabled::Enabled
         );
         assert_eq!(page.save_activity(), SaveActivity::Saving);
+        assert_eq!(
+            page.general_change(),
+            Some(GeneralSettingChange::Autostart(
+                wire::AutostartEnabled::Enabled
+            ))
+        );
+        assert!(!page.saving_retention());
 
         page.apply_saved(
             save_gen,

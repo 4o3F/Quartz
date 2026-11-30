@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     app::preview::{PreviewState, TodayPreviewState},
-    format::Msg,
+    format::{Formatter, Msg},
     link::{DetailData, EntityData, EntityKey, LoadDataError, UtcRange},
     model::{
         AnnotationEditorEffect, Day, DetailsSubject, QueryProgress, RuleEditorEffect,
@@ -71,6 +71,8 @@ pub(super) enum PreviewTimelineOverlay {
 pub(super) enum SettingsPreviewSection {
     #[default]
     All,
+    Recording,
+    Selfreg,
     Data,
     Browser,
     About,
@@ -83,8 +85,8 @@ pub(super) struct PreviewDay {
     pub phase: LoadPhase,
     pub failure: Option<LoadDataError>,
     pub timeline_overlay: Option<PreviewTimelineOverlay>,
-    pub settings_section: SettingsPreviewSection,
     pub rules_conflict: bool,
+    pub settings_item_failed: bool,
     pub unclassified_partial: Option<crate::model::UnclassifiedList>,
 }
 
@@ -247,6 +249,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.configure_selfreg_preview();
         self.component_gallery = state == PreviewState::Components;
         self.templates_gallery = state == PreviewState::Templates;
         self.preview_scroll = crate::app::preview::initial_scroll_handle(scroll_y);
@@ -398,18 +401,116 @@ impl AppShell {
                     state == PreviewState::WeekEmpty,
                 );
             }
+            PreviewState::SettingsSaving | PreviewState::SettingsItemFailed => {
+                self.configure_settings_preview(
+                    wire::ResidentEnabled::Disabled,
+                    first_day_of_week,
+                    wire::AutostartEnabled::Disabled,
+                );
+                let effect =
+                    self.settings
+                        .change_general(crate::model::GeneralSettingChange::Autostart(
+                            wire::AutostartEnabled::Enabled,
+                        ));
+                if state == PreviewState::SettingsItemFailed
+                    && let crate::model::SettingsEffect::SaveSettings { generation, .. } = effect
+                {
+                    self.settings.apply_saved(
+                        generation,
+                        Err(LoadDataError::from(crate::link::RequestCoreError::Call {
+                            source: quartz_pipe::CallCoreError::Protocol {
+                                kind: wire::ErrorKind::Internal,
+                            },
+                        })),
+                    );
+                }
+            }
+            PreviewState::SettingsShortenConfirm => {
+                self.configure_settings_preview(
+                    wire::ResidentEnabled::Disabled,
+                    first_day_of_week,
+                    wire::AutostartEnabled::Enabled,
+                );
+                let _ = self
+                    .settings
+                    .select_title_retention(wire::TitleRetention::Days90);
+                settings_section = SettingsPreviewSection::Recording;
+            }
+            PreviewState::SettingsSelfreg
+            | PreviewState::SettingsHotkeyRecording
+            | PreviewState::SettingsHotkeyFailed
+            | PreviewState::SettingsAddSource
+            | PreviewState::SettingsSourceSecret => {
+                self.configure_settings_preview(
+                    wire::ResidentEnabled::Disabled,
+                    first_day_of_week,
+                    wire::AutostartEnabled::Enabled,
+                );
+                settings_section = SettingsPreviewSection::Selfreg;
+                if state == PreviewState::SettingsHotkeyRecording {
+                    self.selfreg_settings.capture = Some(wire::HotkeyAction::Start);
+                }
+                if state == PreviewState::SettingsHotkeyFailed
+                    && let Some(values) = &mut self.selfreg_settings.values
+                    && let Some(binding) = values.hotkeys.immediate
+                {
+                    values.hotkey_status.push(wire::HotkeyRegistration {
+                        action: wire::HotkeyAction::Immediate,
+                        binding,
+                        result: wire::HotkeyRegistrationResult::Failed { code: 1409 },
+                    });
+                }
+                if state == PreviewState::SettingsAddSource {
+                    self.open_source_dialog(window, cx);
+                    self.configure_source_draft_preview(window, cx);
+                }
+                if state == PreviewState::SettingsSourceSecret
+                    && let Some(source) = self.selfreg_settings.sources.first()
+                {
+                    self.selfreg_settings.dialog =
+                        crate::model::selfreg::settings::SourceDialog::Secret {
+                            source: source.id.clone(),
+                            secret: wire::OneTimeSourceSecret(
+                                "qz_sk_2_7f3a9c1e5b8d4f20a6e1c9b3d7f5a2e8".into(),
+                            ),
+                        };
+                }
+            }
+            PreviewState::SettingsLoadFailed => {
+                self.settings = fixture_settings_load_failed();
+            }
             PreviewState::Settings => {
-                self.configure_settings_preview(wire::ResidentEnabled::Enabled, first_day_of_week);
+                self.configure_settings_preview(
+                    wire::ResidentEnabled::Disabled,
+                    first_day_of_week,
+                    wire::AutostartEnabled::Enabled,
+                );
             }
             PreviewState::SettingsResidentOff => {
-                self.configure_settings_preview(wire::ResidentEnabled::Disabled, first_day_of_week);
+                self.configure_settings_preview(
+                    wire::ResidentEnabled::Disabled,
+                    first_day_of_week,
+                    wire::AutostartEnabled::Enabled,
+                );
             }
             PreviewState::SettingsData => {
-                self.configure_settings_preview(wire::ResidentEnabled::Enabled, first_day_of_week);
+                self.configure_settings_preview(
+                    wire::ResidentEnabled::Disabled,
+                    first_day_of_week,
+                    wire::AutostartEnabled::Enabled,
+                );
+                self.settings
+                    .set_delete_start(jiff::civil::date(2026, 11, 10), today);
+                self.settings
+                    .set_delete_end(jiff::civil::date(2026, 11, 14), today);
                 settings_section = SettingsPreviewSection::Data;
             }
             PreviewState::SettingsDeleteConfirm => {
-                self.configure_settings_preview(wire::ResidentEnabled::Enabled, first_day_of_week);
+                self.configure_settings_preview(
+                    wire::ResidentEnabled::Disabled,
+                    first_day_of_week,
+                    wire::AutostartEnabled::Enabled,
+                );
                 let delete_start = jiff::civil::date(2026, 11, 10);
                 let delete_end = jiff::civil::date(2026, 11, 14);
                 self.settings.set_delete_start(delete_start, today);
@@ -418,11 +519,19 @@ impl AppShell {
                 settings_section = SettingsPreviewSection::Data;
             }
             PreviewState::SettingsBrowser => {
-                self.configure_settings_preview(wire::ResidentEnabled::Enabled, first_day_of_week);
+                self.configure_settings_preview(
+                    wire::ResidentEnabled::Disabled,
+                    first_day_of_week,
+                    wire::AutostartEnabled::Enabled,
+                );
                 settings_section = SettingsPreviewSection::Browser;
             }
             PreviewState::SettingsAbout => {
-                self.configure_settings_preview(wire::ResidentEnabled::Enabled, first_day_of_week);
+                self.configure_settings_preview(
+                    wire::ResidentEnabled::Disabled,
+                    first_day_of_week,
+                    wire::AutostartEnabled::Enabled,
+                );
                 settings_section = SettingsPreviewSection::About;
             }
             PreviewState::Today
@@ -436,8 +545,21 @@ impl AppShell {
             | PreviewState::Error(_) => {}
         }
 
+        self.settings_active_group = match settings_section {
+            SettingsPreviewSection::All => 0,
+            SettingsPreviewSection::Recording => 1,
+            SettingsPreviewSection::Selfreg => 2,
+            SettingsPreviewSection::Data => 3,
+            SettingsPreviewSection::Browser => 4,
+            SettingsPreviewSection::About => 5,
+        };
+        self.settings_scroll_target = match settings_section {
+            SettingsPreviewSection::All | SettingsPreviewSection::Recording => None,
+            _ => Some(self.settings_active_group),
+        };
         self.preview = Some(PreviewDay {
             rules_conflict: state == PreviewState::RulesConflict,
+            settings_item_failed: state == PreviewState::SettingsItemFailed,
             unclassified_partial: (state == PreviewState::Progress).then(|| {
                 crate::model::UnclassifiedList::from_protocol(fixture_unclassified_response())
             }),
@@ -472,7 +594,6 @@ impl AppShell {
             failure: (scenario == Some(TodayPreviewState::QueryFailed))
                 .then_some(LoadDataError::InvalidData),
             timeline_overlay,
-            settings_section,
         });
     }
 
@@ -843,10 +964,18 @@ impl AppShell {
         );
     }
 
+    fn configure_selfreg_preview(&mut self) {
+        if let Some(settings) = fixture_selfreg_settings(self.formatter) {
+            self.selfreg_settings = settings;
+        }
+        self.selfreg.snapshot = fixture_selfreg_snapshot().ok();
+    }
+
     fn configure_settings_preview(
         &mut self,
         resident: wire::ResidentEnabled,
         first_day_of_week: wire::Weekday,
+        autostart: wire::AutostartEnabled,
     ) {
         let crate::model::SettingsEffect::LoadSettings { generation } = self.settings.open() else {
             unreachable!("opening SettingsPage emits LoadSettings");
@@ -863,8 +992,8 @@ impl AppShell {
                 on_battery: wire::PrewarmOnBattery::Blocked,
             },
             language: wire::UiLanguageSetting::Auto,
-            hour_cycle: wire::HourCycleSetting::Auto,
-            first_day_of_week: wire::FirstDayOfWeekSetting::Auto,
+            hour_cycle: wire::HourCycleSetting::H24,
+            first_day_of_week: wire::FirstDayOfWeekSetting::Monday,
         };
         let system = wire::EffectiveUiSettings {
             resident: wire::ResidentSettings::default(),
@@ -874,10 +1003,6 @@ impl AppShell {
                 hour_cycle: wire::HourCycle::H24,
                 first_day_of_week,
             }),
-        };
-        let autostart = match resident {
-            wire::ResidentEnabled::Enabled => wire::AutostartEnabled::Enabled,
-            wire::ResidentEnabled::Disabled => wire::AutostartEnabled::Disabled,
         };
         self.settings.apply_loaded(
             generation,
@@ -1035,30 +1160,90 @@ fn sample_day_start_utc_ms() -> i64 {
         .as_millisecond()
 }
 
+fn fixture_settings_load_failed() -> crate::model::SettingsPage {
+    let mut page = crate::model::SettingsPage::new();
+    if let crate::model::SettingsEffect::LoadSettings { generation } = page.open() {
+        page.apply_loaded(generation, Err(LoadDataError::InvalidData));
+    }
+    page
+}
+
+fn fixture_selfreg_settings(
+    formatter: Formatter,
+) -> Option<crate::model::selfreg::settings::SelfregSettingsCard> {
+    let mut card = crate::model::selfreg::settings::SelfregSettingsCard::default();
+    let chain = "00000000-0000-4000-8000-000000000001"
+        .parse::<wire::ProtocolObjectId>()
+        .ok()?;
+    let run = "00000000-0000-4000-8000-000000000002"
+        .parse::<wire::ProtocolObjectId>()
+        .ok()?;
+    card.apply_settings(wire::SelfregSettings {
+        enabled: wire::SelfregEnabled::Enabled,
+        hotkey_chain: Some(chain.clone()),
+        hotkeys: wire::HotkeyBindings {
+            reserve: Some(wire::HotkeyBinding {
+                modifiers: 7,
+                key: b'R',
+            }),
+            start: Some(wire::HotkeyBinding {
+                modifiers: 7,
+                key: b'S',
+            }),
+            immediate: Some(wire::HotkeyBinding {
+                modifiers: 7,
+                key: b'I',
+            }),
+            report: Some(wire::HotkeyBinding {
+                modifiers: 7,
+                key: b'P',
+            }),
+        },
+        ..Default::default()
+    });
+    card.chains = vec![
+        (chain.clone(), formatter.text(Msg::PreviewSelfregDeepWork)),
+        (run.clone(), formatter.text(Msg::PreviewSelfregRun)),
+    ];
+    card.objects = card.chains.clone();
+    let source = serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-4000-8000-000000000003", "name": formatter.text(Msg::PreviewSelfregSource),
+            "scopes": { "kinds": ["start", "reserve", "report"], "objects": [run] },
+            "rate": { "max_requests": 6, "window_seconds": 60 }, "enabled": true, "generation": 2, "created_at": 0, "rotated_at": null, "last_seen": 1796026320000i64
+        })).ok()?;
+    card.sources = vec![source];
+    Some(card)
+}
+
+fn fixture_selfreg_snapshot() -> Result<wire::SelfregSnapshot, serde_json::Error> {
+    serde_json::from_value(
+        serde_json::json!({ "instance_id": "preview", "version": 1, "enabled": true, "focus": [], "policies": [], "pending_count": 2, "logical_day": { "date": "2026-11-30", "start_utc_ms": 0, "end_utc_ms": 86400000 } }),
+    )
+}
+
 fn fixture_data_info_response() -> wire::DataInfoResponse {
-    let base_ms = sample_day_start_utc_ms();
     wire::DataInfoResponse {
-        database_path: r"C:\Users\alice\AppData\Local\Quartz\quartz.db".to_owned(),
-        database_bytes: 148_500_000,
-        logs_path: r"C:\Users\alice\AppData\Local\Quartz\logs".to_owned(),
-        backups_path: r"C:\Users\alice\AppData\Local\Quartz\backups".to_owned(),
+        database_path: r"%LOCALAPPDATA%\Quartz\quartz.db".to_owned(),
+        database_bytes: 184 * 1024 * 1024,
+        logs_path: r"%LOCALAPPDATA%\Quartz\logs".to_owned(),
+        backups_path: r"%LOCALAPPDATA%\Quartz\backups".to_owned(),
         backups: vec![
             wire::BackupEntry {
-                file_name: "manual-20261115T183000Z.db".to_owned(),
-                bytes: 145_200_000,
-                created_utc_ms: base_ms - 5 * HOUR_MS - 30 * MINUTE_MS,
+                file_name: "quartz-2026-11-29.db".to_owned(),
+                bytes: 182 * 1024 * 1024,
+                created_utc_ms: 1795942800000,
                 kind: wire::BackupKind::Manual,
             },
             wire::BackupEntry {
-                file_name: "pre-migrate-20261110-20261112T091500Z.db".to_owned(),
-                bytes: 132_800_000,
-                created_utc_ms: base_ms - 4 * 24 * HOUR_MS + 9 * HOUR_MS + 15 * MINUTE_MS,
+                file_name: "quartz-2026-11-02-pre-v14.db".to_owned(),
+                bytes: 160 * 1024 * 1024,
+                created_utc_ms: 1793654040000,
                 kind: wire::BackupKind::Migration,
             },
             wire::BackupEntry {
-                file_name: "manual-20261108T210000Z.db".to_owned(),
+                file_name: "quartz-2026-10-25.db".to_owned(),
                 bytes: 118_400_000,
-                created_utc_ms: base_ms - 8 * 24 * HOUR_MS + 21 * HOUR_MS,
+                created_utc_ms: 1792918800000,
                 kind: wire::BackupKind::Manual,
             },
         ],
@@ -2446,6 +2631,49 @@ mod tests {
                 total: PREVIEW_WEEK_PROGRESS_TOTAL,
             }
         );
+    }
+
+    #[test]
+    fn settings_load_failure_fixture_has_no_cached_values() {
+        let page = fixture_settings_load_failed();
+        assert!(matches!(
+            page.state(),
+            crate::model::SettingsLoadState::Failed(_)
+        ));
+        assert!(page.values().is_none());
+        assert!(page.general_error().is_none());
+    }
+
+    #[test]
+    fn settings_selfreg_fixture_has_sources_hotkeys_and_pending_badge() {
+        for language in [
+            quartz_i18n::Language::SimplifiedChinese,
+            quartz_i18n::Language::English,
+        ] {
+            let card = fixture_selfreg_settings(Formatter::new(language))
+                .expect("valid self-control fixture");
+            assert!(card.enabled());
+            assert!(!card.loading);
+            let source = card.sources.first().expect("external source");
+            assert_eq!(source.generation.0, 2);
+            assert_eq!(source.rate.max_requests.get(), 6);
+            assert!(
+                source
+                    .scopes
+                    .objects
+                    .iter()
+                    .all(|id| card.objects.iter().any(|(object, _)| object == id))
+            );
+            let values = card.values.expect("settings");
+            assert!(
+                wire::HotkeyAction::ALL
+                    .into_iter()
+                    .all(|action| values.hotkeys.binding(action).is_some())
+            );
+        }
+        let snapshot = fixture_selfreg_snapshot().expect("valid sidebar fixture");
+        assert!(snapshot.enabled);
+        assert_eq!(snapshot.pending_count, 2);
     }
 
     #[test]

@@ -3089,8 +3089,11 @@ impl AppShell {
             }
             _ => None,
         };
-        let footer = ui
-            .panel_footer()
+        let footer = div()
+            .flex()
+            .items_center()
+            .w_full()
+            .gap(space.s)
             .children(archive)
             .child(div().flex_1())
             .child(cancel_btn)

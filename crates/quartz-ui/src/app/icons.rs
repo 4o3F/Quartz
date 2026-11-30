@@ -162,6 +162,19 @@ macro_rules! fluent_icons {
     };
 }
 fluent_icons! {
+    Key,
+    ChevronUp,
+    ShieldLock,
+    TimerReset,
+    Target,
+    FolderOpen,
+    Power,
+    AppWindow,
+    Languages,
+    Bot,
+    Database,
+    Download,
+    Keyboard,
     ClipboardPaste,
 
     Undo,

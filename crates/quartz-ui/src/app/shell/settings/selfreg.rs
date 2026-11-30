@@ -2,9 +2,14 @@ use super::super::AppShell;
 use crate::{
     app::{
         metrics::{Density, Ramp},
-        widgets::{ButtonContent, RampExt as _, Widgets},
+        widgets::{
+            ButtonContent, ChipTone, ChoiceOptions, ControlState, FieldOptions, HeaderOptions,
+            InfoBarOptions, InfoBarStyle, InputOptions, RampExt as _, SettingOptions,
+            ToggleOptions, Widgets,
+        },
     },
     format::{Arg, Msg},
+    layout::PanelPlacement,
     link::{Link, LoadDataError, LoadDataErrorCode, RequestCoreError},
     model::selfreg::settings::{
         SelfregSettingsCard, SourceAction, SourceDialog, binding_label, capture_binding,
@@ -12,15 +17,16 @@ use crate::{
 };
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window,
+    InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _, Styled as _,
+    Window,
+    assets::IconName,
     component::{
-        Disableable as _,
-        checkbox::Checkbox,
+        Sizable as _,
         input::{Input, InputEvent, InputState},
-        switch::Switch,
     },
-    div, px,
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
 use quartz_protocol as wire;
 
@@ -29,6 +35,8 @@ pub(in crate::app::shell) struct SelfregInputs {
     name: Option<Entity<InputState>>,
     rate: Option<Entity<InputState>>,
     choosing_chain: bool,
+    source_menu: Option<usize>,
+    choosing_source_objects: bool,
     settings_generation: u64,
     data_generation: u64,
 }
@@ -290,7 +298,11 @@ impl AppShell {
         }
         false
     }
-    fn open_source_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::app::shell) fn open_source_dialog(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.selfreg_settings.open_create();
         let name = cx.new(|cx| {
             InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregSourceName))
@@ -320,8 +332,38 @@ impl AppShell {
         self.selfreg_inputs.rate = Some(rate);
         cx.notify();
     }
+    #[cfg(feature = "preview")]
+    pub(in crate::app::shell) fn configure_source_draft_preview(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = self.formatter.text(Msg::PreviewSelfregSource);
+        if let Some(input) = &self.selfreg_inputs.name {
+            input.update(cx, |input, cx| input.set_value(name.clone(), window, cx));
+        }
+        if let Some(input) = &self.selfreg_inputs.rate {
+            input.update(cx, |input, cx| input.set_value("6", window, cx));
+        }
+        if let SourceDialog::Create(draft) = &mut self.selfreg_settings.dialog {
+            draft.name = name;
+            draft.rate = "6".into();
+            draft.kinds = vec![
+                wire::ExternalSignalKind::Start,
+                wire::ExternalSignalKind::Reserve,
+                wire::ExternalSignalKind::Report,
+            ];
+            draft.objects = self
+                .selfreg_settings
+                .objects
+                .iter()
+                .skip(1)
+                .map(|(id, _)| id.clone())
+                .collect();
+        }
+    }
     pub(in crate::app::shell) fn close_source_dialog(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg_settings.saving {
+        if !self.selfreg_settings.can_close_dialog() {
             return;
         }
         self.selfreg_settings.close_dialog();
@@ -454,92 +496,64 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> AnyElement {
         let space = &ui.metrics.space;
-        let mut card = ui.card().flex().flex_col().w_full().p(space.l).gap(space.s);
-        if self.selfreg_settings.loading {
-            card = card.child(self.formatter.text(Msg::SelfregLoading));
-        }
         let busy = self.selfreg_settings.saving || self.selfreg_settings.loading;
-        card = card.child(
-            div()
-                .flex()
-                .justify_between()
-                .items_center()
-                .child(self.formatter.text(Msg::SelfregEnabled))
-                .child(
-                    Switch::new("selfreg-enabled")
-                        .checked(self.selfreg_settings.enabled())
-                        .disabled(busy)
-                        .accessibility_label(self.formatter.text(Msg::SelfregEnabled))
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.save_selfreg_settings(
-                                SelfregSettingsCard::enabled_update((*checked).into()),
-                                cx,
-                            )
-                        })),
-                ),
-        );
-        if let Some(values) = &self.selfreg_settings.values {
-            card = card.child(self.formatter.text(Msg::SelfregHotkeys));
-            for (index, action) in wire::HotkeyAction::ALL.into_iter().enumerate() {
-                let captured = self.selfreg_settings.capture == Some(action);
-                let label = if captured {
-                    self.formatter.text(Msg::SelfregPress)
-                } else {
-                    values
-                        .hotkeys
-                        .binding(action)
-                        .map(binding_label)
-                        .unwrap_or_else(|| self.formatter.text(Msg::SelfregNoShortcut))
-                };
-                let button = if busy || !self.selfreg_settings.enabled() {
-                    Widgets::disabled_button
-                } else {
-                    Widgets::button
-                };
-                let change = button(
-                    ui,
-                    ("selfreg-key", index),
-                    Density::Compact,
-                    ButtonContent::Label(self.formatter.text(Msg::SelfregChange)),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.selfreg_settings.saving && this.selfreg_settings.enabled() {
-                        this.selfreg_settings.capture = Some(action);
-                        cx.notify();
-                    }
-                }));
-                let clear = button(
-                    ui,
-                    ("selfreg-clear", index),
-                    Density::Compact,
-                    ButtonContent::Label(self.formatter.text(Msg::SelfregClear)),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.selfreg_settings.enabled() {
+        let enabled = self.selfreg_settings.enabled();
+        let state = if busy || !enabled {
+            ControlState::Disabled
+        } else {
+            ControlState::Rest
+        };
+        let label = self.formatter.text(if enabled {
+            Msg::SettingsOn
+        } else {
+            Msg::SettingsOff
+        });
+        let enable = ui
+            .card()
+            .flex()
+            .flex_col()
+            .w_full()
+            .overflow_hidden()
+            .child(
+                ui.setting(
+                    SettingOptions {
+                        icon: Some(IconName::Target),
+                        title: &self.formatter.text(Msg::SelfregEnabled),
+                        description: Some(&self.formatter.text(Msg::SelfregEnabledHelp)),
+                        ..Default::default()
+                    },
+                    ui.toggle(
+                        "selfreg-enabled",
+                        ToggleOptions {
+                            on: enabled,
+                            label: Some(&label),
+                            busy: self.selfreg_settings.saving,
+                            state: if busy {
+                                ControlState::Disabled
+                            } else {
+                                ControlState::Rest
+                            },
+                        },
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.save_selfreg_settings(
-                            SelfregSettingsCard::binding_update(action, None),
+                            SelfregSettingsCard::enabled_update(
+                                (!this.selfreg_settings.enabled()).into(),
+                            ),
                             cx,
                         );
-                    }
-                }));
-                card = card.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(space.s)
-                        .child(
-                            div()
-                                .flex_1()
-                                .child(self.formatter.text(action_message(action))),
-                        )
-                        .child(label)
-                        .child(change)
-                        .child(clear),
-                );
-            }
+                    })),
+                ),
+            );
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap(ui.metrics.rhythm.card_inner_gap)
+            .child(enable);
+        if let Some(values) = &self.selfreg_settings.values {
             let chain = values
                 .hotkey_chain
                 .as_ref()
@@ -551,30 +565,33 @@ impl AppShell {
                 })
                 .map(|(_, name)| name.clone())
                 .unwrap_or_else(|| self.formatter.text(Msg::SelfregNoChain));
-            card = card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(space.s)
-                    .child(div().child(self.formatter.text(Msg::SelfregChain)))
-                    .child(
-                        ui.button(
-                            "selfreg-chain",
-                            Density::Standard,
-                            ButtonContent::Label(chain),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if this.selfreg_settings.enabled() && !this.selfreg_settings.saving {
-                                this.selfreg_inputs.choosing_chain =
-                                    !this.selfreg_inputs.choosing_chain;
-                                cx.notify();
-                            }
-                        })),
+            let mut hotkeys = ui
+                .card()
+                .flex()
+                .flex_col()
+                .w_full()
+                .overflow_hidden()
+                .child(
+                    ui.setting(
+                        SettingOptions {
+                            icon: Some(IconName::Keyboard),
+                            title: &self.formatter.text(Msg::SelfregHotkeys),
+                            description: Some(&self.formatter.text(Msg::SelfregChainHelp)),
+                            ..Default::default()
+                        },
+                        ui.select("selfreg-chain", Density::Standard, &chain, state)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.selfreg_settings.enabled() && !this.selfreg_settings.saving
+                                {
+                                    this.selfreg_inputs.choosing_chain =
+                                        !this.selfreg_inputs.choosing_chain;
+                                    cx.notify();
+                                }
+                            })),
                     ),
-            );
-            if self.selfreg_inputs.choosing_chain && self.selfreg_settings.enabled() {
-                card = card.child(
+                );
+            if self.selfreg_inputs.choosing_chain && enabled {
+                let mut choices = ui.menu().child(
                     ui.button(
                         "selfreg-chain-none",
                         Density::Compact,
@@ -587,7 +604,7 @@ impl AppShell {
                 );
                 for (index, (id, name)) in self.selfreg_settings.chains.iter().enumerate() {
                     let id = id.clone();
-                    card = card.child(
+                    choices = choices.child(
                         ui.button(
                             ("selfreg-chain-option", index),
                             Density::Compact,
@@ -602,24 +619,105 @@ impl AppShell {
                         })),
                     );
                 }
+                hotkeys = hotkeys.child(choices);
             }
-            card = card.child(
-                div()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::SelfregChainHelp)),
-            );
-            for conflict in self.selfreg_settings.conflicts() {
-                let wire::HotkeyRegistrationResult::Failed { code } = conflict.result else {
-                    continue;
-                };
-                card = card.child(div().text_color(ui.palette.text_secondary).child(format!(
-                    "{} · {} · {} ({code})",
-                    self.formatter.text(action_message(conflict.action)),
-                    binding_label(conflict.binding),
-                    self.formatter.text(Msg::SelfregConflict)
-                )));
+            for (index, action) in wire::HotkeyAction::ALL.into_iter().enumerate() {
+                let captured = self.selfreg_settings.capture == Some(action);
+                let binding = values.hotkeys.binding(action);
+                let failed = self
+                    .selfreg_settings
+                    .conflicts()
+                    .any(|conflict| conflict.action == action);
+                let mut control = div().flex().items_center().gap(space.s);
+                if captured {
+                    control = control.child(
+                        ui.input(
+                            ("selfreg-capture", index),
+                            InputOptions {
+                                active: true,
+                                ..Default::default()
+                            },
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(space.s)
+                                .child(ui.icon(
+                                    IconName::Keyboard,
+                                    Density::Standard,
+                                    ui.palette.text_secondary,
+                                ))
+                                .child(self.formatter.text(Msg::SelfregPress)),
+                        )
+                        .min_w(px(220.)),
+                    );
+                } else {
+                    control = control.child(if let Some(binding) = binding {
+                        ui.kbd(&binding_label(binding))
+                            .when(failed, |keys| keys.opacity(0.6))
+                            .into_any_element()
+                    } else {
+                        div()
+                            .text_color(ui.palette.text_tertiary)
+                            .child(self.formatter.text(Msg::SelfregNoShortcut))
+                            .into_any_element()
+                    });
+                    control = control.child(
+                        ui.button_in_state(
+                            ("selfreg-key", index),
+                            Density::Compact,
+                            ButtonContent::Label(self.formatter.text(Msg::SelfregChange)),
+                            crate::app::widgets::ButtonStyle::Standard,
+                            state,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.selfreg_settings.enabled() && !this.selfreg_settings.saving {
+                                this.selfreg_settings.capture = Some(action);
+                                cx.notify();
+                            }
+                        })),
+                    );
+                    if binding.is_some() {
+                        control = control.child(
+                            ui.button_in_state(
+                                ("selfreg-clear", index),
+                                Density::Compact,
+                                ButtonContent::Label(self.formatter.text(Msg::SelfregClear)),
+                                crate::app::widgets::ButtonStyle::Subtle,
+                                state,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if this.selfreg_settings.enabled()
+                                        && !this.selfreg_settings.saving
+                                    {
+                                        this.save_selfreg_settings(
+                                            SelfregSettingsCard::binding_update(action, None),
+                                            cx,
+                                        );
+                                    }
+                                },
+                            )),
+                        );
+                    }
+                }
+                hotkeys = hotkeys.child(
+                    ui.setting(
+                        SettingOptions {
+                            title: &self.formatter.text(action_message(action)),
+                            error: failed
+                                .then(|| self.formatter.text(Msg::SelfregConflict))
+                                .as_deref(),
+                            sub: true,
+                            ..Default::default()
+                        },
+                        control,
+                    )
+                    .min_h(px(52.))
+                    .border_t(ui.metrics.layout.divider)
+                    .border_color(ui.palette.stroke_divider),
+                );
             }
+            card = card.child(hotkeys);
         }
         if self.selfreg_settings.conflicted {
             card = card.child(self.formatter.text(Msg::SelfregStale));
@@ -636,116 +734,230 @@ impl AppShell {
                     .on_click(cx.listener(|this, _, _, cx| this.load_selfreg_settings(cx))),
                 );
         }
-        let mut sources = ui.card().flex().flex_col().w_full().p(space.l).gap(space.s);
-        if !self.selfreg_settings.enabled() {
+        let mut sources = ui
+            .card()
+            .flex()
+            .flex_col()
+            .w_full()
+            .overflow_hidden()
+            .child(
+                ui.setting(
+                    SettingOptions {
+                        icon: Some(IconName::Bot),
+                        title: &self.formatter.text(Msg::SelfregSources),
+                        description: Some(&self.formatter.text(Msg::SelfregSourcesHelp)),
+                        ..Default::default()
+                    },
+                    ui.button_in_state(
+                        "selfreg-source-add",
+                        Density::Standard,
+                        ButtonContent::IconLabel(
+                            IconName::Plus,
+                            self.formatter.text(Msg::SelfregSourceAdd),
+                        ),
+                        crate::app::widgets::ButtonStyle::Standard,
+                        if matches!(self.selfreg_settings.dialog, SourceDialog::Create(_)) {
+                            ControlState::Disabled
+                        } else {
+                            state
+                        },
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.selfreg_settings.enabled() && !this.selfreg_settings.saving {
+                            this.open_source_dialog(window, cx);
+                        }
+                    })),
+                ),
+            );
+        if !enabled {
             sources = sources.child(self.formatter.text(Msg::SelfregSourcesDisabled));
-        } else {
+        } else if self.selfreg_settings.sources_loading {
             sources = sources.child(
-                ui.button(
-                    "selfreg-source-add",
-                    Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::SelfregSourceAdd)),
+                ui.skeleton_block(crate::app::widgets::SkeletonTone::Subtle)
+                    .h(px(52.)),
+            );
+        } else if self.selfreg_settings.sources.is_empty() {
+            sources = sources.child(
+                div()
+                    .p(space.l)
+                    .text_color(ui.palette.text_secondary)
+                    .child(self.formatter.text(Msg::SelfregSourcesEmpty)),
+            );
+        }
+        for (index, source) in self.selfreg_settings.sources.iter().enumerate() {
+            let scope = source
+                .scopes
+                .objects
+                .iter()
+                .map(|id| {
+                    self.selfreg_settings
+                        .objects
+                        .iter()
+                        .find(|(object, _)| object == id)
+                        .map(|(_, name)| name.clone())
+                        .unwrap_or_else(|| id.to_string())
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let kinds = source
+                .scopes
+                .kinds
+                .iter()
+                .map(|kind| self.formatter.text(kind_message(*kind)))
+                .collect::<Vec<_>>()
+                .join(
+                    if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
+                        "、"
+                    } else {
+                        ", "
+                    },
+                );
+            let last_seen = source
+                .last_seen
+                .and_then(|at| {
+                    let zone = self.backup_time_zone()?;
+                    let at = jiff::Timestamp::from_millisecond(at)
+                        .ok()?
+                        .to_zoned_datetime(zone);
+                    Some(format!("{:02}:{:02}", at.hour(), at.minute()))
+                })
+                .unwrap_or_else(|| self.formatter.text(Msg::SelfregSourceNever));
+            let summary = if source.rate.window_seconds.get() == 60 {
+                self.formatter.text_with(
+                    Msg::SelfregSourceSummary,
+                    &[
+                        Arg::Name.with(&kinds),
+                        Arg::Value.with(&scope),
+                        Arg::Count.with(&source.rate.max_requests.to_string()),
+                    ],
                 )
-                .on_click(cx.listener(|this, _, window, cx| {
+            } else {
+                format!(
+                    "{kinds} · {scope} · {}",
+                    self.formatter.text_with(
+                        Msg::SelfregSourceRateStatus,
+                        &[
+                            Arg::Count.with(&source.rate.max_requests.to_string()),
+                            Arg::Value.with(&source.rate.window_seconds.to_string())
+                        ]
+                    )
+                )
+            };
+            let secret_status = self.formatter.text_with(
+                Msg::SelfregSourceSecretStatus,
+                &[
+                    Arg::Count.with(&source.generation.0.to_string()),
+                    Arg::Value.with(&last_seen),
+                ],
+            );
+            let id = source.id.clone();
+            let mut actions = div().flex().items_center().gap(space.s).child(
+                ui.toggle(
+                    ("selfreg-source-toggle", index),
+                    ToggleOptions {
+                        on: source.enabled,
+                        state,
+                        ..Default::default()
+                    },
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.selfreg_settings.saving {
-                        this.open_source_dialog(window, cx);
+                        this.selfreg_settings.dialog = SourceDialog::Confirm {
+                            source: id.clone(),
+                            action: SourceAction::Toggle,
+                        };
+                        cx.notify();
                     }
                 })),
             );
-            if self.selfreg_settings.sources_loading {
-                sources = sources.child(self.formatter.text(Msg::SelfregLoading));
-            } else if self.selfreg_settings.sources.is_empty() {
-                sources = sources.child(self.formatter.text(Msg::SelfregSourcesEmpty));
-            }
-            for (index, source) in self.selfreg_settings.sources.iter().enumerate() {
-                let status = self.formatter.text(if source.enabled {
-                    Msg::SelfregSourceOn
-                } else {
-                    Msg::SelfregSourceOff
-                });
-                let last_seen = source
-                    .last_seen
-                    .map(|at| {
-                        jiff::Timestamp::from_millisecond(at)
-                            .map(|t| t.to_string())
-                            .unwrap_or_else(|_| at.to_string())
-                    })
-                    .unwrap_or_else(|| self.formatter.text(Msg::SelfregSourceNever));
-                let kinds = source
-                    .scopes
-                    .kinds
-                    .iter()
-                    .map(|k| self.formatter.text(kind_message(*k)))
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                let mut row = div()
-                    .flex()
-                    .flex_col()
-                    .gap(space.s)
-                    .py(space.s)
-                    .border_t_1()
-                    .border_color(ui.palette.stroke_card)
-                    .child(source.name.clone())
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(ui.palette.text_secondary)
-                            .child(format!(
-                                "{} · {status} · {} {} · {}: {last_seen}",
-                                source.id,
-                                self.formatter.text(Msg::SelfregSourceGeneration),
-                                source.generation.0,
-                                self.formatter.text(Msg::SelfregSourceLastSeen)
-                            )),
-                    )
-                    .child(div().ramp(ui, Ramp::Caption).child(kinds));
-                let scope = source
-                    .scopes
-                    .objects
-                    .iter()
-                    .map(|id| {
-                        self.selfreg_settings
-                            .objects
-                            .iter()
-                            .find(|(object, _)| object == id)
-                            .map(|(_, name)| name.clone())
-                            .unwrap_or_else(|| id.to_string())
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                row = row.child(div().ramp(ui, Ramp::Caption).child(scope)).child(
-                    div()
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text_with(
-                            Msg::SelfregSourceRateStatus,
-                            &[
-                                Arg::Count.with(&source.rate.max_requests.to_string()),
-                                Arg::Value.with(&source.rate.window_seconds.to_string()),
-                            ],
-                        )),
-                );
-                let mut actions = div().flex().flex_wrap().gap(space.s);
-                for (action, message) in [
-                    (
-                        SourceAction::Toggle,
-                        if source.enabled {
-                            Msg::SelfregSourceDisable
+            actions = actions.child(
+                ui.subtle_button(
+                    ("selfreg-source-more", index),
+                    Density::Standard,
+                    ButtonContent::Icon(IconName::Ellipsis),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.selfreg_inputs.source_menu =
+                        if this.selfreg_inputs.source_menu == Some(index) {
+                            None
                         } else {
-                            Msg::SelfregSourceEnable
-                        },
-                    ),
+                            Some(index)
+                        };
+                    cx.notify();
+                })),
+            );
+            sources = sources.child(
+                ui.setting_with_title(
+                    SettingOptions {
+                        title: &source.name,
+                        sub: true,
+                        ..Default::default()
+                    },
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .flex_wrap()
+                                .gap(space.s)
+                                .child(source.name.clone())
+                                .child(ui.chip(
+                                    if source.enabled {
+                                        ChipTone::Success
+                                    } else {
+                                        ChipTone::Neutral
+                                    },
+                                    self.formatter.text(if source.enabled {
+                                        Msg::SelfregSourceOn
+                                    } else {
+                                        Msg::SelfregSourceOff
+                                    }),
+                                )),
+                        )
+                        .child(
+                            div()
+                                .ramp(ui, Ramp::Caption)
+                                .text_color(ui.palette.text_secondary)
+                                .child(summary),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(space.xs)
+                                .ramp(ui, Ramp::Caption)
+                                .text_color(ui.palette.text_secondary)
+                                .child(
+                                    ui.icon(
+                                        IconName::Key,
+                                        Density::Standard,
+                                        ui.palette.text_secondary,
+                                    )
+                                    .size(px(12.)),
+                                )
+                                .child(secret_status),
+                        ),
+                    actions,
+                )
+                .items_start()
+                .border_t(ui.metrics.layout.divider)
+                .border_color(ui.palette.stroke_divider),
+            );
+            if self.selfreg_inputs.source_menu == Some(index) {
+                for (action, message) in [
                     (SourceAction::Rotate, Msg::SelfregSourceRotate),
                     (SourceAction::Delete, Msg::SelfregSourceDelete),
                 ] {
                     let id = source.id.clone();
-                    actions = actions.child(
+                    sources = sources.child(
                         ui.button(
                             (
-                                match action {
-                                    SourceAction::Toggle => "selfreg-source-toggle",
-                                    SourceAction::Rotate => "selfreg-source-rotate",
-                                    SourceAction::Delete => "selfreg-source-delete",
+                                if action == SourceAction::Rotate {
+                                    "selfreg-source-rotate"
+                                } else {
+                                    "selfreg-source-delete"
                                 },
                                 index,
                             ),
@@ -753,25 +965,24 @@ impl AppShell {
                             ButtonContent::Label(self.formatter.text(message)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.selfreg_settings.saving {
-                                this.selfreg_settings.close_dialog();
-                                this.selfreg_settings.dialog = SourceDialog::Confirm {
-                                    source: id.clone(),
-                                    action,
-                                };
-                                cx.notify();
-                            }
+                            this.selfreg_inputs.source_menu = None;
+                            this.selfreg_settings.dialog = SourceDialog::Confirm {
+                                source: id.clone(),
+                                action,
+                            };
+                            cx.notify();
                         })),
                     );
                 }
-                sources = sources.child(row.child(actions));
             }
         }
-        vec![card.into_any_element(), sources.into_any_element()]
+        card.child(sources).into_any_element()
     }
     pub(in crate::app::shell) fn render_source_dialog(
         &self,
         ui: &Widgets<'_>,
+        placement: PanelPlacement,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if matches!(self.selfreg_settings.dialog, SourceDialog::Closed) {
@@ -780,20 +991,55 @@ impl AppShell {
         let space = &ui.metrics.space;
         let mut content = div().flex().flex_col().gap(space.m);
         let title;
-        let mut action_button = None;
+        let action_button;
         match &self.selfreg_settings.dialog {
             SourceDialog::Closed => return None,
             SourceDialog::Create(draft) => {
                 title = Msg::SelfregSourceAdd;
-                content = content.child(self.formatter.text(Msg::SelfregSourceName));
+                content = content.child(ui.info_bar(
+                    InfoBarOptions {
+                        style: InfoBarStyle::Info,
+                        title: None,
+                        body: &self.formatter.text(Msg::SelfregSourcePermissions),
+                        code: None,
+                        page: false,
+                    },
+                    None,
+                    None,
+                ));
+                let control_state = if self.selfreg_settings.saving {
+                    ControlState::Disabled
+                } else {
+                    ControlState::Rest
+                };
                 if let Some(input) = &self.selfreg_inputs.name {
                     content = content.child(
-                        Input::new(input)
-                            .disabled(self.selfreg_settings.saving)
-                            .ramp(ui, Ramp::Body),
+                        ui.field(
+                            FieldOptions {
+                                label: Some(&self.formatter.text(Msg::SelfregSourceName)),
+                                required: true,
+                                ..Default::default()
+                            },
+                            ui.input(
+                                "selfreg-source-name",
+                                InputOptions {
+                                    active: true,
+                                    state: control_state,
+                                    ..Default::default()
+                                },
+                                Input::new(input)
+                                    .appearance(false)
+                                    .small()
+                                    .h(ui.line_height(Ramp::Body))
+                                    .bordered(false)
+                                    .p_0()
+                                    .disabled(self.selfreg_settings.saving)
+                                    .ramp(ui, Ramp::Body),
+                            ),
+                        ),
                     );
                 }
-                content = content.child(self.formatter.text(Msg::SelfregSourceKinds));
+                let mut signals = div().flex().flex_col();
                 for (index, kind) in [
                     wire::ExternalSignalKind::Start,
                     wire::ExternalSignalKind::Reserve,
@@ -805,47 +1051,135 @@ impl AppShell {
                 .into_iter()
                 .enumerate()
                 {
-                    content = content.child(
-                        Checkbox::new(("selfreg-kind", index))
-                            .label(self.formatter.text(kind_message(kind)))
-                            .checked(draft.kinds.contains(&kind))
-                            .disabled(self.selfreg_settings.saving)
-                            .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                                if let SourceDialog::Create(d) = &mut this.selfreg_settings.dialog {
-                                    d.kinds.retain(|k| *k != kind);
-                                    if *checked {
-                                        d.kinds.push(kind);
-                                    }
+                    signals = signals.child(
+                        ui.check(
+                            ("selfreg-kind", index),
+                            ChoiceOptions {
+                                on: draft.kinds.contains(&kind),
+                                state: control_state,
+                                label: Some(&self.formatter.text(kind_message(kind))),
+                                ..Default::default()
+                            },
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.selfreg_settings.saving
+                                && let SourceDialog::Create(draft) =
+                                    &mut this.selfreg_settings.dialog
+                            {
+                                if draft.kinds.contains(&kind) {
+                                    draft.kinds.retain(|candidate| *candidate != kind);
+                                } else {
+                                    draft.kinds.push(kind);
                                 }
                                 cx.notify();
-                            })),
+                            }
+                        })),
                     );
                 }
-                content = content.child(self.formatter.text(Msg::SelfregSourceObjects));
-                for (index, (id, name)) in self.selfreg_settings.objects.iter().enumerate() {
-                    let id = id.clone();
-                    content = content.child(
-                        Checkbox::new(("selfreg-object", index))
-                            .label(name.clone())
-                            .checked(draft.objects.contains(&id))
-                            .disabled(self.selfreg_settings.saving)
-                            .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                                if let SourceDialog::Create(d) = &mut this.selfreg_settings.dialog {
-                                    d.objects.retain(|o| *o != id);
-                                    if *checked {
-                                        d.objects.push(id.clone());
+                content = content.child(ui.field(
+                    FieldOptions {
+                        label: Some(&self.formatter.text(Msg::SelfregSourceKinds)),
+                        ..Default::default()
+                    },
+                    signals,
+                ));
+                let selected = self
+                    .selfreg_settings
+                    .objects
+                    .iter()
+                    .filter(|(id, _)| draft.objects.contains(id))
+                    .map(|(_, name)| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(
+                        if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
+                            "、"
+                        } else {
+                            ", "
+                        },
+                    );
+                let mut objects = div().flex().flex_col().gap(space.s).child(
+                    ui.select(
+                        "selfreg-source-objects",
+                        Density::Standard,
+                        &selected,
+                        control_state,
+                    )
+                    .w_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.selfreg_inputs.choosing_source_objects =
+                            !this.selfreg_inputs.choosing_source_objects;
+                        cx.notify();
+                    })),
+                );
+                if self.selfreg_inputs.choosing_source_objects {
+                    for (index, (id, name)) in self.selfreg_settings.objects.iter().enumerate() {
+                        let id = id.clone();
+                        objects = objects.child(
+                            ui.check(
+                                ("selfreg-object", index),
+                                ChoiceOptions {
+                                    on: draft.objects.contains(&id),
+                                    state: control_state,
+                                    label: Some(name),
+                                    ..Default::default()
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if !this.selfreg_settings.saving
+                                        && let SourceDialog::Create(draft) =
+                                            &mut this.selfreg_settings.dialog
+                                    {
+                                        if draft.objects.contains(&id) {
+                                            draft.objects.retain(|candidate| *candidate != id);
+                                        } else {
+                                            draft.objects.push(id.clone());
+                                        }
+                                        cx.notify();
                                     }
-                                }
-                                cx.notify();
-                            })),
-                    );
+                                },
+                            )),
+                        );
+                    }
                 }
-                content = content.child(self.formatter.text(Msg::SelfregSourceRate));
+                content = content.child(ui.field(
+                    FieldOptions {
+                        label: Some(&self.formatter.text(Msg::SelfregSourceObjects)),
+                        help: Some(&self.formatter.text(Msg::SelfregSourceObjectsHelp)),
+                        ..Default::default()
+                    },
+                    objects,
+                ));
                 if let Some(input) = &self.selfreg_inputs.rate {
                     content = content.child(
-                        Input::new(input)
-                            .disabled(self.selfreg_settings.saving)
-                            .ramp(ui, Ramp::Body),
+                        ui.field(
+                            FieldOptions {
+                                label: Some(&self.formatter.text(Msg::SelfregSourceRate)),
+                                ..Default::default()
+                            },
+                            ui.input(
+                                "selfreg-source-rate",
+                                InputOptions {
+                                    state: control_state,
+                                    ..Default::default()
+                                },
+                                Input::new(input)
+                                    .appearance(false)
+                                    .small()
+                                    .h(ui.line_height(Ramp::Body))
+                                    .bordered(false)
+                                    .p_0()
+                                    .disabled(self.selfreg_settings.saving)
+                                    .ramp(ui, Ramp::Body),
+                            )
+                            .child(
+                                div()
+                                    .ramp(ui, Ramp::Caption)
+                                    .text_color(ui.palette.text_tertiary)
+                                    .child(self.formatter.text(Msg::SelfregSourceRateUnit)),
+                            )
+                            .w(px(96.)),
+                        ),
                     );
                 }
                 let valid = self.selfreg_settings.can_create() && !self.selfreg_settings.saving;
@@ -896,30 +1230,109 @@ impl AppShell {
             }
             SourceDialog::Secret { source, secret } => {
                 title = Msg::SelfregSourceSecret;
+                let name = self
+                    .selfreg_settings
+                    .sources
+                    .iter()
+                    .find(|item| item.id == *source)
+                    .map(|item| {
+                        self.formatter.text_with(
+                            Msg::SelfregSecretIdentity,
+                            &[
+                                Arg::Name.with(&item.name),
+                                Arg::Count.with(&item.generation.0.to_string()),
+                            ],
+                        )
+                    })
+                    .unwrap_or_else(|| source.to_string());
                 content = content
-                    .child(source.to_string())
-                    .child(self.formatter.text(Msg::SelfregSourceSecretHelp))
+                    .child(div().text_color(ui.palette.text_secondary).child(name))
                     .child(
                         div()
-                            .id("selfreg-secret-value")
-                            .overflow_x_scroll()
-                            .font(ui.mono_font())
-                            .child(secret.0.clone()),
+                            .bg(ui.palette.fill_card_secondary)
+                            .rounded(ui.metrics.radius.control)
+                            .p(space.s)
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(space.s)
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.))
+                                            .font(ui.mono_font())
+                                            .child(secret.0.clone()),
+                                    )
+                                    .child(
+                                        ui.button(
+                                            "selfreg-source-copy",
+                                            Density::Standard,
+                                            ButtonContent::IconLabel(
+                                                IconName::Copy,
+                                                self.formatter.text(Msg::SelfregSourceCopy),
+                                            ),
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                if let SourceDialog::Secret { secret, .. } =
+                                                    &this.selfreg_settings.dialog
+                                                {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(secret.0.clone()),
+                                                    );
+                                                }
+                                            }),
+                                        ),
+                                    ),
+                            ),
                     )
+                    .child({
+                        let command = "quartz signal --secret-file";
+                        let text = self
+                            .formatter
+                            .text_with(Msg::SelfregSourceSecretHelp, &[Arg::Value.with(command)]);
+                        let start = text.find(command).unwrap_or(0);
+                        let style = window.text_style();
+                        let mut code = style.to_run(command.len());
+                        code.font = ui.mono_font();
+                        code.color = ui.palette.text_primary;
+                        let mut prefix = style.to_run(start);
+                        prefix.color = ui.palette.text_primary;
+                        let mut suffix =
+                            style.to_run(text.len().saturating_sub(start + command.len()));
+                        suffix.color = ui.palette.text_primary;
+                        gpui_kit::StyledText::new(text).with_runs(vec![prefix, code, suffix])
+                    })
                     .child(
-                        ui.button(
-                            "selfreg-source-copy",
-                            Density::Standard,
-                            ButtonContent::Label(self.formatter.text(Msg::SelfregSourceCopy)),
+                        ui.check(
+                            "selfreg-secret-saved",
+                            ChoiceOptions {
+                                on: self.selfreg_settings.secret_saved,
+                                label: Some(&self.formatter.text(Msg::SelfregSecretSaved)),
+                                ..Default::default()
+                            },
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if let SourceDialog::Secret { secret, .. } =
-                                &this.selfreg_settings.dialog
-                            {
-                                cx.write_to_clipboard(ClipboardItem::new_string(secret.0.clone()));
-                            }
+                            this.selfreg_settings.secret_saved =
+                                !this.selfreg_settings.secret_saved;
+                            cx.notify();
                         })),
                     );
+                action_button = Some(
+                    ui.button_in_state(
+                        "selfreg-secret-close",
+                        Density::Standard,
+                        ButtonContent::Label(self.formatter.text(Msg::SelfregSecretClose)),
+                        crate::app::widgets::ButtonStyle::Accent,
+                        if self.selfreg_settings.secret_saved {
+                            ControlState::Rest
+                        } else {
+                            ControlState::Disabled
+                        },
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.close_source_dialog(cx))),
+                );
             }
         }
         if let Some(error) = &self.selfreg_settings.error {
@@ -939,27 +1352,56 @@ impl AppShell {
                 .on_click(cx.listener(|this, _, _, cx| this.close_source_dialog(cx)))
         };
 
+        if matches!(self.selfreg_settings.dialog, SourceDialog::Create(_)) {
+            let head = ui.panel_head(
+                HeaderOptions {
+                    title: &self.formatter.text(title),
+                    description: None,
+                    meta: None,
+                },
+                None,
+                None,
+                None,
+                ui.subtle_button(
+                    "selfreg-source-panel-close",
+                    Density::Compact,
+                    ButtonContent::Icon(IconName::Close),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.close_source_dialog(cx))),
+            );
+            return Some(
+                ui.panel(
+                    "selfreg-source-panel",
+                    placement,
+                    head,
+                    ui.panel_content("selfreg-source-panel-content")
+                        .child(content),
+                    Some(
+                        div()
+                            .flex()
+                            .w_full()
+                            .justify_end()
+                            .gap(space.s)
+                            .child(close)
+                            .children(action_button)
+                            .into_any_element(),
+                    ),
+                )
+                .into_any_element(),
+            );
+        }
+        let secret = matches!(self.selfreg_settings.dialog, SourceDialog::Secret { .. });
         Some(
-            div()
-                .id("selfreg-source-modal")
-                .absolute()
-                .top(ui.metrics.layout.title_bar_height)
-                .left(px(0.))
-                .right(px(0.))
-                .bottom(px(0.))
-                .occlude()
-                .bg(ui.palette.fill_smoke)
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(space.l)
-                .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-                .child(ui.dialog(
+            ui.dialog_smoke(
+                ui.dialog(
                     &self.formatter.text(title),
                     content,
-                    [close].into_iter().chain(action_button),
-                ))
-                .into_any_element(),
+                    (!secret).then_some(close).into_iter().chain(action_button),
+                )
+                .when(secret, |dialog| dialog.max_w(px(520.))),
+            )
+            .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+            .into_any_element(),
         )
     }
 }
@@ -979,10 +1421,10 @@ fn action_message(action: wire::HotkeyAction) -> Msg {
 }
 fn kind_message(kind: wire::ExternalSignalKind) -> Msg {
     match kind {
-        wire::ExternalSignalKind::Start => Msg::SelfregStart,
+        wire::ExternalSignalKind::Start => Msg::SelfregSourceTrigger,
         wire::ExternalSignalKind::Reserve => Msg::SelfregReserve,
         wire::ExternalSignalKind::Immediate => Msg::SelfregImmediate,
-        wire::ExternalSignalKind::Report => Msg::SelfregReport,
+        wire::ExternalSignalKind::Report => Msg::SelfregSourceReport,
         wire::ExternalSignalKind::PolicyEvidence => Msg::SelfregPolicyEvidence,
         wire::ExternalSignalKind::Heartbeat => Msg::SelfregHeartbeat,
     }

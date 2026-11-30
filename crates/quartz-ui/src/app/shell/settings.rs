@@ -6,14 +6,13 @@ use std::path::Path;
 
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, Div, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window,
+    IntoElement, ParentElement as _, ScrollAnchor, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window,
     assets::IconName,
     component::{
-        Disableable as _, Icon, IndexPath, Sizable as _,
+        Icon, IndexPath, Sizable as _,
         select::{Select, SelectEvent, SelectItem, SelectState},
         spinner::Spinner,
-        switch::Switch,
     },
     div,
     prelude::FluentBuilder as _,
@@ -22,7 +21,7 @@ use gpui_kit::{
 use quartz_protocol as wire;
 
 use super::{
-    AppShell, Frame, InputSyncState, Page,
+    AppShell, InputSyncState, Page,
     calendar::{CalendarMonth, CalendarPopover, CalendarTarget, MonthDirection},
     live::stop_reason_msg,
 };
@@ -31,8 +30,10 @@ use crate::{
         icons::AppAssets,
         metrics::{Density, Ramp},
         open_folder::{open_folder, parent_directory},
-        tokens::ContrastMode,
-        widgets::{ButtonContent, InfoBarStyle, RampExt as _, SkeletonTone, Widgets},
+        widgets::{
+            ButtonContent, ChipTone, ControlState, InfoBarOptions, InfoBarStyle, RampExt as _,
+            SettingOptions, SkeletonTone, ToggleOptions, Widgets,
+        },
     },
     format::{Arg, Formatter, Msg},
     link::{LoadDataError, LoadDataErrorCode, RequestCoreError},
@@ -48,13 +49,11 @@ use crate::{
 /// Width of dropdown select controls on settings rows in logical pixels.
 const SETTINGS_SELECT_WIDTH: f32 = 168.;
 /// Minimum width of each date-range picker button in logical pixels.
-const SETTINGS_DATE_FIELD_MIN_WIDTH: f32 = 152.;
+const SETTINGS_DATE_FIELD_MIN_WIDTH: f32 = 120.;
 /// Horizontal offset of the Settings date-range calendar popover relative to its field container.
 const SETTINGS_CALENDAR_LEFT: f32 = 0.;
 /// Diameter of the inline indeterminate busy spinner inside action buttons.
 const BUSY_SPINNER_SIZE: f32 = 14.;
-/// Diameter of the recording status dot in the About group.
-const STATUS_DOT_SIZE: f32 = 6.;
 /// Number of placeholder rows shown while initial `settings.get` is in flight.
 const SKELETON_ROW_COUNT: usize = 5;
 /// Number of placeholder rows shown while initial `data.info` is in flight.
@@ -62,12 +61,12 @@ const DATA_SKELETON_ROW_COUNT: usize = 4;
 /// Number of placeholder rows shown while initial `browser_hosts.status` is in flight.
 const BROWSER_SKELETON_ROW_COUNT: usize = 3;
 /// Static loading skeleton dimensions in logical pixels.
-const SKELETON_LABEL_WIDTH: f32 = 140.;
-const SKELETON_DESC_WIDTH: f32 = 240.;
-const SKELETON_CONTROL_WIDTH: f32 = 112.;
+const SKELETON_LABEL_WIDTH: f32 = 160.;
+const SKELETON_DESC_WIDTH: f32 = 260.;
+const SKELETON_CONTROL_WIDTH: f32 = 80.;
 const SKELETON_LABEL_HEIGHT: f32 = 14.;
-const SKELETON_DESC_HEIGHT: f32 = 12.;
-const SKELETON_CONTROL_HEIGHT: f32 = 24.;
+const SKELETON_DESC_HEIGHT: f32 = 10.;
+const SKELETON_CONTROL_HEIGHT: f32 = 20.;
 
 /// Typed option item for gpui-component [`Select`] controls on the Settings page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,7 +312,7 @@ impl AppShell {
         cx.notify();
     }
 
-    fn cancel_title_retention(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cancel_title_retention(&mut self, cx: &mut Context<Self>) {
         self.settings.cancel_title_retention();
         self.settings_selects_sync = InputSyncState::NeedsSync;
         cx.notify();
@@ -408,7 +407,7 @@ impl AppShell {
         cx.notify();
     }
 
-    fn cancel_delete_range(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cancel_delete_range(&mut self, cx: &mut Context<Self>) {
         self.settings.cancel_delete_range();
         cx.notify();
     }
@@ -727,18 +726,18 @@ impl AppShell {
         jiff::tz::TimeZone::try_system().ok()
     }
 
-    /// Renders the Settings page as a left-aligned single column of group cards in order:
-    /// General, Recording, Data, Browser, About.
+    /// Renders the group index and full-width setting cards.
     /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::FormPage`.
     pub(super) fn render_settings(
-        &self,
+        &mut self,
         ui: &Widgets<'_>,
-        frame: &Frame<'_>,
+        arrangement: crate::layout::ChartArrangement,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let general_card: AnyElement = match self.settings.state() {
             SettingsLoadState::Loading => self.render_settings_loading_card(ui, SKELETON_ROW_COUNT),
-            SettingsLoadState::Failed(error) => self.render_settings_failed_card(ui, error, cx),
+            SettingsLoadState::Failed(_) => self.render_settings_loading_card(ui, 4),
             SettingsLoadState::Ready(values) => self.render_general_card(ui, values, cx),
         };
 
@@ -756,42 +755,32 @@ impl AppShell {
         if let Some(recording) = recording_card {
             cards.push((Msg::SettingsGroupRecording, recording));
         }
-        cards.extend(
-            [Msg::SelfregGroup, Msg::SelfregSources]
-                .into_iter()
-                .zip(self.render_selfreg_cards(ui, cx)),
-        );
+        cards.push((Msg::SelfregGroup, self.render_selfreg_cards(ui, cx)));
         cards.extend([
             (Msg::SettingsGroupData, data_card),
             (Msg::SettingsGroupBrowser, browser_card),
             (Msg::SettingsGroupAbout, about_card),
         ]);
-        #[cfg(feature = "preview")]
-        if let Some(section) = self
-            .preview
-            .as_ref()
-            .map(|preview| preview.settings_section)
-        {
-            let start = match section {
-                super::preview::SettingsPreviewSection::All => None,
-                super::preview::SettingsPreviewSection::Data => Some(Msg::SettingsGroupData),
-                super::preview::SettingsPreviewSection::Browser => Some(Msg::SettingsGroupBrowser),
-                super::preview::SettingsPreviewSection::About => Some(Msg::SettingsGroupAbout),
-            };
-            if let Some(start) =
-                start.and_then(|heading| cards.iter().position(|(title, _)| *title == heading))
-            {
-                cards.drain(..start);
-            }
+        if matches!(self.settings.state(), SettingsLoadState::Failed(_)) {
+            cards.truncate(1);
         }
         let scroll = self
             .preview_scroll
             .as_ref()
             .unwrap_or(&self.settings_scroll);
-        let index_items = div().flex().flex_col().gap(ui.metrics.space.xxs).children(
-            cards.iter().enumerate().map(|(index, (heading, _))| {
+        let index_items = div().flex().flex_col().gap(ui.metrics.space.xs).children(
+            [
+                Msg::SettingsGroupGeneral,
+                Msg::SettingsGroupRecording,
+                Msg::SelfregGroup,
+                Msg::SettingsGroupData,
+                Msg::SettingsGroupBrowser,
+                Msg::SettingsGroupAbout,
+            ]
+            .iter()
+            .enumerate()
+            .map(|(index, heading)| {
                 let selected = index == self.settings_active_group;
-                let scroll = scroll.clone();
                 ui.button_in_state(
                     ("settings-group-link", index),
                     Density::Compact,
@@ -805,23 +794,26 @@ impl AppShell {
                 )
                 .relative()
                 .justify_start()
+                .min_h(px(26.))
+                .py(px(3.))
+                .px(ui.metrics.space.m)
                 .w_full()
                 .when(selected, |button| {
                     button.child(
-                        ui.indicator_bar(ui.palette.accent_fill, px(32.))
+                        ui.indicator_bar(ui.palette.accent_fill, px(16.))
                             .top(gpui_kit::relative(0.5))
-                            .mt(-ui.metrics.layout.indicator_height / 2.),
+                            .mt(-px(8.)),
                     )
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.settings_active_group = index;
                     this.settings_index_open = false;
-                    scroll.scroll_to_top_of_item(index);
+                    this.settings_scroll_target = Some(index);
                     cx.notify();
                 }))
             }),
         );
-        let index = if frame.arrangement == crate::layout::ChartArrangement::Stacked {
+        let index = if arrangement == crate::layout::ChartArrangement::Stacked {
             let active = cards
                 .get(self.settings_active_group)
                 .or_else(|| cards.first())
@@ -864,17 +856,12 @@ impl AppShell {
         } else {
             index_items.into_any_element()
         };
+        let target = self.settings_scroll_target.take();
         let groups = div()
-            .id("settings-scroll")
-            .track_scroll(scroll)
             .flex()
             .flex_col()
             .gap(ui.metrics.rhythm.section_gap)
-            .h_full()
-            .min_h(px(0.))
             .min_w(px(0.))
-            .overflow_y_scroll()
-            .overflow_x_hidden()
             .children(
                 cards
                     .into_iter()
@@ -882,17 +869,32 @@ impl AppShell {
                     .map(|(index, (heading, card))| {
                         let description = match heading {
                             Msg::SelfregGroup => Some(self.formatter.text(Msg::SelfregDescription)),
-                            Msg::SelfregSources => {
-                                Some(self.formatter.text(Msg::SelfregSourcesHelp))
+                            Msg::SettingsGroupBrowser => {
+                                Some(self.formatter.text(Msg::SettingsBrowserHint))
                             }
                             _ => None,
                         };
+                        let anchor = (target == Some(index))
+                            .then(|| ScrollAnchor::for_handle(scroll.clone()));
+                        if let Some(anchor) = &anchor {
+                            anchor.scroll_to(window, cx);
+                            let scroll = scroll.clone();
+                            // ScrollMark's offset and the section gap leave 48 px before the title.
+                            let inset = ui.metrics.space.xxl * 2.;
+                            window.on_next_frame(move |window, _| {
+                                scroll
+                                    .set_offset(gpui_kit::point(px(0.), scroll.offset().y + inset));
+                                window.refresh();
+                            });
+                        }
                         ui.settings_group(
                             ("settings-group", index),
                             &self.formatter.text(heading),
                             description.as_deref(),
                         )
+                        .relative()
                         .flex_shrink_0()
+                        .anchor_scroll(anchor)
                         .child(card)
                     }),
             );
@@ -905,7 +907,24 @@ impl AppShell {
             div(),
             None,
         );
-        ui.form_page(head, None, frame.arrangement, index, groups)
+        let banner = match self.settings.state() {
+            SettingsLoadState::Failed(error) => {
+                Some(self.render_settings_failed_card(ui, error, cx))
+            }
+            _ => None,
+        };
+        let page = ui.form_page(head, banner, arrangement, index, groups, scroll);
+        page.id("settings-scroll")
+            .track_scroll(scroll)
+            .flex_1()
+            .min_h(px(0.))
+            .h_full()
+            .overflow_y_scroll()
+            .overflow_x_hidden()
+            .on_scroll(cx.listener(|_, _, window, cx| {
+                let entity = cx.entity();
+                window.defer(cx, move |_, cx| entity.update(cx, |_, cx| cx.notify()));
+            }))
     }
 
     fn render_general_card(
@@ -914,299 +933,282 @@ impl AppShell {
         values: &SettingsValues,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let space = &ui.metrics.space;
-        let save_activity = self.settings.save_activity();
-        let saving = save_activity == SaveActivity::Saving;
-
-        let autostart_label = self.formatter.text(Msg::SettingsAutostartLabel);
-        let autostart_switch = Switch::new("settings-autostart")
-            .checked(values.autostart == wire::AutostartEnabled::Enabled)
-            .disabled(saving)
-            .accessibility_label(autostart_label.clone())
-            .on_change(cx.listener(|this, &checked, _, cx| {
-                this.change_general_setting(
-                    GeneralSettingChange::Autostart(wire::AutostartEnabled::from(checked)),
-                    cx,
-                );
-            }));
-
-        let resident_label = self.formatter.text(Msg::SettingsResidentLabel);
-        let resident_switch = Switch::new("settings-resident")
-            .checked(values.ui.resident.enabled == wire::ResidentEnabled::Enabled)
-            .disabled(saving)
-            .accessibility_label(resident_label.clone())
-            .on_change(cx.listener(|this, &checked, _, cx| {
-                this.change_general_setting(
-                    GeneralSettingChange::Resident(wire::ResidentEnabled::from(checked)),
-                    cx,
-                );
-            }));
-
-        let prewarm_row = (values.prewarm_visibility() == RowVisibility::Visible).then(|| {
-            let label = self.formatter.text(Msg::SettingsPrewarmLabel);
-            let control = Switch::new("settings-prewarm")
-                .checked(values.ui.prewarm.enabled == wire::PrewarmEnabled::Enabled)
-                .disabled(saving)
-                .accessibility_label(label.clone())
-                .on_change(cx.listener(|this, &checked, _, cx| {
-                    this.change_general_setting(
-                        GeneralSettingChange::PrewarmEnabled(wire::PrewarmEnabled::from(checked)),
-                        cx,
-                    );
+        let saving = self.settings.save_activity() == SaveActivity::Saving;
+        let mut card = ui.card().flex().flex_col().w_full().overflow_hidden();
+        for (id, message, description, on, change, sub) in [
+            (
+                "settings-autostart",
+                Msg::SettingsAutostartLabel,
+                Some(Msg::SettingsAutostartDescription),
+                values.autostart == wire::AutostartEnabled::Enabled,
+                GeneralSettingChange::Autostart(wire::AutostartEnabled::from(
+                    values.autostart != wire::AutostartEnabled::Enabled,
+                )),
+                false,
+            ),
+            (
+                "settings-resident",
+                Msg::SettingsResidentLabel,
+                Some(Msg::SettingsResidentDescription),
+                values.ui.resident.enabled == wire::ResidentEnabled::Enabled,
+                GeneralSettingChange::Resident(wire::ResidentEnabled::from(
+                    values.ui.resident.enabled != wire::ResidentEnabled::Enabled,
+                )),
+                false,
+            ),
+            (
+                "settings-prewarm",
+                Msg::SettingsPrewarmLabel,
+                Some(Msg::SettingsPrewarmDescription),
+                values.ui.prewarm.enabled == wire::PrewarmEnabled::Enabled,
+                GeneralSettingChange::PrewarmEnabled(wire::PrewarmEnabled::from(
+                    values.ui.prewarm.enabled != wire::PrewarmEnabled::Enabled,
+                )),
+                true,
+            ),
+            (
+                "settings-prewarm-battery",
+                Msg::SettingsPrewarmBatteryLabel,
+                None,
+                values.ui.prewarm.on_battery == wire::PrewarmOnBattery::Allowed,
+                GeneralSettingChange::PrewarmOnBattery(wire::PrewarmOnBattery::from(
+                    values.ui.prewarm.on_battery != wire::PrewarmOnBattery::Allowed,
+                )),
+                true,
+            ),
+        ] {
+            if id == "settings-prewarm" && values.prewarm_visibility() != RowVisibility::Visible
+                || id == "settings-prewarm-battery"
+                    && values.prewarm_on_battery_visibility() != RowVisibility::Visible
+            {
+                continue;
+            }
+            let label = self.formatter.text(if on {
+                Msg::SettingsOn
+            } else {
+                Msg::SettingsOff
+            });
+            let control = ui
+                .toggle(
+                    id,
+                    ToggleOptions {
+                        on,
+                        label: Some(&label),
+                        busy: false,
+                        state: if saving {
+                            ControlState::Disabled
+                        } else {
+                            ControlState::Rest
+                        },
+                    },
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.change_general_setting(change, cx);
                 }));
-            self.render_setting_row(
-                ui,
-                label,
-                self.formatter.text(Msg::SettingsPrewarmDescription),
-                control.into_any_element(),
-                RowIndent::TopLevel,
-                RowDivider::Top,
-            )
-        });
-
-        let prewarm_battery_row =
-            (values.prewarm_on_battery_visibility() == RowVisibility::Visible).then(|| {
-                let label = self.formatter.text(Msg::SettingsPrewarmBatteryLabel);
-                let control = Switch::new("settings-prewarm-battery")
-                    .checked(values.ui.prewarm.on_battery == wire::PrewarmOnBattery::Allowed)
-                    .disabled(saving)
-                    .accessibility_label(label.clone())
-                    .on_change(cx.listener(|this, &checked, _, cx| {
-                        this.change_general_setting(
-                            GeneralSettingChange::PrewarmOnBattery(wire::PrewarmOnBattery::from(
-                                checked,
-                            )),
-                            cx,
-                        );
-                    }));
+            let control = div()
+                .flex()
+                .items_center()
+                .gap(ui.metrics.space.l)
+                .child(control)
+                .when(id == "settings-resident", |body| {
+                    body.child(ui.icon(
+                        if values.prewarm_visibility() == RowVisibility::Visible {
+                            IconName::ChevronUp
+                        } else {
+                            IconName::ChevronDown
+                        },
+                        Density::Compact,
+                        ui.palette.text_secondary,
+                    ))
+                });
+            card = card.child(
                 self.render_setting_row(
                     ui,
-                    label,
-                    self.formatter.text(Msg::SettingsPrewarmBatteryDescription),
+                    message,
+                    description
+                        .map(|message| self.formatter.text(message))
+                        .unwrap_or_default(),
                     control.into_any_element(),
-                    RowIndent::Nested,
-                    RowDivider::Top,
-                )
-            });
-
-        let language_label = self.formatter.text(Msg::SettingsLanguageLabel);
-        let language_control = self.render_select_control(
-            ui,
-            "settings-language-select",
-            language_label.clone(),
-            self.settings_language_select.as_ref(),
-            save_activity,
-        );
-
-        let hour_cycle_label = self.formatter.text(Msg::SettingsHourCycleLabel);
-        let hour_cycle_control = self.render_select_control(
-            ui,
-            "settings-hour-cycle-select",
-            hour_cycle_label.clone(),
-            self.settings_hour_cycle_select.as_ref(),
-            save_activity,
-        );
-
-        let first_weekday_label = self.formatter.text(Msg::SettingsFirstWeekdayLabel);
-        let first_weekday_control = self.render_select_control(
-            ui,
-            "settings-first-weekday-select",
-            first_weekday_label.clone(),
-            self.settings_first_weekday_select.as_ref(),
-            save_activity,
-        );
-
-        let inline_error = self
-            .settings
-            .general_error()
-            .map(|error| self.render_inline_error(ui, Msg::SettingsSaveFailed, error));
-
-        ui.card()
-            .flex()
-            .flex_col()
-            .w_full()
-            .p(space.l)
-            .gap(space.s)
-            .children(inline_error)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .child(self.render_setting_row(
-                        ui,
-                        autostart_label,
-                        self.formatter.text(Msg::SettingsAutostartDescription),
-                        autostart_switch.into_any_element(),
-                        RowIndent::TopLevel,
-                        RowDivider::None,
-                    ))
-                    .child(self.render_setting_row(
-                        ui,
-                        resident_label,
-                        self.formatter.text(Msg::SettingsResidentDescription),
-                        resident_switch.into_any_element(),
-                        RowIndent::TopLevel,
-                        RowDivider::Top,
-                    ))
-                    .children(prewarm_row)
-                    .children(prewarm_battery_row)
-                    .child(self.render_setting_row(
-                        ui,
-                        language_label,
-                        self.formatter.text(Msg::SettingsLanguageDescription),
-                        language_control,
-                        RowIndent::TopLevel,
-                        RowDivider::Top,
-                    ))
-                    .child(self.render_setting_row(
-                        ui,
-                        hour_cycle_label,
-                        self.formatter.text(Msg::SettingsHourCycleDescription),
-                        hour_cycle_control,
-                        RowIndent::TopLevel,
-                        RowDivider::Top,
-                    ))
-                    .child(self.render_setting_row(
-                        ui,
-                        first_weekday_label,
-                        self.formatter.text(Msg::SettingsFirstWeekdayDescription),
-                        first_weekday_control,
-                        RowIndent::TopLevel,
-                        RowDivider::Top,
-                    )),
-            )
-            .into_any_element()
+                    if sub {
+                        RowIndent::Nested
+                    } else {
+                        RowIndent::TopLevel
+                    },
+                    if id == "settings-autostart" {
+                        RowDivider::None
+                    } else {
+                        RowDivider::Top
+                    },
+                ),
+            );
+        }
+        for (label, control) in [
+            (
+                Msg::SettingsLanguageLabel,
+                self.render_select_control(
+                    ui,
+                    "settings-language-select",
+                    self.formatter.text(Msg::SettingsLanguageLabel),
+                    self.settings_language_select.as_ref(),
+                    self.settings.save_activity(),
+                ),
+            ),
+            (
+                Msg::SettingsHourCycleLabel,
+                self.render_select_control(
+                    ui,
+                    "settings-hour-cycle-select",
+                    self.formatter.text(Msg::SettingsHourCycleLabel),
+                    self.settings_hour_cycle_select.as_ref(),
+                    self.settings.save_activity(),
+                ),
+            ),
+            (
+                Msg::SettingsFirstWeekdayLabel,
+                self.render_select_control(
+                    ui,
+                    "settings-first-weekday-select",
+                    self.formatter.text(Msg::SettingsFirstWeekdayLabel),
+                    self.settings_first_weekday_select.as_ref(),
+                    self.settings.save_activity(),
+                ),
+            ),
+        ] {
+            card = card.child(self.render_setting_row(
+                ui,
+                label,
+                String::new(),
+                control,
+                RowIndent::TopLevel,
+                RowDivider::Top,
+            ));
+        }
+        card.into_any_element()
     }
 
-    fn render_recording_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
-        let space = &ui.metrics.space;
-        let save_activity = self.settings.save_activity();
-        let saving = save_activity == SaveActivity::Saving;
-
-        let retention_label = self.formatter.text(Msg::SettingsTitleRetentionLabel);
-        let retention_control = self.render_select_control(
-            ui,
-            "settings-title-retention-select",
-            retention_label.clone(),
-            self.settings_retention_select.as_ref(),
-            save_activity,
-        );
-
-        let inline_error = self
-            .settings
-            .recording_error()
-            .map(|error| self.render_inline_error(ui, Msg::SettingsSaveFailed, error));
-
-        let confirm_row = match self.settings.retention_confirm() {
-            RetentionConfirm::None => None,
-            RetentionConfirm::Pending { target } => {
-                let colors = ui.info_bar_colors(InfoBarStyle::Critical);
-                let target_text = title_retention_label(self.formatter, target);
-                let confirm_btn = if saving {
-                    ui.disabled_button(
-                        "settings-retention-confirm",
-                        Density::Compact,
-                        ButtonContent::Label(
-                            self.formatter
-                                .text(Msg::SettingsTitleRetentionConfirmAction),
-                        ),
-                    )
-                } else {
-                    self.destructive_button(
-                        ui,
-                        "settings-retention-confirm",
-                        Density::Compact,
-                        self.formatter
-                            .text(Msg::SettingsTitleRetentionConfirmAction),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.confirm_title_retention(cx)))
-                };
-                let cancel_btn = if saving {
-                    ui.disabled_button(
-                        "settings-retention-cancel",
-                        Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::SettingsCancel)),
-                    )
-                } else {
-                    ui.button(
-                        "settings-retention-cancel",
-                        Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::SettingsCancel)),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.cancel_title_retention(cx)))
-                };
-                Some(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap(space.m)
-                        .px(space.m)
-                        .py(space.s)
-                        .rounded(ui.metrics.radius.control)
-                        .bg(colors.background)
-                        .border_1()
-                        .border_color(colors.border)
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_start()
-                                .gap(space.s)
-                                .flex_1()
-                                .min_w(px(0.))
-                                .child(ui.icon(
-                                    IconName::TriangleAlert,
-                                    Density::Compact,
-                                    colors.icon,
-                                ))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(0.))
-                                        .whitespace_normal()
-                                        .ramp(ui, Ramp::Body)
-                                        .text_color(colors.foreground)
-                                        .child(self.formatter.text_with(
-                                            Msg::SettingsTitleRetentionConfirmPrompt,
-                                            &[Arg::Value.with(&target_text)],
-                                        )),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(space.s)
-                                .flex_shrink_0()
-                                .child(confirm_btn)
-                                .child(cancel_btn),
-                        ),
-                )
-            }
-        };
-
+    fn render_recording_card(&self, ui: &Widgets<'_>, _cx: &Context<Self>) -> AnyElement {
+        let label = self.formatter.text(Msg::SettingsTitleRetentionLabel);
         ui.card()
-            .flex()
-            .flex_col()
             .w_full()
-            .p(space.l)
-            .gap(space.s)
-            .children(inline_error)
+            .overflow_hidden()
             .child(self.render_setting_row(
                 ui,
-                retention_label,
+                Msg::SettingsTitleRetentionLabel,
                 self.formatter.text(Msg::SettingsTitleRetentionDescription),
-                retention_control,
+                self.render_select_control(
+                    ui,
+                    "settings-title-retention-select",
+                    label,
+                    self.settings_retention_select.as_ref(),
+                    self.settings.save_activity(),
+                ),
                 RowIndent::TopLevel,
                 RowDivider::None,
             ))
-            .children(confirm_row)
             .into_any_element()
+    }
+
+    pub(super) fn render_settings_dialog(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.page != Page::Settings {
+            return None;
+        }
+        let cancel = ui
+            .button(
+                "settings-confirm-cancel",
+                Density::Standard,
+                ButtonContent::Label(self.formatter.text(Msg::SettingsCancel)),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cancel_title_retention(cx);
+                this.cancel_delete_range(cx);
+            }));
+        let (title, content, confirm) = match (
+            self.settings.retention_confirm(),
+            self.settings.delete_confirm(),
+        ) {
+            (RetentionConfirm::Pending { target }, _) => (
+                Msg::SettingsRetentionDialogTitle,
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(ui.metrics.space.m)
+                    .child(
+                        self.formatter.text_with(
+                            Msg::SettingsRetentionDialogChange,
+                            &[
+                                Arg::Start.with(&title_retention_label(
+                                    self.formatter,
+                                    self.settings
+                                        .values()
+                                        .map_or(wire::TitleRetention::Forever, |values| {
+                                            values.title_retention
+                                        }),
+                                )),
+                                Arg::End.with(&title_retention_label(self.formatter, target)),
+                            ],
+                        ),
+                    )
+                    .child(
+                        div()
+                            .text_color(ui.palette.text_secondary)
+                            .child(self.formatter.text(Msg::SettingsRetentionDialogHelp)),
+                    ),
+                self.destructive_button(
+                    ui,
+                    "settings-retention-confirm",
+                    Density::Standard,
+                    self.formatter
+                        .text(Msg::SettingsTitleRetentionConfirmAction),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.confirm_title_retention(cx))),
+            ),
+            (_, DeleteRangeConfirm::Pending(range)) => (
+                Msg::SettingsDeleteDialogTitle,
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(ui.metrics.space.m)
+                    .child(self.formatter.text_with(
+                        Msg::SettingsDataDeleteConfirmPrompt,
+                        &[
+                            Arg::Range.with(&format!(
+                                "{} – {}",
+                                range.start_inclusive, range.end_inclusive
+                            )),
+                            Arg::Count.with(&range.days.to_string()),
+                        ],
+                    ))
+                    .child(
+                        div()
+                            .text_color(ui.palette.text_secondary)
+                            .child(self.formatter.text(Msg::SettingsDeleteDialogHelp)),
+                    ),
+                ui.button_in_state(
+                    "settings-delete-confirm",
+                    Density::Standard,
+                    ButtonContent::IconLabel(
+                        IconName::Trash,
+                        self.formatter.text_with(
+                            Msg::SettingsDeleteDialogAction,
+                            &[Arg::Count.with(&range.days.to_string())],
+                        ),
+                    ),
+                    crate::app::widgets::ButtonStyle::Danger,
+                    ControlState::Rest,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_range(cx))),
+            ),
+            _ => return None,
+        };
+        Some(
+            ui.dialog_smoke(ui.dialog(&self.formatter.text(title), content, [cancel, confirm]))
+                .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                .into_any_element(),
+        )
     }
 
     fn render_data_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
@@ -1290,21 +1292,17 @@ impl AppShell {
         info: &DataInfoView,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let space = &ui.metrics.space;
-
         ui.card()
             .flex()
             .flex_col()
             .w_full()
-            .p(space.l)
-            .gap(space.s)
+            .overflow_hidden()
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .w_full()
-                    .child(self.render_db_location_row(ui, &info.database_path, cx))
-                    .child(self.render_db_size_row(ui, info.database_bytes))
+                    .child(self.render_db_location_row(ui, info, cx))
                     .child(self.render_backups_section(ui, &info.backups, cx))
                     .child(self.render_compact_section(ui, cx))
                     .child(self.render_delete_range_section(ui, cx)),
@@ -1315,105 +1313,49 @@ impl AppShell {
     fn render_db_location_row(
         &self,
         ui: &Widgets<'_>,
-        database_path: &str,
+        info: &DataInfoView,
         cx: &Context<Self>,
     ) -> Div {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
-        let path_for_copy = database_path.to_owned();
-        let path_for_open = database_path.to_owned();
-
-        div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_x(space.l)
-            .gap_y(space.xs)
-            .py(space.m)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .gap(space.xxs)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Body)
-                            .text_color(palette.text_primary)
-                            .child(self.formatter.text(Msg::SettingsDataDbLocationLabel)),
+        let copy = info.database_path.clone();
+        let open = info.database_path.clone();
+        ui.setting(
+            SettingOptions {
+                icon: Some(IconName::Database),
+                title: &self.formatter.text(Msg::SettingsDataDbLocationLabel),
+                mono_description: true,
+                description: Some(&format!(
+                    "{} · {}",
+                    info.database_path,
+                    self.formatter.bytes(info.database_bytes)
+                )),
+                ..Default::default()
+            },
+            div()
+                .flex()
+                .items_center()
+                .gap(ui.metrics.space.s)
+                .child(
+                    ui.subtle_button(
+                        "settings-copy-db-path",
+                        Density::Compact,
+                        ButtonContent::Icon(IconName::Copy),
                     )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .font(ui.mono_font())
-                            .whitespace_normal()
-                            .text_color(palette.text_secondary)
-                            .child(database_path.to_owned()),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(space.s)
-                    .flex_shrink_0()
-                    .child(
-                        ui.button(
-                            "settings-copy-db-path",
-                            Density::Compact,
-                            ButtonContent::IconLabel(
-                                IconName::Copy,
-                                self.formatter.text(Msg::SettingsDataCopyPath),
-                            ),
-                        )
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(path_for_copy.clone()));
-                        })),
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
+                    })),
+                )
+                .child(
+                    ui.button(
+                        "settings-open-db-folder",
+                        Density::Compact,
+                        ButtonContent::IconLabel(
+                            IconName::FolderOpen,
+                            self.formatter.text(Msg::SettingsDataOpenFolder),
+                        ),
                     )
-                    .child(
-                        ui.button(
-                            "settings-open-db-folder",
-                            Density::Standard,
-                            ButtonContent::Label(self.formatter.text(Msg::SettingsDataOpenFolder)),
-                        )
-                        .on_click(cx.listener(move |_, _, _, _| {
-                            open_folder(parent_directory(&path_for_open));
-                        })),
-                    ),
-            )
-    }
-
-    fn render_db_size_row(&self, ui: &Widgets<'_>, database_bytes: u64) -> Div {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
-        div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_x(space.l)
-            .gap_y(space.xs)
-            .py(space.m)
-            .border_t_1()
-            .border_color(palette.stroke_divider)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Body)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsDataDbSizeLabel)),
-            )
-            .child(
-                div()
-                    .ramp(ui, Ramp::BodyStrong)
-                    .tabular_figures()
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.bytes(database_bytes)),
-            )
+                    .on_click(cx.listener(move |_, _, _, _| open_folder(parent_directory(&open)))),
+                ),
+        )
     }
 
     fn render_backups_section(
@@ -1468,108 +1410,163 @@ impl AppShell {
             .and_then(|snapshot| snapshot.locale)
             .map(|locale| locale.hour_cycle);
 
-        let list: AnyElement = if backups.is_empty() {
-            div()
-                .ramp(ui, Ramp::Caption)
-                .text_color(palette.text_tertiary)
-                .child(self.formatter.text(Msg::SettingsDataBackupEmpty))
-                .into_any_element()
+        let latest = backups
+            .first()
+            .and_then(|entry| {
+                let zone = zone.as_ref()?;
+                let local = jiff::Timestamp::from_millisecond(entry.created_utc_ms)
+                    .ok()?
+                    .to_zoned_datetime(zone.clone());
+                let timestamp =
+                    self.formatter
+                        .backup_timestamp(entry.created_utc_ms, zone, hour_cycle)?;
+                let (_, clock) = timestamp.split_once(' ')?;
+                Some(format!(
+                    "{} {clock}",
+                    self.formatter.month_day(local.date())
+                ))
+            })
+            .unwrap_or_else(|| self.formatter.text(Msg::SettingsDataBackupEmpty));
+        let summary = self.formatter.text_with(
+            Msg::SettingsBackupSummary,
+            &[
+                Arg::Count.with(&backups.len().to_string()),
+                Arg::Value.with(&latest),
+            ],
+        );
+        #[cfg(feature = "preview")]
+        let visible_count = if self.preview.is_some() {
+            2
         } else {
-            div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .rounded(ui.metrics.radius.control)
-                .bg(palette.fill_card_secondary)
-                .border_1()
-                .border_color(palette.stroke_card)
-                .children(backups.iter().enumerate().map(|(index, entry)| {
-                    let kind_text = self.formatter.text(match entry.kind {
-                        wire::BackupKind::Manual => Msg::SettingsDataBackupKindManual,
-                        wire::BackupKind::Migration => Msg::SettingsDataBackupKindMigration,
-                    });
-                    let timestamp = zone.as_ref().and_then(|zone| {
-                        self.formatter
-                            .backup_timestamp(entry.created_utc_ms, zone, hour_cycle)
-                    });
-                    let mut row = div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_x(space.m)
-                        .gap_y(space.xxs)
-                        .px(space.m)
-                        .py(space.s);
-                    if index > 0 {
-                        row = row.border_t_1().border_color(palette.stroke_divider);
-                    }
-                    row.child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .ramp(ui, Ramp::Caption)
-                            .font(ui.mono_font())
-                            .text_color(palette.text_primary)
-                            .child(entry.file_name.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(space.m)
-                            .flex_shrink_0()
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(palette.text_secondary)
-                                    .child(kind_text),
-                            )
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .tabular_figures()
-                                    .text_color(palette.text_secondary)
-                                    .child(self.formatter.bytes(entry.bytes)),
-                            )
-                            .children(timestamp.map(|text| {
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .tabular_figures()
-                                    .text_color(palette.text_tertiary)
-                                    .child(text)
-                            })),
-                    )
-                }))
-                .into_any_element()
+            backups.len()
         };
+        #[cfg(not(feature = "preview"))]
+        let visible_count = backups.len();
+        let list: AnyElement =
+            if backups.is_empty() {
+                div()
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(palette.text_tertiary)
+                    .child(self.formatter.text(Msg::SettingsDataBackupEmpty))
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .bg(palette.fill_card_secondary)
+                    .children(backups.iter().take(visible_count).enumerate().map(
+                        |(index, entry)| {
+                            let kind_text = self.formatter.text(match entry.kind {
+                                wire::BackupKind::Manual => Msg::SettingsDataBackupKindManual,
+                                wire::BackupKind::Migration => Msg::SettingsDataBackupKindMigration,
+                            });
+                            let timestamp = zone.as_ref().and_then(|zone| {
+                                self.formatter
+                                    .backup_timestamp(entry.created_utc_ms, zone, hour_cycle)
+                                    .and_then(|text| {
+                                        text.split_once('-').map(|(_, rest)| rest.to_owned())
+                                    })
+                            });
+                            let mut row = div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_between()
+                                .gap_x(space.m)
+                                .gap_y(space.xxs)
+                                .pl(ui.metrics.rhythm.card_padding
+                                    + ui.metrics.density(Density::Standard).icon_size
+                                    + space.l)
+                                .pr(ui.metrics.rhythm.card_padding)
+                                .min_h(px(44.))
+                                .py(space.s);
+                            if index > 0 {
+                                row = row.border_t_1().border_color(palette.stroke_divider);
+                            }
+                            row.child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .ramp(ui, Ramp::Caption)
+                                    .font(ui.mono_font())
+                                    .text_color(palette.text_primary)
+                                    .child(entry.file_name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(space.m)
+                                    .flex_shrink_0()
+                                    .child(ui.chip(ChipTone::Neutral, &kind_text))
+                                    .child(
+                                        div()
+                                            .ramp(ui, Ramp::Caption)
+                                            .tabular_figures()
+                                            .text_color(palette.text_secondary)
+                                            .child(self.formatter.bytes(entry.bytes)),
+                                    )
+                                    .children(timestamp.map(|text| {
+                                        div()
+                                            .ramp(ui, Ramp::Caption)
+                                            .tabular_figures()
+                                            .text_color(palette.text_tertiary)
+                                            .child(text)
+                                    })),
+                            )
+                        },
+                    ))
+                    .into_any_element()
+            };
 
         div()
             .flex()
             .flex_col()
-            .gap(space.s)
-            .py(space.m)
             .border_t_1()
             .border_color(palette.stroke_divider)
-            .child(self.render_setting_row(
-                ui,
-                self.formatter.text(Msg::SettingsDataBackupTitle),
-                self.formatter.text(Msg::SettingsDataBackupNote),
-                backup_button,
-                RowIndent::TopLevel,
-                RowDivider::None,
-            ))
+            .child(
+                self.render_setting_row(
+                    ui,
+                    Msg::SettingsDataBackupTitle,
+                    summary,
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(space.l)
+                        .child(backup_button)
+                        .child(
+                            ui.subtle_button(
+                                "settings-backups-toggle",
+                                Density::Compact,
+                                ButtonContent::Icon(if self.settings_backups_expanded {
+                                    IconName::ChevronUp
+                                } else {
+                                    IconName::ChevronDown
+                                }),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_backups_expanded = !this.settings_backups_expanded;
+                                cx.notify();
+                            })),
+                        )
+                        .into_any_element(),
+                    RowIndent::TopLevel,
+                    RowDivider::None,
+                ),
+            )
             .children(backup_error)
-            .child(list)
+            .when(self.settings_backups_expanded, |section| {
+                section.child(list)
+            })
     }
 
     fn render_compact_section(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
-        let space = &ui.metrics.space;
         let palette = ui.palette;
         let data_op = self.settings.data_operation();
 
@@ -1625,13 +1622,11 @@ impl AppShell {
         div()
             .flex()
             .flex_col()
-            .gap(space.s)
-            .py(space.m)
             .border_t_1()
             .border_color(palette.stroke_divider)
             .child(self.render_setting_row(
                 ui,
-                self.formatter.text(Msg::SettingsDataCompactTitle),
+                Msg::SettingsDataCompactTitle,
                 self.formatter.text(Msg::SettingsDataCompactDescription),
                 compact_button,
                 RowIndent::TopLevel,
@@ -1751,93 +1746,6 @@ impl AppShell {
             ),
         };
 
-        let confirm_block = match self.settings.delete_confirm() {
-            DeleteRangeConfirm::None => None,
-            DeleteRangeConfirm::Pending(range) => {
-                let colors = ui.info_bar_colors(InfoBarStyle::Critical);
-                let range_text = format!("{} – {}", range.start_inclusive, range.end_inclusive);
-                let confirm_btn = if busy {
-                    ui.disabled_button(
-                        "settings-delete-confirm",
-                        Density::Compact,
-                        ButtonContent::Label(
-                            self.formatter.text(Msg::SettingsDataDeleteConfirmAction),
-                        ),
-                    )
-                } else {
-                    self.destructive_button(
-                        ui,
-                        "settings-delete-confirm",
-                        Density::Compact,
-                        self.formatter.text(Msg::SettingsDataDeleteConfirmAction),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_range(cx)))
-                };
-                let cancel_btn = if busy {
-                    ui.disabled_button(
-                        "settings-delete-cancel",
-                        Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::SettingsCancel)),
-                    )
-                } else {
-                    ui.button(
-                        "settings-delete-cancel",
-                        Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::SettingsCancel)),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.cancel_delete_range(cx)))
-                };
-                Some(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(space.s)
-                        .p(space.m)
-                        .rounded(ui.metrics.radius.control)
-                        .bg(colors.background)
-                        .border_1()
-                        .border_color(colors.border)
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_start()
-                                .gap(space.s)
-                                .child(ui.icon(
-                                    IconName::TriangleAlert,
-                                    Density::Compact,
-                                    colors.icon,
-                                ))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(0.))
-                                        .whitespace_normal()
-                                        .ramp(ui, Ramp::Body)
-                                        .text_color(colors.foreground)
-                                        .child(self.formatter.text_with(
-                                            Msg::SettingsDataDeleteConfirmPrompt,
-                                            &[
-                                                Arg::Range.with(&range_text),
-                                                Arg::Count.with(&range.days.to_string()),
-                                            ],
-                                        )),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap(space.s)
-                                .child(confirm_btn)
-                                .child(cancel_btn),
-                        ),
-                )
-            }
-        };
-
         let delete_notice: Option<AnyElement> = match self.settings.delete_notice() {
             DeleteNotice::None => None,
             DeleteNotice::Succeeded { deleted_ms } => Some(
@@ -1862,41 +1770,26 @@ impl AppShell {
         div()
             .flex()
             .flex_col()
-            .gap(space.s)
-            .py(space.m)
-            .border_t_1()
+            .border_t(ui.metrics.layout.divider)
             .border_color(palette.stroke_divider)
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(space.xxs)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Body)
-                            .text_color(palette.text_primary)
-                            .child(self.formatter.text(Msg::SettingsDataDeleteTitle)),
-                    )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(self.formatter.text(Msg::SettingsDataDeleteDescription)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_end()
-                    .gap(space.m)
-                    .child(start_picker)
-                    .child(end_picker)
-                    .child(delete_button),
+                ui.setting(
+                    SettingOptions {
+                        title: &self.formatter.text(Msg::SettingsDataDeleteTitle),
+                        ..Default::default()
+                    },
+                    div()
+                        .flex()
+                        .items_center()
+                        .flex_wrap()
+                        .gap(space.s)
+                        .child(start_picker)
+                        .child(div().text_color(palette.text_secondary).child("–"))
+                        .child(end_picker)
+                        .child(delete_button),
+                ),
             )
             .children(span_or_validation)
-            .children(confirm_block)
             .children(delete_notice)
     }
 
@@ -1906,8 +1799,6 @@ impl AppShell {
         spec: DeleteDateFieldSpec,
         cx: &Context<Self>,
     ) -> Div {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
         let field = spec.field;
         let id = match field {
             DeleteDateField::Start => "settings-delete-start",
@@ -1917,17 +1808,21 @@ impl AppShell {
             .selected
             .map(|date| date.to_string())
             .unwrap_or_else(|| self.formatter.text(Msg::SettingsDataDeletePickDate));
-        let content = ButtonContent::IconLabel(IconName::Calendar, value_text);
+        let content = ButtonContent::Label(value_text);
         let button = if spec.enabled {
             ui.button(id, Density::Standard, content)
-                .min_w(px(SETTINGS_DATE_FIELD_MIN_WIDTH))
+                .w(px(SETTINGS_DATE_FIELD_MIN_WIDTH))
+                .font(ui.mono_font())
+                .accessibility_label(spec.label.clone())
                 .tabular_figures()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_settings_calendar(field, cx);
                 }))
         } else {
             ui.disabled_button(id, Density::Standard, content)
-                .min_w(px(SETTINGS_DATE_FIELD_MIN_WIDTH))
+                .w(px(SETTINGS_DATE_FIELD_MIN_WIDTH))
+                .font(ui.mono_font())
+                .accessibility_label(spec.label.clone())
                 .tabular_figures()
         };
 
@@ -1950,17 +1845,7 @@ impl AppShell {
                 ))
             });
 
-        div()
-            .flex()
-            .flex_col()
-            .gap(space.xxs)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
-                    .child(spec.label),
-            )
-            .child(div().relative().child(button).children(popover))
+        div().relative().child(button).children(popover)
     }
 
     fn render_browser_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
@@ -1969,7 +1854,7 @@ impl AppShell {
                 self.render_settings_loading_card(ui, BROWSER_SKELETON_ROW_COUNT)
             }
             BrowserHostsLoadState::Failed(error) => self.render_browser_failed_card(ui, error, cx),
-            BrowserHostsLoadState::Ready(hosts) => self.render_browser_ready_card(ui, hosts),
+            BrowserHostsLoadState::Ready(hosts) => self.render_browser_ready_card(ui, hosts, cx),
         }
     }
 
@@ -2046,118 +1931,82 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         hosts: &[wire::BrowserHostEntry],
+        cx: &Context<Self>,
     ) -> AnyElement {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
-
-        let rows = hosts.iter().enumerate().map(|(index, &entry)| {
-            let presentation = browser_host_presentation(entry);
-            let dot_color = match presentation.status {
-                BrowserHostDisplayStatus::Connected => palette.status_success,
-                BrowserHostDisplayStatus::NotConnected => palette.status_neutral,
-                BrowserHostDisplayStatus::NeedsRepair => palette.status_caution,
-                BrowserHostDisplayStatus::HostMissing => palette.status_critical,
-            };
-            let status_text = self.formatter.text(browser_status_msg(presentation.status));
-
-            let mut row = div().flex().flex_col().gap(space.xxs).py(space.m);
-            if index > 0 {
-                row = row.border_t_1().border_color(palette.stroke_divider);
-            }
-            row.child(
-                div()
-                    .ramp(ui, Ramp::Body)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(browser_name_msg(presentation.browser))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(space.s)
-                    .child(
-                        div()
-                            .size(px(STATUS_DOT_SIZE))
-                            .rounded_full()
-                            .flex_shrink_0()
-                            .bg(dot_color),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .whitespace_normal()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(status_text),
-                    ),
-            )
-        });
-
-        let hint = div()
-            .pt(space.m)
-            .border_t_1()
-            .border_color(palette.stroke_divider)
-            .ramp(ui, Ramp::Caption)
-            .text_color(palette.text_secondary)
-            .child(self.formatter.text(Msg::SettingsBrowserHint));
-
         ui.card()
             .flex()
             .flex_col()
             .w_full()
-            .p(space.l)
-            .gap(space.s)
-            .child(div().flex().flex_col().w_full().children(rows).child(hint))
+            .overflow_hidden()
+            .children(hosts.iter().enumerate().map(|(index, &entry)| {
+                let presentation = browser_host_presentation(entry);
+                let tone = match presentation.status {
+                    BrowserHostDisplayStatus::Connected => ChipTone::Success,
+                    BrowserHostDisplayStatus::NotConnected => ChipTone::Neutral,
+                    BrowserHostDisplayStatus::NeedsRepair => ChipTone::Caution,
+                    BrowserHostDisplayStatus::HostMissing => ChipTone::Critical,
+                };
+                ui.setting(
+                    SettingOptions {
+                        icon: Some(IconName::Globe),
+                        title: &self.formatter.text(browser_name_msg(presentation.browser)),
+                        description: (presentation.status == BrowserHostDisplayStatus::NeedsRepair)
+                            .then(|| self.formatter.text(Msg::SettingsBrowserRepairCaption))
+                            .as_deref(),
+                        ..Default::default()
+                    },
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(ui.metrics.space.s)
+                        .child(ui.chip(
+                            tone,
+                            self.formatter.text(browser_status_msg(presentation.status)),
+                        ))
+                        .when(
+                            presentation.status == BrowserHostDisplayStatus::NeedsRepair,
+                            |actions| {
+                                actions.child(
+                                    ui.button_in_state(
+                                        ("settings-browser-logs", index),
+                                        Density::Compact,
+                                        ButtonContent::Label(
+                                            self.formatter.text(Msg::SettingsBrowserViewLogs),
+                                        ),
+                                        crate::app::widgets::ButtonStyle::Link,
+                                        if matches!(
+                                            self.settings.data_info(),
+                                            DataInfoLoadState::Ready(_)
+                                        ) {
+                                            ControlState::Rest
+                                        } else {
+                                            ControlState::Disabled
+                                        },
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, _| {
+                                            if let DataInfoLoadState::Ready(info) =
+                                                this.settings.data_info()
+                                            {
+                                                open_folder(Path::new(&info.logs_path));
+                                            }
+                                        },
+                                    )),
+                                )
+                            },
+                        ),
+                )
+                .when(index > 0, |row| {
+                    row.border_t(ui.metrics.layout.divider)
+                        .border_color(ui.palette.stroke_divider)
+                })
+            }))
             .into_any_element()
     }
 
     fn render_about_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
         let space = &ui.metrics.space;
         let palette = ui.palette;
-
-        let ui_version_text = self.formatter.text_with(
-            Msg::SettingsAboutVersionUi,
-            &[Arg::Value.with(env!("CARGO_PKG_VERSION"))],
-        );
-        let core_version_text = match self.settings.core_status() {
-            CoreStatusLoadState::Loading => self.formatter.text(Msg::SettingsAboutStatusLoading),
-            CoreStatusLoadState::Failed(_) => self.formatter.text(Msg::SettingsAboutStatusFailed),
-            CoreStatusLoadState::Ready(status) => self.formatter.text_with(
-                Msg::SettingsAboutVersionCore,
-                &[Arg::Value.with(&status.core_version.0)],
-            ),
-        };
-        let version_row = div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_x(space.l)
-            .gap_y(space.xs)
-            .py(space.m)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Body)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsAboutVersionLabel)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(space.m)
-                    .ramp(ui, Ramp::Body)
-                    .tabular_figures()
-                    .text_color(palette.text_secondary)
-                    .child(ui_version_text)
-                    .child(core_version_text),
-            );
-
         let status_control: AnyElement = match self.settings.core_status() {
             CoreStatusLoadState::Loading => div()
                 .ramp(ui, Ramp::Body)
@@ -2193,208 +2042,135 @@ impl AppShell {
                 )
                 .into_any_element(),
             CoreStatusLoadState::Ready(status) => {
-                let (dot_color, label) = if status.recording {
-                    (
-                        palette.status_success,
-                        self.formatter.text(Msg::LinkRecording),
-                    )
+                let (tone, label) = if status.recording {
+                    (ChipTone::Success, self.formatter.text(Msg::LinkRecording))
                 } else if let Some(reason) = status.stop_reason {
-                    let dot = if reason == wire::StopReason::PersistenceFailed {
-                        palette.status_critical
-                    } else {
-                        palette.status_neutral
-                    };
-                    (dot, self.formatter.text(stop_reason_msg(reason)))
+                    (
+                        if reason == wire::StopReason::PersistenceFailed {
+                            ChipTone::Critical
+                        } else {
+                            ChipTone::Neutral
+                        },
+                        self.formatter.text(stop_reason_msg(reason)),
+                    )
                 } else {
-                    (palette.status_neutral, self.formatter.text(Msg::StopTitle))
+                    (ChipTone::Neutral, self.formatter.text(Msg::StopTitle))
                 };
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(space.s)
-                    .child(
-                        div()
-                            .size(px(STATUS_DOT_SIZE))
-                            .rounded_full()
-                            .flex_shrink_0()
-                            .bg(dot_color),
-                    )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Body)
-                            .text_color(palette.text_secondary)
-                            .child(label),
-                    )
-                    .into_any_element()
+                ui.chip(tone, label).into_any_element()
             }
         };
 
-        let status_row = div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_x(space.l)
-            .gap_y(space.xs)
-            .py(space.m)
-            .border_t_1()
-            .border_color(palette.stroke_divider)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Body)
-                    .text_color(palette.text_primary)
-                    .child(self.formatter.text(Msg::SettingsAboutStatusLabel)),
-            )
-            .child(status_control);
-
-        let logs_row = match self.settings.data_info() {
-            DataInfoLoadState::Ready(info) => {
-                let path_for_copy = info.logs_path.clone();
-                let path_for_open = info.logs_path.clone();
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_x(space.l)
-                    .gap_y(space.xs)
-                    .py(space.m)
-                    .border_t_1()
-                    .border_color(palette.stroke_divider)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .gap(space.xxs)
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Body)
-                                    .text_color(palette.text_primary)
-                                    .child(self.formatter.text(Msg::SettingsAboutLogsLabel)),
-                            )
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .font(ui.mono_font())
-                                    .whitespace_normal()
-                                    .text_color(palette.text_secondary)
-                                    .child(info.logs_path.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(space.s)
-                            .flex_shrink_0()
-                            .child(
-                                ui.button(
-                                    "settings-copy-logs-path",
-                                    Density::Compact,
-                                    ButtonContent::IconLabel(
-                                        IconName::Copy,
-                                        self.formatter.text(Msg::SettingsDataCopyPath),
-                                    ),
-                                )
-                                .on_click(cx.listener(
-                                    move |_, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            path_for_copy.clone(),
-                                        ));
-                                    },
-                                )),
-                            )
-                            .child(
-                                ui.button(
-                                    "settings-open-logs-folder",
-                                    Density::Standard,
-                                    ButtonContent::Label(
-                                        self.formatter.text(Msg::SettingsAboutOpen),
-                                    ),
-                                )
-                                .on_click(cx.listener(
-                                    move |_, _, _, _| {
-                                        open_folder(Path::new(&path_for_open));
-                                    },
-                                )),
-                            ),
-                    )
-            }
-            DataInfoLoadState::Loading => div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(space.l)
-                .py(space.m)
-                .border_t_1()
-                .border_color(palette.stroke_divider)
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Body)
-                        .text_color(palette.text_primary)
-                        .child(self.formatter.text(Msg::SettingsAboutLogsLabel)),
-                )
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Body)
-                        .text_color(palette.text_secondary)
-                        .child(self.formatter.text(Msg::SettingsAboutStatusLoading)),
-                ),
-            DataInfoLoadState::Failed(_) => div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(space.l)
-                .py(space.m)
-                .border_t_1()
-                .border_color(palette.stroke_divider)
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Body)
-                        .text_color(palette.text_primary)
-                        .child(self.formatter.text(Msg::SettingsAboutLogsLabel)),
-                )
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(palette.text_tertiary)
-                        .child(self.formatter.text(Msg::SettingsDataLoadFailedTitle)),
-                ),
+        let version = match self.settings.core_status() {
+            CoreStatusLoadState::Ready(status) => status.core_version.0.clone(),
+            _ => self.formatter.text(Msg::SettingsAboutUnknownCore),
         };
-
-        let local_note = div()
-            .pt(space.m)
-            .border_t_1()
-            .border_color(palette.stroke_divider)
-            .ramp(ui, Ramp::Caption)
-            .text_color(palette.text_secondary)
-            .child(self.formatter.text(Msg::SettingsAboutLocalOnly));
-
-        ui.card()
+        let description = self.formatter.text_with(
+            Msg::SettingsAboutVersions,
+            &[
+                Arg::Value.with(env!("CARGO_PKG_VERSION")),
+                Arg::Name.with(&version),
+            ],
+        );
+        let mut card = ui
+            .card()
             .flex()
             .flex_col()
             .w_full()
-            .p(space.l)
-            .gap(space.s)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .child(version_row)
-                    .child(status_row)
-                    .child(logs_row)
-                    .child(local_note),
+            .overflow_hidden()
+            .child(ui.setting(
+                SettingOptions {
+                    icon: Some(IconName::Info),
+                    title: "Quartz",
+                    description: Some(&description),
+                    ..Default::default()
+                },
+                status_control,
+            ));
+        if let DataInfoLoadState::Ready(info) = self.settings.data_info() {
+            let copy = info.logs_path.clone();
+            let open = info.logs_path.clone();
+            card = card.child(
+                ui.setting(
+                    SettingOptions {
+                        title: &self.formatter.text(Msg::SettingsAboutLogsLabel),
+                        description: Some(&info.logs_path),
+                        mono_description: true,
+                        ..Default::default()
+                    },
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(space.s)
+                        .child(
+                            ui.subtle_button(
+                                "settings-copy-logs-path",
+                                Density::Compact,
+                                ButtonContent::Icon(IconName::Copy),
+                            )
+                            .on_click(cx.listener(
+                                move |_, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
+                                },
+                            )),
+                        )
+                        .child(
+                            ui.button(
+                                "settings-open-logs-folder",
+                                Density::Compact,
+                                ButtonContent::IconLabel(
+                                    IconName::FolderOpen,
+                                    self.formatter.text(Msg::SettingsAboutOpen),
+                                ),
+                            )
+                            .on_click(cx.listener(move |_, _, _, _| open_folder(Path::new(&open)))),
+                        ),
+                )
+                .border_t(ui.metrics.layout.divider)
+                .border_color(palette.stroke_divider),
+            );
+        } else {
+            card = card.child(
+                ui.setting(
+                    SettingOptions {
+                        title: &self.formatter.text(Msg::SettingsAboutLogsLabel),
+                        description: Some(&self.formatter.text(Msg::SettingsDataLoadFailedTitle)),
+                        ..Default::default()
+                    },
+                    ui.button(
+                        "settings-about-retry-data",
+                        Density::Compact,
+                        ButtonContent::Label(self.formatter.text(Msg::SettingsRetry)),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.retry_data_info(cx))),
+                ),
+            );
+        }
+        card.child(
+            ui.setting(
+                SettingOptions {
+                    icon: Some(IconName::ShieldLock),
+                    title: &self.formatter.text(Msg::SettingsAboutLocalTitle),
+                    description: Some(&self.formatter.text(Msg::SettingsAboutLocalDescription)),
+                    ..Default::default()
+                },
+                div(),
             )
-            .into_any_element()
+            .border_t(ui.metrics.layout.divider)
+            .border_color(palette.stroke_divider),
+        )
+        .child(
+            ui.setting(
+                SettingOptions {
+                    title: &self.formatter.text(Msg::SettingsAboutLicense),
+                    description: Some("MIT / Apache-2.0"),
+                    ..Default::default()
+                },
+                div(),
+            )
+            .border_t(ui.metrics.layout.divider)
+            .border_color(palette.stroke_divider),
+        )
+        .into_any_element()
     }
 
     fn destructive_button(
@@ -2404,13 +2180,12 @@ impl AppShell {
         density: Density,
         label: String,
     ) -> crate::app::widgets::Button {
-        ui.button(id, density, ButtonContent::Label(label)).when(
-            ui.palette.contrast == ContrastMode::Standard,
-            |btn| {
-                btn.bg(ui.palette.status_critical)
-                    .border_color(ui.palette.status_critical)
-                    .text_color(ui.palette.text_on_critical)
-            },
+        ui.button_in_state(
+            id,
+            density,
+            ButtonContent::Label(label),
+            crate::app::widgets::ButtonStyle::Danger,
+            ControlState::Rest,
         )
     }
 
@@ -2479,50 +2254,88 @@ impl AppShell {
     fn render_setting_row(
         &self,
         ui: &Widgets<'_>,
-        label: String,
+        message: Msg,
         description: String,
         control: AnyElement,
         indent: RowIndent,
         divider: RowDivider,
     ) -> Div {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
-        let mut row = div()
+        let label = self.formatter.text(message);
+        let icon = match message {
+            Msg::SettingsAutostartLabel => Some(IconName::Power),
+            Msg::SettingsResidentLabel => Some(IconName::AppWindow),
+            Msg::SettingsLanguageLabel => Some(IconName::Languages),
+            Msg::SettingsHourCycleLabel => Some(IconName::Clock),
+            Msg::SettingsFirstWeekdayLabel => Some(IconName::TimerReset),
+            Msg::SettingsTitleRetentionLabel => Some(IconName::ShieldLock),
+            Msg::SettingsDataBackupTitle => Some(IconName::Download),
+            _ => None,
+        };
+        let active = self.settings.general_change().map(|change| match change {
+            GeneralSettingChange::Autostart(_) => Msg::SettingsAutostartLabel,
+            GeneralSettingChange::Resident(_) => Msg::SettingsResidentLabel,
+            GeneralSettingChange::PrewarmEnabled(_) => Msg::SettingsPrewarmLabel,
+            GeneralSettingChange::PrewarmOnBattery(_) => Msg::SettingsPrewarmBatteryLabel,
+            GeneralSettingChange::Language(_) => Msg::SettingsLanguageLabel,
+            GeneralSettingChange::HourCycle(_) => Msg::SettingsHourCycleLabel,
+            GeneralSettingChange::FirstDayOfWeek(_) => Msg::SettingsFirstWeekdayLabel,
+        });
+        #[cfg(feature = "preview")]
+        let registry_denied = self
+            .preview
+            .as_ref()
+            .is_some_and(|preview| preview.settings_item_failed);
+        #[cfg(not(feature = "preview"))]
+        let registry_denied = false;
+        let error = if message == Msg::SettingsTitleRetentionLabel {
+            self.settings
+                .recording_error()
+                .map(|_| self.formatter.text(Msg::SettingsSaveFailed))
+        } else if active == Some(message) {
+            self.settings.general_error().map(|_| {
+                if message == Msg::SettingsAutostartLabel && registry_denied {
+                    self.formatter.text(Msg::SettingsAutostartFailed)
+                } else {
+                    self.formatter.text(Msg::SettingsSaveFailed)
+                }
+            })
+        } else {
+            None
+        };
+        let saving = self.settings.save_activity() == SaveActivity::Saving
+            && if message == Msg::SettingsTitleRetentionLabel {
+                self.settings.saving_retention()
+            } else {
+                !self.settings.saving_retention() && active == Some(message)
+            };
+        let control = div()
             .flex()
-            .flex_row()
-            .flex_wrap()
             .items_center()
-            .justify_between()
-            .gap_x(space.l)
-            .gap_y(space.xs)
-            .py(space.m);
-        if indent == RowIndent::Nested {
-            row = row.pl(space.l);
-        }
-        if divider == RowDivider::Top {
-            row = row.border_t_1().border_color(palette.stroke_divider);
-        }
-        row.child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w(px(0.))
-                .gap(space.xxs)
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Body)
-                        .text_color(palette.text_primary)
-                        .child(label),
+            .gap(ui.metrics.space.s)
+            .when(saving, |body| {
+                body.child(
+                    Spinner::new()
+                        .icon(Icon::default().path(AppAssets::progress_path()))
+                        .color(ui.palette.text_secondary)
+                        .with_size(px(BUSY_SPINNER_SIZE)),
                 )
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(palette.text_secondary)
-                        .child(description),
-                ),
+            })
+            .child(control);
+        ui.setting(
+            SettingOptions {
+                icon,
+                title: &label,
+                description: (!description.is_empty()).then_some(description.as_str()),
+                error: error.as_deref(),
+                sub: indent == RowIndent::Nested,
+                ..Default::default()
+            },
+            control,
         )
-        .child(div().flex_shrink_0().child(control))
+        .when(divider == RowDivider::Top, |row| {
+            row.border_t(ui.metrics.layout.divider)
+                .border_color(ui.palette.stroke_divider)
+        })
     }
 
     fn render_inline_error(&self, ui: &Widgets<'_>, message: Msg, error: &LoadDataError) -> Div {
@@ -2565,8 +2378,7 @@ impl AppShell {
             .flex()
             .flex_col()
             .w_full()
-            .p(space.l)
-            .gap(space.s)
+            .overflow_hidden()
             .children((0..row_count).map(|index| {
                 let mut row = div()
                     .flex()
@@ -2574,6 +2386,8 @@ impl AppShell {
                     .items_center()
                     .justify_between()
                     .gap(space.l)
+                    .min_h(ui.metrics.components.setting_height)
+                    .px(ui.metrics.rhythm.card_padding)
                     .py(space.m);
                 if index > 0 {
                     row = row.border_t_1().border_color(palette.stroke_divider);
@@ -2611,65 +2425,28 @@ impl AppShell {
     fn render_settings_failed_card(
         &self,
         ui: &Widgets<'_>,
-        error: &LoadDataError,
+        _error: &LoadDataError,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
-        ui.card()
-            .flex()
-            .flex_col()
-            .w_full()
-            .p(space.l)
-            .gap(space.m)
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(space.m)
-                    .child(ui.icon(
-                        IconName::TriangleAlert,
-                        Density::Standard,
-                        palette.status_caution,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap(space.xxs)
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::BodyStrong)
-                                    .text_color(palette.text_primary)
-                                    .child(self.formatter.text(Msg::SettingsLoadFailedTitle)),
-                            )
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Body)
-                                    .text_color(palette.text_secondary)
-                                    .child(self.formatter.text(Msg::SettingsLoadFailedMessage)),
-                            )
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .font(ui.mono_font())
-                                    .text_color(palette.text_tertiary)
-                                    .child(error.code().to_string()),
-                            ),
-                    )
-                    .child(
-                        ui.button(
-                            "retry-settings",
-                            Density::Standard,
-                            ButtonContent::Label(self.formatter.text(Msg::SettingsRetry)),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.retry_settings(cx))),
-                    ),
-            )
-            .into_any_element()
+        ui.info_bar(
+            InfoBarOptions {
+                style: InfoBarStyle::Critical,
+                title: Some(&self.formatter.text(Msg::SettingsLoadFailedTitle)),
+                body: &self.formatter.text(Msg::SettingsLoadFailedMessage),
+                code: None,
+                page: true,
+            },
+            Some(
+                ui.button(
+                    "retry-settings",
+                    Density::Compact,
+                    ButtonContent::Label(self.formatter.text(Msg::SettingsRetry)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.retry_settings(cx)))
+                .into_any_element(),
+            ),
+            None,
+        )
+        .into_any_element()
     }
 }

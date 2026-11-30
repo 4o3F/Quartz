@@ -1097,9 +1097,9 @@ week.truncated:
 settings.group.general:
   zh-CN: "常规"
 settings.load_failed.title:
-  zh-CN: "暂时无法加载设置"
+  zh-CN: "无法加载设置"
 settings.load_failed.message:
-  zh-CN: "请重试以重新读取当前设置。"
+  zh-CN: "请在核心可用时重试。"
 settings.save_failed:
   zh-CN: "未能保存更改，已恢复原值。"
 settings.retry:
@@ -1107,15 +1107,15 @@ settings.retry:
 settings.general.autostart.label:
   zh-CN: "开机自启"
 settings.general.autostart.description:
-  zh-CN: "登录 Windows 时自动在后台启动 Quartz 核心"
+  zh-CN: "登录后在后台开始记录"
 settings.general.resident.label:
   zh-CN: "界面常驻"
 settings.general.resident.description:
-  zh-CN: "关闭窗口后保留界面进程，以便更快再次打开"
+  zh-CN: "关窗后保留界面进程，以便快速打开"
 settings.general.prewarm.label:
   zh-CN: "关闭常驻后的界面预热"
 settings.general.prewarm.description:
-  zh-CN: "悬停托盘图标时提前启动隐藏界面，缩短打开等待"
+  zh-CN: "常驻关闭时，在空闲时提前准备界面"
 settings.general.prewarm_battery.label:
   zh-CN: "电池供电时也预热"
 settings.general.prewarm_battery.description:
@@ -1183,7 +1183,7 @@ settings.action.cancel:
 settings.recording.title_retention.label:
   zh-CN: "标题保留期"
 settings.recording.title_retention.description:
-  zh-CN: "超出保留期的窗口标题与网页标签标题将被清除且无法恢复，已有备份不受影响"
+  zh-CN: "超出期限的窗口标题会被清除，时长统计保留"
 settings.recording.title_retention.forever:
   zh-CN: "永久"
 settings.recording.title_retention.days_30:
@@ -1229,9 +1229,9 @@ settings.data.backup.error.generic:
 settings.data.compact.title:
   zh-CN: "压缩数据库"
 settings.data.compact.description:
-  zh-CN: "回收已删除记录占用的磁盘空间，大数据库可能需要数秒"
+  zh-CN: "回收已删除数据占用的空间"
 settings.data.compact.action:
-  zh-CN: "压缩数据库"
+  zh-CN: "压缩"
 settings.data.compact.running:
   zh-CN: "正在压缩…"
 settings.data.compact.success:
@@ -1251,11 +1251,11 @@ settings.data.delete.pick_date:
 settings.data.delete.span_days:
   zh-CN: "已选择 %{count} 天"
 settings.data.delete.action:
-  zh-CN: "删除"
+  zh-CN: "删除…"
 settings.data.delete.running:
   zh-CN: "正在删除…"
 settings.data.delete.confirm_prompt:
-  zh-CN: "确定删除 %{range}（共 %{count} 天）的全部记录吗？此操作无法撤销，已有备份仍包含这些数据。"
+  zh-CN: "确定删除 %{range}（共 %{count} 天）的全部记录吗？"
 settings.data.delete.confirm_action:
   zh-CN: "确认删除"
 settings.data.delete.success:
@@ -1279,13 +1279,13 @@ settings.browser.name.firefox:
 settings.browser.status.connected:
   zh-CN: "已连接"
 settings.browser.status.not_connected:
-  zh-CN: "未连接（在浏览器中安装 Quartz 扩展后自动连接）"
+  zh-CN: "未连接"
 settings.browser.status.needs_repair:
-  zh-CN: "注册失败（查看日志）"
+  zh-CN: "注册失败"
 settings.browser.status.host_missing:
   zh-CN: "缺少 quartz-host.exe"
 settings.browser.hint:
-  zh-CN: "在浏览器中安装 Quartz 扩展（见安装说明）"
+  zh-CN: "在浏览器中安装 Quartz 扩展后会自动连接"
 settings.browser.load_failed.title:
   zh-CN: "暂时无法读取浏览器状态"
 settings.browser.load_failed.message:
@@ -1356,7 +1356,7 @@ tray.selfreg.review_required:
 settings.selfreg.title:
   zh-CN: "自控协议"
 settings.selfreg.description:
-  zh-CN: "记录约定，由你裁决疑似偏离。"
+  zh-CN: "记录约定，由你裁决疑似偏离"
 settings.selfreg.enabled:
   zh-CN: "启用自控协议"
 settings.selfreg.hotkeys:
@@ -1380,11 +1380,11 @@ settings.selfreg.no_shortcut:
 settings.selfreg.chain:
   zh-CN: "热键链"
 settings.selfreg.chain_help:
-  zh-CN: "四个热键均作用于所选链。"
+  zh-CN: "四个热键均作用于所选链"
 settings.selfreg.no_chain:
   zh-CN: "未指定热键链"
 settings.selfreg.hotkey_conflict:
-  zh-CN: "热键注册失败，请更换按键。"
+  zh-CN: "热键注册失败，请更换按键"
 selfreg.version_conflict:
   zh-CN: "状态已更新，请查看刷新后的状态再操作。"
 settings.selfreg.failed:
@@ -1408,11 +1408,11 @@ settings.selfreg.sources.rotate:
 settings.selfreg.sources.delete:
   zh-CN: "删除"
 settings.selfreg.sources.name:
-  zh-CN: "外部源名称"
+  zh-CN: "名称"
 settings.selfreg.sources.kinds:
   zh-CN: "允许的信号"
 settings.selfreg.sources.objects:
-  zh-CN: "允许的链与国策"
+  zh-CN: "作用于"
 settings.selfreg.sources.rate:
   zh-CN: "每分钟最多请求数"
 settings.selfreg.sources.generation:
@@ -1434,11 +1434,11 @@ settings.selfreg.sources.confirm_delete:
 settings.selfreg.sources.secret_title:
   zh-CN: "请立即保存密钥"
 settings.selfreg.sources.secret_help:
-  zh-CN: "密钥只显示一次，关闭此对话框后即丢弃。请保存到私密文件，通过 quartz signal 的 --secret-file 参数读取。"
+  zh-CN: "密钥只显示一次，关闭此对话框后即丢弃。请保存到私密文件，通过 %{value} 使用。"
 settings.selfreg.sources.copy:
   zh-CN: "复制密钥"
 settings.selfreg.sources.save:
-  zh-CN: "创建外部源"
+  zh-CN: "添加并生成密钥"
 selfreg.action.cancel:
   zh-CN: "取消"
 selfreg.action.confirm:
@@ -1913,3 +1913,71 @@ rules.unclassified.computing:
   zh-CN: "正在计算 %{value}/%{count} 天"
 rules.unclassified.partial:
   zh-CN: "已显示部分结果"
+
+settings.toggle.on:
+  zh-CN: "开"
+settings.toggle.off:
+  zh-CN: "关"
+settings.general.autostart.failed:
+  zh-CN: "无法保存：注册表写入被拒绝。请重试。"
+settings.recording.dialog.title:
+  zh-CN: "缩短标题保留期？"
+settings.recording.dialog.change:
+  zh-CN: "保留期将从“%{start}”改为“%{end}”。"
+settings.recording.dialog.help:
+  zh-CN: "将会立即清除超出期限的历史标题，且无法恢复。已有备份不受影响。"
+settings.data.delete.dialog_title:
+  zh-CN: "删除这些日期的记录？"
+settings.data.delete.dialog_help:
+  zh-CN: "此操作无法撤销，已有备份仍包含这些数据。"
+settings.data.delete.dialog_action:
+  zh-CN: "删除 %{count} 天记录"
+settings.selfreg.enabled_help:
+  zh-CN: "关闭后，导航、托盘和热键中的自控入口都会隐藏。已有记录保留。"
+settings.selfreg.sources.permissions:
+  zh-CN: "外部源只能发送下面勾选的信号，不能裁决、清零或熄灭。"
+settings.selfreg.sources.secret_saved:
+  zh-CN: "我已把密钥保存到安全的位置"
+settings.selfreg.sources.secret_close:
+  zh-CN: "我已保存，关闭"
+preview.selfreg.deep_work:
+  zh-CN: "深度工作"
+preview.selfreg.run:
+  zh-CN: "晨跑"
+preview.selfreg.source:
+  zh-CN: "手机 · 跑步检测"
+
+settings.about.core_unknown:
+  zh-CN: "未知"
+settings.about.versions:
+  zh-CN: "界面 %{value} · 核心 %{name}"
+settings.about.license:
+  zh-CN: "许可证"
+settings.selfreg.sources.trigger:
+  zh-CN: "触发"
+settings.selfreg.sources.objects_help:
+  zh-CN: "可多选链与国策"
+
+settings.about.local_title:
+  zh-CN: "所有记录仅保存在本机"
+settings.about.local_description:
+  zh-CN: "Quartz 不会发起网络连接。"
+settings.data.backup.summary:
+  zh-CN: "%{count} 个备份 · 最近 %{value}"
+settings.selfreg.sources.summary:
+  zh-CN: "%{name} · 作用于“%{value}” · 每分钟 %{count} 次"
+settings.selfreg.sources.secret_status:
+  zh-CN: "密钥第 %{count} 代 · 上次信号 %{value}"
+settings.selfreg.sources.rate_unit:
+  zh-CN: "次"
+
+settings.browser.repair_caption:
+  zh-CN: "注册失败。查看日志了解原因。"
+settings.browser.view_logs:
+  zh-CN: "查看日志"
+
+settings.selfreg.sources.secret_identity:
+  zh-CN: "%{name} · 第 %{count} 代密钥"
+
+settings.selfreg.sources.report:
+  zh-CN: "报告"

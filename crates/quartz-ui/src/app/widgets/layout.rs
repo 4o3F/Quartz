@@ -3,8 +3,9 @@
 use super::{HeaderOptions, Ramp, RampExt as _, Widgets};
 use crate::layout::{ChartArrangement, PanelPlacement};
 use gpui_kit::{
-    AnyElement, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Stateful,
-    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
+    AnyElement, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    prelude::FluentBuilder as _, px,
 };
 
 /// Which pane a narrow master/detail page displays (`MasterDetailPage`).
@@ -121,7 +122,7 @@ impl Widgets<'_> {
         }
     }
 
-    /// `FormPage` from `shell.tsx`: a 180 px index beside independently scrolling groups.
+    /// `FormPage`: the page head scrolls with its groups, beside a sticky 180 px index.
     pub(crate) fn form_page(
         &self,
         head: impl IntoElement,
@@ -129,13 +130,16 @@ impl Widgets<'_> {
         arrangement: ChartArrangement,
         index: impl IntoElement,
         groups: impl IntoElement,
+        scroll: &ScrollHandle,
     ) -> Div {
         let m = self.metrics;
+        let body_index = if banners.is_some() { 2 } else { 1 };
+        let sticky_offset = scroll.bounds_for_item(body_index).map_or(px(0.), |body| {
+            (scroll.bounds().top() - body.top() - scroll.offset().y + m.space.s).max(px(0.))
+        });
         div()
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h(px(0.))
             .min_w(px(0.))
             .w_full()
             .max_w(m.layout.max_content_width)
@@ -144,13 +148,13 @@ impl Widgets<'_> {
             .pt(m.rhythm.page_margin_top)
             .pb(m.rhythm.page_margin_bottom)
             .gap(m.rhythm.section_gap)
-            .child(head)
-            .children(banners)
+            .child(div().flex_shrink_0().child(head))
+            .children(banners.map(|banner| div().flex_shrink_0().child(banner)))
             .child(
                 div()
                     .flex()
-                    .flex_1()
-                    .min_h(px(0.))
+                    .flex_shrink_0()
+                    .items_start()
                     .min_w(px(0.))
                     .gap(m.space.xxl)
                     .when(arrangement == ChartArrangement::Stacked, |body| {
@@ -158,21 +162,16 @@ impl Widgets<'_> {
                     })
                     .child(
                         div()
+                            .relative()
+                            .top(sticky_offset)
                             .w(px(180.))
                             .flex_shrink_0()
                             .when(arrangement == ChartArrangement::Stacked, |index| {
-                                index.w_full()
+                                index.w_full().top(px(0.))
                             })
                             .child(index),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h(px(0.))
-                            .min_w(px(0.))
-                            .h_full()
-                            .child(groups),
-                    ),
+                    .child(div().flex_1().min_w(px(0.)).child(groups)),
             )
     }
 

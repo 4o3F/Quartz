@@ -1097,9 +1097,9 @@ week.truncated:
 settings.group.general:
   en: "General"
 settings.load_failed.title:
-  en: "Could not load settings"
+  en: "Couldn’t load settings"
 settings.load_failed.message:
-  en: "Retry to load the current settings again."
+  en: "Try again when the core is available."
 settings.save_failed:
   en: "Could not save change; previous value restored."
 settings.retry:
@@ -1107,15 +1107,15 @@ settings.retry:
 settings.general.autostart.label:
   en: "Start at sign-in"
 settings.general.autostart.description:
-  en: "Launch the Quartz core in the background when you sign in to Windows"
+  en: "Start recording in the background after sign-in"
 settings.general.resident.label:
   en: "Keep UI resident"
 settings.general.resident.description:
-  en: "Keep the UI process running after closing the window for faster reopening"
+  en: "Keep the UI process after closing the window so it opens instantly"
 settings.general.prewarm.label:
   en: "Prewarm UI on tray hover"
 settings.general.prewarm.description:
-  en: "Start a hidden UI process when hovering the tray icon to reduce open delay"
+  en: "When not kept in memory, prepare the UI while idle"
 settings.general.prewarm_battery.label:
   en: "Prewarm on battery"
 settings.general.prewarm_battery.description:
@@ -1183,7 +1183,7 @@ settings.action.cancel:
 settings.recording.title_retention.label:
   en: "Title retention"
 settings.recording.title_retention.description:
-  en: "Older window and browser tab titles are cleared and cannot be recovered. Existing backups are unaffected."
+  en: "Older titles are cleared; time totals are kept"
 settings.recording.title_retention.forever:
   en: "Forever"
 settings.recording.title_retention.days_30:
@@ -1195,7 +1195,7 @@ settings.recording.title_retention.days_365:
 settings.recording.title_retention.confirm_prompt:
   en: "Shortening title retention to %{value} will immediately clear older window and tab titles permanently. Existing backups are unaffected."
 settings.recording.title_retention.confirm_action:
-  en: "Confirm"
+  en: "Shorten"
 settings.data.load_failed.title:
   en: "Could not load data information"
 settings.data.load_failed.message:
@@ -1229,9 +1229,9 @@ settings.data.backup.error.generic:
 settings.data.compact.title:
   en: "Compact database"
 settings.data.compact.description:
-  en: "Reclaim disk space from deleted records; large databases may take several seconds"
+  en: "Reclaim space from deleted data"
 settings.data.compact.action:
-  en: "Compact database"
+  en: "Compact"
 settings.data.compact.running:
   en: "Compacting…"
 settings.data.compact.success:
@@ -1251,11 +1251,11 @@ settings.data.delete.pick_date:
 settings.data.delete.span_days:
   en: "%{count} days selected"
 settings.data.delete.action:
-  en: "Delete"
+  en: "Delete…"
 settings.data.delete.running:
   en: "Deleting…"
 settings.data.delete.confirm_prompt:
-  en: "Delete all records from %{range} (%{count} days)? This cannot be undone, and existing backups still contain this data."
+  en: "Delete all records from %{range} (%{count} days)?"
 settings.data.delete.confirm_action:
   en: "Confirm delete"
 settings.data.delete.success:
@@ -1279,13 +1279,13 @@ settings.browser.name.firefox:
 settings.browser.status.connected:
   en: "Connected"
 settings.browser.status.not_connected:
-  en: "Not connected (install the Quartz extension in your browser to connect automatically)"
+  en: "Not connected"
 settings.browser.status.needs_repair:
-  en: "Registration failed (check logs)"
+  en: "Failed"
 settings.browser.status.host_missing:
   en: "Missing quartz-host.exe"
 settings.browser.hint:
-  en: "Install the Quartz browser extension (see installation guide)"
+  en: "Install the Quartz extension in your browser; it connects automatically"
 settings.browser.load_failed.title:
   en: "Could not load browser status"
 settings.browser.load_failed.message:
@@ -1356,7 +1356,7 @@ tray.selfreg.review_required:
 settings.selfreg.title:
   en: "Self-regulation"
 settings.selfreg.description:
-  en: "Record commitments and review possible deviations yourself."
+  en: "Record your commitments; you rule on possible slips"
 settings.selfreg.enabled:
   en: "Enable self-regulation"
 settings.selfreg.hotkeys:
@@ -1380,11 +1380,11 @@ settings.selfreg.no_shortcut:
 settings.selfreg.chain:
   en: "Shortcut chain"
 settings.selfreg.chain_help:
-  en: "All four shortcuts act on the selected chain."
+  en: "All four hotkeys act on the selected chain"
 settings.selfreg.no_chain:
   en: "No chain selected"
 settings.selfreg.hotkey_conflict:
-  en: "Shortcut unavailable. Choose another shortcut."
+  en: "Couldn’t register this hotkey. Try another combination."
 selfreg.version_conflict:
   en: "The state changed. Review the refreshed state and try again."
 settings.selfreg.failed:
@@ -1408,11 +1408,11 @@ settings.selfreg.sources.rotate:
 settings.selfreg.sources.delete:
   en: "Delete"
 settings.selfreg.sources.name:
-  en: "Source name"
+  en: "Name"
 settings.selfreg.sources.kinds:
   en: "Allowed signals"
 settings.selfreg.sources.objects:
-  en: "Allowed chains and policies"
+  en: "Applies to"
 settings.selfreg.sources.rate:
   en: "Maximum requests per minute"
 settings.selfreg.sources.generation:
@@ -1434,11 +1434,11 @@ settings.selfreg.sources.confirm_delete:
 settings.selfreg.sources.secret_title:
   en: "Save your key now"
 settings.selfreg.sources.secret_help:
-  en: "This key appears once. Closing this dialog discards it. Keep it in a private file and pass --secret-file to quartz signal."
+  en: "The secret is shown only once and discarded when you close this dialog. Save it to a private file and pass it to %{value}."
 settings.selfreg.sources.copy:
   en: "Copy key"
 settings.selfreg.sources.save:
-  en: "Create source"
+  en: "Add & create secret"
 selfreg.action.cancel:
   en: "Cancel"
 selfreg.action.confirm:
@@ -1913,3 +1913,71 @@ rules.unclassified.computing:
   en: "Computing %{value}/%{count} days"
 rules.unclassified.partial:
   en: "Partial results shown"
+
+settings.toggle.on:
+  en: "On"
+settings.toggle.off:
+  en: "Off"
+settings.general.autostart.failed:
+  en: "Couldn’t save: registry access was denied. Try again."
+settings.recording.dialog.title:
+  en: "Shorten title retention?"
+settings.recording.dialog.change:
+  en: "Retention changes from “%{start}” to “%{end}”."
+settings.recording.dialog.help:
+  en: "Window titles older than this are deleted right away and can’t be recovered. Existing backups aren’t affected."
+settings.data.delete.dialog_title:
+  en: "Delete records for these dates?"
+settings.data.delete.dialog_help:
+  en: "This can’t be undone. Existing backups still contain this data."
+settings.data.delete.dialog_action:
+  en: "Delete %{count} days"
+settings.selfreg.enabled_help:
+  en: "When off, self-control disappears from navigation, tray and hotkeys. History is kept."
+settings.selfreg.sources.permissions:
+  en: "A source can only send the signals checked below. It can never rule, reset or extinguish."
+settings.selfreg.sources.secret_saved:
+  en: "I’ve saved the secret somewhere safe"
+settings.selfreg.sources.secret_close:
+  en: "I’ve saved it — close"
+preview.selfreg.deep_work:
+  en: "Deep work"
+preview.selfreg.run:
+  en: "Morning run"
+preview.selfreg.source:
+  en: "Phone · run detection"
+
+settings.about.core_unknown:
+  en: "Unknown"
+settings.about.versions:
+  en: "UI %{value} · Core %{name}"
+settings.about.license:
+  en: "License"
+settings.selfreg.sources.trigger:
+  en: "Trigger"
+settings.selfreg.sources.objects_help:
+  en: "Choose chains and policies"
+
+settings.about.local_title:
+  en: "Everything stays on this PC"
+settings.about.local_description:
+  en: "Quartz never makes network connections."
+settings.data.backup.summary:
+  en: "%{count} backups · latest %{value}"
+settings.selfreg.sources.summary:
+  en: "%{name} · “%{value}” · %{count}/min"
+settings.selfreg.sources.secret_status:
+  en: "Secret gen %{count} · last signal %{value}"
+settings.selfreg.sources.rate_unit:
+  en: "/min"
+
+settings.browser.repair_caption:
+  en: "Registration failed. See logs for details."
+settings.browser.view_logs:
+  en: "View logs"
+
+settings.selfreg.sources.secret_identity:
+  en: "%{name} · secret generation %{count}"
+
+settings.selfreg.sources.report:
+  en: "Report"

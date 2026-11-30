@@ -37,12 +37,30 @@ use crate::{
 
 /// Height of the multi-line monospace TOML editor box in logical pixels.
 pub(super) const EDITOR_TEXTAREA_HEIGHT: f32 = 328.;
+/// Height of the focus underline overlaid at the bottom of the editor.
+const EDITOR_FOCUS_BORDER_HEIGHT: f32 = 2.;
 /// Maximum height of the scrollable preview samples list in logical pixels.
 const PREVIEW_SAMPLES_MAX_HEIGHT: f32 = 320.;
 /// Horizontal indentation per hierarchy depth inside the parent picker.
 const PARENT_PICKER_INDENT_STEP: f32 = 12.;
 /// Maximum hierarchy depth applied to parent picker indentation.
 const MAX_PARENT_INDENT_DEPTH: usize = 5;
+
+/// Reveals the complete diagnostic row with at least half a line of bottom clearance.
+fn diagnostic_scroll_top(
+    current: gpui_kit::Pixels,
+    line: usize,
+    row_height: gpui_kit::Pixels,
+    viewport_height: gpui_kit::Pixels,
+) -> gpui_kit::Pixels {
+    let row = f32::from(u16::try_from(line).unwrap_or(u16::MAX));
+    let top = row_height * row;
+    if top < current {
+        top
+    } else {
+        current.max(top + row_height * 1.5 - viewport_height)
+    }
+}
 
 impl AppShell {
     /// Synchronizes GPUI input entities with pending programmatic model updates (such as async
@@ -93,14 +111,31 @@ impl AppShell {
         let palette = tokens.palette(cx.theme().mode);
         let critical = palette.status_critical;
         let background = palette.status_critical_bg;
+        let geometry_ready = self.rule_editor_text_input.as_ref().is_some_and(|editor| {
+            let state = editor.read(cx);
+            state.line_height().is_some()
+                && state
+                    .text_bounds()
+                    .is_some_and(|bounds| bounds.size.height > px(0.))
+        });
         if !force
+            && geometry_ready
             && diagnostics == self.rule_editor_diagnostics
             && self.rule_editor_diagnostic_palette == Some((critical, background))
         {
             return;
         }
         self.rule_editor_diagnostics = diagnostics.clone();
-        self.rule_editor_diagnostic_palette = Some((critical, background));
+        self.rule_editor_diagnostic_palette = geometry_ready.then_some((critical, background));
+        if !geometry_ready
+            && !diagnostics.is_empty()
+            && self.rule_editor.is_open()
+            && self.page == super::Page::Rules
+            && self.rules.active_tab() == RulesTab::RuleSets
+        {
+            // Recompute after the first layout supplies the actual line height and viewport.
+            cx.notify();
+        }
         let Some(editor) = self.rule_editor_text_input.clone() else {
             return;
         };
@@ -132,9 +167,7 @@ impl AppShell {
                             .with_color(background),
                     );
                 }
-                if first_line.is_none() {
-                    first_line = Some(line);
-                }
+                first_line = Some(first_line.map_or(line, |first: usize| first.min(line)));
                 if let (Ok(row), Ok(column)) = (
                     u32::try_from(line),
                     u32::try_from(location.column.saturating_sub(1)),
@@ -154,8 +187,25 @@ impl AppShell {
                 let row_height = state
                     .line_height()
                     .unwrap_or(px(20.) * self.text_scale.current().for_gpui());
-                let line = u16::try_from(line.saturating_sub(15)).unwrap_or(u16::MAX);
-                state.set_scroll_offset(gpui_kit::point(px(0.), -row_height * f32::from(line)), cx);
+                let viewport = state
+                    .text_bounds()
+                    .map(|bounds| bounds.size.height)
+                    .filter(|height| *height > px(0.))
+                    .unwrap_or(px(EDITOR_TEXTAREA_HEIGHT) * self.text_scale.current().for_gpui());
+                let viewport =
+                    (viewport - tokens.metrics().space.xs * 2. - px(EDITOR_FOCUS_BORDER_HEIGHT))
+                        .max(row_height);
+                let top = diagnostic_scroll_top(
+                    if force {
+                        px(0.)
+                    } else {
+                        (-state.scroll_offset().y).max(px(0.))
+                    },
+                    line,
+                    row_height,
+                    viewport,
+                );
+                state.set_scroll_offset(gpui_kit::point(px(0.), -top), cx);
             }
             (gutter, ranges)
         });
@@ -236,6 +286,8 @@ impl AppShell {
                 .line_number(true)
                 .gutter_decorations_width(px(3.))
                 .soft_wrap(false)
+                // Keep bottom clearance available for an error on the final line.
+                .scroll_beyond_last_line(Some(1))
                 .placeholder(placeholder)
         });
         editor.update(cx, |state, cx| {
@@ -1033,7 +1085,7 @@ impl AppShell {
                     .bottom_0()
                     .left_0()
                     .right_0()
-                    .h(px(2.))
+                    .h(px(EDITOR_FOCUS_BORDER_HEIGHT))
                     .bg(palette.accent_fill),
             );
 
@@ -1955,4 +2007,39 @@ impl AppShell {
 
 pub(super) fn ms_to_duration(millis: i64) -> Duration {
     Duration::from_millis(u64::try_from(millis.max(0)).unwrap_or(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagnostic_reveal_keeps_the_whole_row_and_half_a_line_clearance() {
+        assert_eq!(
+            diagnostic_scroll_top(px(0.), 15, px(20.), px(320.)),
+            px(10.)
+        );
+        assert_eq!(
+            diagnostic_scroll_top(px(0.), 40, px(20.), px(320.)),
+            px(510.)
+        );
+        assert_eq!(
+            diagnostic_scroll_top(px(140.), 15, px(20.), px(320.)),
+            px(140.)
+        );
+        assert_eq!(
+            diagnostic_scroll_top(px(140.), 0, px(20.), px(320.)),
+            px(0.)
+        );
+        let viewport = px(EDITOR_TEXTAREA_HEIGHT) - px(4.) * 2. - px(EDITOR_FOCUS_BORDER_HEIGHT);
+        for row_height in [px(20.), px(24.)] {
+            for line in [15_u16, 17] {
+                let top = diagnostic_scroll_top(px(0.), usize::from(line), row_height, viewport);
+                assert_eq!(
+                    row_height * f32::from(line + 1) - top + row_height * 0.5,
+                    viewport
+                );
+            }
+        }
+    }
 }
