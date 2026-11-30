@@ -1038,3 +1038,24 @@ cargo test --workspace --all-features --target-dir target/windows
 - 网页行 18 条，全部 `web_level = full`、带域名与标签标题；核心日志无 WARN / ERROR。
 - 无痕窗口：扩展不进入无痕窗口（`incognito: not_allowed`），切到无痕窗口时 stream 报告未聚焦，前台片段按 `builtin.web_unlinked@1` 隐藏标题（如 3.4 s、2.0 s 两段），`titles` 中无任何“隐私浏览 / Private Browsing”标题，无对应网页行。
 - 未测：Chrome / Edge、多 profile（单 profile 时无歧义）。Firefox 临时加载的扩展在浏览器重启后失效，长期使用需经 AMO 签名（未做）。
+
+## 2026-11-29 M7 自动化资源回归（未启用自控组）
+
+用户空闲时段（i7-14700HX，接电），独立数据目录 `target/windows/m6-accept/`，`run.ps1`；M7 二进制在 `bin-m7/`（core-only 为 `9167997`，resident / on-demand 为 `f9922d6`），M6 对照二进制在 `bin/`。自控默认关闭，未创建任何链；启用组对照（手册 §10）需在界面创建链，待实机执行。
+
+| 指标 | M6 | M7 | 预算（08） | 结果 |
+|---|---|---|---|---|
+| 核心 10 分钟空闲 CPU（同时段 A/B） | 281.25 ms | 218.75 ms | ≤ 150（上限 300） | 均在上限内；同时段机器干扰，M7 不高于 M6 |
+| 核心 Private Bytes 中位 / 峰值 | 7.06 / 7.54 MiB | 7.57 / 8.04 MiB | 8–12（上限 16） | 通过（+0.5 MiB） |
+| 核心 Private WS 中位 / 线程 / 句柄 | 6.09 MiB / 6 / 233 | 6.60 MiB / 6 / 240 | ≤ 12 MiB / ≤ 8 | 通过 |
+| 常驻：点击到首帧 | P50 34，P95 90 ms | P50 20，P95 27，最大 34 ms | P50 ≤ 1 s | 通过 |
+| 常驻 20 次开关后核心增量 | 0.02 MiB | 0.02 MiB，句柄 0 | ≤ 1 MiB | 通过 |
+| 隐藏常驻 UI（从未打开 / 关窗后） | 57 / 87–112 MiB（窗口复用后） | 57.3 / 109.2 MiB | ≤ 100 MiB | 从未打开通过；关窗后同 M6 偏差 |
+| 打开状态 UI Private Bytes | 常驻 109.1–109.7；按需 90.2–90.4 MiB | 常驻 109.5；按需 115.9 MiB | ≤ 100 MiB | 常驻同 M6；按需 +25 MiB（观察项） |
+| 按需：冷启动到首帧 | P50 548，P95 4196，最大 4878 ms | P50 547，P95 4248，最大 4634 ms | ≤ 4.5 s | P95 通过 |
+| 按需 20 次后核心增量 | 0.30 MiB，句柄 +20 | 0.40 MiB，句柄 +11 | ≤ 1 MiB | 内存通过；句柄同 M6 判为脚本误报（前台进程缓存，有界） |
+| 静止 UI 30 s CPU | 296.9–875.0 ms | 359.4–484.4 ms | ≤ 20 ms | 超（GPUI VSync，已接受偏差） |
+| 隐藏常驻 UI 30 s CPU | 46.9–93.8 ms | 46.9–187.5 ms | ≤ 20 ms | 超（已接受偏差） |
+| Release 体积 `quartz.exe` / `quartz-host.exe` | 27.3 MB / 910,848 B | 32.2 MB / 926,208 B | — | 记录 |
+
+首次 M7 core-only（`run-20261129-200855`，1281 ms）运行期间有用户输入，作废；以同时段 M6 / M7 A/B 复测为准。原始数据：`run-20261129-202029/`（M6 core-only）、`run-20261129-203140/`（M7 core-only）、`run-20261130-113659/`（M7 resident、on-demand）。
