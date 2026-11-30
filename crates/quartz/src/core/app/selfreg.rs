@@ -572,10 +572,11 @@ impl Selfreg {
                                 ..
                             },
                         ..
-                    }) = &command
-                        && precedent.machine_condition.is_some()
-                    {
-                        return Err(Error::MachineCondition);
+                    }) = &command {
+                        focus::validate_precedent_text(&precedent.text)?;
+                        if precedent.machine_condition.is_some() {
+                            return Err(Error::MachineCondition);
+                        }
                     }
                     ctdp::decide(&current.ctdp, &command, context)
                         .map_err(|source| Error::Ctdp { source })?
@@ -591,6 +592,7 @@ impl Selfreg {
                     else {
                         return Err(Error::MachineCondition);
                     };
+                    focus::validate_precedent_text(&precedent.text)?;
                     if precedent.machine_condition.is_some() {
                         return Err(Error::MachineCondition);
                     }

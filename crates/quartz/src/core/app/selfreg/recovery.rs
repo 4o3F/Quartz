@@ -30,17 +30,21 @@ fn bootstrap(snapshot: &mut Snapshot, row: &StoredDefinition) -> Result<(), Erro
         .parse()
         .map_err(|_| storage::Error::InvalidRecord)?;
     match &row.definition {
-        Definition::Chain(_) | Definition::Reservation(_) => {
-            let action = match &row.definition {
-                Definition::Chain(d) => ctdp::UserAction::CreateChain(d.clone()),
-                Definition::Reservation(d) => ctdp::UserAction::CreateReservation(d.clone()),
-                _ => return Err(storage::Error::InvalidRecord.into()),
-            };
+        Definition::Reservation(definition) => snapshot
+            .ctdp
+            .restore_reservation_definition(
+                definition.clone(),
+                1,
+                0,
+                ctdp::DefinitionStatus::Active,
+            )
+            .map_err(|source| Error::Ctdp { source })?,
+        Definition::Chain(definition) => {
             let events = ctdp::decide(
                 &snapshot.ctdp,
                 &ctdp::Command::User(ctdp::UserCommand {
                     request_uuid: request,
-                    action,
+                    action: ctdp::UserAction::CreateChain(definition.clone()),
                 }),
                 &ctx,
             )

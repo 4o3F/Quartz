@@ -570,6 +570,73 @@ fn transaction_failure_rolls_back_objects_events_requests_and_cache() {
 }
 
 #[test]
+fn precedent_text_limit_applies_to_text_and_machine_writes() {
+    for machine in [false, true] {
+        let mut fixture = Fixture::new();
+        fixture.setup_running();
+        let target = fixture.report(3);
+        let mut request = fixture.request(ctdp::UserAction::JudgeAllow {
+            target,
+            precedent: ctdp::PrecedentChoice::New(ctdp::Precedent {
+                id: ctdp::PrecedentId::new(uuid(900)),
+                text: "界".repeat(2001),
+                machine_condition: None,
+            }),
+        });
+        if machine {
+            let Command::Ctdp(ctdp::Command::User(command)) = request.command else {
+                panic!("user command");
+            };
+            request.command = Command::AllowWithRule {
+                command,
+                rule: Box::new(machine_rule()),
+            };
+        }
+        let before = fixture.service.snapshot().expect("before");
+        let tables = ["protocol_events", "protocol_requests", "rule_set_versions"];
+        let counts = tables.map(|table| count(&mut fixture.connection, table));
+        let error = fixture
+            .handle(request.clone(), 4)
+            .expect_err("overlong text");
+        assert_eq!(
+            crate::ipc::selfreg::focus::protocol_error(error),
+            quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::BadRequest)
+        );
+        assert_eq!(before, fixture.service.snapshot().expect("unchanged"));
+        assert_eq!(
+            counts,
+            tables.map(|table| count(&mut fixture.connection, table))
+        );
+        let command = match &mut request.command {
+            Command::Ctdp(ctdp::Command::User(command))
+            | Command::AllowWithRule { command, .. } => command,
+            _ => panic!("user judgment"),
+        };
+        let ctdp::UserAction::JudgeAllow {
+            precedent: ctdp::PrecedentChoice::New(precedent),
+            ..
+        } = &mut command.action
+        else {
+            panic!("new precedent");
+        };
+        precedent.text.pop();
+        fixture.handle(request, 4).expect("2000 Unicode characters");
+        let after = fixture.service.snapshot().expect("after");
+        assert_eq!(
+            after.ctdp.precedents(&object(1)).expect("precedents")[0]
+                .precedent
+                .text,
+            "界".repeat(2000)
+        );
+        fixture
+            .service
+            .rebuild(&mut fixture.connection)
+            .expect("rebuild");
+        assert_eq!(after, fixture.service.snapshot().expect("rebuilt"));
+    }
+}
+
+#[test]
 fn machine_precedent_and_judgment_commit_and_rollback_together() {
     let mut fixture = Fixture::new();
     fixture.setup_running();

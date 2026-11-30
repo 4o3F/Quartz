@@ -1061,6 +1061,125 @@ fn missing_creation_and_definition_events_keep_latest_configuration_and_archived
 }
 
 #[test]
+fn deleted_reservation_creation_recovers_under_an_archived_chain() {
+    let mut h = Harness::new(Enablement::Enabled);
+    h.user(ctdp::UserAction::CreateChain(chain(1)));
+    h.at += 86_400_000;
+    h.user(ctdp::UserAction::CreateReservation(
+        ctdp::ReservationDefinition::new(object(2), object(1)),
+    ));
+    let day = ctx(h.at).logical_day;
+    h.at += 86_400_000;
+    h.user(ctdp::UserAction::ArchiveChain(object(1)));
+    let before = h.service.snapshot().expect("before deletion");
+    h.data
+        .store
+        .delete_range(
+            quartz_domain::facts::QueryRange {
+                start: day.start.get(),
+                end: day.end.get(),
+            },
+            UtcInstant::try_from(h.at).expect("now"),
+        )
+        .expect("delete reservation creation day");
+    h.data
+        .store
+        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+        .expect("rebuild under archived parent");
+    let rebuilt = h.service.snapshot().expect("rebuilt");
+    assert_eq!(rebuilt.ctdp, before.ctdp);
+    assert_eq!(
+        rebuilt.ctdp.chains()[&object(1)].status,
+        ctdp::DefinitionStatus::Archived
+    );
+    assert!(rebuilt.incomplete.contains(&object(2)));
+    let reloaded = h
+        .data
+        .store
+        .with_selfreg_writer(Selfreg::load)
+        .expect("startup load");
+    assert_eq!(rebuilt, reloaded.snapshot().expect("reloaded"));
+}
+
+#[test]
+fn deleted_extinguish_events_mark_all_descendants_history_incomplete() {
+    for settlement in [false, true] {
+        let mut h = Harness::new(Enablement::Enabled);
+        for n in 10..=13 {
+            h.policy(rsip::UserAction::Create(definition(n)));
+        }
+        for (n, parent) in [(10, None), (11, Some(10)), (12, Some(11))] {
+            h.at += 86_400_000;
+            h.policy(rsip::UserAction::Light {
+                policy: object(n),
+                parent: parent.map(object),
+            });
+        }
+        let settled_day = logical_day(&ctx(h.at));
+        h.at += 86_400_000;
+        if settlement {
+            h.policy(rsip::UserAction::Settle {
+                policy: object(10),
+                day: settled_day,
+                decision: rsip::SettlementDecision::Unsatisfied {
+                    action: rsip::UnmetAction::Extinguish,
+                },
+            });
+        } else {
+            let preview = h
+                .service
+                .snapshot()
+                .expect("snapshot")
+                .rsip
+                .preview_extinguish(&object(10))
+                .expect("preview");
+            h.policy(rsip::UserAction::Extinguish(preview));
+        }
+        assert!(
+            h.service
+                .snapshot()
+                .expect("extinguished")
+                .rsip
+                .tree()
+                .is_empty()
+        );
+        let day = ctx(h.at).logical_day;
+        h.data
+            .store
+            .delete_range(
+                quartz_domain::facts::QueryRange {
+                    start: day.start.get(),
+                    end: day.end.get(),
+                },
+                UtcInstant::try_from(day.end.get()).expect("now"),
+            )
+            .expect("delete extinguish day");
+        h.data
+            .store
+            .with_selfreg_writer(|conn| h.service.rebuild(conn))
+            .expect("rebuild");
+        let snapshot = h.service.snapshot().expect("snapshot");
+        assert_eq!(
+            snapshot.incomplete,
+            std::collections::BTreeSet::from([object(10), object(11), object(12)]),
+            "settlement: {settlement}"
+        );
+        for n in 10..=12 {
+            assert!(
+                !snapshot.operable(&object(n)),
+                "policy {n}, settlement: {settlement}"
+            );
+        }
+        assert!(snapshot.operable(&object(13)));
+        h.data
+            .store
+            .with_selfreg_writer(|conn| h.service.rebuild(conn))
+            .expect("repeat rebuild");
+        assert_eq!(snapshot, h.service.snapshot().expect("same snapshot"));
+    }
+}
+
+#[test]
 fn deleted_policy_activation_is_unknown_while_other_policy_definitions_survive() {
     let mut h = Harness::new(Enablement::Enabled);
     h.at += 10000;

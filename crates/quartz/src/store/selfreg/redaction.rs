@@ -21,6 +21,21 @@ pub(crate) fn delete_range(
 
     let ids: BTreeSet<_> = rows.iter().filter_map(|r| r.id).collect();
     let mut objects: BTreeSet<_> = rows.iter().map(|r| r.object_id).collect();
+    for row in &rows {
+        let policies = match decode::<Event>(&row.payload)? {
+            Event::Rsip(
+                rsip::Event::PoliciesExtinguished { policies, .. }
+                | rsip::Event::PolicySettled {
+                    extinguished: policies,
+                    ..
+                },
+            ) => policies,
+            _ => Vec::new(),
+        };
+        for policy in policies {
+            objects.insert(object_id(connection, &policy)?);
+        }
+    }
     let affected = !objects.is_empty();
     if objects.is_empty()
         && let Some(id) = protocol_objects::table

@@ -266,6 +266,85 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
 }
 
 #[tokio::test]
+async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(1000));
+    let status = StatusPublisher::new(wire::InstanceId("precedent-limit".to_owned()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(focus_port(data.clone(), clock), &status, &database),
+        ui(),
+    )
+    .await;
+    let suspect = report(&mut client, &data, 960).await;
+    let before = version(&data);
+    for condition in [None, Some(machine())] {
+        let mut candidate = precedent(condition);
+        candidate["text"] = json!("界".repeat(2001));
+        rejected(
+            rpc(
+                &mut client,
+                961,
+                wire::Op::FocusPreviewAllow,
+                json!({
+                    "expected_version":before,"suspect":suspect,
+                    "precedent":candidate,"scope":"application"
+                }),
+            )
+            .await,
+            wire::ErrorKind::BadRequest,
+        );
+        rejected(
+            rpc(
+                &mut client,
+                962,
+                wire::Op::FocusJudgeAllow,
+                json!({
+                    "request_uuid":request(962),"expected_version":before,
+                    "suspect":suspect,"precedent":candidate,"scope":"application"
+                }),
+            )
+            .await,
+            wire::ErrorKind::BadRequest,
+        );
+        assert_eq!(version(&data), before);
+    }
+    let mut candidate = precedent(None);
+    candidate["text"] = json!("界".repeat(2000));
+    let response = ok(rpc(
+        &mut client,
+        963,
+        wire::Op::FocusPreviewAllow,
+        json!({
+            "expected_version":before,"suspect":suspect,
+            "precedent":candidate,"scope":"text_only"
+        }),
+    )
+    .await);
+    assert_eq!(response["text"], candidate["text"]);
+    execute(
+        &mut client,
+        &data,
+        964,
+        wire::Op::FocusJudgeAllow,
+        json!({
+            "suspect":suspect,"precedent":candidate,"scope":"text_only",
+            "preview_token":response["token"]
+        }),
+    )
+    .await;
+    let state = ok(rpc(
+        &mut client,
+        965,
+        wire::Op::FocusGet,
+        json!({"object":id(1)}),
+    )
+    .await);
+    assert_eq!(state["state"]["precedents"][0]["text"], candidate["text"]);
+    assert_eq!(state["state"]["pending"], json!([]));
+}
+
+#[tokio::test]
 async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() {
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));

@@ -19,6 +19,15 @@ use std::{
     time::Duration,
 };
 
+const MAX_PRECEDENT_TEXT_CHARS: usize = 2000;
+
+pub(super) fn validate_precedent_text(text: &str) -> Result<(), Error> {
+    if text.chars().count() > MAX_PRECEDENT_TEXT_CHARS {
+        return Err(reject());
+    }
+    Ok(())
+}
+
 fn reject() -> Error {
     Error::Focus {
         kind: wire::ErrorKind::BadRequest,
@@ -422,6 +431,7 @@ impl Selfreg {
                         text,
                         machine_condition,
                     } => {
+                        validate_precedent_text(text.as_str())?;
                         let precedent = ctdp::PrecedentChoice::New(ctdp::Precedent {
                             id: ctdp::PrecedentId::new(
                                 id.to_string().parse().map_err(|_| reject())?,
@@ -488,13 +498,16 @@ impl Selfreg {
                 text,
                 machine_condition,
                 ..
-            } => (
-                text.as_str().to_owned(),
-                machine_condition
-                    .as_ref()
-                    .map(|c| machine(c, &rules, target.generation))
-                    .transpose()?,
-            ),
+            } => {
+                validate_precedent_text(text.as_str())?;
+                (
+                    text.as_str().to_owned(),
+                    machine_condition
+                        .as_ref()
+                        .map(|c| machine(c, &rules, target.generation))
+                        .transpose()?,
+                )
+            }
             wire::PrecedentChoice::Existing { id } => {
                 let records = current
                     .ctdp

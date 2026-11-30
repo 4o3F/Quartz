@@ -229,6 +229,18 @@ impl DatabaseLoop {
                     .map(|publication| (publication.snapshot, intent)),
                 Err(selfreg::Error::NotDue) => Some((snapshot, SelfregIntent::Snapshot)),
                 Err(selfreg::Error::StaleDeadline | selfreg::Error::Disabled) => None,
+                Err(
+                    selfreg::Error::HistoryIncomplete
+                    | selfreg::Error::RequestDeleted
+                    | selfreg::Error::Ctdp {
+                        source:
+                            quartz_protocols::ctdp::Error::Archived
+                            | quartz_protocols::ctdp::Error::UnknownObject,
+                    },
+                ) => {
+                    tracing::info!(object = %deadline.uuid, "discarded selfreg deadline for an unavailable object");
+                    None
+                }
                 Err(source) => {
                     return Err(RunDatabaseLoopError::Selfreg {
                         source: Box::new(source),
@@ -1801,6 +1813,158 @@ mod tests {
                 last: FactId::new(41)
             }
         );
+    }
+
+    #[test]
+    fn selfreg_reservation_deadline_is_dropped_after_history_deletion() {
+        use super::super::{SelfregAction, selfreg};
+        use quartz_protocols::{
+            ctdp,
+            signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis},
+        };
+
+        let mut fixture = Fixture::new();
+        let db = &mut fixture.database;
+        db.store
+            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .expect("enable");
+        db.sync_selfreg().expect("load");
+        let chain: ObjectId = "00000000-0000-0000-0000-000000000001"
+            .parse()
+            .expect("chain");
+        let reservation: ObjectId = "00000000-0000-0000-0000-000000000002"
+            .parse()
+            .expect("reservation");
+        for (index, action) in [
+            ctdp::UserAction::CreateChain(ctdp::ChainDefinition {
+                version: 1,
+                id: chain.clone(),
+                name: "Desk".to_owned(),
+                marker: "Desk".to_owned(),
+                task: ctdp::TaskSpec::Open,
+                observability: ctdp::Observability::OnComputer,
+                default_unit_type: None,
+                hierarchy: None,
+                monitor: Default::default(),
+            }),
+            ctdp::UserAction::CreateReservation(ctdp::ReservationDefinition::new(
+                reservation.clone(),
+                chain.clone(),
+            )),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = index as i64 * 86_400_000;
+            db.clock = Arc::new(TestClock(Timestamp {
+                utc: UtcInstant::try_from(at).expect("UTC"),
+                mono: MonoInstant::from_millis(at as u64),
+            }));
+            let uuid: RequestId = format!("00000000-0000-0000-0000-{:012x}", index + 10)
+                .parse()
+                .expect("request");
+            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+                uuid: uuid.clone(),
+                expected_version: index as i64,
+                command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+                    request_uuid: uuid,
+                    action,
+                })),
+            })))
+            .expect("definition");
+        }
+        let at = 2 * 86_400_000;
+        db.clock = Arc::new(TestClock(Timestamp {
+            utc: UtcInstant::try_from(at).expect("UTC"),
+            mono: MonoInstant::from_millis(at as u64),
+        }));
+        let uuid: RequestId = "00000000-0000-0000-0000-000000000020"
+            .parse()
+            .expect("request");
+        db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+            uuid: uuid.clone(),
+            expected_version: 2,
+            command: selfreg::Command::Ctdp(ctdp::Command::Signal(Signal {
+                source: SignalSource::User,
+                kind: SignalKind::Reserve { count: None },
+                object: Some(reservation.clone()),
+                at: UtcMillis::new(at),
+                request_uuid: uuid,
+                evidence: Evidence::None,
+            })),
+        })))
+        .expect("reserve");
+        let service = db.selfreg.as_ref().expect("service");
+        let queued = db
+            .store
+            .with_selfreg_writer(|connection| service.deadlines(connection))
+            .expect("queued deadlines");
+        assert_eq!(queued.len(), 1);
+        let expiry = queued[0].clone();
+        let now = UtcInstant::try_from(expiry.at.get() + 1).expect("now");
+        db.store
+            .delete_range(
+                quartz_domain::facts::QueryRange {
+                    start: 86_400_000,
+                    end: 2 * 86_400_000,
+                },
+                now,
+            )
+            .expect("delete reservation creation day");
+        let service = db.selfreg.as_mut().expect("service");
+        db.store
+            .with_selfreg_writer(|connection| service.rebuild(connection))
+            .expect("rebuild");
+        let before = service.snapshot().expect("before callback");
+        assert!(expiry.is_current(&before.ctdp));
+        assert!(!before.operable(&reservation));
+        db.clock = Arc::new(TestClock(Timestamp {
+            utc: now,
+            mono: MonoInstant::from_millis(now.get().as_millisecond() as u64),
+        }));
+        db.deadline_commands(queued)
+            .expect("discard expired callback without stopping database worker");
+        let after = db
+            .selfreg
+            .as_ref()
+            .expect("service")
+            .snapshot()
+            .expect("after callback");
+        assert_eq!(after, before);
+        assert!(
+            after
+                .ctdp
+                .pending(&reservation)
+                .expect("pending")
+                .is_empty()
+        );
+        assert!(
+            db.store
+                .with_selfreg_writer(|connection| crate::store::selfreg::request(
+                    connection,
+                    &expiry.request_uuid()
+                ))
+                .expect("receipt lookup")
+                .is_none()
+        );
+        db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+            uuid: "00000000-0000-0000-0000-000000000030"
+                .parse()
+                .expect("request"),
+            expected_version: after.last_event_id,
+            command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+                request_uuid: "00000000-0000-0000-0000-000000000030"
+                    .parse()
+                    .expect("request"),
+                action: ctdp::UserAction::CreateReservation(ctdp::ReservationDefinition::new(
+                    "00000000-0000-0000-0000-000000000003"
+                        .parse()
+                        .expect("new reservation"),
+                    chain,
+                )),
+            })),
+        })))
+        .expect("database accepts the next command");
     }
 
     #[test]

@@ -1113,10 +1113,21 @@ impl State {
         if revision == 0 || !self.chains.contains_key(&definition.target_chain) {
             return Err(Error::InvalidDefinition);
         }
+        if self.chains.contains_key(&definition.id) {
+            return Err(Error::ObjectExists);
+        }
         let reservation = self
             .reservations
-            .get_mut(&definition.id)
-            .ok_or(Error::UnknownObject)?;
+            .entry(definition.id.clone())
+            .or_insert_with(|| ReservationState {
+                definition: definition.clone(),
+                configuration_version: revision,
+                status,
+                nodes: 0,
+                generation,
+                last_generation: 0,
+                phase: ReservationPhase::Ready,
+            });
         if reservation.generation < generation {
             reservation.generation = generation;
             reservation.nodes = 0;
