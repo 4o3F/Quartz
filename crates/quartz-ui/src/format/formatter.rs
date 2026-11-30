@@ -404,6 +404,49 @@ impl Formatter {
         }
     }
 
+    /// Localizes built-in identities while retaining user-supplied names.
+    pub(crate) fn rule_set_name(self, key: &str, name: &str) -> String {
+        match key {
+            "builtin.classification" => self.text(Msg::RulesBuiltinClassification),
+            "builtin.extraction" => self.text(Msg::RulesBuiltinExtraction),
+            "builtin.privacy" => self.text(Msg::RulesBuiltinPrivacy),
+            _ => name.to_owned(),
+        }
+    }
+
+    /// Names the target of an override; unknown targets retain their exact identity.
+    pub(crate) fn rule_target_name(self, target: &str) -> String {
+        if target == "builtin.classification/notes-app" {
+            self.text_with(Msg::RulesBuiltinTarget, &[Arg::Name.with("Notes apps")])
+        } else {
+            target.to_owned()
+        }
+    }
+
+    /// Returns a readable field, its raw identifier, and the operator for a condition row.
+    pub(crate) fn readable_rule_condition(self, item: &ConditionItem) -> (String, String, String) {
+        use quartz_protocol::{RuleField, RuleOperator};
+        let raw = rule_field_str(item.field).to_owned();
+        let field = match item.field {
+            RuleField::Domain => self.text(Msg::RulesFieldDomain),
+            RuleField::ExeName => self.text(Msg::RulesFieldApp),
+            _ => raw.clone(),
+        };
+        let op = self.text(match item.op {
+            RuleOperator::Equals => Msg::RulesOpEquals,
+            RuleOperator::Contains => Msg::RulesOpContains,
+            RuleOperator::StartsWith => Msg::RulesOpStarts,
+            RuleOperator::EndsWith | RuleOperator::DomainSuffix => Msg::RulesOpEnds,
+            RuleOperator::Regex => Msg::RulesOpRegex,
+        });
+        let op = if item.polarity == ConditionPolarity::Negated {
+            self.text_with(Msg::RulesEntryNotCondition, &[Arg::Condition.with(&op)])
+        } else {
+            op
+        };
+        (field, raw, op)
+    }
+
     /// Summarizes a rule entry's matching conditions and effect for display in the detail list.
     #[must_use]
     pub(crate) fn entry_condition_summary(
@@ -499,6 +542,17 @@ impl Formatter {
         self,
         diagnostic: &quartz_protocol::RuleDiagnostic,
     ) -> String {
+        if diagnostic.code == "E-RULE-FIELD"
+            && diagnostic
+                .params
+                .get("field")
+                .is_some_and(|field| field == "web.domian")
+        {
+            return self.text_with(
+                Msg::RulesDiagFieldSuggestion,
+                &[Arg::Field.with("web.domian")],
+            );
+        }
         let params_text = format_diagnostic_params(&diagnostic.params);
         let msg = match DiagnosticCodeKind::parse(&diagnostic.code) {
             DiagnosticCodeKind::Format => Msg::RulesDiagFormat,
@@ -1095,6 +1149,38 @@ mod tests {
     }
 
     #[test]
+    fn built_in_rule_set_and_override_names_follow_the_interface_language() {
+        for (key, zh, en) in [
+            (
+                "builtin.classification",
+                "内置分类",
+                "Built-in classification",
+            ),
+            ("builtin.extraction", "内置提取", "Built-in extraction"),
+            ("builtin.privacy", "内置隐私", "Built-in privacy"),
+        ] {
+            assert_eq!(ZH.rule_set_name(key, en), zh);
+            assert_eq!(EN.rule_set_name(key, en), en);
+        }
+        assert_eq!(
+            ZH.rule_set_name("user.study-sites", "Study sites"),
+            "Study sites"
+        );
+        assert_eq!(
+            ZH.rule_target_name("builtin.classification/notes-app"),
+            "内置 Notes apps"
+        );
+        assert_eq!(
+            EN.rule_target_name("builtin.classification/notes-app"),
+            "Built-in Notes apps"
+        );
+        assert_eq!(
+            ZH.rule_target_name("user.custom/unknown"),
+            "user.custom/unknown"
+        );
+    }
+
+    #[test]
     fn rule_diagnostics_and_preview_outputs_format_known_unknown_and_hidden_cases() {
         let known = quartz_protocol::RuleDiagnostic {
             code: "E-RULE-FIELD".to_owned(),
@@ -1104,6 +1190,34 @@ mod tests {
         };
         assert!(!ZH.rule_diagnostic_message(&known).is_empty());
         assert!(!EN.rule_diagnostic_message(&known).is_empty());
+        let mut typo = known.clone();
+        typo.params.insert("field".into(), "web.domian".into());
+        assert_eq!(
+            ZH.rule_diagnostic_message(&typo),
+            "字段未知：web.domian。是否想写 web.domain？"
+        );
+        assert!(
+            EN.rule_diagnostic_message(&typo)
+                .contains("Did you mean web.domain?")
+        );
+        let condition = ConditionItem {
+            field: quartz_protocol::RuleField::Domain,
+            op: quartz_protocol::RuleOperator::DomainSuffix,
+            value: "docs.example".into(),
+            polarity: ConditionPolarity::Positive,
+        };
+        assert_eq!(
+            ZH.readable_rule_condition(&condition),
+            ("网站域名".into(), "web.domain".into(), "以…结尾".into())
+        );
+        assert_eq!(
+            EN.readable_rule_condition(&condition),
+            (
+                "Website domain".into(),
+                "web.domain".into(),
+                "ends with".into()
+            )
+        );
 
         let mut params = std::collections::BTreeMap::new();
         params.insert("detail".to_owned(), "custom_server_hint".to_owned());

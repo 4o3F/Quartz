@@ -188,6 +188,39 @@ impl Widgets<'_> {
     }
 
     /// `InfoBar` uses one wrapping body row with optional title, actions and dismiss control.
+    /// InfoBar chrome around structured content such as stacked validation diagnostics.
+    pub(crate) fn info_bar_custom(
+        &self,
+        style: InfoBarStyle,
+        content: impl gpui_kit::IntoElement,
+    ) -> Div {
+        let colors = self.info_bar_colors(style);
+        div()
+            .flex()
+            .items_start()
+            .gap(self.metrics.space.m)
+            .p(self.metrics.space.l)
+            .min_w(px(0.))
+            .w_full()
+            .rounded(self.metrics.radius.control)
+            .border(self.metrics.layout.divider)
+            .border_color(colors.border)
+            .bg(colors.background)
+            .text_color(colors.foreground)
+            .child(
+                div()
+                    .pt(self.metrics.space.xxs)
+                    .flex_shrink_0()
+                    .child(self.variant_icon(
+                        IconName::CircleAlert,
+                        Density::Standard,
+                        colors.icon,
+                        super::IconVariant::Selected,
+                    )),
+            )
+            .child(div().flex_1().min_w(px(0.)).child(content))
+    }
+
     pub(crate) fn info_bar(
         &self,
         options: InfoBarOptions<'_>,

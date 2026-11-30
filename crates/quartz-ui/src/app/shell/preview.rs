@@ -84,6 +84,8 @@ pub(super) struct PreviewDay {
     pub failure: Option<LoadDataError>,
     pub timeline_overlay: Option<PreviewTimelineOverlay>,
     pub settings_section: SettingsPreviewSection,
+    pub rules_conflict: bool,
+    pub unclassified_partial: Option<crate::model::UnclassifiedList>,
 }
 
 /// The web design supplies independent overview totals and timeline intervals.
@@ -317,6 +319,36 @@ impl AppShell {
             }
             PreviewState::RulesCategories => {
                 self.configure_rules_categories_preview(window, cx);
+                self.rules.close_category_editor();
+            }
+            PreviewState::RulesCategoryEdit => {
+                self.load_fixture_rules_and_categories();
+                self.rules.set_active_tab(RulesTab::Categories);
+                self.rules.toggle_archived_visibility();
+                self.rules
+                    .begin_edit_category(&parse_uuid(CAT_RESEARCH_UUID));
+                self.sync_category_name_input("Research", String::new(), window, cx);
+            }
+            PreviewState::RulesConflict => {
+                self.configure_rules_preview();
+            }
+            PreviewState::RulesLoadFailed => {
+                self.load_fixture_rules_and_categories();
+                if let RulesEffect::LoadTree { generation } = self.rules.reload_tree() {
+                    let _ = self.rules.apply_tree_loaded(
+                        generation,
+                        Err(LoadDataError::from(
+                            crate::link::RequestCoreError::Disconnected,
+                        )),
+                    );
+                }
+            }
+            PreviewState::RulesDetailFailed => {
+                self.load_fixture_rules_and_categories();
+                if let RulesEffect::LoadDetail { generation, .. } = self.rules.open_selected() {
+                    self.rules
+                        .apply_detail_loaded(generation, Err(LoadDataError::InvalidData));
+                }
             }
             PreviewState::RuleEditor => {
                 self.configure_rule_editor_preview(false, selected);
@@ -405,6 +437,10 @@ impl AppShell {
         }
 
         self.preview = Some(PreviewDay {
+            rules_conflict: state == PreviewState::RulesConflict,
+            unclassified_partial: (state == PreviewState::Progress).then(|| {
+                crate::model::UnclassifiedList::from_protocol(fixture_unclassified_response())
+            }),
             overview: redesign_overview(&self.day),
             snapshot: StateSnapshot {
                 ui_resident: wire::ResidentEnabled::Disabled,
@@ -599,10 +635,7 @@ impl AppShell {
                             line: 16,
                             column: 13,
                         }),
-                        params: BTreeMap::from([(
-                            "field".to_owned(),
-                            "app.unknown_field".to_owned(),
-                        )]),
+                        params: BTreeMap::from([("field".to_owned(), "web.domian".to_owned())]),
                     }],
                     truncated: false,
                 }),
@@ -1093,6 +1126,20 @@ fn category_ref_learning() -> wire::CategoryRef {
     }
 }
 
+fn category_ref_entertainment() -> wire::CategoryRef {
+    wire::CategoryRef::Classified {
+        category: wire::Category {
+            id: wire::CategoryId(4),
+            uuid: wire::CategoryUuid(CAT_ENTERTAIN_UUID.into()),
+            builtin_key: Some(wire::BuiltinCategory::Entertainment),
+            name: None,
+            color: "cat.13".into(),
+            tendency: wire::CategoryTendency::Distraction,
+        }
+        .into(),
+    }
+}
+
 fn fixture_categories_response() -> wire::CategoriesListResponse {
     wire::CategoriesListResponse {
         entities: vec![
@@ -1215,7 +1262,7 @@ fn fixture_rule_tree_responses() -> Vec<wire::RuleSetsTreeResponse> {
                     counts: wire::RuleSetCounts {
                         added: 2,
                         overridden: 1,
-                        disabled: 0,
+                        disabled: 1,
                     },
                     warnings: Vec::new(),
                 },
@@ -1284,7 +1331,7 @@ fn fixture_rule_tree_responses() -> Vec<wire::RuleSetsTreeResponse> {
 }
 
 fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
-    wire::RuleSetsGetResponse {
+    let mut response = wire::RuleSetsGetResponse {
         key: PREVIEW_USER_SET_KEY.to_owned(),
         name: "Study sites".to_owned(),
         version: PREVIEW_USER_SET_VERSION,
@@ -1324,10 +1371,10 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                 state: wire::RuleEntryState::Effective,
             },
             wire::RuleSetEntry {
-                entry_kind: wire::RuleEntryKind::Rule,
+                entry_kind: wire::RuleEntryKind::Override,
                 content: wire::RuleEntryContent {
                     id: Some("notes-app".to_owned()),
-                    target: None,
+                    target: Some("builtin.classification/notes-app".into()),
                     reason: None,
                     label: Some("Notes workspace".to_owned()),
                     priority: Some(55),
@@ -1335,12 +1382,12 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                     languages: None,
                     verified: None,
                     label_key: None,
-                    category: Some(parse_uuid(CAT_DEV_UUID)),
+                    category: Some(parse_uuid(CAT_LEARN_UUID)),
                     r#match: Some(wire::RuleMatch::All),
                     when: Some(vec![wire::RuleCondition {
                         field: wire::RuleField::ExeName,
                         op: wire::RuleOperator::Equals,
-                        value: "notes-app.exe".to_owned(),
+                        value: "obsidian.exe".to_owned(),
                         case_sensitive: false,
                         negate: false,
                     }]),
@@ -1357,49 +1404,84 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                 state: wire::RuleEntryState::Effective,
             },
             wire::RuleSetEntry {
-                entry_kind: wire::RuleEntryKind::Override,
+                entry_kind: wire::RuleEntryKind::Rule,
                 content: wire::RuleEntryContent {
-                    id: None,
-                    target: Some("builtin.classification/browser-video".to_owned()),
+                    id: Some("study-video".into()),
+                    target: None,
                     reason: None,
                     label: Some("Study video portals".to_owned()),
-                    priority: Some(70),
+                    priority: Some(50),
                     detector: None,
                     languages: None,
                     verified: None,
                     label_key: None,
                     category: Some(parse_uuid(CAT_LEARN_UUID)),
-                    r#match: Some(wire::RuleMatch::All),
-                    when: Some(vec![wire::RuleCondition {
-                        field: wire::RuleField::Domain,
-                        op: wire::RuleOperator::Equals,
-                        value: "lectures.example".to_owned(),
-                        case_sensitive: false,
-                        negate: false,
-                    }]),
+                    r#match: Some(wire::RuleMatch::Any),
+                    when: Some(vec![
+                        wire::RuleCondition {
+                            field: wire::RuleField::Domain,
+                            op: wire::RuleOperator::DomainSuffix,
+                            value: "coursera.org".to_owned(),
+                            case_sensitive: false,
+                            negate: false,
+                        },
+                        wire::RuleCondition {
+                            field: wire::RuleField::Domain,
+                            op: wire::RuleOperator::DomainSuffix,
+                            value: "edx.org".into(),
+                            case_sensitive: false,
+                            negate: false,
+                        },
+                    ]),
                     app: None,
                     pattern: None,
                     window_title: None,
                     web: None,
                 },
-                provenance: vec![
-                    wire::RuleProvenance {
-                        key: "builtin.classification".to_owned(),
-                        version: 1,
-                        id: "browser-video".to_owned(),
-                    },
-                    wire::RuleProvenance {
-                        key: PREVIEW_USER_SET_KEY.to_owned(),
-                        version: PREVIEW_USER_SET_VERSION,
-                        id: "browser-video".to_owned(),
-                    },
-                ],
+                provenance: vec![wire::RuleProvenance {
+                    key: PREVIEW_USER_SET_KEY.into(),
+                    version: PREVIEW_USER_SET_VERSION,
+                    id: "study-video".into(),
+                }],
                 state: wire::RuleEntryState::Effective,
             },
         ],
         versions: wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
         truncated: false,
+    };
+    if let Some(mut disabled) = response.entries.first().cloned() {
+        disabled.entry_kind = wire::RuleEntryKind::Disable;
+        disabled.state = wire::RuleEntryState::Disabled;
+        disabled.content.id = None;
+        disabled.content.target = Some("builtin.classification/browser-video".into());
+        disabled.content.label = Some("Video sites".into());
+        disabled.content.priority = Some(40);
+        disabled.content.when = Some(vec![
+            wire::RuleCondition {
+                field: wire::RuleField::Domain,
+                op: wire::RuleOperator::Equals,
+                value: "bilibili.com".into(),
+                case_sensitive: false,
+                negate: false,
+            },
+            wire::RuleCondition {
+                field: wire::RuleField::Domain,
+                op: wire::RuleOperator::Equals,
+                value: "youtube.com".into(),
+                case_sensitive: false,
+                negate: false,
+            },
+        ]);
+        disabled.content.r#match = Some(wire::RuleMatch::Any);
+        disabled.content.category = Some(parse_uuid(CAT_ENTERTAIN_UUID));
+        disabled.provenance = vec![wire::RuleProvenance {
+            key: "builtin.classification".into(),
+            version: 1,
+            id: "browser-video".into(),
+        }];
+        response.entries.push(disabled);
     }
+    response
 }
 
 fn fixture_rule_editor_invalid_text() -> String {
@@ -1418,7 +1500,7 @@ category = "builtin:learning"
 priority = 60
 match = "all"
 when = [
-  { field = "app.unknown_field", op = "equals", value = "docs.example" },
+  { field = "web.domian", op = "equals", value = "docs.example" },
 ]
 "#
     .to_owned()
@@ -1450,7 +1532,7 @@ category = "builtin:development"
 priority = 55
 match = "all"
 when = [
-  { field = "app.exe_name", op = "equals", value = "notes-app.exe" },
+  { field = "app.exe_name", op = "equals", value = "obsidian.exe" },
 ]
 "#
     .to_owned()
@@ -1461,55 +1543,53 @@ fn fixture_rule_preview_response(day_start: i64) -> wire::RulesPreviewResponse {
         rules: vec![
             wire::RulePreviewStatistics {
                 rule: "user.study-sites/docs-site".to_owned(),
-                matched_count: 14,
+                matched_count: 41,
                 matched_ms: 30 * MINUTE_MS,
                 effective_ms: 30 * MINUTE_MS,
             },
             wire::RulePreviewStatistics {
                 rule: "user.study-sites/notes-app".to_owned(),
-                matched_count: 8,
+                matched_count: 12,
                 matched_ms: 20 * MINUTE_MS,
                 effective_ms: 20 * MINUTE_MS,
+            },
+            wire::RulePreviewStatistics {
+                rule: "user.study-sites/study-video".into(),
+                matched_count: 3,
+                matched_ms: 5 * MINUTE_MS,
+                effective_ms: 5 * MINUTE_MS,
             },
         ],
         totals: wire::RulePreviewTotals {
             before: wire::RulePreviewSideTotals {
-                active_ms: 4 * HOUR_MS,
+                active_ms: 41 * HOUR_MS + 12 * MINUTE_MS,
                 categories: vec![
-                    wire::PreviewCategoryRank {
-                        category: category_ref_dev(),
-                        active_ms: 2 * HOUR_MS,
-                    },
                     wire::PreviewCategoryRank {
                         category: category_ref_learning(),
                         active_ms: HOUR_MS,
                     },
                     wire::PreviewCategoryRank {
-                        category: wire::CategoryRef::Unclassified,
-                        active_ms: HOUR_MS,
+                        category: category_ref_entertainment(),
+                        active_ms: 3 * HOUR_MS + 10 * MINUTE_MS,
                     },
                 ],
             },
             after: wire::RulePreviewSideTotals {
-                active_ms: 4 * HOUR_MS,
+                active_ms: 41 * HOUR_MS + 12 * MINUTE_MS,
                 categories: vec![
-                    wire::PreviewCategoryRank {
-                        category: category_ref_dev(),
-                        active_ms: 2 * HOUR_MS + 20 * MINUTE_MS,
-                    },
                     wire::PreviewCategoryRank {
                         category: category_ref_learning(),
                         active_ms: HOUR_MS + 30 * MINUTE_MS,
                     },
                     wire::PreviewCategoryRank {
-                        category: wire::CategoryRef::Unclassified,
-                        active_ms: 10 * MINUTE_MS,
+                        category: category_ref_entertainment(),
+                        active_ms: 2 * HOUR_MS + 40 * MINUTE_MS,
                     },
                 ],
             },
         },
-        document_change_count: 2,
-        further_hidden_count: 1,
+        document_change_count: 23,
+        further_hidden_count: 0,
         samples: vec![
             wire::RulePreviewSample {
                 start_utc_ms: day_start + 9 * HOUR_MS + 15 * MINUTE_MS,
@@ -1561,28 +1641,28 @@ fn fixture_unclassified_response() -> wire::QueryUnclassifiedResponse {
             wire::UnclassifiedItem {
                 entity: wire::WorkEntity::App {
                     id: wire::ApplicationId(21),
-                    exe_name: Some("draftstudio.exe".to_owned()),
-                    display_name: "Draft Studio".to_owned(),
+                    exe_name: Some("notion.exe".to_owned()),
+                    display_name: "Notion".to_owned(),
                 },
-                active_ms: 75 * MINUTE_MS,
+                active_ms: 80 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
             wire::UnclassifiedItem {
                 entity: wire::WorkEntity::App {
                     id: wire::ApplicationId(22),
-                    exe_name: Some("packetview.exe".to_owned()),
-                    display_name: "Packet Viewer".to_owned(),
+                    exe_name: Some("figma.exe".to_owned()),
+                    display_name: "Figma".to_owned(),
                 },
-                active_ms: 45 * MINUTE_MS,
+                active_ms: 55 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
             wire::UnclassifiedItem {
                 entity: wire::WorkEntity::App {
                     id: wire::ApplicationId(23),
-                    exe_name: Some("localwiki.exe".to_owned()),
-                    display_name: "Local Wiki".to_owned(),
+                    exe_name: Some("PotPlayerMini64.exe".to_owned()),
+                    display_name: "PotPlayer".to_owned(),
                 },
-                active_ms: 30 * MINUTE_MS,
+                active_ms: 40 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
             wire::UnclassifiedItem {
@@ -1591,16 +1671,34 @@ fn fixture_unclassified_response() -> wire::QueryUnclassifiedResponse {
                     exe_name: None,
                     display_name: String::new(),
                 },
-                active_ms: 18 * MINUTE_MS,
+                active_ms: 5 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
             wire::UnclassifiedItem {
                 entity: wire::WorkEntity::App {
                     id: wire::ApplicationId(25),
-                    exe_name: Some("calcpad.exe".to_owned()),
-                    display_name: "Calc Pad".to_owned(),
+                    exe_name: Some("7zFM.exe".to_owned()),
+                    display_name: "7-Zip".to_owned(),
                 },
-                active_ms: 9 * MINUTE_MS,
+                active_ms: 6 * MINUTE_MS,
+                sample_ranges: Vec::new(),
+            },
+            wire::UnclassifiedItem {
+                entity: wire::WorkEntity::App {
+                    id: wire::ApplicationId(26),
+                    exe_name: None,
+                    display_name: String::new(),
+                },
+                active_ms: 4 * MINUTE_MS,
+                sample_ranges: Vec::new(),
+            },
+            wire::UnclassifiedItem {
+                entity: wire::WorkEntity::App {
+                    id: wire::ApplicationId(27),
+                    exe_name: None,
+                    display_name: String::new(),
+                },
+                active_ms: 3 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
         ],
@@ -1995,7 +2093,19 @@ mod tests {
         let LoadState::Ready(detail) = page.detail_state() else {
             panic!("selected user set detail loaded");
         };
-        assert!(!detail.entries.is_empty());
+        assert_eq!(detail.entries.len(), 4);
+        assert!(
+            detail
+                .entries
+                .iter()
+                .any(|entry| entry.entry_kind == wire::RuleEntryKind::Override)
+        );
+        assert!(
+            detail
+                .entries
+                .iter()
+                .any(|entry| entry.state == wire::RuleEntryState::Disabled)
+        );
 
         let catalog = page.categories().expect("categories loaded");
         assert_eq!(catalog.archived_items().len(), 1);
@@ -2131,7 +2241,7 @@ mod tests {
                         }
         ));
 
-        // Unclassified queue: app grouping, 5 rows incl. 1 hidden, truncated false.
+        // Four visible applications and three protected applications render as five rows.
         let mut queue = UnclassifiedQueue::new();
         let UnclassifiedEffect::Query {
             range, generation, ..
@@ -2144,7 +2254,18 @@ mod tests {
         let LoadState::Ready(list) = queue.state() else {
             panic!("unclassified ready");
         };
-        assert_eq!(list.items.len(), 5);
+        assert_eq!(list.items.len(), 7);
+        let hidden: Vec<_> = list
+            .items
+            .iter()
+            .filter(|row| row.label == UnclassifiedEntityLabel::HiddenApp)
+            .collect();
+        assert_eq!(hidden.len(), 3);
+        assert_eq!(
+            hidden.iter().map(|row| row.active_ms).sum::<i64>(),
+            12 * MINUTE_MS
+        );
+
         assert!(!list.truncated);
         assert!(
             list.items

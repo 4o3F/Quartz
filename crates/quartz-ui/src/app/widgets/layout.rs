@@ -19,6 +19,7 @@ pub(crate) enum CompactPane {
 pub(crate) struct MasterDetailOptions {
     pub(crate) arrangement: ChartArrangement,
     pub(crate) compact: CompactPane,
+    pub(crate) master_width: f32,
 }
 
 impl Widgets<'_> {
@@ -53,13 +54,35 @@ impl Widgets<'_> {
         master: impl IntoElement,
         detail: impl IntoElement,
     ) -> Div {
-        self.dashboard_page(head, banners)
-            .child(self.master_detail_region(options.arrangement, options.compact, master, detail))
+        let region = if options.master_width == 340. {
+            self.master_detail_region(options.arrangement, options.compact, master, detail)
+        } else {
+            self.master_detail_region_with_width(
+                options.master_width,
+                options.arrangement,
+                options.compact,
+                master,
+                detail,
+            )
+        };
+        self.dashboard_page(head, banners).child(region)
     }
 
     /// `MasterDetailPage` pane region: 340 px master, or one pane below 720 effective px.
     pub(crate) fn master_detail_region(
         &self,
+        arrangement: ChartArrangement,
+        compact: CompactPane,
+        master: impl IntoElement,
+        detail: impl IntoElement,
+    ) -> Div {
+        self.master_detail_region_with_width(340., arrangement, compact, master, detail)
+    }
+
+    /// Uses the narrower master specified by the Rules editor design.
+    pub(crate) fn master_detail_region_with_width(
+        &self,
+        master_width: f32,
         arrangement: ChartArrangement,
         compact: CompactPane,
         master: impl IntoElement,
@@ -82,7 +105,7 @@ impl Widgets<'_> {
                         .flex()
                         .flex_col()
                         .gap(self.metrics.rhythm.card_gap)
-                        .w(px(340.))
+                        .w(px(master_width))
                         .flex_shrink_0()
                         .child(master),
                 )

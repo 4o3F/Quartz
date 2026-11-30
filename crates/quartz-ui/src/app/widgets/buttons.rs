@@ -182,6 +182,22 @@ impl Widgets<'_> {
         )
     }
 
+    /// Subtle action without a filled control background.
+    pub(crate) fn subtle_button(
+        &self,
+        id: impl Into<ElementId>,
+        density: Density,
+        content: ButtonContent,
+    ) -> Button {
+        self.button_in_state(
+            id,
+            density,
+            content,
+            ButtonStyle::Subtle,
+            ControlState::Rest,
+        )
+    }
+
     /// `IconBtn` defaults to subtle, with a square hit area matching its density.
     pub(crate) fn icon_button(
         &self,

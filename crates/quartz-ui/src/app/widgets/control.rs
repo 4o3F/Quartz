@@ -251,7 +251,7 @@ fn shadow_regions(viewport: Bounds<Pixels>, control: Bounds<Pixels>) -> [Bounds<
 
 impl Widgets<'_> {
     /// A spread-only border leaves the translucent segment fill untouched.
-    pub(super) fn outside_outline(&self, color: Hsla, width: Pixels, radius: Pixels) -> Div {
+    pub(crate) fn outside_outline(&self, color: Hsla, width: Pixels, radius: Pixels) -> Div {
         gpui_kit::div().absolute().inset_0().child(
             canvas(
                 |_, _, _| (),

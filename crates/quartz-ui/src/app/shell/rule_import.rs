@@ -13,14 +13,11 @@ use gpui_kit::{
 };
 use quartz_protocol::{ErrorKind, RuleSetIdentityField};
 
-use super::{
-    AppShell, InputSyncState,
-    rule_editor::{EDITOR_TEXTAREA_HEIGHT, EditorBadgeTone},
-};
+use super::{AppShell, InputSyncState, rule_editor::EDITOR_TEXTAREA_HEIGHT};
 use crate::{
     app::{
         metrics::{Density, Ramp},
-        widgets::{ButtonContent, InfoBarStyle, RampExt as _, Widgets},
+        widgets::{ButtonContent, InfoBarOptions, InfoBarStyle, RampExt as _, Widgets},
     },
     format::{Arg, Msg},
     layout::ChartArrangement,
@@ -66,7 +63,13 @@ impl AppShell {
             });
             return;
         }
-        let editor = cx.new(|cx| EditorState::new(window, cx).placeholder(placeholder));
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language("toml")
+                .line_number(true)
+                .soft_wrap(false)
+                .placeholder(placeholder)
+        });
         editor.update(cx, |state, cx| {
             state.set_value(initial.to_owned(), window, cx);
         });
@@ -85,6 +88,9 @@ impl AppShell {
     /// Opens the paste-import pane, prompting inline unsaved-change confirmation if the H4 rule
     /// editor currently has unsaved edits.
     pub(super) fn open_rule_import(&mut self, cx: &mut Context<Self>) {
+        if self.rule_import.is_open() {
+            return;
+        }
         if self.rule_editor.is_open() {
             self.leave_rule_editor_or(LeaveTarget::OpenImport, cx);
             return;
@@ -313,14 +319,16 @@ impl AppShell {
 
         let text_control = match &self.rule_import_text_input {
             Some(editor_state) => Editor::new(editor_state)
+                .px(px(0.))
+                .py(space.xs)
                 .ramp(ui, Ramp::Body)
-                .h(px(EDITOR_TEXTAREA_HEIGHT))
+                .h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
                 .font(ui.mono_font())
                 .disabled(busy)
                 .into_any_element(),
             None => div()
                 .w_full()
-                .h(px(EDITOR_TEXTAREA_HEIGHT))
+                .h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
                 .p(space.s)
                 .rounded(ui.metrics.radius.control)
                 .bg(palette.fill_card_secondary)
@@ -343,30 +351,32 @@ impl AppShell {
             .children(target_banner)
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(space.xs)
+                    .relative()
+                    .w_full()
+                    .h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
+                    .min_h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
+                    .flex_shrink_0()
+                    .child(text_control)
                     .child(
                         div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(self.formatter.text(Msg::RulesImportTextLabel)),
-                    )
-                    .child(text_control),
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(2.))
+                            .bg(palette.accent_fill),
+                    ),
             )
             .child(validation_section)
-            .child(action_bar)
             .children(preview_section)
+            .child(action_bar)
             .into_any_element()
     }
 
     fn render_import_header(&self, ui: &Widgets<'_>, busy: bool, cx: &Context<Self>) -> Div {
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let close_content = ButtonContent::IconLabel(
-            IconName::Close,
-            self.formatter.text(Msg::RulesEditorActionClose),
-        );
+        let close_content = ButtonContent::Icon(IconName::ArrowLeft);
         let close_btn = if busy {
             ui.disabled_button("rule-import-close", Density::Compact, close_content)
         } else {
@@ -378,29 +388,27 @@ impl AppShell {
 
         div()
             .flex()
-            .flex_row()
-            .flex_wrap()
             .items_center()
-            .justify_between()
             .gap(space.s)
-            .pb(space.s)
-            .border_b_1()
-            .border_color(palette.stroke_divider)
+            .child(close_btn)
             .child(
                 div()
                     .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(space.xs)
-                    .child(ui.icon(IconName::FileText, Density::Standard, palette.text_primary))
+                    .flex_col()
+                    .flex_1()
                     .child(
                         div()
                             .ramp(ui, Ramp::Subtitle)
                             .text_color(palette.text_primary)
                             .child(self.formatter.text(Msg::RulesImportTitle)),
+                    )
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(self.formatter.text(Msg::RulesEditorFormat)),
                     ),
             )
-            .child(close_btn)
     }
 
     fn render_import_target_banner(
@@ -440,43 +448,38 @@ impl AppShell {
                 )
             }
             ImportTarget::Resolved(plan) => {
-                let (message, tone) = match plan.action {
-                    ImportAction::Create => (
-                        self.formatter
-                            .text_with(Msg::RulesImportPlanCreate, &[Arg::Name.with(&plan.key)]),
-                        EditorBadgeTone::Accent,
-                    ),
-                    ImportAction::Replace { base_version } => (
-                        self.formatter.text_with(
-                            Msg::RulesImportPlanReplace,
-                            &[
-                                Arg::Name.with(&plan.key),
-                                Arg::Value.with(&base_version.to_string()),
-                            ],
-                        ),
-                        EditorBadgeTone::Caution,
+                let message = match plan.action {
+                    ImportAction::Create => self
+                        .formatter
+                        .text_with(Msg::RulesImportPlanCreate, &[Arg::Name.with(&plan.key)]),
+                    ImportAction::Replace { base_version } => self.formatter.text_with(
+                        Msg::RulesImportPlanReplace,
+                        &[
+                            Arg::Name.with(&plan.key),
+                            Arg::Value.with(&base_version.to_string()),
+                            Arg::Count.with(&base_version.saturating_add(1).to_string()),
+                        ],
                     ),
                 };
                 Some(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(space.s)
-                        .p(space.s)
-                        .rounded(ui.metrics.radius.control)
-                        .bg(ui.palette.fill_card_secondary)
-                        .border_1()
-                        .border_color(ui.palette.stroke_card)
-                        .child(Self::editor_badge(ui, plan.key.clone(), tone))
-                        .child(
-                            div()
-                                .ramp(ui, Ramp::Body)
-                                .text_color(ui.palette.text_primary)
-                                .child(message),
-                        )
-                        .into_any_element(),
+                    ui.info_bar(
+                        InfoBarOptions {
+                            style: if matches!(plan.action, ImportAction::Replace { .. }) {
+                                InfoBarStyle::Caution
+                            } else {
+                                InfoBarStyle::Info
+                            },
+                            title: matches!(plan.action, ImportAction::Replace { .. })
+                                .then_some(self.formatter.text(Msg::RulesImportReplaceTitle))
+                                .as_deref(),
+                            body: &message,
+                            code: None,
+                            page: false,
+                        },
+                        None,
+                        None,
+                    )
+                    .into_any_element(),
                 )
             }
         }
@@ -614,35 +617,38 @@ impl AppShell {
         } else {
             self.formatter.text(Msg::RulesImportActionImport)
         };
-        let import_content = ButtonContent::IconLabel(IconName::Check, import_label);
+        let import_content = ButtonContent::Label(import_label);
         let import_btn = if can_import {
-            ui.accent_button("rule-import-submit", Density::Compact, import_content)
+            ui.accent_button("rule-import-submit", Density::Standard, import_content)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.submit_rule_import(cx);
                 }))
         } else {
-            ui.disabled_button("rule-import-submit", Density::Compact, import_content)
+            ui.button_in_state(
+                "rule-import-submit",
+                Density::Standard,
+                import_content,
+                crate::app::widgets::ButtonStyle::Accent,
+                crate::app::widgets::ControlState::Disabled,
+            )
         };
 
-        let preview_content = ButtonContent::IconLabel(
-            IconName::Clock,
-            self.formatter.text(Msg::RulesEditorActionPreview),
-        );
+        let preview_content =
+            ButtonContent::IconLabel(IconName::Eye, self.formatter.text(Msg::RulesImportPreview));
         let preview_btn = if can_preview {
-            ui.button("rule-import-preview", Density::Compact, preview_content)
+            ui.button("rule-import-preview", Density::Standard, preview_content)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.preview_rule_import(cx);
                 }))
         } else {
-            ui.disabled_button("rule-import-preview", Density::Compact, preview_content)
+            ui.disabled_button("rule-import-preview", Density::Standard, preview_content)
         };
 
-        let cancel_content =
-            ButtonContent::IconLabel(IconName::Close, self.formatter.text(Msg::RulesActionCancel));
+        let cancel_content = ButtonContent::Label(self.formatter.text(Msg::RulesActionCancel));
         let cancel_btn = if importing {
-            ui.disabled_button("rule-import-cancel", Density::Compact, cancel_content)
+            ui.disabled_button("rule-import-cancel", Density::Standard, cancel_content)
         } else {
-            ui.button("rule-import-cancel", Density::Compact, cancel_content)
+            ui.button("rule-import-cancel", Density::Standard, cancel_content)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_rule_import(cx);
                 }))
@@ -670,9 +676,10 @@ impl AppShell {
                     .flex_wrap()
                     .items_center()
                     .gap(space.s)
-                    .child(import_btn)
+                    .justify_end()
+                    .child(cancel_btn)
                     .child(preview_btn)
-                    .child(cancel_btn),
+                    .child(import_btn),
             )
             .children(preview_hint)
     }

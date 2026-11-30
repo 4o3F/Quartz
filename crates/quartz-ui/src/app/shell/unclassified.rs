@@ -6,8 +6,13 @@ use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window,
     assets::IconName,
-    component::input::{Input, InputEvent, InputState},
-    div, px,
+    component::{
+        Sizable as _,
+        input::{Input, InputEvent, InputState},
+    },
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
 use quartz_protocol::{LocalDate, UnclassifiedGroupBy};
 
@@ -26,8 +31,6 @@ use crate::{
     },
 };
 
-/// Minimum width of the unclassified search input in logical pixels.
-const UNCLASSIFIED_SEARCH_MIN_WIDTH: f32 = 220.;
 /// Static skeleton row count while loading the unclassified queue.
 const SKELETON_UNCLASSIFIED_ROWS: usize = 6;
 /// Height of one static unclassified skeleton row in logical pixels.
@@ -223,12 +226,12 @@ impl AppShell {
         let range_label = match range {
             Some((start, end)) => {
                 let last_day = end.yesterday().unwrap_or(end);
-                format!("{start} – {last_day}")
+                self.formatter.week_range(start, last_day)
             }
             None => String::new(),
         };
 
-        let group_toggle = ui.segmented(
+        let group_toggle = ui.segmented_in_state(
             "unclassified-group-by",
             [
                 Segment {
@@ -243,6 +246,10 @@ impl AppShell {
                 },
             ],
             self.unclassified.group_by(),
+            crate::app::widgets::SegmentOptions {
+                density: Density::Compact,
+                ..Default::default()
+            },
             |group_by| {
                 cx.listener(move |this, _, _, cx| {
                     this.set_unclassified_group_by(group_by, cx);
@@ -250,27 +257,38 @@ impl AppShell {
             },
         );
 
-        let search_input = match &self.unclassified_search_input {
-            Some(input_state) => div()
-                .flex_1()
-                .min_w(px(UNCLASSIFIED_SEARCH_MIN_WIDTH))
-                .child(Input::new(input_state).ramp(ui, Ramp::Body))
+        let search_options = crate::app::widgets::InputOptions {
+            density: Density::Compact,
+            ..Default::default()
+        };
+        let search_content = match &self.unclassified_search_input {
+            Some(input) => Input::new(input)
+                .small()
+                .appearance(false)
+                .bordered(false)
+                .p_0()
+                .h(ui.line_height(Ramp::Body))
+                .ramp(ui, Ramp::Body)
                 .into_any_element(),
             None => div()
-                .flex_1()
-                .min_w(px(UNCLASSIFIED_SEARCH_MIN_WIDTH))
-                .min_h(ui.metrics.density(Density::Standard).control_height)
-                .px(space.s)
-                .py(space.xs)
-                .rounded(ui.metrics.radius.control)
-                .bg(palette.fill_control)
-                .border_1()
-                .border_color(palette.stroke_control)
                 .ramp(ui, Ramp::Body)
                 .text_color(palette.text_tertiary)
                 .child(self.formatter.text(Msg::RulesUnclassifiedSearchPlaceholder))
                 .into_any_element(),
         };
+        let search_input = div().w(px(220.)).max_w_full().child(
+            ui.input(
+                "unclassified-search-chrome",
+                search_options,
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(space.s)
+                    .w_full()
+                    .child(ui.icon(IconName::Search, Density::Compact, palette.text_tertiary))
+                    .child(div().flex_1().min_w(px(0.)).child(search_content)),
+            ),
+        );
 
         let search_error = self.unclassified.search_error().map(|error| {
             let msg = match error {
@@ -299,80 +317,112 @@ impl AppShell {
             )
             .children(search_error);
 
-        let body =
-            match self.unclassified.state() {
-                LoadState::Loading => super::progress::query_progress_view(
-                    ui,
-                    self.formatter,
-                    self.unclassified.progress(),
+        let progress = self.unclassified.progress().current().map(|current| {
+            let caption = self.formatter.text_with(
+                Msg::RulesUnclassifiedComputing,
+                &[
+                    Arg::Value.with(&current.done.to_string()),
+                    Arg::Count.with(&current.total.to_string()),
+                ],
+            );
+            let caption = if self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.unclassified_partial.is_some())
+            {
+                format!(
+                    "{caption} · {}",
+                    self.formatter.text(Msg::RulesUnclassifiedPartial)
                 )
-                .unwrap_or_else(|| {
-                    div().flex().flex_col().gap(space.xs).children(
-                        (0..SKELETON_UNCLASSIFIED_ROWS).map(|_| {
-                            ui.skeleton_block(SkeletonTone::Subtle)
-                                .h(px(SKELETON_UNCLASSIFIED_HEIGHT))
-                                .w_full()
-                                .rounded(ui.metrics.radius.control)
-                        }),
-                    )
-                })
-                .into_any_element(),
-                LoadState::Failed(error) => self
-                    .render_rules_error_block(
-                        ui,
-                        Msg::RulesUnclassifiedLoadFailedTitle,
-                        if error.is_busy() {
-                            Msg::DayBusy
-                        } else {
-                            Msg::RulesUnclassifiedLoadFailedMessage
-                        },
-                        error,
-                        "retry-unclassified",
-                        cx.listener(|this, _, _, cx| this.reload_unclassified(cx)),
-                    )
-                    .into_any_element(),
-                LoadState::Stale => self
-                    .render_unclassified_stale_block(ui, cx)
-                    .into_any_element(),
-                LoadState::Ready(list) => self
+            } else {
+                caption
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap(space.xs)
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .ramp(ui, Ramp::Caption)
+                        .text_color(palette.text_secondary)
+                        .child(caption)
+                        .child(format!("{:.0}%", current.fraction() * 100.)),
+                )
+                .child(ui.progress(
+                    current.fraction() * 100.,
+                    crate::app::widgets::ProgressWeight::Standard,
+                ))
+        });
+        let body = match self.unclassified.state() {
+            LoadState::Loading => match self
+                .preview
+                .as_ref()
+                .and_then(|preview| preview.unclassified_partial.as_ref())
+            {
+                Some(list) => self
                     .render_unclassified_list(ui, list, cx)
                     .into_any_element(),
-            };
+                None => div()
+                    .flex()
+                    .flex_col()
+                    .gap(space.xs)
+                    .children((0..SKELETON_UNCLASSIFIED_ROWS).map(|_| {
+                        ui.skeleton_block(SkeletonTone::Subtle)
+                            .h(px(SKELETON_UNCLASSIFIED_HEIGHT))
+                            .w_full()
+                    }))
+                    .into_any_element(),
+            },
+            LoadState::Failed(error) => self
+                .render_rules_error_block(
+                    ui,
+                    Msg::RulesUnclassifiedLoadFailedTitle,
+                    if error.is_busy() {
+                        Msg::DayBusy
+                    } else {
+                        Msg::RulesUnclassifiedLoadFailedMessage
+                    },
+                    error,
+                    "retry-unclassified",
+                    cx.listener(|this, _, _, cx| this.reload_unclassified(cx)),
+                )
+                .into_any_element(),
+            LoadState::Stale => self
+                .render_unclassified_stale_block(ui, cx)
+                .into_any_element(),
+            LoadState::Ready(list) => self
+                .render_unclassified_list(ui, list, cx)
+                .into_any_element(),
+        };
 
-        ui.card()
+        div()
             .id("rules-unclassified-pane")
             .flex()
             .flex_col()
             .gap(space.m)
-            .p(space.l)
             .w_full()
             .child(
                 div()
                     .flex()
-                    .flex_row()
+                    .items_center()
                     .flex_wrap()
-                    .items_baseline()
-                    .justify_between()
                     .gap(space.s)
                     .child(
                         div()
-                            .ramp(ui, Ramp::Subtitle)
-                            .text_color(palette.text_primary)
-                            .child(self.formatter.text(Msg::RulesUnclassifiedHeading)),
-                    )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .tabular_figures()
+                            .flex_1()
+                            .ramp(ui, Ramp::Body)
                             .text_color(palette.text_secondary)
                             .child(self.formatter.text_with(
                                 Msg::RulesUnclassifiedRange,
                                 &[Arg::Range.with(&range_label)],
                             )),
-                    ),
+                    )
+                    .child(toolbar),
             )
-            .child(toolbar)
-            .child(body)
+            .children(progress)
+            .child(ui.card().p(space.xs).child(body))
             .into_any_element()
     }
 
@@ -383,7 +433,7 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Div {
         let space = &ui.metrics.space;
-        let mut container = div().flex().flex_col().gap(space.xs);
+        let mut container = div().flex().flex_col().gap(space.xxs);
 
         if list.truncated {
             container = container.child(self.render_truncated_notice(
@@ -408,12 +458,31 @@ impl AppShell {
             );
         }
 
-        container.children(
-            list.items
-                .iter()
-                .enumerate()
-                .map(|(index, row)| self.render_unclassified_row(ui, index, row, cx)),
-        )
+        let mut hidden_apps = list
+            .items
+            .iter()
+            .filter(|row| row.label == crate::model::UnclassifiedEntityLabel::HiddenApp);
+        let grouped = hidden_apps.next().map(|first| {
+            let mut row = first.clone();
+            let mut count = 1;
+            for hidden in hidden_apps {
+                count += 1;
+                row.active_ms = row.active_ms.saturating_add(hidden.active_ms);
+            }
+            (count, row)
+        });
+        container
+            .children(
+                list.items
+                    .iter()
+                    .filter(|row| row.label != crate::model::UnclassifiedEntityLabel::HiddenApp)
+                    .enumerate()
+                    .map(|(index, row)| self.render_unclassified_row(ui, index, row, None, cx)),
+            )
+            .children(grouped.map(|(count, row)| {
+                self.render_unclassified_row(ui, list.items.len(), &row, Some(count), cx)
+                    .into_any_element()
+            }))
     }
 
     fn render_unclassified_row(
@@ -421,22 +490,33 @@ impl AppShell {
         ui: &Widgets<'_>,
         index: usize,
         row: &UnclassifiedRow,
+        hidden_count: Option<usize>,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let icon = match row.kind {
-            UnclassifiedEntityKind::App => IconName::SquareTerminal,
-            UnclassifiedEntityKind::Document => IconName::FileText,
+        let hidden = row.prefill.is_none();
+        let icon = if hidden {
+            IconName::Lock
+        } else {
+            match row.kind {
+                UnclassifiedEntityKind::App => IconName::SquareTerminal,
+                UnclassifiedEntityKind::Document => IconName::FileText,
+            }
         };
-        let label = self.formatter.unclassified_entity_label(&row.label);
+        let label = hidden_count
+            .map(|count| {
+                self.formatter.text_with(
+                    Msg::RulesHiddenAppCount,
+                    &[Arg::Count.with(&count.to_string())],
+                )
+            })
+            .unwrap_or_else(|| self.formatter.unclassified_entity_label(&row.label));
         let duration = self
             .formatter
             .detail_duration(ms_to_duration(row.active_ms));
-        let action_content = ButtonContent::IconLabel(
-            IconName::Plus,
-            self.formatter.text(Msg::RulesUnclassifiedActionCreateRule),
-        );
+        let action_content =
+            ButtonContent::Label(self.formatter.text(Msg::RulesUnclassifiedActionCreateRule));
         let action_btn = match &row.prefill {
             Some(prefill) => {
                 let prefill = prefill.clone();
@@ -465,11 +545,9 @@ impl AppShell {
             .justify_between()
             .gap(space.m)
             .px(space.m)
-            .py(space.s)
+            .py(space.xs)
             .rounded(ui.metrics.radius.control)
-            .bg(palette.fill_card_secondary)
-            .border_1()
-            .border_color(palette.stroke_card)
+            .hover(ui.subtle_hover())
             .child(
                 div()
                     .flex()
@@ -478,23 +556,33 @@ impl AppShell {
                     .gap(space.s)
                     .flex_1()
                     .min_w(px(0.))
-                    .child(ui.icon(icon, Density::Compact, palette.text_secondary))
+                    .child(ui.icon(icon, Density::Standard, palette.text_secondary))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .flex_1()
                             .min_w(px(0.))
-                            .gap(space.xxs)
+                            .gap(px(0.))
                             .child(
                                 div()
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .ramp(ui, Ramp::BodyStrong)
+                                    .ramp(ui, Ramp::Body)
                                     .text_color(palette.text_primary)
                                     .child(label),
                             )
+                            .when(hidden, |text| {
+                                text.child(
+                                    div()
+                                        .ramp(ui, Ramp::Caption)
+                                        .text_color(palette.text_secondary)
+                                        .child(
+                                            self.formatter.text(Msg::RulesUnclassifiedHiddenHelp),
+                                        ),
+                                )
+                            })
                             .children(row.secondary.as_ref().map(|meta| {
                                 div()
                                     .overflow_hidden()
@@ -520,7 +608,7 @@ impl AppShell {
                             .text_color(palette.text_secondary)
                             .child(duration),
                     )
-                    .child(action_btn),
+                    .when(row.prefill.is_some(), |actions| actions.child(action_btn)),
             )
     }
 

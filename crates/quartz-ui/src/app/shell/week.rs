@@ -499,13 +499,32 @@ impl AppShell {
                     .h_full()
                     .gap(px(1.))
                     .when(day.kind == WeekDayKind::Future, |column| {
+                        let color = ui.palette.stroke_control_strong;
                         column.child(
-                            div()
-                                .size_full()
-                                .border_1()
-                                .border_dashed()
-                                .border_color(ui.palette.stroke_control_strong)
-                                .rounded(ui.metrics.radius.narrow),
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, _, window, _| {
+                                    let inset = px(0.5);
+                                    let left = bounds.left() + inset;
+                                    let right = bounds.right() - inset;
+                                    let top = bounds.top() + inset;
+                                    let bottom = bounds.bottom() - inset;
+                                    let style = ShareSeriesStyle {
+                                        color,
+                                        point: PointStyle::Square,
+                                        dash: LineDash::Dashed,
+                                    };
+                                    for (start, end) in [
+                                        (point(left, top), point(right, top)),
+                                        (point(right, top), point(right, bottom)),
+                                        (point(right, bottom), point(left, bottom)),
+                                        (point(left, bottom), point(left, top)),
+                                    ] {
+                                        paint_line_segment(window, start, end, style);
+                                    }
+                                },
+                            )
+                            .size_full(),
                         )
                     })
                     .children(day.segments.iter().map(|segment| {
@@ -1010,7 +1029,7 @@ fn share_legend_item(ui: &Widgets<'_>, style: ShareSeriesStyle, label: String) -
         .flex_row()
         .items_center()
         .gap(ui.metrics.space.s)
-        .ramp(ui, Ramp::Caption)
+        .ramp(ui, Ramp::Body)
         .text_color(ui.palette.text_secondary)
         .child(swatch)
         .child(label)

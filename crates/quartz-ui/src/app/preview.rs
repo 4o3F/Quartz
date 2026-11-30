@@ -72,6 +72,14 @@ pub enum PreviewState {
     Rules,
     /// Rules page Categories tab with an archived category visible and the create editor open.
     RulesCategories,
+    /// Categories tab with Research open in the right panel.
+    RulesCategoryEdit,
+    /// Rule set changed elsewhere.
+    RulesConflict,
+    /// Rule-set tree load failed.
+    RulesLoadFailed,
+    /// Selected rule-set detail load failed.
+    RulesDetailFailed,
     /// Rules page with a user classification set open in the editor and one diagnostic shown.
     RuleEditor,
     /// Rules page with a cleanly validated rule set and 7-day impact preview results.
@@ -238,6 +246,10 @@ impl FromStr for PreviewState {
             "today-full-day" => Ok(Self::TodayFullDay),
             "rules" => Ok(Self::Rules),
             "rules-categories" => Ok(Self::RulesCategories),
+            "rules-category-edit" => Ok(Self::RulesCategoryEdit),
+            "rules-conflict" => Ok(Self::RulesConflict),
+            "rules-load-failed" => Ok(Self::RulesLoadFailed),
+            "rules-detail-failed" => Ok(Self::RulesDetailFailed),
             "rule-editor" => Ok(Self::RuleEditor),
             "rule-editor-preview" => Ok(Self::RuleEditorPreview),
             "rule-import" => Ok(Self::RuleImport),
@@ -474,6 +486,10 @@ impl PreviewState {
             | Self::SettingsAbout => Page::Settings,
             Self::Rules
             | Self::RulesCategories
+            | Self::RulesCategoryEdit
+            | Self::RulesConflict
+            | Self::RulesLoadFailed
+            | Self::RulesDetailFailed
             | Self::RuleEditor
             | Self::RuleEditorPreview
             | Self::RuleImport
@@ -518,6 +534,10 @@ impl PreviewState {
             | Self::SettingsAbout
             | Self::Rules
             | Self::RulesCategories
+            | Self::RulesCategoryEdit
+            | Self::RulesConflict
+            | Self::RulesLoadFailed
+            | Self::RulesDetailFailed
             | Self::RuleEditor
             | Self::RuleEditorPreview
             | Self::RuleImport
@@ -552,6 +572,10 @@ impl PreviewState {
             | Self::SettingsAbout
             | Self::Rules
             | Self::RulesCategories
+            | Self::RulesCategoryEdit
+            | Self::RulesConflict
+            | Self::RulesLoadFailed
+            | Self::RulesDetailFailed
             | Self::RuleEditor
             | Self::RuleEditorPreview
             | Self::RuleImport
@@ -991,6 +1015,22 @@ mod tests {
     fn m4_editing_scenarios_parse_and_select_expected_pages() {
         let cases = [
             ("rules", PreviewState::Rules, Page::Rules),
+            (
+                "rules-category-edit",
+                PreviewState::RulesCategoryEdit,
+                Page::Rules,
+            ),
+            ("rules-conflict", PreviewState::RulesConflict, Page::Rules),
+            (
+                "rules-load-failed",
+                PreviewState::RulesLoadFailed,
+                Page::Rules,
+            ),
+            (
+                "rules-detail-failed",
+                PreviewState::RulesDetailFailed,
+                Page::Rules,
+            ),
             (
                 "rules-categories",
                 PreviewState::RulesCategories,

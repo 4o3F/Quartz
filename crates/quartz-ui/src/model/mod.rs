@@ -63,9 +63,9 @@ pub(crate) use rule::{Rule, RuleField, RuleId, RuleOperator};
 pub(crate) use rule_editor::DiagnosticCodeKind;
 #[cfg(windows)]
 pub(crate) use rule_editor::{
-    ClassificationRulePrefill, DirtyState, EditorLoadState, LeaveConfirmation, LeaveDecision,
-    LeaveTarget, PreviewState, RuleEditor, RuleEditorEffect, RuleEditorMode, RuleEditorSession,
-    SaveOutcome, StaleNotice, VALIDATE_DEBOUNCE_DELAY, ValidateRuleSetKeyError, ValidationState,
+    ClassificationRulePrefill, EditorLoadState, LeaveConfirmation, LeaveDecision, LeaveTarget,
+    PreviewState, RuleEditor, RuleEditorEffect, RuleEditorMode, RuleEditorSession, SaveOutcome,
+    StaleNotice, VALIDATE_DEBOUNCE_DELAY, ValidateRuleSetKeyError, ValidationState,
     valid_parents_for_kind,
 };
 #[cfg(windows)]

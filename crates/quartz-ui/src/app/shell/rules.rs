@@ -3,16 +3,19 @@
 
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, anchored,
     assets::IconName,
-    component::input::{Input, InputEvent, InputState},
+    component::{
+        Sizable as _,
+        input::{Input, InputEvent, InputState},
+    },
     div,
     prelude::FluentBuilder as _,
     px,
 };
 use quartz_protocol::{
-    ErrorKind, RuleEntryKind, RuleEntryState, RuleKind, RuleProvenance, RuleSetSource, RuleView,
-    RuleWarningCode, Uuid,
+    ErrorKind, RuleEntryKind, RuleEntryState, RuleKind, RuleSetSource, RuleView, RuleWarningCode,
+    Uuid,
 };
 
 use super::{AppShell, Frame};
@@ -20,7 +23,10 @@ use crate::{
     app::{
         metrics::{Density, Ramp},
         tokens::ContrastMode,
-        widgets::{ButtonContent, InfoBarStyle, RampExt as _, Segment, SkeletonTone, Widgets},
+        widgets::{
+            ButtonContent, ChipTone, ControlState, InfoBarOptions, InfoBarStyle, MenuItem,
+            RampExt as _, Segment, SkeletonTone, Tab, Widgets,
+        },
     },
     format::{Arg, Msg},
     layout::ChartArrangement,
@@ -38,25 +44,25 @@ use crate::{
 /// Master width from `docs/design/redesign/src/quartz/shell.tsx::MasterDetailPage`.
 const TREE_PANE_WIDTH: f32 = 340.;
 /// Horizontal indentation per tree depth level.
-const TREE_INDENT_STEP: f32 = 16.;
+const TREE_INDENT_STEP: f32 = 20.;
 /// Horizontal indentation per category hierarchy level.
 const CATEGORY_INDENT_STEP: f32 = 16.;
 /// Maximum tree depth applied to horizontal indentation so deep user trees stay readable.
 const MAX_INDENT_DEPTH: usize = 6;
 /// Minimum height of one tree row; expands with text scale.
-const TREE_ROW_MIN_HEIGHT: f32 = 44.;
+const TREE_ROW_MIN_HEIGHT: f32 = 48.;
 /// Side of the category color swatch in the categories list (mockup `.cat-sw`).
-const CATEGORY_SWATCH_SIZE: f32 = 14.;
+const CATEGORY_SWATCH_SIZE: f32 = 16.;
 /// Corner radius of the category color swatch.
-const CATEGORY_SWATCH_RADIUS: f32 = 3.;
+const CATEGORY_SWATCH_RADIUS: f32 = 4.;
 /// Width of one clickable swatch button inside the palette tray.
-const PALETTE_SWATCH_WIDTH: f32 = 44.;
+const PALETTE_SWATCH_WIDTH: f32 = 32.;
 /// Height of one clickable swatch button inside the palette tray (mockup `.swatch-btn`).
-const PALETTE_SWATCH_HEIGHT: f32 = 28.;
+const PALETTE_SWATCH_HEIGHT: f32 = 32.;
 /// Border thickness of the selected swatch button in the palette tray.
 const PALETTE_SWATCH_SELECTED_BORDER: f32 = 2.;
 /// Fixed width of the tendency column in the categories list.
-const CATEGORY_TENDENCY_COL_WIDTH: f32 = 96.;
+const CATEGORY_TENDENCY_COL_WIDTH: f32 = 40.;
 /// Static skeleton row count while loading the rule-set tree.
 const SKELETON_TREE_ROWS: usize = 5;
 /// Height of one static tree skeleton placeholder.
@@ -93,11 +99,139 @@ enum BadgeTone {
     Critical,
 }
 
+#[derive(Debug, Clone)]
+pub(super) enum RulesMenu {
+    RuleSet {
+        key: String,
+        position: gpui_kit::Point<gpui_kit::Pixels>,
+    },
+    Category {
+        uuid: Uuid,
+        position: gpui_kit::Point<gpui_kit::Pixels>,
+    },
+}
+
 pub(super) fn tree_indent(depth: usize) -> f32 {
     f32::from(u16::try_from(depth.min(MAX_INDENT_DEPTH)).unwrap_or(0)) * TREE_INDENT_STEP
 }
 
 impl AppShell {
+    pub(super) fn render_rules_menu(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.page != super::Page::Rules {
+            return None;
+        }
+        let menu = self.rules_menu.clone()?;
+        let (position, actions) = match &menu {
+            RulesMenu::RuleSet { key, position } => {
+                let node = self.rules.tree()?.find(key)?;
+                let writable = node.source == RuleSetSource::User
+                    && self.rules.mutating() == MutationActivity::Idle;
+                (
+                    *position,
+                    vec![
+                        (
+                            if node.self_enablement == RuleSetEnablement::Enabled {
+                                Msg::RulesActionDisable
+                            } else {
+                                Msg::RulesActionEnable
+                            },
+                            writable,
+                        ),
+                        (Msg::RulesActionDelete, writable && node.children.is_empty()),
+                    ],
+                )
+            }
+            RulesMenu::Category { uuid, position } => {
+                let catalog = self.rules.categories()?;
+                let idle = self.rules.category_mutating() == MutationActivity::Idle;
+                (
+                    *position,
+                    vec![
+                        (
+                            Msg::RulesCategoriesActionMoveUp,
+                            idle && catalog.can_reorder(uuid, ReorderDirection::Up),
+                        ),
+                        (
+                            Msg::RulesCategoriesActionMoveDown,
+                            idle && catalog.can_reorder(uuid, ReorderDirection::Down),
+                        ),
+                        (Msg::RulesCategoriesActionArchive, idle),
+                    ],
+                )
+            }
+        };
+        Some(
+            anchored()
+                .position(position)
+                .snap_to_window_with_margin(ui.metrics.space.s)
+                .child(
+                    ui.menu()
+                        .id("rules-action-menu")
+                        .w(px(200.))
+                        .occlude()
+                        .on_mouse_down_out(cx.listener(
+                            |this, _: &gpui_kit::MouseDownEvent, _, cx| {
+                                this.rules_menu = None;
+                                cx.notify();
+                            },
+                        ))
+                        .children(actions.into_iter().enumerate().map(
+                            |(index, (label, enabled))| {
+                                let action = menu.clone();
+                                ui.menu_item(
+                                    format!("rules-menu-{index}"),
+                                    MenuItem {
+                                        label: &self.formatter.text(label),
+                                        state: if enabled {
+                                            ControlState::Rest
+                                        } else {
+                                            ControlState::Disabled
+                                        },
+                                        ..Default::default()
+                                    },
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.rules_menu = None;
+                                        if !enabled {
+                                            cx.notify();
+                                            return;
+                                        }
+                                        match &action {
+                                            RulesMenu::RuleSet { key, .. } => {
+                                                if index == 0 {
+                                                    this.toggle_rule_set_enabled(key, cx);
+                                                } else {
+                                                    this.request_rule_set_delete(key, cx);
+                                                }
+                                            }
+                                            RulesMenu::Category { uuid, .. } => match index {
+                                                0 => this.reorder_category(
+                                                    uuid,
+                                                    ReorderDirection::Up,
+                                                    cx,
+                                                ),
+                                                1 => this.reorder_category(
+                                                    uuid,
+                                                    ReorderDirection::Down,
+                                                    cx,
+                                                ),
+                                                _ => this.request_archive_category(uuid, cx),
+                                            },
+                                        }
+                                    },
+                                ))
+                            },
+                        )),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// Starts loading the rule-set tree when opening the Rules page.
     pub(super) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
         let effect = self.rules.open();
@@ -209,14 +343,20 @@ impl AppShell {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 state.set_value(initial.to_owned(), window, cx);
+                state.focus(window, cx);
             });
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         input.update(cx, |state, cx| {
             state.set_value(initial.to_owned(), window, cx);
+            state.focus(window, cx);
         });
         cx.subscribe(&input, |this, state, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Focus | InputEvent::Blur) {
+                this.category_name_focused = matches!(event, InputEvent::Focus);
+                cx.notify();
+            }
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
                 this.rules.set_category_editor_name(value);
@@ -225,6 +365,7 @@ impl AppShell {
         })
         .detach();
         self.category_name_input = Some(input);
+        self.category_name_focused = true;
     }
 
     fn open_create_category(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -338,6 +479,10 @@ impl AppShell {
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> KeyHandled {
+        if event.keystroke.key == "escape" && self.rules_menu.take().is_some() {
+            cx.notify();
+            return KeyHandled::Handled;
+        }
         if self.rule_editor.is_open() {
             if event.keystroke.key == "escape" {
                 if matches!(
@@ -398,7 +543,25 @@ impl AppShell {
         if matches!(action, RulesKeyAction::Open) {
             self.rules_compact_detail = true;
         }
-        let effect = self.rules.handle_key(action);
+        let effect = if let RulesKeyAction::Move(direction) = action {
+            let key = self.rules.tree().and_then(|tree| {
+                let rows = self.visible_rule_rows(tree);
+                let current = rows
+                    .iter()
+                    .position(|row| Some(row.node.key.as_str()) == self.rules.selected_key());
+                let index = match (current, direction) {
+                    (None, _) => 0,
+                    (Some(index), TreeDirection::Up) => index.saturating_sub(1),
+                    (Some(index), TreeDirection::Down) => {
+                        index.saturating_add(1).min(rows.len().saturating_sub(1))
+                    }
+                };
+                rows.get(index).map(|row| row.node.key.clone())
+            });
+            key.map_or(RulesEffect::None, |key| self.rules.select(key))
+        } else {
+            self.rules.handle_key(action)
+        };
         self.run_rules_effect(effect, cx);
         cx.notify();
         KeyHandled::Handled
@@ -570,34 +733,38 @@ impl AppShell {
             || self.rules.mutating() == MutationActivity::Busy;
         let categories_busy = matches!(self.rules.categories_state(), LoadState::Loading)
             || self.rules.category_mutating() == MutationActivity::Busy;
-        let unclassified_busy = matches!(self.unclassified.state(), LoadState::Loading);
-        let reload_busy = match active_tab {
-            RulesTab::RuleSets => tree_busy,
-            RulesTab::Categories => categories_busy,
-            RulesTab::Unclassified => unclassified_busy,
-        };
-
-        let tab_switch = ui.segmented(
+        let tabs = [
+            RulesTab::RuleSets,
+            RulesTab::Categories,
+            RulesTab::Unclassified,
+        ];
+        let tab_switch = ui.tabs(
             "rules-tab",
             [
-                Segment {
+                Tab {
                     id: "rules-tab-sets",
                     label: self.formatter.text(Msg::RulesTabRuleSets),
-                    value: RulesTab::RuleSets,
+                    count: None,
                 },
-                Segment {
+                Tab {
                     id: "rules-tab-categories",
                     label: self.formatter.text(Msg::RulesTabCategories),
-                    value: RulesTab::Categories,
+                    count: None,
                 },
-                Segment {
+                Tab {
                     id: "rules-tab-unclassified",
                     label: self.formatter.text(Msg::RulesTabUnclassified),
-                    value: RulesTab::Unclassified,
+                    count: None,
                 },
             ],
-            active_tab,
-            |tab| cx.listener(move |this, _, _, cx| this.set_rules_tab(tab, cx)),
+            tabs.iter().position(|tab| *tab == active_tab).unwrap_or(0),
+            |index| {
+                cx.listener(move |this, _, _, cx| {
+                    if let Some(tab) = tabs.get(index) {
+                        this.set_rules_tab(*tab, cx);
+                    }
+                })
+            },
         );
 
         let new_rule_set_button = (active_tab == RulesTab::RuleSets).then(|| {
@@ -605,10 +772,10 @@ impl AppShell {
                 IconName::Plus,
                 self.formatter.text(Msg::RulesActionNewSet),
             );
-            if tree_busy || self.rule_editor.is_open() {
-                ui.disabled_button("rules-new-set", Density::Compact, content)
+            if tree_busy {
+                ui.disabled_button("rules-new-set", Density::Standard, content)
             } else {
-                ui.accent_button("rules-new-set", Density::Compact, content)
+                ui.accent_button("rules-new-set", Density::Standard, content)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open_new_rule_set(cx);
                     }))
@@ -621,26 +788,26 @@ impl AppShell {
                 self.formatter.text(Msg::RulesCategoriesActionNew),
             );
             if categories_busy {
-                ui.disabled_button("categories-new", Density::Compact, content)
+                ui.disabled_button("categories-new", Density::Standard, content)
             } else {
-                ui.accent_button("categories-new", Density::Compact, content)
+                ui.accent_button("categories-new", Density::Standard, content)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_create_category(window, cx);
                     }))
             }
         });
 
-        let reload_button = if reload_busy {
+        let reload_button = if tree_busy {
             ui.disabled_button(
                 "rules-reload",
-                Density::Compact,
-                ButtonContent::Label(self.formatter.text(Msg::RulesActionReload)),
+                Density::Standard,
+                ButtonContent::Icon(IconName::RefreshCw),
             )
         } else {
-            ui.button(
+            ui.subtle_button(
                 "rules-reload",
-                Density::Compact,
-                ButtonContent::Label(self.formatter.text(Msg::RulesActionReload)),
+                Density::Standard,
+                ButtonContent::Icon(IconName::RefreshCw),
             )
             .on_click(cx.listener(move |this, _, _, cx| match active_tab {
                 RulesTab::RuleSets => this.reload_rules_tree(cx),
@@ -651,7 +818,7 @@ impl AppShell {
 
         let header = ui.page_head(
             crate::app::widgets::HeaderOptions {
-                title: &self.formatter.text(Msg::NavRules),
+                title: &self.formatter.text(Msg::RulesPageTitle),
                 description: None,
                 meta: None,
             },
@@ -660,9 +827,11 @@ impl AppShell {
                 .flex_wrap()
                 .items_center()
                 .gap(space.s)
+                .when(active_tab == RulesTab::RuleSets, |actions| {
+                    actions.child(reload_button)
+                })
                 .children(new_rule_set_button)
-                .children(new_category_button)
-                .child(reload_button),
+                .children(new_category_button),
             Some(div().id("rules-page-tabs").child(tab_switch)),
         );
 
@@ -707,15 +876,97 @@ impl AppShell {
                         },
                     )
                     .child(right_pane);
+                let banners = if let LoadState::Failed(error) = self.rules.tree_state() {
+                    Some(
+                        self.render_rules_error_block(
+                            ui,
+                            Msg::RulesLoadFailedTitle,
+                            Msg::RulesLoadFailedMessage,
+                            error,
+                            "rules-page-retry",
+                            cx.listener(|this, _, _, cx| this.reload_rules_tree(cx)),
+                        )
+                        .into_any_element(),
+                    )
+                } else if self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.rules_conflict)
+                    || self
+                        .rule_editor
+                        .session()
+                        .is_some_and(|session| session.stale_notice.is_some())
+                {
+                    let version = self
+                        .rule_editor
+                        .session()
+                        .and_then(|session| session.stale_notice)
+                        .map_or(4, |notice| notice.current_version);
+                    Some(
+                        ui.info_bar(
+                            InfoBarOptions {
+                                style: InfoBarStyle::Caution,
+                                title: Some(&self.formatter.text(Msg::RulesEditorStaleTitle)),
+                                body: &self.formatter.text_with(
+                                    Msg::RulesEditorStaleMessage,
+                                    &[
+                                        Arg::Name.with(
+                                            self.rules
+                                                .selected_node()
+                                                .map_or("", |node| node.name.as_str()),
+                                        ),
+                                        Arg::Value.with(&version.to_string()),
+                                    ],
+                                ),
+                                code: None,
+                                page: true,
+                            },
+                            Some(
+                                div()
+                                    .child(
+                                        ui.button(
+                                            "rules-reload-conflict",
+                                            Density::Compact,
+                                            ButtonContent::Label(
+                                                self.formatter.text(Msg::RulesActionReload),
+                                            ),
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                if this.rule_editor.is_open() {
+                                                    this.reload_rule_editor_stale(cx);
+                                                } else {
+                                                    if let Some(preview) = this.preview.as_mut() {
+                                                        preview.rules_conflict = false;
+                                                    }
+                                                    this.reload_rules_tree(cx);
+                                                }
+                                            }),
+                                        ),
+                                    )
+                                    .into_any_element(),
+                            ),
+                            None,
+                        )
+                        .into_any_element(),
+                    )
+                } else {
+                    None
+                };
                 ui.master_detail_page(
                     header,
-                    None,
+                    banners,
                     crate::app::widgets::MasterDetailOptions {
                         arrangement,
                         compact: if show_detail {
                             crate::app::widgets::CompactPane::Detail
                         } else {
                             crate::app::widgets::CompactPane::Master
+                        },
+                        master_width: if self.rule_editor.is_open() || self.rule_import.is_open() {
+                            280.
+                        } else {
+                            TREE_PANE_WIDTH
                         },
                     },
                     tree_pane,
@@ -744,7 +995,7 @@ impl AppShell {
     fn render_rules_tree_pane(
         &self,
         ui: &Widgets<'_>,
-        arrangement: ChartArrangement,
+        _arrangement: ChartArrangement,
         cx: &Context<Self>,
     ) -> AnyElement {
         let space = &ui.metrics.space;
@@ -760,18 +1011,12 @@ impl AppShell {
                         .rounded(ui.metrics.radius.control)
                 }))
                 .into_any_element(),
-            LoadState::Failed(error) => self
-                .render_rules_error_block(
-                    ui,
-                    Msg::RulesLoadFailedTitle,
-                    if error.is_busy() {
-                        Msg::DayBusy
-                    } else {
-                        Msg::RulesLoadFailedMessage
-                    },
-                    error,
-                    "retry-rules-tree",
-                    cx.listener(|this, _, _, cx| this.reload_rules_tree(cx)),
+            LoadState::Failed(_) => div()
+                .flex()
+                .flex_col()
+                .gap(space.m)
+                .children(
+                    (0..4).map(|_| ui.skeleton_block(SkeletonTone::Subtle).h(px(36.)).w_full()),
                 )
                 .into_any_element(),
             LoadState::Stale => self
@@ -783,10 +1028,10 @@ impl AppShell {
         let tree_busy = matches!(self.rules.tree_state(), LoadState::Loading)
             || self.rules.mutating() == MutationActivity::Busy;
         let import_content = ButtonContent::IconLabel(
-            IconName::FileText,
+            IconName::ClipboardPaste,
             self.formatter.text(Msg::RulesActionPasteImport),
         );
-        let paste_import_button = if tree_busy || self.rule_import.is_open() {
+        let paste_import_button = if tree_busy {
             ui.disabled_button("rules-paste-import", Density::Compact, import_content)
         } else {
             ui.button("rules-paste-import", Density::Compact, import_content)
@@ -795,46 +1040,49 @@ impl AppShell {
                 }))
         };
 
-        ui.card()
-            .id("rules-tree-pane")
-            .flex()
-            .flex_col()
-            .gap(space.s)
-            .p(space.m)
-            .map(|card| match arrangement {
-                ChartArrangement::SideBySide => card.w(px(TREE_PANE_WIDTH)).flex_shrink_0(),
-                ChartArrangement::Stacked => card.w_full(),
-            })
-            .track_focus(&self.rules_focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if this.handle_rules_key(event, cx) == KeyHandled::Handled {
-                    cx.stop_propagation();
+        let failed = matches!(self.rules.tree_state(), LoadState::Failed(_));
+        ui.card_with(
+            "rules-tree-pane",
+            crate::app::widgets::CardOptions {
+                title: (!failed)
+                    .then(|| self.formatter.text(Msg::RulesTreeTitle))
+                    .as_deref(),
+                list: !failed,
+                ..Default::default()
+            },
+            (!failed).then(|| paste_import_button.into_any_element()),
+        )
+        .w_full()
+        .track_focus(&self.rules_focus)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            if this.handle_rules_key(event, cx) == KeyHandled::Handled {
+                cx.stop_propagation();
+            }
+        }))
+        .child(div().p(if failed { px(0.) } else { space.xs }).child(body))
+        .into_any_element()
+    }
+
+    fn visible_rule_rows<'a>(&self, tree: &'a RuleTree) -> Vec<FlatTreeRow<'a>> {
+        let mut hidden_depth = None;
+        tree.flatten()
+            .into_iter()
+            .filter(|row| {
+                if hidden_depth.is_some_and(|depth| row.depth > depth) {
+                    return false;
                 }
-            }))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap(space.xs)
-                    .px(space.xs)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::BodyStrong)
-                            .text_color(ui.palette.text_primary)
-                            .child(self.formatter.text(Msg::RulesTreeTitle)),
-                    )
-                    .child(paste_import_button),
-            )
-            .child(body)
-            .into_any_element()
+                hidden_depth = self
+                    .rules_collapsed
+                    .contains(&row.node.key)
+                    .then_some(row.depth);
+                true
+            })
+            .collect()
     }
 
     fn render_rules_tree_list(&self, ui: &Widgets<'_>, tree: &RuleTree, cx: &Context<Self>) -> Div {
         let space = &ui.metrics.space;
-        let rows = tree.flatten();
+        let rows = self.visible_rule_rows(tree);
         let mut container = div().flex().flex_col().gap(space.xxs);
 
         if tree.truncated {
@@ -879,59 +1127,11 @@ impl AppShell {
         let title_color = if effective {
             palette.text_primary
         } else {
-            palette.text_disabled
-        };
-        let meta_color = if effective {
             palette.text_secondary
-        } else {
-            palette.text_disabled
         };
+        let meta_color = palette.text_secondary;
 
         let mut badges = div().flex().flex_wrap().items_center().gap(space.xs);
-        if node.counts.added > 0 {
-            badges = badges.child(Self::badge(
-                ui,
-                self.formatter.text_with(
-                    Msg::RulesCountsAdded,
-                    &[Arg::Count.with(&node.counts.added.to_string())],
-                ),
-                BadgeTone::Neutral,
-            ));
-        }
-        if node.counts.overridden > 0 {
-            badges = badges.child(Self::badge(
-                ui,
-                self.formatter.text_with(
-                    Msg::RulesCountsOverridden,
-                    &[Arg::Count.with(&node.counts.overridden.to_string())],
-                ),
-                BadgeTone::Caution,
-            ));
-        }
-        if node.counts.disabled > 0 {
-            badges = badges.child(Self::badge(
-                ui,
-                self.formatter.text_with(
-                    Msg::RulesCountsDisabled,
-                    &[Arg::Count.with(&node.counts.disabled.to_string())],
-                ),
-                BadgeTone::Neutral,
-            ));
-        }
-        if node.override_marker.is_overridden() {
-            badges = badges.child(Self::badge(
-                ui,
-                self.formatter.text(Msg::RulesBadgeOverridden),
-                BadgeTone::Accent,
-            ));
-        }
-        if !effective {
-            badges = badges.child(Self::badge(
-                ui,
-                self.formatter.text(Msg::RulesBadgeDisabled),
-                BadgeTone::Neutral,
-            ));
-        }
         for warning in &node.warnings {
             let (msg, tone) = match warning.code {
                 RuleWarningCode::TargetDeleted => {
@@ -941,7 +1141,33 @@ impl AppShell {
             };
             badges = badges.child(Self::badge(ui, self.formatter.text(msg), tone));
         }
-
+        let toggle_key = node.key.clone();
+        let toggle = div().w(px(24.)).flex_shrink_0().when(
+            node.source == RuleSetSource::Builtin || !node.children.is_empty(),
+            |toggle| {
+                toggle.child(
+                    ui.subtle_button(
+                        ("rules-tree-toggle", index),
+                        Density::Compact,
+                        ButtonContent::Icon(
+                            if node.children.is_empty() || self.rules_collapsed.contains(&node.key)
+                            {
+                                IconName::ChevronRight
+                            } else {
+                                IconName::ChevronDown
+                            },
+                        ),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if !this.rules_collapsed.remove(&toggle_key) {
+                            this.rules_collapsed.insert(toggle_key.clone());
+                        }
+                        cx.notify();
+                    })),
+                )
+            },
+        );
         let key = node.key.clone();
         div()
             .id(("rules-tree-row", index))
@@ -951,32 +1177,31 @@ impl AppShell {
             .items_start()
             .gap(space.s)
             .min_h(row_height)
-            .pl(px(indent) + space.s)
+            .pl(px(indent) + space.xs)
             .pr(space.s)
-            .py(space.xs)
+            .py(px(6.))
             .rounded(ui.metrics.radius.control)
             .cursor_pointer()
             .when(selected, |item| {
-                item.bg(palette.fill_subtle_hover)
-                    .child(ui.indicator_bar(palette.accent_fill, row_height))
+                item.bg(palette.fill_subtle_hover).child(
+                    ui.indicator_bar(palette.accent_fill, row_height)
+                        .top(gpui_kit::relative(0.5))
+                        .mt(-ui.metrics.layout.indicator_height / 2.),
+                )
             })
             .when(!selected, |item| item.hover(ui.subtle_hover()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.rules_focus, cx);
                 this.select_rule_set(key.clone(), cx);
             }))
-            .child(div().pt(space.xxs).flex_shrink_0().child(ui.icon(
-                rule_kind_icon(node.kind),
-                Density::Compact,
-                meta_color,
-            )))
+            .child(toggle)
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_w(px(0.))
-                    .gap(space.xxs)
+                    .gap_0()
                     .child(
                         div()
                             .flex()
@@ -986,22 +1211,20 @@ impl AppShell {
                             .min_w(px(0.))
                             .child(
                                 div()
-                                    .flex_1()
                                     .min_w(px(0.))
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .ramp(
-                                        ui,
-                                        if effective {
-                                            Ramp::BodyStrong
-                                        } else {
-                                            Ramp::Body
-                                        },
-                                    )
+                                    .ramp(ui, Ramp::Body)
                                     .text_color(title_color)
-                                    .child(node.name.clone()),
+                                    .child(self.formatter.rule_set_name(&node.key, &node.name)),
                             )
+                            .when(!effective, |header| {
+                                header.child(ui.chip(
+                                    ChipTone::Muted,
+                                    self.formatter.text(Msg::RulesBadgeDisabled),
+                                ))
+                            })
                             .when(node.source == RuleSetSource::Builtin, |header| {
                                 header.child(Self::badge(
                                     ui,
@@ -1023,17 +1246,36 @@ impl AppShell {
                     .child(
                         div()
                             .ramp(ui, Ramp::Caption)
-                            .text_color(meta_color)
+                            .text_color(palette.text_tertiary)
                             .child(format!(
-                                "{} · {}",
+                                "{} · {}{}",
                                 self.formatter.text(rule_kind_msg(node.kind)),
                                 self.formatter.text_with(
                                     Msg::RulesVersion,
                                     &[Arg::Value.with(&node.version.to_string())],
                                 ),
+                                if node.source == RuleSetSource::Builtin
+                                    && node.kind == RuleKind::Classification
+                                {
+                                    self.formatter.text_with(
+                                        Msg::RulesTreeEntryCount,
+                                        &[Arg::Count.with(&node.counts.added.to_string())],
+                                    )
+                                } else if node.source == RuleSetSource::User
+                                    && node.enablement.is_effective()
+                                {
+                                    format!(
+                                        "  +{} ~{} −{}",
+                                        node.counts.added,
+                                        node.counts.overridden,
+                                        node.counts.disabled
+                                    )
+                                } else {
+                                    String::new()
+                                },
                             )),
                     )
-                    .child(badges),
+                    .when(!node.warnings.is_empty(), |body| body.child(badges)),
             )
     }
 
@@ -1055,6 +1297,21 @@ impl AppShell {
                     ChartArrangement::Stacked => card.w_full(),
                 });
 
+        if matches!(self.rules.tree_state(), LoadState::Failed(_)) {
+            return card
+                .child(
+                    ui.skeleton_block(SkeletonTone::Subtle)
+                        .w(px(180.))
+                        .h(px(28.)),
+                )
+                .child(
+                    ui.skeleton_block(SkeletonTone::Subtle)
+                        .w(gpui_kit::relative(0.6))
+                        .h(px(14.)),
+                )
+                .child(ui.skeleton_block(SkeletonTone::Subtle).w_full().h(px(120.)))
+                .into_any_element();
+        }
         let Some(node) = self.rules.selected_node() else {
             return card
                 .child(
@@ -1114,8 +1371,14 @@ impl AppShell {
                 .into_any_element(),
         };
 
-        card.child(header)
-            .children(notices)
+        div()
+            .flex()
+            .flex_col()
+            .gap(ui.metrics.rhythm.card_gap)
+            .when(
+                !matches!(self.rules.detail_state(), LoadState::Failed(_)),
+                |column| column.child(card.child(header).children(notices)),
+            )
             .child(body)
             .into_any_element()
     }
@@ -1128,177 +1391,150 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Div {
         let space = &ui.metrics.space;
-        let palette = ui.palette;
         let busy = self.rules.mutating() == MutationActivity::Busy;
-        let is_user = node.source == RuleSetSource::User;
-        let display_key = detail.map_or(node.key.as_str(), |loaded| loaded.key.as_str());
-        let display_name = detail.map_or(node.name.as_str(), |loaded| loaded.name.as_str());
-        let display_version = detail.map_or(node.version, |loaded| loaded.version);
-        let parent_version = detail.and_then(|loaded| loaded.parent_version);
-        let toggle_label = match node.self_enablement {
-            RuleSetEnablement::Enabled => self.formatter.text(Msg::RulesActionDisable),
-            RuleSetEnablement::Disabled => self.formatter.text(Msg::RulesActionEnable),
-        };
-        let edit_button = is_user.then(|| {
-            let content =
-                ButtonContent::IconLabel(IconName::Code, self.formatter.text(Msg::RulesActionEdit));
-            if busy || display_version == 0 {
-                ui.disabled_button("rules-edit", Density::Compact, content)
-            } else {
-                let key_for_edit = display_key.to_owned();
-                let kind_for_edit = node.kind;
-                ui.accent_button("rules-edit", Density::Compact, content)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_edit_rule_set(
-                            key_for_edit.clone(),
-                            kind_for_edit,
-                            display_version,
-                            cx,
-                        );
-                    }))
-            }
-        });
-
-        let key_for_toggle = node.key.clone();
-        let toggle_button = if is_user && !busy && node.version > 0 {
-            ui.button(
-                "rules-toggle-enabled",
-                Density::Compact,
-                ButtonContent::Label(toggle_label),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.toggle_rule_set_enabled(&key_for_toggle, cx);
-            }))
-        } else {
-            ui.disabled_button(
-                "rules-toggle-enabled",
-                Density::Compact,
-                ButtonContent::Label(toggle_label),
-            )
-        };
-
-        let delete_pending = matches!(
-            self.rules.delete_confirmation(),
-            DeleteConfirmation::Pending { key } if key == &node.key
-        );
-        let delete_button = (is_user && !delete_pending).then(|| {
-            let can_delete = node.children.is_empty() && !busy && node.version > 0;
+        let version = detail.map_or(node.version, |detail| detail.version);
+        let key = node.key.clone();
+        let kind = node.kind;
+        let edit = (node.source == RuleSetSource::User).then(|| {
             let content = ButtonContent::IconLabel(
-                IconName::Trash,
-                self.formatter.text(Msg::RulesActionDelete),
+                IconName::Pencil,
+                self.formatter.text(Msg::RulesActionEdit),
             );
-            if can_delete {
-                let key_for_delete = node.key.clone();
-                ui.button("rules-delete-request", Density::Compact, content)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.request_rule_set_delete(&key_for_delete, cx);
-                    }))
+            if busy || version == 0 {
+                ui.disabled_button("rules-edit", Density::Standard, content)
             } else {
-                ui.disabled_button("rules-delete-request", Density::Compact, content)
+                ui.button("rules-edit", Density::Standard, content)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_edit_rule_set(key.clone(), kind, version, cx)
+                    }))
             }
         });
-
-        let source_msg = match node.source {
-            RuleSetSource::Builtin => Msg::RulesSourceBuiltin,
-            RuleSetSource::User => Msg::RulesSourceUser,
-        };
-        let mut provenance_parts = vec![
-            self.formatter.text(source_msg),
-            self.formatter.text(rule_kind_msg(node.kind)),
-            self.formatter.text_with(
-                Msg::RulesVersion,
-                &[Arg::Value.with(&display_version.to_string())],
+        let menu_key = node.key.clone();
+        let more = ui
+            .subtle_button(
+                "rules-more",
+                Density::Standard,
+                ButtonContent::Icon(IconName::Ellipsis),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.rules_menu = Some(RulesMenu::RuleSet {
+                    key: menu_key.clone(),
+                    position: window.mouse_position(),
+                });
+                cx.notify();
+            }));
+        let diff = format!(
+            "+{} {} · ~{} {} · −{} {}",
+            node.counts.added,
+            self.formatter.text(Msg::RulesEntryKindRule),
+            node.counts.overridden,
+            self.formatter.text(Msg::RulesEntryKindOverride),
+            node.counts.disabled,
+            self.formatter.text(Msg::RulesEntryKindDisable)
+        );
+        let metadata = [
+            (
+                Msg::RulesMetaSource,
+                self.formatter
+                    .text(if node.source == RuleSetSource::Builtin {
+                        Msg::RulesSourceBuiltin
+                    } else {
+                        Msg::RulesSourceUser
+                    }),
             ),
+            (
+                Msg::RulesMetaKind,
+                self.formatter.text(rule_kind_msg(node.kind)),
+            ),
+            (Msg::RulesMetaVersion, format!("v{version}")),
+            (
+                Msg::RulesEditorParentLabel,
+                node.parent.clone().unwrap_or_else(|| "—".into()),
+            ),
+            (Msg::RulesMetaDiff, diff),
         ];
-        if let Some(parent) = &node.parent {
-            let parent_text = match parent_version {
-                Some(version) => self.formatter.text_with(
-                    Msg::RulesDetailParentVersion,
-                    &[
-                        Arg::Name.with(parent),
-                        Arg::Value.with(&version.to_string()),
-                    ],
-                ),
-                None => self
-                    .formatter
-                    .text_with(Msg::RulesDetailParent, &[Arg::Name.with(parent)]),
-            };
-            provenance_parts.push(parent_text);
-        }
-
         div()
             .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_start()
-            .justify_between()
-            .gap(space.m)
-            .pb(space.s)
-            .border_b_1()
-            .border_color(palette.stroke_divider)
+            .flex_col()
+            .gap(space.l)
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .gap(space.xs)
+                    .items_start()
+                    .gap(space.s)
                     .child(
                         div()
                             .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(space.s)
-                            .child(ui.icon(
-                                rule_kind_icon(node.kind),
-                                Density::Standard,
-                                palette.text_primary,
-                            ))
+                            .flex_col()
+                            .flex_1()
+                            .gap(space.xxs)
                             .child(
                                 div()
-                                    .min_w(px(0.))
-                                    .ramp(ui, Ramp::Subtitle)
-                                    .text_color(palette.text_primary)
-                                    .child(display_name.to_owned()),
+                                    .flex()
+                                    .items_center()
+                                    .gap(space.s)
+                                    .child(div().ramp(ui, Ramp::Subtitle).child(
+                                        self.formatter.rule_set_name(
+                                            &node.key,
+                                            detail.map_or(node.name.as_str(), |d| d.name.as_str()),
+                                        ),
+                                    ))
+                                    .child(ui.chip(
+                                        if node.enablement.is_effective() {
+                                            ChipTone::Success
+                                        } else {
+                                            ChipTone::Muted
+                                        },
+                                        self.formatter.text(if node.enablement.is_effective() {
+                                            Msg::RulesEntryStateEffective
+                                        } else {
+                                            Msg::RulesBadgeDisabled
+                                        }),
+                                    )),
                             )
-                            .child(Self::badge(
-                                ui,
-                                self.formatter.text(source_msg),
-                                BadgeTone::Neutral,
-                            ))
-                            .when(!node.enablement.is_effective(), |row| {
-                                row.child(Self::badge(
-                                    ui,
-                                    self.formatter.text(Msg::RulesBadgeDisabled),
-                                    BadgeTone::Neutral,
-                                ))
-                            }),
+                            .child(
+                                div()
+                                    .ramp(ui, Ramp::Caption)
+                                    .font(ui.mono_font())
+                                    .text_color(ui.palette.text_secondary)
+                                    .child(node.key.clone()),
+                            ),
                     )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .font(ui.mono_font())
-                            .text_color(palette.text_secondary)
-                            .child(display_key.to_owned()),
-                    )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(provenance_parts.join(" · ")),
-                    ),
+                    .children(edit)
+                    .child(more),
             )
             .child(
                 div()
                     .flex()
-                    .flex_row()
                     .flex_wrap()
-                    .items_center()
-                    .gap(space.s)
-                    .children(edit_button)
-                    .child(toggle_button)
-                    .children(delete_button),
+                    .gap_x(space.xxl)
+                    .gap_y(space.s)
+                    .children(metadata.into_iter().map(|(label, value)| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .ramp(ui, Ramp::Caption)
+                                    .text_color(ui.palette.text_secondary)
+                                    .child(self.formatter.text(label)),
+                            )
+                            .child(
+                                div()
+                                    .ramp(
+                                        ui,
+                                        if label == Msg::RulesEditorParentLabel {
+                                            Ramp::Caption
+                                        } else {
+                                            Ramp::Body
+                                        },
+                                    )
+                                    .when(label == Msg::RulesEditorParentLabel, |value| {
+                                        value.font(ui.mono_font())
+                                    })
+                                    .child(value),
+                            )
+                    })),
             )
     }
 
@@ -1475,16 +1711,22 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Div {
         let space = &ui.metrics.space;
-        let mut container = div().flex().flex_col().gap(space.s).child(
+        let mut container = ui.card().flex().flex_col().gap(space.xs).p(space.xs).child(
             div()
+                .px(space.m)
+                .py(space.s)
                 .ramp(ui, Ramp::BodyStrong)
                 .text_color(ui.palette.text_primary)
-                .child(self.formatter.text_with(
-                    Msg::RulesDetailEntriesHeading,
-                    &[Arg::Count.with(&detail.entries.len().to_string())],
-                )),
+                .child(self.formatter.text(Msg::RulesDetailEntriesHeading)),
         );
 
+        container = container.child(
+            div()
+                .px(space.m)
+                .ramp(ui, Ramp::Caption)
+                .text_color(ui.palette.text_secondary)
+                .child(self.formatter.text(Msg::RulesEntriesHelp)),
+        );
         if detail.truncated {
             container = container.child(self.render_truncated_notice(
                 ui,
@@ -1529,12 +1771,12 @@ impl AppShell {
             palette.text_primary
         };
 
-        let (kind_msg, kind_tone) = match entry.entry_kind {
+        let (kind_msg, _kind_tone) = match entry.entry_kind {
             RuleEntryKind::Rule => (Msg::RulesEntryKindRule, BadgeTone::Neutral),
             RuleEntryKind::Override => (Msg::RulesEntryKindOverride, BadgeTone::Caution),
             RuleEntryKind::Disable => (Msg::RulesEntryKindDisable, BadgeTone::Neutral),
         };
-        let (state_msg, state_tone) = match entry.state {
+        let (state_msg, _state_tone) = match entry.state {
             RuleEntryState::Effective => (Msg::RulesEntryStateEffective, BadgeTone::Accent),
             RuleEntryState::Disabled => (Msg::RulesEntryStateDisabled, BadgeTone::Neutral),
             RuleEntryState::Overridden => (Msg::RulesEntryStateOverridden, BadgeTone::Caution),
@@ -1605,32 +1847,6 @@ impl AppShell {
             }
         });
 
-        let target_line = entry
-            .target
-            .as_deref()
-            .filter(|_| entry.entry_kind == RuleEntryKind::Override)
-            .map(|target| {
-                div()
-                    .ramp(ui, Ramp::Caption)
-                    .font(ui.mono_font())
-                    .text_color(palette.text_secondary)
-                    .child(
-                        self.formatter
-                            .text_with(Msg::RulesEntryTarget, &[Arg::Value.with(target)]),
-                    )
-            });
-
-        let provenance_line = (!entry.provenance.is_empty()).then(|| {
-            let chain = format_provenance_chain(&entry.provenance);
-            div()
-                .ramp(ui, Ramp::Caption)
-                .text_color(palette.text_tertiary)
-                .child(
-                    self.formatter
-                        .text_with(Msg::RulesEntryProvenance, &[Arg::Value.with(&chain)]),
-                )
-        });
-
         let override_child_btn = (node.source == RuleSetSource::Builtin
             && entry.entry_kind == RuleEntryKind::Rule)
             .then(|| entry.qualified_target(&node.key))
@@ -1655,68 +1871,232 @@ impl AppShell {
                 }))
             });
 
+        let status_text = if entry.state == RuleEntryState::TargetMissing {
+            self.formatter.text(state_msg)
+        } else if entry.entry_kind == RuleEntryKind::Disable {
+            self.formatter.text(Msg::RulesDisabledByThisSet)
+        } else if entry.entry_kind == RuleEntryKind::Override {
+            entry
+                .target
+                .as_deref()
+                .map(|target| {
+                    self.formatter.text_with(
+                        Msg::RulesOverrideTarget,
+                        &[Arg::Name.with(&self.formatter.rule_target_name(target))],
+                    )
+                })
+                .unwrap_or_else(|| self.formatter.text(kind_msg))
+        } else {
+            self.formatter.text(kind_msg)
+        };
+        let status = ui.chip(
+            if inactive {
+                ChipTone::Muted
+            } else if entry.entry_kind == RuleEntryKind::Rule {
+                ChipTone::Accent
+            } else {
+                ChipTone::Neutral
+            },
+            status_text,
+        );
+        let source = entry
+            .provenance
+            .last()
+            .map_or(node.key.as_str(), |source| source.key.as_str());
+        let priority = entry
+            .priority
+            .map(|priority| {
+                self.formatter.text_with(
+                    Msg::RulesEntryPriority,
+                    &[Arg::Priority.with(&priority.to_string())],
+                )
+            })
+            .unwrap_or_default();
         div()
             .id(("rules-entry", index))
             .flex()
-            .flex_col()
-            .gap(space.xs)
-            .p(space.m)
-            .rounded(ui.metrics.radius.control)
-            .bg(palette.fill_card_secondary)
-            .border_1()
-            .border_color(palette.stroke_card)
+            .flex_wrap()
+            .items_start()
+            .gap(space.s)
+            .px(space.m)
+            .py(px(10.))
+            .hover(ui.subtle_hover())
+            .when(inactive, |row| row.opacity(0.7))
             .child(
                 div()
                     .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(space.s)
+                    .flex_col()
+                    .gap(space.xs)
+                    .flex_1()
+                    .min_w(px(180.))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .ramp(
-                                ui,
-                                if inactive {
-                                    Ramp::Body
-                                } else {
-                                    Ramp::BodyStrong
-                                },
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(space.s)
+                            .child(
+                                div()
+                                    .ramp(ui, Ramp::BodyStrong)
+                                    .text_color(label_color)
+                                    .child(self.formatter.rule_entry_label(&entry.label)),
                             )
-                            .text_color(label_color)
-                            .child(self.formatter.rule_entry_label(&entry.label)),
+                            .child(status),
                     )
-                    .children(category_chip)
-                    .child(Self::badge(ui, self.formatter.text(kind_msg), kind_tone))
-                    .child(Self::badge(ui, self.formatter.text(state_msg), state_tone))
-                    .when_some(entry.priority, |row, priority| {
-                        row.child(
-                            div()
-                                .ramp(ui, Ramp::Caption)
-                                .tabular_figures()
-                                .text_color(palette.text_secondary)
-                                .child(self.formatter.text_with(
-                                    Msg::RulesEntryPriority,
-                                    &[Arg::Priority.with(&priority.to_string())],
-                                )),
-                        )
-                    }),
+                    .child(self.render_readable_conditions(ui, index, &entry.summary))
+                    .children(override_child_btn),
             )
-            .children(target_line)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(space.xs)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(space.s)
+                            .child(
+                                div()
+                                    .ramp(ui, Ramp::Caption)
+                                    .text_color(palette.text_tertiary)
+                                    .child("→"),
+                            )
+                            .children(category_chip),
+                    )
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .font(ui.mono_font())
+                            .text_color(palette.text_secondary)
+                            .child(format!("{priority} · {source}")),
+                    ),
+            )
+    }
+
+    fn render_readable_conditions(
+        &self,
+        ui: &Widgets<'_>,
+        entry_index: usize,
+        summary: &crate::model::rules::EntryConditionSummary,
+    ) -> Div {
+        use crate::model::rules::EntryConditionSummary;
+        let EntryConditionSummary::Conditions {
+            combinator,
+            items,
+            privacy: None,
+        } = summary
+        else {
+            return div().ramp(ui, Ramp::Body).child(
+                self.formatter
+                    .entry_condition_summary(summary, self.rules.categories()),
+            );
+        };
+        if let Some(first) = items.first()
+            && *combinator == quartz_protocol::RuleMatch::Any
+            && items.len() > 1
+            && items.iter().all(|item| {
+                item.field == first.field
+                    && item.op == quartz_protocol::RuleOperator::Equals
+                    && item.polarity == crate::model::rules::ConditionPolarity::Positive
+            })
+        {
+            let (field, raw, _) = self.formatter.readable_rule_condition(first);
+            let value = format!(
+                "[{}]",
+                items
+                    .iter()
+                    .map(|item| item.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            return div()
+                .flex()
+                .items_center()
+                .gap(ui.metrics.space.s)
+                .child(
+                    div()
+                        .ramp(ui, Ramp::Caption)
+                        .text_color(ui.palette.text_tertiary)
+                        .child(self.formatter.text(Msg::RulesMatchAll)),
+                )
+                .child(
+                    div()
+                        .id(format!("rule-list-field-{entry_index}"))
+                        .ramp(ui, Ramp::Body)
+                        .border_b_1()
+                        .border_color(ui.palette.text_tertiary)
+                        .tooltip(move |_, cx| {
+                            cx.new(|_| gpui_kit::component::tooltip::Tooltip::new(raw.clone()))
+                                .into()
+                        })
+                        .child(field),
+                )
+                .child(
+                    div()
+                        .ramp(ui, Ramp::Body)
+                        .text_color(ui.palette.text_secondary)
+                        .child(self.formatter.text(Msg::RulesOpIn)),
+                )
+                .child(
+                    div()
+                        .ramp(ui, Ramp::Caption)
+                        .font(ui.mono_font())
+                        .whitespace_nowrap()
+                        .child(value),
+                );
+        }
+        div()
+            .flex()
+            .items_start()
+            .gap(ui.metrics.space.s)
             .child(
                 div()
                     .ramp(ui, Ramp::Caption)
-                    .font(ui.mono_font())
-                    .text_color(palette.text_secondary)
-                    .whitespace_normal()
-                    .child(
-                        self.formatter
-                            .entry_condition_summary(&entry.summary, self.rules.categories()),
-                    ),
+                    .text_color(ui.palette.text_tertiary)
+                    .child(self.formatter.text(
+                        if *combinator == quartz_protocol::RuleMatch::All {
+                            Msg::RulesMatchAll
+                        } else {
+                            Msg::RulesMatchAny
+                        },
+                    )),
             )
-            .children(provenance_line)
-            .children(override_child_btn.map(|btn| div().pt(space.xxs).child(btn)))
+            .child(div().flex().flex_col().gap(ui.metrics.space.xxs).children(
+                items.iter().enumerate().map(|(index, condition)| {
+                    let (field, raw, operator) = self.formatter.readable_rule_condition(condition);
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(ui.metrics.space.xs)
+                        .ramp(ui, Ramp::Body)
+                        .child(
+                            div()
+                                .id(format!("rule-field-{entry_index}-{index}"))
+                                .border_b_1()
+                                .border_color(ui.palette.text_tertiary)
+                                .tooltip(move |_, cx| {
+                                    cx.new(|_| {
+                                        gpui_kit::component::tooltip::Tooltip::new(raw.clone())
+                                    })
+                                    .into()
+                                })
+                                .child(field),
+                        )
+                        .child(div().text_color(ui.palette.text_secondary).child(operator))
+                        .child(
+                            div()
+                                .ramp(ui, Ramp::Caption)
+                                .font(ui.mono_font())
+                                .px(ui.metrics.space.xs)
+                                .rounded(ui.metrics.radius.control)
+                                .bg(ui.palette.fill_subtle_hover)
+                                .child(condition.value.clone()),
+                        )
+                }),
+            ))
     }
 
     pub(super) fn render_truncated_notice(&self, ui: &Widgets<'_>, msg: Msg, count: usize) -> Div {
@@ -1756,53 +2136,38 @@ impl AppShell {
     where
         L: Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     {
-        let space = &ui.metrics.space;
-        div()
-            .flex()
-            .flex_col()
-            .gap(space.s)
-            .p(space.s)
-            .child(
+        let title_text = if title == Msg::RulesDetailFailedTitle {
+            let name = self
+                .rules
+                .selected_node()
+                .map(|node| self.formatter.rule_set_name(&node.key, &node.name))
+                .unwrap_or_default();
+            self.formatter.text_with(title, &[Arg::Name.with(&name)])
+        } else {
+            self.formatter.text(title)
+        };
+        ui.info_bar(
+            InfoBarOptions {
+                style: InfoBarStyle::Critical,
+                title: Some(&title_text),
+                body: &self.formatter.text(message),
+                code: Some(&error.code().to_string()),
+                page: title == Msg::RulesLoadFailedTitle,
+            },
+            Some(
                 div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(space.s)
-                    .child(ui.icon(
-                        IconName::TriangleAlert,
-                        Density::Standard,
-                        ui.palette.status_caution,
-                    ))
                     .child(
-                        div()
-                            .ramp(ui, Ramp::BodyStrong)
-                            .text_color(ui.palette.text_primary)
-                            .child(self.formatter.text(title)),
-                    ),
-            )
-            .child(
-                div()
-                    .ramp(ui, Ramp::Body)
-                    .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(message)),
-            )
-            .child(
-                div()
-                    .ramp(ui, Ramp::Caption)
-                    .font(ui.mono_font())
-                    .text_color(ui.palette.text_tertiary)
-                    .child(error.code().to_string()),
-            )
-            .child(
-                div().child(
-                    ui.button(
-                        retry_id,
-                        Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
+                        ui.button(
+                            retry_id,
+                            Density::Compact,
+                            ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
+                        )
+                        .on_click(on_retry),
                     )
-                    .on_click(on_retry),
-                ),
-            )
+                    .into_any_element(),
+            ),
+            None,
+        )
     }
 
     fn render_rules_stale_block(
@@ -1900,28 +2265,24 @@ impl AppShell {
         arrangement: ChartArrangement,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let list_card = self.render_categories_card(ui, arrangement, cx);
-        match self.rules.category_editor() {
-            Some(draft) => ui
-                .master_detail_region(
-                    arrangement,
-                    crate::app::widgets::CompactPane::Detail,
-                    list_card,
-                    self.render_category_editor_pane(ui, draft, arrangement, cx),
-                )
-                .into_any_element(),
-            None => list_card,
-        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(ui.metrics.rhythm.card_gap)
+            .child(self.render_categories_card(ui, arrangement, cx))
+            .when(self.rules.categories().is_some(), |section| {
+                section.child(self.render_archived_section(ui, cx))
+            })
+            .into_any_element()
     }
 
     fn render_categories_card(
         &self,
         ui: &Widgets<'_>,
-        arrangement: ChartArrangement,
+        _arrangement: ChartArrangement,
         cx: &Context<Self>,
     ) -> AnyElement {
         let space = &ui.metrics.space;
-        let has_editor = self.rules.category_editor().is_some();
         let body = match self.rules.categories_state() {
             LoadState::Loading => div()
                 .flex()
@@ -1956,24 +2317,19 @@ impl AppShell {
                 .into_any_element(),
         };
 
-        ui.card()
-            .id("rules-categories-card")
-            .flex()
-            .flex_col()
-            .gap(space.s)
-            .p(space.l)
-            .map(|card| match (has_editor, arrangement) {
-                (true, ChartArrangement::SideBySide) => card.flex_1().min_w(px(0.)),
-                _ => card.w_full(),
-            })
-            .child(
-                div()
-                    .ramp(ui, Ramp::BodyStrong)
-                    .text_color(ui.palette.text_primary)
-                    .child(self.formatter.text(Msg::RulesCategoriesHeading)),
-            )
-            .child(body)
-            .into_any_element()
+        ui.card_with(
+            "rules-categories-card",
+            crate::app::widgets::CardOptions {
+                title: Some(&self.formatter.text(Msg::RulesCategoriesHeading)),
+                description: Some(&self.formatter.text(Msg::RulesCategoryOrderHelp)),
+                list: true,
+                ..Default::default()
+            },
+            None,
+        )
+        .w_full()
+        .child(div().px(space.xs).pb(space.xs).child(body))
+        .into_any_element()
     }
 
     fn render_categories_list(
@@ -1986,7 +2342,7 @@ impl AppShell {
         let palette = ui.palette;
         let active = self.rules.active_categories();
         let notices = self.render_categories_notices(ui, catalog, cx);
-        let mut container = div().flex().flex_col().gap(space.s).children(notices);
+        let mut container = div().flex().flex_col().gap(space.xxs).children(notices);
 
         if catalog.truncated {
             container = container.child(self.render_truncated_notice(
@@ -1995,37 +2351,6 @@ impl AppShell {
                 catalog.items.len(),
             ));
         }
-
-        let header_row = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(space.s)
-            .px(space.s)
-            .pb(space.xs)
-            .border_b_1()
-            .border_color(palette.stroke_divider)
-            .ramp(ui, Ramp::Caption)
-            .text_color(palette.text_secondary)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .child(self.formatter.text(Msg::RulesCategoriesColName)),
-            )
-            .child(
-                div()
-                    .w(px(CATEGORY_TENDENCY_COL_WIDTH))
-                    .flex_shrink_0()
-                    .child(self.formatter.text(Msg::RulesCategoriesColTendency)),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .child(self.formatter.text(Msg::RulesCategoriesColActions)),
-            );
-
-        container = container.child(header_row);
 
         if active.is_empty() {
             container = container.child(
@@ -2042,7 +2367,7 @@ impl AppShell {
             }));
         }
 
-        container.child(self.render_archived_section(ui, cx))
+        container
     }
 
     fn render_categories_notices(
@@ -2187,7 +2512,7 @@ impl AppShell {
     fn render_active_category_row(
         &self,
         ui: &Widgets<'_>,
-        catalog: &CategoryCatalog,
+        _catalog: &CategoryCatalog,
         index: usize,
         item: &CategoryItem,
         cx: &Context<Self>,
@@ -2199,104 +2524,56 @@ impl AppShell {
             self.rules.category_editor().map(|draft| &draft.mode),
             Some(CategoryEditorMode::Edit { uuid, .. }) if uuid == &item.uuid
         );
-        let archive_pending = matches!(
-            self.rules.archive_confirmation(),
-            ArchiveConfirmation::Pending { uuid } if uuid == &item.uuid
-        );
         let clamped_depth = item.depth.min(MAX_INDENT_DEPTH);
         let indent = f32::from(u16::try_from(clamped_depth).unwrap_or(0)) * CATEGORY_INDENT_STEP;
         let row_height = ui.metrics.density(Density::Standard).row_height;
+        let preview_hover = self.preview.is_some()
+            && item.origin == CategoryOrigin::Builtin(crate::model::BuiltinCategory::Learning);
+        let preview_selected = self.preview.is_some()
+            && self.rules.category_editor().is_none()
+            && item.display_name == CategoryName::Custom("Research".into());
 
-        let can_up = !busy && catalog.can_reorder(&item.uuid, ReorderDirection::Up);
-        let can_down = !busy && catalog.can_reorder(&item.uuid, ReorderDirection::Down);
-
-        let up_label = self.formatter.text(Msg::RulesCategoriesActionMoveUp);
-        let up_btn = if can_up {
-            let uuid = item.uuid.clone();
-            ui.button(
-                ("category-up", index),
-                Density::Compact,
-                ButtonContent::Label(up_label),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.reorder_category(&uuid, ReorderDirection::Up, cx);
-            }))
-        } else {
-            ui.disabled_button(
-                ("category-up", index),
-                Density::Compact,
-                ButtonContent::Label(up_label),
-            )
-        };
-
-        let down_label = self.formatter.text(Msg::RulesCategoriesActionMoveDown);
-        let down_btn = if can_down {
-            let uuid = item.uuid.clone();
-            ui.button(
-                ("category-down", index),
-                Density::Compact,
-                ButtonContent::Label(down_label),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.reorder_category(&uuid, ReorderDirection::Down, cx);
-            }))
-        } else {
-            ui.disabled_button(
-                ("category-down", index),
-                Density::Compact,
-                ButtonContent::Label(down_label),
-            )
-        };
-
-        let edit_label = self.formatter.text(Msg::RulesCategoriesActionEdit);
         let edit_btn = if busy {
             ui.disabled_button(
                 ("category-edit", index),
                 Density::Compact,
-                ButtonContent::Label(edit_label),
+                ButtonContent::Icon(IconName::Pencil),
             )
         } else {
             let uuid = item.uuid.clone();
-            ui.button(
+            ui.subtle_button(
                 ("category-edit", index),
                 Density::Compact,
-                ButtonContent::Label(edit_label),
+                ButtonContent::Icon(IconName::Pencil),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_edit_category(&uuid, window, cx);
             }))
         };
 
-        let archive_label = self.formatter.text(Msg::RulesCategoriesActionArchive);
-        let archive_btn = if busy || archive_pending {
-            ui.disabled_button(
-                ("category-archive", index),
+        let menu_uuid = item.uuid.clone();
+        let more_btn = ui
+            .subtle_button(
+                ("category-more", index),
                 Density::Compact,
-                ButtonContent::Label(archive_label),
+                ButtonContent::Icon(IconName::Ellipsis),
             )
-        } else {
-            let uuid = item.uuid.clone();
-            ui.button(
-                ("category-archive", index),
-                Density::Compact,
-                ButtonContent::Label(archive_label),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.request_archive_category(&uuid, cx);
-            }))
-        };
-
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.rules_menu = Some(RulesMenu::Category {
+                    uuid: menu_uuid.clone(),
+                    position: window.mouse_position(),
+                });
+                cx.notify();
+            }));
         let origin_badge = match item.origin {
             CategoryOrigin::Builtin(_) => Self::badge(
                 ui,
                 self.formatter.text(Msg::RulesSourceBuiltin),
                 BadgeTone::Neutral,
             ),
-            CategoryOrigin::User => Self::badge(
-                ui,
-                self.formatter.text(Msg::RulesSourceUser),
-                BadgeTone::Neutral,
-            ),
+            CategoryOrigin::User => {
+                ui.chip(ChipTone::Accent, self.formatter.text(Msg::RulesSourceUser))
+            }
         };
         let renamed_badge = (matches!(item.origin, CategoryOrigin::Builtin(_))
             && item.custom_name.is_some())
@@ -2320,6 +2597,7 @@ impl AppShell {
 
         div()
             .id(("category-row", index))
+            .group("category-row")
             .relative()
             .flex()
             .flex_row()
@@ -2329,204 +2607,26 @@ impl AppShell {
             .min_h(row_height)
             .pl(px(indent) + space.s)
             .pr(space.s)
-            .py(space.xs)
+            .py(space.xxs)
             .rounded(ui.metrics.radius.control)
-            .when(is_editing, |row| {
+            .when(is_editing || preview_selected, |row| {
                 row.bg(palette.fill_subtle_hover)
                     .child(ui.indicator_bar(palette.accent_fill, row_height))
             })
+            .when(preview_hover, |row| row.bg(palette.fill_subtle_hover))
             .when(!is_editing, |row| row.hover(ui.subtle_hover()))
-            .child(swatch)
             .child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .gap(space.xs)
-                    .child(
-                        div()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .ramp(
-                                ui,
-                                if item.depth == 0 {
-                                    Ramp::BodyStrong
-                                } else {
-                                    Ramp::Body
-                                },
-                            )
-                            .text_color(palette.text_primary)
-                            .child(self.formatter.category_name(&item.display_name)),
-                    )
-                    .child(origin_badge)
-                    .children(renamed_badge),
-            )
-            .child(
-                div()
-                    .w(px(CATEGORY_TENDENCY_COL_WIDTH))
-                    .flex_shrink_0()
-                    .child(Self::badge(
-                        ui,
-                        self.formatter.tendency(item.tendency),
-                        BadgeTone::Neutral,
+                    .w(px(16.))
+                    .text_color(palette.text_tertiary)
+                    .when(!preview_hover, |handle| handle.invisible())
+                    .group_hover("category-row", |style| style.visible())
+                    .child(ui.design_icon(
+                        crate::app::icons::DesignIcon::Handle,
+                        Density::Compact,
+                        palette.text_tertiary,
                     )),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(space.xs)
-                    .child(up_btn)
-                    .child(down_btn)
-                    .child(edit_btn)
-                    .child(archive_btn),
-            )
-    }
-
-    fn render_archived_section(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
-        let archived_count = self.rules.archived_category_count();
-        let visibility = self.rules.archived_visibility();
-        let (toggle_icon, toggle_msg) = match visibility {
-            ArchivedVisibility::Hidden => (
-                IconName::ChevronRight,
-                Msg::RulesCategoriesActionShowArchived,
-            ),
-            ArchivedVisibility::Visible => (
-                IconName::ChevronDown,
-                Msg::RulesCategoriesActionHideArchived,
-            ),
-        };
-        let toggle_label = self
-            .formatter
-            .text_with(toggle_msg, &[Arg::Count.with(&archived_count.to_string())]);
-
-        let mut section = div()
-            .mt(space.s)
-            .pt(space.s)
-            .border_t_1()
-            .border_color(palette.stroke_divider)
-            .flex()
-            .flex_col()
-            .gap(space.s)
-            .child(
-                div().flex().flex_row().items_center().child(
-                    ui.button(
-                        "categories-toggle-archived",
-                        Density::Compact,
-                        ButtonContent::IconLabel(toggle_icon, toggle_label),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_archived_categories(cx);
-                    })),
-                ),
-            );
-
-        if visibility == ArchivedVisibility::Visible {
-            section = section.child(
-                div()
-                    .px(space.s)
-                    .py(space.xs)
-                    .rounded(ui.metrics.radius.control)
-                    .bg(palette.fill_card_secondary)
-                    .border_1()
-                    .border_color(palette.stroke_card)
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
-                    .child(self.formatter.text(Msg::RulesCategoriesArchivedInfo)),
-            );
-            let archived_items = self.rules.visible_archived_categories();
-            if archived_items.is_empty() {
-                section = section.child(
-                    div()
-                        .px(space.s)
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(palette.text_secondary)
-                        .child(self.formatter.text(Msg::RulesCategoriesArchivedEmpty)),
-                );
-            } else {
-                section =
-                    section.children(archived_items.into_iter().enumerate().map(
-                        |(index, item)| self.render_archived_category_row(ui, index, item, cx),
-                    ));
-            }
-        }
-
-        section
-    }
-
-    fn render_archived_category_row(
-        &self,
-        ui: &Widgets<'_>,
-        index: usize,
-        item: &CategoryItem,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
-        let busy = self.rules.category_mutating() == MutationActivity::Busy;
-        let restore_label = self.formatter.text(Msg::RulesCategoriesActionRestore);
-        let restore_btn = if busy {
-            ui.disabled_button(
-                ("category-restore", index),
-                Density::Compact,
-                ButtonContent::Label(restore_label),
-            )
-        } else {
-            let uuid = item.uuid.clone();
-            ui.button(
-                ("category-restore", index),
-                Density::Compact,
-                ButtonContent::Label(restore_label),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.restore_category(&uuid, cx);
-            }))
-        };
-
-        let origin_badge = match item.origin {
-            CategoryOrigin::Builtin(_) => Self::badge(
-                ui,
-                self.formatter.text(Msg::RulesSourceBuiltin),
-                BadgeTone::Neutral,
-            ),
-            CategoryOrigin::User => Self::badge(
-                ui,
-                self.formatter.text(Msg::RulesSourceUser),
-                BadgeTone::Neutral,
-            ),
-        };
-
-        let swatch = ui.category_mark(
-            div()
-                .flex_shrink_0()
-                .size(px(CATEGORY_SWATCH_SIZE))
-                .rounded(px(CATEGORY_SWATCH_RADIUS))
-                .border_1()
-                .border_color(palette.stroke_control),
-            item.color,
-        );
-
-        div()
-            .id(("category-archived-row", index))
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap(space.s)
-            .p(space.s)
-            .rounded(ui.metrics.radius.control)
-            .bg(palette.fill_card_secondary)
-            .border_1()
-            .border_color(palette.stroke_card)
             .child(swatch)
             .child(
                 div()
@@ -2544,31 +2644,146 @@ impl AppShell {
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .ramp(ui, Ramp::Body)
-                            .text_color(palette.text_secondary)
+                            .text_color(palette.text_primary)
                             .child(self.formatter.category_name(&item.display_name)),
                     )
-                    .child(Self::badge(
-                        ui,
-                        self.formatter.text(Msg::RulesCategoriesBadgeArchived),
-                        BadgeTone::Neutral,
-                    ))
-                    .child(origin_badge)
-                    .child(Self::badge(
-                        ui,
-                        self.formatter.tendency(item.tendency),
-                        BadgeTone::Neutral,
-                    )),
+                    .children(renamed_badge),
             )
-            .child(restore_btn)
+            .child(
+                div()
+                    .w(px(CATEGORY_TENDENCY_COL_WIDTH))
+                    .flex_shrink_0()
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(palette.text_secondary)
+                    .child(self.formatter.tendency(item.tendency)),
+            )
+            .child(div().w(px(40.)).flex_shrink_0().child(origin_badge))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(space.xs)
+                    .child(
+                        div()
+                            .when(!preview_hover, |action| action.invisible())
+                            .group_hover("category-row", |style| style.visible())
+                            .child(edit_btn),
+                    )
+                    .child(more_btn),
+            )
     }
 
-    fn render_category_editor_pane(
+    fn render_archived_section(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
+        let space = &ui.metrics.space;
+        let visible = self.rules.archived_visibility() == ArchivedVisibility::Visible;
+        let heading = self.formatter.text_with(
+            Msg::RulesArchivedHeading,
+            &[Arg::Count.with(&self.rules.archived_category_count().to_string())],
+        );
+        ui.card()
+            .flex()
+            .flex_col()
+            .p(space.xs)
+            .child(
+                div()
+                    .id("categories-toggle-archived")
+                    .flex()
+                    .items_center()
+                    .gap(space.m)
+                    .px(space.m)
+                    .py(space.s)
+                    .cursor_pointer()
+                    .hover(ui.subtle_hover())
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_archived_categories(cx)))
+                    .child(ui.icon(
+                        if visible {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        },
+                        Density::Compact,
+                        ui.palette.text_secondary,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .child(div().ramp(ui, Ramp::Body).child(heading))
+                            .child(
+                                div()
+                                    .ramp(ui, Ramp::Caption)
+                                    .text_color(ui.palette.text_secondary)
+                                    .child(self.formatter.text(Msg::RulesCategoriesArchivedInfo)),
+                            ),
+                    ),
+            )
+            .when(visible, |card| {
+                card.children(
+                    self.rules
+                        .visible_archived_categories()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, item)| {
+                            self.render_archived_category_row(ui, index, item, cx)
+                        }),
+                )
+            })
+    }
+
+    fn render_archived_category_row(
+        &self,
+        ui: &Widgets<'_>,
+        index: usize,
+        item: &CategoryItem,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let content = ButtonContent::IconLabel(
+            IconName::Undo,
+            self.formatter.text(Msg::RulesCategoriesActionRestore),
+        );
+        let restore = if self.rules.category_mutating() == MutationActivity::Busy {
+            ui.disabled_button(("category-restore", index), Density::Compact, content)
+        } else {
+            let uuid = item.uuid.clone();
+            ui.button(("category-restore", index), Density::Compact, content)
+                .on_click(cx.listener(move |this, _, _, cx| this.restore_category(&uuid, cx)))
+        };
+        div()
+            .id(("category-archived-row", index))
+            .flex()
+            .items_center()
+            .gap(ui.metrics.space.s)
+            .pl(px(40.))
+            .pr(ui.metrics.space.m)
+            .py(ui.metrics.space.s)
+            .child(
+                ui.category_mark(
+                    div()
+                        .size(px(16.))
+                        .rounded(ui.metrics.radius.control)
+                        .opacity(0.6),
+                    item.color,
+                ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .ramp(ui, Ramp::Body)
+                    .text_color(ui.palette.text_secondary)
+                    .child(self.formatter.category_name(&item.display_name)),
+            )
+            .child(restore)
+    }
+
+    pub(super) fn render_category_editor_pane(
         &self,
         ui: &Widgets<'_>,
         draft: &CategoryEditorDraft,
-        arrangement: ChartArrangement,
+        placement: crate::layout::PanelPlacement,
         cx: &Context<Self>,
-    ) -> AnyElement {
+    ) -> gpui_kit::Stateful<Div> {
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let busy = self.rules.category_mutating() == MutationActivity::Busy;
@@ -2598,13 +2813,13 @@ impl AppShell {
             if busy {
                 ui.disabled_button(
                     "category-reset-name",
-                    Density::Compact,
+                    Density::Standard,
                     ButtonContent::Label(label),
                 )
             } else {
                 ui.button(
                     "category-reset-name",
-                    Density::Compact,
+                    Density::Standard,
                     ButtonContent::Label(label),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -2614,8 +2829,21 @@ impl AppShell {
         });
 
         let name_control = match (&self.category_name_input, busy) {
-            (Some(input_state), false) => Input::new(input_state)
-                .ramp(ui, Ramp::Body)
+            (Some(input_state), false) => ui
+                .input(
+                    "category-name-chrome",
+                    crate::app::widgets::InputOptions {
+                        active: self.preview.is_some() || self.category_name_focused,
+                        ..Default::default()
+                    },
+                    Input::new(input_state)
+                        .small()
+                        .appearance(false)
+                        .bordered(false)
+                        .p_0()
+                        .h(ui.line_height(Ramp::Body))
+                        .ramp(ui, Ramp::Body),
+                )
                 .into_any_element(),
             _ => div()
                 .w_full()
@@ -2652,29 +2880,26 @@ impl AppShell {
         });
 
         let palette_tray = div()
-            .p(space.s)
-            .rounded(ui.metrics.radius.control)
-            .bg(palette.bg_base)
-            .border_1()
-            .border_color(palette.stroke_card)
+            .w(px(8. * PALETTE_SWATCH_WIDTH + 7. * 4.))
+            .max_w_full()
             .flex()
             .flex_row()
             .flex_wrap()
-            .gap(space.s)
+            .gap(space.xs)
             .children(
                 CategoryColor::ALL
                     .into_iter()
                     .enumerate()
                     .map(|(index, color)| {
                         let selected = draft.color == color;
-                        let fill = palette.category(color);
-                        let check_color = palette.text_on(fill);
+                        let used = self.rules.categories().is_some_and(|catalog| catalog.items.iter().any(|item| item.color == color && !matches!(&draft.mode, CategoryEditorMode::Edit { uuid, .. } if uuid == &item.uuid)));
                         let swatch = ui
                             .category_mark(
                                 div()
                                     .flex()
                                     .items_center()
                                     .justify_center()
+                                    .relative()
                                     .w(px(PALETTE_SWATCH_WIDTH))
                                     .h(px(PALETTE_SWATCH_HEIGHT))
                                     .rounded(ui.metrics.radius.control)
@@ -2683,17 +2908,12 @@ impl AppShell {
                                     } else {
                                         ui.metrics.layout.divider
                                     })
-                                    .border_color(if selected {
-                                        palette.stroke_focus_outer
-                                    } else {
-                                        palette.stroke_control
-                                    }),
+                                    .border_color(palette.bg_flyout)
+                                    .when(selected, |swatch| swatch.child(ui.outside_outline(palette.accent_fill, px(2.), ui.metrics.radius.control))),
                                 color,
                             )
                             .id(("category-swatch", index))
-                            .when(selected, |item| {
-                                item.child(ui.icon(IconName::Check, Density::Compact, check_color))
-                            });
+                            .when(used, |item| item.child(div().size(px(6.)).rounded_full().bg(if palette.contrast == ContrastMode::High { palette.text_on(palette.category(color)) } else { palette.bg_flyout })));
                         if busy {
                             swatch.cursor_default().into_any_element()
                         } else {
@@ -2736,23 +2956,21 @@ impl AppShell {
             },
         );
 
-        let submit_content =
-            ButtonContent::IconLabel(IconName::Check, self.formatter.text(submit_msg));
+        let submit_content = ButtonContent::Label(self.formatter.text(submit_msg));
         let submit_btn = if busy {
-            ui.disabled_button("category-editor-submit", Density::Compact, submit_content)
+            ui.disabled_button("category-editor-submit", Density::Standard, submit_content)
         } else {
-            ui.accent_button("category-editor-submit", Density::Compact, submit_content)
+            ui.accent_button("category-editor-submit", Density::Standard, submit_content)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.submit_category_editor(cx);
                 }))
         };
 
-        let cancel_content =
-            ButtonContent::IconLabel(IconName::Close, self.formatter.text(Msg::RulesActionCancel));
+        let cancel_content = ButtonContent::Label(self.formatter.text(Msg::RulesActionCancel));
         let cancel_btn = if busy {
-            ui.disabled_button("category-editor-cancel", Density::Compact, cancel_content)
+            ui.disabled_button("category-editor-cancel", Density::Standard, cancel_content)
         } else {
-            ui.button("category-editor-cancel", Density::Compact, cancel_content)
+            ui.button("category-editor-cancel", Density::Standard, cancel_content)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_category_editor(cx);
                 }))
@@ -2761,13 +2979,13 @@ impl AppShell {
         let close_btn = if busy {
             ui.disabled_button(
                 "category-editor-close",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Icon(IconName::Close),
             )
         } else {
             ui.button(
                 "category-editor-close",
-                Density::Compact,
+                Density::Standard,
                 ButtonContent::Icon(IconName::Close),
             )
             .on_click(cx.listener(|this, _, _, cx| {
@@ -2775,44 +2993,46 @@ impl AppShell {
             }))
         };
 
-        ui.card()
-            .id("rules-category-editor")
-            .flex()
-            .flex_col()
-            .gap(space.m)
-            .p(space.l)
-            .map(|card| match arrangement {
-                ChartArrangement::SideBySide => card.w_full().min_w(px(0.)),
-                ChartArrangement::Stacked => card.w_full(),
-            })
+        let head = ui.panel_head(
+            crate::app::widgets::HeaderOptions {
+                title: &self.formatter.text(title_msg),
+                description: origin_badge
+                    .map(|_| {
+                        self.formatter.text_with(
+                            if is_builtin {
+                                Msg::RulesCategoryBuiltinSubtitle
+                            } else {
+                                Msg::RulesCategoryUserSubtitle
+                            },
+                            &[Arg::Name.with(&draft.name_input)],
+                        )
+                    })
+                    .as_deref(),
+                meta: None,
+            },
+            None,
+            None,
+            None,
+            close_btn,
+        );
+        let content = ui
+            .panel_content("category-editor-scroll")
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(space.s)
-                    .pb(space.s)
-                    .border_b_1()
-                    .border_color(palette.stroke_divider)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(space.xs)
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::BodyStrong)
-                                    .text_color(palette.text_primary)
-                                    .child(self.formatter.text(title_msg)),
-                            )
-                            .children(origin_badge.map(|msg| {
-                                Self::badge(ui, self.formatter.text(msg), BadgeTone::Neutral)
-                            })),
-                    )
-                    .child(close_btn),
+                ui.field(
+                    crate::app::widgets::FieldOptions {
+                        label: Some(&self.formatter.text(Msg::RulesCategoriesEditorNameLabel)),
+                        required: true,
+                        ..Default::default()
+                    },
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(space.xs)
+                        .child(name_control)
+                        .children(reset_default_btn)
+                        .children(validation_notice)
+                        .children(builtin_hint),
+                ),
             )
             .child(
                 div()
@@ -2821,38 +3041,16 @@ impl AppShell {
                     .gap(space.xs)
                     .child(
                         div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap(space.xs)
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(palette.text_secondary)
-                                    .child(
-                                        self.formatter.text(Msg::RulesCategoriesEditorNameLabel),
-                                    ),
-                            )
-                            .children(reset_default_btn),
-                    )
-                    .child(name_control)
-                    .children(validation_notice)
-                    .children(builtin_hint),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(space.xs)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
+                            .ramp(ui, Ramp::Body)
                             .child(self.formatter.text(Msg::RulesCategoriesEditorColorLabel)),
                     )
-                    .child(palette_tray),
+                    .child(palette_tray)
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(self.formatter.text(Msg::RulesCategoryColorHelp)),
+                    ),
             )
             .child(
                 div()
@@ -2861,26 +3059,49 @@ impl AppShell {
                     .gap(space.xs)
                     .child(
                         div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
+                            .ramp(ui, Ramp::Body)
                             .child(self.formatter.text(Msg::RulesCategoriesEditorTendencyLabel)),
                     )
-                    .child(tendency_control),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(space.s)
-                    .pt(space.s)
-                    .border_t_1()
-                    .border_color(palette.stroke_divider)
-                    .child(submit_btn)
-                    .child(cancel_btn),
-            )
-            .into_any_element()
+                    .child(tendency_control)
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(self.formatter.text(Msg::RulesCategoryTendencyHelp)),
+                    ),
+            );
+        let archive = match &draft.mode {
+            CategoryEditorMode::Edit { uuid, .. } => {
+                let uuid = uuid.clone();
+                let content = ButtonContent::IconLabel(
+                    IconName::Archive,
+                    self.formatter.text(Msg::RulesCategoriesActionArchive),
+                );
+                Some(if busy {
+                    ui.disabled_button("category-panel-archive", Density::Standard, content)
+                } else {
+                    ui.button("category-panel-archive", Density::Standard, content)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.close_category_editor(cx);
+                            this.request_archive_category(&uuid, cx)
+                        }))
+                })
+            }
+            _ => None,
+        };
+        let footer = ui
+            .panel_footer()
+            .children(archive)
+            .child(div().flex_1())
+            .child(cancel_btn)
+            .child(submit_btn);
+        ui.panel(
+            "rules-category-editor",
+            placement,
+            head,
+            content,
+            Some(footer.into_any_element()),
+        )
     }
 
     fn render_categories_stale_block(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
@@ -2943,26 +3164,10 @@ fn generate_category_uuid() -> Option<Uuid> {
     }
 }
 
-const fn rule_kind_icon(kind: RuleKind) -> IconName {
-    match kind {
-        RuleKind::Classification => IconName::Tag,
-        RuleKind::Extraction => IconName::FileText,
-        RuleKind::Privacy => IconName::Shield,
-    }
-}
-
 const fn rule_kind_msg(kind: RuleKind) -> Msg {
     match kind {
         RuleKind::Classification => Msg::RulesKindClassification,
         RuleKind::Extraction => Msg::RulesKindExtraction,
         RuleKind::Privacy => Msg::RulesKindPrivacy,
     }
-}
-
-fn format_provenance_chain(provenance: &[RuleProvenance]) -> String {
-    provenance
-        .iter()
-        .map(|step| format!("{} v{}", step.key, step.version))
-        .collect::<Vec<_>>()
-        .join(" → ")
 }

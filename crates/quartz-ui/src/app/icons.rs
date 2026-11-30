@@ -162,6 +162,17 @@ macro_rules! fluent_icons {
     };
 }
 fluent_icons! {
+    ClipboardPaste,
+
+    Undo,
+    Archive,
+
+    RefreshCw,
+    Pencil,
+    ArrowLeft,
+    Lock,
+    Eye,
+
     WindowMinimize,
     WindowMaximize,
     WindowRestore,

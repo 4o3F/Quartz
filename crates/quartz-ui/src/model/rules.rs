@@ -480,7 +480,9 @@ impl RuleEntryDetail {
             RuleEntryLabel::Unnamed
         };
 
-        let summary = if entry.entry_kind == wire::RuleEntryKind::Disable {
+        let summary = if entry.entry_kind == wire::RuleEntryKind::Disable
+            && content.when.as_ref().is_none_or(Vec::is_empty)
+        {
             EntryConditionSummary::DisableTarget {
                 target: content.target.clone().unwrap_or_default(),
                 reason: content.reason.filter(|reason| !reason.is_empty()),

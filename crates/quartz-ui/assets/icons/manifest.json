@@ -828,6 +828,118 @@
       "style": "regular",
       "file": "ChartColumn-20-regular.svg",
       "source": "assets/Data Bar Vertical/SVG/ic_fluent_data_bar_vertical_20_regular.svg"
+    },
+    {
+      "name": "RefreshCw",
+      "size": 16,
+      "style": "regular",
+      "file": "RefreshCw-16-regular.svg",
+      "source": "assets/Arrow Sync/SVG/ic_fluent_arrow_sync_16_regular.svg"
+    },
+    {
+      "name": "RefreshCw",
+      "size": 20,
+      "style": "regular",
+      "file": "RefreshCw-20-regular.svg",
+      "source": "assets/Arrow Sync/SVG/ic_fluent_arrow_sync_20_regular.svg"
+    },
+    {
+      "name": "Pencil",
+      "size": 16,
+      "style": "regular",
+      "file": "Pencil-16-regular.svg",
+      "source": "assets/Edit/SVG/ic_fluent_edit_16_regular.svg"
+    },
+    {
+      "name": "Pencil",
+      "size": 20,
+      "style": "regular",
+      "file": "Pencil-20-regular.svg",
+      "source": "assets/Edit/SVG/ic_fluent_edit_20_regular.svg"
+    },
+    {
+      "name": "ArrowLeft",
+      "size": 16,
+      "style": "regular",
+      "file": "ArrowLeft-16-regular.svg",
+      "source": "assets/Arrow Left/SVG/ic_fluent_arrow_left_16_regular.svg"
+    },
+    {
+      "name": "ArrowLeft",
+      "size": 20,
+      "style": "regular",
+      "file": "ArrowLeft-20-regular.svg",
+      "source": "assets/Arrow Left/SVG/ic_fluent_arrow_left_20_regular.svg"
+    },
+    {
+      "name": "Lock",
+      "size": 16,
+      "style": "regular",
+      "file": "Lock-16-regular.svg",
+      "source": "assets/Lock Closed/SVG/ic_fluent_lock_closed_16_regular.svg"
+    },
+    {
+      "name": "Lock",
+      "size": 20,
+      "style": "regular",
+      "file": "Lock-20-regular.svg",
+      "source": "assets/Lock Closed/SVG/ic_fluent_lock_closed_20_regular.svg"
+    },
+    {
+      "name": "Eye",
+      "size": 16,
+      "style": "regular",
+      "file": "Eye-16-regular.svg",
+      "source": "assets/Eye/SVG/ic_fluent_eye_16_regular.svg"
+    },
+    {
+      "name": "Eye",
+      "size": 20,
+      "style": "regular",
+      "file": "Eye-20-regular.svg",
+      "source": "assets/Eye/SVG/ic_fluent_eye_20_regular.svg"
+    },
+    {
+      "name": "Undo",
+      "size": 16,
+      "style": "regular",
+      "file": "Undo-16-regular.svg",
+      "source": "assets/Arrow Undo/SVG/ic_fluent_arrow_undo_16_regular.svg"
+    },
+    {
+      "name": "Undo",
+      "size": 20,
+      "style": "regular",
+      "file": "Undo-20-regular.svg",
+      "source": "assets/Arrow Undo/SVG/ic_fluent_arrow_undo_20_regular.svg"
+    },
+    {
+      "name": "Archive",
+      "size": 16,
+      "style": "regular",
+      "file": "Archive-16-regular.svg",
+      "source": "assets/Archive/SVG/ic_fluent_archive_16_regular.svg"
+    },
+    {
+      "name": "Archive",
+      "size": 20,
+      "style": "regular",
+      "file": "Archive-20-regular.svg",
+      "source": "assets/Archive/SVG/ic_fluent_archive_20_regular.svg"
+    },
+    {
+      "name": "ClipboardPaste",
+      "size": 16,
+      "style": "regular",
+      "file": "ClipboardPaste-16-regular.svg",
+      "source": "assets/Clipboard Paste/SVG/ic_fluent_clipboard_paste_16_regular.svg"
+    },
+    {
+      "name": "ClipboardPaste",
+      "size": 20,
+      "style": "regular",
+      "file": "ClipboardPaste-20-regular.svg",
+      "source": "assets/Clipboard Paste/SVG/ic_fluent_clipboard_paste_20_regular.svg"
     }
   ],
   "custom_icons": [

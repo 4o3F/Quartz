@@ -173,7 +173,7 @@ pub(super) fn render_legend_item(ui: &Widgets<'_>, color: CategoryColor, text: S
         .flex_row()
         .items_center()
         .gap(ui.metrics.space.s)
-        .ramp(ui, Ramp::Caption)
+        .ramp(ui, Ramp::Body)
         .text_color(palette.text_secondary)
         .child(ui.category_mark(ui.swatch(swatch_color), color))
         .child(text)

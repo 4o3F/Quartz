@@ -567,7 +567,7 @@ rules.detail.parent:
 rules.detail.parent_version:
   zh-CN: "父级：%{name}（v%{value}）"
 rules.detail.entries_heading:
-  zh-CN: "条目（%{count}）"
+  zh-CN: "条目"
 rules.detail.builtin_readonly:
   zh-CN: "内置规则集为只读，请在子用户规则集中覆盖或停用单条规则。"
 rules.detail.disabled_by_parent:
@@ -589,13 +589,13 @@ rules.action.delete_has_children:
 rules.action.reload:
   zh-CN: "重新加载"
 rules.load_failed.title:
-  zh-CN: "暂时无法加载规则集"
+  zh-CN: "无法加载规则集"
 rules.load_failed.message:
-  zh-CN: "请重试以重新加载规则集。"
+  zh-CN: "请在核心可用时重试。"
 rules.detail_failed.title:
-  zh-CN: "暂时无法加载规则集详情"
+  zh-CN: "无法加载 %{name} 的详情"
 rules.detail_failed.message:
-  zh-CN: "请重试以重新加载此规则集。"
+  zh-CN: "列表仍可使用。"
 rules.stale.title:
   zh-CN: "规则集已更新"
 rules.stale.message:
@@ -747,7 +747,7 @@ rules.action.new_set:
 rules.action.override_in_child:
   zh-CN: "在子规则集中覆盖/停用"
 rules.editor.title.edit:
-  zh-CN: "编辑规则集 %{name}"
+  zh-CN: "编辑 %{name}"
 rules.editor.title.new:
   zh-CN: "新建规则集"
 rules.editor.badge.dirty:
@@ -787,7 +787,7 @@ rules.editor.validation.checking:
 rules.editor.validation.valid:
   zh-CN: "校验通过"
 rules.editor.validation.invalid_count:
-  zh-CN: "发现 %{count} 个校验错误"
+  zh-CN: "校验失败 · %{count} 个错误"
 rules.editor.validation.failed:
   zh-CN: "校验请求失败，请重试。"
 rules.editor.diagnostics.truncated:
@@ -829,9 +829,9 @@ rules.editor.action.saving:
 rules.editor.action.close:
   zh-CN: "关闭"
 rules.editor.stale.title:
-  zh-CN: "规则集版本已过期"
+  zh-CN: "规则集已更新"
 rules.editor.stale.message:
-  zh-CN: "该规则集已被更新至 v%{value}，请重新加载最新版本后再继续编辑。"
+  zh-CN: "%{name} 在别处被修改（现为 v%{value}）。重新加载后再编辑，你的未保存文本会保留在剪贴板。"
 rules.editor.unsaved.prompt:
   zh-CN: "当前规则文本有未保存的更改，确定放弃并离开吗？"
 rules.editor.unsaved.discard:
@@ -845,7 +845,7 @@ rules.editor.save_failed.identity_parent:
 rules.editor.save_failed.generic:
   zh-CN: "保存规则集失败，请重试。"
 rules.preview.heading:
-  zh-CN: "最近 7 天预览（%{range}）"
+  zh-CN: "预览 · %{range}"
 rules.preview.loading:
   zh-CN: "正在计算最近 7 天预览…"
 rules.preview.failed:
@@ -859,11 +859,11 @@ rules.preview.summary.document_changes:
 rules.preview.summary.further_hidden:
   zh-CN: "额外隐藏：%{count}"
 rules.preview.categories.heading:
-  zh-CN: "分类汇总（修改前 → 修改后）"
+  zh-CN: "按分类"
 rules.preview.categories.before_after:
   zh-CN: "%{name}：%{value}"
 rules.preview.rules.heading:
-  zh-CN: "规则命中统计（%{count}）"
+  zh-CN: "每条规则的命中"
 rules.preview.rules.empty:
   zh-CN: "所选 7 天内没有规则命中记录。"
 rules.preview.rule_stats:
@@ -879,7 +879,7 @@ rules.preview.sample.hidden_or_empty:
 rules.preview.sample.change:
   zh-CN: "变化：%{value}"
 rules.preview.hint.validate_first:
-  zh-CN: "通过校验后即可预览最近 7 天的影响。"
+  zh-CN: "修正错误后才能预览和保存。"
 rules.action.paste_import:
   zh-CN: "粘贴导入"
 rules.import.title:
@@ -895,7 +895,7 @@ rules.import.action.importing:
 rules.import.plan.create:
   zh-CN: "将新建规则集 %{name}"
 rules.import.plan.replace:
-  zh-CN: "将替换已有规则集 %{name}（当前 v%{value}）"
+  zh-CN: "%{name}（当前 v%{value}）将被替换为导入的 v%{count}。"
 rules.import.key_error.missing:
   zh-CN: "未找到 [set].key，请在 [set] 段中声明规则集键名。"
 rules.import.key_error.invalid:
@@ -911,13 +911,13 @@ rules.tab.unclassified:
 rules.unclassified.heading:
   zh-CN: "未分类队列"
 rules.unclassified.range:
-  zh-CN: "最近 7 天（%{range}）"
+  zh-CN: "%{range} · 最近 7 天"
 rules.unclassified.group.app:
   zh-CN: "按应用"
 rules.unclassified.group.document:
   zh-CN: "按文档"
 rules.unclassified.search.placeholder:
-  zh-CN: "搜索未分类应用或文档…"
+  zh-CN: "搜索名称或 exe"
 rules.unclassified.search.too_long:
   zh-CN: "搜索关键词不能超过 256 个字符。"
 rules.unclassified.empty:
@@ -1827,3 +1827,89 @@ preview.annotation.reading:
   zh-CN: "读论文"
 preview.category.browsing:
   zh-CN: "浏览"
+rules.page_title:
+  zh-CN: "分类与规则"
+rules.meta.source:
+  zh-CN: "来源"
+rules.meta.kind:
+  zh-CN: "类型"
+rules.meta.version:
+  zh-CN: "版本"
+rules.meta.diff:
+  zh-CN: "相对父级"
+rules.tree.entry_count:
+  zh-CN: " · %{count} 条"
+rules.entries.help:
+  zh-CN: "按优先级从高到低；同一活动只取最高优先级的命中"
+rules.match.all:
+  zh-CN: "全部满足"
+rules.match.any:
+  zh-CN: "任一满足"
+rules.field.domain:
+  zh-CN: "网站域名"
+rules.field.app:
+  zh-CN: "应用程序"
+rules.op.equals:
+  zh-CN: "等于"
+rules.op.contains:
+  zh-CN: "包含"
+rules.op.starts:
+  zh-CN: "以…开头"
+rules.op.ends:
+  zh-CN: "以…结尾"
+rules.op.regex:
+  zh-CN: "匹配正则"
+rules.categories.order_help:
+  zh-CN: "拖动排序；顺序决定选择器与图例中的顺序"
+rules.categories.tendency_help:
+  zh-CN: "只影响“专注占比 / 分心占比”的计算，不代表好坏"
+rules.categories.color_help:
+  zh-CN: "带点的颜色已被其他分类使用，仍可选择"
+rules.editor.format:
+  zh-CN: "格式 quartz-rules/1（TOML）"
+rules.editor.copy_diagnostics:
+  zh-CN: "复制全部"
+rules.diag.field_suggestion:
+  zh-CN: "字段未知：%{field}。是否想写 web.domain？"
+rules.import.replace_title:
+  zh-CN: "将替换已有规则集"
+rules.preview.unsaved:
+  zh-CN: "规则未保存，结果仅供参考"
+rules.unclassified.hidden_help:
+  zh-CN: "受隐私规则保护，不显示名称，也不能据此创建规则"
+rules.preview.active:
+  zh-CN: "活跃时长"
+rules.preview.documents:
+  zh-CN: "文档变更"
+rules.preview.hidden:
+  zh-CN: "额外隐藏"
+rules.preview.hit_count:
+  zh-CN: "%{count} 段"
+rules.builtin.classification:
+  zh-CN: "内置分类"
+rules.builtin.extraction:
+  zh-CN: "内置提取"
+rules.builtin.privacy:
+  zh-CN: "内置隐私"
+rules.builtin.target:
+  zh-CN: "内置 %{name}"
+rules.entry.override_target:
+  zh-CN: "覆盖 · %{name}"
+rules.entry.disabled_by_this_set:
+  zh-CN: "停用 · 由本规则集"
+rules.op.in:
+  zh-CN: "属于"
+rules.categories.archived_heading:
+  zh-CN: "已归档 · %{count}"
+rules.categories.user_subtitle:
+  zh-CN: "%{name} · 用户分类"
+rules.categories.builtin_subtitle:
+  zh-CN: "%{name} · 内置分类"
+rules.import.preview:
+  zh-CN: "预览"
+rules.unclassified.hidden_count:
+  zh-CN: "已隐藏应用 · %{count} 个"
+rules.unclassified.computing:
+  zh-CN: "正在计算 %{value}/%{count} 天"
+rules.unclassified.partial:
+  zh-CN: "已显示部分结果"

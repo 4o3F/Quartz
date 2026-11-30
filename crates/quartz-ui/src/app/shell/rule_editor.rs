@@ -14,48 +14,35 @@ use gpui_kit::{
     px,
 };
 use quartz_protocol::{
-    ErrorKind, LocalDate, PREVIEW_MAX_SAMPLES, RuleDiagnostic, RuleKind, RulePreviewSample,
-    RulePreviewStatistics, RuleSetIdentityField, RuleSetSource, RuleView, RulesPreviewResponse,
+    ErrorKind, LocalDate, PREVIEW_MAX_SAMPLES, RuleKind, RulePreviewSample, RulePreviewStatistics,
+    RuleSetIdentityField, RuleSetSource, RuleView, RulesPreviewResponse,
 };
 
 use super::{AppShell, InputSyncState};
 use crate::{
     app::{
         metrics::{Density, Ramp},
-        tokens::ContrastMode,
         widgets::{ButtonContent, InfoBarStyle, RampExt as _, Segment, Widgets},
     },
     format::{Arg, Msg},
     layout::ChartArrangement,
     link::{LoadDataError, LoadDataErrorCode, RequestCoreError},
     model::{
-        ClassificationRulePrefill, DirtyState, EditorLoadState, LeaveConfirmation, LeaveDecision,
-        LeaveTarget, MutationActivity, PreviewState, ProgressUpdate, RuleEditorEffect,
-        RuleEditorMode, RuleEditorSession, RulesTab, SaveOutcome, StaleNotice,
-        VALIDATE_DEBOUNCE_DELAY, ValidateRuleSetKeyError, ValidationState, valid_parents_for_kind,
+        ClassificationRulePrefill, EditorLoadState, LeaveConfirmation, LeaveDecision, LeaveTarget,
+        MutationActivity, PreviewState, ProgressUpdate, RuleEditorEffect, RuleEditorMode,
+        RuleEditorSession, RulesTab, SaveOutcome, VALIDATE_DEBOUNCE_DELAY, ValidateRuleSetKeyError,
+        ValidationState, valid_parents_for_kind,
     },
 };
 
 /// Height of the multi-line monospace TOML editor box in logical pixels.
-pub(super) const EDITOR_TEXTAREA_HEIGHT: f32 = 300.;
+pub(super) const EDITOR_TEXTAREA_HEIGHT: f32 = 328.;
 /// Maximum height of the scrollable preview samples list in logical pixels.
 const PREVIEW_SAMPLES_MAX_HEIGHT: f32 = 320.;
-/// Compact pill badge horizontal padding.
-const EDITOR_BADGE_PADDING_X: f32 = 6.;
-/// Compact pill badge vertical padding.
-const EDITOR_BADGE_PADDING_Y: f32 = 2.;
 /// Horizontal indentation per hierarchy depth inside the parent picker.
 const PARENT_PICKER_INDENT_STEP: f32 = 12.;
 /// Maximum hierarchy depth applied to parent picker indentation.
 const MAX_PARENT_INDENT_DEPTH: usize = 5;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum EditorBadgeTone {
-    Neutral,
-    Accent,
-    Caution,
-    Critical,
-}
 
 impl AppShell {
     /// Synchronizes GPUI input entities with pending programmatic model updates (such as async
@@ -65,6 +52,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let text_was_synced = self.rule_editor_text_sync == InputSyncState::NeedsSync;
         if self.rule_editor_key_sync == InputSyncState::NeedsSync {
             self.rule_editor_key_sync = InputSyncState::Synced;
             if let Some(session) = self.rule_editor.session()
@@ -82,6 +70,108 @@ impl AppShell {
                 let placeholder = self.formatter.text(Msg::RulesEditorTextPlaceholder);
                 self.sync_rule_editor_text_input(&initial, placeholder, window, cx);
             }
+        }
+        self.sync_rule_editor_diagnostics(text_was_synced, cx);
+    }
+
+    fn sync_rule_editor_diagnostics(&mut self, force: bool, cx: &mut Context<Self>) {
+        use gpui_kit::{
+            base::input::{
+                Diagnostic, GutterDecoration, Position, RangeDecoration, RangeDecorationStyle,
+            },
+            component::ActiveTheme as _,
+        };
+        let diagnostics = self
+            .rule_editor
+            .session()
+            .and_then(|session| match &session.validation {
+                ValidationState::Invalid { diagnostics, .. } => Some(diagnostics.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
+        let palette = tokens.palette(cx.theme().mode);
+        let critical = palette.status_critical;
+        let background = palette.status_critical_bg;
+        if !force
+            && diagnostics == self.rule_editor_diagnostics
+            && self.rule_editor_diagnostic_palette == Some((critical, background))
+        {
+            return;
+        }
+        self.rule_editor_diagnostics = diagnostics.clone();
+        self.rule_editor_diagnostic_palette = Some((critical, background));
+        let Some(editor) = self.rule_editor_text_input.clone() else {
+            return;
+        };
+        let formatter = self.formatter;
+        let (gutter, ranges) = editor.update(cx, |state, cx| {
+            if let Some(marks) = state.diagnostics_mut() {
+                marks.clear();
+            }
+            let text = state.value().to_string();
+            let mut gutter = Vec::new();
+            let mut ranges = Vec::new();
+            let mut first_line = None;
+            for diagnostic in diagnostics {
+                let Some(location) = &diagnostic.location else {
+                    continue;
+                };
+                let line = location.line.saturating_sub(1);
+                let mut lines = text.split_inclusive('\n');
+                let offset: usize = lines.by_ref().take(line).map(str::len).sum();
+                let Some(content) = lines.next() else {
+                    continue;
+                };
+                let end = offset + content.trim_end_matches(['\r', '\n']).len();
+                if offset < end {
+                    gutter.push(GutterDecoration::new(offset..end).with_color(critical));
+                    ranges.push(
+                        RangeDecoration::new(offset..end)
+                            .with_style(RangeDecorationStyle::Fill)
+                            .with_color(background),
+                    );
+                }
+                if first_line.is_none() {
+                    first_line = Some(line);
+                }
+                if let (Ok(row), Ok(column)) = (
+                    u32::try_from(line),
+                    u32::try_from(location.column.saturating_sub(1)),
+                ) && let Some(marks) = state.diagnostics_mut()
+                {
+                    marks.push(
+                        Diagnostic::new(
+                            Position::new(row, column)
+                                ..Position::new(row, column.saturating_add(10)),
+                            formatter.rule_diagnostic_message(&diagnostic),
+                        )
+                        .with_code(diagnostic.code),
+                    );
+                }
+            }
+            if let Some(line) = first_line {
+                let row_height = state
+                    .line_height()
+                    .unwrap_or(px(20.) * self.text_scale.current().for_gpui());
+                let line = u16::try_from(line.saturating_sub(15)).unwrap_or(u16::MAX);
+                state.set_scroll_offset(gpui_kit::point(px(0.), -row_height * f32::from(line)), cx);
+            }
+            (gutter, ranges)
+        });
+        if let Some(marks) = &self.rule_editor_gutter {
+            marks.set(gutter, cx);
+        } else {
+            self.rule_editor_gutter = Some(editor.update(cx, |state, cx| {
+                state.create_gutter_decorations_collection(gutter, cx)
+            }));
+        }
+        if let Some(marks) = &self.rule_editor_error_background {
+            marks.set(ranges, cx);
+        } else {
+            self.rule_editor_error_background = Some(editor.update(cx, |state, cx| {
+                state.create_range_decorations_collection(ranges, cx)
+            }));
         }
     }
 
@@ -140,7 +230,14 @@ impl AppShell {
             });
             return;
         }
-        let editor = cx.new(|cx| EditorState::new(window, cx).placeholder(placeholder));
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language("toml")
+                .line_number(true)
+                .gutter_decorations_width(px(3.))
+                .soft_wrap(false)
+                .placeholder(placeholder)
+        });
         editor.update(cx, |state, cx| {
             state.set_value(initial.to_owned(), window, cx);
         });
@@ -175,6 +272,17 @@ impl AppShell {
 
     /// Opens the text editor in create mode for a brand-new `user.<slug>` rule set.
     pub(super) fn open_new_rule_set(&mut self, cx: &mut Context<Self>) {
+        if self.rule_editor.is_open() {
+            self.leave_rule_editor_or(LeaveTarget::OpenNewRuleSet, cx);
+            return;
+        }
+        if self
+            .rule_import
+            .session()
+            .is_some_and(|session| session.importing == MutationActivity::Busy)
+        {
+            return;
+        }
         self.close_rule_import_silently();
         self.rule_editor_validate_task = None;
         self.pending_leave_page = None;
@@ -270,6 +378,9 @@ impl AppShell {
                 self.pending_leave_page = None;
                 cx.notify();
             }
+            LeaveTarget::OpenNewRuleSet => {
+                self.open_new_rule_set(cx);
+            }
             LeaveTarget::OpenImport => {
                 self.pending_leave_page = None;
                 self.open_rule_import_now(cx);
@@ -339,7 +450,12 @@ impl AppShell {
         cx.notify();
     }
 
-    fn reload_rule_editor_stale(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reload_rule_editor_stale(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = self.rule_editor.session() {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+                session.text().to_owned(),
+            ));
+        }
         self.rule_editor_validate_task = None;
         let effect = self.rule_editor.reload_after_stale();
         let tree_effect = self.rules.reload_tree();
@@ -616,42 +732,30 @@ impl AppShell {
         let space = &ui.metrics.space;
         let palette = ui.palette;
         let busy = session.saving == MutationActivity::Busy;
-        let (title, kind, version_badge) = match &session.mode {
-            RuleEditorMode::EditExisting {
-                key,
-                kind,
-                base_version,
-            } => (
-                self.formatter
-                    .text_with(Msg::RulesEditorTitleEdit, &[Arg::Name.with(key)]),
-                *kind,
-                Some(self.formatter.text_with(
-                    Msg::RulesVersion,
-                    &[Arg::Value.with(&base_version.to_string())],
-                )),
+        let title = match &session.mode {
+            RuleEditorMode::EditExisting { key, .. } => self.formatter.text_with(
+                Msg::RulesEditorTitleEdit,
+                &[Arg::Name.with(
+                    self.rules
+                        .tree()
+                        .and_then(|tree| tree.find(key))
+                        .map_or(key.as_str(), |node| node.name.as_str()),
+                )],
             ),
-            RuleEditorMode::CreateNew { kind, .. } => {
-                (self.formatter.text(Msg::RulesEditorTitleNew), *kind, None)
-            }
+            RuleEditorMode::CreateNew { .. } => self.formatter.text(Msg::RulesEditorTitleNew),
         };
 
         let close_btn = if busy {
             ui.disabled_button(
                 "rule-editor-close",
                 Density::Compact,
-                ButtonContent::IconLabel(
-                    IconName::Close,
-                    self.formatter.text(Msg::RulesEditorActionClose),
-                ),
+                ButtonContent::Icon(IconName::ArrowLeft),
             )
         } else {
-            ui.button(
+            ui.subtle_button(
                 "rule-editor-close",
                 Density::Compact,
-                ButtonContent::IconLabel(
-                    IconName::Close,
-                    self.formatter.text(Msg::RulesEditorActionClose),
-                ),
+                ButtonContent::Icon(IconName::ArrowLeft),
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.request_close_rule_editor(cx);
@@ -660,45 +764,27 @@ impl AppShell {
 
         div()
             .flex()
-            .flex_row()
-            .flex_wrap()
             .items_center()
-            .justify_between()
             .gap(space.s)
-            .pb(space.s)
-            .border_b_1()
-            .border_color(palette.stroke_divider)
+            .child(close_btn)
             .child(
                 div()
                     .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(space.xs)
-                    .child(ui.icon(
-                        editor_rule_kind_icon(kind),
-                        Density::Standard,
-                        palette.text_primary,
-                    ))
+                    .flex_col()
+                    .flex_1()
                     .child(
                         div()
                             .ramp(ui, Ramp::Subtitle)
                             .text_color(palette.text_primary)
                             .child(title),
                     )
-                    .children(
-                        version_badge
-                            .map(|text| Self::editor_badge(ui, text, EditorBadgeTone::Neutral)),
-                    )
-                    .when(session.dirty == DirtyState::Dirty, |row| {
-                        row.child(Self::editor_badge(
-                            ui,
-                            self.formatter.text(Msg::RulesEditorBadgeDirty),
-                            EditorBadgeTone::Caution,
-                        ))
-                    }),
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(self.formatter.text(Msg::RulesEditorFormat)),
+                    ),
             )
-            .child(close_btn)
     }
 
     fn render_editor_notices(
@@ -773,61 +859,6 @@ impl AppShell {
                                     },
                                 )),
                             ),
-                    )
-                    .into_any_element(),
-            );
-        }
-
-        if let Some(StaleNotice { current_version }) = session.stale_notice {
-            let colors = ui.info_bar_colors(InfoBarStyle::Critical);
-            notices.push(
-                ui.card()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap(space.s)
-                    .p(space.m)
-                    .bg(colors.background)
-                    .border_color(colors.border)
-                    .text_color(colors.foreground)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_start()
-                            .gap(space.s)
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(ui.icon(IconName::TriangleAlert, Density::Compact, colors.icon))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(space.xxs)
-                                    .child(
-                                        div()
-                                            .ramp(ui, Ramp::BodyStrong)
-                                            .child(self.formatter.text(Msg::RulesEditorStaleTitle)),
-                                    )
-                                    .child(div().ramp(ui, Ramp::Body).child(
-                                        self.formatter.text_with(
-                                            Msg::RulesEditorStaleMessage,
-                                            &[Arg::Value.with(&current_version.to_string())],
-                                        ),
-                                    )),
-                            ),
-                    )
-                    .child(
-                        ui.accent_button(
-                            "rule-editor-reload-stale",
-                            Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::RulesActionReload)),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.reload_rule_editor_stale(cx);
-                        })),
                     )
                     .into_any_element(),
             );
@@ -968,14 +999,16 @@ impl AppShell {
 
         let text_control = match &self.rule_editor_text_input {
             Some(editor_state) => Editor::new(editor_state)
+                .px(px(0.))
+                .py(space.xs)
                 .ramp(ui, Ramp::Body)
-                .h(px(EDITOR_TEXTAREA_HEIGHT))
+                .h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
                 .font(ui.mono_font())
                 .disabled(busy)
                 .into_any_element(),
             None => div()
                 .w_full()
-                .h(px(EDITOR_TEXTAREA_HEIGHT))
+                .h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
                 .p(space.s)
                 .rounded(ui.metrics.radius.control)
                 .bg(palette.fill_card_secondary)
@@ -987,6 +1020,22 @@ impl AppShell {
                 .child(session.text().to_owned())
                 .into_any_element(),
         };
+        let text_control = div()
+            .relative()
+            .w_full()
+            .h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
+            .min_h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
+            .flex_shrink_0()
+            .child(text_control)
+            .child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.))
+                    .bg(palette.accent_fill),
+            );
 
         let validation_section = self.render_validation_state(ui, &session.validation);
         let action_bar = self.render_editor_action_bar(ui, session, cx);
@@ -998,22 +1047,10 @@ impl AppShell {
             .flex_col()
             .gap(space.m)
             .children(create_fields)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(space.xs)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(self.formatter.text(Msg::RulesEditorTextLabel)),
-                    )
-                    .child(text_control),
-            )
+            .child(text_control)
             .child(validation_section)
-            .child(action_bar)
             .children(preview_section)
+            .child(action_bar)
     }
 
     #[expect(
@@ -1250,47 +1287,91 @@ impl AppShell {
                         .child(self.formatter.text(Msg::RulesEditorValidationChecking)),
                 );
             }
-            ValidationState::Valid => {
-                section = section.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(space.xs)
-                        .child(ui.icon(IconName::Check, Density::Compact, palette.accent_fill))
-                        .child(
-                            div()
-                                .ramp(ui, Ramp::Caption)
-                                .text_color(palette.text_primary)
-                                .child(self.formatter.text(Msg::RulesEditorValidationValid)),
-                        ),
-                );
-            }
+            ValidationState::Valid => {}
             ValidationState::Invalid {
                 diagnostics,
                 truncated,
             } => {
-                section = section.child(
-                    div()
+                let details: Vec<_> = diagnostics
+                    .iter()
+                    .map(|diagnostic| {
+                        let location = diagnostic
+                            .location
+                            .as_ref()
+                            .map(|loc| {
+                                self.formatter.text_with(
+                                    Msg::RulesEditorDiagnosticLocation,
+                                    &[
+                                        Arg::Line.with(&loc.line.to_string()),
+                                        Arg::Column.with(&loc.column.to_string()),
+                                    ],
+                                )
+                            })
+                            .unwrap_or_default();
+                        (
+                            format!("{} · {} · {}", diagnostic.code, location, diagnostic.path),
+                            self.formatter.rule_diagnostic_message(diagnostic),
+                        )
+                    })
+                    .collect();
+                let copy = details
+                    .iter()
+                    .map(|(location, message)| format!("{location}\n{message}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let title = self.formatter.text_with(
+                    Msg::RulesEditorValidationInvalidCount,
+                    &[Arg::Count.with(&diagnostics.len().to_string())],
+                );
+                for (index, (location, message)) in details.into_iter().enumerate() {
+                    let copy = copy.clone();
+                    let title_row = div()
                         .flex()
-                        .flex_row()
                         .items_center()
-                        .gap(space.xs)
-                        .child(ui.icon(
-                            IconName::CircleX,
-                            Density::Compact,
-                            palette.status_critical,
-                        ))
+                        .justify_between()
+                        .gap(space.s)
+                        .when(index == 0, |row| {
+                            row.child(div().ramp(ui, Ramp::BodyStrong).child(title.clone()))
+                                .child(
+                                    ui.button(
+                                        "rule-diagnostics-copy",
+                                        Density::Compact,
+                                        ButtonContent::IconLabel(
+                                            IconName::Copy,
+                                            self.formatter.text(Msg::RulesEditorCopyDiagnostics),
+                                        ),
+                                    )
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            cx.write_to_clipboard(
+                                                gpui_kit::ClipboardItem::new_string(copy.clone()),
+                                            )
+                                        },
+                                    ),
+                                )
+                        });
+                    let contents = div()
+                        .flex()
+                        .flex_col()
+                        .gap(space.xxs)
+                        .w_full()
+                        .min_w(px(0.))
+                        .child(title_row)
                         .child(
                             div()
-                                .ramp(ui, Ramp::BodyStrong)
-                                .text_color(palette.status_critical)
-                                .child(self.formatter.text_with(
-                                    Msg::RulesEditorValidationInvalidCount,
-                                    &[Arg::Count.with(&diagnostics.len().to_string())],
-                                )),
-                        ),
-                );
+                                .ramp(ui, Ramp::Caption)
+                                .font(ui.mono_font())
+                                .whitespace_normal()
+                                .child(location),
+                        )
+                        .child(
+                            div()
+                                .ramp(ui, Ramp::Body)
+                                .whitespace_normal()
+                                .child(message),
+                        );
+                    section = section.child(ui.info_bar_custom(InfoBarStyle::Critical, contents));
+                }
                 if *truncated {
                     section = section.child(
                         div()
@@ -1302,10 +1383,6 @@ impl AppShell {
                             )),
                     );
                 }
-                section =
-                    section.children(diagnostics.iter().enumerate().map(|(index, diagnostic)| {
-                        self.render_diagnostic_row(ui, index, diagnostic)
-                    }));
             }
             ValidationState::Failed(error) => {
                 let colors = ui.info_bar_colors(InfoBarStyle::Critical);
@@ -1346,73 +1423,6 @@ impl AppShell {
         section
     }
 
-    fn render_diagnostic_row(
-        &self,
-        ui: &Widgets<'_>,
-        index: usize,
-        diagnostic: &RuleDiagnostic,
-    ) -> impl IntoElement {
-        let space = &ui.metrics.space;
-        let palette = ui.palette;
-        let location = diagnostic.location.as_ref().map(|loc| {
-            self.formatter.text_with(
-                Msg::RulesEditorDiagnosticLocation,
-                &[
-                    Arg::Line.with(&loc.line.to_string()),
-                    Arg::Column.with(&loc.column.to_string()),
-                ],
-            )
-        });
-        let message = self.formatter.rule_diagnostic_message(diagnostic);
-
-        div()
-            .id(("rule-editor-diag", index))
-            .flex()
-            .flex_col()
-            .gap(space.xxs)
-            .p(space.s)
-            .rounded(ui.metrics.radius.control)
-            .bg(palette.fill_card_secondary)
-            .border_1()
-            .border_color(palette.stroke_card)
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(space.xs)
-                    .child(Self::editor_badge(
-                        ui,
-                        diagnostic.code.clone(),
-                        EditorBadgeTone::Critical,
-                    ))
-                    .children(location.map(|text| {
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .tabular_figures()
-                            .text_color(palette.text_secondary)
-                            .child(text)
-                    }))
-                    .when(!diagnostic.path.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .ramp(ui, Ramp::Caption)
-                                .font(ui.mono_font())
-                                .text_color(palette.text_tertiary)
-                                .child(diagnostic.path.clone()),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .ramp(ui, Ramp::Body)
-                    .text_color(palette.text_primary)
-                    .whitespace_normal()
-                    .child(message),
-            )
-    }
-
     fn render_editor_action_bar(
         &self,
         ui: &Widgets<'_>,
@@ -1426,16 +1436,16 @@ impl AppShell {
         let saving = session.saving == MutationActivity::Busy;
 
         let preview_content = ButtonContent::IconLabel(
-            IconName::Clock,
+            IconName::Eye,
             self.formatter.text(Msg::RulesEditorActionPreview),
         );
         let preview_btn = if can_preview {
-            ui.button("rule-editor-preview", Density::Compact, preview_content)
+            ui.button("rule-editor-preview", Density::Standard, preview_content)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.preview_rule_editor(cx);
                 }))
         } else {
-            ui.disabled_button("rule-editor-preview", Density::Compact, preview_content)
+            ui.disabled_button("rule-editor-preview", Density::Standard, preview_content)
         };
 
         let save_label = if saving {
@@ -1443,22 +1453,27 @@ impl AppShell {
         } else {
             self.formatter.text(Msg::RulesEditorActionSave)
         };
-        let save_content = ButtonContent::IconLabel(IconName::Check, save_label);
+        let save_content = ButtonContent::Label(save_label);
         let save_btn = if can_save {
-            ui.accent_button("rule-editor-save", Density::Compact, save_content)
+            ui.accent_button("rule-editor-save", Density::Standard, save_content)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.save_rule_editor(cx);
                 }))
         } else {
-            ui.disabled_button("rule-editor-save", Density::Compact, save_content)
+            ui.button_in_state(
+                "rule-editor-save",
+                Density::Standard,
+                save_content,
+                crate::app::widgets::ButtonStyle::Accent,
+                crate::app::widgets::ControlState::Disabled,
+            )
         };
 
-        let cancel_content =
-            ButtonContent::IconLabel(IconName::Close, self.formatter.text(Msg::RulesActionCancel));
+        let cancel_content = ButtonContent::Label(self.formatter.text(Msg::RulesActionCancel));
         let cancel_btn = if saving {
-            ui.disabled_button("rule-editor-cancel", Density::Compact, cancel_content)
+            ui.disabled_button("rule-editor-cancel", Density::Standard, cancel_content)
         } else {
-            ui.button("rule-editor-cancel", Density::Compact, cancel_content)
+            ui.button("rule-editor-cancel", Density::Standard, cancel_content)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.request_close_rule_editor(cx);
                 }))
@@ -1486,9 +1501,10 @@ impl AppShell {
                     .flex_wrap()
                     .items_center()
                     .gap(space.s)
-                    .child(save_btn)
+                    .justify_end()
+                    .child(cancel_btn)
                     .child(preview_btn)
-                    .child(cancel_btn),
+                    .child(save_btn),
             )
             .children(preview_hint)
     }
@@ -1571,7 +1587,7 @@ impl AppShell {
         let range_label = match preview_range {
             Some((start, end)) => {
                 let last_day = end.yesterday().unwrap_or(end);
-                format!("{start} – {last_day}")
+                self.formatter.week_range(start, last_day)
             }
             None => String::new(),
         };
@@ -1585,47 +1601,38 @@ impl AppShell {
 
         let summary_row = div()
             .flex()
-            .flex_row()
             .flex_wrap()
-            .items_center()
-            .gap(space.xs)
-            .child(Self::editor_badge(
-                ui,
-                self.formatter.text_with(
-                    Msg::RulesPreviewSummaryBefore,
-                    &[Arg::Duration.with(&before_dur)],
-                ),
-                EditorBadgeTone::Neutral,
-            ))
-            .child(Self::editor_badge(
-                ui,
-                self.formatter.text_with(
-                    Msg::RulesPreviewSummaryAfter,
-                    &[Arg::Duration.with(&after_dur)],
-                ),
-                EditorBadgeTone::Accent,
-            ))
-            .child(Self::editor_badge(
-                ui,
-                self.formatter.text_with(
-                    Msg::RulesPreviewSummaryDocumentChanges,
-                    &[Arg::Count.with(&response.document_change_count.to_string())],
-                ),
-                EditorBadgeTone::Neutral,
-            ))
-            .child(Self::editor_badge(
-                ui,
-                self.formatter.text_with(
-                    Msg::RulesPreviewSummaryFurtherHidden,
-                    &[Arg::Count.with(&response.further_hidden_count.to_string())],
-                ),
-                if response.further_hidden_count > 0 {
-                    EditorBadgeTone::Caution
-                } else {
-                    EditorBadgeTone::Neutral
-                },
-            ));
-
+            .gap_x(space.xxl)
+            .gap_y(space.s)
+            .children(
+                [
+                    (
+                        self.formatter.text(Msg::RulesPreviewActive),
+                        format!("{before_dur} → {after_dur}"),
+                    ),
+                    (
+                        self.formatter.text(Msg::RulesPreviewDocuments),
+                        response.document_change_count.to_string(),
+                    ),
+                    (
+                        self.formatter.text(Msg::RulesPreviewHidden),
+                        response.further_hidden_count.to_string(),
+                    ),
+                ]
+                .into_iter()
+                .map(|(label, value)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .ramp(ui, Ramp::Caption)
+                                .text_color(palette.text_secondary)
+                                .child(label),
+                        )
+                        .child(div().ramp(ui, Ramp::Body).tabular_figures().child(value))
+                }),
+            );
         let category_rows = self.render_preview_category_totals(ui, response);
         let rules_block = self.render_preview_rules(ui, &response.rules);
         let samples_block =
@@ -1649,10 +1656,16 @@ impl AppShell {
                             .text_with(Msg::RulesPreviewHeading, &[Arg::Range.with(&range_label)]),
                     ),
             )
+            .child(
+                div()
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(palette.text_tertiary)
+                    .child(self.formatter.text(Msg::RulesPreviewUnsaved)),
+            )
             .child(summary_row)
             .children(category_rows)
             .child(rules_block)
-            .child(samples_block)
+            .when(self.preview.is_none(), |report| report.child(samples_block))
     }
 
     fn render_preview_category_totals(
@@ -1661,21 +1674,28 @@ impl AppShell {
         response: &RulesPreviewResponse,
     ) -> Option<Div> {
         let mut totals: BTreeMap<String, (i64, i64)> = BTreeMap::new();
-        for rank in &response.totals.before.categories {
-            let name = self.formatter.preview_category_ref(&rank.category);
-            let entry = totals.entry(name).or_insert((0, 0));
-            entry.0 = entry.0.saturating_add(rank.active_ms);
-        }
-        for rank in &response.totals.after.categories {
-            let name = self.formatter.preview_category_ref(&rank.category);
-            let entry = totals.entry(name).or_insert((0, 0));
-            entry.1 = entry.1.saturating_add(rank.active_ms);
+        let mut order = Vec::new();
+        for (before, ranks) in [
+            (true, &response.totals.before.categories),
+            (false, &response.totals.after.categories),
+        ] {
+            for rank in ranks {
+                let name = self.formatter.preview_category_ref(&rank.category);
+                if !totals.contains_key(&name) {
+                    order.push(name.clone());
+                }
+                let total = totals.entry(name).or_default();
+                if before {
+                    total.0 += rank.active_ms;
+                } else {
+                    total.1 += rank.active_ms;
+                }
+            }
         }
         if totals.is_empty() {
             return None;
         }
         let space = &ui.metrics.space;
-        let palette = ui.palette;
         Some(
             div()
                 .flex()
@@ -1684,30 +1704,57 @@ impl AppShell {
                 .child(
                     div()
                         .ramp(ui, Ramp::Caption)
-                        .text_color(palette.text_secondary)
+                        .text_color(ui.palette.text_secondary)
                         .child(self.formatter.text(Msg::RulesPreviewCategoriesHeading)),
                 )
-                .child(div().flex().flex_row().flex_wrap().gap(space.xs).children(
-                    totals.into_iter().map(|(name, (before_ms, after_ms))| {
-                        let value = format!(
-                            "{} → {}",
-                            self.formatter.detail_duration(ms_to_duration(before_ms)),
-                            self.formatter.detail_duration(ms_to_duration(after_ms)),
-                        );
-                        Self::editor_badge(
-                            ui,
-                            self.formatter.text_with(
-                                Msg::RulesPreviewCategoriesBeforeAfter,
-                                &[Arg::Name.with(&name), Arg::Value.with(&value)],
-                            ),
-                            if before_ms != after_ms {
-                                EditorBadgeTone::Caution
-                            } else {
-                                EditorBadgeTone::Neutral
-                            },
-                        )
-                    }),
-                )),
+                .children(order.into_iter().filter_map(|name| {
+                    let (before, after) = totals.remove(&name)?;
+                    let color = self
+                        .rules
+                        .categories()
+                        .and_then(|catalog| {
+                            catalog.items.iter().find(|item| {
+                                self.formatter.category_name(&item.display_name) == name
+                            })
+                        })
+                        .map(|item| item.color);
+                    let difference = after - before;
+                    let delta = format!(
+                        "{}{}",
+                        if difference < 0 { "−" } else { "+" },
+                        self.formatter
+                            .detail_duration(ms_to_duration(difference.saturating_abs()))
+                    );
+                    Some(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(space.m)
+                            .ramp(ui, Ramp::Body)
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(space.xs)
+                                    .px(space.xs)
+                                    .rounded(ui.metrics.radius.control)
+                                    .bg(ui.palette.fill_subtle_hover)
+                                    .children(color.map(|color| {
+                                        ui.category_mark(
+                                            ui.swatch(ui.palette.category(color)),
+                                            color,
+                                        )
+                                    }))
+                                    .child(name),
+                            )
+                            .child(div().flex_1().tabular_figures().child(format!(
+                                "{} → {}",
+                                self.formatter.detail_duration(ms_to_duration(before)),
+                                self.formatter.detail_duration(ms_to_duration(after))
+                            )))
+                            .child(div().text_color(ui.palette.text_secondary).child(delta)),
+                    )
+                })),
         )
     }
 
@@ -1718,10 +1765,7 @@ impl AppShell {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(palette.text_secondary)
-                .child(self.formatter.text_with(
-                    Msg::RulesPreviewRulesHeading,
-                    &[Arg::Count.with(&rules.len().to_string())],
-                )),
+                .child(self.formatter.text(Msg::RulesPreviewRulesHeading)),
         );
         if rules.is_empty() {
             return block.child(
@@ -1732,20 +1776,24 @@ impl AppShell {
             );
         }
         block = block.children(rules.iter().enumerate().map(|(index, stat)| {
-            let matched = self
-                .formatter
-                .detail_duration(ms_to_duration(stat.matched_ms));
-            let effective = self
-                .formatter
-                .detail_duration(ms_to_duration(stat.effective_ms));
             let stats_line = self.formatter.text_with(
-                Msg::RulesPreviewRuleStats,
-                &[
-                    Arg::Count.with(&stat.matched_count.to_string()),
-                    Arg::Duration.with(&matched),
-                    Arg::Value.with(&effective),
-                ],
+                Msg::RulesPreviewHitCount,
+                &[Arg::Count.with(&stat.matched_count.to_string())],
             );
+            let rule_name = match self.rules.detail_state() {
+                crate::model::LoadState::Ready(detail) => Some(detail),
+                _ => None,
+            }
+            .and_then(|detail| {
+                detail.entries.iter().find(|entry| {
+                    entry
+                        .qualified_target(self.rules.selected_key().unwrap_or(""))
+                        .as_deref()
+                        == Some(stat.rule.as_str())
+                })
+            })
+            .map(|entry| self.formatter.rule_entry_label(&entry.label))
+            .unwrap_or_else(|| stat.rule.clone());
             div()
                 .id(("rule-preview-stat", index))
                 .flex()
@@ -1757,15 +1805,11 @@ impl AppShell {
                 .px(space.s)
                 .py(space.xs)
                 .rounded(ui.metrics.radius.control)
-                .bg(palette.fill_card)
-                .border_1()
-                .border_color(palette.stroke_card)
                 .child(
                     div()
-                        .ramp(ui, Ramp::Caption)
-                        .font(ui.mono_font())
+                        .ramp(ui, Ramp::Body)
                         .text_color(palette.text_primary)
-                        .child(stat.rule.clone()),
+                        .child(rule_name),
                 )
                 .child(
                     div()
@@ -1907,57 +1951,8 @@ impl AppShell {
                     ),
             )
     }
-
-    pub(super) fn editor_badge(ui: &Widgets<'_>, text: String, tone: EditorBadgeTone) -> Div {
-        let palette = ui.palette;
-        let high_contrast = palette.contrast == ContrastMode::High;
-        let (bg, fg) = match tone {
-            EditorBadgeTone::Neutral => {
-                if high_contrast {
-                    (palette.bg_base, palette.text_primary)
-                } else {
-                    (palette.fill_subtle_hover, palette.text_secondary)
-                }
-            }
-            EditorBadgeTone::Accent => (palette.accent_fill, palette.text_on_accent),
-            EditorBadgeTone::Caution => {
-                if high_contrast {
-                    (palette.status_caution_bg, palette.text_primary)
-                } else {
-                    (palette.status_caution_bg, palette.status_caution)
-                }
-            }
-            EditorBadgeTone::Critical => {
-                if high_contrast {
-                    (palette.status_critical_bg, palette.text_primary)
-                } else {
-                    (palette.status_critical_bg, palette.status_critical)
-                }
-            }
-        };
-        div()
-            .flex_shrink_0()
-            .px(px(EDITOR_BADGE_PADDING_X))
-            .py(px(EDITOR_BADGE_PADDING_Y))
-            .rounded(ui.metrics.radius.control)
-            .bg(bg)
-            .when(high_contrast, |pill| {
-                pill.border_1().border_color(palette.stroke_card)
-            })
-            .ramp(ui, Ramp::Caption)
-            .text_color(fg)
-            .child(text)
-    }
 }
 
 pub(super) fn ms_to_duration(millis: i64) -> Duration {
     Duration::from_millis(u64::try_from(millis.max(0)).unwrap_or(0))
-}
-
-const fn editor_rule_kind_icon(kind: RuleKind) -> IconName {
-    match kind {
-        RuleKind::Classification => IconName::Tag,
-        RuleKind::Extraction => IconName::FileText,
-        RuleKind::Privacy => IconName::Shield,
-    }
 }

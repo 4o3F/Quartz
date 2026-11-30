@@ -479,6 +479,7 @@ pub(crate) struct StaleNotice {
 pub(crate) enum LeaveTarget {
     CloseEditor,
     OpenImport,
+    OpenNewRuleSet,
     SelectRuleSet(String),
     SwitchTab(RulesTab),
     LeavePage,
@@ -2023,6 +2024,19 @@ mod tests {
             editor.confirm_leave(),
             Some(LeaveTarget::SwitchTab(RulesTab::Categories))
         );
+        assert!(!editor.is_open());
+
+        editor.open_new(RuleKind::Classification, None);
+        let _ = editor.set_text("unsaved rules".into());
+        assert_eq!(
+            editor.request_leave(LeaveTarget::OpenNewRuleSet),
+            LeaveDecision::NeedsConfirm
+        );
+        assert_eq!(
+            editor.session().expect("dirty editor stays open").text(),
+            "unsaved rules"
+        );
+        assert_eq!(editor.confirm_leave(), Some(LeaveTarget::OpenNewRuleSet));
         assert!(!editor.is_open());
     }
 

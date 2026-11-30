@@ -298,6 +298,8 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     settings_active_group: usize,
     settings_index_open: bool,
     rules_compact_detail: bool,
+    rules_collapsed: std::collections::BTreeSet<String>,
+    rules_menu: Option<rules::RulesMenu>,
     /// The placement the previous frame used, to notice when the panel starts to float.
     placement: PanelPlacement,
     /// Focus of the details panel, so `Esc` reaches it while it floats.
@@ -307,11 +309,16 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     rules: crate::model::RulesPage,
     rules_focus: Focus,
     category_name_input: Option<Entity<gpui_kit::component::input::InputState>>,
+    category_name_focused: bool,
     rule_editor: crate::model::RuleEditor,
     rule_editor_key_input: Option<Entity<gpui_kit::component::input::InputState>>,
     rule_editor_text_input: Option<Entity<gpui_kit::component::input::EditorState>>,
     rule_editor_key_sync: InputSyncState,
     rule_editor_text_sync: InputSyncState,
+    rule_editor_diagnostics: Vec<quartz_protocol::RuleDiagnostic>,
+    rule_editor_diagnostic_palette: Option<(gpui_kit::Hsla, gpui_kit::Hsla)>,
+    rule_editor_gutter: Option<gpui_kit::base::input::GutterDecorationCollection>,
+    rule_editor_error_background: Option<gpui_kit::base::input::RangeDecorationCollection>,
     rule_editor_validate_task: Option<gpui_kit::Task<()>>,
     rule_import: crate::model::RuleImport,
     rule_import_text_input: Option<Entity<gpui_kit::component::input::EditorState>>,
@@ -430,17 +437,24 @@ impl AppShell {
             settings_active_group: 0,
             settings_index_open: false,
             rules_compact_detail: false,
+            rules_collapsed: Default::default(),
+            rules_menu: None,
             placement: PanelPlacement::Closed,
             panel_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
             rules: crate::model::RulesPage::new(),
             rules_focus: cx.focus_handle(),
             category_name_input: None,
+            category_name_focused: false,
             rule_editor: crate::model::RuleEditor::new(),
             rule_editor_key_input: None,
             rule_editor_text_input: None,
             rule_editor_key_sync: InputSyncState::Synced,
             rule_editor_text_sync: InputSyncState::Synced,
+            rule_editor_diagnostics: Vec::new(),
+            rule_editor_diagnostic_palette: None,
+            rule_editor_gutter: None,
+            rule_editor_error_background: None,
             rule_editor_validate_task: None,
             rule_import: crate::model::RuleImport::new(),
             rule_import_text_input: None,
@@ -513,7 +527,10 @@ impl AppShell {
 
     /// Right-side surfaces sharing `shell.tsx::Panel` participate in the same layout decision.
     fn has_side_panel(&self) -> bool {
-        self.details.is_some()
+        (self.page == Page::Rules
+            && self.rules.active_tab() == crate::model::RulesTab::Categories
+            && self.rules.category_editor().is_some())
+            || self.details.is_some()
             || self.annotation_editor.is_panel_open()
             || self.adjudication_open()
             || self.selfreg_view.panel.is_some()
@@ -580,7 +597,14 @@ impl AppShell {
     }
 
     fn close_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Rules
+            && self.rules.category_editor().is_some()
+            && self.rules.category_mutating() == crate::model::MutationActivity::Busy
+        {
+            return;
+        }
         self.segment_menu = None;
+        self.rules.close_category_editor();
         self.cancel_details(cx);
         self.annotation_editor.close_panel();
         window.focus(&self.root_focus, cx);
@@ -784,7 +808,14 @@ impl Render for AppShell {
         let segment_menu = (self.page == Page::Today)
             .then(|| self.render_segment_context_menu(&ui, cx))
             .flatten();
-        let panel = if self.selfreg_view.panel.is_some() {
+        let panel = if self.page == Page::Rules
+            && self.rules.active_tab() == crate::model::RulesTab::Categories
+            && self.rules.category_editor().is_some()
+        {
+            self.rules
+                .category_editor()
+                .map(|draft| self.render_category_editor_pane(&ui, draft, layout.panel, cx))
+        } else if self.selfreg_view.panel.is_some() {
             self.render_policy_panel(&ui, layout.panel, cx)
         } else if self.adjudication_open() {
             Some(self.render_adjudicate_panel(&ui, layout.panel, cx))
@@ -931,6 +962,7 @@ impl Render for AppShell {
             .children(tooltip.map(deferred))
             .children(segment_menu.map(deferred))
             .children(self.render_today_menu(&ui, cx).map(deferred))
+            .children(self.render_rules_menu(&ui, cx).map(deferred))
             .children(self.render_source_dialog(&ui, cx).map(deferred))
     }
 }

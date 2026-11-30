@@ -567,7 +567,7 @@ rules.detail.parent:
 rules.detail.parent_version:
   en: "Parent: %{name} (v%{value})"
 rules.detail.entries_heading:
-  en: "Entries (%{count})"
+  en: "Entries"
 rules.detail.builtin_readonly:
   en: "Built-in rule sets are read-only. Override or disable individual rules in a child user rule set."
 rules.detail.disabled_by_parent:
@@ -589,13 +589,13 @@ rules.action.delete_has_children:
 rules.action.reload:
   en: "Reload"
 rules.load_failed.title:
-  en: "Couldn’t load rule sets"
+  en: "Unable to load rule sets"
 rules.load_failed.message:
-  en: "Retry to load rule sets again."
+  en: "Retry when the core is available."
 rules.detail_failed.title:
-  en: "Couldn’t load rule set details"
+  en: "Unable to load %{name} details"
 rules.detail_failed.message:
-  en: "Retry to load this rule set again."
+  en: "The list is still available."
 rules.stale.title:
   en: "Rule sets changed"
 rules.stale.message:
@@ -747,7 +747,7 @@ rules.action.new_set:
 rules.action.override_in_child:
   en: "Override/disable in child set"
 rules.editor.title.edit:
-  en: "Edit rule set %{name}"
+  en: "Edit %{name}"
 rules.editor.title.new:
   en: "New rule set"
 rules.editor.badge.dirty:
@@ -787,7 +787,7 @@ rules.editor.validation.checking:
 rules.editor.validation.valid:
   en: "Valid"
 rules.editor.validation.invalid_count:
-  en: "%{count} validation errors"
+  en: "Validation failed · %{count} errors"
 rules.editor.validation.failed:
   en: "Validation request failed. Try again."
 rules.editor.diagnostics.truncated:
@@ -829,9 +829,9 @@ rules.editor.action.saving:
 rules.editor.action.close:
   en: "Close"
 rules.editor.stale.title:
-  en: "Rule set is out of date"
+  en: "Rule set updated"
 rules.editor.stale.message:
-  en: "This rule set was updated to v%{value}. Reload the latest version before saving."
+  en: "%{name} was changed elsewhere (now v%{value}). Reload before editing. Your unsaved text will be kept on the clipboard."
 rules.editor.unsaved.prompt:
   en: "You have unsaved changes. Discard them and leave?"
 rules.editor.unsaved.discard:
@@ -845,7 +845,7 @@ rules.editor.save_failed.identity_parent:
 rules.editor.save_failed.generic:
   en: "Could not save rule set. Try again."
 rules.preview.heading:
-  en: "Last 7 days preview (%{range})"
+  en: "Preview · %{range}"
 rules.preview.loading:
   en: "Computing 7-day preview…"
 rules.preview.failed:
@@ -859,11 +859,11 @@ rules.preview.summary.document_changes:
 rules.preview.summary.further_hidden:
   en: "Further hidden: %{count}"
 rules.preview.categories.heading:
-  en: "Category totals (before → after)"
+  en: "By category"
 rules.preview.categories.before_after:
   en: "%{name}: %{value}"
 rules.preview.rules.heading:
-  en: "Per-rule matches (%{count})"
+  en: "Matches per rule"
 rules.preview.rules.empty:
   en: "No rules matched during these 7 days."
 rules.preview.rule_stats:
@@ -879,7 +879,7 @@ rules.preview.sample.hidden_or_empty:
 rules.preview.sample.change:
   en: "Change: %{value}"
 rules.preview.hint.validate_first:
-  en: "Fix validation errors to preview the last 7 days."
+  en: "Fix the errors before previewing or saving."
 rules.action.paste_import:
   en: "Paste import"
 rules.import.title:
@@ -895,7 +895,7 @@ rules.import.action.importing:
 rules.import.plan.create:
   en: "Will create new rule set %{name}"
 rules.import.plan.replace:
-  en: "Will replace existing rule set %{name} (currently v%{value})"
+  en: "%{name} (currently v%{value}) will be replaced with imported v%{count}."
 rules.import.key_error.missing:
   en: "Missing [set].key. Declare a rule set key in the [set] header."
 rules.import.key_error.invalid:
@@ -911,13 +911,13 @@ rules.tab.unclassified:
 rules.unclassified.heading:
   en: "Unclassified queue"
 rules.unclassified.range:
-  en: "Last 7 days (%{range})"
+  en: "%{range} · Last 7 days"
 rules.unclassified.group.app:
   en: "Applications"
 rules.unclassified.group.document:
   en: "Documents"
 rules.unclassified.search.placeholder:
-  en: "Search unclassified apps or documents…"
+  en: "Search name or exe"
 rules.unclassified.search.too_long:
   en: "Search query must be 256 characters or fewer."
 rules.unclassified.empty:
@@ -1827,3 +1827,89 @@ preview.annotation.reading:
   en: "Reading papers"
 preview.category.browsing:
   en: "Browsing"
+rules.page_title:
+  en: "Categories & rules"
+rules.meta.source:
+  en: "Source"
+rules.meta.kind:
+  en: "Type"
+rules.meta.version:
+  en: "Version"
+rules.meta.diff:
+  en: "Changes from parent"
+rules.tree.entry_count:
+  en: " · %{count} entries"
+rules.entries.help:
+  en: "Highest priority first; each activity uses its highest priority match"
+rules.match.all:
+  en: "All of"
+rules.match.any:
+  en: "Any of"
+rules.field.domain:
+  en: "Website domain"
+rules.field.app:
+  en: "Application"
+rules.op.equals:
+  en: "equals"
+rules.op.contains:
+  en: "contains"
+rules.op.starts:
+  en: "starts with"
+rules.op.ends:
+  en: "ends with"
+rules.op.regex:
+  en: "matches pattern"
+rules.categories.order_help:
+  en: "Drag to reorder; this order is used in selectors and legends"
+rules.categories.tendency_help:
+  en: "Only affects the focus / distraction share calculation; it does not rate categories"
+rules.categories.color_help:
+  en: "Dotted colors are used by other categories and remain selectable"
+rules.editor.format:
+  en: "Format quartz-rules/1 (TOML)"
+rules.editor.copy_diagnostics:
+  en: "Copy all"
+rules.diag.field_suggestion:
+  en: "Unknown field: %{field}. Did you mean web.domain?"
+rules.import.replace_title:
+  en: "Will replace the existing rule set"
+rules.preview.unsaved:
+  en: "Rules have not been saved; preview results are provisional"
+rules.unclassified.hidden_help:
+  en: "Protected by privacy rules; names and rule creation are unavailable"
+rules.preview.active:
+  en: "Active time"
+rules.preview.documents:
+  en: "Document changes"
+rules.preview.hidden:
+  en: "Further hidden"
+rules.preview.hit_count:
+  en: "%{count} segments"
+rules.builtin.classification:
+  en: "Built-in classification"
+rules.builtin.extraction:
+  en: "Built-in extraction"
+rules.builtin.privacy:
+  en: "Built-in privacy"
+rules.builtin.target:
+  en: "Built-in %{name}"
+rules.entry.override_target:
+  en: "Override · %{name}"
+rules.entry.disabled_by_this_set:
+  en: "Disabled · by this set"
+rules.op.in:
+  en: "is in"
+rules.categories.archived_heading:
+  en: "Archived · %{count}"
+rules.categories.user_subtitle:
+  en: "%{name} · User category"
+rules.categories.builtin_subtitle:
+  en: "%{name} · Built-in category"
+rules.import.preview:
+  en: "Preview"
+rules.unclassified.hidden_count:
+  en: "Hidden apps · %{count}"
+rules.unclassified.computing:
+  en: "Computing %{value}/%{count} days"
+rules.unclassified.partial:
+  en: "Partial results shown"
