@@ -125,7 +125,7 @@ impl AppShell {
         .detach();
         cx.notify();
     }
-    fn load_selfreg_data(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app::shell) fn load_selfreg_data(&mut self, cx: &mut Context<Self>) {
         if !self.selfreg_settings.enabled() {
             return;
         }
@@ -230,6 +230,9 @@ impl AppShell {
         self.selfreg.version_conflict();
         self.selfreg_settings.conflicted = true;
         self.load_selfreg_data(cx);
+        if self.page == super::super::Page::SelfReg {
+            self.open_selfreg_page(cx);
+        }
         cx.notify();
     }
     pub(in crate::app::shell) fn handle_selfreg_key(
@@ -298,7 +301,10 @@ impl AppShell {
         self.selfreg_inputs.rate = Some(rate);
         cx.notify();
     }
-    fn close_source_dialog(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app::shell) fn close_source_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.selfreg_settings.saving {
+            return;
+        }
         self.selfreg_settings.close_dialog();
         self.selfreg_inputs.name = None;
         self.selfreg_inputs.rate = None;
@@ -944,20 +950,20 @@ impl AppShell {
         if let Some(error) = &self.selfreg_settings.error {
             content = content.child(self.render_inline_error(ui, Msg::SelfregFailed, error));
         }
-        content = content.child(
-            ui.button(
-                "selfreg-source-close",
-                Density::Standard,
-                ButtonContent::Label(self.formatter.text(
-                    if matches!(self.selfreg_settings.dialog, SourceDialog::Secret { .. }) {
-                        Msg::SelfregClose
-                    } else {
-                        Msg::SelfregCancel
-                    },
-                )),
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.close_source_dialog(cx))),
-        );
+        let label = ButtonContent::Label(self.formatter.text(
+            if matches!(self.selfreg_settings.dialog, SourceDialog::Secret { .. }) {
+                Msg::SelfregClose
+            } else {
+                Msg::SelfregCancel
+            },
+        ));
+        let close = if self.selfreg_settings.saving {
+            ui.disabled_button("selfreg-source-close", Density::Standard, label)
+        } else {
+            ui.button("selfreg-source-close", Density::Standard, label)
+                .on_click(cx.listener(|this, _, _, cx| this.close_source_dialog(cx)))
+        };
+        content = content.child(close);
         Some(
             div()
                 .id("selfreg-source-modal")

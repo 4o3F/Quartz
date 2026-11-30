@@ -123,10 +123,16 @@ impl SelfregSettingsCard {
             .filter(|r| matches!(r.result, wire::HotkeyRegistrationResult::Failed { .. }))
     }
     pub fn close_dialog(&mut self) {
+        if self.saving {
+            return;
+        }
         self.dialog = SourceDialog::Closed;
         self.epoch = self.epoch.wrapping_add(1);
     }
     pub fn open_create(&mut self) {
+        if self.saving {
+            return;
+        }
         self.close_dialog();
         self.dialog = SourceDialog::Create(SourceDraft {
             rate: "60".into(),
@@ -169,7 +175,7 @@ impl SelfregSettingsCard {
         }
         Some(wire::SignalSourcesCreateRequest {
             request_uuid,
-            expected_version: self.source_version,
+            expected_version: wire::SELFREG_CREATE_VERSION,
             name: draft.name.trim().into(),
             scopes: wire::ExternalSourceScope {
                 kinds: draft.kinds.clone(),
@@ -241,7 +247,8 @@ pub(crate) fn capture_binding(key: &str, modifiers: u8) -> Option<wire::HotkeyBi
             }
         }
     };
-    (modifiers & !15 == 0).then_some(wire::HotkeyBinding { modifiers, key })
+    (modifiers & !15 == 0 && (modifiers != 0 || (0x70..=0x87).contains(&key)))
+        .then_some(wire::HotkeyBinding { modifiers, key })
 }
 pub(crate) fn binding_label(binding: wire::HotkeyBinding) -> String {
     let mut parts = vec![];
@@ -334,6 +341,46 @@ mod tests {
         assert!(!model.enabled());
     }
     #[test]
+    fn hotkey_capture_requires_modifiers_except_for_function_keys() {
+        for key in [
+            "a",
+            "0",
+            "space",
+            "enter",
+            "tab",
+            "backspace",
+            "delete",
+            "insert",
+            "home",
+            "end",
+            "pageup",
+            "pagedown",
+            "left",
+            "up",
+            "right",
+            "down",
+        ] {
+            assert!(capture_binding(key, 0).is_none(), "{key}");
+            for modifier in [1, 2, 4, 8] {
+                assert!(
+                    capture_binding(key, modifier).is_some(),
+                    "{key}: {modifier}"
+                );
+            }
+        }
+        for number in 1..=24 {
+            let key = format!("f{number}");
+            assert!(capture_binding(&key, 0).is_some(), "{key}");
+            assert!(capture_binding(&key, 15).is_some(), "{key}");
+            assert!(capture_binding(&key, 16).is_none(), "{key}");
+        }
+        for key in ["f0", "f25", "escape", "shift", "é"] {
+            assert!(capture_binding(key, 0).is_none(), "{key}");
+            assert!(capture_binding(key, 2).is_none(), "{key}");
+        }
+        assert!(capture_binding("a", 16).is_none());
+    }
+    #[test]
     fn secret_is_not_reopened_on_retry_or_after_dialog_close() {
         let mut model = SelfregSettingsCard::default();
         model.apply_settings(wire::SelfregSettings {
@@ -357,7 +404,28 @@ mod tests {
         assert!(matches!(model.dialog, SourceDialog::Closed));
     }
     #[test]
-    fn sources_use_own_version_and_explicit_scopes() {
+    fn saving_preserves_dialog_epoch_and_the_returned_secret() {
+        let mut model = SelfregSettingsCard::default();
+        model.apply_settings(wire::SelfregSettings {
+            enabled: wire::SelfregEnabled::Enabled,
+            ..Default::default()
+        });
+        model.open_create();
+        let epoch = model.epoch();
+        model.saving = true;
+        model.close_dialog();
+        model.open_create();
+        assert_eq!(model.epoch(), epoch);
+        assert!(matches!(model.dialog, SourceDialog::Create(_)));
+        model.apply_secret(response(), epoch);
+        assert!(matches!(model.dialog, SourceDialog::Secret { .. }));
+        assert!(!model.saving);
+        model.close_dialog();
+        assert!(matches!(model.dialog, SourceDialog::Closed));
+        assert_ne!(model.epoch(), epoch);
+    }
+    #[test]
+    fn sources_use_create_version_and_explicit_scopes() {
         let mut model = SelfregSettingsCard {
             source_version: wire::SelfregVersion(9),
             ..Default::default()
@@ -376,10 +444,11 @@ mod tests {
         d.objects
             .push("00000000-0000-4000-8000-000000000001".parse().expect("id"));
         let id = "00000000-0000-4000-8000-000000000003".parse().expect("id");
-        assert_eq!(
-            model.create_request(id).expect("request").expected_version,
-            wire::SelfregVersion(9)
-        );
+        let request = model.create_request(id).expect("request");
+        assert_eq!(request.expected_version, wire::SELFREG_CREATE_VERSION);
+        assert_eq!(request.scopes.kinds, vec![wire::ExternalSignalKind::Start]);
+        assert_eq!(request.scopes.objects.len(), 1);
+        assert_eq!(model.source_version, wire::SelfregVersion(9));
     }
     #[test]
     fn disabled_protocol_drops_secrets_and_old_receipts_cannot_restore_them() {

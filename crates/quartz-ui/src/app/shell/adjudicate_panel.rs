@@ -322,6 +322,9 @@ impl AppShell {
             return;
         };
         self.close_review_state();
+        if self.page == Page::Settings {
+            self.close_source_dialog(cx);
+        }
         self.page = Page::SelfReg;
         self.select_selfreg_tab(Tab::Focus);
         self.cancel_details(cx);
@@ -440,6 +443,9 @@ impl AppShell {
         cx.notify();
     }
     fn allow_review(&mut self, cx: &mut Context<Self>) {
+        if !self.selfreg_write_ready() {
+            return;
+        }
         let Some(uuid) = selfreg::request_uuid() else {
             return;
         };
@@ -453,6 +459,9 @@ impl AppShell {
         }
     }
     fn fail_review(&mut self, cx: &mut Context<Self>) {
+        if !self.selfreg_write_ready() {
+            return;
+        }
         let Some(uuid) = selfreg::request_uuid() else {
             return;
         };
@@ -475,6 +484,7 @@ impl AppShell {
         };
         let generation = self.adjudication.generation;
         self.selfreg_view.busy = true;
+        self.selfreg.conflicted = false;
         self.adjudication.error = None;
         cx.spawn(async move |this, cx| {
             let result = match write {
@@ -482,10 +492,10 @@ impl AppShell {
                 ReviewWrite::Fail(r) => link.focus_judge_fail(r).await,
             };
             let _ = this.update(cx, |this, cx| {
-                this.selfreg_view.busy = false;
                 if generation != this.adjudication.generation {
                     return;
                 }
+                this.selfreg_view.busy = false;
                 match result {
                     Ok(receipt) => {
                         if let Some(snapshot) = &mut this.selfreg.snapshot {

@@ -633,6 +633,9 @@ impl AppShell {
                 self.selfreg_view.panel = None;
                 self.close_review_state();
             }
+            if self.page == Page::Settings {
+                self.close_source_dialog(cx);
+            }
             self.page = page;
             self.hover = None;
             self.pan = None;

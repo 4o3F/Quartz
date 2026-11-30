@@ -1322,7 +1322,7 @@ selfreg.adjudicate.btn_allow_preview:
 tray.selfreg.section:
   zh-CN: "自控"
 tray.selfreg.pending:
-  zh-CN: "待裁决：%{count} 条疑似违规…"
+  zh-CN: "待裁决：%{count} 条…"
 tray.selfreg.reserved:
   zh-CN: "预约中 · 剩 %{minutes} 分钟"
 tray.selfreg.reserved_soon:

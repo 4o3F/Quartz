@@ -19,6 +19,11 @@ impl SelfRegPage {
         }) {
             return;
         }
+        if self.snapshot.as_ref().is_none_or(|old| {
+            old.instance_id != snapshot.instance_id || old.version < snapshot.version
+        }) {
+            self.conflicted = false;
+        }
         if !snapshot.enabled
             || self
                 .snapshot
@@ -40,7 +45,11 @@ impl SelfRegPage {
         {
             return;
         }
+        if let Some(snapshot) = &mut self.snapshot {
+            snapshot.version = response.version;
+        }
         self.chains = response.chains;
+        self.conflicted = false;
         self.loading = false;
         self.error = None;
     }
@@ -552,16 +561,47 @@ mod tests {
         }))
         .expect("snapshot");
         page.apply_snapshot(snapshot.clone());
+        page.version_conflict();
+        page.apply_snapshot(snapshot.clone());
+        assert!(page.conflicted);
         let mut old = snapshot.clone();
         old.version = wire::SelfregVersion(8);
         old.pending_count = 0;
         page.apply_snapshot(old);
+        assert!(page.conflicted);
         assert_eq!(page.snapshot.as_ref().expect("snapshot").pending_count, 3);
         assert_eq!(page.snapshot.as_ref().expect("snapshot").focus.len(), 2);
+        let mut newer = snapshot.clone();
+        newer.version = wire::SelfregVersion(10);
+        page.apply_snapshot(newer);
+        assert!(!page.conflicted);
+        page.version_conflict();
+        page.apply_chains(wire::FocusChainsResponse {
+            chains: vec![],
+            next: None,
+            version: wire::SelfregVersion(11),
+        });
+        assert_eq!(
+            page.snapshot.as_ref().expect("snapshot").version,
+            wire::SelfregVersion(11)
+        );
+        assert!(!page.conflicted);
+        page.version_conflict();
+        page.apply_chains(wire::FocusChainsResponse {
+            chains: vec![],
+            next: None,
+            version: wire::SelfregVersion(9),
+        });
+        assert_eq!(
+            page.snapshot.as_ref().expect("snapshot").version,
+            wire::SelfregVersion(11)
+        );
+        assert!(page.conflicted);
         let mut restarted = snapshot;
         restarted.instance_id = wire::InstanceId("run2".into());
         restarted.version = wire::SelfregVersion(1);
         page.apply_snapshot(restarted);
+        assert!(!page.conflicted);
         assert_eq!(
             page.snapshot.as_ref().expect("snapshot").version,
             wire::SelfregVersion(1)

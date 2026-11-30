@@ -87,7 +87,7 @@ impl AppShell {
                 } else {
                     Write::PolicyCreate(wire::PolicyCreateRequest {
                         request_uuid,
-                        expected_version,
+                        expected_version: wire::SELFREG_CREATE_VERSION,
                         definition,
                     })
                 },
@@ -100,7 +100,7 @@ impl AppShell {
         }
     }
     fn preview_extinguish(&mut self, object: wire::ProtocolObjectId, cx: &mut Context<Self>) {
-        if self.selfreg_view.busy || !self.selfreg_visible() {
+        if !self.selfreg_write_ready() {
             return;
         }
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
@@ -108,6 +108,7 @@ impl AppShell {
         };
         let version = self.selfreg_view.policies.version;
         self.selfreg_view.panel = Some(PolicyPanel::Extinguish(object.clone()));
+        self.selfreg_view.policy_expiry = None;
         self.selfreg_view.busy = true;
         self.selfreg_view.error = None;
         let requested_at = selfreg::now();
@@ -137,6 +138,23 @@ impl AppShell {
                             )
                         {
                             this.selfreg_view.error = Some(crate::link::LoadDataError::Stale);
+                        } else {
+                            let delay =
+                                cx.background_executor()
+                                    .timer(std::time::Duration::from_millis(
+                                        u64::try_from(
+                                            requested_at
+                                                .saturating_add(600_000)
+                                                .saturating_sub(selfreg::now())
+                                                .max(0),
+                                        )
+                                        .unwrap_or(0),
+                                    ));
+                            this.selfreg_view.policy_expiry =
+                                Some(cx.spawn(async move |this, cx| {
+                                    delay.await;
+                                    let _ = this.update(cx, |_, cx| cx.notify());
+                                }));
                         }
                     }
                     Err(error) => this.selfreg_view.error = Some(error),
@@ -575,17 +593,24 @@ impl AppShell {
                         );
                     }
                 }
-                let valid = !self.selfreg_view.busy
+                let valid = self.selfreg_write_ready()
                     && self
                         .selfreg_view
                         .policies
-                        .can_extinguish(object, self.selfreg_view.display_at);
+                        .can_extinguish(object, selfreg::now());
                 let button = if valid {
                     ui.button(
                         "confirm-extinguish",
                         Density::Standard,
                         ButtonContent::Label(self.formatter.text(Msg::SelfregConfirm)),
                     )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(write) = selfreg::request_uuid()
+                            .and_then(|uuid| this.extinguish_write(uuid, selfreg::now()))
+                        {
+                            this.run_selfreg_write(write, cx);
+                        }
+                    }))
                 } else {
                     ui.disabled_button(
                         "confirm-extinguish",
@@ -593,13 +618,7 @@ impl AppShell {
                         ButtonContent::Label(self.formatter.text(Msg::SelfregConfirm)),
                     )
                 };
-                content = content.child(button.on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(write) = selfreg::request_uuid()
-                        .and_then(|uuid| this.extinguish_write(uuid, selfreg::now()))
-                    {
-                        this.run_selfreg_write(write, cx);
-                    }
-                })));
+                content = content.child(button);
             }
             PolicyPanel::Settle(object) => {
                 content = content

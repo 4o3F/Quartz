@@ -14,6 +14,7 @@ pub(super) fn is_version_conflict(error: &RequestCoreError) -> bool {
         RequestCoreError::Call {
             source: CallCoreError::Protocol {
                 kind: wire::ErrorKind::VersionConflict { .. }
+                    | wire::ErrorKind::SelfregStale { .. }
             }
         }
     )
@@ -127,42 +128,48 @@ mod tests {
     }
     #[tokio::test]
     async fn conflict_refreshes_subscription_and_returns_original_error() {
-        let (commands, mut receiver) = mpsc::channel(4);
-        let link = Link { commands };
-        let send = tokio::spawn(async move { link.policy_tree(wire::PolicyTreeRequest {}).await });
-        let Some(Command::Request { reply, .. }) = receiver.recv().await else {
-            panic!("request")
-        };
-        reply
-            .send(Err(RequestCoreError::Call {
-                source: CallCoreError::Protocol {
-                    kind: wire::ErrorKind::VersionConflict {
-                        expected_version: wire::SelfregVersion(1),
-                        current_version: wire::SelfregVersion(2),
-                    },
-                },
-            }))
-            .expect("reply");
-        for expected in [TopicChange::Unsubscribe, TopicChange::Subscribe] {
-            let Some(Command::Topics {
-                change,
-                topics,
-                reply,
-            }) = receiver.recv().await
-            else {
-                panic!("topics")
+        for kind in [
+            wire::ErrorKind::VersionConflict {
+                expected_version: wire::SelfregVersion(1),
+                current_version: wire::SelfregVersion(2),
+            },
+            wire::ErrorKind::SelfregStale {
+                current_version: wire::SelfregVersion(2),
+            },
+        ] {
+            let (commands, mut receiver) = mpsc::channel(4);
+            let link = Link { commands };
+            let send =
+                tokio::spawn(async move { link.policy_tree(wire::PolicyTreeRequest {}).await });
+            let Some(Command::Request { reply, .. }) = receiver.recv().await else {
+                panic!("request")
             };
+            reply
+                .send(Err(RequestCoreError::Call {
+                    source: CallCoreError::Protocol { kind: kind.clone() },
+                }))
+                .expect("reply");
+            for expected in [TopicChange::Unsubscribe, TopicChange::Subscribe] {
+                let Some(Command::Topics {
+                    change,
+                    topics,
+                    reply,
+                }) = receiver.recv().await
+                else {
+                    panic!("topics")
+                };
+                assert_eq!(
+                    std::mem::discriminant(&change),
+                    std::mem::discriminant(&expected)
+                );
+                assert_eq!(topics, vec![wire::Topic::Selfreg]);
+                reply.send(Ok(wire::JsonValue::Null)).expect("reply");
+            }
             assert_eq!(
-                std::mem::discriminant(&change),
-                std::mem::discriminant(&expected)
+                send.await.expect("task").expect_err("conflict").code(),
+                super::super::LoadDataErrorCode::Protocol(kind)
             );
-            assert_eq!(topics, vec![wire::Topic::Selfreg]);
-            reply.send(Ok(wire::JsonValue::Null)).expect("reply");
         }
-        assert!(matches!(
-            send.await.expect("task").expect_err("conflict").code(),
-            super::super::LoadDataErrorCode::Protocol(wire::ErrorKind::VersionConflict { .. })
-        ));
     }
 
     #[test]

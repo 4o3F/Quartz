@@ -11,7 +11,7 @@ use crate::{
 };
 pub(super) use forms::{ChainForm, Evaluation, Field, Form, PolicyForm, ReservationMode, TaskMode};
 use gpui_kit::{
-    AppContext as _, Context, Entity, Window,
+    AppContext as _, Context, Entity, Task, Window,
     component::input::{InputEvent, InputState},
 };
 use quartz_protocol as wire;
@@ -53,6 +53,7 @@ pub(super) struct View {
     pub count_values: BTreeMap<wire::ProtocolObjectId, String>,
     pub open_review: Option<wire::FocusSuspectRef>,
     pub panel: Option<PolicyPanel>,
+    pub policy_expiry: Option<Task<()>>,
     pub parent: Option<wire::ProtocolObjectId>,
     pub tree_selected: Option<wire::ProtocolObjectId>,
     pub review_day: Option<wire::SelfregLogicalDayView>,
@@ -120,6 +121,38 @@ impl<F> AppShell<F> {
     pub(super) fn selfreg_visible(&self) -> bool {
         self.selfreg_settings.enabled()
     }
+    pub(super) fn selfreg_write_ready(&self) -> bool {
+        self.selfreg_visible()
+            && !self.selfreg_view.busy
+            && !self.selfreg_view.loading
+            && self
+                .selfreg
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| self.selfreg_view.loaded_version == Some(snapshot.version))
+    }
+    fn sync_selfreg_instance(&mut self) -> bool {
+        let Some(snapshot) = &self.selfreg.snapshot else {
+            return false;
+        };
+        if self.selfreg_view.instance.as_ref() == Some(&snapshot.instance_id) {
+            return false;
+        }
+        self.selfreg_view.instance = Some(snapshot.instance_id.clone());
+        self.selfreg_view.policies = PoliciesPage::default();
+        self.selfreg_view.loaded_version = None;
+        self.selfreg_view.loading = false;
+        self.selfreg_view.busy = false;
+        self.selfreg_view.reload_pending = false;
+        self.selfreg_view.generation = self.selfreg_view.generation.wrapping_add(1);
+        self.selfreg_view.panel = None;
+        self.selfreg_view.policy_expiry = None;
+        self.selfreg_view.open_review = None;
+        self.close_review_state();
+        self.adjudication.intent = None;
+        self.selfreg_settings.source_version = wire::SelfregVersion::default();
+        true
+    }
     pub(super) fn select_selfreg_tab(&mut self, tab: Tab) {
         self.selfreg_view.tab = tab;
     }
@@ -169,7 +202,7 @@ impl<F> AppShell<F> {
         action: FocusAction,
         request_uuid: wire::SelfregRequestUuid,
     ) -> Option<Write> {
-        if !self.selfreg_visible() || self.selfreg_view.busy {
+        if !self.selfreg_write_ready() {
             return None;
         }
         let expected_version = self.selfreg.snapshot.as_ref()?.version;
@@ -245,6 +278,11 @@ impl<F> AppShell<F> {
             }
             FocusAction::Complete | FocusAction::Abandon | FocusAction::Report => {
                 let target = activity(state)?;
+                if matches!(action, FocusAction::Complete | FocusAction::Abandon)
+                    && !matches!(target, wire::FocusActivityRef::Task { .. })
+                {
+                    return None;
+                }
                 match action {
                     FocusAction::Complete => Some(Write::Complete(wire::FocusCompleteRequest {
                         request_uuid,
@@ -281,10 +319,7 @@ impl<F> AppShell<F> {
         object: wire::ProtocolObjectId,
         request_uuid: wire::SelfregRequestUuid,
     ) -> Option<Write> {
-        if !self.selfreg_visible()
-            || self.selfreg_view.busy
-            || !self.selfreg_view.policies.can_light()
-        {
+        if !self.selfreg_write_ready() || !self.selfreg_view.policies.can_light() {
             return None;
         }
         if self.selfreg.snapshot.as_ref()?.version != self.selfreg_view.policies.version {
@@ -309,7 +344,7 @@ impl<F> AppShell<F> {
         request_uuid: wire::SelfregRequestUuid,
         now: i64,
     ) -> Option<Write> {
-        if !self.selfreg_visible() || self.selfreg_view.busy {
+        if !self.selfreg_write_ready() {
             return None;
         }
         if self.selfreg.snapshot.as_ref()?.version != self.selfreg_view.policies.version {
@@ -405,6 +440,7 @@ impl AppShell {
         cx.notify();
     }
     pub(super) fn on_selfreg_snapshot(&mut self, cx: &mut Context<Self>) {
+        let instance_changed = self.sync_selfreg_instance();
         if !self.selfreg_visible() {
             self.selfreg_view = View::default();
             self.close_review_state();
@@ -413,15 +449,13 @@ impl AppShell {
             }
             return;
         }
-        if let Some(snapshot) = &self.selfreg.snapshot
-            && self.selfreg_view.instance.as_ref() != Some(&snapshot.instance_id)
+        if instance_changed
+            || (self.page == Page::Settings
+                && self.selfreg.snapshot.as_ref().is_some_and(|snapshot| {
+                    snapshot.version > self.selfreg_settings.source_version
+                }))
         {
-            self.selfreg_view.policies = PoliciesPage::default();
-            self.selfreg_view.loaded_version = None;
-            self.selfreg_view.loading = false;
-            self.selfreg_view.reload_pending = false;
-            self.selfreg_view.generation = self.selfreg_view.generation.wrapping_add(1);
-            self.selfreg_view.instance = Some(snapshot.instance_id.clone());
+            self.load_selfreg_data(cx);
         }
         self.finish_review_target();
         self.selfreg_view.display_at = now();
@@ -436,7 +470,7 @@ impl AppShell {
         }
     }
     pub(super) fn run_selfreg_write(&mut self, write: Write, cx: &mut Context<Self>) {
-        if self.selfreg_view.busy || !self.selfreg_visible() {
+        if !self.selfreg_write_ready() {
             return;
         }
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
@@ -454,12 +488,17 @@ impl AppShell {
         };
         let definition_commit = committed.is_some() || archived.is_some();
         let policy_commit = matches!(write, Write::PolicyCreate(_) | Write::PolicyUpdate(_));
+        let instance = self.selfreg_view.instance.clone();
         self.selfreg_view.busy = true;
+        self.selfreg.conflicted = false;
         self.selfreg_view.error = None;
         self.selfreg_view.validation = None;
         cx.spawn(async move |this, cx| {
             let result = write.execute(&link).await;
             let _ = this.update(cx, |this, cx| {
+                if this.selfreg_view.instance != instance {
+                    return;
+                }
                 this.selfreg_view.busy = false;
                 if !this.selfreg_visible() {
                     return;
@@ -670,7 +709,7 @@ impl AppShell {
                 } else {
                     Write::Create(wire::FocusCreateRequest {
                         request_uuid: uuid,
-                        expected_version: version,
+                        expected_version: wire::SELFREG_CREATE_VERSION,
                         definition,
                     })
                 },
@@ -776,7 +815,14 @@ pub(super) fn focus_available(
             } => task.deadline.is_none_or(|deadline| at >= deadline),
             _ => false,
         },
-        FocusAction::Abandon | FocusAction::Report => activity(state).is_some(),
+        FocusAction::Abandon => matches!(
+            state.phase,
+            wire::FocusPhase::Running { .. }
+                | wire::FocusPhase::AwaitingJudgment {
+                    active: wire::FocusActivity::Task { .. }
+                }
+        ),
+        FocusAction::Report => activity(state).is_some(),
     }
 }
 pub(super) fn reservation_activity(

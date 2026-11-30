@@ -17,6 +17,7 @@ fn enabled() -> AppShell<()> {
             ..Default::default()
         });
     shell.selfreg.snapshot=Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));
+    shell.selfreg_view.loaded_version = Some(wire::SelfregVersion(1));
     shell
 }
 fn chain() -> wire::FocusObjectState {
@@ -107,6 +108,66 @@ fn chain_actions_use_current_version_goal_and_exact_session() {
     );
 }
 #[test]
+fn writes_wait_for_page_reload_and_matching_snapshot_version() {
+    let mut shell = enabled();
+    shell.selfreg.chains.push(chain());
+    assert!(shell.selfreg_write_ready());
+    shell.selfreg_view.loading = true;
+    assert!(!shell.selfreg_write_ready());
+    assert!(
+        shell
+            .focus_write(&id(1), FocusAction::Start, uuid())
+            .is_none()
+    );
+    shell.selfreg_view.loading = false;
+    shell.selfreg.snapshot.as_mut().expect("snapshot").version = wire::SelfregVersion(2);
+    assert!(!shell.selfreg_write_ready());
+    assert!(
+        shell
+            .focus_write(&id(1), FocusAction::Start, uuid())
+            .is_none()
+    );
+    shell.selfreg_view.loaded_version = Some(wire::SelfregVersion(2));
+    assert!(shell.selfreg_write_ready());
+    assert!(
+        shell
+            .focus_write(&id(1), FocusAction::Start, uuid())
+            .is_some()
+    );
+    shell.selfreg_view.loaded_version = None;
+    assert!(!shell.selfreg_write_ready());
+}
+#[test]
+fn core_restart_closes_review_and_resets_page_and_source_versions() {
+    let mut shell = enabled();
+    shell.selfreg_view.instance = Some(wire::InstanceId("test".into()));
+    shell.selfreg_view.loading = true;
+    shell.selfreg_view.busy = true;
+    shell.selfreg_view.policies.version = wire::SelfregVersion(9);
+    shell.selfreg_settings.source_version = wire::SelfregVersion(9);
+    shell.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
+    let snapshot = shell.selfreg.snapshot.as_mut().expect("snapshot");
+    snapshot.instance_id = wire::InstanceId("restarted".into());
+    snapshot.version = wire::SelfregVersion(0);
+    assert!(shell.sync_selfreg_instance());
+    assert!(matches!(
+        shell.adjudication.panel,
+        super::super::adjudicate_panel::Panel::Closed
+    ));
+    assert_eq!(
+        shell.selfreg_settings.source_version,
+        wire::SelfregVersion::default()
+    );
+    assert_eq!(
+        shell.selfreg_view.policies.version,
+        wire::SelfregVersion::default()
+    );
+    assert_eq!(shell.selfreg_view.loaded_version, None);
+    assert!(!shell.selfreg_view.loading);
+    assert!(!shell.selfreg_view.busy);
+    assert!(!shell.sync_selfreg_instance());
+}
+#[test]
 fn reservation_actions_preserve_count_stage_and_generation() {
     let mut shell = enabled();
     let mut form = ChainForm::new(id(1), id(2));
@@ -159,6 +220,32 @@ fn reservation_actions_preserve_count_stage_and_generation() {
     };
     assert_eq!(request.stage, 0);
     assert_eq!(request.generation, wire::ChainGeneration(2));
+    let reservation =
+        reservation_activity(&shell.selfreg.chains.first().expect("reservation").phase)
+            .expect("activity")
+            .clone();
+    for phase in [
+        wire::FocusPhase::Waiting {
+            reservation: reservation.clone(),
+        },
+        wire::FocusPhase::AwaitingJudgment {
+            active: wire::FocusActivity::Reservation { reservation },
+        },
+    ] {
+        shell.selfreg.chains.first_mut().expect("reservation").phase = phase;
+        for action in [FocusAction::Complete, FocusAction::Abandon] {
+            assert!(!focus_available(
+                shell.selfreg.chains.first().expect("reservation"),
+                action,
+                0
+            ));
+            assert!(shell.focus_write(&id(2), action, uuid()).is_none());
+        }
+        assert!(matches!(
+            shell.focus_write(&id(2), FocusAction::Report, uuid()),
+            Some(Write::Report(_))
+        ));
+    }
 }
 #[test]
 fn definitions_reject_empty_names_and_invalid_durations() {
