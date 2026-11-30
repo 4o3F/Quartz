@@ -190,7 +190,7 @@ impl Widgets<'_> {
             .child(short)
     }
 
-    fn design_icon(&self, icon: DesignIcon) -> Icon {
+    fn gallery_design_icon(&self, icon: DesignIcon) -> Icon {
         let density = if matches!(icon, DesignIcon::Edit) {
             Density::Compact
         } else {
@@ -338,7 +338,7 @@ impl Widgets<'_> {
                 ))
             })
             .child(if icon == IconName::Shield {
-                self.design_icon(DesignIcon::Target)
+                self.gallery_design_icon(DesignIcon::Target)
             } else {
                 self.variant_icon(
                     icon,
@@ -614,7 +614,7 @@ impl Widgets<'_> {
                         description: Some("Quartz 正在记录。"),
                         compact: true,
                     },
-                    self.design_icon(DesignIcon::Bed),
+                    self.gallery_design_icon(DesignIcon::Bed),
                     Some(
                         self.gallery_btn("empty-action", "主操作（可选）", ButtonStyle::Accent)
                             .into_any_element(),

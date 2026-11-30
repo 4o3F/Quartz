@@ -16,11 +16,11 @@ use crate::{
     },
     format::{Arg, Msg, SourceText},
     layout::{ColumnRange, PanelPlacement},
-    model::{BarDay, CategoryColor, Details, Explanation, IntervalCard, Share},
+    model::{BarDay, CategoryColor, Details, Explanation, Share},
 };
 
 /// Height of the 7-day chart.
-const WEEK_CHART_HEIGHT: f32 = 88.;
+const WEEK_CHART_HEIGHT: f32 = 56.;
 /// Rows of the common titles list.
 const TITLE_ROWS: usize = 4;
 /// Smallest height of one common title row; it grows with the text.
@@ -45,29 +45,35 @@ impl AppShell {
         let body = ui
             .panel_content("details-scroll")
             .track_scroll(&self.details_scroll)
-            .children(
-                details
-                    .interval
-                    .as_ref()
-                    .map(|interval| self.interval_card(ui, interval)),
-            )
             .child(self.section(ui, Msg::DetailsWeek, self.week_chart(ui, details, category)))
+            .child(self.detail_segments(ui, details, cx))
             .child(self.section(
                 ui,
                 Msg::DetailsTitles,
                 self.titles(ui, measure, details, category),
             ))
-            .child(self.section(
-                ui,
-                Msg::DetailsWhy,
-                self.explanation(ui, details.explanation.as_ref()),
-            ));
+            .child(
+                ui.panel_section(
+                    Some(
+                        self.formatter.text_with(
+                            Msg::DetailsWhyCategory,
+                            &[Arg::Name.with(
+                                &self
+                                    .formatter
+                                    .category_name(&self.day.category(details.category).name),
+                            )],
+                        ),
+                    ),
+                    None,
+                )
+                .child(self.explanation(ui, details.explanation.as_ref())),
+            );
         ui.panel(
             "details-panel",
             placement,
             self.details_header(ui, details, cx),
             body,
-            Some(self.details_actions(ui).into_any_element()),
+            Some(self.details_actions(ui, cx).into_any_element()),
         )
         .track_focus(&self.panel_focus)
         .on_key_down(cx.listener(|this, event, window, cx| {
@@ -80,7 +86,17 @@ impl AppShell {
         ui.panel_head(
             crate::app::widgets::HeaderOptions {
                 title: &app.name,
-                description: Some(&app.exe),
+                description: Some(&format!(
+                    "{} · {} {}",
+                    app.exe,
+                    self.formatter.text(Msg::DetailsToday),
+                    self.formatter.duration(
+                        details
+                            .week
+                            .last()
+                            .map_or(std::time::Duration::ZERO, |day| day.total)
+                    )
+                )),
                 meta: None,
             },
             None,
@@ -102,49 +118,38 @@ impl AppShell {
         )
     }
 
-    // The actions are inert until classification and privacy rules can be edited.
-    // Compact density; the row wraps instead of truncating labels when the
-    // translated actions are wider than the panel (English needs two rows).
-    pub(super) fn details_actions(&self, ui: &Widgets<'_>) -> Div {
-        // TODO(M4): classification, privacy rules and deletion are read-only in M3.
-        let density = Density::Compact;
+    pub(super) fn details_actions(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
         div()
             .flex()
-            .flex_row()
-            .flex_wrap()
+            .items_center()
             .gap(ui.metrics.space.s)
             .child(
-                ui.disabled_button(
-                    "action-classify",
-                    density,
+                ui.button(
+                    "details-more",
+                    Density::Standard,
+                    ButtonContent::Icon(IconName::Ellipsis),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.today_menu =
+                        Some(super::today::TodayMenu::Details(window.mouse_position()));
+                    cx.notify();
+                })),
+            )
+            .child(div().flex_1())
+            .child(
+                ui.accent_button(
+                    "details-classify",
+                    Density::Standard,
                     ButtonContent::Label(self.formatter.text(Msg::DetailsClassify)),
                 )
-                .flex_none()
-                .max_w_full(),
-            )
-            .child(
-                ui.disabled_button(
-                    "action-privacy",
-                    density,
-                    ButtonContent::IconLabel(
-                        IconName::Shield,
-                        self.formatter.text(Msg::DetailsPrivacy),
-                    ),
-                )
-                .flex_none()
-                .max_w_full(),
-            )
-            .child(
-                ui.disabled_button(
-                    "action-delete",
-                    density,
-                    ButtonContent::IconLabel(
-                        IconName::Trash,
-                        self.formatter.text(Msg::DetailsDelete),
-                    ),
-                )
-                .flex_none()
-                .max_w_full(),
+                .child(ui.icon(
+                    IconName::ChevronDown,
+                    Density::Compact,
+                    ui.palette.text_on_accent,
+                ))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.classify_details(window, cx);
+                })),
             )
     }
 
@@ -153,85 +158,110 @@ impl AppShell {
             .child(content)
     }
 
-    fn interval_card(&self, ui: &Widgets<'_>, interval: &IntervalCard) -> Div {
-        let palette = ui.palette;
-        let space = &ui.metrics.space;
-        let rule = self
-            .formatter
-            .classification(&self.day, &interval.source, SourceText::Short);
-        ui.card()
-            .flex()
-            .flex_col()
-            .min_w(px(0.))
-            .gap(space.s)
-            .p(space.m)
-            .child(
+    fn detail_segments(&self, ui: &Widgets<'_>, details: &Details, cx: &Context<Self>) -> Div {
+        let segments: Vec<_> = self
+            .day
+            .lanes()
+            .iter()
+            .filter(|lane| lane.app == details.app)
+            .flat_map(|lane| self.day.lane_segments(lane))
+            .collect();
+        ui.panel_section(
+            Some(self.formatter.text(Msg::DetailsIntervals)),
+            Some(
                 div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(space.s)
-                    .justify_between()
-                    .items_baseline()
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::BodyStrong)
-                            .child(interval.span.to_string()),
-                    )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .child(self.formatter.duration(interval.span.duration())),
-                    ),
-            )
-            .child(
-                div()
-                    .min_w(px(0.))
-                    .w_full()
-                    .whitespace_normal()
                     .ramp(ui, Ramp::Caption)
-                    .child(interval.title.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .min_w(px(0.))
-                    .items_start()
-                    .gap(space.s)
-                    .child(self.category_chip(ui, interval.category))
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(palette.text_secondary)
-                            .min_w(px(0.))
-                            .max_w_full()
-                            .whitespace_normal()
-                            .child(rule),
-                    ),
-            )
-            .children(interval.merged.map(|count| {
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .min_w(px(0.))
-                    .items_center()
-                    .gap(space.xs)
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
-                    .child(ui.icon(
-                        IconName::ChevronRight,
-                        Density::Compact,
-                        palette.text_secondary,
+                    .text_color(ui.palette.text_secondary)
+                    .child(self.formatter.text_with(
+                        Msg::DetailsSegmentCount,
+                        &[Arg::Count.with(&segments.len().to_string())],
                     ))
-                    .child(
-                        self.formatter
-                            .text_with(Msg::DetailsMerged, &[Arg::Count.with(&count.to_string())]),
-                    )
-            }))
+                    .into_any_element(),
+            ),
+        )
+        .children(segments.into_iter().take(4).map(|segment| {
+            let id = segment.id;
+            let category = self.day.category(segment.category);
+            div()
+                .id(("detail-segment", id.get()))
+                .flex()
+                .flex_col()
+                .gap(ui.metrics.space.xxs)
+                .py(ui.metrics.space.xs)
+                .cursor_pointer()
+                .hover(ui.subtle_hover())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.select(crate::model::DetailsSubject::Segment(id), window, cx)
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap(ui.metrics.space.s)
+                        .tabular_figures()
+                        .child(format!(
+                            "{} – {}",
+                            self.clock_label(segment.span.start()),
+                            self.clock_label(segment.span.end())
+                        ))
+                        .child(
+                            div()
+                                .text_color(ui.palette.text_secondary)
+                                .child(self.formatter.duration(segment.duration())),
+                        ),
+                )
+                .child(
+                    div()
+                        .ramp(ui, Ramp::Caption)
+                        .text_color(ui.palette.text_secondary)
+                        .truncate()
+                        .child(segment.title.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(ui.metrics.space.xs)
+                        .ramp(ui, Ramp::Caption)
+                        .text_color(ui.palette.text_tertiary)
+                        .child(ui.category_mark(
+                            ui.swatch(ui.palette.category(category.color)),
+                            category.color,
+                        ))
+                        .child(format!(
+                            "{} · {}",
+                            self.formatter.category_name(&category.name),
+                            self.formatter.classification(
+                                &self.day,
+                                &segment.source,
+                                SourceText::Short
+                            )
+                        )),
+                )
+        }))
+        .child(
+            div()
+                .ramp(ui, Ramp::Caption)
+                .text_color(ui.palette.text_secondary)
+                .child(self.formatter.text(Msg::DetailsMergedHint)),
+        )
+    }
+
+    fn mini_bar_weekday(&self, weekday: jiff::civil::Weekday) -> String {
+        if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
+            match weekday {
+                jiff::civil::Weekday::Monday => "一",
+                jiff::civil::Weekday::Tuesday => "二",
+                jiff::civil::Weekday::Wednesday => "三",
+                jiff::civil::Weekday::Thursday => "四",
+                jiff::civil::Weekday::Friday => "五",
+                jiff::civil::Weekday::Saturday => "六",
+                jiff::civil::Weekday::Sunday => "日",
+            }
+            .into()
+        } else {
+            self.formatter.weekday(weekday)
+        }
     }
 
     fn week_chart(&self, ui: &Widgets<'_>, details: &Details, category: CategoryColor) -> Div {
@@ -263,7 +293,12 @@ impl AppShell {
                                 .h(px(height))
                                 .rounded_t(ui.metrics.timeline.block_radius),
                             category,
-                        ),
+                        )
+                        .opacity(if matches!(day.day, BarDay::Today) {
+                            1.
+                        } else {
+                            0.55
+                        }),
                     )
             }));
         let labels = div()
@@ -273,8 +308,8 @@ impl AppShell {
             .pt(ui.metrics.space.xs)
             .children(details.week.iter().map(|day| {
                 let name = match day.day {
-                    BarDay::Earlier(weekday) => self.formatter.weekday(weekday),
-                    BarDay::Today => self.formatter.text(Msg::DetailsToday),
+                    BarDay::Earlier(weekday) => self.mini_bar_weekday(weekday),
+                    BarDay::Today => self.mini_bar_weekday(self.day.date().weekday()),
                 };
                 let text_color = match day.day {
                     BarDay::Earlier(_) => palette.text_secondary,
@@ -291,7 +326,7 @@ impl AppShell {
             .flex()
             .flex_col()
             .min_w(px(0.))
-            .child(ui.plot_area().p(ui.metrics.space.s).child(bars))
+            .child(bars)
             .child(labels)
     }
 
@@ -350,7 +385,6 @@ impl AppShell {
                                 },
                             )
                             .rounded(bar_radius)
-                            .bg(palette.fill_subtle_hover)
                             .child(
                                 ui.category_mark(
                                     div()

@@ -14,15 +14,15 @@ use crate::{
         metrics::Ramp,
         widgets::{RampExt as _, Widgets},
     },
-    format::{Arg, Msg},
-    layout::{ChartArrangement, ColumnRange},
+    format::Msg,
+    layout::ColumnRange,
     model::{CategoryColor, HourlyBar, SECONDS_PER_MINUTE, Share},
 };
 
 /// Height of the category share bar on the status card.
-const SHARE_BAR_HEIGHT: f32 = 8.;
+const SHARE_BAR_HEIGHT: f32 = 16.;
 /// Height of the hourly chart plot.
-const CHART_HEIGHT: f32 = 120.;
+const CHART_HEIGHT: f32 = 140.;
 /// The time a full-height hourly bar stands for.
 const CHART_SCALE: Duration = Duration::from_hours(1);
 /// Width of the value axis label column: as wide as its widest label (11 section 5.6), but at
@@ -200,10 +200,41 @@ fn gridlines() -> [Gridline; 3] {
 }
 
 impl AppShell {
+    fn preview_has_hourly_fixture(&self) -> bool {
+        #[cfg(feature = "preview")]
+        if self.preview.is_some() {
+            return true;
+        }
+        matches!(self.day.source(), super::DaySource::Fixture)
+    }
+
+    fn today_hourly_bars(&self) -> Vec<HourlyBar> {
+        if self.preview_has_hourly_fixture() {
+            return (0..24)
+                .map(|hour| {
+                    self.day
+                        .hourly()
+                        .iter()
+                        .find(|bar| bar.hour == hour)
+                        .cloned()
+                        .unwrap_or(HourlyBar {
+                            hour,
+                            parts: Vec::new(),
+                        })
+                })
+                .collect();
+        }
+        self.day.hourly().to_vec()
+    }
+
     /// 100% stacked category bar with legend; sits on the status card.
     pub(super) fn render_share_bar(&self, ui: &Widgets<'_>) -> impl IntoElement {
         let space = &ui.metrics.space;
-        let active = self.day.summary().active;
+        let active: Duration = self
+            .today_category_totals()
+            .iter()
+            .map(|entry| entry.total)
+            .sum();
         let mut bar = div()
             .flex()
             .flex_row()
@@ -218,7 +249,7 @@ impl AppShell {
             .flex_wrap()
             .gap_x(space.l)
             .gap_y(space.xs);
-        for entry in self.day.category_totals() {
+        for entry in self.today_category_totals() {
             let category = self.day.category(entry.category);
             bar = bar.child(
                 ui.category_mark(
@@ -228,17 +259,29 @@ impl AppShell {
                     category.color,
                 ),
             );
-            legend = legend.child(render_legend_item(
-                ui,
-                category.color,
-                self.formatter.text_with(
-                    Msg::LegendItem,
-                    &[
-                        Arg::Name.with(&self.formatter.category_name(&category.name)),
-                        Arg::Duration.with(&self.formatter.duration(entry.total)),
-                    ],
-                ),
-            ));
+            legend = legend.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(space.s)
+                    .ramp(ui, Ramp::Body)
+                    .whitespace_nowrap()
+                    .child(ui.category_mark(
+                        ui.swatch(ui.palette.category(category.color)).size(px(10.)),
+                        category.color,
+                    ))
+                    .child(
+                        div()
+                            .text_color(ui.palette.text_primary)
+                            .child(self.formatter.category_name(&category.name)),
+                    )
+                    .child(
+                        div()
+                            .text_color(ui.palette.text_secondary)
+                            .tabular_figures()
+                            .child(self.formatter.duration(entry.total)),
+                    ),
+            );
         }
         div()
             .flex()
@@ -254,24 +297,26 @@ impl AppShell {
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let bars = self.day.hourly();
+        let bars = self.today_hourly_bars();
         let lines = gridlines();
         let chart_lines: Vec<ChartGridline> = lines
             .into_iter()
             .map(|line| ChartGridline {
                 from_top: line.from_top,
-                label: self.formatter.whole_minutes(minutes_of(line.value)),
+                label: if line.value == CHART_SCALE {
+                    self.formatter.whole_minutes(minutes_of(line.value))
+                } else {
+                    minutes_of(line.value).to_string()
+                },
             })
             .collect();
         let axis_width = AXIS_COLUMN_RANGE.select(frame.measure.widths(
             chart_lines.iter().map(|line| line.label.as_str()),
             Ramp::Caption,
         ));
-        let plot = ui
-            .plot_area()
+        let plot = div()
             .flex()
             .flex_col()
-            .p(ui.metrics.space.s)
             .child(
                 div()
                     .relative()
@@ -306,15 +351,11 @@ impl AppShell {
                     .h(ui.line_height(Ramp::Caption))
                     .child(self.bounds_layer(cx, |layer| layer.shell.hour_labels(layer))),
             );
-        ui.card()
+        div()
             .flex()
             .flex_col()
-            .map(|card| match frame.arrangement {
-                ChartArrangement::SideBySide => card.flex_1().min_w(px(0.)),
-                ChartArrangement::Stacked => card.w_full(),
-            })
-            .gap(ui.metrics.space.s)
-            .p(ui.metrics.space.l)
+            .w_full()
+            .gap(ui.metrics.space.m)
             .child(
                 div()
                     .ramp(ui, Ramp::Subtitle)
@@ -327,7 +368,7 @@ impl AppShell {
     /// the row in this frame.
     fn hour_labels(&self, layer: &LayerCx<'_>) -> AnyElement {
         layer.with_ui(|ui, measure, _| {
-            let bars = self.day.hourly();
+            let bars = self.today_hourly_bars();
             if bars.is_empty() {
                 return div().size_full().into_any_element();
             }
@@ -335,14 +376,12 @@ impl AppShell {
                 / f32::from(
                     u8::try_from(bars.len()).expect("a logical day has at most 25 hourly bars"),
                 );
-            let labels: Vec<String> = bars
-                .iter()
-                .map(|bar| self.formatter.hour_tick(bar.hour))
-                .collect();
+            let labels: Vec<String> = bars.iter().map(|bar| format!("{:02}", bar.hour)).collect();
             let widest = measure
                 .widths(labels.iter().map(String::as_str), Ramp::Caption)
                 .fold(0., f32::max);
-            let stride = HourStride::fit(slot, widest);
+            let stride = HourStride::fit(slot, widest).0.max(3);
+            let stride = HourStride(stride);
             let plot_width = f32::from(layer.bounds.size.width);
             div()
                 .relative()
@@ -387,7 +426,7 @@ impl AppShell {
             label,
             segments,
             CHART_HEIGHT,
-            ui.metrics.space.xxs,
+            ui.metrics.layout.divider,
         )
     }
 }

@@ -72,7 +72,7 @@ today.ranking.title:
 today.ranking.apps:
   zh-CN: "应用"
 today.ranking.domains:
-  zh-CN: "域名"
+  zh-CN: "网站"
 today.ranking.documents:
   zh-CN: "文档"
 today.ranking.mixed:
@@ -148,7 +148,7 @@ details.week:
 details.titles:
   zh-CN: "常见标题"
 details.why:
-  zh-CN: "为什么是这个结果"
+  zh-CN: "为什么归为“开发”"
 details.today:
   zh-CN: "今天"
 details.merged:
@@ -172,7 +172,7 @@ details.no_rule:
 details.action.classify:
   zh-CN: "归类为…"
 details.action.privacy:
-  zh-CN: "创建隐私规则"
+  zh-CN: "创建隐私规则…"
 duration.hm:
   zh-CN: "%{hours} 小时 %{minutes} 分"
 duration.h:
@@ -403,10 +403,10 @@ today.updating:
   zh-CN: "正在更新…"
 
 today.query_failed.title:
-  zh-CN: "暂时无法加载这一天"
+  zh-CN: "无法加载这一天的数据"
 
 today.query_failed.message:
-  zh-CN: "请重试以重新读取这一天的数据。"
+  zh-CN: "核心返回了无法识别的结果。"
 
 today.query_failed.busy:
   zh-CN: "核心正在处理其他查询，请稍后重试。"
@@ -421,13 +421,13 @@ today.empty_today.title:
   zh-CN: "今天还没有活动记录"
 
 today.empty_today.message:
-  zh-CN: "活动记录会在这里显示。"
+  zh-CN: "Quartz 正在记录。使用电脑一段时间后，这里会出现时间轴和统计。"
 
 today.empty_past.title:
   zh-CN: "这一天没有活动记录"
 
 today.empty_past.message:
-  zh-CN: "核心当时可能没有运行，或记录已被删除。"
+  zh-CN: "电脑可能未开机，或 Quartz 没有运行。"
 
 today.resume:
   zh-CN: "恢复"
@@ -478,7 +478,7 @@ today.locale_unavailable:
   zh-CN: "区域设置暂时不可用，时间使用 24 小时格式"
 
 details.intervals:
-  zh-CN: "原始区间"
+  zh-CN: "片段"
 
 details.failed:
   zh-CN: "暂时无法加载详情"
@@ -496,7 +496,7 @@ details.unclassified:
   zh-CN: "未分类"
 
 details.action.delete:
-  zh-CN: "删除相关数据"
+  zh-CN: "删除这款应用的数据…"
 
 details.failed_message:
   zh-CN: "无法读取所选项目的详情，请重试。"
@@ -1057,7 +1057,7 @@ timeline.mode.pan:
 timeline.mode.select:
   zh-CN: "选择"
 timeline.classify.title:
-  zh-CN: "归类为…"
+  zh-CN: "将这一段归类为"
 timeline.classify.other:
   zh-CN: "其他…"
 query.progress.days:
@@ -1751,3 +1751,54 @@ selfreg.history_incomplete:
 
 ui.nav.recording_paused:
   zh-CN: "记录已暂停"
+
+timeline.view:
+  zh-CN: "视图"
+
+timeline.legend.off:
+  zh-CN: "锁屏 / 睡眠 / 核心未运行"
+
+timeline.legend.gap:
+  zh-CN: "无前台 / 已排除 / 采集缺口"
+
+timeline.legend.clock:
+  zh-CN: "时钟异常"
+
+today.write_failed.title:
+  zh-CN: "记录写入失败"
+
+today.write_failed.body:
+  zh-CN: "核心将重试保存。如果持续出现，请查看日志。"
+
+today.pending.description:
+  zh-CN: "15 分钟以上、尚未标注的离开"
+
+details.why_category:
+  zh-CN: "为什么归为“%{name}”"
+
+timeline.create_annotation:
+  zh-CN: "创建标注"
+
+today.full_date:
+  zh-CN: "%{value}年%{name}"
+
+details.action.unavailable:
+  zh-CN: "此操作尚未接入"
+
+details.segment_count:
+  zh-CN: "共 %{count} 段"
+
+details.merged_hint:
+  zh-CN: "间隔不足 1 分钟的相同片段已合并显示。"
+
+today.paused.body:
+  zh-CN: "暂停期间的时间不会出现在时间轴上。"
+
+today.paused.scheduled:
+  zh-CN: "将于 %{value} 自动恢复。暂停期间的时间不会出现在时间轴上。"
+
+duration.unit.switch:
+  zh-CN: "次"
+
+timeline.locked_label:
+  zh-CN: "锁屏"

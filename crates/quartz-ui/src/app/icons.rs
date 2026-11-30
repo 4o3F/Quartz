@@ -65,6 +65,57 @@ const NAVIGATION_ASSETS: &[(&str, &[u8])] = &[
     ),
 ];
 
+const TODAY_ICON_ASSETS: &[(&str, &[u8])] = &[
+    (
+        "fluent/Hand-16-regular.svg",
+        include_bytes!("../../assets/icons/Hand-16-regular.svg"),
+    ),
+    (
+        "fluent/Hand-20-regular.svg",
+        include_bytes!("../../assets/icons/Hand-20-regular.svg"),
+    ),
+    (
+        "fluent/CursorClick-16-regular.svg",
+        include_bytes!("../../assets/icons/CursorClick-16-regular.svg"),
+    ),
+    (
+        "fluent/CursorClick-20-regular.svg",
+        include_bytes!("../../assets/icons/CursorClick-20-regular.svg"),
+    ),
+    (
+        "fluent/ZoomOut-16-regular.svg",
+        include_bytes!("../../assets/icons/ZoomOut-16-regular.svg"),
+    ),
+    (
+        "fluent/ZoomOut-20-regular.svg",
+        include_bytes!("../../assets/icons/ZoomOut-20-regular.svg"),
+    ),
+    (
+        "fluent/ZoomIn-16-regular.svg",
+        include_bytes!("../../assets/icons/ZoomIn-16-regular.svg"),
+    ),
+    (
+        "fluent/ZoomIn-20-regular.svg",
+        include_bytes!("../../assets/icons/ZoomIn-20-regular.svg"),
+    ),
+    (
+        "fluent/NoteEdit-16-regular.svg",
+        include_bytes!("../../assets/icons/NoteEdit-16-regular.svg"),
+    ),
+    (
+        "fluent/NoteEdit-20-regular.svg",
+        include_bytes!("../../assets/icons/NoteEdit-20-regular.svg"),
+    ),
+    (
+        "fluent/Play-16-regular.svg",
+        include_bytes!("../../assets/icons/Play-16-regular.svg"),
+    ),
+    (
+        "fluent/Play-20-regular.svg",
+        include_bytes!("../../assets/icons/Play-20-regular.svg"),
+    ),
+];
+
 /// Optical size variants of the monochrome Quartz Phase mark (`crates/quartz-ui/assets/brand`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BrandMarkSize {
@@ -147,8 +198,14 @@ fluent_icons! {
 }
 
 /// Fluent glyphs used by `docs/design/redesign/src/quartz/docs/components.tsx`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DesignIcon {
+    Hand,
+    CursorClick,
+    ZoomOut,
+    ZoomIn,
+    NoteEdit,
+    Play,
     Bed,
     Keyboard,
     Target,
@@ -233,7 +290,11 @@ impl AppAssets {
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
-        if let Some((_, bytes)) = NAVIGATION_ASSETS.iter().find(|(name, _)| *name == path) {
+        if let Some((_, bytes)) = NAVIGATION_ASSETS
+            .iter()
+            .chain(TODAY_ICON_ASSETS)
+            .find(|(name, _)| *name == path)
+        {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
         match path {

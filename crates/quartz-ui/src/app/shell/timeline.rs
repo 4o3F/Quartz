@@ -5,10 +5,18 @@
 //! and nothing is drawn empty first.
 
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement as _, Pixels, Point, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, anchored, assets::IconName, div,
-    pattern_slash, point, prelude::FluentBuilder as _, px,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Hsla,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent,
+    ParentElement as _, Pixels, Point, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, anchored,
+    assets::IconName,
+    component::{
+        Sizable as _,
+        input::{Input, InputEvent, InputState},
+    },
+    div, pattern_slash, point,
+    prelude::FluentBuilder as _,
+    px,
 };
 
 use super::{
@@ -16,6 +24,7 @@ use super::{
 };
 use crate::{
     app::{
+        icons::DesignIcon,
         measure::TextMeasure,
         metrics::{Density, Ramp},
         widgets::{ButtonContent, RampExt as _, Segment as SegmentedItem, Widgets},
@@ -42,20 +51,14 @@ const BLOCK_TEXT_PADDING: f32 = 6.;
 const TOOLTIP_MIN_WIDTH: f32 = 200.;
 /// Widest the hover tooltip gets before its text wraps (11 section 5.6).
 const TOOLTIP_MAX_WIDTH: f32 = 320.;
-/// Offset of the tooltip from the pointer.
-const TOOLTIP_OFFSET: Point<Pixels> = point(px(12.), px(16.));
 /// Smallest height of a category chip; it grows with the text.
 const CHIP_HEIGHT: f32 = 20.;
 /// Border thickness of the active drag-selection band left and right rails (today-annotate.html).
 const SELECTION_BAND_BORDER_WIDTH: f32 = 2.;
-/// Horizontal padding inside the live drag-selection range badge.
-const SELECTION_BADGE_PADDING_X: f32 = 6.;
-/// Vertical padding inside the live drag-selection range badge.
-const SELECTION_BADGE_PADDING_Y: f32 = 2.;
 /// Narrowest the segment "Classify as…" context menu gets.
-const CONTEXT_MENU_MIN_WIDTH: f32 = 200.;
+const CONTEXT_MENU_MIN_WIDTH: f32 = 220.;
 /// Widest the segment "Classify as…" context menu gets.
-const CONTEXT_MENU_MAX_WIDTH: f32 = 280.;
+const CONTEXT_MENU_MAX_WIDTH: f32 = 220.;
 /// Maximum scrollable height for the active categories list inside the context menu.
 const CONTEXT_MENU_MAX_HEIGHT: f32 = 320.;
 /// Fallback horizontal anchor when opening the classify menu via keyboard before plot layout.
@@ -64,6 +67,14 @@ const KEYBOARD_MENU_FALLBACK_X: f32 = 160.;
 const KEYBOARD_MENU_OFFSET_X: f32 = 24.;
 /// Vertical anchor when opening the classify menu via keyboard `C`.
 const KEYBOARD_MENU_OFFSET_Y: f32 = 220.;
+
+#[derive(Debug)]
+pub(super) struct SelectionInputs {
+    start: gpui_kit::Entity<InputState>,
+    end: gpui_kit::Entity<InputState>,
+    range: UtcRange,
+    syncing: bool,
+}
 
 /// Pointer drag behavior on the timeline plot: pan by default or range-select (today-annotate.html).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -101,28 +112,6 @@ pub(super) struct SegmentContextMenu {
     pub(super) range: UtcRange,
     pub(super) position: Point<Pixels>,
 }
-
-/// One lane-mode option with its element id and localized label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct LaneModeOption {
-    mode: LaneMode,
-    id: &'static str,
-    label: Msg,
-}
-
-/// Lane-mode choices in display order with their element ids and labels.
-const LANE_MODES: [LaneModeOption; 2] = [
-    LaneModeOption {
-        mode: LaneMode::Swimlanes,
-        id: "lanes-apps",
-        label: Msg::TimelineLanesApps,
-    },
-    LaneModeOption {
-        mode: LaneMode::CategoryOnly,
-        id: "lanes-category",
-        label: Msg::TimelineLanesCategory,
-    },
-];
 
 /// Whether the pointer is over a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -326,6 +315,7 @@ impl<Focus> AppShell<Focus> {
         match input {
             TimelineInput::Down(event) => {
                 self.segment_menu = None;
+                self.selected_range = None;
                 let use_select = matches!(self.day.source(), super::DaySource::Live(_))
                     && (self.drag_mode == TimelineDragMode::Select || event.modifiers.shift);
                 if use_select {
@@ -394,6 +384,7 @@ impl<Focus> AppShell<Focus> {
             TimelineInput::Zoom(step) => {
                 self.pan = None;
                 self.range_select = None;
+                self.selected_range = None;
                 self.segment_menu = None;
                 self.range =
                     RangeChoice::Zoomed(self.view().zoomed_within(step, self.day.full_span()));
@@ -403,6 +394,7 @@ impl<Focus> AppShell<Focus> {
             TimelineInput::ToggleFullDay => {
                 self.pan = None;
                 self.range_select = None;
+                self.selected_range = None;
                 self.segment_menu = None;
                 self.range = match self.range {
                     RangeChoice::FullDay => RangeChoice::Activity,
@@ -461,11 +453,12 @@ impl AppShell {
         }
     }
 
-    fn finish_timeline_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn finish_timeline_up(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let now_utc_ms = self.today_clamp_now_utc_ms();
         match self.timeline_input(TimelineInput::Up { now_utc_ms }) {
             TimelineEffect::CreateRange(range) => {
-                self.open_create_annotation_range(range, None, window, cx);
+                self.selected_range = Some(range);
+                cx.notify();
             }
             TimelineEffect::Redraw => cx.notify(),
             TimelineEffect::None | TimelineEffect::Select(_) => {}
@@ -487,7 +480,8 @@ impl AppShell {
         }) {
             TimelineEffect::Select(subject) => self.select(subject, window, cx),
             TimelineEffect::CreateRange(range) => {
-                self.open_create_annotation_range(range, None, window, cx);
+                self.selected_range = Some(range);
+                cx.notify();
             }
             TimelineEffect::Redraw => cx.notify(),
             TimelineEffect::None => {}
@@ -503,6 +497,14 @@ impl AppShell {
 
     /// Cancels an open segment context menu or active timeline drag selection on `Esc`.
     pub(super) fn dismiss_timeline_transient(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.today_menu.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        if self.selected_range.take().is_some() {
+            cx.notify();
+            return true;
+        }
         if self.segment_menu.take().is_some() {
             cx.notify();
             return true;
@@ -591,6 +593,7 @@ impl AppShell {
 
     fn set_drag_mode(&mut self, mode: TimelineDragMode, cx: &mut Context<Self>) {
         self.drag_mode = mode;
+        self.selected_range = None;
         self.pan = None;
         self.range_select = None;
         self.hover = None;
@@ -611,21 +614,42 @@ impl AppShell {
         cx.notify();
     }
 
-    fn visible_lanes(&self) -> &[Lane] {
-        match self.lanes {
-            LaneMode::Swimlanes => self.day.lanes(),
-            LaneMode::CategoryOnly => &[],
-        }
+    fn visible_lanes(&self) -> Vec<&Lane> {
+        let lanes: Vec<_> = match self.lanes {
+            LaneMode::Swimlanes => self.day.lanes().iter().collect(),
+            LaneMode::CategoryOnly => Vec::new(),
+        };
+        #[cfg(feature = "preview")]
+        let lanes = {
+            let mut lanes = lanes;
+            if self.preview.is_some()
+                && let Some(rows) =
+                    super::preview::redesign_rankings(&self.day, crate::model::RankingKind::Apps)
+            {
+                lanes.sort_by_key(|lane| {
+                    rows.iter()
+                        .position(|row| row.key == crate::model::RankKey::App(lane.app))
+                });
+            }
+            lanes
+        };
+        lanes
     }
 
     /// The height of the main track row.
     fn track_height(ui: &Widgets<'_>) -> Pixels {
-        ui.height_for_text(ui.metrics.timeline.main_track_height, Ramp::Caption)
+        ui.height_for_text(
+            ui.metrics.timeline.main_track_height + ui.metrics.space.xs,
+            Ramp::Caption,
+        )
     }
 
     /// The height of one lane row.
     fn lane_height(ui: &Widgets<'_>) -> Pixels {
-        ui.height_for_text(ui.metrics.timeline.lane_height, Ramp::Caption)
+        ui.height_for_text(
+            ui.metrics.timeline.lane_height - ui.metrics.space.xs,
+            Ramp::Caption,
+        )
     }
 
     /// The height of the axis row: the token or, when text has grown, the caption line and the
@@ -653,11 +677,10 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let label_width = self.label_column_width(ui, frame.measure);
-        ui.card()
+        div()
             .flex()
             .flex_col()
-            .gap(ui.metrics.space.s)
-            .p(ui.metrics.space.l)
+            .gap(ui.metrics.space.m)
             .child(self.timeline_header(ui, cx))
             .child(
                 div()
@@ -667,6 +690,8 @@ impl AppShell {
                     .child(self.label_column(ui, label_width))
                     .child(self.plot(ui, cx)),
             )
+            .child(self.timeline_legend(ui))
+            .children(self.selection_actions(ui, cx))
     }
 
     /// The width of the label column: the widest of the main track label and the lane labels
@@ -677,13 +702,12 @@ impl AppShell {
             + f32::from(ui.metrics.space.s);
         let lanes = self
             .visible_lanes()
-            .iter()
+            .into_iter()
             .map(|lane| icon + measure.width(&self.day.app(lane.app).short_name, Ramp::Caption));
         LABEL_COLUMN_RANGE.select(std::iter::once(main).chain(lanes))
     }
 
     fn timeline_header(&self, ui: &Widgets<'_>, cx: &mut Context<Self>) -> Div {
-        let full_day = self.range == RangeChoice::FullDay;
         let density = Density::Compact;
         div()
             .flex()
@@ -694,7 +718,7 @@ impl AppShell {
             .gap(ui.metrics.space.s)
             .child(
                 div()
-                    .flex_auto()
+                    .flex_shrink_0()
                     .min_w(px(0.))
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -718,58 +742,232 @@ impl AppShell {
                         self.clock_label(self.view().span().end())
                     )),
             )
-            .children(
-                matches!(self.day.source(), super::DaySource::Live(_)).then(|| {
-                    ui.segmented(
-                        "timeline-drag-mode",
-                        DRAG_MODES.map(|option| SegmentedItem {
-                            id: option.id,
-                            label: self.formatter.text(option.label),
-                            value: option.mode,
-                        }),
-                        self.drag_mode,
-                        |mode| {
-                            cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.set_drag_mode(mode, cx);
-                            })
-                        },
-                    )
-                }),
-            )
-            .child(ui.segmented(
-                "timeline-lanes",
-                LANE_MODES.map(|option| SegmentedItem {
+            .child(div().flex_1())
+            .child(ui.segmented_in_state(
+                "timeline-drag-mode",
+                DRAG_MODES.map(|option| SegmentedItem {
                     id: option.id,
                     label: self.formatter.text(option.label),
                     value: option.mode,
                 }),
-                self.lanes,
-                |mode| cx.listener(move |this, _: &ClickEvent, _, cx| this.set_lanes(mode, cx)),
+                self.drag_mode,
+                crate::app::widgets::SegmentOptions {
+                    density,
+                    icons: &[DesignIcon::Hand, DesignIcon::CursorClick],
+                    ..Default::default()
+                },
+                |mode| cx.listener(move |this, _: &ClickEvent, _, cx| this.set_drag_mode(mode, cx)),
             ))
             .child(
-                ui.button("zoom-out", density, ButtonContent::Icon(IconName::Minus))
-                    .flex_shrink_0()
-                    .on_click(cx.listener(|this, _, _, cx| this.zoom(ZoomStep::Out, cx))),
-            )
-            .child(
-                ui.button("zoom-in", density, ButtonContent::Icon(IconName::Plus))
-                    .flex_shrink_0()
-                    .on_click(cx.listener(|this, _, _, cx| this.zoom(ZoomStep::In, cx))),
+                div()
+                    .flex()
+                    .border_1()
+                    .border_color(ui.palette.stroke_control)
+                    .rounded(ui.metrics.radius.control)
+                    .overflow_hidden()
+                    .child(
+                        ui.button_in_state(
+                            "zoom-out",
+                            density,
+                            ButtonContent::DesignIcon(DesignIcon::ZoomOut),
+                            crate::app::widgets::ButtonStyle::Subtle,
+                            crate::app::widgets::ControlState::Rest,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.zoom(ZoomStep::Out, cx))),
+                    )
+                    .child(
+                        ui.button_in_state(
+                            "zoom-in",
+                            density,
+                            ButtonContent::DesignIcon(DesignIcon::ZoomIn),
+                            crate::app::widgets::ButtonStyle::Subtle,
+                            crate::app::widgets::ControlState::Rest,
+                        )
+                        .border_l_1()
+                        .border_color(ui.palette.stroke_control)
+                        .on_click(cx.listener(|this, _, _, cx| this.zoom(ZoomStep::In, cx))),
+                    ),
             )
             .child(
                 ui.button(
-                    "zoom-full",
+                    "timeline-view",
                     density,
-                    ButtonContent::Label(self.formatter.text(if full_day {
-                        Msg::TimelineFitActivity
-                    } else {
-                        Msg::TimelineFullDay
-                    })),
+                    ButtonContent::IconLabel(
+                        IconName::Menu,
+                        self.formatter.text(Msg::TimelineView),
+                    ),
                 )
-                .max_w_full()
-                .flex_shrink_0()
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_full_day(cx))),
+                .child(ui.icon(IconName::ChevronDown, density, ui.palette.text_secondary))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.today_menu = Some(super::today::TodayMenu::View(window.mouse_position()));
+                    cx.notify();
+                })),
             )
+    }
+
+    fn timeline_legend(&self, ui: &Widgets<'_>) -> Div {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(ui.metrics.space.l)
+            .ramp(ui, Ramp::Caption)
+            .text_color(ui.palette.text_secondary)
+            .children(
+                [
+                    Msg::StateIdle,
+                    Msg::TimelineLegendOff,
+                    Msg::TimelineLegendGap,
+                    Msg::TimelineLegendClock,
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, message)| {
+                    let mark = div()
+                        .w(px(16.))
+                        .h(px(if i == 3 { 2. } else { 10. }))
+                        .rounded(px(2.))
+                        .bg(match i {
+                            0 => ui.palette.category(crate::model::CategoryColor::Palette(
+                                crate::model::PaletteSlot::numbered(8),
+                            )),
+                            1 => ui.palette.fill_subtle_hover,
+                            2 => ui.palette.status_neutral,
+                            _ => ui.palette.status_caution,
+                        });
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(ui.metrics.space.xs)
+                        .child(if i == 0 {
+                            mark.bg(pattern_slash(
+                                ui.palette.stroke_control_strong,
+                                ui.metrics.timeline.hatch_width,
+                                ui.metrics.timeline.hatch_spacing,
+                            ))
+                        } else {
+                            mark
+                        })
+                        .child(self.formatter.text(message))
+                }),
+            )
+    }
+
+    pub(super) fn classify_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(range) = self.selected_segment_utc_range() {
+            self.open_classify_menu(range, window.mouse_position(), cx);
+        }
+    }
+
+    pub(super) fn render_today_menu(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        use super::today::TodayMenu;
+        use crate::app::widgets::{ControlState, MenuItem};
+        let menu = self.today_menu?;
+        let (position, items) = match menu {
+            TodayMenu::View(position) => (
+                position,
+                vec![
+                    Msg::TimelineLanesApps,
+                    Msg::TimelineLanesCategory,
+                    Msg::TimelineFullDay,
+                    Msg::TimelineFitActivity,
+                ],
+            ),
+            TodayMenu::Details(position) => {
+                (position, vec![Msg::DetailsPrivacy, Msg::DetailsDelete])
+            }
+            TodayMenu::Away { position, .. } => {
+                (position, vec![Msg::PendingDismiss, Msg::PendingOther])
+            }
+        };
+        let unavailable = matches!(menu, TodayMenu::Details(_));
+        Some(
+            anchored()
+                .position(position)
+                .snap_to_window_with_margin(ui.metrics.space.s)
+                .child(
+                    ui.menu()
+                        .id("today-action-menu")
+                        .w(px(240.))
+                        .occlude()
+                        .on_mouse_down_out(cx.listener(
+                            |this, _: &gpui_kit::MouseDownEvent, _, cx| {
+                                this.today_menu = None;
+                                cx.notify();
+                            },
+                        ))
+                        .children(items.into_iter().enumerate().map(|(i, label)| {
+                            let check = match menu {
+                                TodayMenu::View(_) if i < 2 => {
+                                    Some((i == 0) == (self.lanes == LaneMode::Swimlanes))
+                                }
+                                _ => None,
+                            };
+                            ui.menu_item(
+                                format!("today-menu-{i}"),
+                                MenuItem {
+                                    label: &self.formatter.text(label),
+                                    check,
+                                    state: if unavailable {
+                                        ControlState::Disabled
+                                    } else {
+                                        ControlState::Rest
+                                    },
+                                    ..Default::default()
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.today_menu = None;
+                                    match menu {
+                                        TodayMenu::View(_) => match i {
+                                            0 => this.set_lanes(LaneMode::Swimlanes, cx),
+                                            1 => this.set_lanes(LaneMode::CategoryOnly, cx),
+                                            2 => {
+                                                if this.range != RangeChoice::FullDay {
+                                                    this.toggle_full_day(cx);
+                                                }
+                                            }
+                                            _ => {
+                                                this.range = RangeChoice::Activity;
+                                                this.pan = None;
+                                                this.range_select = None;
+                                                this.selected_range = None;
+                                                cx.notify();
+                                            }
+                                        },
+                                        TodayMenu::Away { range, .. } => {
+                                            if i == 0 {
+                                                this.annotate(
+                                                    crate::link::AwayAction::Ignore,
+                                                    range,
+                                                    cx,
+                                                );
+                                            } else if let Some(range) =
+                                                this.day.utc_range(range.span)
+                                            {
+                                                this.open_create_annotation_range(
+                                                    range, None, window, cx,
+                                                );
+                                            }
+                                        }
+                                        TodayMenu::Details(_) => {}
+                                    }
+                                    cx.notify();
+                                },
+                            ))
+                        }))
+                        .when(unavailable, |body| {
+                            body.child(
+                                ui.menu_header(&self.formatter.text(Msg::DetailsUnavailable)),
+                            )
+                        }),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The label column; its rows mirror the plot rows exactly.
@@ -781,7 +979,7 @@ impl AppShell {
             .flex_col()
             .flex_shrink_0()
             .w(px(width))
-            .py(ui.metrics.space.xs)
+            .pt(Self::axis_height(ui))
             .child(
                 div()
                     .h(Self::track_height(ui))
@@ -791,7 +989,7 @@ impl AppShell {
                     .text_color(palette.text_secondary)
                     .child(self.formatter.text(Msg::TimelineMainTrack)),
             )
-            .children(self.visible_lanes().iter().map(|lane| {
+            .children(self.visible_lanes().into_iter().map(|lane| {
                 let app = self.day.app(lane.app);
                 div()
                     .h(Self::lane_height(ui))
@@ -816,14 +1014,13 @@ impl AppShell {
                             .child(app.short_name.clone()),
                     )
             }))
-            .child(div().h(Self::axis_height(ui)))
     }
 
     /// The plot box. Its content is built from the bounds the layout gives the box in this
     /// frame, so nothing lags a resize, a navigation change or a text size change.
     fn plot(&self, ui: &Widgets<'_>, cx: &mut Context<Self>) -> Div {
         let line_height = ui.line_height(Ramp::Body);
-        ui.plot_area()
+        div()
             .relative()
             .flex_1()
             .min_w(px(0.))
@@ -893,21 +1090,20 @@ impl AppShell {
             let rows = div()
                 .flex()
                 .flex_col()
-                .py(ui.metrics.space.xs)
+                .child(self.axis(ui, &geometry))
                 .child(self.main_track(ui, measure, &geometry, layer))
                 .children(
                     self.visible_lanes()
-                        .iter()
+                        .into_iter()
                         .map(|lane| self.lane_row(ui, measure, view, &geometry, lane, layer)),
-                )
-                .child(self.axis(ui, &geometry));
+                );
             div()
                 .relative()
                 .size_full()
                 .children(self.gridlines(ui, &geometry))
                 .child(rows)
                 .children(self.selection_overlay(ui, view, &geometry))
-                .children(self.drag_selection_overlay(ui, view, &geometry))
+                .children(self.drag_selection_overlay(ui, view, &geometry, layer))
                 .into_any_element()
         })
     }
@@ -919,7 +1115,7 @@ impl AppShell {
             .map(|tick| {
                 div()
                     .absolute()
-                    .top(px(0.))
+                    .top(Self::axis_height(ui))
                     .bottom(px(0.))
                     .left(px(geometry.grid.snap(tick.tick.fraction)))
                     .w(ui.metrics.layout.divider)
@@ -969,48 +1165,313 @@ impl AppShell {
         )
     }
 
+    fn current_selection(&self) -> Option<UtcRange> {
+        self.range_select
+            .and_then(|gesture| self.resolve_drag_selection(gesture, self.today_clamp_now_utc_ms()))
+            .or(self.selected_range)
+    }
+
     fn drag_selection_overlay(
         &self,
         ui: &Widgets<'_>,
         view: View,
         geometry: &PlotGeometry,
+        layer: &LayerCx<'_>,
     ) -> Option<Div> {
-        let gesture = self.range_select?;
-        if !gesture.is_dragging() {
-            return None;
-        }
-        let range = self.resolve_drag_selection(gesture, self.today_clamp_now_utc_ms())?;
+        let range = self.current_selection()?;
         let span = self.day.span_for_utc(range)?;
         let pixels = geometry.grid.span(view.place(span)?);
-        let accent = ui.palette.accent_fill;
-        let label = self.format_utc_range_hm(range);
+        let origin = self.plot_origin_x?;
+        let width = self.plot_width?;
         let mut band = div()
             .absolute()
-            .top(px(0.))
+            .top(Self::axis_height(ui))
             .bottom(px(0.))
             .left(px(pixels.left))
             .w(px(pixels.width))
-            .bg(ui.state_color(accent, ui.metrics.opacity.selection))
-            .border_color(accent)
-            .child(
+            .bg(ui.palette.accent_fill_subtle)
+            .border_color(ui.palette.accent_fill);
+        for (left, fixed) in [(true, span.end()), (false, span.start())] {
+            let anchor = origin + view.fraction(fixed) * width;
+            band = band.child(
                 div()
+                    .id(if left {
+                        "selection-start"
+                    } else {
+                        "selection-end"
+                    })
                     .absolute()
-                    .top(ui.metrics.space.xxs)
-                    .left(ui.metrics.space.xs)
-                    .px(px(SELECTION_BADGE_PADDING_X))
-                    .py(px(SELECTION_BADGE_PADDING_Y))
+                    .top(gpui_kit::relative(0.5))
+                    .w(px(6.))
+                    .h(px(24.))
+                    .mt(px(-12.))
+                    .when(left, |handle| handle.left(px(-3.)))
+                    .when(!left, |handle| handle.right(px(-3.)))
                     .rounded(ui.metrics.radius.control)
-                    .bg(accent)
-                    .text_color(ui.palette.text_on_accent)
-                    .ramp(ui, Ramp::Caption)
-                    .font(ui.mono_font())
-                    .tabular_figures()
-                    .whitespace_nowrap()
-                    .child(label),
+                    .bg(ui.palette.accent_fill)
+                    .border_1()
+                    .border_color(ui.palette.fill_layer)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        layer.listen(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                            let mut gesture = RangeSelectGesture::new(anchor, this.view());
+                            gesture.move_to(f32::from(event.position.x));
+                            this.range_select = Some(gesture);
+                            this.selected_range = None;
+                            #[cfg(feature = "preview")]
+                            if let Some(preview) = &mut this.preview {
+                                preview.timeline_overlay = None;
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ),
             );
+        }
         band.style().border_widths.left = Some(px(SELECTION_BAND_BORDER_WIDTH).into());
         band.style().border_widths.right = Some(px(SELECTION_BAND_BORDER_WIDTH).into());
         Some(band)
+    }
+
+    pub(super) fn sync_selection_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(range) = self.current_selection() else {
+            self.selection_inputs = None;
+            return;
+        };
+        if self
+            .selection_inputs
+            .as_ref()
+            .is_some_and(|inputs| inputs.range == range)
+        {
+            return;
+        }
+        let Some(ctx) = self.day.live_time_context() else {
+            return;
+        };
+        let start_text = ctx.format_endpoint_hm(range.start, EndpointRole::Start);
+        let end_text = ctx.format_endpoint_hm(range.end, EndpointRole::End);
+        if let Some(inputs) = &mut self.selection_inputs {
+            inputs.range = range;
+            inputs.syncing = true;
+            inputs
+                .start
+                .update(cx, |state, cx| state.set_value(start_text, window, cx));
+            inputs
+                .end
+                .update(cx, |state, cx| state.set_value(end_text, window, cx));
+            inputs.syncing = false;
+            return;
+        }
+        let start = cx.new(|cx| InputState::new(window, cx));
+        let end = cx.new(|cx| InputState::new(window, cx));
+        start.update(cx, |state, cx| state.set_value(start_text, window, cx));
+        end.update(cx, |state, cx| state.set_value(end_text, window, cx));
+        for input in [&start, &end] {
+            cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.update_selection_times(cx);
+                }
+            })
+            .detach();
+        }
+        self.selection_inputs = Some(SelectionInputs {
+            start,
+            end,
+            range,
+            syncing: false,
+        });
+    }
+
+    fn update_selection_times(&mut self, cx: &mut Context<Self>) {
+        let Some(inputs) = &self.selection_inputs else {
+            return;
+        };
+        if inputs.syncing {
+            return;
+        }
+        let Some(ctx) = self.day.live_time_context() else {
+            return;
+        };
+        let start_text = inputs.start.read(cx).value().to_string();
+        let end_text = inputs.end.read(cx).value().to_string();
+        if let Some(range) =
+            edited_selection_range(&ctx, &start_text, &end_text, self.today_clamp_now_utc_ms())
+            && range != inputs.range
+        {
+            self.selected_range = Some(range);
+            self.range_select = None;
+            if let Some(inputs) = &mut self.selection_inputs {
+                inputs.range = range;
+            }
+            #[cfg(feature = "preview")]
+            if let Some(preview) = &mut self.preview {
+                preview.timeline_overlay = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn selection_actions(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Option<Div> {
+        let range = self.current_selection()?;
+        let span = self.day.span_for_utc(range)?;
+        let label = format!(
+            "{} · {}",
+            self.format_utc_range_hm(range),
+            self.formatter.duration(span.duration())
+        );
+        let mut breakdown = Vec::new();
+        for total in self.day.category_totals() {
+            let duration: std::time::Duration = self
+                .day
+                .main_track()
+                .iter()
+                .filter_map(|block| {
+                    if let MainBlock::Active {
+                        category,
+                        span: block_span,
+                    } = block
+                    {
+                        (*category == total.category).then(|| block_span.overlap(span))
+                    } else {
+                        None
+                    }
+                })
+                .sum();
+            if !duration.is_zero() {
+                breakdown.push(format!(
+                    "{} {}",
+                    self.formatter
+                        .category_name(&self.day.category(total.category).name),
+                    self.formatter.duration(duration)
+                ));
+            }
+        }
+        #[cfg(feature = "preview")]
+        if self.preview.is_some()
+            && let Some(parts) = super::preview::selection_breakdown(span)
+        {
+            breakdown = parts
+                .into_iter()
+                .map(|(name, duration)| {
+                    format!(
+                        "{} {}",
+                        self.formatter.category_name(&name),
+                        self.formatter.duration(duration)
+                    )
+                })
+                .collect();
+        }
+        let input_valid = self.selection_inputs.as_ref().is_none_or(|inputs| {
+            self.day.live_time_context().is_some_and(|ctx| {
+                edited_selection_range(
+                    &ctx,
+                    &inputs.start.read(cx).value(),
+                    &inputs.end.read(cx).value(),
+                    self.today_clamp_now_utc_ms(),
+                )
+                .is_some()
+            })
+        });
+        let time_inputs = self.selection_inputs.as_ref().map(|inputs| {
+            div()
+                .flex()
+                .items_center()
+                .gap(ui.metrics.space.xs)
+                .child(
+                    ui.input(
+                        "selection-start-time",
+                        crate::app::widgets::InputOptions {
+                            density: Density::Compact,
+                            mono: true,
+                            invalid: !input_valid,
+                            ..Default::default()
+                        },
+                        Input::new(&inputs.start)
+                            .small()
+                            .appearance(false)
+                            .bordered(false)
+                            .p_0()
+                            .h(ui.line_height(Ramp::Body))
+                            .ramp(ui, Ramp::Body)
+                            .font(ui.mono_font()),
+                    )
+                    .w(px(64.) * ui.text_scale.for_gpui()),
+                )
+                .child("–")
+                .child(
+                    ui.input(
+                        "selection-end-time",
+                        crate::app::widgets::InputOptions {
+                            density: Density::Compact,
+                            mono: true,
+                            invalid: !input_valid,
+                            ..Default::default()
+                        },
+                        Input::new(&inputs.end)
+                            .small()
+                            .appearance(false)
+                            .bordered(false)
+                            .p_0()
+                            .h(ui.line_height(Ramp::Body))
+                            .ramp(ui, Ramp::Body)
+                            .font(ui.mono_font()),
+                    )
+                    .w(px(64.) * ui.text_scale.for_gpui()),
+                )
+        });
+        Some(
+            div()
+                .bg(ui.palette.fill_card_secondary)
+                .rounded(ui.metrics.radius.control)
+                .border_1()
+                .border_color(ui.palette.stroke_divider)
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(ui.metrics.space.m)
+                .px(ui.metrics.space.m)
+                .py(ui.metrics.space.s)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(160.))
+                        .flex()
+                        .flex_col()
+                        .child(div().ramp(ui, Ramp::BodyStrong).child(label))
+                        .child(
+                            div()
+                                .ramp(ui, Ramp::Caption)
+                                .text_color(ui.palette.text_secondary)
+                                .child(breakdown.join(" · ")),
+                        ),
+                )
+                .children(time_inputs)
+                .child(
+                    ui.button_in_state(
+                        "selection-annotate",
+                        Density::Compact,
+                        ButtonContent::DesignIconLabel(
+                            DesignIcon::NoteEdit,
+                            self.formatter.text(Msg::TimelineCreateAnnotation),
+                        ),
+                        crate::app::widgets::ButtonStyle::Accent,
+                        if input_valid {
+                            crate::app::widgets::ControlState::Rest
+                        } else {
+                            crate::app::widgets::ControlState::Disabled
+                        },
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.selected_range = None;
+                        this.range_select = None;
+                        #[cfg(feature = "preview")]
+                        if let Some(preview) = &mut this.preview {
+                            preview.timeline_overlay = None;
+                        }
+                        this.open_create_annotation_range(range, None, window, cx);
+                    })),
+                ),
+        )
     }
 
     fn format_utc_range_hm(&self, range: UtcRange) -> String {
@@ -1041,7 +1502,17 @@ impl AppShell {
         let space = &ui.metrics.space;
         let busy = self.annotation_editor.mutating() == MutationActivity::Busy;
         let range = menu.range;
-        let range_label = self.format_utc_range_hm(range);
+        let current_category = self.day.span_for_utc(range).and_then(|span| {
+            self.day.main_track().iter().find_map(|block| match block {
+                MainBlock::Active {
+                    span: block_span,
+                    category,
+                } if block_span.start() <= span.start() && block_span.end() > span.start() => {
+                    Some(&self.day.category(*category).name)
+                }
+                _ => None,
+            })
+        });
 
         let category_rows = match self.rules.categories_state() {
             LoadState::Loading => div()
@@ -1128,6 +1599,16 @@ impl AppShell {
                                         }),
                                     )
                                 })
+                                .child(div().w(space.l).flex_shrink_0().when(
+                                    current_category == Some(&item.display_name),
+                                    |check| {
+                                        check.child(ui.icon(
+                                            IconName::Check,
+                                            Density::Compact,
+                                            palette.text_primary,
+                                        ))
+                                    },
+                                ))
                                 .child(ui.category_mark(
                                     ui.swatch(palette.category(item.color)),
                                     item.color,
@@ -1169,15 +1650,6 @@ impl AppShell {
                         this.open_create_annotation_range(range, None, window, cx);
                     }))
             })
-            .child(ui.icon(
-                IconName::FileText,
-                Density::Compact,
-                if busy {
-                    palette.text_disabled
-                } else {
-                    palette.text_secondary
-                },
-            ))
             .child(self.formatter.text(Msg::TimelineClassifyMenuOther));
 
         Some(
@@ -1204,35 +1676,7 @@ impl AppShell {
                                 cx.notify();
                             },
                         ))
-                        .child(
-                            div()
-                                .px(space.s)
-                                .py(space.xxs)
-                                .flex()
-                                .items_baseline()
-                                .justify_between()
-                                .gap(space.s)
-                                .child(
-                                    div()
-                                        .ramp(ui, Ramp::Caption)
-                                        .text_color(palette.text_secondary)
-                                        .child(self.formatter.text(Msg::TimelineClassifyMenuTitle)),
-                                )
-                                .child(
-                                    div()
-                                        .ramp(ui, Ramp::Caption)
-                                        .font(ui.mono_font())
-                                        .tabular_figures()
-                                        .text_color(palette.text_tertiary)
-                                        .child(range_label),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .h(ui.metrics.layout.divider)
-                                .my(space.xxs)
-                                .bg(palette.stroke_divider),
-                        )
+                        .child(ui.menu_header(&self.formatter.text(Msg::TimelineClassifyMenuTitle)))
                         .child(category_rows)
                         .child(
                             div()
@@ -1293,7 +1737,7 @@ impl AppShell {
             let is_active_block = matches!(block, MainBlock::Active { .. });
             let body = match block {
                 MainBlock::Active { category, .. } => {
-                    self.active_block(ui, measure, body, *category, span, pixels)
+                    ui.category_mark(body, self.day.category(*category).color)
                 }
                 MainBlock::State(state) => self.state_block(ui, measure, body, state, pixels),
             };
@@ -1333,37 +1777,6 @@ impl AppShell {
             .children(RowTiles::arrange(intervals).into_paint_order())
     }
 
-    fn active_block(
-        &self,
-        ui: &Widgets<'_>,
-        measure: &TextMeasure<'_>,
-        body: Div,
-        category: CategoryId,
-        span: TimeSpan,
-        block: PixelPlacement,
-    ) -> Div {
-        let category = self.day.category(category);
-        let color = ui.palette.category(category.color);
-        let name = self.formatter.category_name(&category.name);
-        let full = self.formatter.text_with(
-            Msg::TimelineBlockLabel,
-            &[
-                Arg::Name.with(&name),
-                Arg::Duration.with(&self.formatter.duration(span.duration())),
-            ],
-        );
-        ui.block_text(
-            ui.category_mark(body, category.color),
-            Self::track_height(ui),
-            measure.fit_block_label(block, BLOCK_TEXT_PADDING, &name, &full),
-            if ui.palette.contrast == crate::app::tokens::ContrastMode::High {
-                ui.palette.text_primary
-            } else {
-                ui.palette.text_on(color)
-            },
-        )
-    }
-
     /// A state block styled per 11 section 3.4.
     fn state_block(
         &self,
@@ -1389,7 +1802,18 @@ impl AppShell {
                 )
             }
             StateKind::Locked | StateKind::Sleep | StateKind::CoreStopped => {
-                body.bg(palette.fill_subtle_hover)
+                let label = if state.kind == StateKind::Locked {
+                    self.formatter.text(Msg::TimelineLocked)
+                } else {
+                    self.formatter.state_name(state.kind)
+                };
+                ui.block_text(
+                    body.bg(palette.fill_subtle_hover),
+                    Self::track_height(ui),
+                    measure.fit_block_label(block, BLOCK_TEXT_PADDING, &label, &label),
+                    palette.text_secondary,
+                )
+                .italic()
             }
             kind @ (StateKind::NoForeground | StateKind::Excluded | StateKind::CollectionGap) => {
                 let name = self.formatter.state_name(kind);
@@ -1450,7 +1874,7 @@ impl AppShell {
     fn lane_row(
         &self,
         ui: &Widgets<'_>,
-        measure: &TextMeasure<'_>,
+        _measure: &TextMeasure<'_>,
         view: View,
         geometry: &PlotGeometry,
         lane: &Lane,
@@ -1488,27 +1912,48 @@ impl AppShell {
                 .on_click(layer.listen(move |this, event: &ClickEvent, window, cx| {
                     this.select_tile(event, DetailsSubject::Segment(id), window, cx);
                 }))
-                .child({
-                    let category = self.day.category(segment.category).color;
-                    ui.block_text(
-                        ui.category_mark(
-                            block_body(ui, self.block_hover(target), pixels),
-                            category,
-                        ),
-                        Self::lane_height(ui),
-                        measure.fit_block_label(
-                            pixels,
-                            BLOCK_TEXT_PADDING,
-                            &segment.title,
-                            &segment.title,
-                        ),
-                        ui.palette.text_on(ui.palette.category(category)),
-                    )
-                });
+                .child(ui.category_mark(
+                    block_body(ui, self.block_hover(target), pixels),
+                    self.day.category(segment.category).color,
+                ));
             intervals.push(Interval {
                 placement: pixels,
                 duration: segment.duration(),
                 item: self.with_hover(tile, target, layer),
+            });
+        }
+        for (index, block) in self.day.main_track().iter().enumerate() {
+            let MainBlock::State(state) = block else {
+                continue;
+            };
+            if !matches!(state.kind, StateKind::Idle { .. })
+                || !self
+                    .day
+                    .lane_segments(lane)
+                    .any(|segment| segment.span.end() == state.span.start())
+            {
+                continue;
+            }
+            let Some(placement) = view.place(state.span) else {
+                continue;
+            };
+            let pixels = geometry.grid.place(placement);
+            let target = HoverTarget::MainBlock(state.span.start());
+            let body = self.state_block(
+                ui,
+                _measure,
+                block_body(ui, self.block_hover(target), pixels),
+                state,
+                pixels,
+            );
+            intervals.push(Interval {
+                placement: pixels,
+                duration: state.span.duration(),
+                item: self.with_hover(
+                    tile(("lane-idle", index), pixels).child(body),
+                    target,
+                    layer,
+                ),
             });
         }
         div()
@@ -1534,10 +1979,28 @@ impl AppShell {
                     .expect("hover targets are main blocks of the day shown"),
             ),
         };
+        let span = match hover.target {
+            HoverTarget::Segment(id) => self.day.segment(id).map(|segment| segment.span),
+            HoverTarget::MainBlock(start) => self.day.main_block_at(start).map(MainBlock::span),
+        };
+        let anchor = span
+            .and_then(|span| {
+                self.plot_origin_x
+                    .zip(self.plot_width)
+                    .map(|(origin, width)| {
+                        point(
+                            px(origin + self.view().fraction(span.start()).max(0.) * width),
+                            self.plot_origin_y.unwrap_or(hover.position.y)
+                                + Self::axis_height(ui)
+                                + Self::track_height(ui)
+                                + ui.metrics.space.s,
+                        )
+                    })
+            })
+            .unwrap_or(hover.position);
         Some(
             anchored()
-                .position(hover.position)
-                .offset(TOOLTIP_OFFSET)
+                .position(anchor)
                 .snap_to_window_with_margin(ui.metrics.space.s)
                 .child(
                     ui.flyout()
@@ -1554,14 +2017,9 @@ impl AppShell {
     }
 
     fn segment_tooltip(&self, ui: &Widgets<'_>, segment: &Segment) -> Div {
-        let palette = ui.palette;
+        let p = ui.palette;
         let app = self.day.app(segment.app);
         let category = self.day.category(segment.category);
-        let rule = self.formatter.classification(
-            &self.day,
-            &segment.source,
-            SourceText::WithCategory(&category.name),
-        );
         div()
             .flex()
             .flex_col()
@@ -1569,36 +2027,75 @@ impl AppShell {
             .child(
                 div()
                     .flex()
-                    .flex_row()
                     .items_center()
                     .gap(ui.metrics.space.s)
-                    .ramp(ui, Ramp::BodyStrong)
-                    .child(ui.icon(app.glyph.into(), Density::Compact, palette.text_primary))
-                    .child(app.name.clone()),
+                    .child(ui.icon(app.glyph.into(), Density::Compact, p.text_primary))
+                    .child(
+                        div()
+                            .flex_1()
+                            .ramp(ui, Ramp::BodyStrong)
+                            .child(app.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(p.text_secondary)
+                            .tabular_figures()
+                            .child(self.formatter.duration(segment.duration())),
+                    ),
             )
             .children(segment.visible_title().map(|title| {
                 div()
                     .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
+                    .text_color(p.text_secondary)
+                    .truncate()
                     .child(title.to_owned())
             }))
-            .children(segment.domain.clone().map(|domain| {
-                div()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_tertiary)
-                    .child(domain)
-            }))
-            .child(self.span_row(ui, segment.span))
-            .child(self.category_chip(ui, segment.category))
             .child(
                 div()
                     .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
-                    .child(rule),
+                    .text_color(p.text_tertiary)
+                    .tabular_figures()
+                    .child(format!(
+                        "{} – {}",
+                        self.clock_label(segment.span.start()),
+                        self.clock_label(segment.span.end())
+                    )),
+            )
+            .child(
+                div()
+                    .h(ui.metrics.layout.divider)
+                    .my(ui.metrics.space.xxs)
+                    .bg(p.stroke_divider),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(ui.metrics.space.xs)
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(p.text_secondary)
+                    .child(ui.category_mark(ui.swatch(p.category(category.color)), category.color))
+                    .child(self.formatter.category_name(&category.name))
+                    .child(self.formatter.classification(
+                        &self.day,
+                        &segment.source,
+                        SourceText::WithCategory(&category.name),
+                    )),
             )
     }
 
     fn block_tooltip(&self, ui: &Widgets<'_>, block: &MainBlock) -> Div {
+        if matches!(block, MainBlock::Active { .. })
+            && let Some(segment) = self
+                .day
+                .lanes()
+                .iter()
+                .flat_map(|lane| self.day.lane_segments(lane))
+                .find(|segment| segment.span.start() == block.span().start())
+        {
+            return self.segment_tooltip(ui, segment);
+        }
         let head = match block {
             MainBlock::Active { category, .. } => self.category_chip(ui, *category),
             MainBlock::State(state) => div()
@@ -1660,6 +2157,25 @@ impl AppShell {
 /// from the tiles beneath it, so one click reaches one handler, but lets the wheel through. The painted body inside leaves a
 /// background gap on its right (11 section 3.3); blocks have square corners so touching blocks
 /// never leave notches.
+fn edited_selection_range(
+    ctx: &crate::model::DayTimeContext,
+    start: &str,
+    end: &str,
+    now: Option<i64>,
+) -> Option<UtcRange> {
+    let start = ctx
+        .parse_endpoint(
+            start,
+            EndpointRole::Start,
+            crate::model::FoldChoice::Earlier,
+        )
+        .ok()?;
+    let end = ctx
+        .parse_endpoint(end, EndpointRole::End, crate::model::FoldChoice::Earlier)
+        .ok()?;
+    (start < end && now.is_none_or(|now| end <= now)).then_some(UtcRange { start, end })
+}
+
 fn tile(id: impl Into<ElementId>, block: PixelPlacement) -> Stateful<Div> {
     div()
         .id(id)
@@ -1817,11 +2333,15 @@ pub(super) mod tests {
             ),
             hover: None,
             plot_origin_x: Some(0.),
+            plot_origin_y: None,
             plot_width: Some(480.),
             drag_mode: crate::app::shell::timeline::TimelineDragMode::Pan,
             pan: None,
             range_select: None,
             segment_menu: None,
+            today_menu: None,
+            selected_range: None,
+            selection_inputs: None,
         }
     }
     fn down(x: f32) -> gpui_kit::MouseDownEvent {
@@ -1879,6 +2399,38 @@ pub(super) mod tests {
         };
         crate::model::Day::from_protocol(data).expect("live day")
     }
+    #[test]
+    fn selection_time_edits_validate_order_day_bounds_and_current_time() {
+        let day = live_day_for_test(1_795_219_200_000, 1_795_305_600_000);
+        let ctx = day.live_time_context().expect("context");
+        let range = edited_selection_range(&ctx, "10:20", "11:05", None).expect("valid edit");
+        assert_eq!(range.end - range.start, 45 * 60_000);
+        assert_eq!(
+            day.span_for_utc(range),
+            Some(TimeSpan::new(TimeOfDay::hm(10, 20), TimeOfDay::hm(11, 5)))
+        );
+        for (start, end) in [
+            ("11:05", "10:20"),
+            ("10:20", "10:20"),
+            ("25:00", "26:00"),
+            ("10:", "11:05"),
+        ] {
+            assert_eq!(
+                edited_selection_range(&ctx, start, end, None),
+                None,
+                "{start} – {end}"
+            );
+        }
+        assert_eq!(
+            edited_selection_range(&ctx, "10:20", "11:05", Some(range.end - 1)),
+            None
+        );
+        assert_eq!(
+            edited_selection_range(&ctx, "10:20", "11:05", Some(range.end)),
+            Some(range)
+        );
+    }
+
     #[test]
     fn shell_release_outside_tile_then_zoom_mouse_and_keyboard_activation() {
         let mut shell = shell();

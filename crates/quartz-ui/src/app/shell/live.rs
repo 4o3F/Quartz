@@ -3,7 +3,10 @@ use super::{AppShell, Frame, RangeChoice};
 use crate::{
     app::{
         metrics::{Density, Ramp},
-        widgets::{ButtonContent, InfoBarStyle, RampExt as _, SkeletonTone, Widgets},
+        widgets::{
+            ButtonContent, ChipTone, EmptyOptions, InfoBarOptions, InfoBarStyle, RampExt as _,
+            RingSize, RingTone, Widgets,
+        },
     },
     format::{Formatter, Msg},
     link::{DayGeneration, DayLoad, DayRequest, DayView, Link, LoadDataError},
@@ -14,15 +17,6 @@ use gpui_kit::{
     assets::IconName, canvas, div, px,
 };
 use quartz_protocol::{StateSnapshot, StopReason};
-
-// Dimensions from the approved Today data states mockup.
-const EMPTY_CARD_MIN_HEIGHT: f32 = 300.;
-const EMPTY_TILE_SIZE: f32 = 48.;
-const EMPTY_ICON_SIZE: f32 = 24.;
-const RECORDING_PILL_HEIGHT: f32 = 24.;
-const RECORDING_DOT_SIZE: f32 = 6.;
-const PROGRESS_RING_SIZE: f32 = 14.;
-const PROGRESS_RING_GAP: f32 = 6.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LoadPhase {
@@ -407,6 +401,7 @@ impl AppShell {
         self.hover = None;
         self.pan = None;
         self.range_select = None;
+        self.selected_range = None;
         self.segment_menu = None;
         self.details = None;
         self.detail_generation = self.detail_generation.next();
@@ -574,12 +569,14 @@ impl AppShell {
         canvas(
             move |bounds, window, app| {
                 let origin_x = f32::from(bounds.origin.x);
+                let plot_y = bounds.origin.y;
                 #[cfg(feature = "preview")]
-                let origin_y = f32::from(bounds.origin.y);
+                let origin_y = f32::from(plot_y);
                 let width = f32::from(bounds.size.width);
                 let scale = window.scale_factor();
                 window.defer(app, move |_, app| {
                     entity.update(app, |shell, cx| {
+                        shell.plot_origin_y = Some(plot_y);
                         shell.observe_plot(origin_x, width, scale, cx);
                         #[cfg(feature = "preview")]
                         shell.sync_preview_plot_overlays(origin_x, origin_y, width, cx);
@@ -606,6 +603,7 @@ impl AppShell {
         self.calendar = None;
         self.pan = None;
         self.range_select = None;
+        self.selected_range = None;
         self.segment_menu = None;
         let previous = live.request;
         live.generation = live.generation.next();
@@ -633,62 +631,59 @@ impl AppShell {
             return None;
         }
         let reason = snapshot.stop_reason?;
-        let message = stop_reason_msg(reason);
         let critical = reason == StopReason::PersistenceFailed;
-        let colors = ui.info_bar_colors(if critical {
-            InfoBarStyle::Critical
+        let title = self.formatter.text(if critical {
+            Msg::TodayWriteFailedTitle
+        } else if reason == StopReason::Paused {
+            Msg::StopPaused
         } else {
-            InfoBarStyle::Neutral
+            Msg::StopTitle
         });
-        let mut bar = ui
-            .card()
-            .flex()
-            .items_center()
-            .gap(ui.metrics.space.m)
-            .p(ui.metrics.space.l)
-            .bg(colors.background)
-            .border_color(colors.border)
-            .text_color(colors.foreground)
-            .child(ui.icon(
-                if critical {
-                    IconName::CircleX
-                } else {
-                    IconName::Clock
-                },
+        let message = self.formatter.text(if critical {
+            Msg::TodayWriteFailedBody
+        } else if reason == StopReason::Paused {
+            Msg::TodayPausedBody
+        } else {
+            stop_reason_msg(reason)
+        });
+        let message = if reason == StopReason::Paused && self.live.is_none() {
+            self.formatter.text_with(
+                Msg::TodayPausedScheduled,
+                &[crate::format::Arg::Value.with("15:30")],
+            )
+        } else {
+            message
+        };
+        let actions = (reason == StopReason::Paused).then(|| {
+            ui.button(
+                "resume-recording",
                 Density::Compact,
-                colors.icon,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .flex()
-                    .flex_wrap()
-                    .items_baseline()
-                    .gap(ui.metrics.space.s)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::BodyStrong)
-                            .child(self.formatter.text(Msg::StopTitle)),
-                    )
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Body)
-                            .text_color(colors.secondary)
-                            .child(self.formatter.text(message)),
-                    ),
-            );
-        if reason == StopReason::Paused {
-            bar = bar.child(
-                ui.button(
-                    "resume-recording",
-                    Density::Compact,
-                    ButtonContent::Label(self.formatter.text(Msg::Resume)),
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.resume(cx))),
-            );
-        }
-        Some(bar.into_any_element())
+                ButtonContent::DesignIconLabel(
+                    crate::app::icons::DesignIcon::Play,
+                    self.formatter.text(Msg::Resume),
+                ),
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.resume(cx)))
+            .into_any_element()
+        });
+        Some(
+            ui.info_bar(
+                InfoBarOptions {
+                    style: if critical {
+                        InfoBarStyle::Critical
+                    } else {
+                        InfoBarStyle::Neutral
+                    },
+                    title: Some(&title),
+                    body: &message,
+                    code: None,
+                    page: true,
+                },
+                actions,
+                None,
+            )
+            .into_any_element(),
+        )
     }
     fn resume(&mut self, cx: &mut Context<Self>) {
         let Some(live) = &mut self.live else {
@@ -744,50 +739,34 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         if let Some(error) = self.day_failure() {
+            let title = self.formatter.text(Msg::DayFailedTitle);
+            let message = self.formatter.text(if error.is_busy() {
+                Msg::DayBusy
+            } else {
+                Msg::DayFailedMessage
+            });
+            let code = error.code().to_string();
             return Some(
-                ui.card()
-                    .flex()
-                    .flex_wrap()
-                    .gap(ui.metrics.space.m)
-                    .p(ui.metrics.space.l)
-                    .child(ui.icon(
-                        IconName::TriangleAlert,
-                        Density::Standard,
-                        ui.palette.status_caution,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::BodyStrong)
-                                    .child(self.formatter.text(Msg::DayFailedTitle)),
-                            )
-                            .child(div().ramp(ui, Ramp::Body).child(self.formatter.text(
-                                if error.is_busy() {
-                                    Msg::DayBusy
-                                } else {
-                                    Msg::DayFailedMessage
-                                },
-                            )))
-                            .child(
-                                div()
-                                    .ramp(ui, Ramp::Caption)
-                                    .text_color(ui.palette.text_tertiary)
-                                    .font(ui.mono_font())
-                                    .child(error.code().to_string()),
-                            ),
-                    )
-                    .child(
+                ui.info_bar(
+                    InfoBarOptions {
+                        style: InfoBarStyle::Critical,
+                        title: Some(&title),
+                        body: &message,
+                        code: Some(&code),
+                        page: true,
+                    },
+                    Some(
                         ui.button(
                             "retry-day",
-                            Density::Standard,
+                            Density::Compact,
                             ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
                         )
-                        .on_click(cx.listener(|this, _, _, cx| this.retry_day(cx))),
-                    )
-                    .into_any_element(),
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_day(cx)))
+                        .into_any_element(),
+                    ),
+                    None,
+                )
+                .into_any_element(),
             );
         }
         if self.load_phase() == Some(LoadPhase::Loading) {
@@ -796,380 +775,167 @@ impl AppShell {
         let snapshot = self.day_snapshot()?;
         if self.day.summary().active.is_zero() && self.day.pending_ranges().is_empty() {
             let today = self.day.date() == snapshot.logical_date;
-            let mut inner = ui
-                .card()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(ui.metrics.space.m)
-                .p(ui.metrics.space.xxl)
-                .min_h(px(EMPTY_CARD_MIN_HEIGHT))
-                .child(
-                    div()
-                        .size(px(EMPTY_TILE_SIZE))
-                        .rounded(ui.metrics.radius.overlay)
-                        .bg(ui.palette.fill_subtle_hover)
-                        .border_1()
-                        .border_color(ui.palette.stroke_card)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            ui.icon(
-                                if today {
-                                    IconName::Clock
-                                } else {
-                                    IconName::Calendar
-                                },
-                                Density::Standard,
-                                ui.palette.text_secondary,
-                            )
-                            .size(px(EMPTY_ICON_SIZE)),
-                        ),
-                )
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Subtitle)
-                        .child(self.formatter.text(if today {
-                            Msg::EmptyTodayTitle
-                        } else {
-                            Msg::EmptyPastTitle
-                        })),
-                )
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Body)
-                        .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(if today {
-                            Msg::EmptyTodayMessage
-                        } else {
-                            Msg::EmptyPastMessage
-                        })),
-                );
-            if today && snapshot.recording {
-                inner = inner.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(ui.metrics.space.s)
-                        .h(px(RECORDING_PILL_HEIGHT))
-                        .px(ui.metrics.space.m)
-                        .rounded(ui.metrics.radius.control)
-                        .bg(ui.palette.fill_subtle_hover)
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(ui.palette.text_secondary)
-                        .child(
-                            div()
-                                .size(px(RECORDING_DOT_SIZE))
-                                .rounded_full()
-                                .bg(ui.palette.status_success),
-                        )
-                        .child(self.formatter.text(Msg::LinkRecording)),
-                );
-            }
-            if !today {
-                inner = inner.child(
-                    ui.button(
-                        "empty-go-today",
-                        Density::Standard,
-                        ButtonContent::Label(self.formatter.text(Msg::GoToday)),
+            let title = self.formatter.text(if today {
+                Msg::EmptyTodayTitle
+            } else {
+                Msg::EmptyPastTitle
+            });
+            let description = self.formatter.text(if today {
+                Msg::EmptyTodayMessage
+            } else {
+                Msg::EmptyPastMessage
+            });
+            let actions = if today {
+                ui.chip(ChipTone::Success, "")
+                    .child(
+                        div()
+                            .size(px(6.))
+                            .rounded_full()
+                            .bg(ui.palette.status_success),
                     )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(live) = &this.live {
-                            this.select_date(live.snapshot.logical_date, cx);
-                        }
-                    })),
-                );
-            }
-            return Some(inner.into_any_element());
+                    .child(self.formatter.text(Msg::LinkRecording))
+                    .into_any_element()
+            } else {
+                ui.accent_button(
+                    "empty-go-today",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::GoToday)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(snapshot) = this.day_snapshot() {
+                        this.select_date(snapshot.logical_date, cx);
+                    }
+                }))
+                .into_any_element()
+            };
+            return Some(
+                ui.empty(
+                    EmptyOptions {
+                        title: &title,
+                        description: Some(&description),
+                        compact: false,
+                    },
+                    if today {
+                        ui.design_icon(
+                            crate::app::icons::DesignIcon::Bed,
+                            Density::Standard,
+                            ui.palette.text_secondary,
+                        )
+                    } else {
+                        ui.icon(
+                            IconName::Calendar,
+                            Density::Standard,
+                            ui.palette.text_secondary,
+                        )
+                    },
+                    Some(actions),
+                )
+                .into_any_element(),
+            );
         }
         None
     }
-    fn skeleton(&self, ui: &Widgets<'_>, frame: &Frame<'_>, cx: &Context<Self>) -> AnyElement {
-        use super::stat_grid::StatGrid;
-        use crate::layout::ChartArrangement;
-        const VALUE_SLOT_HEIGHT: f32 = 36.;
-        const VALUE_HEIGHT: f32 = 22.;
-        const VALUE_WIDTH: f32 = 72.;
-        const ACTIVE_WIDTH: f32 = 104.;
-        const TIMELINE_HEIGHT: f32 = 228.;
-        const CHART_HEIGHT: f32 = 192.;
-        const LANE_COUNT: usize = 4;
-        // Static bars and their heights come from the approved loading state.
-        const BAR_HEIGHTS: [f32; 11] = [28., 86., 72., 60., 34., 52., 82., 48., 66., 26., 36.];
-        let labels = [
-            Msg::StatActive,
-            Msg::StatFocus,
-            Msg::StatDistraction,
-            Msg::StatUnclassified,
-            Msg::StatLongestFocus,
-            Msg::StatSwitches,
-        ];
-        let widest = labels
-            .iter()
-            .map(|label| {
-                frame
-                    .measure
-                    .width(&self.formatter.text(*label), Ramp::Caption)
-            })
-            .fold(ACTIVE_WIDTH, f32::max);
-        let cells = labels.map(|label| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(ui.metrics.space.xs)
-                .child(
-                    div()
-                        .h(px(VALUE_SLOT_HEIGHT))
-                        .flex()
-                        .items_end()
-                        .pb(px(4.))
-                        .child(
-                            ui.skeleton_block(SkeletonTone::Strong)
-                                .h(px(VALUE_HEIGHT))
-                                .w(px(if label == Msg::StatActive {
-                                    ACTIVE_WIDTH
-                                } else {
-                                    VALUE_WIDTH
-                                }))
-                                .rounded(ui.metrics.radius.control),
-                        ),
-                )
-                .child(
-                    div()
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(label)),
-                )
-                .into_any_element()
-        });
-        let status = ui
-            .card()
-            .px(ui.metrics.space.l)
-            .py(ui.metrics.space.m)
+
+    fn skeleton(&self, ui: &Widgets<'_>, _frame: &Frame<'_>, cx: &Context<Self>) -> AnyElement {
+        let stats = div()
             .flex()
-            .flex_col()
-            .gap(ui.metrics.space.s)
-            .child(StatGrid::new(
-                cells,
-                widest,
-                px(VALUE_SLOT_HEIGHT) + ui.line_height(Ramp::Caption) + ui.metrics.space.xs,
-                ui.metrics.space.m,
-                ui.metrics.space.m,
-            ))
-            .child(
-                ui.skeleton_block(SkeletonTone::Subtle)
-                    .h(px(8.))
-                    .w_full()
-                    .rounded_full(),
-            )
-            .child(
-                ui.skeleton_block(SkeletonTone::Subtle)
-                    .h(px(12.))
-                    .w(px(240.))
-                    .rounded(ui.metrics.radius.control),
-            );
-        let label_width = self.label_column_width(ui, frame.measure);
-        let timeline = ui
-            .card()
-            .min_h(px(TIMELINE_HEIGHT))
-            .p(ui.metrics.space.l)
-            .flex()
-            .flex_col()
-            .gap(ui.metrics.space.m)
-            .child(
+            .flex_wrap()
+            .gap(ui.metrics.space.l)
+            .children((0..6).map(|_| {
                 div()
-                    .flex()
-                    .flex_wrap()
-                    .min_w(px(0.))
-                    .items_center()
-                    .gap(ui.metrics.space.s)
-                    .child(
-                        div()
-                            .flex_auto()
-                            .min_w(px(0.))
-                            .ramp(ui, Ramp::Subtitle)
-                            .child(self.formatter.text(Msg::TimelineTitle)),
-                    )
-                    .child(ui.disabled_button(
-                        "loading-zoom-out",
-                        Density::Compact,
-                        ButtonContent::Icon(IconName::Minus),
-                    ))
-                    .child(ui.disabled_button(
-                        "loading-zoom-in",
-                        Density::Compact,
-                        ButtonContent::Icon(IconName::Plus),
-                    ))
-                    .child(ui.disabled_button(
-                        "loading-full-day",
-                        Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::TimelineFullDay)),
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
                     .flex_1()
-                    .gap(ui.metrics.space.s)
-                    .child(
-                        div()
-                            .w(px(label_width))
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_col()
-                            .gap(ui.metrics.space.m)
-                            .child(
-                                div()
-                                    .min_w(px(0.))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .ramp(ui, Ramp::Caption)
-                                    .child(self.formatter.text(Msg::TimelineMainTrack)),
-                            )
-                            .children((0..LANE_COUNT).map(|_| {
-                                ui.skeleton_block(SkeletonTone::Subtle)
-                                    .h(px(12.))
-                                    .w_full()
-                                    .rounded(ui.metrics.radius.control)
-                            })),
-                    )
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap(ui.metrics.space.s)
-                            .child(
-                                ui.skeleton_block(SkeletonTone::Strong)
-                                    .h(px(28.))
-                                    .w_full()
-                                    .rounded(ui.metrics.radius.control),
-                            )
-                            .children((0..LANE_COUNT).map(|_| {
-                                ui.skeleton_block(SkeletonTone::Subtle)
-                                    .h(px(18.))
-                                    .w_full()
-                                    .rounded(ui.metrics.radius.control)
-                            }))
-                            .child(self.measure_plot(cx)),
-                    ),
-            );
-        let hourly = ui
-            .card()
-            .flex_1()
-            .min_w(px(0.))
-            .h(px(CHART_HEIGHT))
-            .p(ui.metrics.space.l)
-            .flex()
-            .flex_col()
-            .gap(ui.metrics.space.s)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .child(self.formatter.text(Msg::HourlyTitle)),
-            )
-            .child(
-                div()
+                    .min_w(px(126.))
                     .flex()
-                    .flex_1()
+                    .flex_col()
                     .gap(ui.metrics.space.s)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .justify_between()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(ui.palette.text_tertiary)
-                            .child(self.formatter.whole_minutes(60))
-                            .child(self.formatter.whole_minutes(30))
-                            .child(self.formatter.whole_minutes(0)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .items_end()
-                            .justify_between()
-                            .gap(ui.metrics.space.s)
-                            .children(BAR_HEIGHTS.map(|height| {
-                                ui.skeleton_block(SkeletonTone::Strong)
-                                    .flex_1()
-                                    .max_w(px(30.))
-                                    .h(px(height))
-                            })),
-                    ),
-            );
-        let ranking = ui
-            .card()
-            .flex_1()
-            .min_w(px(0.))
-            .h(px(CHART_HEIGHT))
-            .p(ui.metrics.space.l)
-            .flex()
-            .flex_col()
-            .gap(ui.metrics.space.m)
-            .child(
-                div()
-                    .ramp(ui, Ramp::Subtitle)
-                    .child(self.formatter.text(Msg::RankingTitle)),
-            )
-            .children((0..5).map(|_| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(ui.metrics.space.m)
-                    .child(
-                        ui.skeleton_block(SkeletonTone::Subtle)
-                            .size(px(16.))
-                            .rounded(ui.metrics.radius.control),
-                    )
-                    .child(
-                        ui.skeleton_block(SkeletonTone::Strong)
-                            .flex_1()
-                            .h(px(12.))
-                            .rounded(ui.metrics.radius.control),
-                    )
-                    .child(
-                        ui.skeleton_block(SkeletonTone::Subtle)
-                            .w(px(56.))
-                            .h(px(12.))
-                            .rounded(ui.metrics.radius.control),
-                    )
+                    .child(ui.skeleton(px(72.), px(14.)))
+                    .child(ui.skeleton(px(110.), px(32.)))
             }));
-        let charts = match frame.arrangement {
-            ChartArrangement::SideBySide => div().flex().flex_row(),
-            ChartArrangement::Stacked => div().flex().flex_col(),
-        };
         div()
             .flex()
             .flex_col()
-            .gap(ui.metrics.space.s)
-            .child(status)
-            .child(timeline)
-            .child(charts.gap(ui.metrics.space.s).child(hourly).child(ranking))
+            .gap(ui.metrics.space.xl)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(ui.metrics.space.m)
+                    .child(stats)
+                    .child(
+                        ui.skeleton_block(crate::app::widgets::SkeletonTone::Strong)
+                            .h(px(16.))
+                            .w_full(),
+                    )
+                    .child(ui.skeleton(px(280.), px(14.))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(ui.metrics.space.m)
+                    .child(ui.skeleton(px(96.), px(24.)))
+                    .child(
+                        ui.skeleton_block(crate::app::widgets::SkeletonTone::Strong)
+                            .h(px(28.))
+                            .w_full(),
+                    )
+                    .children((0..5).map(|_| {
+                        div()
+                            .flex()
+                            .gap(ui.metrics.space.m)
+                            .child(ui.skeleton(px(132.), px(12.)))
+                            .child(
+                                ui.skeleton_block(crate::app::widgets::SkeletonTone::Subtle)
+                                    .h(px(16.))
+                                    .flex_1(),
+                            )
+                    }))
+                    .child(self.measure_plot(cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(ui.metrics.space.m)
+                    .child(ui.skeleton(px(96.), px(24.)))
+                    .child(
+                        ui.skeleton_block(crate::app::widgets::SkeletonTone::Strong)
+                            .h(px(140.))
+                            .w_full(),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(ui.metrics.space.m)
+                    .children((0..2).map(|_| {
+                        ui.skeleton_block(crate::app::widgets::SkeletonTone::Strong)
+                            .h(px(220.))
+                            .flex_1()
+                    })),
+            )
             .into_any_element()
     }
+
     pub(super) fn refresh_indicator(&self, ui: &Widgets<'_>) -> Option<AnyElement> {
-        (self.live.as_ref()?.indicator == Indicator::Visible).then(|| {
+        let visible = self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.indicator == Indicator::Visible);
+        #[cfg(feature = "preview")]
+        let visible = visible
+            || self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.phase == LoadPhase::Refreshing);
+        visible.then(|| {
             div()
                 .flex()
                 .items_center()
-                .gap(px(PROGRESS_RING_GAP))
-                .ml_auto()
+                .gap(ui.metrics.space.xs)
                 .ramp(ui, Ramp::Caption)
-                .text_color(ui.palette.text_tertiary)
-                .child({
-                    use gpui_kit::component::{Icon, Sizable as _, spinner::Spinner};
-                    Spinner::new()
-                        .icon(Icon::default().path(crate::app::icons::AppAssets::progress_path()))
-                        .color(ui.palette.text_tertiary)
-                        .with_size(px(PROGRESS_RING_SIZE))
-                })
+                .text_color(ui.palette.text_secondary)
+                .child(ui.ring(RingSize::Small, RingTone::Muted))
                 .child(self.formatter.text(Msg::DayUpdating))
                 .into_any_element()
         })

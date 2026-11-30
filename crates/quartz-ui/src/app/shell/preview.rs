@@ -15,7 +15,7 @@ use super::{
 use crate::{
     app::preview::{PreviewState, TodayPreviewState},
     format::Msg,
-    link::{DayData, DetailData, EntityData, EntityKey, LoadDataError, UtcRange},
+    link::{DetailData, EntityData, EntityKey, LoadDataError, UtcRange},
     model::{
         AnnotationEditorEffect, Day, DetailsSubject, QueryProgress, RuleEditorEffect,
         RuleImportEffect, RulesEffect, RulesTab, SegmentId, TimeOfDay, TimeSpan,
@@ -27,13 +27,13 @@ use crate::{
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 /// Vertical offset from the top of the timeline plot to the first application swimlane.
-const CLASSIFY_MENU_PLOT_OFFSET_Y: f32 = 32.;
+const CLASSIFY_MENU_PLOT_OFFSET_Y: f32 = 40.;
 /// Initial fallback position for the classify-as menu before plot bounds are measured.
 const CLASSIFY_MENU_FALLBACK_X: f32 = 560.;
 const CLASSIFY_MENU_FALLBACK_Y: f32 = 280.;
 
-/// Synthetic segment id of the 13:15–14:00 unclassified browser segment in [`sample_live_day`].
-const CLASSIFY_SEGMENT_ID: SegmentId = SegmentId::new(5);
+/// Unclassified VS Code interval in the shared Today fixture.
+const CLASSIFY_SEGMENT_ID: SegmentId = SegmentId::new(16);
 
 const PREVIEW_RULES_VERSION: &str = "preview-rules-v1";
 const PREVIEW_USER_SET_KEY: &str = "user.study-sites";
@@ -78,11 +78,163 @@ pub(super) enum SettingsPreviewSection {
 
 #[derive(Debug)]
 pub(super) struct PreviewDay {
+    pub overview: Option<PreviewOverview>,
     pub snapshot: StateSnapshot,
     pub phase: LoadPhase,
     pub failure: Option<LoadDataError>,
     pub timeline_overlay: Option<PreviewTimelineOverlay>,
     pub settings_section: SettingsPreviewSection,
+}
+
+/// The web design supplies independent overview totals and timeline intervals.
+#[derive(Debug)]
+pub(super) struct PreviewOverview {
+    pub summary: crate::model::DaySummary,
+    pub categories: Vec<crate::model::CategoryTotal>,
+}
+
+fn redesign_overview(day: &Day) -> Option<PreviewOverview> {
+    use crate::model::{BuiltinCategory, CategoryName, CategoryTotal, DaySummary, Share};
+    use std::time::Duration;
+    let minutes = |value: u64| Duration::from_secs(value * 60);
+    let categories = [
+        (CategoryName::Builtin(BuiltinCategory::Development), 265),
+        (CategoryName::Builtin(BuiltinCategory::Communication), 97),
+        (CategoryName::Builtin(BuiltinCategory::Entertainment), 40),
+        (CategoryName::Custom("浏览".into()), 30),
+        (CategoryName::Builtin(BuiltinCategory::Uncategorized), 15),
+    ]
+    .into_iter()
+    .filter_map(|(name, duration)| {
+        day.category_totals()
+            .iter()
+            .find(|entry| day.category(entry.category).name == name)
+            .map(|entry| CategoryTotal {
+                category: entry.category,
+                total: minutes(duration),
+            })
+    })
+    .collect();
+    Some(PreviewOverview {
+        summary: DaySummary {
+            active: minutes(447),
+            focus: Share::of(minutes(265), minutes(447)),
+            distraction: Share::of(minutes(40), minutes(447)),
+            unclassified: minutes(15),
+            longest_focus_streak: minutes(105),
+            switches: 22,
+        },
+        categories,
+    })
+}
+
+pub(super) fn selection_breakdown(
+    span: TimeSpan,
+) -> Option<Vec<(crate::model::CategoryName, std::time::Duration)>> {
+    use crate::model::{BuiltinCategory, CategoryName};
+    (span == TimeSpan::new(TimeOfDay::hm(10, 20), TimeOfDay::hm(11, 5))).then(|| {
+        [
+            (CategoryName::Builtin(BuiltinCategory::Development), 34),
+            (CategoryName::Builtin(BuiltinCategory::Communication), 1),
+            (CategoryName::Custom("浏览".into()), 10),
+        ]
+        .into_iter()
+        .map(|(name, minutes)| (name, std::time::Duration::from_secs(minutes * 60)))
+        .collect()
+    })
+}
+
+pub(super) fn redesign_rankings(
+    day: &Day,
+    kind: crate::model::RankingKind,
+) -> Option<Vec<crate::model::RankRow>> {
+    use crate::model::{
+        BuiltinCategory, CategoryName, CategoryTotal, RankKey, RankLabel, RankingKind,
+    };
+    use std::time::Duration;
+    let category_id = |name: CategoryName| {
+        day.category_totals()
+            .iter()
+            .find(|part| day.category(part.category).name == name)
+            .map(|part| part.category)
+    };
+    let dev = category_id(CategoryName::Builtin(BuiltinCategory::Development))?;
+    let comm = category_id(CategoryName::Builtin(BuiltinCategory::Communication))?;
+    let ent = category_id(CategoryName::Builtin(BuiltinCategory::Entertainment))?;
+    let browse = category_id(CategoryName::Custom("浏览".into()))?;
+    let none = category_id(CategoryName::Builtin(BuiltinCategory::Uncategorized))?;
+    let parts = |values: &[(crate::model::CategoryId, u64)]| {
+        values
+            .iter()
+            .map(|(category, minutes)| CategoryTotal {
+                category: *category,
+                total: Duration::from_secs(minutes * 60),
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut rows = if kind == RankingKind::Domains && !day.websites().is_empty() {
+        day.websites().to_vec()
+    } else {
+        day.ranking(kind).to_vec()
+    };
+    match kind {
+        RankingKind::Apps => {
+            for row in &mut rows {
+                if let RankKey::App(app) = row.key {
+                    row.parts = match day.app(app).exe.as_str() {
+                        "code.exe" => parts(&[(dev, 230), (none, 15)]),
+                        "msedge.exe" => parts(&[(dev, 25), (browse, 30), (ent, 40)]),
+                        "Feishu.exe" => parts(&[(comm, 67)]),
+                        "WeChat.exe" => parts(&[(comm, 30)]),
+                        _ => parts(&[(dev, 10)]),
+                    };
+                    row.total = row.parts.iter().map(|part| part.total).sum();
+                }
+            }
+            rows.sort_by_key(|row| std::cmp::Reverse(row.total));
+        }
+        RankingKind::Domains => {
+            let template = rows.first()?.clone();
+            rows = [
+                ("github.com", 48, dev),
+                ("docs.rs", 32, dev),
+                ("zhihu.com", 21, ent),
+                ("bilibili.com", 15, ent),
+            ]
+            .into_iter()
+            .map(|(name, minutes, category)| {
+                let mut row = template.clone();
+                row.key = RankKey::Domain(name.into());
+                row.label = RankLabel::Visible(name.into());
+                row.parts = parts(&[(category, minutes)]);
+                row.total = Duration::from_secs(minutes * 60);
+                row
+            })
+            .collect();
+        }
+        RankingKind::Documents => {
+            for row in &mut rows {
+                let RankLabel::Visible(name) = &row.label else {
+                    continue;
+                };
+                let minutes = if name.starts_with("timeline.rs") {
+                    96
+                } else if name.starts_with("main.rs") {
+                    58
+                } else if name.starts_with("周会") {
+                    31
+                } else {
+                    15
+                };
+                row.total = Duration::from_secs(minutes * 60);
+                if let Some(part) = row.parts.first_mut() {
+                    part.total = row.total;
+                }
+            }
+        }
+        RankingKind::Mixed => return None,
+    }
+    Some(rows)
 }
 
 impl AppShell {
@@ -107,11 +259,12 @@ impl AppShell {
                 wire::Weekday::Sunday
             };
         let first_weekday = weekday_from_protocol(first_day_of_week);
-        let selected = self.day.date();
-        let past = matches!(
-            scenario,
-            Some(TodayPreviewState::EmptyPast | TodayPreviewState::DatePicker)
-        );
+        let selected = if scenario == Some(TodayPreviewState::EmptyPast) {
+            jiff::civil::date(2026, 11, 12)
+        } else {
+            self.day.date()
+        };
+        let past = matches!(scenario, Some(TodayPreviewState::EmptyPast));
         let today = if matches!(state, PreviewState::Week | PreviewState::WeekLoading) {
             let week_start = crate::model::week::week_start_for(selected, first_weekday)
                 .expect("preview week start");
@@ -119,7 +272,7 @@ impl AppShell {
                 .checked_add(jiff::ToSpan::days(PREVIEW_WEEK_TODAY_OFFSET))
                 .expect("preview week today")
         } else if past {
-            selected.tomorrow().expect("sample date has a next day")
+            sample_day_date()
         } else {
             selected
         };
@@ -168,7 +321,7 @@ impl AppShell {
                 self.configure_progress_preview(selected);
             }
             PreviewState::TodayWebsites => {
-                self.day = sample_live_day_with_websites(fixture_preview_websites());
+                self.day = sample_live_day();
             }
             PreviewState::TodayAnnotations => {
                 self.configure_today_annotations_preview(false);
@@ -180,8 +333,8 @@ impl AppShell {
                 self.day = sample_live_day();
                 self.drag_mode = TimelineDragMode::Select;
                 timeline_overlay = Some(PreviewTimelineOverlay::DragSelect(TimeSpan::new(
-                    TimeOfDay::hm(10, 15),
-                    TimeOfDay::hm(11, 0),
+                    TimeOfDay::hm(10, 20),
+                    TimeOfDay::hm(11, 5),
                 )));
             }
             PreviewState::ClassifyMenu => {
@@ -232,6 +385,7 @@ impl AppShell {
         }
 
         self.preview = Some(PreviewDay {
+            overview: redesign_overview(&self.day),
             snapshot: StateSnapshot {
                 ui_resident: wire::ResidentEnabled::Disabled,
                 logical_date: today,
@@ -254,6 +408,8 @@ impl AppShell {
             },
             phase: if scenario == Some(TodayPreviewState::Loading) {
                 LoadPhase::Loading
+            } else if scenario == Some(TodayPreviewState::Refreshing) {
+                LoadPhase::Refreshing
             } else {
                 LoadPhase::Ready
             },
@@ -301,7 +457,7 @@ impl AppShell {
                 let Some(placement) = view.place(span) else {
                     return;
                 };
-                let menu_x = origin_x + (placement.left + placement.width * 0.5) * width;
+                let menu_x = origin_x + placement.left * width + 16.;
                 let menu_y = origin_y + CLASSIFY_MENU_PLOT_OFFSET_Y;
                 let menu = SegmentContextMenu {
                     range,
@@ -653,16 +809,20 @@ impl AppShell {
         let RulesEffect::LoadCategories { generation } = self.rules.reload_categories() else {
             unreachable!("reload_categories emits LoadCategories");
         };
+        let mut categories = fixture_categories_response();
+        categories
+            .entities
+            .retain(|category| category.builtin_key.is_some());
         self.rules
-            .apply_categories_loaded(generation, Ok(fixture_categories_response()));
+            .apply_categories_loaded(generation, Ok(categories));
         let _ = self
             .annotation_editor
             .set_day_context(self.day.live_time_context());
-        self.details = Some(fixture_selected_segment_details(&self.day));
+        self.details = None;
 
         let segment = self
             .day
-            .segment(CLASSIFY_SEGMENT_ID)
+            .segment(SegmentId::new(2))
             .expect("classify sample segment exists");
         let span = segment.span;
         let range = self
@@ -785,34 +945,6 @@ fn category_ref_learning() -> wire::CategoryRef {
     }
 }
 
-fn category_ref_comm() -> wire::CategoryRef {
-    wire::CategoryRef::Classified {
-        category: wire::Category {
-            id: wire::CategoryId(3),
-            uuid: wire::CategoryUuid(CAT_COMM_UUID.to_owned()),
-            builtin_key: Some(wire::BuiltinCategory::Communication),
-            name: None,
-            color: "cat.5".to_owned(),
-            tendency: wire::CategoryTendency::Neutral,
-        }
-        .into(),
-    }
-}
-
-fn category_ref_entertainment() -> wire::CategoryRef {
-    wire::CategoryRef::Classified {
-        category: wire::Category {
-            id: wire::CategoryId(4),
-            uuid: wire::CategoryUuid(CAT_ENTERTAIN_UUID.to_owned()),
-            builtin_key: Some(wire::BuiltinCategory::Entertainment),
-            name: None,
-            color: "cat.11".to_owned(),
-            tendency: wire::CategoryTendency::Distraction,
-        }
-        .into(),
-    }
-}
-
 fn fixture_categories_response() -> wire::CategoriesListResponse {
     wire::CategoriesListResponse {
         entities: vec![
@@ -841,7 +973,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: Some(wire::BuiltinCategory::Communication),
                 parent_uuid: None,
                 name: None,
-                color: "cat.5".to_owned(),
+                color: "cat.3".to_owned(),
                 tendency: wire::CategoryTendency::Neutral,
                 sort_order: 2,
                 archived: false,
@@ -851,7 +983,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: Some(wire::BuiltinCategory::Entertainment),
                 parent_uuid: None,
                 name: None,
-                color: "cat.11".to_owned(),
+                color: "cat.13".to_owned(),
                 tendency: wire::CategoryTendency::Distraction,
                 sort_order: 3,
                 archived: false,
@@ -1374,26 +1506,26 @@ fn sample_live_apps() -> [wire::ApplicationRef; 4] {
     [
         wire::ApplicationRef {
             id: wire::ApplicationId(1),
-            exe_name: Some("codestudio.exe".to_owned()),
-            display_name: "Code Studio".to_owned(),
+            exe_name: Some("code.exe".to_owned()),
+            display_name: "Visual Studio Code".to_owned(),
             aumid: None,
         },
         wire::ApplicationRef {
             id: wire::ApplicationId(2),
-            exe_name: Some("browser.exe".to_owned()),
-            display_name: "Web Browser".to_owned(),
+            exe_name: Some("msedge.exe".to_owned()),
+            display_name: "Microsoft Edge".to_owned(),
             aumid: None,
         },
         wire::ApplicationRef {
             id: wire::ApplicationId(3),
-            exe_name: Some("teamchat.exe".to_owned()),
-            display_name: "Team Chat".to_owned(),
+            exe_name: Some("Feishu.exe".to_owned()),
+            display_name: "飞书".to_owned(),
             aumid: None,
         },
         wire::ApplicationRef {
             id: wire::ApplicationId(4),
-            exe_name: Some("terminal.exe".to_owned()),
-            display_name: "Shell Terminal".to_owned(),
+            exe_name: Some("WindowsTerminal.exe".to_owned()),
+            display_name: "Windows Terminal".to_owned(),
             aumid: None,
         },
     ]
@@ -1404,310 +1536,30 @@ fn sample_live_day() -> Day {
 }
 
 fn sample_live_day_with_websites(websites: Vec<wire::WebsiteRank>) -> Day {
-    let date = sample_day_date();
-    let day_start = sample_day_start_utc_ms();
-    let day_end = day_start + 24 * HOUR_MS;
-    let at_hm = |hours: i64, minutes: i64| day_start + hours * HOUR_MS + minutes * MINUTE_MS;
-
-    let [code_studio, browser, team_chat, terminal] = sample_live_apps();
-    let dev = category_ref_dev();
-    let learning = category_ref_learning();
-    let comm = category_ref_comm();
-    let entertainment = category_ref_entertainment();
-
-    let rule_source = |spec: &str| wire::CategorySource::Rule {
-        rule: spec.parse().expect("valid sample rule id"),
+    use crate::model::RankingKind;
+    let day = crate::sample::SampleDay::new().day;
+    let apps = redesign_rankings(&day, RankingKind::Apps).expect("Today app ranks");
+    let documents = redesign_rankings(&day, RankingKind::Documents).expect("Today document ranks");
+    let sites = if websites.is_empty() {
+        redesign_rankings(&day, RankingKind::Domains).expect("Today site ranks")
+    } else {
+        websites
+            .into_iter()
+            .map(|site| {
+                crate::model::RankRow::website(
+                    site.domain,
+                    std::time::Duration::from_millis(
+                        u64::try_from(site.active_ms)
+                            .expect("preview website duration is positive"),
+                    ),
+                )
+            })
+            .collect()
     };
-
-    let active_segment = |start: i64,
-                          end: i64,
-                          clock_id: i64,
-                          app: &wire::ApplicationRef,
-                          category: &wire::CategoryRef,
-                          source: wire::CategorySource,
-                          title: &str| wire::TimelineSegment {
-        extraction: None,
-        document_ref: None,
-        start_utc_ms: start,
-        end_utc_ms: end,
-        duration_ms: end - start,
-        clock_segment_id: Some(wire::ClockSegmentId(clock_id)),
-        activity: wire::Activity::Active,
-        category: category.clone(),
-        category_source: source,
-        app: Some(app.clone()),
-        window_instance: None,
-        title: Some(title.to_owned()),
-    };
-
-    let state_segment =
-        |start: i64, end: i64, clock_id: i64, activity: wire::Activity| wire::TimelineSegment {
-            extraction: None,
-            document_ref: None,
-            start_utc_ms: start,
-            end_utc_ms: end,
-            duration_ms: end - start,
-            clock_segment_id: Some(wire::ClockSegmentId(clock_id)),
-            activity,
-            category: wire::CategoryRef::Unclassified,
-            category_source: wire::CategorySource::Unclassified,
-            app: None,
-            window_instance: None,
-            title: None,
-        };
-
-    let timeline = vec![
-        active_segment(
-            at_hm(9, 0),
-            at_hm(9, 45),
-            1,
-            &code_studio,
-            &dev,
-            rule_source("builtin.classification/codestudio@1"),
-            "workspace/main.rs",
-        ),
-        active_segment(
-            at_hm(9, 45),
-            at_hm(10, 15),
-            2,
-            &browser,
-            &learning,
-            rule_source("user.study-sites/docs-site@3"),
-            "Reference docs",
-        ),
-        active_segment(
-            at_hm(10, 15),
-            at_hm(11, 10),
-            3,
-            &code_studio,
-            &dev,
-            rule_source("builtin.classification/codestudio@1"),
-            "workspace/timeline.rs",
-        ),
-        active_segment(
-            at_hm(11, 10),
-            at_hm(11, 30),
-            4,
-            &terminal,
-            &dev,
-            rule_source("builtin.classification/terminal@1"),
-            "build check",
-        ),
-        active_segment(
-            at_hm(11, 30),
-            at_hm(12, 0),
-            5,
-            &team_chat,
-            &comm,
-            rule_source("builtin.classification/teamchat@1"),
-            "Daily standup",
-        ),
-        state_segment(
-            at_hm(12, 0),
-            at_hm(13, 15),
-            6,
-            wire::Activity::Stopped {
-                reasons: vec![wire::QueryStopReason::Locked],
-            },
-        ),
-        // Index 5 among active raw segments -> CLASSIFY_SEGMENT_ID.
-        active_segment(
-            at_hm(13, 15),
-            at_hm(14, 0),
-            7,
-            &browser,
-            &wire::CategoryRef::Unclassified,
-            wire::CategorySource::Unclassified,
-            "internal-portal.example",
-        ),
-        active_segment(
-            at_hm(14, 0),
-            at_hm(15, 15),
-            8,
-            &code_studio,
-            &dev,
-            rule_source("builtin.classification/codestudio@1"),
-            "workspace/rules.rs",
-        ),
-        state_segment(at_hm(15, 15), at_hm(15, 35), 9, wire::Activity::Idle),
-        active_segment(
-            at_hm(15, 35),
-            at_hm(16, 15),
-            10,
-            &browser,
-            &entertainment,
-            rule_source("builtin.classification/media@1"),
-            "Video stream",
-        ),
-        active_segment(
-            at_hm(16, 15),
-            at_hm(17, 0),
-            11,
-            &team_chat,
-            &comm,
-            rule_source("builtin.classification/teamchat@1"),
-            "Design review",
-        ),
-    ];
-
-    let hour_stack = |hour: i64, categories: Vec<wire::CategoryDuration>| wire::HourStack {
-        start_utc_ms: at_hm(hour, 0),
-        end_utc_ms: at_hm(hour + 1, 0),
-        local_start: format!("2026-11-16T{hour:02}:00:00+00:00[UTC]"),
-        categories,
-    };
-
-    let hours = vec![
-        hour_stack(
-            9,
-            vec![
-                wire::CategoryDuration {
-                    category: dev.clone(),
-                    duration_ms: 45 * MINUTE_MS,
-                },
-                wire::CategoryDuration {
-                    category: learning.clone(),
-                    duration_ms: 15 * MINUTE_MS,
-                },
-            ],
-        ),
-        hour_stack(
-            10,
-            vec![
-                wire::CategoryDuration {
-                    category: learning,
-                    duration_ms: 15 * MINUTE_MS,
-                },
-                wire::CategoryDuration {
-                    category: dev.clone(),
-                    duration_ms: 45 * MINUTE_MS,
-                },
-            ],
-        ),
-        hour_stack(
-            11,
-            vec![
-                wire::CategoryDuration {
-                    category: dev.clone(),
-                    duration_ms: 30 * MINUTE_MS,
-                },
-                wire::CategoryDuration {
-                    category: comm.clone(),
-                    duration_ms: 30 * MINUTE_MS,
-                },
-            ],
-        ),
-        hour_stack(12, Vec::new()),
-        hour_stack(
-            13,
-            vec![wire::CategoryDuration {
-                category: wire::CategoryRef::Unclassified,
-                duration_ms: 45 * MINUTE_MS,
-            }],
-        ),
-        hour_stack(
-            14,
-            vec![wire::CategoryDuration {
-                category: dev.clone(),
-                duration_ms: 60 * MINUTE_MS,
-            }],
-        ),
-        hour_stack(
-            15,
-            vec![
-                wire::CategoryDuration {
-                    category: dev,
-                    duration_ms: 15 * MINUTE_MS,
-                },
-                wire::CategoryDuration {
-                    category: entertainment.clone(),
-                    duration_ms: 25 * MINUTE_MS,
-                },
-            ],
-        ),
-        hour_stack(
-            16,
-            vec![
-                wire::CategoryDuration {
-                    category: entertainment,
-                    duration_ms: 15 * MINUTE_MS,
-                },
-                wire::CategoryDuration {
-                    category: comm,
-                    duration_ms: 45 * MINUTE_MS,
-                },
-            ],
-        ),
-    ];
-
-    let data = DayData {
-        date,
-        bounds: UtcRange {
-            start: day_start,
-            end: day_end,
-        },
-        visible: UtcRange {
-            start: day_start,
-            end: day_end,
-        },
-        reference_range: Some(wire::ReferenceRange {
-            start_utc_ms: day_start,
-            end_utc_ms: day_end,
-        }),
-        metrics: wire::DayMetrics {
-            active_ms: 385 * MINUTE_MS,
-            focus_ratio: 0.60,
-            distract_ratio: 0.10,
-            unclassified_ms: 45 * MINUTE_MS,
-            longest_focus_ms: 75 * MINUTE_MS,
-            switches_per_hour: 5.0,
-        },
-        hours,
-        applications: vec![
-            wire::ApplicationRank {
-                app: code_studio,
-                active_ms: 175 * MINUTE_MS,
-            },
-            wire::ApplicationRank {
-                app: browser,
-                active_ms: 115 * MINUTE_MS,
-            },
-            wire::ApplicationRank {
-                app: team_chat,
-                active_ms: 75 * MINUTE_MS,
-            },
-            wire::ApplicationRank {
-                app: terminal,
-                active_ms: 20 * MINUTE_MS,
-            },
-        ],
-        documents: vec![
-            wire::DocumentRank {
-                document_ref: wire::DocumentRef::from_encoded("preview:doc:main".to_owned()),
-                app: wire::ApplicationId(1),
-                document: "main.rs".to_owned(),
-                project: Some("workspace".to_owned()),
-                profile: None,
-                active_ms: 100 * MINUTE_MS,
-            },
-            wire::DocumentRank {
-                document_ref: wire::DocumentRef::from_encoded("preview:doc:rules".to_owned()),
-                app: wire::ApplicationId(1),
-                document: "rules.rs".to_owned(),
-                project: Some("workspace".to_owned()),
-                profile: None,
-                active_ms: 75 * MINUTE_MS,
-            },
-        ],
-        websites,
-        truncated: false,
-        categories: timeline.clone(),
-        raw: timeline,
-        pending: Vec::new(),
-    };
-    Day::from_protocol(data).expect("sample live day is valid")
+    day.into_preview_live([apps, documents, sites])
 }
 
+#[cfg(test)]
 fn fixture_preview_websites() -> Vec<wire::WebsiteRank> {
     vec![
         wire::WebsiteRank {
@@ -1748,10 +1600,10 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
     let range = day
         .utc_range(segment.span)
         .expect("live day converts span to UTC range");
-    let [_, browser, _, _] = sample_live_apps();
-    let app_id = browser.id;
+    let [app, _, _, _] = sample_live_apps();
+    let app_id = app.id;
     let date = day.date();
-    let daily_minutes = [65_i64, 80, 90, 50, 110, 40, 115];
+    let daily_minutes = [210_i64, 260, 0, 300, 120, 50, 245];
     let daily = daily_minutes
         .into_iter()
         .enumerate()
@@ -1778,21 +1630,21 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
             activity: wire::Activity::Active,
             category: wire::CategoryRef::Unclassified,
             category_source: wire::CategorySource::Unclassified,
-            app: Some(browser.clone()),
+            app: Some(app.clone()),
             window_instance: None,
-            title: Some("internal-portal.example".to_owned()),
+            title: Some("quartz-rules.toml".to_owned()),
         }],
         entities: vec![EntityData {
             entity: EntityKey::App(app_id),
             daily,
             titles: vec![
                 wire::EntityTitleDuration {
-                    title: "internal-portal.example".to_owned(),
-                    duration_ms: 45 * MINUTE_MS,
+                    title: "quartz-rules.toml".to_owned(),
+                    duration_ms: 15 * MINUTE_MS,
                 },
                 wire::EntityTitleDuration {
-                    title: "Reference docs".to_owned(),
-                    duration_ms: 30 * MINUTE_MS,
+                    title: "timeline.rs — quartz".to_owned(),
+                    duration_ms: 96 * MINUTE_MS,
                 },
             ],
             rules: Vec::new(),
@@ -1804,8 +1656,8 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
         subject,
         content: PanelContent::Live(LivePanel {
             request,
-            heading: PanelHeading::Text(browser.display_name),
-            subtitle: browser.exe_name,
+            heading: PanelHeading::Text(app.display_name),
+            subtitle: app.exe_name,
             color,
             phase: DetailPhase::Ready(loaded),
         }),
@@ -2193,7 +2045,7 @@ mod tests {
             .expect("classify segment present");
         assert_eq!(
             segment.span,
-            TimeSpan::new(TimeOfDay::hm(13, 15), TimeOfDay::hm(14, 0))
+            TimeSpan::new(TimeOfDay::hm(16, 12), TimeOfDay::hm(16, 27))
         );
         let _ = fixture_selected_segment_details(&day);
 
@@ -2367,9 +2219,66 @@ mod tests {
     }
 
     #[test]
+    fn today_selection_and_context_share_the_normal_fixture() {
+        use crate::model::{BuiltinCategory, CategoryName, RankingKind};
+        let normal = crate::sample::SampleDay::new().day;
+        let interactive = sample_live_day();
+        assert_eq!(normal.main_track(), interactive.main_track());
+        assert_eq!(normal.hourly(), interactive.hourly());
+        assert_eq!(normal.category_totals(), interactive.category_totals());
+        assert_eq!(
+            interactive
+                .live_time_context()
+                .expect("interactive context")
+                .date,
+            normal.date()
+        );
+        let overview = redesign_overview(&interactive).expect("overview");
+        assert_eq!(
+            overview.summary.active,
+            std::time::Duration::from_secs(447 * 60)
+        );
+        assert_eq!(overview.categories.len(), 5);
+        assert!(
+            !overview
+                .categories
+                .iter()
+                .any(|part| interactive.category(part.category).name
+                    == CategoryName::Builtin(BuiltinCategory::Learning))
+        );
+        let names: Vec<_> = interactive
+            .lanes()
+            .iter()
+            .map(|lane| interactive.app(lane.app).name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Visual Studio Code",
+                "Microsoft Edge",
+                "飞书",
+                "微信",
+                "Windows Terminal"
+            ]
+        );
+        assert_eq!(interactive.ranking(RankingKind::Apps).len(), 5);
+        let span = TimeSpan::new(TimeOfDay::hm(10, 20), TimeOfDay::hm(11, 5));
+        let parts = selection_breakdown(span).expect("design selection");
+        assert_eq!(
+            parts
+                .iter()
+                .map(|(_, duration)| duration.as_secs() / 60)
+                .collect::<Vec<_>>(),
+            [34, 1, 10]
+        );
+        let range = interactive.utc_range(span).expect("range");
+        assert_eq!(interactive.span_for_utc(range), Some(span));
+    }
+
+    #[test]
     fn today_websites_preview_fixture_satisfies_invariants() {
         use crate::model::RankLabel;
-        assert!(sample_live_day().websites().is_empty());
+        assert_eq!(sample_live_day().websites().len(), 4);
         let day = sample_live_day_with_websites(fixture_preview_websites());
         let rows = day.websites();
         assert_eq!(rows.len(), 6);

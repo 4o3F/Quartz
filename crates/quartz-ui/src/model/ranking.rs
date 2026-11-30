@@ -198,7 +198,7 @@ impl RankRow {
         }
     }
 
-    pub(super) fn website(domain: String, total: Duration) -> Self {
+    pub(crate) fn website(domain: String, total: Duration) -> Self {
         let label = match domain.as_str() {
             quartz_protocol::INTERNAL_BROWSER_DOMAIN => RankLabel::BrowserInternal,
             quartz_protocol::LOCAL_FILE_BROWSER_DOMAIN => RankLabel::LocalFile,

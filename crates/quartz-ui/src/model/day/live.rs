@@ -189,6 +189,68 @@ impl Day {
             source: DaySource::Loading,
         }
     }
+    /// Gives the shared preview fixture UTC identities for annotation and selection actions.
+    #[cfg(feature = "preview")]
+    pub(crate) fn into_preview_live(mut self, rankings: [Vec<RankRow>; 3]) -> Self {
+        let start = self
+            .date
+            .at(0, 0, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .expect("preview date has a UTC midnight")
+            .timestamp()
+            .as_millisecond();
+        let bounds = UtcRange {
+            start,
+            end: start + 86_400_000,
+        };
+        let reference_range = self.activity_range().map(|span| wire::ReferenceRange {
+            start_utc_ms: start + i64::from(span.start().millis()),
+            end_utc_ms: start + i64::from(span.end().millis()),
+        });
+        let app_ids = self
+            .apps
+            .iter()
+            .enumerate()
+            .map(|(index, app)| {
+                (
+                    app.id,
+                    wire::ApplicationId(
+                        i64::try_from(index + 1).expect("preview app index fits i64"),
+                    ),
+                )
+            })
+            .collect();
+        let pending = self
+            .states
+            .iter()
+            .filter(|state| matches!(state.kind, StateKind::Idle { .. } | StateKind::Locked))
+            .map(|state| PendingAwaySpan {
+                span: state.span,
+                duration: state.span.duration(),
+            })
+            .collect();
+        let [apps_ranking, documents_ranking, websites_ranking] = rankings;
+        self.derived.lanes.sort_by_key(|lane| {
+            apps_ranking
+                .iter()
+                .position(|row| row.key == crate::model::RankKey::App(lane.app))
+        });
+        self.source = DaySource::Live(Box::new(LiveDay {
+            apps_ranking,
+            documents_ranking,
+            websites_ranking,
+            ranking_truncated: false,
+            app_ids,
+            documents: BTreeMap::new(),
+            reference_range,
+            bounds,
+            pending,
+            switches_per_hour: 3,
+            zone: jiff::tz::TimeZone::UTC,
+        }));
+        self
+    }
+
     pub(crate) fn from_protocol(data: DayData) -> Result<Self, BuildLiveDayError> {
         let length = data
             .bounds

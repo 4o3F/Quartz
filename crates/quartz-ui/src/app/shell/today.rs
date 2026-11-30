@@ -20,6 +20,17 @@ use crate::{
     model::{DaySummary, Share},
 };
 
+/// Menus anchored to Today controls, in window coordinates.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum TodayMenu {
+    View(gpui_kit::Point<Pixels>),
+    Details(gpui_kit::Point<Pixels>),
+    Away {
+        range: crate::model::PendingAwaySpan,
+        position: gpui_kit::Point<Pixels>,
+    },
+}
+
 /// Number of cells in the status card (07 section 3).
 pub(super) const STAT_CELL_COUNT: usize = 6;
 /// Narrowest the date picker button gets; it grows with the formatted date (11 section 5.6).
@@ -58,16 +69,32 @@ struct StatSegment {
 impl StatValue {
     /// The text runs of the value, such as `7` `小时` `5` `分`.
     fn segments(self, formatter: Formatter) -> Vec<StatSegment> {
-        let whole = |text: String, ramp| {
-            vec![StatSegment {
-                text,
-                ramp,
-                role: SegmentRole::Number,
-            }]
+        let pair = |number: String, unit: String| {
+            vec![
+                StatSegment {
+                    text: number,
+                    ramp: Ramp::Title,
+                    role: SegmentRole::Number,
+                },
+                StatSegment {
+                    text: unit,
+                    ramp: Ramp::BodyLarge,
+                    role: SegmentRole::Unit,
+                },
+            ]
         };
         match self {
-            Self::Percent(share) => whole(formatter.percent(share), Ramp::Subtitle),
-            Self::SwitchesPerHour(rate) => whole(formatter.switches(rate), Ramp::Subtitle),
+            Self::Percent(share) => {
+                let number = share.percent().to_string();
+                let formatted = formatter.percent(share);
+                let unit = formatted
+                    .strip_prefix(&number)
+                    .unwrap_or("%")
+                    .trim()
+                    .to_owned();
+                pair(number, unit)
+            }
+            Self::SwitchesPerHour(rate) => pair(rate.to_string(), formatter.text(Msg::UnitSwitch)),
             Self::Duration {
                 duration,
                 number,
@@ -158,12 +185,12 @@ fn stat_cells(summary: &DaySummary) -> [StatCell; STAT_CELL_COUNT] {
         StatCell {
             trailing: Some(IconName::ChevronRight),
             ..cell(
-                duration(summary.unclassified, Ramp::Subtitle, Ramp::Body),
+                duration(summary.unclassified, Ramp::Title, Ramp::BodyLarge),
                 Msg::StatUnclassified,
             )
         },
         cell(
-            duration(summary.longest_focus_streak, Ramp::Subtitle, Ramp::Body),
+            duration(summary.longest_focus_streak, Ramp::Title, Ramp::BodyLarge),
             Msg::StatLongestFocus,
         ),
         cell(
@@ -174,6 +201,40 @@ fn stat_cells(summary: &DaySummary) -> [StatCell; STAT_CELL_COUNT] {
 }
 
 impl AppShell {
+    fn today_annotation_count(&self) -> usize {
+        #[cfg(feature = "preview")]
+        if self.preview.is_some() {
+            return 3;
+        }
+        self.annotation_editor
+            .list()
+            .map_or(0, |list| list.items.len())
+    }
+
+    fn today_summary(&self) -> DaySummary {
+        #[cfg(feature = "preview")]
+        if let Some(overview) = self
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.overview.as_ref())
+        {
+            return overview.summary;
+        }
+        *self.day.summary()
+    }
+
+    pub(super) fn today_category_totals(&self) -> &[crate::model::CategoryTotal] {
+        #[cfg(feature = "preview")]
+        if let Some(overview) = self
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.overview.as_ref())
+        {
+            return &overview.categories;
+        }
+        self.day.category_totals()
+    }
+
     /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::DashboardPage`.
     pub(super) fn render_today(
         &self,
@@ -183,7 +244,7 @@ impl AppShell {
     ) -> impl IntoElement {
         let space = &ui.metrics.space;
         let arrangement = frame.arrangement;
-        let charts = div()
+        let lower = div()
             .flex()
             .gap(ui.metrics.rhythm.card_gap)
             .map(|row| match arrangement {
@@ -207,28 +268,68 @@ impl AppShell {
                 .children(banners)
                 .into_any_element()
         });
-        let head = ui.page_head(
-            crate::app::widgets::HeaderOptions {
-                title: &self.formatter.text(Msg::NavToday),
-                description: Some(&self.formatter.date(self.day.date())),
-                meta: None,
-            },
-            self.render_date_bar(ui, cx),
-            None,
+        let date = self.formatter.text_with(
+            Msg::TodayFullDate,
+            &[
+                crate::format::Arg::Value.with(&self.day.date().year().to_string()),
+                crate::format::Arg::Name.with(&self.formatter.date(self.day.date())),
+            ],
         );
+        let head = div()
+            .flex()
+            .flex_wrap()
+            .items_end()
+            .gap_x(space.l)
+            .gap_y(space.m)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .flex()
+                    .flex_col()
+                    .gap(space.xxs)
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Title)
+                            .child(self.formatter.text(Msg::NavToday)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(space.xs)
+                            .ramp(ui, Ramp::Body)
+                            .text_color(ui.palette.text_secondary)
+                            .child(date)
+                            .children(self.refresh_indicator(ui)),
+                    ),
+            )
+            .child(self.render_date_bar(ui, cx));
         let content = ui.dashboard_page(head, banners);
         let content = match self.live_notice(ui, frame, cx) {
             Some(notice) => content.child(notice),
             None => content
-                .child(self.render_status(ui, frame.measure))
+                .child(self.render_status(ui, frame.measure, cx))
                 .child(self.render_timeline(ui, frame, cx))
+                .child(self.render_hourly(ui, frame, cx))
                 .child(
-                    charts
-                        .child(self.render_hourly(ui, frame, cx))
-                        .child(self.render_ranking(ui, frame, cx)),
-                )
-                .children(self.render_websites(ui, frame, cx))
-                .children(self.render_pending(ui, cx)),
+                    lower
+                        .child(
+                            div()
+                                .flex_grow(3.)
+                                .flex_basis(px(0.))
+                                .min_w(px(0.))
+                                .child(self.render_ranking(ui, frame, cx)),
+                        )
+                        .child(
+                            div()
+                                .flex_grow(2.)
+                                .flex_basis(px(0.))
+                                .min_w(px(0.))
+                                .children(self.render_pending(ui, cx)),
+                        ),
+                ),
         };
         div()
             .id("today-scroll")
@@ -345,25 +446,20 @@ impl AppShell {
                     }
                 })),
             )
-            .children(
-                matches!(self.day.source(), super::DaySource::Live(_)).then(|| {
-                    let active = self.annotation_editor.is_panel_open()
-                        && self.annotation_editor.active_tab()
-                            == crate::model::TodayPanelTab::Annotations;
-                    let label = ButtonContent::IconLabel(
-                        IconName::FileText,
+            .children(Some({
+                let label = ButtonContent::DesignIconLabel(
+                    crate::app::icons::DesignIcon::NoteEdit,
+                    format!(
+                        "{} {}",
                         self.formatter.text(Msg::TodayAnnotationsButton),
-                    );
-                    let button = if active {
-                        ui.accent_button("today-annotations-open", density, label)
-                    } else {
-                        ui.button("today-annotations-open", density, label)
-                    };
-                    button.on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_annotations_panel(window, cx);
-                    }))
-                }),
-            )
+                        self.today_annotation_count()
+                    ),
+                );
+                let button = ui.button("today-annotations-open", density, label);
+                button.on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_annotations_panel(window, cx);
+                }))
+            }))
             .children(
                 self.live
                     .as_ref()
@@ -375,19 +471,34 @@ impl AppShell {
                             .child(self.formatter.text(Msg::LocaleUnavailable))
                     }),
             )
-            .children(self.refresh_indicator(ui))
             .children(self.render_calendar(ui, cx))
     }
 
     /// The cells in equal columns: the largest of 6, 3, 2 or 1 columns in which the widest cell
     /// still fits the width the card gives the grid (07 section 2.1).
-    fn render_status(&self, ui: &Widgets<'_>, measure: &TextMeasure<'_>) -> impl IntoElement {
+    fn render_status(
+        &self,
+        ui: &Widgets<'_>,
+        measure: &TextMeasure<'_>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let views: [StatCellView; STAT_CELL_COUNT] = {
-            let mut cells = stat_cells(self.day.summary());
+            let mut cells = stat_cells(&self.today_summary());
+            let switches = self.day.switches_per_hour();
+            #[cfg(feature = "preview")]
+            let switches = if self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.overview.is_some())
+            {
+                self.today_summary().switches_per_hour()
+            } else {
+                switches
+            };
             if let Some(cell) = cells.last_mut() {
-                cell.value = StatValue::SwitchesPerHour(self.day.switches_per_hour());
+                cell.value = StatValue::SwitchesPerHour(switches);
             }
-            cells.map(|cell| self.stat_cell(ui, measure, cell))
+            cells.map(|cell| self.stat_cell(ui, measure, cell, cx))
         };
         let widest = views
             .iter()
@@ -396,12 +507,10 @@ impl AppShell {
             .iter()
             .fold(px(0.), |height, view| height.max(view.height));
         let cells = views.map(|view| view.element.into_any_element());
-        ui.card()
+        div()
             .flex()
             .flex_col()
-            .gap(ui.metrics.space.s)
-            .px(ui.metrics.space.l)
-            .py(ui.metrics.space.m)
+            .gap(ui.metrics.space.m)
             .child(StatGrid::new(
                 cells,
                 widest,
@@ -418,6 +527,7 @@ impl AppShell {
         ui: &Widgets<'_>,
         measure: &TextMeasure<'_>,
         cell: StatCell,
+        cx: &Context<Self>,
     ) -> StatCellView {
         let palette = ui.palette;
         let segments = cell.value.segments(self.formatter);
@@ -430,12 +540,15 @@ impl AppShell {
             f32::from(ui.metrics.density(Density::Compact).icon_size)
         });
         let label = self.formatter.text(cell.label);
-        let width = (value_width + trailing_width).max(measure.width(&label, Ramp::Caption));
+        let width = (value_width + trailing_width)
+            .max(measure.width(&label, Ramp::Body))
+            .max(126. * ui.text_scale.for_gpui());
         // Baseline alignment of mixed sizes can add a few pixels above the tallest line.
         let value_height = segments.iter().fold(px(0.), |height, segment| {
             height.max(ui.line_height(segment.ramp))
         }) + ui.metrics.space.xs;
-        let height = value_height + ui.line_height(Ramp::Caption);
+        let height =
+            value_height + ui.line_height(Ramp::Body) + ui.metrics.space.xs + ui.metrics.space.xxs;
         let value = div()
             .flex()
             .flex_row()
@@ -454,6 +567,9 @@ impl AppShell {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .ramp(ui, segment.ramp)
+                    .when(segment.role == SegmentRole::Unit, |unit| {
+                        unit.font_weight(gpui_kit::FontWeight::NORMAL)
+                    })
                     .tabular_figures()
                     .text_color(color)
                     .child(segment.text)
@@ -464,19 +580,40 @@ impl AppShell {
             .flex_1()
             .min_w(px(0.))
             .overflow_hidden()
-            .child(value.when_some(cell.trailing, |value, icon| {
-                value.child(ui.icon(icon, Density::Compact, palette.text_secondary))
-            }))
+            .pt(ui.metrics.space.xs)
             .child(
                 div()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
-                    .child(label),
-            );
+                    .flex()
+                    .items_center()
+                    .gap(ui.metrics.space.xs)
+                    .ramp(ui, Ramp::Body)
+                    .text_color(if cell.trailing.is_some() {
+                        palette.accent_text
+                    } else {
+                        palette.text_secondary
+                    })
+                    .child(label)
+                    .when_some(cell.trailing, |label, icon| {
+                        label.child(ui.icon(icon, Density::Compact, palette.accent_text))
+                    }),
+            )
+            .child(value);
+        let element = if cell.trailing.is_some() {
+            div().flex_1().min_w(px(0.)).child(
+                element
+                    .id("today-unclassified-stat")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.set_page(super::Page::Rules, cx);
+                        this.rules
+                            .set_active_tab(crate::model::RulesTab::Unclassified);
+                        this.open_unclassified_tab(cx);
+                        cx.notify();
+                    })),
+            )
+        } else {
+            element
+        };
         StatCellView {
             element,
             width,
@@ -509,7 +646,7 @@ mod tests {
     }
 
     #[test]
-    fn duration_values_alternate_numbers_and_units_and_text_values_are_one_run() {
+    fn stat_values_separate_numbers_from_regular_units() {
         let formatter = Formatter::new(quartz_i18n::Language::English);
         let value = StatValue::Duration {
             duration: Duration::from_secs(7 * 3600 + 5 * 60),
@@ -531,6 +668,20 @@ mod tests {
             ]
         );
         let percent = StatValue::Percent(Share::of(Duration::from_secs(1), Duration::from_secs(2)));
-        assert_eq!(percent.segments(formatter).len(), 1);
+        let runs = percent.segments(formatter);
+        assert_eq!(
+            runs.iter().map(|run| run.text.as_str()).collect::<Vec<_>>(),
+            ["50", "%"]
+        );
+        assert_eq!(
+            runs.get(1).map(|run| (run.role, run.ramp)),
+            Some((SegmentRole::Unit, Ramp::BodyLarge))
+        );
+        let runs = StatValue::SwitchesPerHour(3)
+            .segments(Formatter::new(quartz_i18n::Language::SimplifiedChinese));
+        assert_eq!(
+            runs.iter().map(|run| run.text.as_str()).collect::<Vec<_>>(),
+            ["3", "次"]
+        );
     }
 }

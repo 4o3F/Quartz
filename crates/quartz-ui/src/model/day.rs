@@ -389,6 +389,7 @@ impl Day {
 
     /// The first idle span that still needs a label.
     #[must_use]
+    #[cfg(test)]
     pub(crate) fn pending_away(&self) -> Option<&StateBlock> {
         self.states.iter().find(|state| state.is_pending_away())
     }

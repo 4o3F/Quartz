@@ -1,58 +1,18 @@
-//! Pending-away row with inline label buttons (07 section 3).
+//! Pending away intervals and their annotation actions.
 
-use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    assets::IconName, div,
-};
-
-use super::AppShell;
+use super::{AppShell, today::TodayMenu};
 use crate::{
     app::{
         metrics::{Density, Ramp},
         widgets::{ButtonContent, RampExt as _, Widgets},
     },
-    format::{Arg, Msg},
+    format::Msg,
+    model::{MainBlock, PendingAwaySpan, StateKind},
 };
-
-/// How the user can label an away span (07 section 3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum PendingAction {
-    Rest,
-    Meeting,
-    Reading,
-    Dismiss,
-    Other,
-}
-
-impl PendingAction {
-    const ALL: [Self; 5] = [
-        Self::Rest,
-        Self::Meeting,
-        Self::Reading,
-        Self::Dismiss,
-        Self::Other,
-    ];
-
-    const fn label(self) -> Msg {
-        match self {
-            Self::Rest => Msg::PendingRest,
-            Self::Meeting => Msg::PendingMeeting,
-            Self::Reading => Msg::PendingReading,
-            Self::Dismiss => Msg::PendingDismiss,
-            Self::Other => Msg::PendingOther,
-        }
-    }
-
-    const fn element_id(self) -> &'static str {
-        match self {
-            Self::Rest => "pending-rest",
-            Self::Meeting => "pending-meeting",
-            Self::Reading => "pending-reading",
-            Self::Dismiss => "pending-dismiss",
-            Self::Other => "pending-other",
-        }
-    }
-}
+use gpui_kit::{
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    assets::IconName, div, px,
+};
 
 impl AppShell {
     pub(super) fn render_pending(
@@ -60,94 +20,35 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement> {
-        if matches!(self.day.source(), super::DaySource::Live(_)) {
-            let pending = self.day.pending_ranges();
-            if pending.is_empty() {
-                return None;
-            }
-            let rows = pending.iter().enumerate().map(|(index, range)| {
-                let buttons = div().flex().flex_wrap().gap(ui.metrics.space.s).children(
-                    PendingAction::ALL.map(|action| {
-                        let range = *range;
-                        let label = ButtonContent::Label(self.formatter.text(action.label()));
-                        if action == PendingAction::Other
-                            || self.day.utc_range(range.span).is_some_and(|range| {
-                                self.live
-                                    .as_ref()
-                                    .is_some_and(|live| live.actions.contains(range))
-                            })
-                        {
-                            return ui.disabled_button(
-                                action.element_id(),
-                                Density::Compact,
-                                label,
-                            ); // TODO(M4): category picker.
-                        }
-                        ui.button(action.element_id(), Density::Compact, label)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let action = match action {
-                                    PendingAction::Rest => crate::link::AwayAction::Rest,
-                                    PendingAction::Meeting => crate::link::AwayAction::Meeting,
-                                    PendingAction::Reading => crate::link::AwayAction::Reading,
-                                    PendingAction::Dismiss => crate::link::AwayAction::Ignore,
-                                    PendingAction::Other => return,
-                                };
-                                this.annotate(action, range, cx);
-                            }))
-                    }),
-                );
-                let span = range.span;
-                let range_text = format!(
-                    "{} – {}",
-                    self.clock_label(span.start()),
-                    self.clock_label(span.end())
-                );
-                div()
-                    .id(("pending-away", index))
-                    .flex()
-                    .flex_col()
-                    .gap(ui.metrics.space.s)
-                    .child(self.formatter.text_with(
-                        Msg::PendingRange,
-                        &[
-                            Arg::Range.with(&range_text),
-                            Arg::Duration.with(&self.formatter.duration(range.duration)),
-                        ],
-                    ))
-                    .child(buttons)
-            });
-            return Some(
-                ui.card()
-                    .p(ui.metrics.space.l)
-                    .flex()
-                    .flex_col()
-                    .gap(ui.metrics.space.m)
-                    .child(self.formatter.text(Msg::PendingTitle))
-                    .children(rows),
-            );
+        let mut pending = self.day.pending_ranges().to_vec();
+        if matches!(self.day.source(), super::DaySource::Fixture) {
+            pending = self
+                .day
+                .main_track()
+                .iter()
+                .filter_map(|block| match block {
+                    MainBlock::State(state)
+                        if matches!(state.kind, StateKind::Idle { .. } | StateKind::Locked) =>
+                    {
+                        Some(PendingAwaySpan {
+                            span: state.span,
+                            duration: state.span.duration(),
+                        })
+                    }
+                    _ => None,
+                })
+                .collect();
         }
-        let away = self.day.pending_away()?;
-        let space = &ui.metrics.space;
-        let buttons = div()
-            .flex()
-            .flex_row()
-            .gap(space.s)
-            .children(PendingAction::ALL.map(|action| {
-                ui.button(
-                    action.element_id(),
-                    Density::Compact,
-                    ButtonContent::Label(self.formatter.text(action.label())),
-                )
-            }));
+        if pending.is_empty() {
+            return None;
+        }
+        pending.sort_by_key(|range| std::cmp::Reverse(range.span.start()));
         Some(
             ui.card()
                 .flex()
-                .flex_row()
-                .items_center()
-                .gap(space.s)
-                .px(space.l)
-                .py(space.s)
-                .child(ui.icon(IconName::Clock, Density::Compact, ui.palette.text_primary))
+                .flex_col()
+                .gap(ui.metrics.space.s)
+                .p(ui.metrics.space.l)
                 .child(
                     div()
                         .ramp(ui, Ramp::BodyStrong)
@@ -155,18 +56,110 @@ impl AppShell {
                 )
                 .child(
                     div()
-                        .flex_1()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text_with(
-                            Msg::PendingRange,
-                            &[
-                                Arg::Range.with(&away.span.to_string()),
-                                Arg::Duration.with(&self.formatter.duration(away.span.duration())),
-                            ],
-                        )),
+                        .child(self.formatter.text(Msg::PendingDescription)),
                 )
-                .child(buttons),
+                .children(pending.into_iter().enumerate().map(|(index, range)| {
+                    let busy = self.day.utc_range(range.span).is_some_and(|range| {
+                        self.live
+                            .as_ref()
+                            .is_some_and(|live| live.actions.contains(range))
+                    });
+                    let kind = self
+                        .day
+                        .main_track()
+                        .iter()
+                        .find_map(|block| match block {
+                            MainBlock::State(state) if state.span == range.span => Some(state.kind),
+                            _ => None,
+                        })
+                        .unwrap_or(StateKind::Locked);
+                    let caption = format!(
+                        "{} · {}",
+                        self.formatter.duration(range.duration),
+                        self.formatter.state_name(kind)
+                    );
+                    div()
+                        .id(("pending-away", index))
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(ui.metrics.space.s)
+                        .py(ui.metrics.space.xs)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w(px(120.))
+                                .child(div().tabular_figures().child(format!(
+                                    "{} – {}",
+                                    self.clock_label(range.span.start()),
+                                    self.clock_label(range.span.end())
+                                )))
+                                .child(
+                                    div()
+                                        .ramp(ui, Ramp::Caption)
+                                        .text_color(ui.palette.text_secondary)
+                                        .child(caption),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(ui.metrics.space.xs)
+                                .children(
+                                    [
+                                        (Msg::PendingRest, crate::link::AwayAction::Rest),
+                                        (Msg::PendingMeeting, crate::link::AwayAction::Meeting),
+                                        (Msg::PendingReading, crate::link::AwayAction::Reading),
+                                    ]
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(
+                                        |(action_index, (message, action))| {
+                                            let label =
+                                                ButtonContent::Label(self.formatter.text(message));
+                                            let button = if busy {
+                                                ui.disabled_button(
+                                                    format!("pending-{index}-{action_index}"),
+                                                    Density::Compact,
+                                                    label,
+                                                )
+                                            } else {
+                                                ui.button(
+                                                    format!("pending-{index}-{action_index}"),
+                                                    Density::Compact,
+                                                    label,
+                                                )
+                                            };
+                                            button.on_click(cx.listener(move |this, _, _, cx| {
+                                                this.annotate(action, range, cx)
+                                            }))
+                                        },
+                                    ),
+                                )
+                                .child(
+                                    ui.button(
+                                        format!("pending-more-{index}"),
+                                        Density::Compact,
+                                        ButtonContent::Icon(IconName::Ellipsis),
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| {
+                                            this.today_menu = Some(TodayMenu::Away {
+                                                range,
+                                                position: window.mouse_position(),
+                                            });
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                        )
+                })),
         )
     }
 }

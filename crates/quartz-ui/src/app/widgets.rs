@@ -13,7 +13,7 @@ use gpui_kit::{
 use std::sync::Arc;
 
 use super::{
-    icons::{AppAssets, BrandMarkSize, IconVariant},
+    icons::{AppAssets, BrandMarkSize, DesignIcon, IconVariant},
     metrics::{Density, Metrics, Ramp, ShadowColor, ShadowLayer},
     tokens::{ContrastMode, Palette, Tokens},
 };
@@ -62,11 +62,14 @@ pub(crate) enum ButtonContent {
     Label(String),
     Icon(IconName),
     IconLabel(IconName, String),
+    DesignIcon(DesignIcon),
+    DesignIconLabel(DesignIcon, String),
 }
 
 #[derive(Debug)]
 struct ButtonParts {
     icon: Option<IconName>,
+    design_icon: Option<DesignIcon>,
     label: Option<String>,
 }
 impl ButtonContent {
@@ -74,14 +77,27 @@ impl ButtonContent {
         match self {
             Self::Label(label) => ButtonParts {
                 icon: None,
+                design_icon: None,
                 label: Some(label),
             },
             Self::Icon(icon) => ButtonParts {
                 icon: Some(icon),
+                design_icon: None,
                 label: None,
+            },
+            Self::DesignIcon(icon) => ButtonParts {
+                icon: None,
+                design_icon: Some(icon),
+                label: None,
+            },
+            Self::DesignIconLabel(icon, label) => ButtonParts {
+                icon: None,
+                design_icon: Some(icon),
+                label: Some(label),
             },
             Self::IconLabel(icon, label) => ButtonParts {
                 icon: Some(icon),
+                design_icon: None,
                 label: Some(label),
             },
         }
@@ -192,6 +208,13 @@ impl<'a> Widgets<'a> {
     }
 
     /// A themed icon sized for `density` (11 section 7).
+    pub(crate) fn design_icon(&self, icon: DesignIcon, density: Density, color: Hsla) -> Icon {
+        Icon::default()
+            .path(icon.path(density))
+            .size(self.metrics.density(density).icon_size)
+            .text_color(color)
+    }
+
     pub(crate) fn icon(&self, name: IconName, density: Density, color: Hsla) -> Icon {
         self.variant_icon(name, density, color, IconVariant::Regular)
     }

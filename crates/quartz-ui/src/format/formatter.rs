@@ -223,16 +223,6 @@ impl Formatter {
         )
     }
 
-    /// The application switches per hour of the status card.
-    #[must_use]
-    #[cfg(windows)]
-    pub(crate) fn switches(self, per_hour: u64) -> String {
-        self.text_with(
-            Msg::StatSwitchCount,
-            &[Arg::Count.with(&per_hour.to_string())],
-        )
-    }
-
     /// Display name of a category; user names are shown as typed.
     #[must_use]
     pub(crate) fn category_name(self, name: &CategoryName) -> String {
@@ -910,7 +900,7 @@ mod tests {
     #[test]
     fn placeholder_text_inside_a_value_is_not_substituted_again() {
         let label = EN.text_with(
-            Msg::TimelineBlockLabel,
+            Msg::LegendItem,
             &[
                 Arg::Name.with("%{duration} %{name}"),
                 Arg::Duration.with("5m"),

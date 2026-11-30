@@ -115,6 +115,7 @@ pub enum PreviewState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TodayPreviewState {
     Loading,
+    Refreshing,
     EmptyToday,
     EmptyPast,
     Paused,
@@ -209,6 +210,7 @@ impl FromStr for PreviewState {
             "today" => Ok(Self::Today),
             "today-app-details" => Ok(Self::TodayAppDetails),
             "today-websites" => Ok(Self::TodayWebsites),
+            "today-refreshing" => Ok(Self::TodayData(TodayPreviewState::Refreshing)),
             "loading" => Ok(Self::TodayData(TodayPreviewState::Loading)),
             "empty-today" => Ok(Self::TodayData(TodayPreviewState::EmptyToday)),
             "empty-past" => Ok(Self::TodayData(TodayPreviewState::EmptyPast)),
@@ -885,6 +887,7 @@ mod tests {
     fn data_states_and_application_details_are_typed_fixtures() {
         let states = [
             ("loading", TodayPreviewState::Loading),
+            ("today-refreshing", TodayPreviewState::Refreshing),
             ("empty-today", TodayPreviewState::EmptyToday),
             ("empty-past", TodayPreviewState::EmptyPast),
             ("stopped-paused", TodayPreviewState::Paused),

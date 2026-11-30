@@ -51,6 +51,7 @@ pub(crate) struct StateBlock {
 impl StateBlock {
     /// Whether this is an idle span that still needs a label.
     #[must_use]
+    #[cfg(test)]
     pub(crate) const fn is_pending_away(&self) -> bool {
         matches!(
             self.kind,

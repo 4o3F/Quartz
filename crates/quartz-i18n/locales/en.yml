@@ -72,7 +72,7 @@ today.ranking.title:
 today.ranking.apps:
   en: "Apps"
 today.ranking.domains:
-  en: "Domains"
+  en: "Sites"
 today.ranking.documents:
   en: "Documents"
 today.ranking.mixed:
@@ -148,7 +148,7 @@ details.week:
 details.titles:
   en: "Common titles"
 details.why:
-  en: "Why this result"
+  en: "Why “Development”"
 details.today:
   en: "Today"
 details.merged:
@@ -172,7 +172,7 @@ details.no_rule:
 details.action.classify:
   en: "Categorize as…"
 details.action.privacy:
-  en: "Create privacy rule"
+  en: "Create privacy rule…"
 duration.hm:
   en: "%{hours}h %{minutes}m"
 duration.h:
@@ -403,10 +403,10 @@ today.updating:
   en: "Updating…"
 
 today.query_failed.title:
-  en: "Could not load this day"
+  en: "Couldn’t load this day"
 
 today.query_failed.message:
-  en: "Retry to load this day again."
+  en: "The core returned a result Quartz couldn’t read."
 
 today.query_failed.busy:
   en: "The core is handling other queries. Please try again."
@@ -421,13 +421,13 @@ today.empty_today.title:
   en: "No activity recorded today"
 
 today.empty_today.message:
-  en: "Your recorded activity will appear here."
+  en: "Quartz is recording. Your timeline and stats will appear here as you use your PC."
 
 today.empty_past.title:
   en: "No activity recorded on this day"
 
 today.empty_past.message:
-  en: "The core may not have been running, or the records were deleted."
+  en: "Your PC may have been off, or Quartz wasn’t running."
 
 today.resume:
   en: "Resume"
@@ -478,7 +478,7 @@ today.locale_unavailable:
   en: "Regional settings unavailable; times use 24-hour format"
 
 details.intervals:
-  en: "Raw intervals"
+  en: "Segments"
 
 details.failed:
   en: "Couldn’t load details"
@@ -496,7 +496,7 @@ details.unclassified:
   en: "Unclassified"
 
 details.action.delete:
-  en: "Delete related data"
+  en: "Delete this app’s data…"
 
 details.failed_message:
   en: "Could not read details for this selection. Try again."
@@ -1057,7 +1057,7 @@ timeline.mode.pan:
 timeline.mode.select:
   en: "Select"
 timeline.classify.title:
-  en: "Classify as…"
+  en: "Categorize this segment as"
 timeline.classify.other:
   en: "Other…"
 query.progress.days:
@@ -1751,3 +1751,54 @@ selfreg.history_incomplete:
 
 ui.nav.recording_paused:
   en: "Recording paused"
+
+timeline.view:
+  en: "View"
+
+timeline.legend.off:
+  en: "Locked / asleep / core off"
+
+timeline.legend.gap:
+  en: "No foreground / excluded / gap"
+
+timeline.legend.clock:
+  en: "Clock anomaly"
+
+today.write_failed.title:
+  en: "Couldn’t write records"
+
+today.write_failed.body:
+  en: "The core will retry. If this persists, check the logs."
+
+today.pending.description:
+  en: "Idle or locked for 15+ min, not yet labeled"
+
+details.why_category:
+  en: "Why “%{name}”"
+
+timeline.create_annotation:
+  en: "Create annotation"
+
+today.full_date:
+  en: "%{name}, %{value}"
+
+details.action.unavailable:
+  en: "This action is not available yet"
+
+details.segment_count:
+  en: "%{count} total"
+
+details.merged_hint:
+  en: "Identical segments less than 1 min apart are shown merged."
+
+today.paused.body:
+  en: "Paused time won’t appear on the timeline."
+
+today.paused.scheduled:
+  en: "Resumes automatically at %{value}. Paused time won’t appear on the timeline."
+
+duration.unit.switch:
+  en: "×"
+
+timeline.locked_label:
+  en: "Locked"

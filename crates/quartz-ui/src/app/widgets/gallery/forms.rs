@@ -271,7 +271,7 @@ impl Widgets<'_> {
                             },
                             self.gallery_row()
                                 .gap(m.space.s)
-                                .child(self.design_icon(DesignIcon::Keyboard))
+                                .child(self.gallery_design_icon(DesignIcon::Keyboard))
                                 .child("请按热键，Esc 取消"),
                         )
                         .into_any_element(),

@@ -64,14 +64,12 @@ impl RankBar {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RankRowScope {
     Ranking,
-    Websites,
 }
 
 impl RankRowScope {
     const fn id_prefix(self) -> &'static str {
         match self {
             Self::Ranking => "rank",
-            Self::Websites => "website-rank",
         }
     }
 }
@@ -97,7 +95,7 @@ struct RankingTab {
 }
 
 /// Ranking tabs in display order with their element ids.
-const TABS: [RankingTab; 4] = [
+const TABS: [RankingTab; 3] = [
     RankingTab {
         kind: RankingKind::Apps,
         id: "ranking-apps",
@@ -110,10 +108,6 @@ const TABS: [RankingTab; 4] = [
         kind: RankingKind::Documents,
         id: "ranking-documents",
     },
-    RankingTab {
-        kind: RankingKind::Mixed,
-        id: "ranking-mixed",
-    },
 ];
 
 impl AppShell {
@@ -123,7 +117,17 @@ impl AppShell {
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let rows = self.day.ranking(self.ranking);
+        let rows = if self.ranking == RankingKind::Domains
+            && !matches!(self.day.source(), super::DaySource::Fixture)
+        {
+            self.day.websites()
+        } else {
+            self.day.ranking(self.ranking)
+        };
+        #[cfg(feature = "preview")]
+        let preview_rows = super::preview::redesign_rankings(&self.day, self.ranking);
+        #[cfg(feature = "preview")]
+        let rows = preview_rows.as_deref().unwrap_or(rows);
         let shown = || {
             rows.iter()
                 .take(if !matches!(self.day.source(), super::DaySource::Fixture) {
@@ -160,16 +164,11 @@ impl AppShell {
             );
         let tabs = ui.segmented(
             "ranking-tabs",
-            TABS.into_iter()
-                .filter(|tab| {
-                    matches!(self.day.source(), super::DaySource::Fixture)
-                        || matches!(tab.kind, RankingKind::Apps | RankingKind::Documents)
-                })
-                .map(|tab| Segment {
-                    id: tab.id,
-                    label: self.formatter.ranking_tab(tab.kind),
-                    value: tab.kind,
-                }),
+            TABS.into_iter().map(|tab| Segment {
+                id: tab.id,
+                label: self.formatter.ranking_tab(tab.kind),
+                value: tab.kind,
+            }),
             self.ranking,
             |kind| {
                 cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -206,70 +205,13 @@ impl AppShell {
                         div()
                             .flex_auto()
                             .min_w(px(0.))
-                            .ramp(ui, Ramp::Subtitle)
+                            .ramp(ui, Ramp::BodyStrong)
                             .child(self.formatter.text(Msg::RankingTitle)),
                     )
                     .child(tabs),
             )
             .children(truncated_notice)
             .child(content)
-    }
-
-    pub(super) fn render_websites(
-        &self,
-        ui: &Widgets<'_>,
-        frame: &Frame<'_>,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement> {
-        let rows = self.day.websites();
-        if rows.is_empty() {
-            return None;
-        }
-        let longest = rows.iter().map(|row| row.total).max().unwrap_or_default();
-        let durations: Vec<String> = rows
-            .iter()
-            .map(|row| self.formatter.duration(row.total))
-            .collect();
-        let value_width = VALUE_RANGE.select(
-            frame
-                .measure
-                .widths(durations.iter().map(String::as_str), Ramp::Caption),
-        );
-        let list =
-            div()
-                .flex()
-                .flex_col()
-                .children(rows.iter().zip(durations).enumerate().map(
-                    |(index, (row, duration))| {
-                        let cell = RankCell {
-                            scope: RankRowScope::Websites,
-                            index,
-                            duration,
-                            value_width,
-                        };
-                        self.rank_row(ui, row, cell, RankBar::of(row, longest), cx)
-                    },
-                ));
-        let truncated_notice = self
-            .day
-            .ranking_truncated()
-            .then(|| self.render_truncated_notice(ui, Msg::RankingTruncated, rows.len()));
-        Some(
-            ui.card()
-                .flex()
-                .flex_col()
-                .w_full()
-                .gap(ui.metrics.space.s)
-                .p(ui.metrics.space.l)
-                .child(
-                    div()
-                        .min_w(px(0.))
-                        .ramp(ui, Ramp::Subtitle)
-                        .child(self.formatter.text(Msg::WebsitesTitle)),
-                )
-                .children(truncated_notice)
-                .child(list),
-        )
     }
 
     fn render_empty_documents(&self, ui: &Widgets<'_>, cx: &mut Context<Self>) -> Div {
@@ -357,16 +299,16 @@ impl AppShell {
         let row_height = ui.metrics.density(Density::Compact).row_height;
         let subject = row.key.details_subject();
         let selected = subject.is_some() && self.details_subject() == subject;
-        let accent = row
-            .dominant_category()
-            .map_or(palette.text_tertiary, |category| {
-                palette.category(self.day.category(category).color)
-            });
         let icon = match &row.key {
             RankKey::App(app) => IconName::from(self.day.app(*app).glyph),
             RankKey::Domain(_) => IconName::Globe,
             RankKey::Document(_) => IconName::FileText,
         };
+        let icon_color = row
+            .dominant_category()
+            .map_or(palette.text_secondary, |id| {
+                palette.category(self.day.category(id).color)
+            });
         let name = self.formatter.rank_label(&row.label);
         let has_meta =
             row.meta.project.is_some() || row.meta.profile.is_some() || row.meta.app_name.is_some();
@@ -445,7 +387,6 @@ impl AppShell {
                     },
                 ))
             })
-            .child(ui.indicator_bar(accent, row_height))
             .child(
                 div()
                     .flex()
@@ -455,11 +396,11 @@ impl AppShell {
                     .items_center()
                     .gap(space.s)
                     .ml(space.xs)
-                    .child(div().flex_shrink_0().child(ui.icon(
-                        icon,
-                        Density::Compact,
-                        palette.text_secondary,
-                    )))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .child(ui.icon(icon, Density::Compact, icon_color)),
+                    )
                     .child(name_column),
             )
             .child(
@@ -474,7 +415,6 @@ impl AppShell {
                         },
                     )
                     .rounded_full()
-                    .bg(palette.fill_subtle_hover)
                     .child(self.proportion_bar(ui, &bar)),
             )
             .child(

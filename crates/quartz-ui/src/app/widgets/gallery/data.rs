@@ -141,7 +141,7 @@ impl Widgets<'_> {
                             .ml(-m.space.xs)
                             .mr(-m.space.s)
                             .when(index == 1, |body| {
-                                body.child(self.design_icon(DesignIcon::Handle))
+                                body.child(self.gallery_design_icon(DesignIcon::Handle))
                             }),
                     )
                     .child(self.category_mark(
@@ -167,7 +167,7 @@ impl Widgets<'_> {
                                 ControlState::Rest,
                             )
                             .p_0()
-                            .child(self.design_icon(DesignIcon::Edit)),
+                            .child(self.gallery_design_icon(DesignIcon::Edit)),
                         )
                     })
                     .child(self.icon_button(

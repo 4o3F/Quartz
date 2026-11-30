@@ -350,7 +350,7 @@ impl AppShell {
                 .child(header)
                 .children(self.render_today_panel_tabs(ui, cx)),
             content,
-            Some(self.details_actions(ui).into_any_element()),
+            Some(self.details_actions(ui, cx).into_any_element()),
         )
         .track_focus(&self.panel_focus)
         .on_key_down(

@@ -730,6 +730,90 @@
       "style": "filled",
       "file": "TargetArrow-20-filled.svg",
       "source": "assets/Target Arrow/SVG/ic_fluent_target_arrow_20_filled.svg"
+    },
+    {
+      "name": "Hand",
+      "size": 16,
+      "style": "regular",
+      "file": "Hand-16-regular.svg",
+      "source": "assets/Hand Left/SVG/ic_fluent_hand_left_16_regular.svg"
+    },
+    {
+      "name": "Hand",
+      "size": 20,
+      "style": "regular",
+      "file": "Hand-20-regular.svg",
+      "source": "assets/Hand Left/SVG/ic_fluent_hand_left_20_regular.svg"
+    },
+    {
+      "name": "CursorClick",
+      "size": 16,
+      "style": "regular",
+      "file": "CursorClick-16-regular.svg",
+      "source": "assets/Cursor/SVG/ic_fluent_cursor_16_regular.svg"
+    },
+    {
+      "name": "CursorClick",
+      "size": 20,
+      "style": "regular",
+      "file": "CursorClick-20-regular.svg",
+      "source": "assets/Cursor Click/SVG/ic_fluent_cursor_click_20_regular.svg"
+    },
+    {
+      "name": "ZoomOut",
+      "size": 16,
+      "style": "regular",
+      "file": "ZoomOut-16-regular.svg",
+      "source": "assets/Zoom Out/SVG/ic_fluent_zoom_out_16_regular.svg"
+    },
+    {
+      "name": "ZoomOut",
+      "size": 20,
+      "style": "regular",
+      "file": "ZoomOut-20-regular.svg",
+      "source": "assets/Zoom Out/SVG/ic_fluent_zoom_out_20_regular.svg"
+    },
+    {
+      "name": "ZoomIn",
+      "size": 16,
+      "style": "regular",
+      "file": "ZoomIn-16-regular.svg",
+      "source": "assets/Zoom In/SVG/ic_fluent_zoom_in_16_regular.svg"
+    },
+    {
+      "name": "ZoomIn",
+      "size": 20,
+      "style": "regular",
+      "file": "ZoomIn-20-regular.svg",
+      "source": "assets/Zoom In/SVG/ic_fluent_zoom_in_20_regular.svg"
+    },
+    {
+      "name": "NoteEdit",
+      "size": 16,
+      "style": "regular",
+      "file": "NoteEdit-16-regular.svg",
+      "source": "assets/Edit/SVG/ic_fluent_edit_16_regular.svg"
+    },
+    {
+      "name": "NoteEdit",
+      "size": 20,
+      "style": "regular",
+      "file": "NoteEdit-20-regular.svg",
+      "source": "assets/Note Edit/SVG/ic_fluent_note_edit_20_regular.svg"
+    },
+    {
+      "name": "Play",
+      "size": 16,
+      "style": "regular",
+      "file": "Play-16-regular.svg",
+      "source": "assets/Play/SVG/ic_fluent_play_16_regular.svg"
+    },
+    {
+      "name": "Play",
+      "size": 20,
+      "style": "regular",
+      "file": "Play-20-regular.svg",
+      "source": "assets/Play/SVG/ic_fluent_play_20_regular.svg"
     }
   ],
   "custom_icons": [

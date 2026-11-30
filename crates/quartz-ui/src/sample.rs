@@ -61,10 +61,10 @@ const APPS: [SampleApp; 5] = [
     SampleApp {
         id: VS_CODE,
         name: "Visual Studio Code",
-        short_name: "VS Code",
+        short_name: "Visual Studio Code",
         exe: "code.exe",
         glyph: Glyph::Editor,
-        earlier_minutes: [200, 230, 165, 220, 25, 0],
+        earlier_minutes: [210, 260, 0, 300, 120, 50],
         rule: Some(ExeRule {
             id: RuleId::new(1),
             name: "VS Code 算开发",
@@ -96,7 +96,7 @@ const APPS: [SampleApp; 5] = [
     SampleApp {
         id: TERMINAL,
         name: "Windows Terminal",
-        short_name: "终端",
+        short_name: "Windows Terminal",
         exe: "WindowsTerminal.exe",
         glyph: Glyph::Terminal,
         earlier_minutes: [30, 25, 20, 35, 5, 0],
@@ -189,7 +189,6 @@ enum RowSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PreviewRole {
     Details,
-    Hover,
 }
 
 /// A foreground segment description for the mock table.
@@ -314,61 +313,40 @@ fn sample_app(id: AppId) -> &'static SampleApp {
         .expect("rows name sample applications")
 }
 
-fn rows() -> [Row; 27] {
+fn rows() -> [Row; 18] {
     [
-        Row::app(FEISHU, hm(8, 33)..hm(8, 55), "日报 — 飞书").doc("日报"),
-        Row::app(VS_CODE, hm(8, 55)..hm(9, 15), "main.rs — quartz")
-            .doc("main.rs")
-            .merged(4),
-        Row::site("docs.rs", hm(9, 15)..hm(9, 20), "gpui — Rust"),
-        Row::app(VS_CODE, hm(9, 20)..hm(10, 5), "timeline.rs — quartz")
-            .doc("timeline.rs")
-            .merged(7),
-        Row::app(TERMINAL, hm(10, 5)..hm(10, 10), "cargo build"),
-        Row::app(VS_CODE, hm(10, 10)..hm(10, 40), "app.rs — quartz")
-            .doc("app.rs")
-            .merged(5),
-        Row::app(WECHAT, hm(10, 40)..hm(10, 50), "产品群"),
-        Row::site("zhihu.com", hm(10, 50)..hm(11, 0), "热门问题 — 知乎"),
-        Row::app(VS_CODE, hm(11, 0)..hm(11, 45), "main.rs — quartz")
-            .doc("main.rs")
-            .merged(6),
-        Row::app(FEISHU, hm(11, 45)..hm(11, 50), "站会纪要").doc("站会纪要"),
-        Row::app(VS_CODE, hm(11, 50)..hm(12, 0), "07-ui.md — Quartz").doc("07-ui.md"),
-        Row::app(FEISHU, hm(13, 20)..hm(13, 35), "站会").doc("站会纪要"),
-        Row::site(
-            "news.ycombinator.com",
-            hm(13, 35)..hm(13, 40),
-            "Hacker News",
-        ),
-        Row::site("intranet.example", hm(13, 40)..hm(13, 55), "内部系统").unmatched(),
-        Row::site("blog.rust-lang.org", hm(13, 55)..hm(14, 0), "Rust 博客"),
-        Row::app(VS_CODE, hm(14, 0)..hm(14, 50), "timeline.rs — quartz")
-            .doc("timeline.rs")
-            .merged(8),
-        Row::site(
-            "github.com",
-            hm(14, 50)..hm(14, 55),
-            "Pull requests · 4o3F/Quartz",
-        )
-        .opens(PreviewRole::Hover),
-        Row::app(VS_CODE, hm(14, 55)..hm(15, 5), "app.rs — quartz").doc("app.rs"),
-        Row::site("bilibili.com", hm(15, 5)..hm(15, 12), "哔哩哔哩"),
-        Row::site("bilibili.com", hm(15, 32)..hm(15, 50), "哔哩哔哩"),
-        Row::app(WECHAT, hm(15, 50)..hm(15, 55), "产品群"),
-        Row::site("blog.rust-lang.org", hm(15, 55)..hm(16, 5), "Rust 博客"),
-        Row::site("youtube.com", hm(16, 5)..hm(16, 20), "YouTube"),
-        Row::app(WECHAT, hm(16, 20)..hm(16, 35), "产品群"),
+        Row::app(FEISHU, hm(9, 0)..hm(9, 10), "项目群 · Quartz"),
         Row::app(
             VS_CODE,
-            hm(16, 35)..hm(17, 10),
-            "main.rs — quartz — Visual Studio Code",
+            hm(9, 10)..hm(10, 55),
+            "timeline.rs — quartz — Visual Studio Code",
         )
-        .doc("main.rs")
-        .merged(9)
+        .doc("timeline.rs — quartz")
+        .merged(4)
         .opens(PreviewRole::Details),
-        Row::app(TERMINAL, hm(17, 10)..hm(17, 15), "cargo test"),
-        Row::app(FEISHU, hm(18, 20)..hm(18, 45), "评审 — 飞书").doc("评审"),
+        Row::site("github.com", hm(10, 55)..hm(11, 6), "github.com"),
+        Row::app(WECHAT, hm(11, 6)..hm(11, 7), "微信"),
+        Row::app(VS_CODE, hm(11, 7)..hm(11, 50), "main.rs — quartz").doc("main.rs — quartz"),
+        Row::app(TERMINAL, hm(11, 50)..hm(11, 58), "Windows Terminal"),
+        Row::site("news.ycombinator.com", hm(11, 58)..hm(12, 8), "浏览"),
+        Row::site("bilibili.com", hm(12, 52)..hm(13, 20), "bilibili.com"),
+        Row::app(FEISHU, hm(13, 22)..hm(13, 58), "周会纪要 · 11月16日").doc("周会纪要 · 11月16日"),
+        Row::app(
+            VS_CODE,
+            hm(13, 58)..hm(14, 41),
+            "timeline.rs — quartz — Visual Studio Code",
+        )
+        .doc("timeline.rs — quartz"),
+        Row::app(WECHAT, hm(14, 41)..hm(14, 42), "微信"),
+        Row::site("docs.rs", hm(14, 42)..hm(14, 54), "docs.rs"),
+        Row::app(VS_CODE, hm(14, 54)..hm(15, 12), "main.rs — quartz").doc("main.rs — quartz"),
+        Row::app(FEISHU, hm(15, 32)..hm(15, 53), "飞书"),
+        Row::site("news.ycombinator.com", hm(15, 53)..hm(16, 12), "浏览"),
+        Row::app(VS_CODE, hm(16, 12)..hm(16, 27), "quartz-rules.toml")
+            .doc("quartz-rules.toml")
+            .unmatched(),
+        Row::app(VS_CODE, hm(16, 37)..hm(16, 58), "main.rs — quartz").doc("main.rs — quartz"),
+        Row::app(WECHAT, hm(16, 58)..hm(17, 0), "微信"),
     ]
 }
 
@@ -429,7 +407,8 @@ fn states() -> Vec<StateBlock> {
         clock: ClockAnomaly::None,
     };
     vec![
-        state(hm(12, 0)..hm(13, 20), StateKind::Locked),
+        state(hm(12, 8)..hm(12, 52), StateKind::Locked),
+        state(hm(13, 20)..hm(13, 22), StateKind::NoForeground),
         state(
             hm(15, 12)..hm(15, 32),
             StateKind::Idle {
@@ -437,7 +416,7 @@ fn states() -> Vec<StateBlock> {
                 away: AwayLabel::Pending,
             },
         ),
-        state(hm(17, 15)..hm(18, 20), StateKind::Excluded),
+        state(hm(16, 27)..hm(16, 37), StateKind::CollectionGap),
     ]
 }
 
@@ -456,8 +435,10 @@ impl SampleDay {
             .map(|(row, id)| {
                 let id = SegmentId::new(id);
                 match row.role {
-                    Some(PreviewRole::Details) => details_segment = Some(id),
-                    Some(PreviewRole::Hover) => hover_segment = Some(id),
+                    Some(PreviewRole::Details) => {
+                        details_segment = Some(id);
+                        hover_segment = Some(id);
+                    }
                     None => {}
                 }
                 row.segment(id)
@@ -514,12 +495,12 @@ mod tests {
             .day
             .segment(sample.details_segment)
             .expect("details segment exists");
-        assert_eq!(details.span.start(), hm(16, 35));
+        assert_eq!(details.span.start(), hm(9, 10));
         let hover = sample
             .day
             .segment(sample.hover_segment)
             .expect("hover segment exists");
-        assert_eq!(hover.domain.as_deref(), Some("github.com"));
+        assert_eq!(hover.span.start(), hm(9, 10));
     }
 
     #[test]

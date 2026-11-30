@@ -370,11 +370,15 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     range: RangeChoice,
     hover: Option<Hover>,
     plot_origin_x: Option<f32>,
+    plot_origin_y: Option<Pixels>,
     plot_width: Option<f32>,
     drag_mode: timeline::TimelineDragMode,
     pan: Option<timeline::PanGesture>,
     range_select: Option<crate::timeline_scale::RangeSelectGesture>,
     segment_menu: Option<timeline::SegmentContextMenu>,
+    today_menu: Option<today::TodayMenu>,
+    selected_range: Option<crate::link::UtcRange>,
+    selection_inputs: Option<timeline::SelectionInputs>,
 }
 
 impl AppShell {
@@ -471,11 +475,15 @@ impl AppShell {
             range: init.range,
             hover: None,
             plot_origin_x: None,
+            plot_origin_y: None,
             plot_width: None,
             drag_mode: timeline::TimelineDragMode::default(),
             pan: None,
             range_select: None,
             segment_menu: None,
+            today_menu: None,
+            selected_range: None,
+            selection_inputs: None,
         }
     }
 
@@ -711,6 +719,7 @@ impl Render for AppShell {
         self.sync_rule_import_input_if_needed(window, cx);
         self.sync_unclassified_search_input_if_needed(window, cx);
         self.sync_annotation_inputs_if_needed(window, cx);
+        self.sync_selection_inputs(window, cx);
         self.sync_settings_selects_if_needed(window, cx);
         self.sync_adjudication(window, cx);
         self.sync_selfreg_inputs(window, cx);
@@ -921,6 +930,7 @@ impl Render for AppShell {
             .children(overlay.map(|panel| deferred(self.overlay_layer(&ui, layout.nav, panel, cx))))
             .children(tooltip.map(deferred))
             .children(segment_menu.map(deferred))
+            .children(self.render_today_menu(&ui, cx).map(deferred))
             .children(self.render_source_dialog(&ui, cx).map(deferred))
     }
 }

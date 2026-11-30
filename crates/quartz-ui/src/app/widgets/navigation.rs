@@ -15,6 +15,7 @@ pub(crate) struct SegmentOptions {
     pub(crate) density: Density,
     pub(crate) state: ControlState,
     pub(crate) hover_index: Option<usize>,
+    pub(crate) icons: &'static [super::DesignIcon],
 }
 impl Default for SegmentOptions {
     fn default() -> Self {
@@ -22,6 +23,7 @@ impl Default for SegmentOptions {
             density: Density::Standard,
             state: ControlState::Rest,
             hover_index: None,
+            icons: &[],
         }
     }
 }
@@ -144,6 +146,21 @@ impl Widgets<'_> {
                 })
                 .when(state != ControlState::Disabled, |body| {
                     body.on_click(make(item.value))
+                })
+                .when_some(options.icons.get(index), |body, icon| {
+                    body.child(self.design_icon(
+                        *icon,
+                        options.density,
+                        if state == ControlState::Disabled {
+                            p.text_disabled
+                        } else if high {
+                            p.text_on_accent
+                        } else if selected {
+                            p.text_primary
+                        } else {
+                            p.text_secondary
+                        },
+                    ))
                 })
                 .child(item.label);
             self.control(body, state)

@@ -47,7 +47,7 @@ pub(crate) use day::{Day, DaySource};
 pub(crate) use day::{DayParts, EARLIER_DAYS, EarlierDays};
 pub(crate) use details::DetailsSubject;
 #[cfg(windows)]
-pub(crate) use details::{BarDay, Details, IntervalCard};
+pub(crate) use details::{BarDay, Details};
 #[cfg(windows)]
 pub(crate) use palette::PaletteSlotMap;
 pub(crate) use palette::{CategoryColor, PaletteSlot};
@@ -95,7 +95,7 @@ pub(crate) use settings::{
     browser_host_presentation, max_deletable_date,
 };
 pub(crate) use state::{AwayLabel, ClockAnomaly, StateBlock, StateKind};
-pub(crate) use summary::{DaySummary, HourlyBar, Share};
+pub(crate) use summary::{CategoryTotal, DaySummary, HourlyBar, Share};
 pub(crate) use time::{
     MILLIS_PER_SECOND, MINUTES_PER_HOUR, SECONDS_PER_MINUTE, TimeOfDay, TimeSpan,
 };

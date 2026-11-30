@@ -328,6 +328,9 @@ impl Widgets<'_> {
                         .flex_shrink_0(),
                 )
             })
+            .when_some(parts.design_icon, |body, icon| {
+                body.child(self.design_icon(icon, density, foreground))
+            })
             .when_some(
                 parts.label.filter(|label| !label.is_empty()),
                 |body, label| body.child(div().min_w(px(0.)).truncate().child(label)),
