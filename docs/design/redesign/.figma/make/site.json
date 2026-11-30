@@ -1,0 +1,10 @@
+{
+  "description": "A Windows time-tracking app that records your activities and enforces self-discipline through user-driven protocols, with no data leaving your computer.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

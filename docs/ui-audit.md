@@ -125,7 +125,7 @@
    - Mica 背景与浅色、深色、高对比主题。
 7. **交付形式**：Figma 定稿后导出令牌（间距、宽度、面板尺寸）和组件规格。实现时把页面骨架和组件下沉到 `app/widgets.rs`（或新的 `app/layout.rs`），各页面只做组合，并补齐自控页的预览场景，以便截图回归。
 
-重设计说明见 [design/redesign-brief.md](design/redesign-brief.md)。
+重设计说明见 [design/redesign-brief.md](design/redesign-brief.md)。设计稿已于 2026-11-30 交付，实施计划见 [design/redesign/README.md](design/redesign/README.md)。
 
 ## 5. 截图清单
 

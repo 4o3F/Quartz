@@ -1,0 +1,300 @@
+/*
+ * Quartz design tokens — names follow spec §4 (dots become dashes: text.primary -> --text-primary).
+ * Every value used by components comes from this file. Scope: .q-root[data-theme].
+ * --ts is the Windows "text size" factor (1 = 100%, 2 = 200%); all type tokens multiply by it.
+ */
+
+.q-root {
+  /* Typography (§4.3). Sizes and line heights in px, multiplied by --ts at use site. */
+  --font-text: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+  --font-small: 'Segoe UI Variable Small', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, 'SF Mono', ui-monospace, monospace;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+
+  --type-caption-size: 12px;
+  --type-caption-line: 16px;
+  --type-body-size: 14px;
+  --type-body-line: 20px;
+  --type-body-large-size: 18px;
+  --type-body-large-line: 24px;
+  --type-subtitle-size: 20px;
+  --type-subtitle-line: 28px;
+  --type-title-size: 28px;
+  --type-title-line: 36px;
+
+  /* Spacing — 4 px grid (§4.4) */
+  --space-xxs: 2px;
+  --space-xs: 4px;
+  --space-s: 8px;
+  --space-m: 12px;
+  --space-l: 16px;
+  --space-xl: 20px;
+  --space-xxl: 24px;
+  --space-xxxl: 32px;
+
+  /* Layout rhythm (site-wide, see Design notes for rationale) */
+  --page-margin-x: var(--space-xxl);
+  --page-margin-top: var(--space-xxxl);
+  --page-margin-bottom: var(--space-xxxl);
+  --section-gap: var(--space-xxl);
+  --card-padding: var(--space-l);
+  --card-gap: var(--space-m);
+  --card-inner-gap: var(--space-m);
+
+  /* Radius */
+  --radius-control: 4px;
+  --radius-card: 8px;
+  --radius-overlay: 8px;
+  --radius-narrow: 2px;
+
+  /* Density */
+  --control-h-standard: 32px;
+  --control-h-compact: 24px;
+  --row-h-standard: 40px;
+  --row-h-compact: 32px;
+
+  /* Window (§4.5) */
+  --titlebar-h: 32px;
+  --sidebar-w: 240px;
+  --sidebar-w-collapsed: 48px;
+  --panel-w: 360px;
+  --content-max: 1200px;
+  --nav-indicator-w: 3px;
+  --nav-indicator-h: 16px;
+
+  /* Motion (§4.6) */
+  --motion-hover: 83ms;
+  --motion-fade: 167ms;
+  --motion-slide: 250ms;
+  --ease-standard: cubic-bezier(0, 0, 0, 1);
+
+  --ts: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .q-root {
+    --motion-hover: 0ms;
+    --motion-fade: 0ms;
+    --motion-slide: 0ms;
+  }
+}
+
+/* ---------- Light ---------- */
+.q-root[data-theme='light'] {
+  color-scheme: light;
+  --text-primary: #000000e4;
+  --text-secondary: #0000009e;
+  --text-tertiary: #00000072;
+  --text-disabled: #0000005c;
+  --text-on-accent: #ffffff;
+
+  --fill-control: #ffffffb3;
+  --fill-control-hover: #f9f9f980;
+  --fill-control-pressed: #f9f9f94d;
+  --fill-control-disabled: #f9f9f94d;
+  --fill-subtle-hover: #00000009;
+  --fill-subtle-pressed: #00000006;
+  --fill-layer: #ffffff80;
+  --fill-card: #ffffffb3;
+  --fill-card-secondary: #f6f6f680;
+  --fill-smoke: #0000004d;
+
+  --bg-base: #f3f3f3;
+  --bg-secondary: #eeeeee;
+  --bg-tertiary: #f9f9f9;
+  --bg-flyout: #ffffff;
+
+  --stroke-control: #0000000f;
+  --stroke-control-strong: #00000029;
+  --stroke-focus-outer: #000000e4;
+  --stroke-focus-inner: #ffffffb3;
+  --stroke-card: #0000000f;
+  --stroke-divider: #0000000f;
+  --stroke-surface: #75757566;
+
+  --status-success: #0f7b0f;
+  --status-success-bg: #dff6dd;
+  --status-caution: #9d5d00;
+  --status-caution-bg: #fff4ce;
+  --status-critical: #c42b1c;
+  --status-critical-bg: #fde7e9;
+  --status-neutral: #00000072;
+
+  --accent-fill: #005fb8;
+  --accent-text: #003e92;
+  --accent-fill-hover: #005fb8e6;
+  /* Added tokens (documented in Tokens page) */
+  --accent-fill-pressed: #005fb8cc;
+  --accent-fill-disabled: #00000037;
+  --accent-fill-subtle: #005fb81a;
+
+  --cat-1: #6929c4;
+  --cat-2: #1192e8;
+  --cat-3: #005d5d;
+  --cat-4: #9f1853;
+  --cat-5: #fa4d56;
+  --cat-6: #520408;
+  --cat-7: #198038;
+  --cat-8: #002d9c;
+  --cat-9: #ee5296;
+  --cat-10: #b28600;
+  --cat-11: #009d9a;
+  --cat-12: #012749;
+  --cat-13: #8a3800;
+  --cat-14: #a56eff;
+  --cat-neutral: var(--status-neutral);
+
+  --shadow-a: rgba(0, 0, 0, 0.12);
+  --shadow-k: rgba(0, 0, 0, 0.14);
+}
+
+/* ---------- Dark ---------- */
+.q-root[data-theme='dark'] {
+  color-scheme: dark;
+  --text-primary: #ffffff;
+  --text-secondary: #ffffffc5;
+  --text-tertiary: #ffffff87;
+  --text-disabled: #ffffff5d;
+  --text-on-accent: #000000;
+
+  --fill-control: #ffffff0f;
+  --fill-control-hover: #ffffff15;
+  --fill-control-pressed: #ffffff08;
+  --fill-control-disabled: #ffffff0b;
+  --fill-subtle-hover: #ffffff0f;
+  --fill-subtle-pressed: #ffffff0a;
+  --fill-layer: #3a3a3a4c;
+  --fill-card: #ffffff0d;
+  --fill-card-secondary: #ffffff08;
+  --fill-smoke: #0000004d;
+
+  --bg-base: #202020;
+  --bg-secondary: #1c1c1c;
+  --bg-tertiary: #282828;
+  --bg-flyout: #2c2c2c;
+
+  --stroke-control: #ffffff12;
+  --stroke-control-strong: #ffffff18;
+  --stroke-focus-outer: #ffffff;
+  --stroke-focus-inner: #000000b3;
+  --stroke-card: #00000019;
+  --stroke-divider: #ffffff15;
+  --stroke-surface: #75757566;
+
+  --status-success: #6ccb5f;
+  --status-success-bg: #393d1b;
+  --status-caution: #fce100;
+  --status-caution-bg: #433519;
+  --status-critical: #ff99a4;
+  --status-critical-bg: #442726;
+  --status-neutral: #ffffff8b;
+
+  --accent-fill: #60cdff;
+  --accent-text: #99ebff;
+  --accent-fill-hover: #60cdffe6;
+  --accent-fill-pressed: #60cdffcc;
+  --accent-fill-disabled: #ffffff28;
+  --accent-fill-subtle: #60cdff1f;
+
+  --cat-1: #8a3ffc;
+  --cat-2: #33b1ff;
+  --cat-3: #007d79;
+  --cat-4: #ff7eb6;
+  --cat-5: #fa4d56;
+  --cat-6: #fff1f1;
+  --cat-7: #6fdc8c;
+  --cat-8: #4589ff;
+  --cat-9: #d02670;
+  --cat-10: #d2a106;
+  --cat-11: #08bdba;
+  --cat-12: #bae6ff;
+  --cat-13: #ba4e00;
+  --cat-14: #d4bbff;
+  --cat-neutral: var(--status-neutral);
+
+  --shadow-a: rgba(0, 0, 0, 0.24);
+  --shadow-k: rgba(0, 0, 0, 0.28);
+}
+
+/*
+ * ---------- High contrast ----------
+ * Only Windows system colors. Values shown are the "Aquatic" theme; each line names the
+ * system color the implementation must read at runtime.
+ */
+.q-root[data-theme='hc'] {
+  color-scheme: dark;
+  --hc-canvas: #202020; /* Window / Canvas */
+  --hc-text: #ffffff; /* WindowText / CanvasText */
+  --hc-highlight: #8ee3f0; /* Highlight */
+  --hc-highlight-text: #263b50; /* HighlightText */
+  --hc-link: #75e9fc; /* HotLight / LinkText */
+  --hc-gray: #a6a6a6; /* GrayText */
+
+  --text-primary: var(--hc-text);
+  --text-secondary: var(--hc-text);
+  --text-tertiary: var(--hc-text);
+  --text-disabled: var(--hc-gray);
+  --text-on-accent: var(--hc-highlight-text);
+  --fill-control: var(--hc-canvas);
+  --fill-control-hover: var(--hc-canvas);
+  --fill-control-pressed: var(--hc-canvas);
+  --fill-control-disabled: var(--hc-canvas);
+  --fill-subtle-hover: transparent;
+  --fill-subtle-pressed: transparent;
+  --fill-layer: var(--hc-canvas);
+  --fill-card: var(--hc-canvas);
+  --fill-card-secondary: var(--hc-canvas);
+  --fill-smoke: #000000b3;
+  --bg-base: var(--hc-canvas);
+  --bg-secondary: var(--hc-canvas);
+  --bg-tertiary: var(--hc-canvas);
+  --bg-flyout: var(--hc-canvas);
+  --stroke-control: var(--hc-text);
+  --stroke-control-strong: var(--hc-text);
+  --stroke-focus-outer: var(--hc-text);
+  --stroke-focus-inner: var(--hc-canvas);
+  --stroke-card: var(--hc-text);
+  --stroke-divider: var(--hc-text);
+  --stroke-surface: var(--hc-text);
+  --status-success: var(--hc-text);
+  --status-success-bg: var(--hc-canvas);
+  --status-caution: var(--hc-text);
+  --status-caution-bg: var(--hc-canvas);
+  --status-critical: var(--hc-text);
+  --status-critical-bg: var(--hc-canvas);
+  --status-neutral: var(--hc-text);
+  --accent-fill: var(--hc-highlight);
+  --accent-text: var(--hc-link);
+  --accent-fill-hover: var(--hc-highlight);
+  --accent-fill-pressed: var(--hc-highlight);
+  --accent-fill-disabled: var(--hc-gray);
+  --accent-fill-subtle: var(--hc-canvas);
+  --cat-1: var(--hc-text);
+  --cat-2: var(--hc-text);
+  --cat-3: var(--hc-text);
+  --cat-4: var(--hc-text);
+  --cat-5: var(--hc-text);
+  --cat-6: var(--hc-text);
+  --cat-7: var(--hc-text);
+  --cat-8: var(--hc-text);
+  --cat-9: var(--hc-text);
+  --cat-10: var(--hc-text);
+  --cat-11: var(--hc-text);
+  --cat-12: var(--hc-text);
+  --cat-13: var(--hc-text);
+  --cat-14: var(--hc-text);
+  --cat-neutral: var(--hc-gray);
+  --shadow-a: transparent;
+  --shadow-k: transparent;
+}
+
+/* Shadows (§4.6) — composed from per-theme A/K */
+.q-root {
+  --shadow-2: 0 0 2px var(--shadow-a), 0 1px 2px var(--shadow-k);
+  --shadow-8: 0 0 2px var(--shadow-a), 0 4px 8px var(--shadow-k);
+  --shadow-16: 0 0 2px var(--shadow-a), 0 8px 16px var(--shadow-k);
+  --shadow-28: 0 0 8px var(--shadow-a), 0 14px 28px var(--shadow-k);
+  --shadow-64: 0 0 8px var(--shadow-a), 0 32px 64px var(--shadow-k);
+}
