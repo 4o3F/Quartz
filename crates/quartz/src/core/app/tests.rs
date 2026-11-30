@@ -77,9 +77,7 @@ mod selfreg_wiring {
     fn runtime(mode: Enablement) -> RuntimeFixture {
         let directory = tempfile::tempdir().expect("data directory");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
-        if mode == Enablement::Enabled {
-            store.set_selfreg_enabled(mode).expect("enable");
-        }
+        store.set_selfreg_enabled(mode).expect("selfreg mode");
         drop(store);
         start(directory)
     }

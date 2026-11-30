@@ -154,7 +154,10 @@ impl SelfregPublication {
     fn disabled(version: i64) -> Self {
         Self {
             review: None,
-            settings: Default::default(),
+            settings: quartz_protocol::SelfregSettings {
+                enabled: quartz_protocol::SelfregEnabled::Disabled,
+                ..Default::default()
+            },
             version,
             snapshot: None,
             pending_count: 0,

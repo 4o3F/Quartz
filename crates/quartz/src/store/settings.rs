@@ -131,7 +131,7 @@ pub(crate) const DEFAULT_DAY_START_OFFSET_MIN: i64 = DayStartOffset::MIDNIGHT.mi
 pub(crate) const MAX_DAY_START_OFFSET_MIN: i64 = DayStartOffset::MAX_MINUTES;
 impl Settings<'_> {
     pub(super) fn selfreg_enabled(&mut self) -> Result<bool, AccessSettingError> {
-        Ok(self.get(SettingKey::SelfregEnabled)?.unwrap_or(false))
+        Ok(self.get(SettingKey::SelfregEnabled)?.unwrap_or(true))
     }
 
     fn selfreg(&mut self) -> Result<quartz_protocol::SelfregSettings, AccessSettingError> {

@@ -458,8 +458,13 @@ impl Fixture {
 }
 
 #[test]
-fn disabled_by_default_does_not_create_protocol_data() {
+fn enabled_by_default_and_disabled_does_not_create_protocol_data() {
     let mut fixture = Fixture::new();
+    assert!(crate::store::selfreg::enabled(&mut fixture.connection).expect("default"));
+    fixture
+        .connection
+        .batch_execute("INSERT INTO settings(key,value) VALUES('selfreg.enabled','false');")
+        .expect("disable");
     let request = fixture.request(ctdp::UserAction::CreateChain(chain(1)));
     let before = fixture.service.snapshot().expect("snapshot");
     assert!(matches!(

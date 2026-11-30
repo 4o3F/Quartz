@@ -301,8 +301,9 @@ pub struct SettingsGetRequest {}
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "bool", into = "bool")]
 pub enum SelfregEnabled {
-    Enabled,
+    /// Default since 2026-11-29: the protocol is on unless the user turns it off.
     #[default]
+    Enabled,
     Disabled,
 }
 impl From<bool> for SelfregEnabled {
