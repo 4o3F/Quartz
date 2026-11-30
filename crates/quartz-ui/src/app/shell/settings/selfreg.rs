@@ -5,7 +5,7 @@ use crate::{
         widgets::{ButtonContent, RampExt as _, Widgets},
     },
     format::{Arg, Msg},
-    link::{Link, LoadDataError, RequestCoreError},
+    link::{Link, LoadDataError, LoadDataErrorCode, RequestCoreError},
     model::selfreg::settings::{
         SelfregSettingsCard, SourceAction, SourceDialog, binding_label, capture_binding,
     },
@@ -116,7 +116,7 @@ impl AppShell {
                     Err(error) => {
                         this.selfreg.loading = false;
                         this.selfreg.error = Some(error.code());
-                        this.selfreg_settings.error = Some(error);
+                        this.selfreg_settings_write_error(error, cx);
                     }
                 }
                 cx.notify();
@@ -185,6 +185,7 @@ impl AppShell {
                         if sources.version >= this.selfreg_settings.source_version {
                             this.selfreg_settings.source_version = sources.version;
                             this.selfreg_settings.sources = sources.sources;
+                            this.selfreg_settings.conflicted = false;
                         }
                         this.selfreg.apply_chains(chains);
                     }
@@ -214,7 +215,10 @@ impl AppShell {
             values.enabled = snapshot.enabled.into();
         }
         if !snapshot.enabled {
-            self.selfreg_settings.close_dialog();
+            self.selfreg_settings.conflicted = false;
+            self.selfreg_settings.force_close_dialog();
+            self.selfreg_inputs.name = None;
+            self.selfreg_inputs.rate = None;
             self.selfreg_settings.capture = None;
             self.selfreg_settings.sources.clear();
             self.selfreg_inputs.data_generation =
@@ -228,12 +232,23 @@ impl AppShell {
     }
     pub(crate) fn selfreg_conflict(&mut self, cx: &mut Context<Self>) {
         self.selfreg.version_conflict();
-        self.selfreg_settings.conflicted = true;
         self.load_selfreg_data(cx);
         if self.page == super::super::Page::SelfReg {
             self.open_selfreg_page(cx);
         }
         cx.notify();
+    }
+    fn selfreg_settings_write_error(&mut self, error: LoadDataError, cx: &mut Context<Self>) {
+        if matches!(
+            error.code(),
+            LoadDataErrorCode::Protocol(
+                wire::ErrorKind::VersionConflict { .. } | wire::ErrorKind::SelfregStale { .. }
+            )
+        ) {
+            self.selfreg_settings.conflicted = true;
+            self.load_selfreg_data(cx);
+        }
+        self.selfreg_settings.error = Some(error);
     }
     pub(in crate::app::shell) fn handle_selfreg_key(
         &mut self,
@@ -333,7 +348,7 @@ impl AppShell {
                 this.selfreg_settings.saving = false;
                 match result {
                     Ok(response) => this.selfreg_settings.apply_secret(response, epoch),
-                    Err(error) => this.selfreg_settings.error = Some(error),
+                    Err(error) => this.selfreg_settings_write_error(error, cx),
                 }
                 cx.notify();
             });
@@ -423,7 +438,7 @@ impl AppShell {
                             this.close_source_dialog(cx);
                         }
                     }
-                    Err(error) => this.selfreg_settings.error = Some(error),
+                    Err(error) => this.selfreg_settings_write_error(error, cx),
                 }
                 cx.notify();
             });

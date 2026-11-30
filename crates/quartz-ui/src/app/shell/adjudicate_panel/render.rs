@@ -330,18 +330,19 @@ impl AppShell {
             );
             let allow = ButtonContent::Label(self.formatter.text(Msg::AdjudicateAllow));
             let fail = ButtonContent::Label(self.formatter.text(Msg::AdjudicateFail));
-            let allow = if ready.can_allow(selfreg::now()) {
+            let allow = if self.selfreg_write_ready() && ready.can_allow(selfreg::now()) {
                 ui.button("adjudicate-allow", Density::Standard, allow)
                     .on_click(cx.listener(|this, _, _, cx| this.allow_review(cx)))
             } else {
                 ui.disabled_button("adjudicate-allow", Density::Standard, allow)
             };
-            let fail = if ready.model.submission == Submission::Editing {
-                ui.button("adjudicate-fail", Density::Standard, fail)
-                    .on_click(cx.listener(|this, _, _, cx| this.fail_review(cx)))
-            } else {
-                ui.disabled_button("adjudicate-fail", Density::Standard, fail)
-            };
+            let fail =
+                if self.selfreg_write_ready() && ready.model.submission == Submission::Editing {
+                    ui.button("adjudicate-fail", Density::Standard, fail)
+                        .on_click(cx.listener(|this, _, _, cx| this.fail_review(cx)))
+                } else {
+                    ui.disabled_button("adjudicate-fail", Density::Standard, fail)
+                };
             footer = footer.child(
                 div()
                     .flex()

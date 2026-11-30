@@ -637,6 +637,87 @@ fn precedent_text_limit_applies_to_text_and_machine_writes() {
 }
 
 #[test]
+fn precedent_text_bytes_are_bounded_per_chain_generation() {
+    let mut fixture = Fixture::new();
+    fixture.setup_running();
+    for index in 0..33 {
+        let target = fixture.report(3 + index * 2);
+        let text = char::from_u32(0x1f600 + index as u32)
+            .expect("Unicode character")
+            .to_string()
+            .repeat(if index == 32 { 1536 } else { 2000 });
+        fixture.send(
+            ctdp::UserAction::JudgeAllow {
+                target,
+                precedent: ctdp::PrecedentChoice::New(ctdp::Precedent {
+                    id: ctdp::PrecedentId::new(uuid(1000 + index as u64)),
+                    text,
+                    machine_condition: None,
+                }),
+            },
+            4 + index * 2,
+        );
+    }
+    let target = fixture.report(70);
+    let before = fixture.service.snapshot().expect("snapshot");
+    let bytes: usize = before
+        .ctdp
+        .precedents(&object(1))
+        .expect("precedents")
+        .iter()
+        .map(|record| record.precedent.text.len())
+        .sum();
+    assert_eq!(bytes, 256 * 1024);
+    for machine in [false, true] {
+        let mut request = fixture.request(ctdp::UserAction::JudgeAllow {
+            target: target.clone(),
+            precedent: ctdp::PrecedentChoice::New(ctdp::Precedent {
+                id: ctdp::PrecedentId::new(uuid(900)),
+                text: "界".into(),
+                machine_condition: None,
+            }),
+        });
+        if machine {
+            let Command::Ctdp(ctdp::Command::User(command)) = request.command else {
+                panic!("user command");
+            };
+            request.command = Command::AllowWithRule {
+                command,
+                rule: Box::new(machine_rule()),
+            };
+        }
+        let error = fixture
+            .handle(request, 71)
+            .expect_err("generation text limit");
+        assert_eq!(
+            crate::ipc::selfreg::focus::protocol_error(error),
+            quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::BadRequest)
+        );
+        assert_eq!(before, fixture.service.snapshot().expect("unchanged"));
+    }
+    fixture.send(ctdp::UserAction::JudgeFail(target), 72);
+    fixture.send(
+        ctdp::UserAction::Start {
+            object: object(1),
+            goal: None,
+            unit_type: None,
+        },
+        73,
+    );
+    let target = fixture.report(74);
+    fixture.send(
+        ctdp::UserAction::JudgeAllow {
+            target,
+            precedent: ctdp::PrecedentChoice::New(ctdp::Precedent {
+                id: ctdp::PrecedentId::new(uuid(900)),
+                text: "界".repeat(2000),
+                machine_condition: None,
+            }),
+        },
+        75,
+    );
+}
+#[test]
 fn machine_precedent_and_judgment_commit_and_rollback_together() {
     let mut fixture = Fixture::new();
     fixture.setup_running();

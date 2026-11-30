@@ -20,9 +20,23 @@ use std::{
 };
 
 const MAX_PRECEDENT_TEXT_CHARS: usize = 2000;
+const MAX_GENERATION_PRECEDENT_TEXT_BYTES: usize = 256 * 1024;
 
-pub(super) fn validate_precedent_text(text: &str) -> Result<(), Error> {
+pub(super) fn validate_precedent_text(
+    state: &ctdp::State,
+    object: &ObjectId,
+    text: &str,
+) -> Result<(), Error> {
     if text.chars().count() > MAX_PRECEDENT_TEXT_CHARS {
+        return Err(reject());
+    }
+    let existing_bytes: usize = state
+        .precedents(object)
+        .map_err(|source| Error::Ctdp { source })?
+        .iter()
+        .map(|record| record.precedent.text.len())
+        .sum();
+    if existing_bytes + text.len() > MAX_GENERATION_PRECEDENT_TEXT_BYTES {
         return Err(reject());
     }
     Ok(())
@@ -431,7 +445,7 @@ impl Selfreg {
                         text,
                         machine_condition,
                     } => {
-                        validate_precedent_text(text.as_str())?;
+                        validate_precedent_text(&current.ctdp, &target.object, text.as_str())?;
                         let precedent = ctdp::PrecedentChoice::New(ctdp::Precedent {
                             id: ctdp::PrecedentId::new(
                                 id.to_string().parse().map_err(|_| reject())?,
@@ -499,7 +513,7 @@ impl Selfreg {
                 machine_condition,
                 ..
             } => {
-                validate_precedent_text(text.as_str())?;
+                validate_precedent_text(&current.ctdp, &target.object, text.as_str())?;
                 (
                     text.as_str().to_owned(),
                     machine_condition

@@ -630,7 +630,7 @@ impl AppShell {
                 self.close_rule_import_silently();
             }
             if self.page == Page::SelfReg && page != self.page {
-                self.selfreg_view.panel = None;
+                self.close_policy_panel();
                 self.close_review_state();
             }
             if self.page == Page::Settings {

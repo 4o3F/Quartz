@@ -19,17 +19,13 @@ impl SelfRegPage {
         }) {
             return;
         }
-        if self.snapshot.as_ref().is_none_or(|old| {
-            old.instance_id != snapshot.instance_id || old.version < snapshot.version
-        }) {
-            self.conflicted = false;
-        }
         if !snapshot.enabled
             || self
                 .snapshot
                 .as_ref()
                 .is_some_and(|old| old.instance_id != snapshot.instance_id)
         {
+            self.conflicted = false;
             self.chains.clear();
             self.history = None;
             self.review = None;
@@ -49,7 +45,6 @@ impl SelfRegPage {
             snapshot.version = response.version;
         }
         self.chains = response.chains;
-        self.conflicted = false;
         self.loading = false;
         self.error = None;
     }
@@ -574,7 +569,7 @@ mod tests {
         let mut newer = snapshot.clone();
         newer.version = wire::SelfregVersion(10);
         page.apply_snapshot(newer);
-        assert!(!page.conflicted);
+        assert!(page.conflicted);
         page.version_conflict();
         page.apply_chains(wire::FocusChainsResponse {
             chains: vec![],
@@ -585,7 +580,13 @@ mod tests {
             page.snapshot.as_ref().expect("snapshot").version,
             wire::SelfregVersion(11)
         );
-        assert!(!page.conflicted);
+        assert!(page.conflicted);
+        page.apply_chains(wire::FocusChainsResponse {
+            chains: vec![],
+            next: None,
+            version: wire::SelfregVersion(11),
+        });
+        assert!(page.conflicted);
         page.version_conflict();
         page.apply_chains(wire::FocusChainsResponse {
             chains: vec![],
@@ -600,12 +601,16 @@ mod tests {
         let mut restarted = snapshot;
         restarted.instance_id = wire::InstanceId("run2".into());
         restarted.version = wire::SelfregVersion(1);
-        page.apply_snapshot(restarted);
+        page.apply_snapshot(restarted.clone());
         assert!(!page.conflicted);
         assert_eq!(
             page.snapshot.as_ref().expect("snapshot").version,
             wire::SelfregVersion(1)
         );
+        page.version_conflict();
+        restarted.enabled = false;
+        page.apply_snapshot(restarted);
+        assert!(!page.conflicted);
     }
     #[test]
     fn ladder_omits_missing_titles_and_limits_title_to_the_application() {

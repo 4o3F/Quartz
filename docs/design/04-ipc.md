@@ -197,7 +197,7 @@ M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户
 
 任务时长由定义与预约参数决定；短任务通过自定义类型或独立链表达。预览覆盖当前链、当前代次已保留的任务，缺失事实单列；仅文字判例也必须确认适用范围，添加机器条件才生成放行片段。依赖变化返回 `selfreg_preview_stale`。
 
-新增判例文字最多 2000 个 Unicode 字符，`focus.preview_allow` 和 `focus.judge_allow` 超限均返回 `bad_request`。
+新增判例文字最多 2000 个 Unicode 字符，同一条链当前代次的判例文字累计最多 256 KiB（按 UTF-8 字节计），`focus.preview_allow` 和 `focus.judge_allow` 超限均返回 `bad_request`。
 
 ### 6.5 国策（M7）
 

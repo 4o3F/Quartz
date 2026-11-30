@@ -53,6 +53,7 @@ pub(super) struct View {
     pub count_values: BTreeMap<wire::ProtocolObjectId, String>,
     pub open_review: Option<wire::FocusSuspectRef>,
     pub panel: Option<PolicyPanel>,
+    pub policy_preview: Option<Task<()>>,
     pub policy_expiry: Option<Task<()>>,
     pub parent: Option<wire::ProtocolObjectId>,
     pub tree_selected: Option<wire::ProtocolObjectId>,
@@ -135,7 +136,11 @@ impl<F> AppShell<F> {
         let Some(snapshot) = &self.selfreg.snapshot else {
             return false;
         };
-        if self.selfreg_view.instance.as_ref() == Some(&snapshot.instance_id) {
+        let Some(previous) = &self.selfreg_view.instance else {
+            self.selfreg_view.instance = Some(snapshot.instance_id.clone());
+            return false;
+        };
+        if previous == &snapshot.instance_id {
             return false;
         }
         self.selfreg_view.instance = Some(snapshot.instance_id.clone());
@@ -145,13 +150,21 @@ impl<F> AppShell<F> {
         self.selfreg_view.busy = false;
         self.selfreg_view.reload_pending = false;
         self.selfreg_view.generation = self.selfreg_view.generation.wrapping_add(1);
-        self.selfreg_view.panel = None;
-        self.selfreg_view.policy_expiry = None;
+        self.close_policy_panel();
         self.selfreg_view.open_review = None;
         self.close_review_state();
         self.adjudication.intent = None;
+        self.selfreg.conflicted = false;
         self.selfreg_settings.source_version = wire::SelfregVersion::default();
+        self.selfreg_settings.conflicted = false;
         true
+    }
+    pub(super) fn close_policy_panel(&mut self) {
+        self.selfreg_view.panel = None;
+        self.selfreg_view.policy_expiry = None;
+        if self.selfreg_view.policy_preview.take().is_some() {
+            self.selfreg_view.busy = false;
+        }
     }
     pub(super) fn select_selfreg_tab(&mut self, tab: Tab) {
         self.selfreg_view.tab = tab;
@@ -161,7 +174,7 @@ impl<F> AppShell<F> {
             return false;
         }
         if key == "escape" && self.selfreg_view.panel.is_some() {
-            self.selfreg_view.panel = None;
+            self.close_policy_panel();
             return true;
         }
         if self.selfreg_view.tab != Tab::Policies || self.selfreg_view.form.is_some() {
@@ -186,8 +199,9 @@ impl<F> AppShell<F> {
                 true
             }
             "enter" => {
-                if let Some(object) = &self.selfreg_view.tree_selected {
-                    self.selfreg_view.panel = Some(PolicyPanel::Settle(object.clone()));
+                if let Some(object) = self.selfreg_view.tree_selected.clone() {
+                    self.close_policy_panel();
+                    self.selfreg_view.panel = Some(PolicyPanel::Settle(object));
                     true
                 } else {
                     false
@@ -442,6 +456,7 @@ impl AppShell {
     pub(super) fn on_selfreg_snapshot(&mut self, cx: &mut Context<Self>) {
         let instance_changed = self.sync_selfreg_instance();
         if !self.selfreg_visible() {
+            self.selfreg.conflicted = false;
             self.selfreg_view = View::default();
             self.close_review_state();
             if self.page == Page::SelfReg {
@@ -546,7 +561,7 @@ impl AppShell {
                         } else if policy_commit {
                             this.selfreg_view.dirty = false;
                         }
-                        this.selfreg_view.panel = None;
+                        this.close_policy_panel();
                         this.open_selfreg_page(cx);
                     }
                     Err(error) => this.selfreg_view.error = Some(error),

@@ -329,7 +329,7 @@ impl AppShell {
         self.select_selfreg_tab(Tab::Focus);
         self.cancel_details(cx);
         self.annotation_editor.close_panel();
-        self.selfreg_view.panel = None;
+        self.close_policy_panel();
         self.open_selfreg_page(cx);
         self.adjudication.panel = Panel::Loading;
         self.adjudication.target = Some(target.clone());

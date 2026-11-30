@@ -73,8 +73,9 @@ impl SelfregSettingsCard {
         self.saving = false;
         self.error = None;
         if values.enabled == wire::SelfregEnabled::Disabled {
+            self.conflicted = false;
             self.sources.clear();
-            self.close_dialog();
+            self.force_close_dialog();
             self.capture = None;
         }
         self.values = Some(values);
@@ -126,6 +127,9 @@ impl SelfregSettingsCard {
         if self.saving {
             return;
         }
+        self.force_close_dialog();
+    }
+    pub fn force_close_dialog(&mut self) {
         self.dialog = SourceDialog::Closed;
         self.epoch = self.epoch.wrapping_add(1);
     }
@@ -423,6 +427,31 @@ mod tests {
         model.close_dialog();
         assert!(matches!(model.dialog, SourceDialog::Closed));
         assert_ne!(model.epoch(), epoch);
+    }
+    #[test]
+    fn disabling_during_save_closes_the_dialog_and_invalidates_the_secret_response() {
+        for apply_settings in [false, true] {
+            let mut model = SelfregSettingsCard::default();
+            let enabled = wire::SelfregSettings {
+                enabled: wire::SelfregEnabled::Enabled,
+                ..Default::default()
+            };
+            model.apply_settings(enabled.clone());
+            model.open_create();
+            let epoch = model.epoch();
+            model.saving = true;
+            if apply_settings {
+                model.apply_settings(wire::SelfregSettings::default());
+            } else {
+                model.values.as_mut().expect("settings").enabled = wire::SelfregEnabled::Disabled;
+                model.force_close_dialog();
+            }
+            assert!(matches!(model.dialog, SourceDialog::Closed));
+            assert_ne!(model.epoch(), epoch);
+            model.apply_settings(enabled);
+            model.apply_secret(response(), epoch);
+            assert!(matches!(model.dialog, SourceDialog::Closed));
+        }
     }
     #[test]
     fn sources_use_create_version_and_explicit_scopes() {

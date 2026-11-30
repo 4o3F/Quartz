@@ -568,12 +568,12 @@ impl Selfreg {
                     if let ctdp::Command::User(ctdp::UserCommand {
                         action:
                             ctdp::UserAction::JudgeAllow {
+                                target,
                                 precedent: ctdp::PrecedentChoice::New(precedent),
-                                ..
                             },
                         ..
                     }) = &command {
-                        focus::validate_precedent_text(&precedent.text)?;
+                        focus::validate_precedent_text(&current.ctdp, &target.object, &precedent.text)?;
                         if precedent.machine_condition.is_some() {
                             return Err(Error::MachineCondition);
                         }
@@ -592,7 +592,7 @@ impl Selfreg {
                     else {
                         return Err(Error::MachineCondition);
                     };
-                    focus::validate_precedent_text(&precedent.text)?;
+                    focus::validate_precedent_text(&current.ctdp, &target.object, &precedent.text)?;
                     if precedent.machine_condition.is_some() {
                         return Err(Error::MachineCondition);
                     }

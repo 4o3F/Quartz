@@ -138,6 +138,61 @@ fn writes_wait_for_page_reload_and_matching_snapshot_version() {
     assert!(!shell.selfreg_write_ready());
 }
 #[test]
+fn cold_start_review_deep_link_survives_the_first_snapshot() {
+    let mut shell = enabled();
+    let intent = wire::SelfregOpenReview::Pending {
+        object: id(1),
+        generation: wire::ChainGeneration(2),
+        event_uuid: uuid(),
+        version: wire::SelfregVersion(1),
+    };
+    shell.adjudication.intent = Some(intent.clone());
+    shell.selfreg_view.open_review = Some(wire::FocusSuspectRef {
+        object: id(1),
+        generation: wire::ChainGeneration(2),
+        event_id: wire::SelfregEventId(1),
+    });
+    shell.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
+    shell.selfreg_view.panel = Some(PolicyPanel::Settle(id(3)));
+    shell.selfreg_view.loading = true;
+    assert!(!shell.sync_selfreg_instance());
+    assert_eq!(
+        shell.selfreg_view.instance,
+        Some(wire::InstanceId("test".into()))
+    );
+    assert_eq!(shell.adjudication.intent, Some(intent));
+    assert!(shell.selfreg_view.open_review.is_some());
+    assert!(matches!(
+        shell.adjudication.panel,
+        super::super::adjudicate_panel::Panel::Loading
+    ));
+    assert!(matches!(
+        shell.selfreg_view.panel,
+        Some(PolicyPanel::Settle(_))
+    ));
+    assert!(shell.selfreg_view.loading);
+    assert_eq!(
+        shell.selfreg_view.loaded_version,
+        Some(wire::SelfregVersion(1))
+    );
+}
+#[test]
+fn closing_policy_panel_cancels_its_preview_and_expiry_without_releasing_a_write() {
+    let mut shell = enabled();
+    shell.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
+    shell.selfreg_view.policy_preview = Some(Task::ready(()));
+    shell.selfreg_view.policy_expiry = Some(Task::ready(()));
+    shell.selfreg_view.busy = true;
+    shell.close_policy_panel();
+    assert!(shell.selfreg_view.panel.is_none());
+    assert!(shell.selfreg_view.policy_preview.is_none());
+    assert!(shell.selfreg_view.policy_expiry.is_none());
+    assert!(!shell.selfreg_view.busy);
+    shell.selfreg_view.busy = true;
+    shell.close_policy_panel();
+    assert!(shell.selfreg_view.busy);
+}
+#[test]
 fn core_restart_closes_review_and_resets_page_and_source_versions() {
     let mut shell = enabled();
     shell.selfreg_view.instance = Some(wire::InstanceId("test".into()));
@@ -145,6 +200,7 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     shell.selfreg_view.busy = true;
     shell.selfreg_view.policies.version = wire::SelfregVersion(9);
     shell.selfreg_settings.source_version = wire::SelfregVersion(9);
+    shell.selfreg_settings.conflicted = true;
     shell.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
     let snapshot = shell.selfreg.snapshot.as_mut().expect("snapshot");
     snapshot.instance_id = wire::InstanceId("restarted".into());
@@ -165,6 +221,7 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     assert_eq!(shell.selfreg_view.loaded_version, None);
     assert!(!shell.selfreg_view.loading);
     assert!(!shell.selfreg_view.busy);
+    assert!(!shell.selfreg_settings.conflicted);
     assert!(!shell.sync_selfreg_instance());
 }
 #[test]

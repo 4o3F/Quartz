@@ -107,12 +107,13 @@ impl AppShell {
             return;
         };
         let version = self.selfreg_view.policies.version;
+        let instance = self.selfreg_view.instance.clone();
+        self.close_policy_panel();
         self.selfreg_view.panel = Some(PolicyPanel::Extinguish(object.clone()));
-        self.selfreg_view.policy_expiry = None;
         self.selfreg_view.busy = true;
         self.selfreg_view.error = None;
         let requested_at = selfreg::now();
-        cx.spawn(async move |this, cx| {
+        self.selfreg_view.policy_preview = Some(cx.spawn(async move |this, cx| {
             let result = link
                 .policy_preview_extinguish(wire::PolicyPreviewExtinguishRequest {
                     object: object.clone(),
@@ -120,6 +121,13 @@ impl AppShell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if this.selfreg_view.instance != instance
+                    || !matches!(&this.selfreg_view.panel,
+                        Some(PolicyPanel::Extinguish(current)) if current == &object)
+                {
+                    return;
+                }
+                this.selfreg_view.policy_preview = None;
                 this.selfreg_view.busy = false;
                 if !this.selfreg_visible() {
                     return;
@@ -161,8 +169,7 @@ impl AppShell {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
     fn evaluate_policies(&mut self, cx: &mut Context<Self>) {
@@ -388,6 +395,7 @@ impl AppShell {
                     self.selfreg_button(ui, (action.element_id(), index), label)
                         .on_click(cx.listener(move |this, _, window, cx| match action {
                             TreeAction::Settle => {
+                                this.close_policy_panel();
                                 this.selfreg_view.panel = Some(PolicyPanel::Settle(id.clone()));
                                 cx.notify();
                             }
@@ -440,7 +448,7 @@ impl AppShell {
                     &[Arg::Count.with(&policy.internalized_days.to_string())],
                 ));
             let content = ButtonContent::Label(self.formatter.text(Msg::SelfregJoinTree));
-            let join = if self.selfreg_view.policies.can_light() && !self.selfreg_view.busy {
+            let join = if self.selfreg_view.policies.can_light() && self.selfreg_write_ready() {
                 let id = policy.definition.id.clone();
                 ui.button(("policy-join", index), Density::Compact, content)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -702,7 +710,7 @@ impl AppShell {
         content = content.child(
             self.selfreg_button(ui, "close-policy-panel", Msg::SelfregClose)
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.selfreg_view.panel = None;
+                    this.close_policy_panel();
                     cx.notify();
                 })),
         );
@@ -718,7 +726,7 @@ impl AppShell {
                 .bg(ui.palette.fill_smoke)
                 .on_any_mouse_down(cx.listener(|this, _, _, cx| {
                     if !this.selfreg_view.busy {
-                        this.selfreg_view.panel = None;
+                        this.close_policy_panel();
                         cx.notify();
                     }
                 }))
