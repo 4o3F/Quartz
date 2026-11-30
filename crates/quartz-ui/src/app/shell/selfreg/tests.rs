@@ -51,7 +51,10 @@ fn navigation_and_tabs_follow_enabled_state() {
     assert_eq!(shell.selfreg_view.tab, Tab::Focus);
     shell
         .selfreg_settings
-        .apply_settings(wire::SelfregSettings { enabled: wire::SelfregEnabled::Disabled, ..Default::default() });
+        .apply_settings(wire::SelfregSettings {
+            enabled: wire::SelfregEnabled::Disabled,
+            ..Default::default()
+        });
     assert!(!shell.nav_pages().any(|page| page == Page::SelfReg));
     assert!(
         shell

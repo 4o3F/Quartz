@@ -181,6 +181,11 @@ impl Tray {
                         tracing::error!(?error, "could not restore tray icon");
                     }
                 }
+                CoreEvent::TrayAppearanceChanged => {
+                    if let Err(error) = self.icon.refresh_appearance(self.state) {
+                        tracing::warn!(%error, "could not refresh tray icon after appearance change");
+                    }
+                }
                 CoreEvent::Hover => {
                     self.refresh_summary();
                     commands.push(TrayCommand::Hover);

@@ -10,7 +10,7 @@ pub(crate) const TOOLTIP_TEXT_UNITS: usize = TOOLTIP_BUFFER_UNITS - 1;
 /// Clock periods each span twelve civil hours.
 const HOURS_PER_PERIOD: i8 = 12;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SelfregBadge {
     #[default]
     None,

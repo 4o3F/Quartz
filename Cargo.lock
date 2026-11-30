@@ -5156,6 +5156,7 @@ dependencies = [
  "crossbeam-channel",
  "diesel",
  "diesel_migrations",
+ "embed-resource",
  "futures-util",
  "hmac 0.13.0",
  "jiff",

@@ -116,13 +116,28 @@ fn disabled_registers_nothing_enable_disable_and_drop_release_every_registration
             calls: calls.clone(),
             conflict: None,
         });
-        assert!(keys.sync(&SelfregSettings { enabled: SelfregEnabled::Disabled, ..Default::default() }, None).is_empty());
+        assert!(
+            keys.sync(
+                &SelfregSettings {
+                    enabled: SelfregEnabled::Disabled,
+                    ..Default::default()
+                },
+                None
+            )
+            .is_empty()
+        );
         assert!(calls.borrow().is_empty());
         assert_eq!(keys.sync(&settings(), Some(&snapshot)).len(), 4);
         assert_eq!(calls.borrow().len(), 4);
         keys.sync(&settings(), Some(&snapshot));
         assert_eq!(calls.borrow().len(), 4);
-        keys.sync(&SelfregSettings { enabled: SelfregEnabled::Disabled, ..Default::default() }, None);
+        keys.sync(
+            &SelfregSettings {
+                enabled: SelfregEnabled::Disabled,
+                ..Default::default()
+            },
+            None,
+        );
         assert_eq!(
             calls
                 .borrow()

@@ -10,10 +10,7 @@ use windows::Win32::{
             self, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
             NIM_SETVERSION, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, NOTIFYICONDATAW_0,
         },
-        WindowsAndMessaging::{
-            self, HICON, HMENU, IDI_APPLICATION, IDI_WARNING, TPM_NONOTIFY, TPM_RETURNCMD,
-            TPM_RIGHTBUTTON, WM_NULL,
-        },
+        WindowsAndMessaging::{self, HMENU, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_NULL},
     },
 };
 
@@ -26,8 +23,6 @@ const ICON_ID: u32 = 1;
 /// Failures while preparing and adding a version 4 notification icon.
 #[derive(Debug, Snafu)]
 pub(in crate::platform::windows) enum AddTrayIconError {
-    #[snafu(display("could not load tray application icon (LoadIconW)"))]
-    LoadIcon { source: windows::core::Error },
     #[snafu(display("could not generate tray icon variants"))]
     GenerateIcons {
         source: super::variants::GenerateTrayIconsError,
@@ -46,6 +41,10 @@ pub(in crate::platform::windows) enum AddTrayIconError {
 pub(in crate::platform::windows) enum UpdateTrayTooltipError {
     #[snafu(display("could not encode tray tooltip"))]
     FormatTooltip { source: FormatTrayTooltipError },
+    #[snafu(display("could not generate tray icon"))]
+    GenerateIcon {
+        source: super::variants::GenerateTrayIconsError,
+    },
     #[snafu(display("could not update tray tooltip (Shell_NotifyIconW, NIM_MODIFY)"))]
     NotifyModify,
 }
@@ -158,22 +157,27 @@ impl TrayMenuItem {
     }
 }
 
+impl From<super::TrayIconState> for crate::tray_mark::TrayBase {
+    fn from(state: super::TrayIconState) -> Self {
+        match state {
+            super::TrayIconState::Normal => Self::Recording,
+            super::TrayIconState::Grey => Self::Paused,
+            super::TrayIconState::Private => Self::Privacy,
+            super::TrayIconState::Warning => Self::Error,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct Presentation {
     badge: crate::tray_tooltip::SelfregBadge,
     icon: super::TrayIconState,
     tooltip: TrayTooltipText,
+    appearance: super::variants::TrayAppearance,
 }
 pub(super) enum MenuSelection {
     Standard(TrayMenuItem),
     Selfreg(super::selfreg_menu::Command),
-}
-fn selected_badge(state: super::TrayState) -> crate::tray_tooltip::SelfregBadge {
-    if state.icon == super::TrayIconState::Normal {
-        state.badge
-    } else {
-        crate::tray_tooltip::SelfregBadge::None
-    }
 }
 #[derive(Default)]
 struct PresentationCache(Option<Presentation>);
@@ -204,9 +208,11 @@ pub(super) struct TrayIcon {
     pub(super) content: super::TrayContent,
     registration: TrayRegistration,
     language: quartz_i18n::Language,
-    variants: super::variants::IconVariants,
-    normal: HICON,
-    warning: HICON,
+    icons: super::variants::IconCache,
+    last_icon: (
+        crate::tray_mark::TrayBase,
+        crate::tray_tooltip::SelfregBadge,
+    ),
     presentation: PresentationCache,
     window: windows::Win32::Foundation::HWND,
 }
@@ -221,27 +227,26 @@ impl fmt::Debug for TrayIcon {
 }
 
 impl TrayIcon {
-    /// Loads the icon, encodes its tooltip, and registers version 4 callbacks.
+    /// Renders the initial Phase mark icon, encodes its tooltip, and registers version 4 callbacks.
     ///
     /// # Errors
-    /// Returns icon loading, tooltip encoding, or Shell registration failures.
+    /// Returns icon generation, tooltip encoding, or Shell registration failures.
     pub(super) fn add(
         window: &Window,
         language: quartz_i18n::Language,
     ) -> Result<Self, AddTrayIconError> {
-        // TODO(M6): Replace the shared default application icon with the Quartz icon resource.
-        // SAFETY: IDI_APPLICATION names a shared system icon; it must not be destroyed by the caller.
-        let icon = unsafe { WindowsAndMessaging::LoadIconW(None, IDI_APPLICATION) }
-            .context(LoadIconSnafu)?;
-        // SAFETY: IDI_WARNING names a shared system resource and is never destroyed here.
-        let warning =
-            unsafe { WindowsAndMessaging::LoadIconW(None, IDI_WARNING) }.context(LoadIconSnafu)?;
-        let variants = super::variants::IconVariants::new(icon).context(GenerateIconsSnafu)?;
+        let mut icons = super::variants::IconCache::for_window(window.raw());
+        let initial_icon = (
+            crate::tray_mark::TrayBase::Recording,
+            crate::tray_tooltip::SelfregBadge::None,
+        );
+        let icon = icons
+            .icon(initial_icon.0, initial_icon.1)
+            .context(GenerateIconsSnafu)?;
         let mut tray = Self {
             content: super::TrayContent::default(),
-            variants,
-            normal: icon,
-            warning,
+            icons,
+            last_icon: initial_icon,
             presentation: PresentationCache::default(),
             language,
             registration: TrayRegistration {
@@ -282,10 +287,15 @@ impl TrayIcon {
     /// Re-registers the configured icon and callback version after Explorer restarts.
     ///
     /// # Errors
-    /// Returns Shell icon-addition or version-selection failures.
+    /// Returns icon generation, Shell icon-addition, or version-selection failures.
     pub(super) fn readd(&mut self) -> Result<(), AddTrayIconError> {
         self.presentation.0 = None;
-        // SAFETY: The initialized data references our live window and a shared system icon.
+        self.icons.refresh(self.window);
+        self.registration.data.hIcon = self
+            .icons
+            .icon(self.last_icon.0, self.last_icon.1)
+            .context(GenerateIconsSnafu)?;
+        // SAFETY: The initialized data references our live window and an icon owned by `self.icons`.
         if !unsafe { Shell::Shell_NotifyIconW(NIM_ADD, &self.registration.data) }.as_bool() {
             return NotifyAddSnafu.fail();
         }
@@ -296,10 +306,25 @@ impl TrayIcon {
         Ok(())
     }
 
-    /// Replaces the tooltip with the translation for the supplied key.
+    /// Re-reads DPI and taskbar theme and re-applies the current icon if either changed.
     ///
     /// # Errors
-    /// Returns tooltip encoding or Shell update failures.
+    /// Returns icon generation, tooltip encoding, or Shell update failures.
+    pub(super) fn refresh_appearance(
+        &mut self,
+        state: super::TrayState,
+    ) -> Result<(), UpdateTrayTooltipError> {
+        if self.icons.refresh(self.window) {
+            self.presentation.0 = None;
+            self.update(state)?;
+        }
+        Ok(())
+    }
+
+    /// Replaces the icon and tooltip for the supplied tray state.
+    ///
+    /// # Errors
+    /// Returns tooltip encoding, icon generation, or Shell update failures.
     pub(super) fn update(&mut self, state: super::TrayState) -> Result<(), UpdateTrayTooltipError> {
         let now = jiff::Timestamp::now().as_millisecond();
         let text = match (&self.content.summary, state.tooltip) {
@@ -314,33 +339,38 @@ impl TrayIcon {
             self.language,
         );
         let tooltip = TrayTooltipText::try_from(text.as_str()).context(FormatTooltipSnafu)?;
+        let tip_buffer = tooltip.clone().into_buffer();
         let presentation = Presentation {
-            badge: selected_badge(state),
+            badge: state.badge,
             icon: state.icon,
             tooltip,
+            appearance: self.icons.appearance(),
         };
-        let update = NOTIFYICONDATAW {
-            uFlags: NIF_ICON | NIF_TIP | NIF_SHOWTIP,
-            szTip: presentation.tooltip.clone().into_buffer(),
-            hIcon: self
-                .variants
-                .badge(presentation.badge)
-                .unwrap_or_else(|| match state.icon {
-                    super::TrayIconState::Grey => self.variants.grey(),
-                    super::TrayIconState::Private => self.variants.private(),
-                    super::TrayIconState::Normal => self.normal,
-                    super::TrayIconState::Warning => self.warning,
-                }),
-            ..self.registration.data
-        };
+        let base = crate::tray_mark::TrayBase::from(state.icon);
+        let badge = state.badge;
+        let mut applied = None;
+        let icons = &mut self.icons;
+        let registration = &self.registration;
+        let last_icon = &mut self.last_icon;
         self.presentation.apply(presentation, || {
-            // SAFETY: The update references the live icon and a terminated tooltip.
+            let hicon = icons.icon(base, badge).context(GenerateIconSnafu)?;
+            *last_icon = (base, badge);
+            let update = NOTIFYICONDATAW {
+                uFlags: NIF_ICON | NIF_TIP | NIF_SHOWTIP,
+                szTip: tip_buffer,
+                hIcon: hicon,
+                ..registration.data
+            };
+            // SAFETY: The update references the live icon owned by `self.icons` and a terminated tooltip.
             if !unsafe { Shell::Shell_NotifyIconW(NIM_MODIFY, &update) }.as_bool() {
                 return NotifyModifySnafu.fail();
             }
+            applied = Some(update);
             Ok(())
         })?;
-        self.registration.apply_update(update);
+        if let Some(update) = applied {
+            self.registration.apply_update(update);
+        }
         Ok(())
     }
 
@@ -423,34 +453,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selfreg_badges_keep_existing_grey_private_and_warning_icons() {
-        use crate::tray_tooltip::SelfregBadge;
-        for badge in [
-            SelfregBadge::None,
-            SelfregBadge::Review,
-            SelfregBadge::Reserved,
-            SelfregBadge::Focus,
+    fn tray_icon_state_maps_to_phase_base_and_combines_with_badges() {
+        use crate::tray_mark::TrayBase;
+        for (state, expected) in [
+            (super::super::TrayIconState::Normal, TrayBase::Recording),
+            (super::super::TrayIconState::Grey, TrayBase::Paused),
+            (super::super::TrayIconState::Private, TrayBase::Privacy),
+            (super::super::TrayIconState::Warning, TrayBase::Error),
         ] {
-            for icon in [
-                super::super::TrayIconState::Normal,
-                super::super::TrayIconState::Grey,
-                super::super::TrayIconState::Private,
-                super::super::TrayIconState::Warning,
-            ] {
-                let state = super::super::TrayState {
-                    icon,
-                    badge,
-                    ..Default::default()
-                };
-                assert_eq!(
-                    selected_badge(state),
-                    if icon == super::super::TrayIconState::Normal {
-                        badge
-                    } else {
-                        SelfregBadge::None
-                    }
-                );
-            }
+            assert_eq!(TrayBase::from(state), expected);
         }
     }
 
@@ -487,6 +498,10 @@ mod tests {
             badge: Default::default(),
             icon: super::super::TrayIconState::Normal,
             tooltip: TrayTooltipText::try_from("").expect("empty tooltip"),
+            appearance: super::super::variants::TrayAppearance {
+                side: 16,
+                theme: crate::tray_mark::TaskbarTheme::Dark,
+            },
         };
         let mut calls = 0;
         for _ in 0..20 {
@@ -500,7 +515,7 @@ mod tests {
         assert_eq!(calls, 1);
         let warning = Presentation {
             icon: super::super::TrayIconState::Warning,
-            ..presentation
+            ..presentation.clone()
         };
         assert!(
             cache
@@ -511,12 +526,26 @@ mod tests {
                 .is_err()
         );
         cache
-            .apply(warning, || {
+            .apply(warning.clone(), || {
                 calls += 1;
                 Ok::<_, ()>(())
             })
             .expect("retry failed native update");
         assert_eq!(calls, 3);
+        let light = Presentation {
+            appearance: super::super::variants::TrayAppearance {
+                side: 16,
+                theme: crate::tray_mark::TaskbarTheme::Light,
+            },
+            ..warning
+        };
+        cache
+            .apply(light, || {
+                calls += 1;
+                Ok::<_, ()>(())
+            })
+            .expect("appearance change triggers native update");
+        assert_eq!(calls, 4);
     }
 
     #[test]

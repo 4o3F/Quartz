@@ -15,7 +15,7 @@ use gpui_kit::{
 use std::sync::Arc;
 
 use super::{
-    icons::{AppAssets, IconVariant},
+    icons::{AppAssets, BrandMarkSize, IconVariant},
     metrics::{Density, Metrics, Ramp, ShadowColor, ShadowLayer},
     tokens::{ContrastMode, Palette, Tokens},
 };
@@ -44,6 +44,8 @@ pub(crate) const PROPORTION_BAR_MIN_WIDTH: f32 = 48.;
 const SWATCH_SIZE: f32 = 8.;
 /// Native Windows caption button width for the 32 px title bar (11 section 5.4).
 const CAPTION_CONTROL_WIDTH: f32 = 46.;
+/// Title bar Phase mark size (`docs/design/redesign/src/quartz/shell.tsx`, `QuartzGlyph`).
+const TITLE_BAR_MARK_SIZE: f32 = 16.;
 
 /// What a push button shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -362,13 +364,22 @@ impl<'a> Widgets<'a> {
             .child(
                 div()
                     .flex()
+                    .flex_row()
                     .items_center()
+                    .gap(self.metrics.space.s)
                     .flex_1()
                     .h_full()
                     .pl(self.metrics.space.m)
                     .window_control_area(WindowControlArea::Drag)
                     .ramp(self, Ramp::Caption)
                     .text_color(self.palette.text_primary)
+                    .child(
+                        Icon::default()
+                            .path(AppAssets::brand_mark_path(BrandMarkSize::Small))
+                            .size(px(TITLE_BAR_MARK_SIZE))
+                            .flex_shrink_0()
+                            .text_color(self.palette.text_primary),
+                    )
                     .child(title),
             );
         if supported.minimize {

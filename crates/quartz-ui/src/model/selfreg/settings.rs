@@ -342,7 +342,10 @@ mod tests {
             req.selfreg.expect("update").hotkeys.expect("keys").start,
             Some(None)
         );
-        model.apply_settings(wire::SelfregSettings { enabled: wire::SelfregEnabled::Disabled, ..Default::default() });
+        model.apply_settings(wire::SelfregSettings {
+            enabled: wire::SelfregEnabled::Disabled,
+            ..Default::default()
+        });
         assert!(!model.enabled());
     }
     #[test]
@@ -442,7 +445,10 @@ mod tests {
             let epoch = model.epoch();
             model.saving = true;
             if apply_settings {
-                model.apply_settings(wire::SelfregSettings { enabled: wire::SelfregEnabled::Disabled, ..Default::default() });
+                model.apply_settings(wire::SelfregSettings {
+                    enabled: wire::SelfregEnabled::Disabled,
+                    ..Default::default()
+                });
             } else {
                 model.values.as_mut().expect("settings").enabled = wire::SelfregEnabled::Disabled;
                 model.force_close_dialog();
@@ -491,7 +497,10 @@ mod tests {
         let epoch = model.epoch();
         model.apply_secret(response(), epoch);
         assert!(matches!(model.dialog, SourceDialog::Secret { .. }));
-        model.apply_settings(wire::SelfregSettings { enabled: wire::SelfregEnabled::Disabled, ..Default::default() });
+        model.apply_settings(wire::SelfregSettings {
+            enabled: wire::SelfregEnabled::Disabled,
+            ..Default::default()
+        });
         assert!(matches!(model.dialog, SourceDialog::Closed));
         model.apply_secret(response(), epoch);
         assert!(matches!(model.dialog, SourceDialog::Closed));

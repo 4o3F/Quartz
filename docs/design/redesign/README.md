@@ -11,6 +11,7 @@ cd docs/design/redesign
 pnpm install
 pnpm dev                            # 浏览器打开，左侧索引切换页面，顶栏切换主题、尺寸、文字大小、语言
 pnpm build && node shoot.mjs ../../../target/redesign/shots/light light   # 全部 83 个状态 + 7 个文档页
+node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（设 BRAND_PREVIEW=路径.png 输出校样）
 ```
 
 - 地址格式 `/?theme=light|dark|hc&size=s&ts=1.5&lang=en#页面/状态`；应用只在加载时读取 hash，所以每张截图都要整页导航。
@@ -63,4 +64,10 @@ pnpm build && node shoot.mjs ../../../target/redesign/shots/light light   # 全�
 
 ## 实现偏离
 
-（实施中填写：设计稿中依赖尚不存在的后端能力、GPUI 无法直接实现的效果，以及对应的处理方式。）
+（实施中继续填写：设计稿中依赖尚不存在的后端能力、GPUI 无法直接实现的效果，以及对应的处理方式。）
+
+| 项 | 设计稿 | 实现 | 原因 |
+|---|---|---|---|
+| exe 图标 | 任务栏、开始菜单用无底板标志（按浅深主题切换 altform） | `quartz.ico` 用带底板的主图标（墨底双色） | 经典 Win32 exe 只有一套图标资源，不能按主题切换；墨底在浅、深任务栏上都可读。无底板资源留到有 MSIX 包时再出 |
+| 16–32 px 位图 | 在像素网格上手工微调 | 由同一几何超采样抗锯齿生成（ico 由 `brand-export.mjs` 经 Chromium 渲染；托盘由 `tray_mark.rs` 运行时按系统小图标尺寸渲染） | 托盘要按 DPI 与任务栏主题动态生成；通道宽度仍按光学尺寸 1.8 / 1.2 / 0.8 |
+| 托盘角标 | 左上、右下两个状态位可任意组合 | 已实现组合；旧实现中“暂停、隐私、异常时不显示自控角标”的限制已取消 | 两个状态位互不遮挡，设计稿明确列出“隐私 + 待裁决” |

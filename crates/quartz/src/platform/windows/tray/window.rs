@@ -69,14 +69,49 @@ pub(in crate::platform::windows) enum CoreEvent {
     ShowTrayMenu,
     Hover,
     RestoreTray,
+    TrayAppearanceChanged,
     Quit,
     EndSession,
     Deadline(quartz_domain::capture::Timestamp),
     CalendarChanged,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SettingChangeArea {
+    Other,
+    ImmersiveColorSet,
+}
+
+impl SettingChangeArea {
+    /// Classifies the UTF-16 policy area string carried in `WM_SETTINGCHANGE` `lParam`.
+    ///
+    /// # Safety
+    /// `lparam` must be zero or a valid NUL-terminated UTF-16 string pointer supplied by Windows
+    /// for `WM_SETTINGCHANGE`.
+    unsafe fn from_lparam(lparam: LPARAM) -> Self {
+        if lparam.0 == 0 {
+            return Self::Other;
+        }
+        let area = PCWSTR(std::ptr::with_exposed_provenance::<u16>(
+            lparam.0.cast_unsigned(),
+        ));
+        // SAFETY: Caller guarantees `lparam` points to a live NUL-terminated UTF-16 string.
+        let wide = unsafe { area.as_wide() };
+        if wide.iter().copied().eq("ImmersiveColorSet".encode_utf16()) {
+            Self::ImmersiveColorSet
+        } else {
+            Self::Other
+        }
+    }
+}
+
 impl CoreEvent {
-    fn from_message(message: u32, lparam: LPARAM, taskbar_created: u32) -> Option<Self> {
+    fn from_message(
+        message: u32,
+        lparam: LPARAM,
+        taskbar_created: u32,
+        setting_area: SettingChangeArea,
+    ) -> Option<Self> {
         match AppMessage::from_raw(message) {
             // Version 4 encodes the notification in LOWORD(lParam).
             Some(AppMessage::TrayCallback) => match TrayNotification(lparam).code() {
@@ -87,7 +122,13 @@ impl CoreEvent {
             },
             Some(AppMessage::WakeCore | AppMessage::WakeWorkers) => None,
             None if message == taskbar_created => Some(Self::RestoreTray),
-            None if message == WindowsAndMessaging::WM_SETTINGCHANGE => Some(Self::CalendarChanged),
+            None if message == WindowsAndMessaging::WM_DPICHANGED => {
+                Some(Self::TrayAppearanceChanged)
+            }
+            None if message == WindowsAndMessaging::WM_SETTINGCHANGE => Some(match setting_area {
+                SettingChangeArea::ImmersiveColorSet => Self::TrayAppearanceChanged,
+                SettingChangeArea::Other => Self::CalendarChanged,
+            }),
             None if matches!(message, WM_CLOSE | WM_DESTROY) => Some(Self::Quit),
             None => None,
         }
@@ -448,13 +489,20 @@ impl CallbackWindow {
                     }
                     return LRESULT(0);
                 }
+                let setting_area = if message == WindowsAndMessaging::WM_SETTINGCHANGE {
+                    // SAFETY: Windows supplies 0 or a live NUL-terminated UTF-16 string in
+                    // WM_SETTINGCHANGE lParam.
+                    unsafe { SettingChangeArea::from_lparam(lparam) }
+                } else {
+                    SettingChangeArea::Other
+                };
                 let event = if message == WindowsAndMessaging::WM_HOTKEY
                     && matches!(state.role, WindowRole::Tray)
                 {
                     super::super::hotkeys::Message::from_raw(wparam.0, lparam.0)
                         .map(CoreEvent::Hotkey)
                 } else {
-                    CoreEvent::from_message(message, lparam, state.taskbar_created)
+                    CoreEvent::from_message(message, lparam, state.taskbar_created, setting_area)
                 };
                 if let Some(event) = event {
                     state.enqueue(event);
@@ -543,12 +591,53 @@ mod tests {
     }
 
     #[test]
-    fn settings_broadcast_requests_calendar_refresh_without_a_capture_event() {
-        assert!(matches!(
-            CoreEvent::from_message(WindowsAndMessaging::WM_SETTINGCHANGE, LPARAM(0), WM_APP),
+    fn settings_and_dpi_broadcasts_route_theme_and_calendar_updates_without_capture_events() {
+        let color_set = w!("ImmersiveColorSet");
+        let intl = w!("intl");
+        // SAFETY: Static `w!` literals are valid NUL-terminated UTF-16 strings.
+        let color_area = unsafe {
+            SettingChangeArea::from_lparam(LPARAM(color_set.0.expose_provenance().cast_signed()))
+        };
+        // SAFETY: Static `w!` literals are valid NUL-terminated UTF-16 strings.
+        let intl_area = unsafe {
+            SettingChangeArea::from_lparam(LPARAM(intl.0.expose_provenance().cast_signed()))
+        };
+        // SAFETY: Zero `lParam` is explicitly handled as no string.
+        let null_area = unsafe { SettingChangeArea::from_lparam(LPARAM(0)) };
+
+        assert_eq!(color_area, SettingChangeArea::ImmersiveColorSet);
+        assert_eq!(intl_area, SettingChangeArea::Other);
+        assert_eq!(null_area, SettingChangeArea::Other);
+
+        assert_eq!(
+            CoreEvent::from_message(
+                WindowsAndMessaging::WM_SETTINGCHANGE,
+                LPARAM(0),
+                WM_APP,
+                null_area,
+            ),
             Some(CoreEvent::CalendarChanged)
-        ));
+        );
+        assert_eq!(
+            CoreEvent::from_message(
+                WindowsAndMessaging::WM_SETTINGCHANGE,
+                LPARAM(0),
+                WM_APP,
+                color_area,
+            ),
+            Some(CoreEvent::TrayAppearanceChanged)
+        );
+        assert_eq!(
+            CoreEvent::from_message(
+                WindowsAndMessaging::WM_DPICHANGED,
+                LPARAM(0),
+                WM_APP,
+                SettingChangeArea::Other,
+            ),
+            Some(CoreEvent::TrayAppearanceChanged)
+        );
         assert!(!WindowRole::Tray.observes(WindowsAndMessaging::WM_SETTINGCHANGE));
+        assert!(!WindowRole::Tray.observes(WindowsAndMessaging::WM_DPICHANGED));
     }
     use windows::Win32::UI::{Shell::NIN_POPUPOPEN, WindowsAndMessaging::WM_MOUSEMOVE};
 
@@ -618,7 +707,12 @@ mod tests {
             (WM_APP + 3, 0, None),
         ] {
             assert_eq!(
-                CoreEvent::from_message(message, LPARAM(parameter), taskbar_created),
+                CoreEvent::from_message(
+                    message,
+                    LPARAM(parameter),
+                    taskbar_created,
+                    SettingChangeArea::Other,
+                ),
                 expected,
                 "message {message:#x}, lparam {parameter:#x}"
             );

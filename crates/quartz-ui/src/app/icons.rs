@@ -10,6 +10,17 @@ pub(crate) enum IconVariant {
     Selected,
 }
 
+/// Optical size variants of the monochrome Quartz Phase mark (`crates/quartz-ui/assets/brand`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BrandMarkSize {
+    /// Wide channel for marks at most 16 px.
+    Small,
+    /// Medium channel for 20 to 32 px marks.
+    Text,
+    /// Tight channel for marks at least 48 px.
+    Display,
+}
+
 #[derive(Debug)]
 struct IconAsset {
     name: IconName,
@@ -112,6 +123,14 @@ impl AppAssets {
     pub(crate) fn progress_path() -> SharedString {
         "quartz/ProgressRing.svg".into()
     }
+    pub(crate) fn brand_mark_path(size: BrandMarkSize) -> SharedString {
+        match size {
+            BrandMarkSize::Small => "quartz/QuartzMark-small.svg",
+            BrandMarkSize::Text => "quartz/QuartzMark-text.svg",
+            BrandMarkSize::Display => "quartz/QuartzMark-display.svg",
+        }
+        .into()
+    }
     pub(crate) fn status_path(severity: crate::failure::Severity) -> SharedString {
         match severity {
             crate::failure::Severity::Recoverable => "fluent/TriangleAlert-28-regular.svg",
@@ -144,6 +163,21 @@ impl AssetSource for AppAssets {
             "quartz/ProgressRing.svg" => {
                 return Ok(Some(Cow::Borrowed(include_bytes!(
                     "../../assets/icons/ProgressRing.svg"
+                ))));
+            }
+            "quartz/QuartzMark-small.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/brand/QuartzMark-small.svg"
+                ))));
+            }
+            "quartz/QuartzMark-text.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/brand/QuartzMark-text.svg"
+                ))));
+            }
+            "quartz/QuartzMark-display.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../../assets/brand/QuartzMark-display.svg"
                 ))));
             }
             "fluent/TriangleAlert-28-regular.svg" => {
@@ -181,6 +215,9 @@ impl AssetSource for AppAssets {
         let mut paths = vec![
             Self::progress_path(),
             Self::progress_track_path(),
+            Self::brand_mark_path(BrandMarkSize::Small),
+            Self::brand_mark_path(BrandMarkSize::Text),
+            Self::brand_mark_path(BrandMarkSize::Display),
             Self::status_path(crate::failure::Severity::Recoverable),
             Self::status_path(crate::failure::Severity::Unrecoverable),
         ];
@@ -327,6 +364,42 @@ mod tests {
                         .load(&path)
                         .expect("selected sidebar icon")
                         .is_some()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn brand_marks_embed_every_brand_svg_verbatim() {
+        let mut declared = std::collections::BTreeSet::new();
+        for (size, file) in [
+            (BrandMarkSize::Small, "QuartzMark-small.svg"),
+            (BrandMarkSize::Text, "QuartzMark-text.svg"),
+            (BrandMarkSize::Display, "QuartzMark-display.svg"),
+        ] {
+            let embedded = AppAssets
+                .load(&AppAssets::brand_mark_path(size))
+                .expect("registered brand mark")
+                .expect("brand SVG");
+            assert!(declared.insert(file));
+            assert_eq!(
+                embedded.as_ref(),
+                fs::read(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("assets/brand")
+                        .join(file)
+                )
+                .expect("brand SVG file")
+            );
+        }
+        let files = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/brand"))
+            .expect("brand directory");
+        for entry in files {
+            let path = entry.expect("brand entry").path();
+            if path.extension().is_some_and(|extension| extension == "svg") {
+                assert!(
+                    declared.contains(path.file_name().expect("filename").to_str().expect("UTF-8")),
+                    "undeclared brand SVG {path:?}"
                 );
             }
         }
