@@ -10,7 +10,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{WAIT_FAILED, WAIT_TIMEOUT},
+        Foundation::{ERROR_BUSY, ERROR_TIMEOUT, WAIT_FAILED, WAIT_TIMEOUT},
         System::Com::{
             CLSCTX_LOCAL_SERVER, CoRegisterClassObject, CoRevokeClassObject, IClassFactory,
             IClassFactory_Impl, REGCLS_MULTIPLEUSE,
@@ -180,7 +180,7 @@ impl Server {
                 reply: None,
             })))
             .map(|_| ())
-            .map_err(|_| Error::from_hresult(HRESULT::from_win32(170)))
+            .map_err(|_| Error::from_hresult(ERROR_BUSY.to_hresult()))
         }))
     }
 }
@@ -239,7 +239,7 @@ pub(in crate::platform::windows) fn forward_embedding() -> Result<()> {
             .as_millis()
             .min(30000) as u32;
         if remaining == 0 {
-            return Err(Error::from_hresult(HRESULT::from_win32(1460)));
+            return Err(Error::from_hresult(ERROR_TIMEOUT.to_hresult()));
         }
         // SAFETY: The empty handle set waits for COM's message-loop delivery, with a finite timeout.
         let wait = unsafe {
@@ -249,7 +249,7 @@ pub(in crate::platform::windows) fn forward_embedding() -> Result<()> {
             return Err(Error::from_thread());
         }
         if wait == WAIT_TIMEOUT {
-            return Err(Error::from_hresult(HRESULT::from_win32(1460)));
+            return Err(Error::from_hresult(ERROR_TIMEOUT.to_hresult()));
         }
     }
 }

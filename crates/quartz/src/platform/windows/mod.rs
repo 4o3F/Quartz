@@ -1300,7 +1300,7 @@ mod tests {
         }
     }
 
-    use windows::{Win32::Foundation::ERROR_ACCESS_DENIED, core::HRESULT};
+    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
 
     #[test]
     fn message_loop_failure_settles_at_current_time_and_preserves_error() {
@@ -1397,7 +1397,7 @@ mod tests {
 
     #[test]
     fn startup_error_preserves_win32_cause_and_call_name() {
-        let code = HRESULT::from_win32(ERROR_ACCESS_DENIED.0);
+        let code = ERROR_ACCESS_DENIED.to_hresult();
         let instance_error = AcquireInstanceError::OpenProcessToken {
             source: windows::core::Error::from_hresult(code),
         };

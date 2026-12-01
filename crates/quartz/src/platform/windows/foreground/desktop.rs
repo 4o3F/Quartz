@@ -1,17 +1,12 @@
 //! Input-desktop comparison without switching the calling thread's desktop.
 
 use crate::core::foreground::Desktop;
-use windows::{
-    Win32::{
-        Foundation::{ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, HANDLE},
-        System::{
-            StationsAndDesktops::{
-                self, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, HDESK, UOI_NAME,
-            },
-            Threading,
-        },
+use windows::Win32::{
+    Foundation::{ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, HANDLE},
+    System::{
+        StationsAndDesktops::{self, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, HDESK, UOI_NAME},
+        Threading,
     },
-    core::HRESULT,
 };
 
 #[derive(Debug, snafu::Snafu)]
@@ -42,9 +37,7 @@ enum ReadDesktopErrorKind {
 impl ReadDesktopError {
     fn log_level(&self) -> tracing::Level {
         match self {
-            Self::Open { source }
-                if source.code() == HRESULT::from_win32(ERROR_ACCESS_DENIED.0) =>
-            {
+            Self::Open { source } if source.code() == ERROR_ACCESS_DENIED.to_hresult() => {
                 tracing::Level::DEBUG
             }
             _ => tracing::Level::WARN,
@@ -83,7 +76,7 @@ impl DesktopHandle {
             )
         } {
             Ok(()) => {}
-            Err(source) if source.code() == HRESULT::from_win32(ERROR_INSUFFICIENT_BUFFER.0) => {}
+            Err(source) if source.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult() => {}
             Err(source) => return Err(ReadDesktopError::NameLength { source }),
         }
         let size = usize::try_from(bytes).map_err(|source| ReadDesktopError::Size { source })?;
@@ -160,7 +153,7 @@ mod tests {
 
     #[test]
     fn only_input_desktop_access_denial_uses_debug_level() {
-        let denied = windows::core::Error::from_hresult(HRESULT::from_win32(ERROR_ACCESS_DENIED.0));
+        let denied = windows::core::Error::from_hresult(ERROR_ACCESS_DENIED.to_hresult());
         let error = ReadDesktopError::Open {
             source: denied.clone(),
         };
@@ -169,8 +162,7 @@ mod tests {
             ReadDesktopError::Thread { source: denied }.log_level(),
             tracing::Level::WARN
         );
-        let invalid =
-            windows::core::Error::from_hresult(HRESULT::from_win32(ERROR_INVALID_HANDLE.0));
+        let invalid = windows::core::Error::from_hresult(ERROR_INVALID_HANDLE.to_hresult());
         assert_eq!(
             ReadDesktopError::Open { source: invalid }.log_level(),
             tracing::Level::WARN

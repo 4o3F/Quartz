@@ -48,9 +48,7 @@ impl CancelFlush {
         let cancelled = unsafe { CancelSynchronousIo(HANDLE(self.worker.as_raw_handle())) };
         let cancelled = match cancelled {
             Ok(()) => Ok(()),
-            Err(error) if error.code() == windows::core::HRESULT::from_win32(ERROR_NOT_FOUND.0) => {
-                Ok(())
-            }
+            Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => Ok(()),
             Err(error) => Err(io::Error::other(error)),
         };
         unblocked.and(cancelled)

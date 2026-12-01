@@ -1,14 +1,14 @@
 //! Structured Win32 error comparisons for synchronous and asynchronous pipe APIs.
 
 use std::io;
-use windows::{Win32::Foundation::WIN32_ERROR, core::HRESULT};
+use windows::Win32::Foundation::WIN32_ERROR;
 
 pub(super) trait Win32ErrorCode {
     fn is_win32(&self, code: WIN32_ERROR) -> bool;
 }
 impl Win32ErrorCode for windows::core::Error {
     fn is_win32(&self, code: WIN32_ERROR) -> bool {
-        self.code() == HRESULT::from_win32(code.0)
+        self.code() == code.to_hresult()
     }
 }
 impl Win32ErrorCode for io::Error {

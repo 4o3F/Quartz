@@ -18,7 +18,7 @@ use windows::{
         },
         System::{IO::OVERLAPPED, Threading},
     },
-    core::{HRESULT, PCWSTR},
+    core::PCWSTR,
 };
 
 use super::{WideString, handle::OwnedHandle};
@@ -113,7 +113,7 @@ impl DataDirectory {
                     _mutex: mutex,
                 }))
             }
-            Err(error) if error.code() == HRESULT::from_win32(ERROR_LOCK_VIOLATION.0) => {
+            Err(error) if error.code() == ERROR_LOCK_VIOLATION.to_hresult() => {
                 Ok(AcquireInstance::OtherSession {
                     session_id: read_session(&lock),
                 })
@@ -160,7 +160,7 @@ impl UserSid {
         let size_result =
             unsafe { Security::GetTokenInformation(token.raw(), TokenUser, None, 0, &mut bytes) };
         if let Err(source) = size_result
-            && source.code() != HRESULT::from_win32(ERROR_INSUFFICIENT_BUFFER.0)
+            && source.code() != ERROR_INSUFFICIENT_BUFFER.to_hresult()
         {
             return Err(source).context(GetTokenInformationSnafu);
         }
