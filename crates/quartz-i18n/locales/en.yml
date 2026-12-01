@@ -2152,7 +2152,7 @@ toast.selfreg.external_source:
   en: "External source"
 
 tray.paused_hover:
-  en: "Recording paused, resumes at %{time}"
+  en: "Recording paused · resumes at %{time}"
 
 ui.failure.exit_code:
   en: "Exit code"

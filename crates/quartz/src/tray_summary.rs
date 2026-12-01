@@ -326,7 +326,7 @@ mod tests {
                     "Quartz · Today 5h12m · Focus 62% · Distraction 18%\nCurrent: Code · quartz · 23 min"
                 }
                 Language::SimplifiedChinese => {
-                    "Quartz · 今天 5h12m · 专注 62% · 分心 18%\n当前：Code · quartz，已 23 分钟"
+                    "Quartz · 今天 5h12m · 专注 62% · 分心 18%\n当前：Code · quartz · 已 23 分钟"
                 }
                 #[cfg(debug_assertions)]
                 Language::PseudoEnglish => unreachable!("production catalogs"),

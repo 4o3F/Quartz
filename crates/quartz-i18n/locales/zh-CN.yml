@@ -286,7 +286,7 @@ tray.today:
 tray.summary:
   zh-CN: "Quartz · 今天 %{duration} · 专注 %{focus}% · 分心 %{distraction}%"
 tray.current:
-  zh-CN: "当前：%{current}，已 %{minutes} 分钟"
+  zh-CN: "当前：%{current} · 已 %{minutes} 分钟"
 tray.no_activity:
   zh-CN: "暂无活动"
 tray.loading:
@@ -2152,7 +2152,7 @@ toast.selfreg.external_source:
   zh-CN: "外部源"
 
 tray.paused_hover:
-  zh-CN: "记录已暂停，%{time} 自动恢复"
+  zh-CN: "记录已暂停 · %{time} 自动恢复"
 
 ui.failure.exit_code:
   zh-CN: "退出码"
