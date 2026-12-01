@@ -30,7 +30,7 @@ impl AppShell {
             chips = chips.child(ui.chip(
                 ChipTone::Neutral,
                 self.formatter.text_with(
-                    Msg::P9Strength,
+                    Msg::PolicyStrengthenLevel,
                     &[Arg::Count.with(&policy.strength.to_string())],
                 ),
             ));
@@ -55,12 +55,13 @@ impl AppShell {
                 ui.chip(
                     ChipTone::Muted,
                     self.formatter
-                        .text_with(Msg::P9FrozenUntil, &[Arg::Value.with(&until)]),
+                        .text_with(Msg::PolicyFreezeFrozenUntil, &[Arg::Value.with(&until)]),
                 ),
             );
         }
         if policy.thaw_on(&date) {
-            chips = chips.child(ui.chip(ChipTone::Accent, self.formatter.text(Msg::P9Thaw)));
+            chips =
+                chips.child(ui.chip(ChipTone::Accent, self.formatter.text(Msg::PolicyFreezeThaw)));
         }
         chips.into_any_element()
     }
@@ -70,11 +71,11 @@ impl AppShell {
     ) -> Option<Msg> {
         let date = self.policy_date();
         if policy.frozen_on(&date) {
-            Some(Msg::P9StrengthFrozen)
+            Some(Msg::PolicyStrengthenUnavailableFrozen)
         } else if policy.last_strengthened.as_ref() == Some(&date) {
-            Some(Msg::P9StrengthDaily)
+            Some(Msg::PolicyStrengthenDailyLimit)
         } else if !policy.latest_satisfied {
-            Some(Msg::P9StrengthSatisfied)
+            Some(Msg::PolicyStrengthenRequiresSatisfied)
         } else {
             None
         }
@@ -96,7 +97,7 @@ impl AppShell {
                 ui.button_in_state(
                     "policy-strengthen",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::P9Strengthen)),
+                    ButtonContent::Label(self.formatter.text(Msg::PolicyStrengthenAction)),
                     ButtonStyle::Standard,
                     if reason.is_some() || self.selfreg_view.busy {
                         ControlState::Disabled
@@ -131,11 +132,11 @@ impl AppShell {
             "policy-freeze",
             Density::Standard,
             ButtonContent::Label(self.formatter.text(if ended {
-                Msg::P9UnfreezePending
+                Msg::PolicyFreezeUnfreezePending
             } else if frozen {
-                Msg::P9Unfreeze
+                Msg::PolicyFreezeUnfreeze
             } else {
-                Msg::P9Freeze
+                Msg::PolicyFreezeAction
             })),
             ButtonStyle::Standard,
             if ended || self.selfreg_view.busy {
@@ -243,18 +244,24 @@ impl AppShell {
         let body = self.policy_freeze_body(ui, &from);
         let actions = self.policy_freeze_actions(ui, object.clone(), valid, cx);
         Some(
-            ui.dialog_smoke(ui.dialog(&self.formatter.text(Msg::P9FreezeTitle), body, actions))
+            ui.dialog_smoke(ui.dialog(&self.formatter.text(Msg::PolicyFreezeTitle), body, actions))
                 .into_any_element(),
         )
     }
     fn policy_freeze_body(&self, ui: &Widgets<'_>, from: &str) -> gpui_kit::Div {
         let mut body = div().flex().flex_col().gap(ui.metrics.space.m).child(
             self.formatter
-                .text_with(Msg::P9FreezeFrom, &[Arg::Value.with(from)]),
+                .text_with(Msg::PolicyFreezeFrom, &[Arg::Value.with(from)]),
         );
         for (input, label) in [
-            (&self.selfreg_view.freeze_until_input, Msg::P9FreezeUntil),
-            (&self.selfreg_view.freeze_reason_input, Msg::P9FreezeReason),
+            (
+                &self.selfreg_view.freeze_until_input,
+                Msg::PolicyFreezeUntil,
+            ),
+            (
+                &self.selfreg_view.freeze_reason_input,
+                Msg::PolicyFreezeReason,
+            ),
         ] {
             if let Some(input) = input {
                 body = body.child(
@@ -281,7 +288,7 @@ impl AppShell {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_secondary)
-                .child(self.formatter.text(Msg::P9FreezeHelp)),
+                .child(self.formatter.text(Msg::PolicyFreezeHelp)),
         );
         if let Some(error) = &self.selfreg_view.error {
             body = body.child(
@@ -314,7 +321,7 @@ impl AppShell {
             ui.button_in_state(
                 "policy-freeze-confirm",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::P9FreezeConfirm)),
+                ButtonContent::Label(self.formatter.text(Msg::PolicyFreezeConfirm)),
                 ButtonStyle::Accent,
                 if valid {
                     ControlState::Rest

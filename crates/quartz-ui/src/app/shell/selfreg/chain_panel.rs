@@ -28,23 +28,23 @@ impl AppShell {
                 div()
                     .ramp(ui, Ramp::BodyStrong)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::R6Basics)),
+                    .child(self.formatter.text(Msg::FocusBasics)),
             )
             .child(self.chain_field(ui, Field::Name, Msg::SelfregFormName, None))
             .child(self.chain_field(
                 ui,
                 Field::Marker,
                 Msg::SelfregFormMarker,
-                Some(self.formatter.text(Msg::R6RitualHelp)),
+                Some(self.formatter.text(Msg::FocusRitualHelp)),
             ))
             .child(self.chain_divider(ui))
             .child(
                 div()
                     .ramp(ui, Ramp::BodyStrong)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::R6Task)),
+                    .child(self.formatter.text(Msg::FocusTask)),
             )
-            .child(self.formatter.text(Msg::R6TaskType))
+            .child(self.formatter.text(Msg::FocusTaskType))
             .child(ui.segmented(
                 "chain-task",
                 [
@@ -55,7 +55,7 @@ impl AppShell {
                     },
                     Segment {
                         id: "chain-open",
-                        label: self.formatter.text(Msg::R6TaskOpen),
+                        label: self.formatter.text(Msg::FocusTaskOpen),
                         value: TaskMode::Open,
                     },
                 ],
@@ -75,11 +75,11 @@ impl AppShell {
                 ui,
                 Field::Duration,
                 Msg::SelfregFormDuration,
-                Some(self.formatter.text(Msg::R6DurationHelp)),
+                Some(self.formatter.text(Msg::FocusDurationHelp)),
             ));
         }
         fields = fields
-            .child(self.formatter.text(Msg::R6Where))
+            .child(self.formatter.text(Msg::FocusWhere))
             .child(ui.segmented(
                 "chain-where",
                 [
@@ -105,24 +105,29 @@ impl AppShell {
                     })
                 },
             ))
-            .child(self.chain_field(
-                ui,
-                Field::UnitType,
-                Msg::SelfregFormUnit,
-                Some(self.formatter.text(Msg::R6Optional)),
-            ))
+            .child(
+                self.chain_field(
+                    ui,
+                    Field::UnitType,
+                    Msg::SelfregFormUnit,
+                    Some(
+                        self.formatter
+                            .text(Msg::TodayAnnotationsEditorNotePlaceholder),
+                    ),
+                ),
+            )
             .child(self.chain_field(
                 ui,
                 Field::Arities,
                 Msg::SelfregFormArities,
-                Some(self.formatter.text(Msg::R6HierarchyHelp)),
+                Some(self.formatter.text(Msg::FocusHierarchyHelp)),
             ))
             .child(self.chain_divider(ui))
             .child(
                 div()
                     .ramp(ui, Ramp::BodyStrong)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::R6Reservation)),
+                    .child(self.formatter.text(Msg::FocusReservation)),
             )
             .child(ui.segmented(
                 "chain-reservation",
@@ -159,7 +164,7 @@ impl AppShell {
                 ui,
                 Field::StageOne,
                 Msg::SelfregStageOne,
-                Some(self.formatter.text(Msg::R6DeadlineHelp)),
+                Some(self.formatter.text(Msg::FocusDeadlineHelp)),
             ));
             if form.reservation == ReservationMode::Two {
                 fields =
@@ -169,14 +174,14 @@ impl AppShell {
                 ui,
                 Field::PerCount,
                 Msg::SelfregPerCount,
-                Some(self.formatter.text(Msg::R6ParameterizedHelp)),
+                Some(self.formatter.text(Msg::FocusParameterizedHelp)),
             ));
         }
         fields = fields.child(
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_secondary)
-                .child(self.formatter.text(Msg::R6SaveTogether)),
+                .child(self.formatter.text(Msg::FocusSaveTogether)),
         );
         content = content.child(fields);
         let header = ui.panel_head(
@@ -205,7 +210,7 @@ impl AppShell {
                 ui.button(
                     "cancel-chain-form",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::R6Cancel)),
+                    ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.cancel_chain_form(cx))),
             )
@@ -244,14 +249,14 @@ impl AppShell {
             return div();
         };
         let label = self.formatter.text(match field {
-            Field::Name => Msg::R6Name,
-            Field::Marker => Msg::R6Marker,
-            Field::Duration => Msg::R6Length,
-            Field::UnitType => Msg::R6Unit,
-            Field::Arities => Msg::R6Arities,
-            Field::StageOne => Msg::R6StageOne,
-            Field::StageTwo => Msg::R6StageTwo,
-            _ => Msg::R6PerCount,
+            Field::Name => Msg::SelfregFormName,
+            Field::Marker => Msg::FocusMarker,
+            Field::Duration => Msg::FocusLength,
+            Field::UnitType => Msg::FocusUnit,
+            Field::Arities => Msg::FocusArities,
+            Field::StageOne => Msg::FocusStageOne,
+            Field::StageTwo => Msg::FocusStageTwo,
+            _ => Msg::FocusPerCount,
         });
         let error = if self.selfreg_view.validation.is_some() {
             match field {
@@ -330,7 +335,7 @@ impl AppShell {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_tertiary)
-                            .child(self.formatter.text(Msg::R6Minutes)),
+                            .child(self.formatter.text(Msg::FocusMinutes)),
                     )
                 } else {
                     input
@@ -395,16 +400,18 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Option<Div> {
         if self.selfreg_view.leave.is_some() {
-            let title = self.formatter.text(Msg::R6DiscardTitle);
+            let title = self.formatter.text(Msg::FocusDiscardTitle);
             let name = match self.selfreg_view.form.as_ref() {
                 Some(Form::Chain(form)) => form.name.clone(),
                 Some(Form::Policy(form)) => form.name.clone(),
-                None => self.formatter.text(Msg::PreviewSelfregDeepWork),
+                None => self.formatter.text(Msg::SampleFocusDeepWork),
             };
-            let body = div().text_color(ui.palette.text_secondary).child(
-                self.formatter
-                    .text_with(Msg::R6DiscardBody, &[crate::format::Arg::Name.with(&name)]),
-            );
+            let body = div()
+                .text_color(ui.palette.text_secondary)
+                .child(self.formatter.text_with(
+                    Msg::FocusDiscardBody,
+                    &[crate::format::Arg::Name.with(&name)],
+                ));
             let actions = [
                 ui.button(
                     "discard-focus-changes",
@@ -436,7 +443,7 @@ impl AppShell {
                 .flex()
                 .flex_col()
                 .gap(ui.metrics.space.m)
-                .child(self.formatter.text(Msg::R6CopyHelp))
+                .child(self.formatter.text(Msg::FocusCopyHelp))
                 .child(
                     ui.text_area(
                         "ruling-copy-text",
@@ -460,7 +467,7 @@ impl AppShell {
                 ui.button(
                     "cancel-ruling-copy",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::R6Cancel)),
+                    ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.adjudication.copy = None;
@@ -486,7 +493,7 @@ impl AppShell {
             ];
             return Some(
                 ui.dialog_smoke(
-                    ui.dialog(&self.formatter.text(Msg::R6SummaryTitle), body, actions)
+                    ui.dialog(&self.formatter.text(Msg::FocusSummaryTitle), body, actions)
                         .max_w(gpui_kit::px(560.)),
                 ),
             );

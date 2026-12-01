@@ -125,7 +125,7 @@ impl AppShell {
             self.day.ranking(self.ranking)
         };
         #[cfg(feature = "preview")]
-        let preview_rows = super::preview::redesign_rankings(&self.day, self.ranking);
+        let preview_rows = super::preview::today_rankings(&self.day, self.ranking);
         #[cfg(feature = "preview")]
         let rows = preview_rows.as_deref().unwrap_or(rows);
         let shown = || {

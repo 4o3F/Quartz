@@ -19,7 +19,7 @@ impl AppShell {
             .as_ref()
             .map(|group| {
                 self.formatter.text_with(
-                    Msg::P9GroupCaption,
+                    Msg::PolicyGroupCaption,
                     &[
                         Arg::Count.with(
                             &group
@@ -75,14 +75,20 @@ impl AppShell {
     ) -> AnyElement {
         let date = self.policy_date();
         let (tone, label) = if member.failed {
-            (ChipTone::Outline, self.formatter.text(Msg::P9GroupFailed))
+            (
+                ChipTone::Outline,
+                self.formatter.text(Msg::PolicyGroupFailed),
+            )
         } else if member.frozen_on(&date) {
-            (ChipTone::Muted, self.formatter.text(Msg::P9Frozen))
+            (
+                ChipTone::Muted,
+                self.formatter.text(Msg::PolicyFreezeFrozen),
+            )
         } else if member.strength > 0 {
             (
                 ChipTone::Neutral,
                 self.formatter.text_with(
-                    Msg::P9Strength,
+                    Msg::PolicyStrengthenLevel,
                     &[Arg::Count.with(&member.strength.to_string())],
                 ),
             )
@@ -106,7 +112,7 @@ impl AppShell {
                 self.formatter.text(if satisfied {
                     Msg::SelfregSatisfied
                 } else {
-                    Msg::P6TodayPending
+                    Msg::PolicyTodayPending
                 }),
             )
         };
@@ -190,7 +196,7 @@ impl AppShell {
             .flex()
             .flex_col()
             .gap(ui.metrics.space.s)
-            .child(self.formatter.text(Msg::P9GroupName))
+            .child(self.formatter.text(Msg::PolicyGroupName))
             .child(
                 ui.input(
                     "group-name",
@@ -202,7 +208,7 @@ impl AppShell {
                         .disabled(self.selfreg_view.busy),
                 ),
             )
-            .child(self.formatter.text(Msg::P9GroupMembers));
+            .child(self.formatter.text(Msg::PolicyGroupMembers));
         body = body.child(self.render_group_member_picker(ui, cx));
         body = body.child(self.group_tolerance_stepper(ui, cx));
         if self.selfreg_view.policies.lit_today || !valid {
@@ -213,9 +219,9 @@ impl AppShell {
                     .child(
                         self.formatter
                             .text(if self.selfreg_view.policies.lit_today {
-                                Msg::P6JoinReason
+                                Msg::PolicyJoinReason
                             } else {
-                                Msg::P9GroupValid
+                                Msg::PolicyGroupValid
                             }),
                     ),
             );
@@ -238,7 +244,7 @@ impl AppShell {
             ui.button_in_state(
                 "group-create",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::P9GroupCreate)),
+                ButtonContent::Label(self.formatter.text(Msg::PolicyGroupCreate)),
                 ButtonStyle::Accent,
                 if enabled {
                     ControlState::Rest
@@ -254,7 +260,7 @@ impl AppShell {
         ];
         Some(
             ui.dialog_smoke(ui.dialog(
-                &self.formatter.text(Msg::P9GroupDialogTitle),
+                &self.formatter.text(Msg::PolicyGroupDialogTitle),
                 body,
                 actions,
             ))
@@ -310,7 +316,7 @@ impl AppShell {
                 .items_center()
                 .gap(ui.metrics.space.s)
                 .child(self.formatter.text_with(
-                    Msg::P9GroupTolerance,
+                    Msg::PolicyGroupTolerance,
                     &[Arg::Count.with(&self.selfreg_view.group_tolerance.to_string())],
                 ));
         for increase in [false, true] {

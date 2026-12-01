@@ -625,7 +625,7 @@ impl AppShell {
             let mut lanes = lanes;
             if self.preview.is_some()
                 && let Some(rows) =
-                    super::preview::redesign_rankings(&self.day, crate::model::RankingKind::Apps)
+                    super::preview::today_rankings(&self.day, crate::model::RankingKind::Apps)
             {
                 lanes.sort_by_key(|lane| {
                     rows.iter()

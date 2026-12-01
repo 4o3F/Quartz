@@ -338,7 +338,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let name = self.formatter.text(Msg::PreviewSelfregSource);
+        let name = self.formatter.text(Msg::SampleFocusPhoneSource);
         if let Some(input) = &self.selfreg_inputs.name {
             input.update(cx, |input, cx| input.set_value(name.clone(), window, cx));
         }

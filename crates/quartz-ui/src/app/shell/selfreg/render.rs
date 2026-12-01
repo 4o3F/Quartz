@@ -45,8 +45,8 @@ impl AppShell {
                 ui.info_bar(
                     InfoBarOptions {
                         style: InfoBarStyle::Critical,
-                        title: Some(&self.formatter.text(Msg::R6LoadFailure)),
-                        body: &self.formatter.text(Msg::R6CoreRetry),
+                        title: Some(&self.formatter.text(Msg::FocusLoadFailure)),
+                        body: &self.formatter.text(Msg::SettingsLoadFailedMessage),
                         code: None,
                         page: true,
                     },
@@ -63,8 +63,8 @@ impl AppShell {
                 ui.info_bar(
                     InfoBarOptions {
                         style: InfoBarStyle::Caution,
-                        title: Some(&self.formatter.text(Msg::R6StateChanged)),
-                        body: &self.formatter.text(Msg::R6ReviewState),
+                        title: Some(&self.formatter.text(Msg::FocusStateChanged)),
+                        body: &self.formatter.text(Msg::FocusReviewState),
                         code: None,
                         page: true,
                     },
@@ -72,7 +72,7 @@ impl AppShell {
                         ui.button(
                             "focus-latest",
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::R6ShowLatest)),
+                            ButtonContent::Label(self.formatter.text(Msg::FocusShowLatest)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.open_selfreg_page(cx)))
                         .into_any_element(),
@@ -84,8 +84,8 @@ impl AppShell {
             banners = banners.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
-                    title: Some(&self.formatter.text(Msg::R6HistoryDeleted)),
-                    body: &self.formatter.text(Msg::R6HistoryNotice),
+                    title: Some(&self.formatter.text(Msg::FocusHistoryDeleted)),
+                    body: &self.formatter.text(Msg::FocusHistoryNotice),
                     code: None,
                     page: true,
                 },
@@ -116,12 +116,12 @@ impl AppShell {
                     InfoBarOptions {
                         style: InfoBarStyle::Info,
                         title: Some(&self.formatter.text_with(
-                            Msg::R6PendingLabel,
+                            Msg::FocusPendingLabel,
                             &[Arg::Count.with(&count.to_string())],
                         )),
                         body: &format!(
                             "{} {} · {} · {name}",
-                            self.formatter.text(Msg::R6Latest),
+                            self.formatter.text(Msg::FocusLatest),
                             self.deadline_time(pending.at),
                             self.formatter.text(Msg::SelfregSourceMonitor)
                         ),
@@ -140,7 +140,7 @@ impl AppShell {
                         ui.accent_button(
                             "focus-open-ruling",
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::R6OpenRuling)),
+                            ButtonContent::Label(self.formatter.text(Msg::FocusOpenRuling)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.review_intent(target.clone());
@@ -265,7 +265,7 @@ impl AppShell {
         ui.page_head(
             HeaderOptions {
                 title: &self.formatter.text(Msg::NavSelfreg),
-                description: Some(&self.formatter.text(Msg::R6Subtitle)),
+                description: Some(&self.formatter.text(Msg::FocusSubtitle)),
                 meta: None,
             },
             if self.selfreg_view.tab == Tab::Policies {
@@ -298,8 +298,8 @@ impl AppShell {
                 .child(
                     ui.empty(
                         EmptyOptions {
-                            title: &self.formatter.text(Msg::R6NoChains),
-                            description: Some(&self.formatter.text(Msg::R6CreateHint)),
+                            title: &self.formatter.text(Msg::FocusNoChains),
+                            description: Some(&self.formatter.text(Msg::FocusCreateHint)),
                             compact: false,
                         },
                         ui.icon(
@@ -391,7 +391,7 @@ impl AppShell {
                             div()
                                 .ramp(ui, Ramp::Caption)
                                 .text_color(ui.palette.text_secondary)
-                                .child(self.formatter.text(Msg::R6ReviewSettled)),
+                                .child(self.formatter.text(Msg::SampleFocusReviewSettled)),
                         )
                         .child(
                             self.selfreg_button(
@@ -409,20 +409,20 @@ impl AppShell {
                 (
                     "19:12",
                     Msg::SelfregHistoryComplete,
-                    Msg::R6ReviewNode,
-                    Msg::R6Timer,
+                    Msg::SampleFocusReviewNode,
+                    Msg::SampleFocusReviewTimer,
                 ),
                 (
                     "17:40",
                     Msg::SelfregHistoryJudgment,
-                    Msg::R6ReviewRuling,
-                    Msg::R6You,
+                    Msg::SampleFocusReviewRuling,
+                    Msg::SampleFocusReviewUser,
                 ),
                 (
                     "08:12",
                     Msg::SelfregHistoryRecord,
-                    Msg::R6ReviewProtocol,
-                    Msg::R6PhoneRun,
+                    Msg::SampleFocusReviewProtocol,
+                    Msg::SampleFocusPhoneSource,
                 ),
             ] {
                 card = card.child(

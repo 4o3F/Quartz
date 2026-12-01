@@ -1163,7 +1163,7 @@ impl AppShell {
             .into_iter()
             .chain((kind == RuleKind::PolicyCheck).then(|| Segment {
                 id: "rule-editor-kind-policy",
-                label: self.formatter.text(Msg::P6RuleKind),
+                label: self.formatter.text(Msg::PolicyRuleKind),
                 value: RuleKind::PolicyCheck,
             })),
             kind,

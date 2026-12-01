@@ -3298,6 +3298,6 @@ const fn rule_kind_msg(kind: RuleKind) -> Msg {
         RuleKind::Classification => Msg::RulesKindClassification,
         RuleKind::Extraction => Msg::RulesKindExtraction,
         RuleKind::Privacy => Msg::RulesKindPrivacy,
-        RuleKind::PolicyCheck => Msg::P6RuleKind,
+        RuleKind::PolicyCheck => Msg::PolicyRuleKind,
     }
 }

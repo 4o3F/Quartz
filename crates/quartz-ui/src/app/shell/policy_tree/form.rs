@@ -44,7 +44,7 @@ impl AppShell {
             content = content.child(self.policy_form_field(
                 ui,
                 Field::StrengthDescription,
-                Msg::P9StrengthDescription,
+                Msg::PolicyStrengthenDescription,
                 true,
             ));
         }
@@ -82,14 +82,14 @@ impl AppShell {
                     ButtonContent::Label(self.formatter.text(if form.existing {
                         Msg::SelfregSavePolicy
                     } else {
-                        Msg::P6SaveToLibrary
+                        Msg::PolicySaveToLibrary
                     })),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.save_policy_form(cx))),
             )
             .into_any_element();
         let title = self.formatter.text(if form.existing {
-            Msg::P6EditTitle
+            Msg::PolicyEditTitle
         } else {
             Msg::SelfregNewPolicy
         });
@@ -143,7 +143,7 @@ impl AppShell {
             }));
         ui.field(
             FieldOptions {
-                label: Some(&self.formatter.text(Msg::P9StrengthField)),
+                label: Some(&self.formatter.text(Msg::PolicyStrengthenField)),
                 ..Default::default()
             },
             div()
@@ -151,7 +151,7 @@ impl AppShell {
                 .items_center()
                 .justify_start()
                 .gap(ui.metrics.space.m)
-                .child(self.formatter.text(Msg::P9Strengthenable))
+                .child(self.formatter.text(Msg::PolicyStrengthenEnabled))
                 .child(toggle),
         )
         .into_any_element()
@@ -271,8 +271,8 @@ impl AppShell {
         );
         ui.field(
             FieldOptions {
-                label: Some(&self.formatter.text(Msg::P6Kind)),
-                help: Some(&self.formatter.text(Msg::P6KindHelp)),
+                label: Some(&self.formatter.text(Msg::RulesMetaKind)),
+                help: Some(&self.formatter.text(Msg::PolicyKindHelp)),
                 ..Default::default()
             },
             control,
@@ -291,19 +291,19 @@ impl AppShell {
                 0usize,
                 Evaluation::Manual,
                 Msg::SelfregManual,
-                Msg::P6ManualHelp,
+                Msg::PolicyManualHelp,
             ),
             (
                 1,
                 Evaluation::Automatic,
                 Msg::SelfregAutomatic,
-                Msg::P6AutoHelp,
+                Msg::PolicyAutoHelp,
             ),
             (
                 2,
                 Evaluation::Suggestion,
                 Msg::SelfregAutomaticSuggestion,
-                Msg::P6SuggestionHelp,
+                Msg::PolicySuggestionHelp,
             ),
         ] {
             controls = controls.child(
@@ -334,7 +334,7 @@ impl AppShell {
         }
         ui.field(
             FieldOptions {
-                label: Some(&self.formatter.text(Msg::P6CheckMode)),
+                label: Some(&self.formatter.text(Msg::PolicyCheckMode)),
                 ..Default::default()
             },
             controls,
@@ -358,9 +358,9 @@ impl AppShell {
             .unwrap_or_else(|| {
                 self.formatter
                     .text(if self.selfreg_view.rule_choices_loading {
-                        Msg::P6RuleLoading
+                        Msg::PolicyRuleLoading
                     } else {
-                        Msg::P6ChooseRule
+                        Msg::PolicyChooseRule
                     })
             });
         let trigger = ui
@@ -397,7 +397,7 @@ impl AppShell {
                 .border_color(ui.palette.stroke_surface)
                 .rounded(ui.metrics.radius.control);
             if self.selfreg_view.rule_choices.is_empty() {
-                menu = menu.child(self.formatter.text(Msg::P6ChooseRule));
+                menu = menu.child(self.formatter.text(Msg::PolicyChooseRule));
             }
             for (index, (label, name, version)) in self.selfreg_view.rule_choices.iter().enumerate()
             {
@@ -427,8 +427,8 @@ impl AppShell {
         }
         let field = ui.field(
             FieldOptions {
-                label: Some(&self.formatter.text(Msg::P6CheckRule)),
-                help: Some(&self.formatter.text(Msg::P6RuleHelp)),
+                label: Some(&self.formatter.text(Msg::PolicyCheckRule)),
+                help: Some(&self.formatter.text(Msg::PolicyRuleHelp)),
                 ..Default::default()
             },
             choice,
@@ -444,7 +444,7 @@ impl AppShell {
             .child(
                 div()
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::P6RecordedAs)),
+                    .child(self.formatter.text(Msg::PolicyRecordedAs)),
             )
             .child(
                 div()
@@ -454,13 +454,13 @@ impl AppShell {
             .child(
                 div()
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::P6RuleUpgrade)),
+                    .child(self.formatter.text(Msg::PolicyRuleUpgrade)),
             );
         let new = ui
             .button_in_state(
                 "policy-create-rule",
                 Density::Compact,
-                ButtonContent::Label(self.formatter.text(Msg::P6NewRule)),
+                ButtonContent::Label(self.formatter.text(Msg::PolicyNewRule)),
                 ButtonStyle::Link,
                 ControlState::Rest,
             )

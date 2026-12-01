@@ -327,7 +327,7 @@ impl PolicyForm {
             && (self.strength_description.trim().is_empty()
                 || self.strength_description.chars().count() > 200)
         {
-            return Err(Msg::P9StrengthDescriptionRequired);
+            return Err(Msg::PolicyStrengthenDescriptionRequired);
         }
         Ok(wire::PolicyDefinition {
             version: self.version,

@@ -104,7 +104,7 @@ impl AppShell {
                     ("chain-more", index),
                     Density::Compact,
                     gpui_kit::assets::IconName::Ellipsis,
-                    self.formatter.text(Msg::R6MoreActions),
+                    self.formatter.text(Msg::FocusMoreActions),
                     crate::app::widgets::ControlState::Rest,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -140,7 +140,7 @@ impl AppShell {
                 )
                 .child(div().text_color(ui.palette.text_secondary).child(
                     self.formatter.text_with(
-                        Msg::R6GenerationLabel,
+                        Msg::FocusGenerationLabel,
                         &[Arg::Value.with(&state.generation.0.to_string())],
                     ),
                 ));
@@ -165,7 +165,7 @@ impl AppShell {
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
                         .child(self.formatter.text_with(
-                            Msg::R6HierarchyLabel,
+                            Msg::FocusHierarchyLabel,
                             &[
                                 Arg::Count.with(&level.level.to_string()),
                                 Arg::Value.with(&level.group.to_string()),
@@ -187,13 +187,13 @@ impl AppShell {
         let task = match definition.task {
             wire::FocusTaskSpecView::Fixed { duration_ms } => format!(
                 "{} {}",
-                self.formatter.text(Msg::R6Fixed),
+                self.formatter.text(Msg::FocusFixed),
                 self.formatter.text_with(
-                    Msg::R6DurationMinutes,
+                    Msg::FocusDurationMinutes,
                     &[Arg::Minutes.with(&(duration_ms.get() / 60_000).to_string())]
                 )
             ),
-            wire::FocusTaskSpecView::Open => self.formatter.text(Msg::R6TaskOpen),
+            wire::FocusTaskSpecView::Open => self.formatter.text(Msg::FocusTaskOpen),
         };
         let mut meta = format!(
             "{} · {task}",
@@ -210,23 +210,23 @@ impl AppShell {
                 .or_else(|| definition.stages.first().and_then(|s| s.within_ms))
                 .map(|d| {
                     self.formatter.text_with(
-                        Msg::R6DurationMinutes,
+                        Msg::FocusDurationMinutes,
                         &[Arg::Minutes.with(&d.get().div_ceil(60_000).to_string())],
                     )
                 })
                 .unwrap_or_default();
             let reservation = self.formatter.text_with(
                 if definition.stages.len() == 1 {
-                    Msg::R6ReserveSingle
+                    Msg::FocusReserveSingle
                 } else {
-                    Msg::R6ReserveTwo
+                    Msg::FocusReserveTwo
                 },
                 &[Arg::Duration.with(&duration)],
             );
             meta.push_str(&format!(
                 " · {reservation} · {}",
                 self.formatter.text_with(
-                    Msg::R6ReservationChain,
+                    Msg::FocusReservationChain,
                     &[Arg::Count.with(&r.node_number.to_string())]
                 )
             ));
@@ -276,7 +276,7 @@ impl AppShell {
                     .child(format!(
                         "{} {}",
                         state.pending.len(),
-                        self.formatter.text(Msg::R6PendingItems)
+                        self.formatter.text(Msg::FocusPendingItems)
                     )),
             )
             .child(format!(
@@ -284,9 +284,9 @@ impl AppShell {
                 self.deadline_time(pending.at),
                 if self.selfreg_view.is_focus_preview() {
                     if index == 0 {
-                        self.formatter.text(Msg::R6MonitorActivity)
+                        self.formatter.text(Msg::FocusMonitorActivity)
                     } else {
-                        self.formatter.text(Msg::R6ReportedActivity)
+                        self.formatter.text(Msg::FocusReportedActivity)
                     }
                 } else {
                     self.formatter.text(Msg::SelfregPhasePending)
@@ -299,7 +299,7 @@ impl AppShell {
                 Density::Standard,
                 ButtonContent::DesignIconLabel(
                     crate::app::icons::DesignIcon::Gavel,
-                    self.formatter.text(Msg::R6RuleThis),
+                    self.formatter.text(Msg::FocusRuleThis),
                 ),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -350,7 +350,7 @@ impl AppShell {
                 .unwrap_or(0)
                 .div_ceil(60_000);
             let timer = self.formatter.text_with(
-                Msg::R6FocusRemaining,
+                Msg::FocusRemaining,
                 &[
                     Arg::Minutes.with(&remaining.to_string()),
                     Arg::End.with(&self.deadline_time(deadline)),
@@ -373,14 +373,14 @@ impl AppShell {
                     .text_color(ui.palette.text_secondary)
                     .child(format!(
                         "{} #{}",
-                        self.formatter.text(Msg::R6AutoRecord),
+                        self.formatter.text(Msg::FocusAutoRecord),
                         state.node_number + 1
                     )),
             );
         } else {
             let minutes = display_at.saturating_sub(task.started_at).max(0) / 60_000;
             well = well.child(task_meta.child(self.formatter.text_with(
-                Msg::R6FocusElapsed,
+                Msg::FocusElapsed,
                 &[Arg::Minutes.with(&minutes.to_string())],
             )));
             let object = id.clone();
@@ -399,7 +399,7 @@ impl AppShell {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_tertiary)
-                .child(self.formatter.text(Msg::R6AsOpened)),
+                .child(self.formatter.text(Msg::FocusAsOpened)),
         );
 
         (well.into_any_element(), actions.into_any_element())
@@ -419,7 +419,7 @@ impl AppShell {
         if let Some(activity) = reservation_activity(&reserved.phase) {
             well = well.child(format!(
                 "{} {}/2",
-                self.formatter.text(Msg::R6ReservationStage),
+                self.formatter.text(Msg::FocusReservationStage),
                 activity.stage + 1
             ));
             if let Some(at) = activity.deadline {
@@ -430,7 +430,7 @@ impl AppShell {
             div()
                 .ramp(ui, Ramp::Caption)
                 .text_color(ui.palette.text_tertiary)
-                .child(self.formatter.text(Msg::R6AsOpened)),
+                .child(self.formatter.text(Msg::FocusAsOpened)),
         );
         let immediate = focus_available(
             reserved,
@@ -447,9 +447,9 @@ impl AppShell {
                 ("signal-chain", index),
                 Density::Standard,
                 ButtonContent::Label(self.formatter.text(if immediate {
-                    Msg::R6SendSignal
+                    Msg::FocusSendSignal
                 } else {
-                    Msg::R6StartTask
+                    Msg::FocusStartTask
                 })),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -468,7 +468,7 @@ impl AppShell {
             let object = id.clone();
             let label = ButtonContent::DesignIconLabel(
                 crate::app::icons::DesignIcon::Play,
-                self.formatter.text(Msg::R6StartTask),
+                self.formatter.text(Msg::FocusStartTask),
             );
             let start = if self.selfreg_write_ready() {
                 ui.button(("reserved-start", index), Density::Standard, label)
@@ -501,7 +501,7 @@ impl AppShell {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::R6Ritual)),
+                    .child(self.formatter.text(Msg::FocusRitual)),
             )
             .child(format!("“{}”", definition.marker));
         let object = id.clone();
@@ -511,7 +511,7 @@ impl AppShell {
                 Density::Standard,
                 ButtonContent::DesignIconLabel(
                     crate::app::icons::DesignIcon::Play,
-                    self.formatter.text(Msg::R6StartTask),
+                    self.formatter.text(Msg::FocusStartTask),
                 ),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -571,7 +571,7 @@ impl AppShell {
             .shadow(ui.shadows(&ui.metrics.shadow.overlay))
             .child(div().ramp(ui, Ramp::BodyStrong).child(format!(
                 "{}“{}” #{}",
-                self.formatter.text(Msg::R6Start),
+                self.formatter.text(Msg::SelfregStart),
                 definition.name,
                 node_number
             )))
@@ -602,7 +602,7 @@ impl AppShell {
                     ui.button(
                         "cancel-start",
                         Density::Standard,
-                        ButtonContent::Label(self.formatter.text(Msg::R6Cancel)),
+                        ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.selfreg_view.start_flyout = None;
@@ -613,7 +613,7 @@ impl AppShell {
                     ui.accent_button(
                         "confirm-start",
                         Density::Standard,
-                        ButtonContent::Label(self.formatter.text(Msg::R6Start)),
+                        ButtonContent::Label(self.formatter.text(Msg::SelfregStart)),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.perform_focus(&object, FocusAction::Start, cx);

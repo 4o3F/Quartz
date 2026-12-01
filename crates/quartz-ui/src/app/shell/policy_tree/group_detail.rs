@@ -29,9 +29,9 @@ impl AppShell {
                         IconName::ChevronRight
                     },
                     self.formatter.text(if expanded {
-                        Msg::P9GroupCollapse
+                        Msg::PolicyGroupCollapse
                     } else {
-                        Msg::P9GroupExpand
+                        Msg::PolicyGroupExpand
                     }),
                     ControlState::Rest,
                 )
@@ -74,43 +74,45 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> AnyElement {
         let object = policy.definition.id.clone();
-        let head = div()
-            .flex()
-            .items_start()
-            .gap(ui.metrics.space.m)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .gap(ui.metrics.space.xs)
-                    .child(
-                        div()
-                            .ramp(ui, Ramp::Subtitle)
-                            .child(policy.definition.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(ui.metrics.space.s)
-                            .child(
-                                ui.chip(ChipTone::Neutral, self.formatter.text(Msg::P9GroupType)),
-                            )
-                            .child(ui.chip(ChipTone::Neutral, self.group_caption(policy))),
-                    ),
-            )
-            .child(
-                ui.button(
-                    "group-extinguish",
-                    Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::P6Extinguish)),
+        let head =
+            div()
+                .flex()
+                .items_start()
+                .gap(ui.metrics.space.m)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .gap(ui.metrics.space.xs)
+                        .child(
+                            div()
+                                .ramp(ui, Ramp::Subtitle)
+                                .child(policy.definition.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(ui.metrics.space.s)
+                                .child(ui.chip(
+                                    ChipTone::Neutral,
+                                    self.formatter.text(Msg::PolicyGroupType),
+                                ))
+                                .child(ui.chip(ChipTone::Neutral, self.group_caption(policy))),
+                        ),
                 )
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.preview_extinguish(object.clone(), cx)),
-                ),
-            );
+                .child(
+                    ui.button(
+                        "group-extinguish",
+                        Density::Standard,
+                        ButtonContent::Label(self.formatter.text(Msg::PolicyExtinguish)),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.preview_extinguish(object.clone(), cx)
+                    })),
+                );
         let mut card = ui
             .card()
             .flex()
@@ -137,7 +139,7 @@ impl AppShell {
         let mut section = div().flex().flex_col().gap(ui.metrics.space.s).child(
             div()
                 .ramp(ui, Ramp::BodyStrong)
-                .child(self.formatter.text(Msg::P9GroupMemberTitle)),
+                .child(self.formatter.text(Msg::PolicyGroupMemberTitle)),
         );
         for member in &group.members {
             section = section.child(self.render_group_detail_member(
@@ -153,7 +155,7 @@ impl AppShell {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::P6JoinReason)),
+                    .child(self.formatter.text(Msg::PolicyJoinReason)),
             );
         }
         section.into_any_element()
@@ -186,7 +188,7 @@ impl AppShell {
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
                         .child(self.formatter.text_with(
-                            Msg::P9GroupDays,
+                            Msg::PolicyGroupDays,
                             &[Arg::Count.with(&member.internalized_days.to_string())],
                         )),
                 ),
@@ -199,7 +201,7 @@ impl AppShell {
                 ui.button_in_state(
                     format!("group-relight-{member}"),
                     Density::Compact,
-                    ButtonContent::Label(self.formatter.text(Msg::P9GroupRelight)),
+                    ButtonContent::Label(self.formatter.text(Msg::PolicyGroupRelight)),
                     ButtonStyle::Standard,
                     if enabled {
                         ControlState::Rest
@@ -237,7 +239,7 @@ impl AppShell {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::P9GroupReturn)),
+                            .child(self.formatter.text(Msg::PolicyGroupReturn)),
                     ),
             )
             .child(
@@ -245,7 +247,7 @@ impl AppShell {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
                     .child(self.formatter.text_with(
-                        Msg::P9GroupDays,
+                        Msg::PolicyGroupDays,
                         &[Arg::Count.with(&member.internalized_days.to_string())],
                     )),
             )

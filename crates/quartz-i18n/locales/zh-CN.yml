@@ -1558,7 +1558,6 @@ timeline.create_annotation:
 today.full_date:
   zh-CN: "%{value}年%{name}"
 
-
 details.segment_count:
   zh-CN: "共 %{count} 段"
 
@@ -1714,11 +1713,11 @@ settings.selfreg.sources.secret_saved:
   zh-CN: "我已把密钥保存到安全的位置"
 settings.selfreg.sources.secret_close:
   zh-CN: "我已保存，关闭"
-preview.selfreg.deep_work:
+preview.sample.focus_deep_work:
   zh-CN: "深度工作"
-preview.selfreg.run:
+preview.sample.focus_running:
   zh-CN: "晨跑"
-preview.selfreg.source:
+preview.sample.focus_phone_source:
   zh-CN: "手机 · 跑步检测"
 
 settings.about.core_unknown:
@@ -1756,380 +1755,364 @@ settings.selfreg.sources.secret_identity:
 settings.selfreg.sources.report:
   zh-CN: "报告"
 
-focus_redesign.DeepRitual:
+preview.sample.focus_deep_work_ritual:
   zh-CN: "戴上降噪耳机并打开计时"
-focus_redesign.RunRitual:
+preview.sample.focus_running_ritual:
   zh-CN: "换上跑鞋"
-focus_redesign.Vocabulary:
+preview.sample.focus_vocabulary:
   zh-CN: "背单词"
-focus_redesign.WordsRitual:
+preview.sample.focus_vocabulary_ritual:
   zh-CN: "打开单词本并把手机翻过来"
-focus_redesign.MdnPrecedent:
+preview.sample.focus_documentation_precedent:
   zh-CN: "查阅 MDN 文档属于任务内"
-focus_redesign.AdvisorPrecedent:
+preview.sample.focus_advisor_precedent:
   zh-CN: "与导师的飞书沟通属于任务内"
-focus_redesign.FocusGoal:
+preview.sample.focus_timeline_goal:
   zh-CN: "完成时间轴拖选交互"
-focus_redesign.OperationFailed:
+selfreg.adjudicate.operation_failed:
   zh-CN: "操作未完成"
-focus_redesign.CheckRetry:
+selfreg.adjudicate.check_retry:
   zh-CN: "请核对当前状态后重试。"
-focus_redesign.WhatHappened:
+selfreg.adjudicate.what_happened:
   zh-CN: "发生了什么"
-focus_redesign.Evidence:
+selfreg.adjudicate.evidence:
   zh-CN: "证据"
-focus_redesign.EvidenceLoading:
+selfreg.adjudicate.evidence_loading:
   zh-CN: "正在加载证据…"
-focus_redesign.EvidenceDeleted:
+selfreg.adjudicate.evidence_deleted:
   zh-CN: "关联的原始活动记录已删除，仍可完成文字裁决。"
-focus_redesign.EvidencePartial:
+selfreg.adjudicate.evidence_partial:
   zh-CN: "部分证据缺失，此事项暂不能附加机器条件。"
-focus_redesign.Application:
+selfreg.adjudicate.application:
   zh-CN: "应用"
-focus_redesign.EvidenceTitle:
+selfreg.adjudicate.evidence_title:
   zh-CN: "标题"
-focus_redesign.TitleUnavailable:
+selfreg.adjudicate.title_unavailable:
   zh-CN: "标题不可用，已隐藏标题级范围"
-focus_redesign.Domain:
+selfreg.adjudicate.domain:
   zh-CN: "域名"
-focus_redesign.Category:
-  zh-CN: "分类"
-focus_redesign.Entertainment:
-  zh-CN: "娱乐"
-focus_redesign.Duration:
+
+selfreg.adjudicate.duration:
   zh-CN: "持续"
-focus_redesign.NotAllowed:
+selfreg.adjudicate.not_allowed:
   zh-CN: "判失败"
-focus_redesign.Allowed:
+selfreg.adjudicate.allowed:
   zh-CN: "判允许"
-focus_redesign.AllowExplanation:
+selfreg.adjudicate.allow_explanation:
   zh-CN: "写下判例。本代次内同类情况今后都允许（下必为例）。"
-focus_redesign.Precedent:
+selfreg.adjudicate.precedent:
   zh-CN: "判例"
-focus_redesign.CopySummary:
+selfreg.adjudicate.copy_summary:
   zh-CN: "复制情况说明…"
-focus_redesign.SavingRuling:
+selfreg.adjudicate.saving_ruling:
   zh-CN: "正在保存裁决…"
-focus_redesign.SaveAllow:
+selfreg.adjudicate.save_allow:
   zh-CN: "保存判例并允许"
-focus_redesign.ConfirmFail:
+selfreg.adjudicate.confirm_fail:
   zh-CN: "确认判失败"
-focus_redesign.ChooseOutcome:
+selfreg.adjudicate.choose_outcome:
   zh-CN: "选择裁决结果"
-focus_redesign.ItemLoadFailed:
+selfreg.adjudicate.item_load_failed:
   zh-CN: "无法加载这条待裁决"
-focus_redesign.NothingToRule:
+selfreg.adjudicate.nothing_to_rule:
   zh-CN: "无需再裁决"
-focus_redesign.CoreRetry:
-  zh-CN: "请在核心可用时重试。"
-focus_redesign.Handled:
+
+selfreg.adjudicate.already_handled:
   zh-CN: "此事项已处理，或属于之前的链代次。"
-focus_redesign.PreviewExpired:
+selfreg.adjudicate.preview_expired:
   zh-CN: "预览已过期，请重新预览后保存。"
-focus_redesign.PreviewAgain:
+selfreg.adjudicate.preview_again:
   zh-CN: "重新预览"
-focus_redesign.GoalFixture:
+preview.sample.adjudicate_review_goal:
   zh-CN: "复习第 7 单元"
-focus_redesign.Assault:
+preview.sample.focus_assault_task:
   zh-CN: "突击"
-focus_redesign.PrecedentFixture:
+preview.sample.adjudicate_talk_precedent:
   zh-CN: "观看与当前任务直接相关的技术讲解视频属于任务内"
-focus_redesign.Basics:
+selfreg.focus.basics:
   zh-CN: "基本"
-focus_redesign.RitualHelp:
+selfreg.focus.ritual_help:
   zh-CN: "开始任务前的固定动作，也就是你的“神圣座位”"
-focus_redesign.Task:
+selfreg.focus.task:
   zh-CN: "任务"
-focus_redesign.TaskType:
+selfreg.focus.task_type:
   zh-CN: "任务类型"
-focus_redesign.DurationHelp:
+selfreg.focus.duration_help:
   zh-CN: "分钟，或“分:秒”"
-focus_redesign.Where:
+selfreg.focus.where:
   zh-CN: "在哪里进行"
-focus_redesign.Optional:
-  zh-CN: "可选"
-focus_redesign.HierarchyHelp:
+
+selfreg.focus.hierarchy_help:
   zh-CN: "如 3,3：每 3 个单元成一组，每 3 组成更高一级。留空则不分层"
-focus_redesign.DeadlineHelp:
+selfreg.focus.deadline_help:
   zh-CN: "发出预约后，须在此时间内开始"
-focus_redesign.ParameterizedHelp:
+selfreg.focus.parameterized_help:
   zh-CN: "参数化预约：做 n 下动作就是 n × 此值分钟"
-focus_redesign.SaveTogether:
+selfreg.focus.save_together:
   zh-CN: "链与预约定义一起保存。"
-focus_redesign.Cancel:
-  zh-CN: "取消"
-focus_redesign.Subtitle:
+
+selfreg.focus.subtitle:
   zh-CN: "记录约定，由你裁决"
-focus_redesign.LoadFailure:
+selfreg.focus.load_failure:
   zh-CN: "加载或保存失败"
-focus_redesign.StateChanged:
+selfreg.focus.state_changed:
   zh-CN: "状态已更新"
-focus_redesign.ReviewState:
+selfreg.focus.review_state:
   zh-CN: "请查看刷新后的状态再操作。"
-focus_redesign.ShowLatest:
+selfreg.focus.show_latest:
   zh-CN: "查看最新状态"
-focus_redesign.HistoryDeleted:
+selfreg.focus.history_deleted:
   zh-CN: "部分历史已删除"
-focus_redesign.HistoryNotice:
+selfreg.focus.history_notice:
   zh-CN: "请处理保留的待裁决事项，或新建链继续；缺失节点不会补算。"
-focus_redesign.OpenRuling:
+selfreg.focus.open_ruling:
   zh-CN: "打开裁决…"
-focus_redesign.NoChains:
+selfreg.focus.no_chains:
   zh-CN: "暂无链"
-focus_redesign.CreateHint:
+selfreg.focus.create_hint:
   zh-CN: "创建一条链后开始。每完成一次任务记一个节点。"
-focus_redesign.Generation:
-  zh-CN: "第"
-focus_redesign.Fixed:
+
+selfreg.focus.fixed:
   zh-CN: "固定"
-focus_redesign.PendingItems:
+selfreg.focus.pending_items:
   zh-CN: "条待裁决"
-focus_redesign.MonitorActivity:
+selfreg.focus.monitor_activity:
   zh-CN: "监视器 · bilibili.com 2 分 15 秒"
-focus_redesign.ReportedActivity:
+selfreg.focus.reported_activity:
   zh-CN: "你的报告 · 中途停下接电话"
-focus_redesign.RuleThis:
+selfreg.focus.rule_this:
   zh-CN: "裁决这条…"
-focus_redesign.AutoRecord:
+selfreg.focus.auto_record:
   zh-CN: "到时自动记录"
-focus_redesign.AsOpened:
+selfreg.focus.as_opened:
   zh-CN: "打开页面时计算"
-focus_redesign.ReservationStage:
+selfreg.focus.reservation_stage:
   zh-CN: "预约阶段"
-focus_redesign.Ritual:
+selfreg.focus.ritual:
   zh-CN: "标志"
-focus_redesign.Start:
-  zh-CN: "开始"
-focus_redesign.DiscardTitle:
+
+selfreg.focus.discard_title:
   zh-CN: "放弃未保存的更改？"
-focus_redesign.DiscardBody:
+selfreg.focus.discard_body:
   zh-CN: "“%{name}”的定义有改动尚未保存。"
-focus_redesign.CopyHelp:
+selfreg.focus.copy_help:
   zh-CN: "纯文本，可在复制前编辑。不会发送到任何地方。"
-focus_redesign.Ruling:
+selfreg.adjudicate.ruling:
   zh-CN: "裁决"
-focus_redesign.SummaryTitle:
+selfreg.focus.summary_title:
   zh-CN: "复制情况说明"
-focus_redesign.TaskOpen:
+selfreg.focus.task_open:
   zh-CN: "开放式"
-focus_redesign.Name:
-  zh-CN: "名称"
-focus_redesign.Marker:
+
+selfreg.focus.marker:
   zh-CN: "标志说明"
-focus_redesign.Length:
+selfreg.focus.length:
   zh-CN: "时长"
-focus_redesign.Unit:
+selfreg.focus.unit:
   zh-CN: "默认单元类型标签"
-focus_redesign.Arities:
+selfreg.focus.arities:
   zh-CN: "层级元数"
-focus_redesign.Reservation:
+selfreg.focus.reservation:
   zh-CN: "预约"
-focus_redesign.StageOne:
+selfreg.focus.stage_one:
   zh-CN: "首阶段期限"
-focus_redesign.StageTwo:
+selfreg.focus.stage_two:
   zh-CN: "第二阶段期限"
-focus_redesign.PerCount:
+selfreg.focus.per_count:
   zh-CN: "每次分钟数（可选）"
-focus_redesign.ReviewNode:
+preview.sample.focus_review_node:
   zh-CN: "深度工作 #11 · 45 分钟"
-focus_redesign.ReviewRuling:
+preview.sample.focus_review_ruling:
   zh-CN: "判允许：查阅 MDN 文档属于任务内"
-focus_redesign.ReviewProtocol:
+preview.sample.focus_review_protocol:
   zh-CN: "晨跑预约 · 第 1 阶段"
-focus_redesign.Timer:
+preview.sample.focus_review_timer:
   zh-CN: "计时"
-focus_redesign.You:
+preview.sample.focus_review_user:
   zh-CN: "你"
-focus_redesign.PhoneRun:
-  zh-CN: "手机 · 跑步检测"
-focus_redesign.ReviewSettled:
+
+preview.sample.focus_review_settled:
   zh-CN: "国策已结算 3/5"
-focus_redesign.PreviewSamples:
+preview.sample.adjudicate_activity_list:
   zh-CN: "11-14 20:31 · Rust 异步运行时原理（上） · 18 分\n11-12 21:05 · Tokio 调度器源码导读 · 20 分\n11-09 22:10 · Rust 异步运行时原理（下） · 16 分"
-focus_redesign.PreviewOtherApps:
+preview.sample.adjudicate_other_applications:
   zh-CN: "包括条件未明确提及的应用或域名：2 段来自 Microsoft Edge 以外的浏览器。"
-focus_redesign.GenerationLabel:
+selfreg.focus.generation_label:
   zh-CN: "第 %{value} 代"
-focus_redesign.HierarchyLabel:
+selfreg.focus.hierarchy_label:
   zh-CN: "第 %{count} 级 · 第 %{value} 组 · 组内"
-focus_redesign.PendingLabel:
+selfreg.focus.pending_label:
   zh-CN: "待裁决：%{count} 条"
-focus_redesign.Latest:
+selfreg.focus.latest:
   zh-CN: "最近一条"
-focus_redesign.BriefBody:
+preview.sample.adjudicate_brief_body:
   zh-CN: "我在用“链式时延协议”自我约束。\n链：深度工作（电脑上，固定 45 分钟），第 3 代，当前 #12。\n21:02，任务进行到第 31 分钟时，我打开了 bilibili.com 上的视频“【中字】Rust 异步运行时原理”，持续 2 分 15 秒。\n本代次已有判例：\n- 查阅 MDN 文档属于任务内（已复用 4 次）\n- 与导师的飞书沟通属于任务内（已复用 1 次）\n\n我的需求：\n"
-focus_redesign.Minutes:
+selfreg.focus.minutes:
   zh-CN: "分钟"
-focus_redesign.ReuseCount:
+selfreg.focus.reuse_count:
   zh-CN: "已复用 %{count} 次"
-focus_redesign.NewOne:
+selfreg.focus.new_one:
   zh-CN: "新写一条"
-focus_redesign.AutoAllow:
+selfreg.focus.auto_allow:
   zh-CN: "以后同类情况自动放行，不再产生待裁决"
-focus_redesign.FailConsequence:
+selfreg.focus.fail_consequence:
   zh-CN: "当前链将从 #1 重新开始，进入第 %{value} 代。"
-focus_redesign.ReserveSingle:
+selfreg.focus.reserve_single:
   zh-CN: "单级预约 %{duration}"
-focus_redesign.ReserveTwo:
+selfreg.focus.reserve_two:
   zh-CN: "两级预约 · 每次 %{duration}"
-focus_redesign.ReservationChain:
+selfreg.focus.reservation_chain:
   zh-CN: "预约链 #%{count}"
-focus_redesign.FocusRemaining:
+selfreg.focus.remaining:
   zh-CN: "剩余 %{minutes} 分钟 · %{end} 结束"
-focus_redesign.FocusElapsed:
+selfreg.focus.elapsed:
   zh-CN: "已持续 %{minutes} 分钟"
-focus_redesign.StartTask:
-  zh-CN: "开始任务"
-focus_redesign.SendSignal:
+
+selfreg.focus.send_signal:
   zh-CN: "发出即时信号"
-focus_redesign.DurationMinutes:
+selfreg.focus.duration_minutes:
   zh-CN: "%{minutes} 分钟"
-focus_redesign.MoreActions:
+selfreg.focus.more_actions:
   zh-CN: "更多操作"
 
-policy_redesign.Settle:
-  zh-CN: "结算…"
-policy_redesign.EarlySettle:
+selfreg.policy.early_settle:
   zh-CN: "提前结算…"
-policy_redesign.Lit:
+selfreg.policy.lit:
   zh-CN: "已点亮"
-policy_redesign.TreeSummary:
+selfreg.policy.tree_summary:
   zh-CN: "%{count} 个国策 · 新国策将挂在“%{name}”下"
-policy_redesign.LibraryHelp:
+selfreg.policy.library_help:
   zh-CN: "未点亮或已熄灭的国策；累计天数会保留"
-policy_redesign.JoinReason:
+selfreg.policy.join_reason:
   zh-CN: "今日已点亮一个国策，明天可以再加入。"
-policy_redesign.LitTitle:
+selfreg.policy.lit_title:
   zh-CN: "今日已点亮一个国策"
-policy_redesign.LitBody:
+selfreg.policy.lit_body:
   zh-CN: "“%{name}”。明天可以再从国策库加入一个。"
-policy_redesign.NotLitTitle:
+selfreg.policy.not_lit_title:
   zh-CN: "今天还可以点亮一个国策"
-policy_redesign.NotLitBody:
+selfreg.policy.not_lit_body:
   zh-CN: "从国策库加入，它会挂在当前父节点“%{name}”下。"
-policy_redesign.Parent:
+selfreg.policy.parent:
   zh-CN: "父节点"
-policy_redesign.ParentSet:
+selfreg.policy.parent_set:
   zh-CN: "已设为父节点"
-policy_redesign.TodayLit:
+selfreg.policy.today_lit:
   zh-CN: "今日点亮"
-policy_redesign.TodayPending:
+selfreg.policy.today_pending:
   zh-CN: "今日待结算"
-policy_redesign.TodayMet:
+selfreg.policy.today_met:
   zh-CN: "今日满足"
-policy_redesign.TodaySuggest:
+selfreg.policy.today_suggest:
   zh-CN: "建议满足 · 待确认"
-policy_redesign.Meta:
+selfreg.policy.meta:
   zh-CN: "%{value} · 累计 %{count} 天"
-policy_redesign.Accumulated:
+selfreg.policy.accumulated:
   zh-CN: "累计满足"
-policy_redesign.Days:
+selfreg.policy.days:
   zh-CN: "天"
-policy_redesign.LitOn:
+selfreg.policy.lit_on:
   zh-CN: "点亮于"
-policy_redesign.Children:
+selfreg.policy.children:
   zh-CN: "子节点"
-policy_redesign.ChildCount:
+selfreg.policy.child_count:
   zh-CN: "%{count} 个"
-policy_redesign.Root:
+selfreg.policy.root:
   zh-CN: "根节点"
-policy_redesign.Recent:
+selfreg.policy.recent:
   zh-CN: "最近 14 天"
-policy_redesign.Pending:
+selfreg.policy.pending:
   zh-CN: "待结算"
-policy_redesign.EmptyTitle:
+selfreg.policy.empty_title:
   zh-CN: "暂无已点亮国策"
-policy_redesign.EmptyBody:
+selfreg.policy.empty_body:
   zh-CN: "请从国策库加入。每天最多点亮一个，熄灭时累计天数保留。"
-policy_redesign.SettleTitle:
+selfreg.policy.settle_title:
   zh-CN: "结算 %{value}"
-policy_redesign.EarlyTitle:
+selfreg.policy.early_title:
   zh-CN: "提前结算今日"
-policy_redesign.SettleSubtitle:
+selfreg.policy.settle_subtitle:
   zh-CN: "昨日 · %{count} 个国策"
-policy_redesign.EarlySubtitle:
+selfreg.policy.early_subtitle:
   zh-CN: "%{value} · %{count} 个国策"
-policy_redesign.EarlyNotice:
+selfreg.policy.early_notice:
   zh-CN: "这是提前结算今日，之后仍可能发生新活动。"
-policy_redesign.Later:
+selfreg.policy.later:
   zh-CN: "稍后"
-policy_redesign.ConfirmSettle:
+selfreg.policy.confirm_settle:
   zh-CN: "确认结算"
-policy_redesign.Unselected:
+selfreg.policy.unselected:
   zh-CN: "“%{name}”尚未选择结果。"
-policy_redesign.SuggestMet:
+selfreg.policy.suggest_met:
   zh-CN: "建议结果：满足，等待你确认"
-policy_redesign.SuggestUnknown:
+selfreg.policy.suggest_unknown:
   zh-CN: "建议结果：无法判断"
-policy_redesign.Evidence:
+selfreg.policy.evidence:
   zh-CN: "证据：命中活跃时长 %{duration}（09:00–18:00）"
-policy_redesign.EvidenceMissing:
+selfreg.policy.evidence_missing:
   zh-CN: "部分记录缺失或未覆盖评估窗口"
-policy_redesign.Extinguish:
+selfreg.policy.extinguish:
   zh-CN: "熄灭…"
-policy_redesign.ExtinguishTitle:
+selfreg.policy.extinguish_title:
   zh-CN: "确认熄灭国策"
-policy_redesign.ExtinguishBody:
+selfreg.policy.extinguish_body:
   zh-CN: "以下国策将移回国策库，累计满足天数保留，之后可以重新加入树。"
-policy_redesign.ExtinguishCount:
+selfreg.policy.extinguish_count:
   zh-CN: "熄灭 %{count} 个国策"
-policy_redesign.Repreview:
-  zh-CN: "重新预览"
-policy_redesign.PreviewTime:
+selfreg.policy.preview_time:
   zh-CN: "预览生成于 %{value}，5 分钟内有效。"
-policy_redesign.Expired:
+selfreg.policy.expired:
   zh-CN: "预览已过期，树在此期间有变化。请重新预览。"
-policy_redesign.Bed:
+preview.sample.policy_bedtime:
   zh-CN: "23:30 前上床"
-policy_redesign.Shower:
+preview.sample.policy_shower:
   zh-CN: "回家 15 分钟内洗澡"
-policy_redesign.Video:
+preview.sample.policy_work_video_restriction:
   zh-CN: "工作时间不打开视频网站"
-policy_redesign.Read:
+preview.sample.policy_daily_reading:
   zh-CN: "每天阅读 20 分钟"
-policy_redesign.BedDesc:
+preview.sample.policy_bedtime_description:
   zh-CN: "每天 23:30 前关灯上床。手机放在卧室外充电。"
-policy_redesign.VideoDesc:
+preview.sample.policy_work_video_restriction_description:
   zh-CN: "工作日 9:00–18:00 不打开视频网站。"
-policy_redesign.Kind:
-  zh-CN: "类型"
-policy_redesign.KindHelp:
+
+selfreg.policy.kind_help:
   zh-CN: "被动：不做某事；主动：去做某事"
-policy_redesign.CheckMode:
+selfreg.policy.check_mode:
   zh-CN: "检查方式"
-policy_redesign.ManualHelp:
+selfreg.policy.manual_help:
   zh-CN: "每日结算时由你确认"
-policy_redesign.AutoHelp:
+selfreg.policy.auto_help:
   zh-CN: "结算时按电脑记录自动判断"
-policy_redesign.SuggestionHelp:
+selfreg.policy.suggestion_help:
   zh-CN: "给出建议结果和证据，由你确认"
-policy_redesign.CheckRule:
+selfreg.policy.check_rule:
   zh-CN: "依据的规则"
-policy_redesign.RuleHelp:
+selfreg.policy.rule_help:
   zh-CN: "从已有规则中选择“命中即不满足”的条件"
-policy_redesign.RecordedAs:
+selfreg.policy.recorded_as:
   zh-CN: "将记录为"
-policy_redesign.RuleUpgrade:
+selfreg.policy.rule_upgrade:
   zh-CN: "规则升级到新版本时会提示你确认是否跟随。"
-policy_redesign.NewRule:
+selfreg.policy.new_rule:
   zh-CN: "在“分类与规则”中新建规则…"
-policy_redesign.ChooseRule:
+selfreg.policy.choose_rule:
   zh-CN: "选择已有规则…"
-policy_redesign.RuleLoading:
+selfreg.policy.rule_loading:
   zh-CN: "正在加载已有规则…"
-policy_redesign.EditTitle:
+selfreg.policy.edit_title:
   zh-CN: "编辑国策"
-policy_redesign.SaveToLibrary:
+selfreg.policy.save_to_library:
   zh-CN: "保存到国策库"
-policy_redesign.ManualCheck:
+selfreg.policy.manual_check:
   zh-CN: "手动检查"
-policy_redesign.RuleKind:
+selfreg.policy.rule_kind:
   zh-CN: "国策检查"
-policy_redesign.TreeRootSummary:
+selfreg.policy.tree_root_summary:
   zh-CN: "%{count} 个国策 · 新国策将作为根节点加入"
-policy_redesign.NotLitRootBody:
+selfreg.policy.not_lit_root_body:
   zh-CN: "从国策库加入，它会作为根节点加入树。"
-policy_redesign.LitBodyUnknown:
+selfreg.policy.lit_body_unknown:
   zh-CN: "明天可以再从国策库加入一个。"
 
 tray.today_duration:
@@ -2184,15 +2167,15 @@ ui.failure.user_version:
 ui.failure.session:
   zh-CN: "会话"
 
-focus_redesign.event.domain:
+selfreg.focus.event.domain:
   zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，打开了 %{value}，持续 %{duration}，超过 %{count} 秒宽限期。"
-focus_redesign.event.application:
+selfreg.focus.event.application:
   zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，使用了 %{value}，持续 %{duration}，超过 %{count} 秒宽限期。"
-focus_redesign.event.title:
+selfreg.focus.event.title:
   zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，打开了“%{value}”，持续 %{duration}，超过 %{count} 秒宽限期。"
-focus_redesign.event.external:
+selfreg.focus.event.external:
   zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，收到来自 %{value} 的信号，持续 %{duration}，超过 %{count} 秒宽限期。"
-focus_redesign.event.duration:
+selfreg.focus.event.duration:
   zh-CN: "%{minutes} 分 %{value} 秒"
 
 tray.selfreg.abandon:
@@ -2210,133 +2193,133 @@ toast.selfreg.reset.title:
 toast.selfreg.reset.body:
   zh-CN: "下次从 #1 开始，第 %{generation} 代。"
 
-policy_protection.StrengthField:
+selfreg.policy.strengthen.field:
   zh-CN: "强化"
 
-policy_protection.Strengthenable:
+selfreg.policy.strengthen.enabled:
   zh-CN: "可强化"
 
-policy_protection.StrengthDescription:
+selfreg.policy.strengthen.description:
   zh-CN: "每级要求"
 
-policy_protection.StrengthDescriptionRequired:
+selfreg.policy.strengthen.description_required:
   zh-CN: "请填写 1–200 字的每级说明。"
 
-policy_protection.Strength:
+selfreg.policy.strengthen.level:
   zh-CN: "强化 +%{count}"
 
-policy_protection.Strengthen:
+selfreg.policy.strengthen.action:
   zh-CN: "强化…"
 
-policy_protection.StrengthSatisfied:
+selfreg.policy.strengthen.requires_satisfied:
   zh-CN: "最近一次结算满足后可强化。"
 
-policy_protection.StrengthDaily:
+selfreg.policy.strengthen.daily_limit:
   zh-CN: "今天已强化，下一逻辑日可再强化。"
 
-policy_protection.StrengthFrozen:
+selfreg.policy.strengthen.unavailable_frozen:
   zh-CN: "冻结中，解冻后可强化。"
 
-policy_protection.Freeze:
+selfreg.policy.freeze.action:
   zh-CN: "冻结…"
 
-policy_protection.FreezeConfirm:
+selfreg.policy.freeze.confirm:
   zh-CN: "冻结"
 
-policy_protection.FreezeTitle:
+selfreg.policy.freeze.title:
   zh-CN: "冻结国策"
 
-policy_protection.FreezeFrom:
+selfreg.policy.freeze.from:
   zh-CN: "从今天起：%{value}"
 
-policy_protection.FreezeUntil:
+selfreg.policy.freeze.until:
   zh-CN: "冻结至（YYYY-MM-DD）"
 
-policy_protection.FreezeReason:
+selfreg.policy.freeze.reason:
   zh-CN: "冻结原因"
 
-policy_protection.FrozenUntil:
+selfreg.policy.freeze.frozen_until:
   zh-CN: "冻结至 %{value}"
 
-policy_protection.Frozen:
+selfreg.policy.freeze.frozen:
   zh-CN: "冻结中"
 
-policy_protection.Unfreeze:
+selfreg.policy.freeze.unfreeze:
   zh-CN: "解冻"
 
-policy_protection.UnfreezePending:
+selfreg.policy.freeze.unfreeze_pending:
   zh-CN: "明天解冻"
 
-policy_protection.Thaw:
+selfreg.policy.freeze.thaw:
   zh-CN: "解冻日 · 必须重新满足"
 
-policy_protection.Reset:
+selfreg.policy.strengthen.reset:
   zh-CN: "未满足 → 退回 +0"
 
-policy_protection.FreezeHelp:
+selfreg.policy.freeze.help:
   zh-CN: "冻结日期不结算；结束后的下一逻辑日必须重新满足。"
 
-policy_group.New:
+selfreg.policy.group.new:
   zh-CN: "新建国策组…"
 
-policy_group.DialogTitle:
+selfreg.policy.group.dialog_title:
   zh-CN: "新建国策组"
 
-policy_group.Name:
+selfreg.policy.group.name:
   zh-CN: "国策组名称"
 
-policy_group.Create:
+selfreg.policy.group.create:
   zh-CN: "创建并加入树"
 
-policy_group.Members:
+selfreg.policy.group.members:
   zh-CN: "选择至少两个库中国策"
 
-policy_group.Tolerance:
+selfreg.policy.group.tolerance:
   zh-CN: "允许 %{count} 个失败"
 
-policy_group.Caption:
+selfreg.policy.group.caption:
   zh-CN: "已失败 %{count} · 容错 %{value}"
 
-policy_group.Failed:
+selfreg.policy.group.failed:
   zh-CN: "失败"
 
-policy_group.Relight:
+selfreg.policy.group.relight:
   zh-CN: "重新点亮"
 
-policy_group.Valid:
+selfreg.policy.group.valid:
   zh-CN: "填写名称，选择至少两个成员，并使容错数量小于成员数量。"
 
-policy_group.Type:
+selfreg.policy.group.type:
   zh-CN: "国策组"
 
-policy_group.Meta:
+selfreg.policy.group.meta:
   zh-CN: "国策组 · %{count} 个成员 · 累计 %{value} 天"
 
-policy_group.MemberTitle:
+selfreg.policy.group.member_title:
   zh-CN: "成员"
 
-policy_group.Days:
+selfreg.policy.group.days:
   zh-CN: "累计 %{count} 天"
 
-policy_group.Return:
+selfreg.policy.group.return:
   zh-CN: "回到国策库"
 
-policy_group.Expand:
+selfreg.policy.group.expand:
   zh-CN: "展开成员"
 
-policy_group.Collapse:
+selfreg.policy.group.collapse:
   zh-CN: "收起成员"
 
-policy_group.Example:
+preview.sample.policy_group_evening_routine:
   zh-CN: "晚间作息"
 
-policy_group.Bed:
+preview.sample.policy_group_bedtime:
   zh-CN: "23:30 前上床"
 
-policy_group.Shower:
+preview.sample.policy_group_shower:
   zh-CN: "回家 15 分钟内洗澡"
 
-policy_group.Phone:
+preview.sample.policy_group_phone_restriction:
   zh-CN: "睡前不刷手机"
 
 today.details.privacy_comment:

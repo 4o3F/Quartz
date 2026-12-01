@@ -57,7 +57,11 @@ impl AppShell {
                     self.sync_selfreg_inputs(window, cx);
                     if let Some(input) = self.selfreg_view.goals.get(&id) {
                         input.update(cx, |input, cx| {
-                            input.set_value(self.formatter.text(Msg::R6GoalFixture), window, cx);
+                            input.set_value(
+                                self.formatter.text(Msg::SampleAdjudicateReviewGoal),
+                                window,
+                                cx,
+                            );
                             input.focus(window, cx);
                         });
                     }
@@ -86,7 +90,7 @@ impl AppShell {
                         "3,3"
                     }
                     .into();
-                    form.unit_type = self.formatter.text(Msg::R6Assault);
+                    form.unit_type = self.formatter.text(Msg::SampleFocusAssaultTask);
                     form.reservation = ReservationMode::Single;
                     self.show_selfreg_form(Form::Chain(Box::new(form)), window, cx);
                     if focus == Focus::ChainFormError {
@@ -158,7 +162,7 @@ impl AppShell {
             _ => None,
         };
         ready.evidence_loading = state == Ruling::EvLoading;
-        ready.new_text = self.formatter.text(Msg::R6PrecedentFixture);
+        ready.new_text = self.formatter.text(Msg::SampleAdjudicateTalkPrecedent);
         ready
             .model
             .write_new(ready.new_id.clone(), ready.new_text.clone());
@@ -208,7 +212,7 @@ impl AppShell {
         }
         if state == Ruling::Brief {
             self.preview_review_copy(window, cx);
-            let text = self.formatter.text(Msg::R6BriefBody);
+            let text = self.formatter.text(Msg::SampleAdjudicateBriefBody);
             self.adjudication.copy_text = Some(text.clone());
             if let Some(input) = &self.adjudication.copy {
                 input.update(cx, |input, cx| {
@@ -234,24 +238,24 @@ fn fixture_focus_chains(
     for (index, name, marker, node, generation, duration) in [
         (
             1,
-            formatter.text(Msg::PreviewSelfregDeepWork),
-            formatter.text(Msg::R6DeepRitual),
+            formatter.text(Msg::SampleFocusDeepWork),
+            formatter.text(Msg::SampleFocusDeepWorkRitual),
             12,
             3,
             "45",
         ),
         (
             2,
-            formatter.text(Msg::PreviewSelfregRun),
-            formatter.text(Msg::R6RunRitual),
+            formatter.text(Msg::SampleFocusRunning),
+            formatter.text(Msg::SampleFocusRunningRitual),
             5,
             1,
             "",
         ),
         (
             3,
-            formatter.text(Msg::R6Vocabulary),
-            formatter.text(Msg::R6WordsRitual),
+            formatter.text(Msg::SampleFocusVocabulary),
+            formatter.text(Msg::SampleFocusVocabularyRitual),
             31,
             1,
             "20",
@@ -289,8 +293,8 @@ fn fixture_focus_chains(
                 serde_json::json!([{"target":{"object":id,"generation":generation,"event_id":index},"evidence":{"kind":"none"},"at":at - if index == 1 { 60000 } else { 1380000 }}]),
             )?;
             state.precedents = serde_json::from_value(serde_json::json!([
-                {"id":"00000000-0000-4000-8000-000000000071","text":formatter.text(Msg::R6MdnPrecedent),"machine_condition":null,"reuse_count":4,"generation":generation},
-                {"id":"00000000-0000-4000-8000-000000000072","text":formatter.text(Msg::R6AdvisorPrecedent),"machine_condition":null,"reuse_count":1,"generation":generation}
+                {"id":"00000000-0000-4000-8000-000000000071","text":formatter.text(Msg::SampleFocusDocumentationPrecedent),"machine_condition":null,"reuse_count":4,"generation":generation},
+                {"id":"00000000-0000-4000-8000-000000000072","text":formatter.text(Msg::SampleFocusAdvisorPrecedent),"machine_condition":null,"reuse_count":1,"generation":generation}
             ]))?;
             if cards {
                 state.pending.clear();
@@ -298,7 +302,7 @@ fn fixture_focus_chains(
             if index == 1 {
                 let deadline = if cards { 78_000_000 } else { at + 1_380_000 };
                 state.phase = serde_json::from_value(
-                    serde_json::json!({"kind":"running","task":{"session_uuid":"00000000-0000-4000-8000-000000000050","started_at":deadline-2700000,"deadline":deadline,"goal":formatter.text(Msg::R6FocusGoal),"unit_type":formatter.text(Msg::R6Assault),"task":{"kind":"fixed","duration_ms":2700000}}}),
+                    serde_json::json!({"kind":"running","task":{"session_uuid":"00000000-0000-4000-8000-000000000050","started_at":deadline-2700000,"deadline":deadline,"goal":formatter.text(Msg::SampleFocusTimelineGoal),"unit_type":formatter.text(Msg::SampleFocusAssaultTask),"task":{"kind":"fixed","duration_ms":2700000}}}),
                 )?;
             }
         }
@@ -384,7 +388,7 @@ impl AppShell {
             && let Some(p) = policies.first_mut()
         {
             p.definition.strengthenable = Some(
-                if self.formatter.text(Msg::P9Strengthenable) == "可强化" {
+                if self.formatter.text(Msg::PolicyStrengthenEnabled) == "可强化" {
                     "每级提前 15 分钟"
                 } else {
                     "15 minutes earlier per level"
@@ -478,7 +482,8 @@ impl AppShell {
             Policy::GroupCreate => {
                 self.selfreg_view.parent = None;
                 self.open_policy_group(window, cx);
-                self.selfreg_view.group_name = self.formatter.text(Msg::P9GroupExample);
+                self.selfreg_view.group_name =
+                    self.formatter.text(Msg::SamplePolicyGroupEveningRoutine);
                 self.selfreg_view.group_members = policies
                     .iter()
                     .take(3)
@@ -538,8 +543,10 @@ impl AppShell {
             Policy::Form => {
                 if let Some(p) = policies.get(2) {
                     let mut form = PolicyForm::new(p.definition.id.clone());
-                    form.name = self.formatter.text(Msg::P6Video);
-                    form.description = self.formatter.text(Msg::P6VideoDesc);
+                    form.name = self.formatter.text(Msg::SamplePolicyWorkVideoRestriction);
+                    form.description = self
+                        .formatter
+                        .text(Msg::SamplePolicyWorkVideoRestrictionDescription);
                     form.evaluation = Evaluation::Suggestion;
                     form.rule_name = "user.study-sites/study-video-portals".into();
                     form.rule_version = "3".into();
@@ -560,10 +567,30 @@ fn fixture_policy_states(
     formatter: Formatter,
 ) -> Result<Vec<wire::PolicyState>, serde_json::Error> {
     let fixtures = [
-        (Msg::P6Bed, Msg::P6BedDesc, "passive", 41),
-        (Msg::P6Shower, Msg::P6Shower, "semi_passive", 12),
-        (Msg::P6Video, Msg::P6VideoDesc, "passive", 7),
-        (Msg::P6Read, Msg::P6Read, "active", 3),
+        (
+            Msg::SamplePolicyBedtime,
+            Msg::SamplePolicyBedtimeDescription,
+            "passive",
+            41,
+        ),
+        (
+            Msg::SamplePolicyShower,
+            Msg::SamplePolicyShower,
+            "semi_passive",
+            12,
+        ),
+        (
+            Msg::SamplePolicyWorkVideoRestriction,
+            Msg::SamplePolicyWorkVideoRestrictionDescription,
+            "passive",
+            7,
+        ),
+        (
+            Msg::SamplePolicyDailyReading,
+            Msg::SamplePolicyDailyReading,
+            "active",
+            3,
+        ),
     ];
     let mut policies = Vec::new();
     for (index, (name, description, kind, days)) in fixtures.into_iter().enumerate() {
@@ -591,7 +618,11 @@ fn fixture_group_policies(
     let mut members: Vec<_> = policies.drain(..3).collect();
     for (index, (member, name)) in members
         .iter_mut()
-        .zip([Msg::P9GroupBed, Msg::P9GroupShower, Msg::P9GroupPhone])
+        .zip([
+            Msg::SamplePolicyGroupBedtime,
+            Msg::SamplePolicyGroupShower,
+            Msg::SamplePolicyGroupPhoneRestriction,
+        ])
         .enumerate()
     {
         member.definition.name = formatter.text(name);
@@ -608,7 +639,7 @@ fn fixture_group_policies(
         return Ok(members);
     }
     let mut group: wire::PolicyState = serde_json::from_value(serde_json::json!({
-        "definition": { "version":1, "id":"00000000-0000-4000-8000-000000000105", "name":formatter.text(Msg::P9GroupExample), "description":"", "kind":"active", "evaluation":{"kind":"manual"}},
+        "definition": { "version":1, "id":"00000000-0000-4000-8000-000000000105", "name":formatter.text(Msg::SamplePolicyGroupEveningRoutine), "description":"", "kind":"active", "evaluation":{"kind":"manual"}},
         "configuration_version":1, "generation":1, "parent":null, "lit":true, "archived":false, "internalized_days":41
     }))?;
     for member in &mut members {
@@ -626,8 +657,9 @@ fn fixture_group_policies(
         let mut library = child.clone();
         library.definition.id =
             serde_json::from_value(serde_json::json!("00000000-0000-4000-8000-000000000106"))?;
-        library.definition.name = formatter.text(Msg::P6Video);
-        library.definition.description = formatter.text(Msg::P6VideoDesc);
+        library.definition.name = formatter.text(Msg::SamplePolicyWorkVideoRestriction);
+        library.definition.description =
+            formatter.text(Msg::SamplePolicyWorkVideoRestrictionDescription);
         library.parent = None;
         library.lit = false;
         policies.push(library);
@@ -650,7 +682,10 @@ mod tests {
             for state in [Policy::Group, Policy::GroupOver] {
                 let policies = fixture_group_policies(formatter, state).expect("group fixtures");
                 let group = policies.first().expect("group root");
-                assert_eq!(group.definition.name, formatter.text(Msg::P9GroupExample));
+                assert_eq!(
+                    group.definition.name,
+                    formatter.text(Msg::SamplePolicyGroupEveningRoutine)
+                );
                 assert!(group.definition.description.is_empty());
                 let members = &group.group.as_ref().expect("group members").members;
                 assert_eq!(members.len(), 3);

@@ -1558,7 +1558,6 @@ timeline.create_annotation:
 today.full_date:
   en: "%{name}, %{value}"
 
-
 details.segment_count:
   en: "%{count} total"
 
@@ -1714,11 +1713,11 @@ settings.selfreg.sources.secret_saved:
   en: "I’ve saved the secret somewhere safe"
 settings.selfreg.sources.secret_close:
   en: "I’ve saved it — close"
-preview.selfreg.deep_work:
+preview.sample.focus_deep_work:
   en: "Deep work"
-preview.selfreg.run:
+preview.sample.focus_running:
   en: "Morning run"
-preview.selfreg.source:
+preview.sample.focus_phone_source:
   en: "Phone · run detection"
 
 settings.about.core_unknown:
@@ -1756,380 +1755,364 @@ settings.selfreg.sources.secret_identity:
 settings.selfreg.sources.report:
   en: "Report"
 
-focus_redesign.DeepRitual:
+preview.sample.focus_deep_work_ritual:
   en: "Put on noise-cancelling headphones and start the timer"
-focus_redesign.RunRitual:
+preview.sample.focus_running_ritual:
   en: "Put on running shoes"
-focus_redesign.Vocabulary:
+preview.sample.focus_vocabulary:
   en: "Vocabulary"
-focus_redesign.WordsRitual:
+preview.sample.focus_vocabulary_ritual:
   en: "Open the word list and flip the phone over"
-focus_redesign.MdnPrecedent:
+preview.sample.focus_documentation_precedent:
   en: "Reading MDN docs is part of the task"
-focus_redesign.AdvisorPrecedent:
+preview.sample.focus_advisor_precedent:
   en: "Messaging my advisor on Feishu is part of the task"
-focus_redesign.FocusGoal:
+preview.sample.focus_timeline_goal:
   en: "Finish timeline drag-select"
-focus_redesign.OperationFailed:
+selfreg.adjudicate.operation_failed:
   en: "Didn’t go through"
-focus_redesign.CheckRetry:
+selfreg.adjudicate.check_retry:
   en: "Check the current state and try again."
-focus_redesign.WhatHappened:
+selfreg.adjudicate.what_happened:
   en: "What happened"
-focus_redesign.Evidence:
+selfreg.adjudicate.evidence:
   en: "Evidence"
-focus_redesign.EvidenceLoading:
+selfreg.adjudicate.evidence_loading:
   en: "Loading evidence…"
-focus_redesign.EvidenceDeleted:
+selfreg.adjudicate.evidence_deleted:
   en: "The original activity records were deleted. You can still rule with a written precedent."
-focus_redesign.EvidencePartial:
+selfreg.adjudicate.evidence_partial:
   en: "Some evidence is missing, so machine conditions can’t be attached."
-focus_redesign.Application:
+selfreg.adjudicate.application:
   en: "App"
-focus_redesign.EvidenceTitle:
+selfreg.adjudicate.evidence_title:
   en: "Title"
-focus_redesign.TitleUnavailable:
+selfreg.adjudicate.title_unavailable:
   en: "Title unavailable; title-level scope hidden"
-focus_redesign.Domain:
+selfreg.adjudicate.domain:
   en: "Domain"
-focus_redesign.Category:
-  en: "Category"
-focus_redesign.Entertainment:
-  en: "Entertainment"
-focus_redesign.Duration:
+
+selfreg.adjudicate.duration:
   en: "Duration"
-focus_redesign.NotAllowed:
+selfreg.adjudicate.not_allowed:
   en: "Not allowed"
-focus_redesign.Allowed:
+selfreg.adjudicate.allowed:
   en: "Allowed"
-focus_redesign.AllowExplanation:
+selfreg.adjudicate.allow_explanation:
   en: "Write a precedent. The same thing stays allowed for the rest of this generation."
-focus_redesign.Precedent:
+selfreg.adjudicate.precedent:
   en: "Precedent"
-focus_redesign.CopySummary:
+selfreg.adjudicate.copy_summary:
   en: "Copy summary…"
-focus_redesign.SavingRuling:
+selfreg.adjudicate.saving_ruling:
   en: "Saving ruling…"
-focus_redesign.SaveAllow:
+selfreg.adjudicate.save_allow:
   en: "Save precedent & allow"
-focus_redesign.ConfirmFail:
+selfreg.adjudicate.confirm_fail:
   en: "Confirm: not allowed"
-focus_redesign.ChooseOutcome:
+selfreg.adjudicate.choose_outcome:
   en: "Choose an outcome"
-focus_redesign.ItemLoadFailed:
+selfreg.adjudicate.item_load_failed:
   en: "Couldn’t load this item"
-focus_redesign.NothingToRule:
+selfreg.adjudicate.nothing_to_rule:
   en: "Nothing to rule on"
-focus_redesign.CoreRetry:
-  en: "Try again when the core is available."
-focus_redesign.Handled:
+
+selfreg.adjudicate.already_handled:
   en: "This item was already handled, or belongs to an earlier chain generation."
-focus_redesign.PreviewExpired:
+selfreg.adjudicate.preview_expired:
   en: "The preview expired. Preview again before saving."
-focus_redesign.PreviewAgain:
+selfreg.adjudicate.preview_again:
   en: "Preview again"
-focus_redesign.GoalFixture:
+preview.sample.adjudicate_review_goal:
   en: "Review unit 7"
-focus_redesign.Assault:
+preview.sample.focus_assault_task:
   en: "Assault"
-focus_redesign.PrecedentFixture:
+preview.sample.adjudicate_talk_precedent:
   en: "Watching a technical talk directly about the current task is part of the task"
-focus_redesign.Basics:
+selfreg.focus.basics:
   en: "Basics"
-focus_redesign.RitualHelp:
+selfreg.focus.ritual_help:
   en: "The fixed action that starts each task — your “sacred seat”"
-focus_redesign.Task:
+selfreg.focus.task:
   en: "Task"
-focus_redesign.TaskType:
+selfreg.focus.task_type:
   en: "Task type"
-focus_redesign.DurationHelp:
+selfreg.focus.duration_help:
   en: "Minutes, or “min:sec”"
-focus_redesign.Where:
+selfreg.focus.where:
   en: "Where"
-focus_redesign.Optional:
-  en: "Optional"
-focus_redesign.HierarchyHelp:
+
+selfreg.focus.hierarchy_help:
   en: "e.g. 3,3 — 3 units per group, 3 groups per level. Leave empty for none"
-focus_redesign.DeadlineHelp:
+selfreg.focus.deadline_help:
   en: "Start within this time after reserving"
-focus_redesign.ParameterizedHelp:
+selfreg.focus.parameterized_help:
   en: "Parameterized: n actions = n × this many minutes"
-focus_redesign.SaveTogether:
+selfreg.focus.save_together:
   en: "The chain and its reservation are saved together."
-focus_redesign.Cancel:
-  en: "Cancel"
-focus_redesign.Subtitle:
+
+selfreg.focus.subtitle:
   en: "Your commitments, your rulings"
-focus_redesign.LoadFailure:
+selfreg.focus.load_failure:
   en: "Couldn’t load or save"
-focus_redesign.StateChanged:
+selfreg.focus.state_changed:
   en: "State changed"
-focus_redesign.ReviewState:
+selfreg.focus.review_state:
   en: "Review the refreshed state before continuing."
-focus_redesign.ShowLatest:
+selfreg.focus.show_latest:
   en: "Show latest"
-focus_redesign.HistoryDeleted:
+selfreg.focus.history_deleted:
   en: "Some history was deleted"
-focus_redesign.HistoryNotice:
+selfreg.focus.history_notice:
   en: "Handle the remaining items, or start a new chain. Missing nodes won’t be recalculated."
-focus_redesign.OpenRuling:
+selfreg.focus.open_ruling:
   en: "Open ruling…"
-focus_redesign.NoChains:
+selfreg.focus.no_chains:
   en: "No chains yet"
-focus_redesign.CreateHint:
+selfreg.focus.create_hint:
   en: "Create a chain to begin. Each completed task adds a node."
-focus_redesign.Generation:
-  en: "Gen"
-focus_redesign.Fixed:
+
+selfreg.focus.fixed:
   en: "Fixed"
-focus_redesign.PendingItems:
+selfreg.focus.pending_items:
   en: "item to rule on"
-focus_redesign.MonitorActivity:
+selfreg.focus.monitor_activity:
   en: "Monitor · bilibili.com 2m 15s"
-focus_redesign.ReportedActivity:
+selfreg.focus.reported_activity:
   en: "Your report · stopped to take a call"
-focus_redesign.RuleThis:
+selfreg.focus.rule_this:
   en: "Rule on this…"
-focus_redesign.AutoRecord:
+selfreg.focus.auto_record:
   en: "Records automatically when time is up"
-focus_redesign.AsOpened:
+selfreg.focus.as_opened:
   en: "As of when this page opened"
-focus_redesign.ReservationStage:
+selfreg.focus.reservation_stage:
   en: "Reservation stage"
-focus_redesign.Ritual:
+selfreg.focus.ritual:
   en: "Ritual"
-focus_redesign.Start:
-  en: "Start"
-focus_redesign.DiscardTitle:
+
+selfreg.focus.discard_title:
   en: "Discard unsaved changes?"
-focus_redesign.DiscardBody:
+selfreg.focus.discard_body:
   en: "Changes to “%{name}” haven’t been saved."
-focus_redesign.CopyHelp:
+selfreg.focus.copy_help:
   en: "Plain text you can edit before copying. Nothing is sent anywhere."
-focus_redesign.Ruling:
+selfreg.adjudicate.ruling:
   en: "Ruling"
-focus_redesign.SummaryTitle:
+selfreg.focus.summary_title:
   en: "Copy summary"
-focus_redesign.TaskOpen:
+selfreg.focus.task_open:
   en: "Open-ended"
-focus_redesign.Name:
-  en: "Name"
-focus_redesign.Marker:
+
+selfreg.focus.marker:
   en: "Ritual"
-focus_redesign.Length:
+selfreg.focus.length:
   en: "Length"
-focus_redesign.Unit:
+selfreg.focus.unit:
   en: "Default unit label"
-focus_redesign.Arities:
+selfreg.focus.arities:
   en: "Hierarchy"
-focus_redesign.Reservation:
+selfreg.focus.reservation:
   en: "Reservation"
-focus_redesign.StageOne:
+selfreg.focus.stage_one:
   en: "Stage 1 deadline"
-focus_redesign.StageTwo:
+selfreg.focus.stage_two:
   en: "Stage 2 deadline"
-focus_redesign.PerCount:
+selfreg.focus.per_count:
   en: "Minutes per unit (optional)"
-focus_redesign.ReviewNode:
+preview.sample.focus_review_node:
   en: "Deep work #11 · 45 min"
-focus_redesign.ReviewRuling:
+preview.sample.focus_review_ruling:
   en: "Allowed: reading MDN docs is part of the task"
-focus_redesign.ReviewProtocol:
+preview.sample.focus_review_protocol:
   en: "Morning run reserved · stage 1"
-focus_redesign.Timer:
+preview.sample.focus_review_timer:
   en: "Timer"
-focus_redesign.You:
+preview.sample.focus_review_user:
   en: "You"
-focus_redesign.PhoneRun:
-  en: "Phone · run detection"
-focus_redesign.ReviewSettled:
+
+preview.sample.focus_review_settled:
   en: "Policies settled 3/5"
-focus_redesign.PreviewSamples:
+preview.sample.adjudicate_activity_list:
   en: "11-14 20:31 · Rust async runtime internals (1) · 18m\n11-12 21:05 · Tokio scheduler source tour · 20m\n11-09 22:10 · Rust async runtime internals (2) · 16m"
-focus_redesign.PreviewOtherApps:
+preview.sample.adjudicate_other_applications:
   en: "Includes apps or domains the condition doesn’t name explicitly: 2 segments from browsers other than Edge."
-focus_redesign.GenerationLabel:
+selfreg.focus.generation_label:
   en: "Gen %{value}"
-focus_redesign.HierarchyLabel:
+selfreg.focus.hierarchy_label:
   en: "Level %{count} · group %{value} ·"
-focus_redesign.PendingLabel:
+selfreg.focus.pending_label:
   en: "To rule on: %{count}"
-focus_redesign.Latest:
+selfreg.focus.latest:
   en: "Latest"
-focus_redesign.BriefBody:
+preview.sample.adjudicate_brief_body:
   en: "I use a “chain delay protocol” to hold myself to commitments.\nChain: Deep work (on PC, fixed 45 min), generation 3, now #12.\nAt 21:02, 31 minutes in, I opened a video on bilibili.com, “Rust async runtime internals”, for 2m 15s.\nPrecedents this generation:\n- Reading MDN docs is part of the task (reused 4×)\n- Messaging my advisor on Feishu is part of the task (reused 1×)\n\nWhat I need:\n"
-focus_redesign.Minutes:
+selfreg.focus.minutes:
   en: "min"
-focus_redesign.ReuseCount:
+selfreg.focus.reuse_count:
   en: "Reused %{count} times"
-focus_redesign.NewOne:
+selfreg.focus.new_one:
   en: "Write a new one"
-focus_redesign.AutoAllow:
+selfreg.focus.auto_allow:
   en: "Auto-allow matching activity from now on"
-focus_redesign.FailConsequence:
+selfreg.focus.fail_consequence:
   en: "This chain restarts from #1 as generation %{value}."
-focus_redesign.ReserveSingle:
+selfreg.focus.reserve_single:
   en: "Reserve %{duration}"
-focus_redesign.ReserveTwo:
+selfreg.focus.reserve_two:
   en: "Two-stage reserve · %{duration} each"
-focus_redesign.ReservationChain:
+selfreg.focus.reservation_chain:
   en: "Reservation chain #%{count}"
-focus_redesign.FocusRemaining:
+selfreg.focus.remaining:
   en: "%{minutes} min left · ends %{end}"
-focus_redesign.FocusElapsed:
+selfreg.focus.elapsed:
   en: "Running for %{minutes} min"
-focus_redesign.StartTask:
-  en: "Start task"
-focus_redesign.SendSignal:
+
+selfreg.focus.send_signal:
   en: "Send instant signal"
-focus_redesign.DurationMinutes:
+selfreg.focus.duration_minutes:
   en: "%{minutes} min"
-focus_redesign.MoreActions:
+selfreg.focus.more_actions:
   en: "More actions"
 
-policy_redesign.Settle:
-  en: "Settle…"
-policy_redesign.EarlySettle:
+selfreg.policy.early_settle:
   en: "Settle early…"
-policy_redesign.Lit:
+selfreg.policy.lit:
   en: "Lit policies"
-policy_redesign.TreeSummary:
+selfreg.policy.tree_summary:
   en: "%{count} policies · New policies will be added under “%{name}”"
-policy_redesign.LibraryHelp:
+selfreg.policy.library_help:
   en: "Unlit or extinguished policies; accumulated days are retained"
-policy_redesign.JoinReason:
+selfreg.policy.join_reason:
   en: "You lit a policy today. You can add another tomorrow."
-policy_redesign.LitTitle:
+selfreg.policy.lit_title:
   en: "You lit a policy today"
-policy_redesign.LitBody:
+selfreg.policy.lit_body:
   en: "“%{name}”. You can add another from the library tomorrow."
-policy_redesign.NotLitTitle:
+selfreg.policy.not_lit_title:
   en: "You can still light one policy today"
-policy_redesign.NotLitBody:
+selfreg.policy.not_lit_body:
   en: "Add one from the library under the current parent “%{name}”."
-policy_redesign.Parent:
+selfreg.policy.parent:
   en: "Parent"
-policy_redesign.ParentSet:
+selfreg.policy.parent_set:
   en: "Already the parent"
-policy_redesign.TodayLit:
+selfreg.policy.today_lit:
   en: "Lit today"
-policy_redesign.TodayPending:
+selfreg.policy.today_pending:
   en: "Awaiting settlement today"
-policy_redesign.TodayMet:
+selfreg.policy.today_met:
   en: "Satisfied today"
-policy_redesign.TodaySuggest:
+selfreg.policy.today_suggest:
   en: "Suggested satisfied · Awaiting confirmation"
-policy_redesign.Meta:
+selfreg.policy.meta:
   en: "%{value} · %{count} accumulated days"
-policy_redesign.Accumulated:
+selfreg.policy.accumulated:
   en: "Accumulated satisfied"
-policy_redesign.Days:
+selfreg.policy.days:
   en: "days"
-policy_redesign.LitOn:
+selfreg.policy.lit_on:
   en: "Lit on"
-policy_redesign.Children:
+selfreg.policy.children:
   en: "Children"
-policy_redesign.ChildCount:
+selfreg.policy.child_count:
   en: "%{count}"
-policy_redesign.Root:
+selfreg.policy.root:
   en: "Root"
-policy_redesign.Recent:
+selfreg.policy.recent:
   en: "Last 14 days"
-policy_redesign.Pending:
+selfreg.policy.pending:
   en: "Pending"
-policy_redesign.EmptyTitle:
+selfreg.policy.empty_title:
   en: "No lit policies"
-policy_redesign.EmptyBody:
+selfreg.policy.empty_body:
   en: "Add a policy from the library. Light at most one each day; accumulated days are retained when extinguished."
-policy_redesign.SettleTitle:
+selfreg.policy.settle_title:
   en: "Settle %{value}"
-policy_redesign.EarlyTitle:
+selfreg.policy.early_title:
   en: "Settle today early"
-policy_redesign.SettleSubtitle:
+selfreg.policy.settle_subtitle:
   en: "Yesterday · %{count} policies"
-policy_redesign.EarlySubtitle:
+selfreg.policy.early_subtitle:
   en: "%{value} · %{count} policies"
-policy_redesign.EarlyNotice:
+selfreg.policy.early_notice:
   en: "This settles today early. More activity may occur later."
-policy_redesign.Later:
+selfreg.policy.later:
   en: "Later"
-policy_redesign.ConfirmSettle:
+selfreg.policy.confirm_settle:
   en: "Confirm settlement"
-policy_redesign.Unselected:
+selfreg.policy.unselected:
   en: "Choose a result for “%{name}”."
-policy_redesign.SuggestMet:
+selfreg.policy.suggest_met:
   en: "Suggested result: satisfied, awaiting your confirmation"
-policy_redesign.SuggestUnknown:
+selfreg.policy.suggest_unknown:
   en: "Suggested result: unknown"
-policy_redesign.Evidence:
+selfreg.policy.evidence:
   en: "Evidence: matching active time %{duration} (09:00–18:00)"
-policy_redesign.EvidenceMissing:
+selfreg.policy.evidence_missing:
   en: "Some records are missing or do not cover the evaluation window"
-policy_redesign.Extinguish:
+selfreg.policy.extinguish:
   en: "Extinguish…"
-policy_redesign.ExtinguishTitle:
+selfreg.policy.extinguish_title:
   en: "Confirm extinguishing policies"
-policy_redesign.ExtinguishBody:
+selfreg.policy.extinguish_body:
   en: "These policies will return to the library with accumulated satisfied days retained. You can add them to the tree again later."
-policy_redesign.ExtinguishCount:
+selfreg.policy.extinguish_count:
   en: "Extinguish %{count} policies"
-policy_redesign.Repreview:
-  en: "Preview again"
-policy_redesign.PreviewTime:
+selfreg.policy.preview_time:
   en: "Preview generated at %{value}; valid for 5 minutes."
-policy_redesign.Expired:
+selfreg.policy.expired:
   en: "The preview expired or the tree changed. Please preview again."
-policy_redesign.Bed:
+preview.sample.policy_bedtime:
   en: "In bed before 23:30"
-policy_redesign.Shower:
+preview.sample.policy_shower:
   en: "Shower within 15 minutes of getting home"
-policy_redesign.Video:
+preview.sample.policy_work_video_restriction:
   en: "No video sites during work hours"
-policy_redesign.Read:
+preview.sample.policy_daily_reading:
   en: "Read for 20 minutes daily"
-policy_redesign.BedDesc:
+preview.sample.policy_bedtime_description:
   en: "Turn off the lights and go to bed before 23:30. Charge the phone outside the bedroom."
-policy_redesign.VideoDesc:
+preview.sample.policy_work_video_restriction_description:
   en: "No video sites on weekdays from 09:00 to 18:00."
-policy_redesign.Kind:
-  en: "Type"
-policy_redesign.KindHelp:
+
+selfreg.policy.kind_help:
   en: "Passive: avoid something; active: do something"
-policy_redesign.CheckMode:
+selfreg.policy.check_mode:
   en: "Check method"
-policy_redesign.ManualHelp:
+selfreg.policy.manual_help:
   en: "You confirm at daily settlement"
-policy_redesign.AutoHelp:
+selfreg.policy.auto_help:
   en: "Evaluate computer records at settlement"
-policy_redesign.SuggestionHelp:
+selfreg.policy.suggestion_help:
   en: "Suggest a result with evidence for your confirmation"
-policy_redesign.CheckRule:
+selfreg.policy.check_rule:
   en: "Check rule"
-policy_redesign.RuleHelp:
+selfreg.policy.rule_help:
   en: "Choose an existing rule whose matches count as unsatisfied"
-policy_redesign.RecordedAs:
+selfreg.policy.recorded_as:
   en: "Recorded as"
-policy_redesign.RuleUpgrade:
+selfreg.policy.rule_upgrade:
   en: "When a rule is upgraded, you will be asked whether to follow the new version."
-policy_redesign.NewRule:
+selfreg.policy.new_rule:
   en: "Create a rule in “Categories & rules”…"
-policy_redesign.ChooseRule:
+selfreg.policy.choose_rule:
   en: "Choose an existing rule…"
-policy_redesign.RuleLoading:
+selfreg.policy.rule_loading:
   en: "Loading existing rules…"
-policy_redesign.EditTitle:
+selfreg.policy.edit_title:
   en: "Edit policy"
-policy_redesign.SaveToLibrary:
+selfreg.policy.save_to_library:
   en: "Save to policy library"
-policy_redesign.ManualCheck:
+selfreg.policy.manual_check:
   en: "Manual check"
-policy_redesign.RuleKind:
+selfreg.policy.rule_kind:
   en: "Policy check"
-policy_redesign.TreeRootSummary:
+selfreg.policy.tree_root_summary:
   en: "%{count} policies · New policies will be added at the root"
-policy_redesign.NotLitRootBody:
+selfreg.policy.not_lit_root_body:
   en: "Add one from the library as a root node."
-policy_redesign.LitBodyUnknown:
+selfreg.policy.lit_body_unknown:
   en: "You can add another policy from the library tomorrow."
 
 tray.today_duration:
@@ -2184,15 +2167,15 @@ ui.failure.user_version:
 ui.failure.session:
   en: "Session"
 
-focus_redesign.event.domain:
+selfreg.focus.event.domain:
   en: "At minute %{minutes} of “%{name}”, %{value} was open for %{duration} — past the %{count}-second grace period."
-focus_redesign.event.application:
+selfreg.focus.event.application:
   en: "At minute %{minutes} of “%{name}”, %{value} was in use for %{duration} — past the %{count}-second grace period."
-focus_redesign.event.title:
+selfreg.focus.event.title:
   en: "At minute %{minutes} of “%{name}”, “%{value}” was open for %{duration} — past the %{count}-second grace period."
-focus_redesign.event.external:
+selfreg.focus.event.external:
   en: "At minute %{minutes} of “%{name}”, %{value} reported activity for %{duration} — past the %{count}-second grace period."
-focus_redesign.event.duration:
+selfreg.focus.event.duration:
   en: "%{minutes}m %{value}s"
 
 tray.selfreg.abandon:
@@ -2210,133 +2193,133 @@ toast.selfreg.reset.title:
 toast.selfreg.reset.body:
   en: "Next task starts at #1, generation %{generation}."
 
-policy_protection.StrengthField:
+selfreg.policy.strengthen.field:
   en: "Strengthening"
 
-policy_protection.Strengthenable:
+selfreg.policy.strengthen.enabled:
   en: "Strengthenable"
 
-policy_protection.StrengthDescription:
+selfreg.policy.strengthen.description:
   en: "Requirement per level"
 
-policy_protection.StrengthDescriptionRequired:
+selfreg.policy.strengthen.description_required:
   en: "Enter a level description of 1–200 characters."
 
-policy_protection.Strength:
+selfreg.policy.strengthen.level:
   en: "Strength +%{count}"
 
-policy_protection.Strengthen:
+selfreg.policy.strengthen.action:
   en: "Strengthen…"
 
-policy_protection.StrengthSatisfied:
+selfreg.policy.strengthen.requires_satisfied:
   en: "The most recent settlement must be satisfied."
 
-policy_protection.StrengthDaily:
+selfreg.policy.strengthen.daily_limit:
   en: "Already strengthened today. Available next logical day."
 
-policy_protection.StrengthFrozen:
+selfreg.policy.strengthen.unavailable_frozen:
   en: "Strengthening is unavailable while frozen."
 
-policy_protection.Freeze:
+selfreg.policy.freeze.action:
   en: "Freeze…"
 
-policy_protection.FreezeConfirm:
+selfreg.policy.freeze.confirm:
   en: "Freeze"
 
-policy_protection.FreezeTitle:
+selfreg.policy.freeze.title:
   en: "Freeze policy"
 
-policy_protection.FreezeFrom:
+selfreg.policy.freeze.from:
   en: "From today: %{value}"
 
-policy_protection.FreezeUntil:
+selfreg.policy.freeze.until:
   en: "Until (YYYY-MM-DD)"
 
-policy_protection.FreezeReason:
+selfreg.policy.freeze.reason:
   en: "Reason for freezing"
 
-policy_protection.FrozenUntil:
+selfreg.policy.freeze.frozen_until:
   en: "Frozen until %{value}"
 
-policy_protection.Frozen:
+selfreg.policy.freeze.frozen:
   en: "Frozen"
 
-policy_protection.Unfreeze:
+selfreg.policy.freeze.unfreeze:
   en: "Unfreeze"
 
-policy_protection.UnfreezePending:
+selfreg.policy.freeze.unfreeze_pending:
   en: "Thaws tomorrow"
 
-policy_protection.Thaw:
+selfreg.policy.freeze.thaw:
   en: "Thaw day · Must satisfy again"
 
-policy_protection.Reset:
+selfreg.policy.strengthen.reset:
   en: "Unsatisfied → Reset to +0"
 
-policy_protection.FreezeHelp:
+selfreg.policy.freeze.help:
   en: "Frozen dates are skipped. The next logical day must be satisfied again."
 
-policy_group.New:
+selfreg.policy.group.new:
   en: "New policy group…"
 
-policy_group.DialogTitle:
+selfreg.policy.group.dialog_title:
   en: "New policy group"
 
-policy_group.Name:
+selfreg.policy.group.name:
   en: "Group name"
 
-policy_group.Create:
+selfreg.policy.group.create:
   en: "Create and join tree"
 
-policy_group.Members:
+selfreg.policy.group.members:
   en: "Select at least two library policies"
 
-policy_group.Tolerance:
+selfreg.policy.group.tolerance:
   en: "Allow %{count} failures"
 
-policy_group.Caption:
+selfreg.policy.group.caption:
   en: "Failed %{count} · Tolerance %{value}"
 
-policy_group.Failed:
+selfreg.policy.group.failed:
   en: "Failed"
 
-policy_group.Relight:
+selfreg.policy.group.relight:
   en: "Re-light"
 
-policy_group.Valid:
+selfreg.policy.group.valid:
   en: "Enter a name, select at least two members, and keep tolerance below the member count."
 
-policy_group.Type:
+selfreg.policy.group.type:
   en: "Policy group"
 
-policy_group.Meta:
+selfreg.policy.group.meta:
   en: "Policy group · %{count} members · %{value} accumulated days"
 
-policy_group.MemberTitle:
+selfreg.policy.group.member_title:
   en: "Members"
 
-policy_group.Days:
+selfreg.policy.group.days:
   en: "%{count} accumulated days"
 
-policy_group.Return:
+selfreg.policy.group.return:
   en: "Return to library"
 
-policy_group.Expand:
+selfreg.policy.group.expand:
   en: "Expand members"
 
-policy_group.Collapse:
+selfreg.policy.group.collapse:
   en: "Collapse members"
 
-policy_group.Example:
+preview.sample.policy_group_evening_routine:
   en: "Evening routine"
 
-policy_group.Bed:
+preview.sample.policy_group_bedtime:
   en: "Go to bed before 23:30"
 
-policy_group.Shower:
+preview.sample.policy_group_shower:
   en: "Shower within 15 minutes of arriving home"
 
-policy_group.Phone:
+preview.sample.policy_group_phone_restriction:
   en: "No phone scrolling before bed"
 
 today.details.privacy_comment:

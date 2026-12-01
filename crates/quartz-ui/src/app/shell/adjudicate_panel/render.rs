@@ -38,7 +38,7 @@ impl AppShell {
             .justify_end()
             .w_full()
             .gap(space.s);
-        let mut title = self.formatter.text(Msg::R6Ruling);
+        let mut title = self.formatter.text(Msg::AdjudicateRuling);
         let mut subtitle;
         if let Panel::Ready(ready) = &self.adjudication.panel {
             let busy = ready.model.submission == Submission::Submitting;
@@ -79,8 +79,8 @@ impl AppShell {
                 body = body.child(self.ruling_notice(
                     ui,
                     InfoBarStyle::Critical,
-                    Some(self.formatter.text(Msg::R6OperationFailed)),
-                    self.formatter.text(Msg::R6CheckRetry),
+                    Some(self.formatter.text(Msg::AdjudicateOperationFailed)),
+                    self.formatter.text(Msg::AdjudicateCheckRetry),
                 ));
             }
             let summary = if let Some(summary) = ready
@@ -101,10 +101,11 @@ impl AppShell {
                 )
             };
             body = body.child(
-                self.ruling_step(ui, 1, self.formatter.text(Msg::R6WhatHappened))
+                self.ruling_step(ui, 1, self.formatter.text(Msg::AdjudicateWhatHappened))
                     .child(summary),
             );
-            let mut evidence = self.ruling_step(ui, 2, self.formatter.text(Msg::R6Evidence));
+            let mut evidence =
+                self.ruling_step(ui, 2, self.formatter.text(Msg::AdjudicateEvidence));
             if ready.evidence_loading {
                 evidence = evidence
                     .child(
@@ -112,7 +113,7 @@ impl AppShell {
                             .flex()
                             .gap(space.s)
                             .child(ui.ring(RingSize::Small, RingTone::Accent))
-                            .child(self.formatter.text(Msg::R6EvidenceLoading)),
+                            .child(self.formatter.text(Msg::AdjudicateEvidenceLoading)),
                     )
                     .child(ui.skeleton(px(220.), px(14.)))
                     .child(ui.skeleton(px(160.), px(14.)));
@@ -121,7 +122,7 @@ impl AppShell {
                     ui,
                     InfoBarStyle::Neutral,
                     None,
-                    self.formatter.text(Msg::R6EvidenceDeleted),
+                    self.formatter.text(Msg::AdjudicateEvidenceDeleted),
                 ));
             } else {
                 if ready.evidence.incomplete {
@@ -129,32 +130,30 @@ impl AppShell {
                         ui,
                         InfoBarStyle::Caution,
                         None,
-                        self.formatter.text(Msg::R6EvidencePartial),
+                        self.formatter.text(Msg::AdjudicateEvidencePartial),
                     ));
                 }
                 let mut well = self.focus_well(ui);
                 for (label, value) in [
                     (
-                        self.formatter.text(Msg::R6Application),
+                        self.formatter.text(Msg::AdjudicateApplication),
                         ready.evidence.application.clone().unwrap_or_default(),
                     ),
                     (
-                        self.formatter.text(Msg::R6EvidenceTitle),
-                        ready
-                            .evidence
-                            .fields
-                            .title
-                            .clone()
-                            .unwrap_or_else(|| self.formatter.text(Msg::R6TitleUnavailable)),
+                        self.formatter.text(Msg::AdjudicateEvidenceTitle),
+                        ready.evidence.fields.title.clone().unwrap_or_else(|| {
+                            self.formatter.text(Msg::AdjudicateTitleUnavailable)
+                        }),
                     ),
                     (
-                        self.formatter.text(Msg::R6Domain),
+                        self.formatter.text(Msg::AdjudicateDomain),
                         ready.evidence.domain.clone().unwrap_or_default(),
                     ),
                     (
-                        self.formatter.text(Msg::R6Category),
+                        self.formatter
+                            .text(Msg::TodayAnnotationsEditorCategoryLabel),
                         if self.selfreg_view.is_focus_preview() {
-                            self.formatter.text(Msg::R6Entertainment)
+                            self.formatter.text(Msg::CategoryEntertainment)
                         } else {
                             ready
                                 .evidence
@@ -174,14 +173,18 @@ impl AppShell {
                         },
                     ),
                     (
-                        self.formatter.text(Msg::R6Duration),
+                        self.formatter.text(Msg::AdjudicateDuration),
                         self.formatter
                             .detail_duration(std::time::Duration::from_millis(
                                 ready.evidence.duration_ms,
                             )),
                     ),
                 ] {
-                    let value = if label == self.formatter.text(Msg::R6Category) {
+                    let value = if label
+                        == self
+                            .formatter
+                            .text(Msg::TodayAnnotationsEditorCategoryLabel)
+                    {
                         let color = if self.selfreg_view.is_focus_preview() {
                             crate::model::BuiltinCategory::Entertainment.default_color()
                         } else {
@@ -229,7 +232,7 @@ impl AppShell {
             body = body.child(self.render_ruling_choices(ui, ready, cx));
             if ready.outcome == Some(true) {
                 let mut precedent_section =
-                    self.ruling_step(ui, 4, self.formatter.text(Msg::R6Precedent));
+                    self.ruling_step(ui, 4, self.formatter.text(Msg::AdjudicatePrecedent));
                 for (index, precedent) in ready.precedents.iter().enumerate() {
                     let id = precedent.id.clone();
                     let selected = matches!(ready.model.precedent(),PrecedentDraft::Existing {id:selected} if selected==&id);
@@ -245,7 +248,7 @@ impl AppShell {
                                 },
                                 label: Some(&precedent.text),
                                 description: Some(&self.formatter.text_with(
-                                    Msg::R6ReuseCount,
+                                    Msg::FocusReuseCount,
                                     &[Arg::Count.with(&precedent.reuse_count.to_string())],
                                 )),
                             },
@@ -274,7 +277,7 @@ impl AppShell {
                             } else {
                                 ControlState::Rest
                             },
-                            label: Some(&self.formatter.text(Msg::R6NewOne)),
+                            label: Some(&self.formatter.text(Msg::FocusNewOne)),
                             description: None,
                         },
                     )
@@ -329,7 +332,7 @@ impl AppShell {
                                     ControlState::Disabled
                                 },
                                 label: Some(&self.formatter.text(Msg::AdjudicateMachine)),
-                                description: Some(&self.formatter.text(Msg::R6AutoAllow)),
+                                description: Some(&self.formatter.text(Msg::FocusAutoAllow)),
                             },
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_review_machine(cx)));
@@ -421,7 +424,7 @@ impl AppShell {
                         Density::Compact,
                         ButtonContent::IconLabel(
                             gpui_kit::assets::IconName::Copy,
-                            self.formatter.text(Msg::R6CopySummary),
+                            self.formatter.text(Msg::AdjudicateCopySummary),
                         ),
                     )
                     .on_click(
@@ -430,12 +433,12 @@ impl AppShell {
                 )
                 .child(div().flex_1());
             let label = if busy {
-                self.formatter.text(Msg::R6SavingRuling)
+                self.formatter.text(Msg::AdjudicateSavingRuling)
             } else {
                 match ready.outcome {
-                    Some(true) => self.formatter.text(Msg::R6SaveAllow),
-                    Some(false) => self.formatter.text(Msg::R6ConfirmFail),
-                    None => self.formatter.text(Msg::R6ChooseOutcome),
+                    Some(true) => self.formatter.text(Msg::AdjudicateSaveAllow),
+                    Some(false) => self.formatter.text(Msg::AdjudicateConfirmFail),
+                    None => self.formatter.text(Msg::AdjudicateChooseOutcome),
                 }
             };
             let enabled = self.selfreg_write_ready()
@@ -490,7 +493,7 @@ impl AppShell {
                             .flex()
                             .gap(space.s)
                             .child(ui.ring(RingSize::Small, RingTone::Accent))
-                            .child(self.formatter.text(Msg::R6EvidenceLoading)),
+                            .child(self.formatter.text(Msg::AdjudicateEvidenceLoading)),
                     )
                     .child(ui.skeleton(px(220.), px(14.)))
                     .child(ui.skeleton(px(160.), px(14.)));
@@ -503,14 +506,14 @@ impl AppShell {
                         InfoBarStyle::Neutral
                     },
                     Some(if failed {
-                        self.formatter.text(Msg::R6ItemLoadFailed)
+                        self.formatter.text(Msg::AdjudicateItemLoadFailed)
                     } else {
-                        self.formatter.text(Msg::R6NothingToRule)
+                        self.formatter.text(Msg::AdjudicateNothingToRule)
                     }),
                     if failed {
-                        self.formatter.text(Msg::R6CoreRetry)
+                        self.formatter.text(Msg::SettingsLoadFailedMessage)
                     } else {
-                        self.formatter.text(Msg::R6Handled)
+                        self.formatter.text(Msg::AdjudicateAlreadyHandled)
                     },
                 ));
             }
@@ -572,20 +575,20 @@ impl AppShell {
     ) -> AnyElement {
         let space = &ui.metrics.space;
         let busy = ready.model.submission == Submission::Submitting;
-        let mut choice = self.ruling_step(ui, 3, self.formatter.text(Msg::R6Ruling));
+        let mut choice = self.ruling_step(ui, 3, self.formatter.text(Msg::AdjudicateRuling));
         for (allow, label, description) in [
             (
                 false,
-                self.formatter.text(Msg::R6NotAllowed),
+                self.formatter.text(Msg::AdjudicateNotAllowed),
                 self.formatter.text_with(
-                    Msg::R6FailConsequence,
+                    Msg::FocusFailConsequence,
                     &[Arg::Value.with(&(ready.target.generation.0 + 1).to_string())],
                 ),
             ),
             (
                 true,
-                self.formatter.text(Msg::R6Allowed),
-                self.formatter.text(Msg::R6AllowExplanation),
+                self.formatter.text(Msg::AdjudicateAllowed),
+                self.formatter.text(Msg::AdjudicateAllowExplanation),
             ),
         ] {
             let selected = ready.outcome == Some(allow);
@@ -700,13 +703,13 @@ impl AppShell {
                         ui,
                         InfoBarStyle::Caution,
                         None,
-                        self.formatter.text(Msg::R6PreviewExpired),
+                        self.formatter.text(Msg::AdjudicatePreviewExpired),
                     )
                     .child(
                         ui.button(
                             "preview-again",
                             Density::Compact,
-                            ButtonContent::Label(self.formatter.text(Msg::R6PreviewAgain)),
+                            ButtonContent::Label(self.formatter.text(Msg::AdjudicatePreviewAgain)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.request_review_preview(cx))),
                     );
@@ -732,7 +735,11 @@ impl AppShell {
             );
             #[cfg(feature = "preview")]
             if self.selfreg_view.is_focus_preview() {
-                for row in self.formatter.text(Msg::R6PreviewSamples).lines() {
+                for row in self
+                    .formatter
+                    .text(Msg::SampleAdjudicateActivityList)
+                    .lines()
+                {
                     let mut parts = row.split(" · ");
                     let date = parts.next().unwrap_or_default();
                     let title = parts.next().unwrap_or_default();
@@ -766,7 +773,7 @@ impl AppShell {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::R6PreviewOtherApps)),
+                        .child(self.formatter.text(Msg::SampleAdjudicateOtherApplications)),
                 );
             }
             for (index, entity) in preview
@@ -816,6 +823,6 @@ fn scope_msg(scope: wire::PrecedentScope) -> Msg {
         wire::PrecedentScope::Website => Msg::AdjudicateScopeWebsite,
         wire::PrecedentScope::Application => Msg::AdjudicateScopeApplication,
         wire::PrecedentScope::Category => Msg::AdjudicateScopeCategory,
-        wire::PrecedentScope::TextOnly => Msg::R6NewOne,
+        wire::PrecedentScope::TextOnly => Msg::FocusNewOne,
     }
 }

@@ -98,7 +98,7 @@ pub(super) struct PreviewOverview {
     pub categories: Vec<crate::model::CategoryTotal>,
 }
 
-fn redesign_overview(day: &Day) -> Option<PreviewOverview> {
+fn today_overview(day: &Day) -> Option<PreviewOverview> {
     use crate::model::{BuiltinCategory, CategoryName, CategoryTotal, DaySummary, Share};
     use std::time::Duration;
     let minutes = |value: u64| Duration::from_secs(value * 60);
@@ -149,7 +149,7 @@ pub(super) fn selection_breakdown(
     })
 }
 
-pub(super) fn redesign_rankings(
+pub(super) fn today_rankings(
     day: &Day,
     kind: crate::model::RankingKind,
 ) -> Option<Vec<crate::model::RankRow>> {
@@ -567,7 +567,7 @@ impl AppShell {
         self.preview = Some(PreviewDay {
             rules_conflict: state == PreviewState::RulesConflict,
             settings_item_failed: state == PreviewState::SettingsItemFailed,
-            overview: redesign_overview(&self.day),
+            overview: today_overview(&self.day),
             snapshot: StateSnapshot {
                 ui_resident: wire::ResidentEnabled::Disabled,
                 logical_date: today,
@@ -1208,12 +1208,12 @@ fn fixture_selfreg_settings(
         ..Default::default()
     });
     card.chains = vec![
-        (chain.clone(), formatter.text(Msg::PreviewSelfregDeepWork)),
-        (run.clone(), formatter.text(Msg::PreviewSelfregRun)),
+        (chain.clone(), formatter.text(Msg::SampleFocusDeepWork)),
+        (run.clone(), formatter.text(Msg::SampleFocusRunning)),
     ];
     card.objects = card.chains.clone();
     let source = serde_json::from_value(serde_json::json!({
-            "id": "00000000-0000-4000-8000-000000000003", "name": formatter.text(Msg::PreviewSelfregSource),
+            "id": "00000000-0000-4000-8000-000000000003", "name": formatter.text(Msg::SampleFocusPhoneSource),
             "scopes": { "kinds": ["start", "reserve", "report"], "objects": [run] },
             "rate": { "max_requests": 6, "window_seconds": 60 }, "enabled": true, "generation": 2, "created_at": 0, "rotated_at": null, "last_seen": 1796026320000i64
         })).ok()?;
@@ -1989,10 +1989,10 @@ fn sample_live_day() -> Day {
 fn sample_live_day_with_websites(websites: Vec<wire::WebsiteRank>) -> Day {
     use crate::model::RankingKind;
     let day = crate::sample::SampleDay::new().day;
-    let apps = redesign_rankings(&day, RankingKind::Apps).expect("Today app ranks");
-    let documents = redesign_rankings(&day, RankingKind::Documents).expect("Today document ranks");
+    let apps = today_rankings(&day, RankingKind::Apps).expect("Today app ranks");
+    let documents = today_rankings(&day, RankingKind::Documents).expect("Today document ranks");
     let sites = if websites.is_empty() {
-        redesign_rankings(&day, RankingKind::Domains).expect("Today site ranks")
+        today_rankings(&day, RankingKind::Domains).expect("Today site ranks")
     } else {
         websites
             .into_iter()
@@ -2756,7 +2756,7 @@ mod tests {
                 .date,
             normal.date()
         );
-        let overview = redesign_overview(&interactive).expect("overview");
+        let overview = today_overview(&interactive).expect("overview");
         assert_eq!(
             overview.summary.active,
             std::time::Duration::from_secs(447 * 60)

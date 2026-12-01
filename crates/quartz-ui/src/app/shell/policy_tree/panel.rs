@@ -242,14 +242,14 @@ impl AppShell {
             .map(|d| self.formatter.month_day(d.date))
             .unwrap_or_default();
         let title = if early {
-            self.formatter.text(Msg::P6EarlyTitle)
+            self.formatter.text(Msg::PolicyEarlyTitle)
         } else {
             self.formatter
-                .text_with(Msg::P6SettleTitle, &[Arg::Value.with(&date)])
+                .text_with(Msg::PolicySettleTitle, &[Arg::Value.with(&date)])
         };
         let subtitle = if early {
             self.formatter.text_with(
-                Msg::P6EarlySubtitle,
+                Msg::PolicyEarlySubtitle,
                 &[
                     Arg::Value.with(&date),
                     Arg::Count.with(&policies.len().to_string()),
@@ -257,7 +257,7 @@ impl AppShell {
             )
         } else {
             self.formatter.text_with(
-                Msg::P6SettleSubtitle,
+                Msg::PolicySettleSubtitle,
                 &[Arg::Count.with(&policies.len().to_string())],
             )
         };
@@ -267,7 +267,7 @@ impl AppShell {
                 InfoBarOptions {
                     style: InfoBarStyle::Info,
                     title: None,
-                    body: &self.formatter.text(Msg::P6EarlyNotice),
+                    body: &self.formatter.text(Msg::PolicyEarlyNotice),
                     code: None,
                     page: false,
                 },
@@ -304,7 +304,7 @@ impl AppShell {
                     .text_color(ui.palette.text_secondary)
                     .child(
                         self.formatter
-                            .text_with(Msg::P6Unselected, &[Arg::Name.with(name)]),
+                            .text_with(Msg::PolicyUnselected, &[Arg::Name.with(name)]),
                     ),
             );
         }
@@ -326,7 +326,7 @@ impl AppShell {
             .button_in_state(
                 "policy-confirm-settle",
                 Density::Standard,
-                ButtonContent::Label(self.formatter.text(Msg::P6ConfirmSettle)),
+                ButtonContent::Label(self.formatter.text(Msg::PolicyConfirmSettle)),
                 crate::app::widgets::ButtonStyle::Accent,
                 if enabled {
                     ControlState::Rest
@@ -343,7 +343,7 @@ impl AppShell {
                 ui.button(
                     "policy-settle-later",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::P6Later)),
+                    ButtonContent::Label(self.formatter.text(Msg::PolicyLater)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !this.selfreg_view.busy {
@@ -400,7 +400,7 @@ impl AppShell {
                     ui.button(
                         ("group-over-preview", index),
                         Density::Compact,
-                        ButtonContent::Label(self.formatter.text(Msg::P6Extinguish)),
+                        ButtonContent::Label(self.formatter.text(Msg::PolicyExtinguish)),
                     )
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.preview_extinguish(id.clone(), cx)),
@@ -412,7 +412,7 @@ impl AppShell {
         if policy.failed {
             return div()
                 .child(policy.definition.name.clone())
-                .child(self.formatter.text(Msg::P9GroupFailed))
+                .child(self.formatter.text(Msg::PolicyGroupFailed))
                 .into_any_element();
         }
         let mut row = div()
@@ -449,11 +449,11 @@ impl AppShell {
             .unwrap_or_default();
         if policy.frozen_on(&date) {
             return row
-                .child(self.formatter.text(Msg::P9Frozen))
+                .child(self.formatter.text(Msg::PolicyFreezeFrozen))
                 .into_any_element();
         }
         if policy.thaw_on(&date) {
-            row = row.child(self.formatter.text(Msg::P9Thaw));
+            row = row.child(self.formatter.text(Msg::PolicyFreezeThaw));
         }
         let suggestion = self
             .selfreg_view
@@ -478,9 +478,9 @@ impl AppShell {
                     crate::app::widgets::ChipTone::Accent
                 },
                 self.formatter.text(if unknown {
-                    Msg::P6SuggestUnknown
+                    Msg::PolicySuggestUnknown
                 } else {
-                    Msg::P6SuggestMet
+                    Msg::PolicySuggestMet
                 }),
                 Some(if unknown {
                     DesignIcon::QuestionCircle
@@ -489,11 +489,11 @@ impl AppShell {
                 }),
             )));
             let evidence = if unknown {
-                self.formatter.text(Msg::P6EvidenceMissing)
+                self.formatter.text(Msg::PolicyEvidenceMissing)
             } else {
                 self.formatter.text_with(
                     if self.selfreg_view.is_policy_preview() {
-                        Msg::P6Evidence
+                        Msg::PolicyEvidence
                     } else {
                         Msg::SelfregEvidenceDuration
                     },
@@ -517,7 +517,7 @@ impl AppShell {
             && policy.strength > 0
             && !policy.thaw_on(&date)
         {
-            row = row.child(self.formatter.text(Msg::P9Reset));
+            row = row.child(self.formatter.text(Msg::PolicyStrengthenReset));
         }
         let control = ui.segmented_in_state(
             "policy-results",
@@ -571,7 +571,7 @@ impl AppShell {
                 ui.button(
                     "policy-settle-preview-extinguish",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::P6Extinguish)),
+                    ButtonContent::Label(self.formatter.text(Msg::PolicyExtinguish)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.preview_extinguish(id.clone(), cx);
@@ -628,7 +628,7 @@ impl AppShell {
         let mut body = div().flex().flex_col().gap(ui.metrics.space.m).child(
             div()
                 .text_color(ui.palette.text_secondary)
-                .child(self.formatter.text(Msg::P6ExtinguishBody)),
+                .child(self.formatter.text(Msg::PolicyExtinguishBody)),
         );
         let mut affected = div()
             .flex()
@@ -672,7 +672,7 @@ impl AppShell {
                                 .child(format!(
                                     "{} {}",
                                     policy.internalized_days,
-                                    self.formatter.text(Msg::P6Days)
+                                    self.formatter.text(Msg::PolicyDays)
                                 )),
                         ),
                 );
@@ -703,7 +703,7 @@ impl AppShell {
                     .text_color(ui.palette.text_tertiary)
                     .child(
                         self.formatter
-                            .text_with(Msg::P6PreviewTime, &[Arg::Value.with(&time)]),
+                            .text_with(Msg::PolicyPreviewTime, &[Arg::Value.with(&time)]),
                     ),
             );
         } else if !self.selfreg_view.busy {
@@ -711,7 +711,7 @@ impl AppShell {
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
                     title: None,
-                    body: &self.formatter.text(Msg::P6Expired),
+                    body: &self.formatter.text(Msg::PolicyExpired),
                     code: None,
                     page: false,
                 },
@@ -722,11 +722,11 @@ impl AppShell {
         let object = object.clone();
         let label = if valid {
             self.formatter.text_with(
-                Msg::P6ExtinguishCount,
+                Msg::PolicyExtinguishCount,
                 &[Arg::Count.with(&ids.len().to_string())],
             )
         } else {
-            self.formatter.text(Msg::P6Repreview)
+            self.formatter.text(Msg::AdjudicatePreviewAgain)
         };
         let primary = ui
             .accent_button(
@@ -760,8 +760,12 @@ impl AppShell {
             primary,
         ];
         Some(
-            ui.dialog_smoke(ui.dialog(&self.formatter.text(Msg::P6ExtinguishTitle), body, actions))
-                .into_any_element(),
+            ui.dialog_smoke(ui.dialog(
+                &self.formatter.text(Msg::PolicyExtinguishTitle),
+                body,
+                actions,
+            ))
+            .into_any_element(),
         )
     }
 }

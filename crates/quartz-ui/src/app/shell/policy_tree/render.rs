@@ -28,9 +28,9 @@ impl AppShell {
         if self.selfreg_view.error.is_some() || self.selfreg.conflicted {
             has_banners = true;
             let title = self.formatter.text(if self.selfreg.conflicted {
-                Msg::R6StateChanged
+                Msg::FocusStateChanged
             } else {
-                Msg::R6LoadFailure
+                Msg::FocusLoadFailure
             });
             banners = banners.child(
                 ui.info_bar(
@@ -41,7 +41,7 @@ impl AppShell {
                             InfoBarStyle::Critical
                         },
                         title: Some(&title),
-                        body: &self.formatter.text(Msg::R6CoreRetry),
+                        body: &self.formatter.text(Msg::SettingsLoadFailedMessage),
                         code: None,
                         page: true,
                     },
@@ -91,9 +91,9 @@ impl AppShell {
                 "policy-open-settle",
                 Density::Standard,
                 ButtonContent::Label(self.formatter.text(if self.policy_early() {
-                    Msg::P6EarlySettle
+                    Msg::PolicyEarlySettle
                 } else {
-                    Msg::P6Settle
+                    Msg::SelfregSettle
                 })),
             )
             .on_click(cx.listener(|this, _, _, cx| this.open_policy_settlement(cx))),
@@ -135,20 +135,20 @@ impl AppShell {
                     InfoBarStyle::Info
                 },
                 title: Some(&self.formatter.text(if lit {
-                    Msg::P6LitTitle
+                    Msg::PolicyLitTitle
                 } else {
-                    Msg::P6NotLitTitle
+                    Msg::PolicyNotLitTitle
                 })),
                 body: &if lit && name.is_empty() {
-                    self.formatter.text(Msg::P6LitBodyUnknown)
+                    self.formatter.text(Msg::PolicyLitBodyUnknown)
                 } else if !lit && self.policy_parent().is_none() {
-                    self.formatter.text(Msg::P6NotLitRootBody)
+                    self.formatter.text(Msg::PolicyNotLitRootBody)
                 } else {
                     self.formatter.text_with(
                         if lit {
-                            Msg::P6LitBody
+                            Msg::PolicyLitBody
                         } else {
-                            Msg::P6NotLitBody
+                            Msg::PolicyNotLitBody
                         },
                         &[Arg::Name.with(name)],
                     )
@@ -178,8 +178,8 @@ impl AppShell {
         if self.selfreg_view.policies.rows.is_empty() {
             let empty = ui.card().p(ui.metrics.rhythm.card_padding).child(ui.empty(
                 EmptyOptions {
-                    title: &self.formatter.text(Msg::P6EmptyTitle),
-                    description: Some(&self.formatter.text(Msg::P6EmptyBody)),
+                    title: &self.formatter.text(Msg::PolicyEmptyTitle),
+                    description: Some(&self.formatter.text(Msg::PolicyEmptyBody)),
                     compact: true,
                 },
                 ui.design_icon(
@@ -212,7 +212,7 @@ impl AppShell {
     fn policy_metadata(&self, policy: &wire::PolicyState) -> String {
         if let Some(group) = &policy.group {
             return self.formatter.text_with(
-                Msg::P9GroupMeta,
+                Msg::PolicyGroupMeta,
                 &[
                     Arg::Count.with(&group.members.len().to_string()),
                     Arg::Value.with(&policy.internalized_days.to_string()),
@@ -220,7 +220,7 @@ impl AppShell {
             );
         }
         self.formatter.text_with(
-            Msg::P6Meta,
+            Msg::PolicyMeta,
             &[
                 Arg::Value.with(&format!(
                     "{} · {}",
@@ -238,7 +238,7 @@ impl AppShell {
         let count = self.selfreg_view.policies.rows.len().to_string();
         let description = if let Some(parent) = self.policy_parent() {
             self.formatter.text_with(
-                Msg::P6TreeSummary,
+                Msg::PolicyTreeSummary,
                 &[
                     Arg::Count.with(&count),
                     Arg::Name.with(&parent.definition.name),
@@ -246,7 +246,7 @@ impl AppShell {
             )
         } else {
             self.formatter
-                .text_with(Msg::P6TreeRootSummary, &[Arg::Count.with(&count)])
+                .text_with(Msg::PolicyTreeRootSummary, &[Arg::Count.with(&count)])
         };
         let mut list = div()
             .flex()
@@ -262,7 +262,7 @@ impl AppShell {
         ui.card_with(
             "policy-lit-card",
             CardOptions {
-                title: Some(&self.formatter.text(Msg::P6Lit)),
+                title: Some(&self.formatter.text(Msg::PolicyLit)),
                 description: Some(&description),
                 list: true,
                 ..Default::default()
@@ -304,7 +304,7 @@ impl AppShell {
             title = title.child(self.policy_chip(
                 ui,
                 ChipTone::Neutral,
-                self.formatter.text(Msg::P6Parent),
+                self.formatter.text(Msg::PolicyParent),
                 Some(DesignIcon::Branch),
             ));
         }
@@ -319,7 +319,8 @@ impl AppShell {
                 || self.selfreg_view.is_policy_preview()
                     && index + 1 == self.selfreg_view.policies.rows.len())
         {
-            title = title.child(ui.chip(ChipTone::Accent, self.formatter.text(Msg::P6TodayLit)));
+            title =
+                title.child(ui.chip(ChipTone::Accent, self.formatter.text(Msg::PolicyTodayLit)));
         }
         title = title.child(self.policy_protection_chips(ui, policy));
         let today = self.policy_today_chip(ui, policy);
@@ -428,7 +429,7 @@ impl AppShell {
                     })),
             )
             .child(
-                self.selfreg_button(ui, "policy-menu-root", Msg::P6Root)
+                self.selfreg_button(ui, "policy-menu-root", Msg::PolicyRoot)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.selfreg_view.parent = None;
                         this.selfreg_view.menu = None;
@@ -441,7 +442,10 @@ impl AppShell {
         if let Some(day) = &self.selfreg_view.review_day {
             if policy.frozen_on(&day.date.to_string()) {
                 return ui
-                    .chip(ChipTone::Muted, self.formatter.text(Msg::P9Frozen))
+                    .chip(
+                        ChipTone::Muted,
+                        self.formatter.text(Msg::PolicyFreezeFrozen),
+                    )
                     .into_any_element();
             }
             if self.selfreg.review.as_ref().is_some_and(|r| {
@@ -462,7 +466,10 @@ impl AppShell {
                 })
             {
                 return ui
-                    .chip(ChipTone::Neutral, self.formatter.text(Msg::P9Reset))
+                    .chip(
+                        ChipTone::Neutral,
+                        self.formatter.text(Msg::PolicyStrengthenReset),
+                    )
                     .into_any_element();
             }
         }
@@ -493,11 +500,15 @@ impl AppShell {
             .find(|s| s.policy == policy.definition.id);
         let (tone, label, icon) =
             if suggestion.is_some_and(|s| s.result == wire::PolicyCheckResult::Satisfied) {
-                (ChipTone::Accent, Msg::P6TodaySuggest, DesignIcon::Lightbulb)
+                (
+                    ChipTone::Accent,
+                    Msg::PolicyTodaySuggest,
+                    DesignIcon::Lightbulb,
+                )
             } else {
                 match result {
                     Some(wire::PolicyCheckResult::Satisfied) => {
-                        (ChipTone::Neutral, Msg::P6TodayMet, DesignIcon::Circle)
+                        (ChipTone::Neutral, Msg::PolicyTodayMet, DesignIcon::Circle)
                     }
                     Some(wire::PolicyCheckResult::Unknown)
                         if suggestion.is_some() || !self.selfreg_view.is_policy_preview() =>
@@ -513,12 +524,14 @@ impl AppShell {
                         Msg::SelfregUnsatisfied,
                         DesignIcon::Circle,
                     ),
-                    None | Some(wire::PolicyCheckResult::Unknown) => {
-                        (ChipTone::Outline, Msg::P6TodayPending, DesignIcon::Circle)
-                    }
+                    None | Some(wire::PolicyCheckResult::Unknown) => (
+                        ChipTone::Outline,
+                        Msg::PolicyTodayPending,
+                        DesignIcon::Circle,
+                    ),
                 }
             };
-        if label == Msg::P6TodayMet {
+        if label == Msg::PolicyTodayMet {
             ui.chip(tone, "")
                 .child(
                     ui.icon(
@@ -622,7 +635,7 @@ impl AppShell {
                     .text_color(ui.palette.text_secondary)
                     .px(ui.metrics.space.xs)
                     .pb(ui.metrics.space.s)
-                    .child(self.formatter.text(Msg::P6JoinReason)),
+                    .child(self.formatter.text(Msg::PolicyJoinReason)),
             );
         }
         ui.card_with(
@@ -642,7 +655,7 @@ impl AppShell {
                 .text_color(ui.palette.text_secondary)
                 .px(ui.metrics.rhythm.card_padding)
                 .pb(ui.metrics.space.s)
-                .child(self.formatter.text(Msg::P6LibraryHelp)),
+                .child(self.formatter.text(Msg::PolicyLibraryHelp)),
         )
         .child(list)
         .child(
@@ -650,7 +663,7 @@ impl AppShell {
                 ui.button_in_state(
                     "new-policy-group",
                     Density::Compact,
-                    ButtonContent::Label(self.formatter.text(Msg::P9GroupNew)),
+                    ButtonContent::Label(self.formatter.text(Msg::PolicyGroupNew)),
                     crate::app::widgets::ButtonStyle::Subtle,
                     ControlState::Rest,
                 )
@@ -686,7 +699,7 @@ impl AppShell {
             .child(ui.chip(
                 ChipTone::Neutral,
                 self.formatter.text(match policy.definition.evaluation {
-                    wire::PolicyEvaluationModeView::Manual => Msg::P6ManualCheck,
+                    wire::PolicyEvaluationModeView::Manual => Msg::PolicyManualCheck,
                     _ => evaluation_msg(&policy.definition.evaluation),
                 }),
             ));
@@ -694,7 +707,7 @@ impl AppShell {
             chips = chips.child(self.policy_chip(
                 ui,
                 ChipTone::Neutral,
-                self.formatter.text(Msg::P6Parent),
+                self.formatter.text(Msg::PolicyParent),
                 Some(DesignIcon::Branch),
             ));
         }
@@ -722,7 +735,7 @@ impl AppShell {
                 },
             ))
             .child(self.formatter.text(if parent {
-                Msg::P6ParentSet
+                Msg::PolicyParentSet
             } else {
                 Msg::SelfregParent
             }))
@@ -744,7 +757,7 @@ impl AppShell {
                 ui.button(
                     "policy-extinguish",
                     Density::Standard,
-                    ButtonContent::Label(self.formatter.text(Msg::P6Extinguish)),
+                    ButtonContent::Label(self.formatter.text(Msg::PolicyExtinguish)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.preview_extinguish(extinguish_id.clone(), cx)
@@ -802,7 +815,7 @@ impl AppShell {
                                     .child(format!(
                                         "{} · {description}",
                                         self.formatter.text_with(
-                                            Msg::P9Strength,
+                                            Msg::PolicyStrengthenLevel,
                                             &[Arg::Count.with(&policy.strength.to_string())]
                                         )
                                     )),
@@ -854,7 +867,7 @@ impl AppShell {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::P6Accumulated)),
+                    .child(self.formatter.text(Msg::PolicyAccumulated)),
             )
             .child(
                 div()
@@ -870,7 +883,7 @@ impl AppShell {
                         div()
                             .ramp(ui, Ramp::BodyLarge)
                             .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::P6Days)),
+                            .child(self.formatter.text(Msg::PolicyDays)),
                     ),
             );
         let mut stats = div()
@@ -902,7 +915,7 @@ impl AppShell {
                         .find(|row| row.policy.definition.id == *id)
                 })
                 .map(|row| row.policy.definition.name.clone())
-                .unwrap_or_else(|| self.formatter.text(Msg::P6Root));
+                .unwrap_or_else(|| self.formatter.text(Msg::PolicyRoot));
             stats = stats.child(
                 div()
                     .flex()
@@ -911,7 +924,7 @@ impl AppShell {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::P6LitOn)),
+                            .child(self.formatter.text(Msg::PolicyLitOn)),
                     )
                     .child(format!("{date} · {parent}")),
             );
@@ -924,12 +937,12 @@ impl AppShell {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::P6Children)),
+                        .child(self.formatter.text(Msg::PolicyChildren)),
                 )
-                .child(
-                    self.formatter
-                        .text_with(Msg::P6ChildCount, &[Arg::Count.with(&children.to_string())]),
-                ),
+                .child(self.formatter.text_with(
+                    Msg::PolicyChildCount,
+                    &[Arg::Count.with(&children.to_string())],
+                )),
         );
         if let Some(group) = &policy.group {
             stats = stats.child(
@@ -940,10 +953,10 @@ impl AppShell {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::P9GroupMemberTitle)),
+                            .child(self.formatter.text(Msg::PolicyGroupMemberTitle)),
                     )
                     .child(self.formatter.text_with(
-                        Msg::P6ChildCount,
+                        Msg::PolicyChildCount,
                         &[Arg::Count.with(&group.members.len().to_string())],
                     )),
             );
@@ -985,7 +998,7 @@ impl AppShell {
             (0, Msg::SelfregSatisfied),
             (1, Msg::SelfregUnsatisfied),
             (2, Msg::SelfregUnknown),
-            (3, Msg::P6Pending),
+            (3, Msg::PolicyPending),
         ] {
             legend = legend.child(
                 div()
@@ -1004,7 +1017,7 @@ impl AppShell {
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::P6Recent)),
+                    .child(self.formatter.text(Msg::PolicyRecent)),
             )
             .child(strip)
             .child(legend.into_any_element())
