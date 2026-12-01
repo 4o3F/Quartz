@@ -150,6 +150,10 @@ pub(crate) fn contains(connection: &mut SqliteConnection, at: UtcMillis) -> Resu
         .select(protocol_events::payload)
         .load::<String>(connection)?;
     for row in rows {
+        let payload: serde_json::Value = serde_json::from_str(&row)?;
+        if payload.get("subject_redaction").and_then(|v| v.as_bool()) == Some(true) {
+            continue;
+        }
         if let Event::HistoryRedacted { start, end, .. } = decode(&row)?
             && start <= at.get()
             && at.get() < end
@@ -341,4 +345,113 @@ pub(crate) fn evidence_available(
         }
     }
     evidence_exists(connection, evidence)
+}
+
+/// Redacts evidence referencing selected facts while retaining protocol state transitions.
+pub(crate) fn redact_subject_evidence(
+    connection: &mut SqliteConnection,
+    facts: &BTreeSet<i64>,
+    range: QueryRange,
+    now: UtcInstant,
+) -> Result<(), Error> {
+    let mut affected = std::collections::BTreeMap::new();
+    for row in protocol_events::table
+        .select(ProtocolEventsRow::as_select())
+        .load::<ProtocolEventsRow>(connection)?
+    {
+        let event: Event = decode(&row.payload)?;
+        let evidence = match &event {
+            Event::Ctdp(ctdp::Event::ViolationSuspected { evidence, .. })
+            | Event::Rsip(rsip::Event::EvidenceRecorded { evidence, .. }) => evidence,
+            _ => continue,
+        };
+        let quartz_protocols::signal::Evidence::FactRange { first, last } = evidence else {
+            continue;
+        };
+        if !facts
+            .iter()
+            .any(|id| u64::try_from(*id).is_ok_and(|id| first.get() <= id && id <= last.get()))
+        {
+            continue;
+        }
+        let mut value: serde_json::Value = serde_json::from_str(&row.payload)?;
+        value["evidence_deleted"] = true.into();
+        diesel::update(protocol_events::table.filter(protocol_events::id.eq(row.id)))
+            .set(protocol_events::payload.eq(serde_json::to_string(&value)?))
+            .execute(connection)?;
+        affected.insert(
+            event.metadata().object.clone(),
+            event.configuration_version(),
+        );
+    }
+    let definitions = objects(connection)?;
+    for (index, (object, configuration_version)) in affected.into_iter().enumerate() {
+        let hash = quartz_domain::text::encode_hex(&Sha256::digest(serde_json::to_vec(&(
+            object.as_str(),
+            range.start,
+            range.end,
+            now.get().as_millisecond(),
+            last_event_id(connection)?,
+        ))?));
+        let uuid: RequestId = format!(
+            "{}-{}-{}-{}-{}",
+            &hash[..8],
+            &hash[8..12],
+            &hash[12..16],
+            &hash[16..20],
+            &hash[20..32]
+        )
+        .parse()
+        .map_err(|_| Error::InvalidRecord)?;
+        let at = now.get().as_millisecond();
+        let day_start = at.div_euclid(86_400_000) * 86_400_000;
+        let context = ctdp::Context {
+            at: UtcMillis::new(at),
+            logical_day: ctdp::LogicalDay {
+                date: now
+                    .get()
+                    .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                    .date()
+                    .to_string(),
+                start: UtcMillis::new(day_start),
+                end: UtcMillis::new(day_start.saturating_add(86_400_000)),
+            },
+        };
+        let generation = definitions
+            .iter()
+            .find(|d| d.definition.object() == &object)
+            .map_or(0, |d| d.generation);
+        insert_request(connection, &uuid, &hash, context.at, None)?;
+        let metadata = ctdp::EventMetadata {
+            object,
+            request_uuid: uuid.clone(),
+            source: SignalSource::User,
+            signal_at: None,
+            configuration_version,
+            context,
+        };
+        let marker = Event::HistoryRedacted {
+            metadata,
+            start: range.start,
+            end: range.end,
+            affected: false,
+            generation,
+        };
+        let id = insert_event(connection, &marker, index, None)?;
+        let payload = protocol_events::table
+            .filter(protocol_events::id.eq(id))
+            .select(protocol_events::payload)
+            .first::<String>(connection)?;
+        let mut payload: serde_json::Value = serde_json::from_str(&payload)?;
+        payload["subject_redaction"] = true.into();
+        diesel::update(protocol_events::table.filter(protocol_events::id.eq(id)))
+            .set(protocol_events::payload.eq(serde_json::to_string(&payload)?))
+            .execute(connection)?;
+        save_receipt(
+            connection,
+            &uuid,
+            &serde_json::json!({"request_uuid": uuid, "event_ids": [id], "state_version": id}),
+        )?;
+    }
+    Ok(())
 }

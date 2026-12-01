@@ -627,6 +627,9 @@ pub struct QueryTimelineRequest {
 /// A projected display segment; durations retain segment-local monotonic time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimelineSegment {
+    /// Visible website domain for this segment in app/raw projections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
     /// Supplied for app/raw projections, including null fields after privacy filtering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extraction: Option<TitleExtraction>,
@@ -831,6 +834,7 @@ mod tests {
             }),
             segments: vec![
                 TimelineSegment {
+                    domain: None,
                     extraction: Some(TitleExtraction {
                         document: Some("document".into()),
                         dirty: Some(false),
@@ -857,6 +861,7 @@ mod tests {
                     title: Some("document".into()),
                 },
                 TimelineSegment {
+                    domain: None,
                     extraction: Some(TitleExtraction::default()),
                     document_ref: None,
                     start_utc_ms: 1000,
@@ -899,6 +904,7 @@ mod tests {
             reference_range: None,
             segments: vec![
                 TimelineSegment {
+                    domain: None,
                     extraction: None,
                     document_ref: None,
                     start_utc_ms: 0,
@@ -913,6 +919,7 @@ mod tests {
                     title: None,
                 },
                 TimelineSegment {
+                    domain: None,
                     extraction: None,
                     document_ref: None,
                     start_utc_ms: 1000,

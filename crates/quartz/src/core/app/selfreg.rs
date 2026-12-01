@@ -533,7 +533,8 @@ impl Selfreg {
             let mut external = None;
             let mut prepared = None;
             let mut events: Vec<Event> = match command {
-                Command::Focus(_) | Command::Policy(_) => return Err(Error::Focus { kind: quartz_protocol::ErrorKind::BadRequest }),
+                Command::Focus(request) => focus::save_chain_events(*request, &current, context)?,
+                Command::Policy(_) => return Err(Error::Focus { kind: quartz_protocol::ErrorKind::BadRequest }),
                 Command::External(verified) => {
                     let events = external::events(&current, &verified, context)?;
                     external = Some(verified);

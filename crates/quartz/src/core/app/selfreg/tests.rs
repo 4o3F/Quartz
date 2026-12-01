@@ -1251,3 +1251,62 @@ fn tray_abandon_is_idempotent_and_stale_requests_cannot_abandon_a_new_session() 
             .is_empty()
     );
 }
+
+#[test]
+fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
+    use crate::ipc::selfreg::focus::WriteRequest;
+    use quartz_protocol as wire;
+    let mut fixture = Fixture::new();
+    fixture.enable();
+    let request = wire::FocusSaveChainRequest {
+        request_uuid: uuid(800).to_string().parse().expect("uuid"),
+        expected_version: wire::SelfregVersion(0),
+        chain: serde_json::from_value(serde_json::json!({
+            "version":1,"id":object(1),"name":"Chain","marker":"Desk",
+            "task":{"kind":"open"},"observability":"on_computer","default_unit_type":null,"hierarchy":null,
+            "monitor":{"version":1,"grace_ms":1000,"conditions":[]}
+        })).expect("chain"),
+        booking: Some(wire::FocusReservationDefinition {
+            version: 1, id: object(2).to_string().parse().expect("id"),
+            target_chain: object(1).to_string().parse().expect("target"),
+            stages: Vec::new(), per_count_ms: None,
+        }),
+        archive_booking: None,
+    };
+    let invalid = Selfreg::wire_request(WriteRequest::Save(request.clone())).expect("wire");
+    assert!(fixture.handle(invalid, 1).is_err());
+    assert_eq!(count(&mut fixture.connection, "protocol_events"), 0);
+    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 0);
+    assert!(
+        fixture
+            .service
+            .snapshot()
+            .expect("state")
+            .ctdp
+            .chains()
+            .is_empty()
+    );
+    let mut request = request;
+    request
+        .booking
+        .as_mut()
+        .expect("booking")
+        .stages
+        .push(wire::FocusReservationStage {
+            signal: wire::FocusStageSignal::StartTask,
+            within_ms: None,
+        });
+    let request = Selfreg::wire_request(WriteRequest::Save(request)).expect("wire");
+    let receipt = fixture.handle(request.clone(), 2).expect("save").receipt;
+    assert_eq!(receipt.event_ids.len(), 2);
+    assert_eq!(fixture.handle(request, 3).expect("retry").receipt, receipt);
+    assert_eq!(count(&mut fixture.connection, "protocol_events"), 2);
+    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 1);
+    fixture
+        .service
+        .rebuild(&mut fixture.connection)
+        .expect("replay");
+    let state = fixture.service.snapshot().expect("state");
+    assert_eq!(state.ctdp.chains().len(), 1);
+    assert_eq!(state.ctdp.reservations().len(), 1);
+}

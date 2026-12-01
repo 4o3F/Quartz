@@ -356,7 +356,7 @@ impl Day {
                 app,
                 category,
                 title: raw.title.clone().unwrap_or_default(),
-                domain: None,
+                domain: raw.domain.clone(),
                 document: None,
                 source,
                 merged: None,
@@ -673,6 +673,7 @@ mod tests {
                 .expect("UUID"),
         );
         let first = wire::TimelineSegment {
+            domain: None,
             extraction: None,
             document_ref: None,
             start_utc_ms: 1,
@@ -734,6 +735,17 @@ mod tests {
             pending: Vec::new(),
         }
     }
+    #[test]
+    fn live_segment_retains_website_subject_for_details_actions() {
+        let mut input = data();
+        input.raw.first_mut().expect("segment").domain = Some("example.org".into());
+        let day = Day::from_protocol(input).expect("day");
+        assert_eq!(
+            day.segments.first().expect("segment").domain.as_deref(),
+            Some("example.org")
+        );
+    }
+
     #[test]
     fn projected_titles_have_no_label_or_tooltip_title_row() {
         let mut input = data();

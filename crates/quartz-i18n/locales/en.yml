@@ -478,7 +478,7 @@ details.unclassified:
   en: "Unclassified"
 
 details.action.delete:
-  en: "Delete this app’s data…"
+  en: "Delete related data…"
 
 details.failed_message:
   en: "Could not read details for this selection. Try again."
@@ -1558,8 +1558,6 @@ timeline.create_annotation:
 today.full_date:
   en: "%{name}, %{value}"
 
-details.action.unavailable:
-  en: "This action is not available yet"
 
 details.segment_count:
   en: "%{count} total"
@@ -2340,3 +2338,18 @@ policy_group.Shower:
 
 policy_group.Phone:
   en: "No phone scrolling before bed"
+
+today.details.privacy_comment:
+  en: "Review this subject condition and choose the privacy preset before saving."
+today.details.delete_finished_only:
+  en: "Data can only be deleted from finished logical days."
+today.details.select_segment:
+  en: "Select a segment to use these actions."
+today.details.delete_prompt:
+  en: "Delete recorded data for %{name} within %{range}? This cannot be undone."
+today.details.delete_failed:
+  en: "Could not delete the data. Try again."
+today.details.delete_confirm:
+  en: "Delete data"
+today.details.delete_title:
+  en: "Delete related data"

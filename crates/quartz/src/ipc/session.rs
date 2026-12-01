@@ -434,6 +434,7 @@ impl ConnectionSession {
                     | Op::DataInfo
                     | Op::DataBackup
                     | Op::DataCompact
+                    | Op::DataDeleteSubject
                     | Op::DataDeleteRange => {
                         match crate::persistence::dispatch::WriteRequest::decode(
                             request.op,
@@ -473,7 +474,8 @@ impl ConnectionSession {
                             Err(error) => Action::Reply(Action::error_response(Some(id), error)),
                         }
                     }
-                    Op::FocusCreate
+                    Op::FocusSaveChain
+                    | Op::FocusCreate
                     | Op::FocusUpdate
                     | Op::FocusArchive
                     | Op::FocusStart

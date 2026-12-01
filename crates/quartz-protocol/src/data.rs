@@ -75,6 +75,23 @@ pub struct DataDeleteRangeRequest {
     pub end_date: LocalDate,
 }
 
+/// Subject whose recorded facts are removed from a UTC range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DataDeleteSubject {
+    App { exe: String },
+    Domain { domain: String },
+}
+
+/// Deletes the subject's facts in `[start_utc_ms, end_utc_ms)` on finished logical days.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataDeleteSubjectRequest {
+    pub subject: DataDeleteSubject,
+    pub start_utc_ms: i64,
+    pub end_utc_ms: i64,
+}
+
 /// Summary returned after committing a date-range deletion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DataDeleteRangeResponse {
@@ -88,6 +105,20 @@ pub struct DataDeleteRangeResponse {
 mod tests {
     use super::*;
     use crate::{CoreRequest, Op};
+
+    #[test]
+    fn subject_delete_wire_preserves_subject_and_half_open_bounds() {
+        for subject in [
+            serde_json::json!({"kind":"app", "exe":"editor.exe"}),
+            serde_json::json!({"kind":"domain", "domain":"example.org"}),
+        ] {
+            let value = serde_json::json!({"subject":subject, "start_utc_ms":10, "end_utc_ms":20});
+            let request: DataDeleteSubjectRequest =
+                serde_json::from_value(value.clone()).expect("request");
+            assert_eq!(serde_json::to_value(request).expect("round trip"), value);
+        }
+        assert_eq!(DataDeleteSubjectRequest::OP, Op::DataDeleteSubject);
+    }
 
     fn snapshot<T: serde::de::DeserializeOwned + Serialize>(value: &serde_json::Value) {
         let decoded: T = serde_json::from_value(value.clone()).expect("typed data wire value");

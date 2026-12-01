@@ -362,7 +362,7 @@ impl AppShell {
         )
     }
     pub(in crate::app::shell) fn cancel_chain_form(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg_view.dirty {
+        if matches!(&self.selfreg_view.form, Some(Form::Chain(form)) if form.dirty()) {
             self.selfreg_view.leave = Some(Page::SelfReg);
         } else {
             self.selfreg_view.form = None;
@@ -385,8 +385,7 @@ impl AppShell {
                 return;
             }
         }
-        self.selfreg_view.save_together = true;
-        self.save_chain_form(DefinitionPart::Chain, cx);
+        self.save_chain_form(cx);
     }
 }
 impl AppShell {

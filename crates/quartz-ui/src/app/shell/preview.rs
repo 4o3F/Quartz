@@ -2072,6 +2072,7 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
     let detail_data = DetailData {
         request: request.clone(),
         intervals: vec![wire::TimelineSegment {
+            domain: None,
             extraction: None,
             document_ref: None,
             start_utc_ms: range.start,

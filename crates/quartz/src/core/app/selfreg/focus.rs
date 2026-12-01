@@ -359,6 +359,7 @@ impl Selfreg {
             }))
         };
         let action = match request {
+            WriteRequest::Save(r) => return Ok(Command::Focus(Box::new(WriteRequest::Save(r)))),
             WriteRequest::Create(r) => definition(r.definition, DefinitionOperation::Create)?,
             WriteRequest::Update(r) => definition(r.definition, DefinitionOperation::Update)?,
             WriteRequest::Archive(r) => {
@@ -675,4 +676,78 @@ pub(crate) fn response(
         });
     }
     crate::ipc::selfreg::json(wire)
+}
+
+/// Decides both definitions against a temporary state before persistence.
+pub(super) fn save_chain_events(
+    request: WriteRequest,
+    current: &Snapshot,
+    context: &ctdp::Context,
+) -> Result<Vec<storage::Event>, Error> {
+    let WriteRequest::Save(request) = request else {
+        return Err(reject());
+    };
+    if request.booking.is_some() && request.archive_booking.is_some() {
+        return Err(reject());
+    }
+    let chain_id = object(&request.chain.id);
+    let operation = if current.ctdp.chains().contains_key(&chain_id) {
+        DefinitionOperation::Update
+    } else {
+        DefinitionOperation::Create
+    };
+    let mut actions = vec![definition(
+        wire::FocusDefinition::Chain {
+            definition: request.chain,
+        },
+        operation,
+    )?];
+    if let Some(booking) = request.booking {
+        if object(&booking.target_chain) != chain_id {
+            return Err(reject());
+        }
+        let operation = if current
+            .ctdp
+            .reservations()
+            .contains_key(&object(&booking.id))
+        {
+            DefinitionOperation::Update
+        } else {
+            DefinitionOperation::Create
+        };
+        if let Some(existing) = current.ctdp.reservations().get(&object(&booking.id))
+            && existing.definition.target_chain != chain_id
+        {
+            return Err(reject());
+        }
+        actions.push(definition(
+            wire::FocusDefinition::Reservation {
+                definition: booking,
+            },
+            operation,
+        )?);
+    }
+    if let Some(id) = request.archive_booking {
+        let id = object(&id);
+        let booking = current.ctdp.reservations().get(&id).ok_or_else(reject)?;
+        if booking.definition.target_chain != chain_id {
+            return Err(reject());
+        }
+        actions.push(ctdp::UserAction::ArchiveReservation(id));
+    }
+    let mut state = current.ctdp.clone();
+    let mut events = Vec::new();
+    for action in actions {
+        let command = ctdp::Command::User(ctdp::UserCommand {
+            request_uuid: uuid(&request.request_uuid),
+            action,
+        });
+        for event in
+            ctdp::decide(&state, &command, context).map_err(|source| Error::Ctdp { source })?
+        {
+            state = ctdp::apply(&state, &event).map_err(|source| Error::Ctdp { source })?;
+            events.push(storage::Event::Ctdp(event));
+        }
+    }
+    Ok(events)
 }

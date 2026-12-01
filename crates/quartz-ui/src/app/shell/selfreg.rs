@@ -94,7 +94,6 @@ pub(super) struct View {
     pub reload_pending: bool,
     pub leave: Option<Page>,
     pub dirty: bool,
-    pub save_together: bool,
 }
 impl View {
     pub fn is_focus_preview(&self) -> bool {
@@ -120,9 +119,7 @@ impl View {
 }
 #[derive(Debug)]
 pub(super) enum Write {
-    Create(wire::FocusCreateRequest),
-    Archive(wire::FocusArchiveRequest),
-    Update(wire::FocusUpdateRequest),
+    Save(wire::FocusSaveChainRequest),
     Start(wire::FocusStartRequest),
     Reserve(wire::FocusReserveRequest),
     Immediate(wire::FocusImmediateRequest),
@@ -143,9 +140,7 @@ pub(super) enum Write {
 impl Write {
     pub(super) async fn execute(self, link: &Link) -> Result<wire::SelfregReceipt, LoadDataError> {
         match self {
-            Self::Create(r) => link.focus_create(r).await,
-            Self::Archive(r) => link.focus_archive(r).await,
-            Self::Update(r) => link.focus_update(r).await,
+            Self::Save(r) => link.focus_save_chain(r).await,
             Self::Start(r) => link.focus_start(r).await,
             Self::Reserve(r) => link.focus_reserve(r).await,
             Self::Immediate(r) => link.focus_immediate(r).await,
@@ -166,10 +161,6 @@ impl Write {
     }
     fn created_object(&self) -> Option<wire::ProtocolObjectId> {
         match self {
-            Self::Create(r) => Some(match &r.definition {
-                wire::FocusDefinition::Chain { definition } => definition.id.clone(),
-                wire::FocusDefinition::Reservation { definition } => definition.id.clone(),
-            }),
             Self::PolicyCreate(r) => Some(r.definition.id.clone()),
             Self::GroupCreate(r) => Some(r.object.clone()),
             _ => None,
@@ -613,17 +604,8 @@ impl AppShell {
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
+        let chain_commit = matches!(write, Write::Save(_));
         let created = write.created_object();
-        let committed = match &write {
-            Write::Create(r) => Some(r.definition.clone()),
-            Write::Update(r) => Some(r.definition.clone()),
-            _ => None,
-        };
-        let archived = match &write {
-            Write::Archive(r) => Some(r.object.clone()),
-            _ => None,
-        };
-        let definition_commit = committed.is_some() || archived.is_some();
         let policy_commit = matches!(write, Write::PolicyCreate(_) | Write::PolicyUpdate(_));
         let instance = self.selfreg_view.instance.clone();
         self.selfreg_view.busy = true;
@@ -662,43 +644,16 @@ impl AppShell {
                                 }
                             }
                         }
-                        if definition_commit
-                            && let Some(Form::Chain(form)) = &mut this.selfreg_view.form
-                        {
-                            if let Some(definition) = committed {
-                                match definition {
-                                    wire::FocusDefinition::Chain { definition } => {
-                                        form.original = Some(definition)
-                                    }
-                                    wire::FocusDefinition::Reservation { definition } => {
-                                        form.reservation_original = Some(definition)
-                                    }
-                                }
-                            }
-                            if archived.as_ref() == Some(&form.reservation_id) {
-                                form.reservation_existing = false;
-                                form.reservation_original = None;
-                            }
-                            this.selfreg_view.dirty = form.dirty();
-                        } else if policy_commit {
+                        if policy_commit {
                             this.selfreg_view.dirty = false;
                             this.selfreg_view.form = None;
                             this.selfreg_view.inputs.clear();
                             this.selfreg_view.marker = None;
                         }
-                        if this.selfreg_view.save_together {
-                            let reservation_pending = matches!(&this.selfreg_view.form, Some(Form::Chain(form)) if (form.reservation == ReservationMode::None && form.reservation_existing) || (form.reservation != ReservationMode::None && form.reservation_definition().ok().as_ref() != form.reservation_original.as_ref()));
-                            if reservation_pending {
-                                this.selfreg_view.loaded_version = this.selfreg.snapshot.as_ref().map(|s| s.version);
-                                this.save_chain_form(DefinitionPart::Reservation, cx);
-                                cx.notify();
-                                return;
-                            } else {
-                                this.selfreg_view.save_together = false;
-                                this.selfreg_view.form = None;
-                                this.selfreg_view.inputs.clear();
-                                this.selfreg_view.dirty = false;
-                            }
+                        if chain_commit {
+                            this.selfreg_view.form = None;
+                            this.selfreg_view.inputs.clear();
+                            this.selfreg_view.dirty = false;
                         }
                         this.close_policy_panel();
                         this.open_selfreg_page(cx);
@@ -771,7 +726,6 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.selfreg_view.inputs.clear();
-        self.selfreg_view.save_together = false;
         self.selfreg_view.marker = None;
         {
             let textarea_field = if matches!(form, Form::Chain(_)) {
@@ -838,7 +792,7 @@ impl AppShell {
         self.selfreg_view.form = Some(form);
         cx.notify();
     }
-    pub(super) fn save_chain_form(&mut self, part: DefinitionPart, cx: &mut Context<Self>) {
+    pub(super) fn save_chain_form(&mut self, cx: &mut Context<Self>) {
         let Some(Form::Chain(form)) = &self.selfreg_view.form else {
             return;
         };
@@ -848,53 +802,29 @@ impl AppShell {
         let Some(version) = self.selfreg.snapshot.as_ref().map(|s| s.version) else {
             return;
         };
-        if matches!(part, DefinitionPart::Reservation)
-            && form.reservation == ReservationMode::None
-            && form.reservation_existing
-        {
-            self.run_selfreg_write(
-                Write::Archive(wire::FocusArchiveRequest {
-                    request_uuid: uuid,
-                    expected_version: version,
-                    object: form.reservation_id.clone(),
-                }),
-                cx,
-            );
-            return;
-        }
-        let definition = match part {
-            DefinitionPart::Chain => form
-                .definition()
-                .map(|definition| wire::FocusDefinition::Chain { definition }),
-            DefinitionPart::Reservation => {
-                if !form.existing {
-                    return;
-                }
-                form.reservation_definition()
-                    .map(|definition| wire::FocusDefinition::Reservation { definition })
-            }
-        };
-        let existing = match part {
-            DefinitionPart::Chain => form.existing,
-            DefinitionPart::Reservation => form.reservation_existing,
-        };
-        match definition {
-            Ok(definition) => self.run_selfreg_write(
-                if existing {
-                    Write::Update(wire::FocusUpdateRequest {
+        let definitions = form.definition().and_then(|chain| {
+            let booking = if form.reservation == ReservationMode::None {
+                None
+            } else {
+                Some(form.reservation_definition()?)
+            };
+            Ok((chain, booking))
+        });
+        match definitions {
+            Ok((chain, booking)) => {
+                let archive_booking = (booking.is_none() && form.reservation_existing)
+                    .then(|| form.reservation_id.clone());
+                self.run_selfreg_write(
+                    Write::Save(wire::FocusSaveChainRequest {
                         request_uuid: uuid,
                         expected_version: version,
-                        definition,
-                    })
-                } else {
-                    Write::Create(wire::FocusCreateRequest {
-                        request_uuid: uuid,
-                        expected_version: wire::SELFREG_CREATE_VERSION,
-                        definition,
-                    })
-                },
-                cx,
-            ),
+                        chain,
+                        booking,
+                        archive_booking,
+                    }),
+                    cx,
+                );
+            }
             Err(message) => {
                 self.selfreg_view.validation = Some(message);
                 cx.notify();
@@ -947,11 +877,6 @@ impl AppShell {
             }
         }
     }
-}
-#[derive(Debug, Clone, Copy)]
-pub(super) enum DefinitionPart {
-    Chain,
-    Reservation,
 }
 pub(super) fn object_id(state: &wire::FocusObjectState) -> &wire::ProtocolObjectId {
     match &state.definition {

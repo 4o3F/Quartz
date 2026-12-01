@@ -87,6 +87,9 @@ impl WriteRequest {
                 serde_json::from_value::<quartz_protocol::DataCompactRequest>(body)
                     .map(|_| Self::Data(DataRequest::Compact))
             }
+            quartz_protocol::Op::DataDeleteSubject => serde_json::from_value(body)
+                .map(DataRequest::DeleteSubject)
+                .map(Self::Data),
             quartz_protocol::Op::DataDeleteRange => serde_json::from_value(body)
                 .map(DataRequest::DeleteRange)
                 .map(Self::Data),

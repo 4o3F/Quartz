@@ -89,6 +89,7 @@ requests! {
     crate::DataInfoRequest => DataInfo => crate::DataInfoResponse,
     crate::DataBackupRequest => DataBackup => crate::BackupEntry,
     crate::DataCompactRequest => DataCompact => crate::DataCompactResponse,
+    crate::DataDeleteSubjectRequest => DataDeleteSubject => crate::DataDeleteRangeResponse,
     crate::DataDeleteRangeRequest => DataDeleteRange => crate::DataDeleteRangeResponse,
     crate::BrowserStateRequest => BrowserState => AcceptedBody,
     crate::BrowserHostsStatusRequest => BrowserHostsStatus => crate::BrowserHostsStatusResponse,

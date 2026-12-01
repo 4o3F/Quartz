@@ -405,6 +405,7 @@ mod tests {
                 evidence: Vec::new(),
                 reference_range: None,
                 intervals: vec![wire::TimelineSegment {
+                    domain: None,
                     extraction: None,
                     document_ref: None,
                     start_utc_ms: 100,

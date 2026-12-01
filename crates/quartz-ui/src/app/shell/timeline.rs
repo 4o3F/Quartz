@@ -301,7 +301,7 @@ impl<Focus> AppShell<Focus> {
         gesture.resolve_range(origin_x, width, ctx.bounds, now_utc_ms)
     }
 
-    fn selected_segment_utc_range(&self) -> Option<UtcRange> {
+    pub(super) fn selected_segment_utc_range(&self) -> Option<UtcRange> {
         let details = self.details.as_ref()?;
         match &details.content {
             PanelContent::Live(panel) => match &panel.request.target {
@@ -887,7 +887,7 @@ impl AppShell {
                 (position, vec![Msg::PendingDismiss, Msg::PendingOther])
             }
         };
-        let unavailable = matches!(menu, TodayMenu::Details(_));
+
         Some(
             anchored()
                 .position(position)
@@ -904,6 +904,9 @@ impl AppShell {
                             },
                         ))
                         .children(items.into_iter().enumerate().map(|(i, label)| {
+                            let unavailable = matches!(menu, TodayMenu::Details(_))
+                                && (self.selected_details_subject().is_none()
+                                    || (i == 1 && !self.can_delete_related()));
                             let check = match menu {
                                 TodayMenu::View(_) if i < 2 => {
                                     Some((i == 0) == (self.lanes == LaneMode::Swimlanes))
@@ -958,17 +961,30 @@ impl AppShell {
                                                 );
                                             }
                                         }
-                                        TodayMenu::Details(_) => {}
+                                        TodayMenu::Details(_) => {
+                                            if i == 0 {
+                                                this.create_details_privacy_rule(cx);
+                                            } else {
+                                                this.request_delete_related(cx);
+                                            }
+                                        }
                                     }
                                     cx.notify();
                                 },
                             ))
                         }))
-                        .when(unavailable, |body| {
-                            body.child(
-                                ui.menu_header(&self.formatter.text(Msg::DetailsUnavailable)),
-                            )
-                        }),
+                        .when(
+                            matches!(menu, TodayMenu::Details(_)) && !self.can_delete_related(),
+                            |body| {
+                                body.child(ui.menu_header(&self.formatter.text(
+                                    if self.selected_details_subject().is_some() {
+                                        Msg::TodayDetailsDeleteFinishedOnly
+                                    } else {
+                                        Msg::TodayDetailsSelectSegment
+                                    },
+                                )))
+                            },
+                        ),
                 )
                 .into_any_element(),
         )
@@ -2380,6 +2396,7 @@ pub(super) mod tests {
             range_select: None,
             segment_menu: None,
             today_menu: None,
+            delete_related: None,
             selected_range: None,
             selection_inputs: None,
         }

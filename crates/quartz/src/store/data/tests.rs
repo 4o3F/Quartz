@@ -1115,3 +1115,467 @@ fn purge_expired_titles_batches_across_multiple_utc_day_chunks() {
         .expect("remaining titles");
     assert_eq!(remaining_titles, vec!["after-cutoff"]);
 }
+
+#[test]
+fn delete_subject_clips_only_matching_app_and_domain_facts() {
+    let (_temp, _directory, mut store) = open_test_store();
+    let (run, clock, app) = seed_parents(&mut store);
+    let other_app = diesel::insert_into(applications::table)
+        .values(ApplicationsRow {
+            id: None,
+            identity_key: "exe:other.exe".into(),
+            kind: ApplicationKind::Exe,
+            exe_path: None,
+            aumid: None,
+            exe_name: Some("other.exe".into()),
+            display_name: "Other".into(),
+            first_seen_utc_ms: 0,
+        })
+        .returning(applications::id.assume_not_null())
+        .get_result::<i64>(&mut store.writer)
+        .expect("other app");
+    let selected = insert_closed_interval(
+        &mut store,
+        run,
+        clock,
+        app,
+        None,
+        10..50,
+        CaptureLevel::Full,
+    );
+    let other = insert_closed_interval(
+        &mut store,
+        run,
+        clock,
+        other_app,
+        None,
+        10..50,
+        CaptureLevel::Full,
+    );
+    let outside = insert_closed_interval(
+        &mut store,
+        run,
+        clock,
+        app,
+        None,
+        60..80,
+        CaptureLevel::Full,
+    );
+    let stream = insert_stream(&mut store);
+    let domain = insert_domain(&mut store, "selected.example");
+    let other_domain = insert_domain(&mut store, "other.example");
+    for (domain, span) in [(domain, 10..30), (other_domain, 30..50)] {
+        diesel::insert_into(web_intervals::table)
+            .values(WebIntervalsRow {
+                id: None,
+                stream_id: stream,
+                interval_id: other,
+                start_utc_ms: span.start,
+                end_utc_ms: Some(span.end),
+                confirmed_utc_ms: None,
+                end_reason: Some(1),
+                domain_id: Some(domain),
+                tab_title_id: None,
+                tab_title_status: TitleStatus::Redacted,
+                tab_id: Some(1),
+                browser_window_id: Some(1),
+                navigation_id: Some(1),
+                audible: 0,
+                link_status: 1,
+                web_level: 1,
+                privacy_rule_id: None,
+                privacy_label_key: None,
+                privacy_label: None,
+            })
+            .execute(&mut store.writer)
+            .expect("web fact");
+    }
+    let now = UtcInstant::try_from(UTC_DAY_MS).expect("now");
+    let summary = store
+        .delete_subject(
+            QueryRange { start: 20, end: 40 },
+            now,
+            &quartz_protocol::DataDeleteSubject::App {
+                exe: "editor.exe".into(),
+            },
+        )
+        .expect("app delete");
+    assert_eq!(summary.deleted_ms, 20);
+    let remaining = intervals::table
+        .filter(intervals::app_id.eq(app))
+        .order(intervals::start_utc_ms)
+        .select((intervals::start_utc_ms, intervals::end_utc_ms))
+        .load::<(i64, Option<i64>)>(&mut store.writer)
+        .expect("remaining app facts");
+    assert_eq!(
+        remaining,
+        vec![(10, Some(20)), (40, Some(50)), (60, Some(80))]
+    );
+    for id in [other, outside] {
+        assert_eq!(
+            intervals::table
+                .filter(intervals::id.eq(id))
+                .count()
+                .get_result::<i64>(&mut store.writer)
+                .expect("untouched"),
+            1
+        );
+    }
+    assert_eq!(
+        intervals::table
+            .filter(intervals::id.eq(selected))
+            .select(intervals::end_utc_ms)
+            .first::<Option<i64>>(&mut store.writer)
+            .expect("left boundary"),
+        Some(20)
+    );
+    store
+        .delete_subject(
+            QueryRange { start: 15, end: 45 },
+            now,
+            &quartz_protocol::DataDeleteSubject::Domain {
+                domain: "selected.example".into(),
+            },
+        )
+        .expect("domain delete");
+    let web = web_intervals::table
+        .order(web_intervals::start_utc_ms)
+        .select((
+            web_intervals::domain_id,
+            web_intervals::start_utc_ms,
+            web_intervals::end_utc_ms,
+        ))
+        .load::<(Option<i64>, i64, Option<i64>)>(&mut store.writer)
+        .expect("remaining web");
+    assert_eq!(
+        web,
+        vec![
+            (Some(domain), 10, Some(15)),
+            (Some(other_domain), 30, Some(50))
+        ]
+    );
+    assert_eq!(
+        intervals::table
+            .filter(intervals::id.eq(other))
+            .select((intervals::start_utc_ms, intervals::end_utc_ms))
+            .first::<(i64, Option<i64>)>(&mut store.writer)
+            .expect("other app remains"),
+        (10, Some(50))
+    );
+}
+
+#[test]
+fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
+    use crate::{
+        core::app::selfreg::{Command, Request, Selfreg},
+        rules::registry::RegistryShell,
+        store::selfreg as storage,
+    };
+    use quartz_protocols::{
+        ctdp,
+        signal::{
+            Evidence, FactId, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis,
+        },
+    };
+    let (_temp, _directory, mut store) = open_test_store();
+    let (run, clock, app) = seed_parents(&mut store);
+    let fact = insert_closed_interval(
+        &mut store,
+        run,
+        clock,
+        app,
+        None,
+        10..50,
+        CaptureLevel::Full,
+    );
+    store.writer.batch_execute("INSERT INTO settings(key,value) VALUES('selfreg.enabled','true') ON CONFLICT(key) DO UPDATE SET value='true';").expect("enable");
+    let now = UtcInstant::try_from(UTC_DAY_MS).expect("now");
+    store.seed_categories().expect("categories");
+    let mut registry = RegistryShell::open(&mut store, now).expect("registry");
+    let mut service = store.with_selfreg_writer(Selfreg::load).expect("selfreg");
+    let object: ObjectId = "00000000-0000-4000-8000-000000000001"
+        .parse()
+        .expect("object");
+    let context = ctdp::Context {
+        at: UtcMillis::new(25),
+        logical_day: ctdp::LogicalDay {
+            date: "1970-01-01".into(),
+            start: UtcMillis::new(0),
+            end: UtcMillis::new(UTC_DAY_MS),
+        },
+    };
+    let actions = [
+        ctdp::UserAction::CreateChain(ctdp::ChainDefinition {
+            version: 1,
+            id: object.clone(),
+            name: "Chain".into(),
+            marker: "Desk".into(),
+            task: ctdp::TaskSpec::Open,
+            observability: ctdp::Observability::OnComputer,
+            default_unit_type: None,
+            hierarchy: None,
+            monitor: Default::default(),
+        }),
+        ctdp::UserAction::Start {
+            object: object.clone(),
+            goal: None,
+            unit_type: None,
+        },
+    ];
+    for (index, action) in actions.into_iter().enumerate() {
+        let uuid: RequestId = format!("00000000-0000-4000-8000-{:012}", index + 10)
+            .parse()
+            .expect("request");
+        let request = Request {
+            uuid: uuid.clone(),
+            expected_version: service.snapshot().expect("snapshot").last_event_id,
+            command: Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+                request_uuid: uuid,
+                action,
+            })),
+        };
+        store
+            .with_selfreg_writer(|conn| service.handle(conn, &mut registry, request, &context))
+            .expect("command");
+    }
+    let uuid: RequestId = "00000000-0000-4000-8000-000000000020"
+        .parse()
+        .expect("report");
+    let evidence = Evidence::FactRange {
+        first: FactId::new(fact as u64),
+        last: FactId::new(fact as u64),
+    };
+    let request = Request {
+        uuid: uuid.clone(),
+        expected_version: service.snapshot().expect("snapshot").last_event_id,
+        command: Command::Ctdp(ctdp::Command::Signal(Signal {
+            source: SignalSource::User,
+            kind: SignalKind::ReportSuspected,
+            object: Some(object),
+            at: context.at,
+            request_uuid: uuid.clone(),
+            evidence: evidence.clone(),
+        })),
+    };
+    store
+        .with_selfreg_writer(|conn| service.handle(conn, &mut registry, request, &context))
+        .expect("report");
+    assert!(
+        storage::redaction::evidence_available(&mut store.writer, &uuid, &evidence)
+            .expect("available")
+    );
+    store
+        .delete_subject(
+            QueryRange { start: 20, end: 30 },
+            now,
+            &quartz_protocol::DataDeleteSubject::App {
+                exe: "editor.exe".into(),
+            },
+        )
+        .expect("delete");
+    assert!(
+        !storage::redaction::evidence_available(&mut store.writer, &uuid, &evidence)
+            .expect("redacted despite retained fact id")
+    );
+    assert!(
+        storage::load_events(&mut store.writer)
+            .expect("events")
+            .iter()
+            .any(|row| matches!(
+                row.event,
+                storage::Event::HistoryRedacted {
+                    affected: false,
+                    ..
+                }
+            ))
+    );
+    store
+        .with_selfreg_writer(|conn| service.rebuild(conn))
+        .expect("replay");
+    assert!(service.snapshot().expect("state").incomplete.is_empty());
+}
+
+#[test]
+fn delete_domain_clears_linked_foreground_titles_and_bumps_their_days() {
+    let (_temp, _directory, mut store) = open_test_store();
+    let (run, clock, app) = seed_parents(&mut store);
+    let stream = insert_stream(&mut store);
+    let domain = insert_domain(&mut store, "selected.example");
+    let other_domain = insert_domain(&mut store, "other.example");
+    let removed_title = insert_title(&mut store, "Selected site's page title");
+    let other_title = insert_title(&mut store, "Other site's page title");
+    let outside_title = insert_title(&mut store, "Selected site outside the range");
+    let unrelated_title = insert_title(&mut store, "Title outside the site’s confirmed range");
+    let day = 2 * UTC_DAY_MS;
+    let selected = insert_closed_interval(
+        &mut store,
+        run,
+        clock,
+        app,
+        Some(removed_title),
+        day - 20..day + 30,
+        CaptureLevel::Full,
+    );
+    let other = insert_closed_interval(
+        &mut store,
+        run,
+        clock,
+        app,
+        Some(other_title),
+        day + 10..day + 20,
+        CaptureLevel::Full,
+    );
+    let outside = insert_closed_interval(
+        &mut store,
+        run,
+        clock,
+        app,
+        Some(outside_title),
+        day + 40..day + 60,
+        CaptureLevel::Full,
+    );
+    let unrelated = insert_closed_interval(
+        &mut store,
+        run,
+        clock,
+        app,
+        Some(unrelated_title),
+        day..day + 25,
+        CaptureLevel::Full,
+    );
+    for (interval, domain, span, title) in [
+        (selected, domain, day + 10..day + 20, removed_title),
+        (other, other_domain, day + 10..day + 20, other_title),
+        (outside, domain, day + 40..day + 60, outside_title),
+    ] {
+        diesel::insert_into(web_intervals::table)
+            .values(WebIntervalsRow {
+                id: None,
+                stream_id: stream,
+                interval_id: interval,
+                start_utc_ms: span.start,
+                end_utc_ms: Some(span.end),
+                confirmed_utc_ms: None,
+                end_reason: Some(1),
+                domain_id: Some(domain),
+                tab_title_id: Some(title),
+                tab_title_status: TitleStatus::Ok,
+                tab_id: Some(1),
+                browser_window_id: Some(1),
+                navigation_id: Some(1),
+                audible: 0,
+                link_status: 1,
+                web_level: 1,
+                privacy_rule_id: None,
+                privacy_label_key: None,
+                privacy_label: None,
+            })
+            .execute(&mut store.writer)
+            .expect("web fact");
+    }
+    diesel::insert_into(web_intervals::table)
+        .values(WebIntervalsRow {
+            id: None,
+            stream_id: stream,
+            interval_id: unrelated,
+            start_utc_ms: day,
+            end_utc_ms: None,
+            confirmed_utc_ms: Some(day + 5),
+            end_reason: None,
+            domain_id: Some(domain),
+            tab_title_id: Some(unrelated_title),
+            tab_title_status: TitleStatus::Ok,
+            tab_id: Some(1),
+            browser_window_id: Some(1),
+            navigation_id: Some(1),
+            audible: 0,
+            link_status: 1,
+            web_level: 1,
+            privacy_rule_id: None,
+            privacy_label_key: None,
+            privacy_label: None,
+        })
+        .execute(&mut store.writer)
+        .expect("web fact confirmed before deletion range");
+    let before = intervals::table
+        .order(intervals::id)
+        .select((
+            intervals::id,
+            intervals::app_id,
+            intervals::start_utc_ms,
+            intervals::end_utc_ms,
+            intervals::duration_ms,
+        ))
+        .load::<(Option<i64>, Option<i64>, i64, Option<i64>, Option<i64>)>(&mut store.writer)
+        .expect("foreground before");
+    store
+        .delete_subject(
+            QueryRange {
+                start: day + 10,
+                end: day + 20,
+            },
+            UtcInstant::try_from(3 * UTC_DAY_MS).expect("now"),
+            &quartz_protocol::DataDeleteSubject::Domain {
+                domain: "selected.example".into(),
+            },
+        )
+        .expect("delete domain");
+    let title_refs = intervals::table
+        .order(intervals::id)
+        .select((
+            intervals::id.assume_not_null(),
+            intervals::title_id,
+            intervals::title_status,
+        ))
+        .load::<(i64, Option<i64>, TitleStatus)>(&mut store.writer)
+        .expect("titles after");
+    assert_eq!(
+        title_refs,
+        vec![
+            (selected, None, TitleStatus::Purged),
+            (other, Some(other_title), TitleStatus::Ok),
+            (outside, Some(outside_title), TitleStatus::Ok),
+            (unrelated, Some(unrelated_title), TitleStatus::Ok)
+        ]
+    );
+    let after = intervals::table
+        .order(intervals::id)
+        .select((
+            intervals::id,
+            intervals::app_id,
+            intervals::start_utc_ms,
+            intervals::end_utc_ms,
+            intervals::duration_ms,
+        ))
+        .load::<(Option<i64>, Option<i64>, i64, Option<i64>, Option<i64>)>(&mut store.writer)
+        .expect("foreground after");
+    assert_eq!(
+        after, before,
+        "foreground identities, apps, ranges and durations remain unchanged"
+    );
+    let retained_titles = titles::table
+        .order(titles::id)
+        .select(titles::id.assume_not_null())
+        .load::<i64>(&mut store.writer)
+        .expect("retained titles");
+    assert_eq!(
+        retained_titles,
+        vec![other_title, outside_title, unrelated_title]
+    );
+    let bumped = data_day_versions::table
+        .order((data_day_versions::source, data_day_versions::utc_date))
+        .select(DataDayVersionsRow::as_select())
+        .load::<DataDayVersionsRow>(&mut store.writer)
+        .expect("versions");
+    assert_eq!(
+        bumped
+            .into_iter()
+            .map(|row| (row.source, row.utc_date, row.version))
+            .collect::<Vec<_>>(),
+        vec![
+            (DataSource::Intervals, 1, 1),
+            (DataSource::Intervals, 2, 1),
+            (DataSource::Web, 2, 1)
+        ]
+    );
+}

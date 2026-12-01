@@ -5,6 +5,7 @@ mod annotation_editor;
 mod calendar;
 mod charts;
 mod details;
+mod details_more;
 mod live;
 mod live_details;
 mod nav;
@@ -388,6 +389,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     range_select: Option<crate::timeline_scale::RangeSelectGesture>,
     segment_menu: Option<timeline::SegmentContextMenu>,
     today_menu: Option<today::TodayMenu>,
+    delete_related: Option<details_more::DeleteRelated>,
     selected_range: Option<crate::link::UtcRange>,
     selection_inputs: Option<timeline::SelectionInputs>,
 }
@@ -503,6 +505,7 @@ impl AppShell {
             range_select: None,
             segment_menu: None,
             today_menu: None,
+            delete_related: None,
             selected_range: None,
             selection_inputs: None,
         }
@@ -1055,6 +1058,7 @@ impl Render for AppShell {
             .children(segment_menu.map(deferred))
             .children(self.render_today_menu(&ui, cx).map(deferred))
             .children(self.render_rules_menu(&ui, cx).map(deferred))
+            .children(self.render_delete_related_dialog(&ui, cx).map(deferred))
             .children(self.render_settings_dialog(&ui, cx).map(deferred))
             .children(self.render_focus_dialog(&ui, cx).map(deferred))
             .children(self.render_policy_dialog(&ui, cx).map(deferred))

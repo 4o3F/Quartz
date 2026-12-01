@@ -94,11 +94,15 @@ pub(crate) enum DataRequest {
     Backup,
     Compact,
     DeleteRange(DataDeleteRangeRequest),
+    DeleteSubject(quartz_protocol::DataDeleteSubjectRequest),
 }
 
 impl DataRequest {
     pub(super) fn requires_idle_reader(&self) -> bool {
-        matches!(self, Self::Compact | Self::DeleteRange(_))
+        matches!(
+            self,
+            Self::Compact | Self::DeleteRange(_) | Self::DeleteSubject(_)
+        )
     }
 
     pub(super) fn execute(
@@ -125,6 +129,34 @@ impl DataRequest {
                 .compact()
                 .map(WriteResponse::DataCompact)
                 .map_err(|error| WriteFailure::data_compact(&error).into_protocol_error()),
+            Self::DeleteSubject(request) => {
+                let zone = RunQueryError::system_time_zone(TimeZone::try_system)
+                    .map_err(|_| WriteFailure::Data(DataFailure::TimeZone).into_protocol_error())?;
+                let settings = store.query_settings().map_err(|_| {
+                    WriteFailure::Data(DataFailure::ReadVersions).into_protocol_error()
+                })?;
+                let range = resolve_subject_range(&request, now, settings.day_start_offset, &zone)?;
+                let summary = store
+                    .delete_subject(range, now, &request.subject)
+                    .map_err(|error| WriteFailure::data_delete(&error).into_protocol_error())?;
+                let days = store.range_versions(range).map_err(|_| {
+                    WriteFailure::Data(DataFailure::ReadVersions).into_protocol_error()
+                })?;
+                let versions = VersionState {
+                    days,
+                    settings,
+                    rule_hashes: registry.snapshots().load().hashes().clone(),
+                    time_zone: zone,
+                }
+                .digest(range)
+                .map_err(|_| {
+                    WriteFailure::Data(DataFailure::DigestVersions).into_protocol_error()
+                })?;
+                Ok(WriteResponse::DataDeleteRange(DataDeleteRangeResponse {
+                    deleted_ms: summary.deleted_ms,
+                    versions,
+                }))
+            }
             Self::DeleteRange(request) => {
                 let zone = RunQueryError::system_time_zone(TimeZone::try_system)
                     .map_err(|_| WriteFailure::Data(DataFailure::TimeZone).into_protocol_error())?;
@@ -163,6 +195,32 @@ fn execute_delete_range_in_zone(
         deleted_ms: summary.deleted_ms,
         versions,
     }))
+}
+
+fn resolve_subject_range(
+    request: &quartz_protocol::DataDeleteSubjectRequest,
+    now: UtcInstant,
+    offset: DayStartOffset,
+    zone: &TimeZone,
+) -> Result<QueryRange, ProtocolError> {
+    let today = DayCalendar::current_date_in_zone(now.get(), offset, zone.clone())
+        .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+    let current = DayCalendar::range_in_zone(today, offset, zone.clone())
+        .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+    let subject = match &request.subject {
+        quartz_protocol::DataDeleteSubject::App { exe } => exe,
+        quartz_protocol::DataDeleteSubject::Domain { domain } => domain,
+    };
+    if subject.trim().is_empty()
+        || request.start_utc_ms >= request.end_utc_ms
+        || request.end_utc_ms > current.start
+    {
+        return Err(ProtocolError::new(ErrorKind::BadRequest));
+    }
+    Ok(QueryRange {
+        start: request.start_utc_ms,
+        end: request.end_utc_ms,
+    })
 }
 
 fn resolve_delete_range(
@@ -218,6 +276,25 @@ mod tests {
     fn utc_ms(iso: &str) -> UtcInstant {
         let ts: jiff::Timestamp = iso.parse().expect("valid ISO timestamp");
         UtcInstant::new(ts)
+    }
+
+    #[test]
+    fn delete_subject_rejects_open_logical_day_and_accepts_finished_range() {
+        let now = utc_ms("2026-11-30T03:00:00Z");
+        let mut request = quartz_protocol::DataDeleteSubjectRequest {
+            subject: quartz_protocol::DataDeleteSubject::App {
+                exe: "editor.exe".into(),
+            },
+            start_utc_ms: utc_ms("2026-11-30T00:00:00Z").get().as_millisecond(),
+            end_utc_ms: now.get().as_millisecond(),
+        };
+        let offset = DayStartOffset::MIDNIGHT;
+        assert!(resolve_subject_range(&request, now, offset, &TimeZone::UTC).is_err());
+        request.start_utc_ms = utc_ms("2026-11-29T22:00:00Z").get().as_millisecond();
+        request.end_utc_ms = utc_ms("2026-11-30T00:00:00Z").get().as_millisecond();
+        assert!(resolve_subject_range(&request, now, offset, &TimeZone::UTC).is_ok());
+        request.end_utc_ms = request.start_utc_ms;
+        assert!(resolve_subject_range(&request, now, offset, &TimeZone::UTC).is_err());
     }
 
     #[test]

@@ -478,7 +478,7 @@ details.unclassified:
   zh-CN: "未分类"
 
 details.action.delete:
-  zh-CN: "删除这款应用的数据…"
+  zh-CN: "删除相关数据…"
 
 details.failed_message:
   zh-CN: "无法读取所选项目的详情，请重试。"
@@ -1558,8 +1558,6 @@ timeline.create_annotation:
 today.full_date:
   zh-CN: "%{value}年%{name}"
 
-details.action.unavailable:
-  zh-CN: "此操作尚未接入"
 
 details.segment_count:
   zh-CN: "共 %{count} 段"
@@ -2340,3 +2338,18 @@ policy_group.Shower:
 
 policy_group.Phone:
   zh-CN: "睡前不刷手机"
+
+today.details.privacy_comment:
+  zh-CN: "请检查此对象的匹配条件，选择隐私预设后保存。"
+today.details.delete_finished_only:
+  zh-CN: "只能删除已结束逻辑日的数据。"
+today.details.select_segment:
+  zh-CN: "请先选择一个时间片段。"
+today.details.delete_prompt:
+  zh-CN: "删除 %{name} 在 %{range} 内的记录数据？此操作无法撤销。"
+today.details.delete_failed:
+  zh-CN: "删除失败，请重试。"
+today.details.delete_confirm:
+  zh-CN: "删除数据"
+today.details.delete_title:
+  zh-CN: "删除相关数据"

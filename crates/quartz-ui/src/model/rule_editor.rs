@@ -726,6 +726,41 @@ impl RuleEditor {
         });
     }
 
+    /// Opens a privacy rule draft matching the selected subject for user review.
+    pub(crate) fn open_prefilled_privacy(
+        &mut self,
+        condition: PrefilledCondition,
+        comment: &str,
+        tree: Option<&RuleTree>,
+    ) -> RuleEditorEffect {
+        self.open_new(wire::RuleKind::Privacy, tree);
+        let key = suggested_user_key("user.privacy.", &condition.value, "subject", tree);
+        let _ = self.set_new_key(key.clone(), tree);
+        let parent = default_parent_for_kind(tree, wire::RuleKind::Privacy);
+        let mut text = format_set_header(
+            &key,
+            wire::RuleKind::Privacy,
+            &display_name_for_key(&key),
+            parent.as_deref(),
+        );
+        text.push_str(&format!(
+            r#"
+# {}
+[[rule]]
+id = "selected-subject"
+label = {}
+match = "all"
+when = [{{ field = {}, op = "equals", value = {} }}]
+preset = "title_hidden"
+"#,
+            comment.replace(['\r', '\n'], " "),
+            toml_basic_string(comment),
+            toml_basic_string(condition.field),
+            toml_basic_string(&condition.value)
+        ));
+        self.set_text(text)
+    }
+
     /// Opens the editor to create a new user child set overriding/disabling `target` from a
     /// built-in parent rule set, and triggers immediate validation of the prefilled template.
     #[must_use]
@@ -1604,6 +1639,47 @@ fn toml_basic_string(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn privacy_draft_matches_selected_subject_and_requires_editor_save() {
+        for (field, value) in [
+            ("app.exe_name", "editor.exe"),
+            ("web.domain", "example.org"),
+        ] {
+            let mut editor = RuleEditor::default();
+            let effect = editor.open_prefilled_privacy(
+                PrefilledCondition {
+                    field,
+                    op: "equals",
+                    value: value.into(),
+                },
+                "Review before saving",
+                None,
+            );
+            assert!(matches!(effect, RuleEditorEffect::ScheduleValidate { .. }));
+            let session = editor.session().expect("draft");
+            assert!(session.text.contains("kind = \"privacy\""));
+            assert!(
+                session
+                    .text
+                    .contains(&format!("field = {}", toml_basic_string(field)))
+            );
+            assert!(
+                session
+                    .text
+                    .contains(&format!("value = {}", toml_basic_string(value)))
+            );
+            assert!(session.text.contains("# Review before saving"));
+            assert_eq!(session.dirty, DirtyState::Dirty);
+            assert!(matches!(
+                session.mode,
+                RuleEditorMode::CreateNew {
+                    kind: wire::RuleKind::Privacy,
+                    ..
+                }
+            ));
+        }
+    }
+
     use quartz_pipe::CallCoreError;
     use quartz_protocol::{
         QueryVersions, RuleDiagnostic, RuleDiagnosticLocation, RuleKind, RuleSetCounts,

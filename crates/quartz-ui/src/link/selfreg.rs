@@ -53,9 +53,7 @@ requests! {
     focus_chains:FocusChainsRequest,
     focus_get:FocusGetRequest,
     focus_history:FocusHistoryRequest,
-    focus_create:FocusCreateRequest,
-    focus_update:FocusUpdateRequest,
-    focus_archive:FocusArchiveRequest,
+    focus_save_chain:FocusSaveChainRequest,
     focus_start:FocusStartRequest,
     focus_reserve:FocusReserveRequest,
     focus_immediate:FocusImmediateRequest,
@@ -99,6 +97,9 @@ pub(super) fn decode_control(
     }
     Ok(super::LinkEvent::Control(body.op))
 }
+
+#[cfg(test)]
+requests! { focus_archive:FocusArchiveRequest }
 
 #[cfg(test)]
 mod tests {

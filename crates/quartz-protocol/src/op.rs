@@ -180,6 +180,8 @@ pub enum Op {
     /// The `data.delete_range` request.
     #[serde(rename = "data.delete_range")]
     DataDeleteRange,
+    #[serde(rename = "data.delete_subject")]
+    DataDeleteSubject,
     /// The `browser.state` request.
     #[serde(rename = "browser.state")]
     BrowserState,
@@ -194,6 +196,8 @@ pub enum Op {
     FocusHistory,
     #[serde(rename = "focus.create")]
     FocusCreate,
+    #[serde(rename = "focus.save_chain")]
+    FocusSaveChain,
     #[serde(rename = "focus.update")]
     FocusUpdate,
     #[serde(rename = "focus.archive")]
@@ -317,14 +321,17 @@ impl Op {
                 OpFamily::Tracking
             }
             Self::PrivacyModeSet => OpFamily::PrivacyMode,
-            Self::DataInfo | Self::DataBackup | Self::DataCompact | Self::DataDeleteRange => {
-                OpFamily::Data
-            }
+            Self::DataInfo
+            | Self::DataBackup
+            | Self::DataCompact
+            | Self::DataDeleteRange
+            | Self::DataDeleteSubject => OpFamily::Data,
             Self::BrowserState => OpFamily::Browser,
             Self::BrowserHostsStatus => OpFamily::BrowserHosts,
             Self::FocusChains
             | Self::FocusGet
             | Self::FocusHistory
+            | Self::FocusSaveChain
             | Self::FocusCreate
             | Self::FocusUpdate
             | Self::FocusArchive

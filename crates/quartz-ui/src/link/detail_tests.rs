@@ -70,6 +70,7 @@ impl DetailHarness {
     }
     fn interval(source: CategorySource, start: i64) -> TimelineSegment {
         TimelineSegment {
+            domain: None,
             extraction: None,
             document_ref: None,
             start_utc_ms: start,

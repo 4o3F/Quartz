@@ -1015,6 +1015,19 @@ impl CoreRequest for FocusHistoryRequest {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct FocusSaveChainRequest {
+    pub request_uuid: SelfregRequestUuid,
+    pub expected_version: SelfregVersion,
+    pub chain: FocusChainDefinition,
+    pub booking: Option<FocusReservationDefinition>,
+    pub archive_booking: Option<ProtocolObjectId>,
+}
+impl CoreRequest for FocusSaveChainRequest {
+    type Response = SelfregReceipt;
+    const OP: Op = Op::FocusSaveChain;
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FocusCreateRequest {
     pub request_uuid: SelfregRequestUuid,
     pub expected_version: SelfregVersion,

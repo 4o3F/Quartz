@@ -732,7 +732,8 @@ impl QueryJob {
                         self.stage = if matches!(
                             self.request,
                             QueryRequest::Day(_) | QueryRequest::SegmentDetail(_)
-                        ) {
+                        ) || matches!(&self.request, QueryRequest::Timeline(request) if request.detail != quartz_protocol::TimelineDetail::Category)
+                        {
                             Stage::ReadWeb(pipeline)
                         } else {
                             Stage::Sweep(pipeline)
@@ -790,9 +791,9 @@ impl QueryJob {
                                 .expect("entity calendar retained"),
                         ))
                     }
-                    QueryRequest::Timeline(_) => {
-                        Aggregation::Timeline(TimelineProjection::default())
-                    }
+                    QueryRequest::Timeline(_) => Aggregation::Timeline(
+                        TimelineProjection::with_websites(std::mem::take(&mut self.websites)),
+                    ),
                 };
                 let derived = timer.measure(QueryStage::Slice, || pipeline.into_segments());
                 self.stage = Stage::Aggregate {

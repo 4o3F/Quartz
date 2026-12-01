@@ -257,6 +257,7 @@ mod tests {
     }
     fn segment() -> TimelineSegment {
         TimelineSegment {
+            domain: None,
             start_utc_ms: 0,
             end_utc_ms: 1,
             duration_ms: 1,

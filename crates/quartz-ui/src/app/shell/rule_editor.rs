@@ -389,6 +389,25 @@ impl AppShell {
         cx.notify();
     }
 
+    pub(super) fn open_privacy_rule(
+        &mut self,
+        condition: crate::model::rule_editor::PrefilledCondition,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_rule_import_silently();
+        self.rule_editor_validate_task = None;
+        self.pending_leave_page = None;
+        self.rules.set_active_tab(RulesTab::RuleSets);
+        let comment = self.formatter.text(Msg::TodayDetailsPrivacyComment);
+        let effect =
+            self.rule_editor
+                .open_prefilled_privacy(condition, &comment, self.rules.tree());
+        self.rule_editor_key_sync = InputSyncState::NeedsSync;
+        self.rule_editor_text_sync = InputSyncState::NeedsSync;
+        self.run_rule_editor_effect(effect, cx);
+        cx.notify();
+    }
+
     /// Guards navigation or closing while the rule editor is open with unsaved edits.
     pub(super) fn leave_rule_editor_or(&mut self, target: LeaveTarget, cx: &mut Context<Self>) {
         match self.rule_editor.request_leave(target) {

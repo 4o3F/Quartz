@@ -6,6 +6,7 @@ use serde::Serialize;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "op", content = "body")]
 pub(crate) enum WriteRequest {
+    Save(wire::FocusSaveChainRequest),
     Create(wire::FocusCreateRequest),
     Update(wire::FocusUpdateRequest),
     Archive(wire::FocusArchiveRequest),
@@ -24,6 +25,7 @@ impl WriteRequest {
         body: serde_json::Value,
     ) -> Result<Self, wire::ProtocolError> {
         match op {
+            wire::Op::FocusSaveChain => serde_json::from_value(body).map(Self::Save),
             wire::Op::FocusCreate => serde_json::from_value(body).map(Self::Create),
             wire::Op::FocusUpdate => serde_json::from_value(body).map(Self::Update),
             wire::Op::FocusArchive => serde_json::from_value(body).map(Self::Archive),
@@ -41,6 +43,7 @@ impl WriteRequest {
     }
     pub(crate) fn identity(&self) -> (&wire::SelfregRequestUuid, wire::SelfregVersion) {
         match self {
+            Self::Save(r) => (&r.request_uuid, r.expected_version),
             Self::Create(r) => (&r.request_uuid, r.expected_version),
             Self::Update(r) => (&r.request_uuid, r.expected_version),
             Self::Archive(r) => (&r.request_uuid, r.expected_version),

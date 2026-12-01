@@ -2711,3 +2711,59 @@ fn unclassified_partial_fold_retains_groups_outside_top_page_and_equals_final() 
         .collect();
     assert_eq!(snapshot, final_items);
 }
+
+#[test]
+fn timeline_keeps_website_domains_separate_for_details_subject_actions() {
+    let derived = derive(
+        vec![clock(1, 0, 0, 100), window(1, 0, 100)],
+        QueryRange { start: 0, end: 100 },
+    );
+    let rows = vec![
+        WebInterval {
+            interval_id: FactId(1),
+            start_utc_ms: 10,
+            end_utc_ms: 40,
+            domain: "first.example".into(),
+        },
+        WebInterval {
+            interval_id: FactId(1),
+            start_utc_ms: 40,
+            end_utc_ms: 80,
+            domain: "second.example".into(),
+        },
+    ];
+    let mut projection = TimelineProjection::with_websites(rows.clone());
+    for segment in &derived.segments {
+        projection.push(
+            segment,
+            &derived.facts,
+            quartz_protocol::TimelineDetail::Raw,
+            1000,
+        );
+    }
+    let segments = projection.into_segments();
+    assert_eq!(
+        segments
+            .iter()
+            .map(|s| (s.start_utc_ms, s.end_utc_ms, s.domain.as_deref()))
+            .collect::<Vec<_>>(),
+        vec![
+            (0, 10, None),
+            (10, 40, Some("first.example")),
+            (40, 80, Some("second.example")),
+            (80, 100, None)
+        ]
+    );
+    assert_eq!(segments.iter().map(|s| s.duration_ms).sum::<i64>(), 100);
+    let mut category = TimelineProjection::with_websites(rows);
+    for segment in &derived.segments {
+        category.push(
+            segment,
+            &derived.facts,
+            quartz_protocol::TimelineDetail::Category,
+            1000,
+        );
+    }
+    let categories = category.into_segments();
+    assert!(categories.iter().all(|s| s.domain.is_none()));
+}

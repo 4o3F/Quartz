@@ -64,6 +64,12 @@ impl Link {
     ///
     /// # Errors
     /// Returns any transport, decoding, or protocol failure (such as `bad_request`).
+    pub(crate) async fn delete_data_subject(
+        &self,
+        request: quartz_protocol::DataDeleteSubjectRequest,
+    ) -> Result<DataDeleteRangeResponse, LoadDataError> {
+        self.request(request).await.map_err(LoadDataError::from)
+    }
     pub(crate) async fn delete_data_range(
         &self,
         request: DataDeleteRangeRequest,

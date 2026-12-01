@@ -1006,10 +1006,23 @@ pub(crate) struct TimelineProjection {
     segments: Vec<TimelineSegment>,
     last_identity: Option<DocumentIdentity>,
     last_title: Option<String>,
+    web_by_interval: BTreeMap<FactId, Vec<WebInterval>>,
 }
 #[cfg(test)]
 std::thread_local! { pub(super) static PROJECTED_SEGMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 impl TimelineProjection {
+    pub(crate) fn with_websites(rows: Vec<WebInterval>) -> Self {
+        let mut result = Self::default();
+        for row in rows {
+            result
+                .web_by_interval
+                .entry(row.interval_id)
+                .or_default()
+                .push(row);
+        }
+        result
+    }
+
     pub(crate) fn project(
         segment: &DerivedSegment,
         facts: &SegmentFacts,
@@ -1018,6 +1031,7 @@ impl TimelineProjection {
         #[cfg(test)]
         PROJECTED_SEGMENTS.update(|count| count + 1);
         TimelineSegment {
+            domain: None,
             extraction: (detail != TimelineDetail::Category).then(|| facts.extraction(segment)),
             document_ref: None,
             start_utc_ms: segment.span.start_utc_ms,
@@ -1116,7 +1130,66 @@ impl TimelineProjection {
         detail: TimelineDetail,
         pixel_ms: u64,
     ) {
-        let current = Self::project(segment, facts, detail);
+        if segment.span.start_utc_ms == segment.span.end_utc_ms {
+            self.push_projected(
+                Self::project(segment, facts, detail),
+                segment,
+                facts,
+                detail,
+                pixel_ms,
+            );
+            return;
+        }
+        let rows = segment
+            .interval_id
+            .and_then(|id| self.web_by_interval.get(&id));
+        let mut boundaries = BTreeSet::from([segment.span.start_utc_ms, segment.span.end_utc_ms]);
+        if detail != TimelineDetail::Category && segment.activity.is_captured_active() {
+            for row in rows.into_iter().flatten() {
+                if row.start_utc_ms < segment.span.end_utc_ms
+                    && row.end_utc_ms > segment.span.start_utc_ms
+                {
+                    boundaries.insert(row.start_utc_ms.max(segment.span.start_utc_ms));
+                    boundaries.insert(row.end_utc_ms.min(segment.span.end_utc_ms));
+                }
+            }
+        }
+        let boundaries: Vec<_> = boundaries.into_iter().collect();
+        let parts: Vec<_> = boundaries
+            .windows(2)
+            .map(|pair| {
+                let mut current = Self::project(segment, facts, detail);
+                current.start_utc_ms = pair[0];
+                current.end_utc_ms = pair[1];
+                current.duration_ms = segment.duration_within(QueryRange {
+                    start: pair[0],
+                    end: pair[1],
+                });
+                if detail != TimelineDetail::Category
+                    && segment.activity.is_captured_active()
+                    && current.app.is_some()
+                {
+                    current.domain = rows
+                        .into_iter()
+                        .flatten()
+                        .find(|row| row.start_utc_ms <= pair[0] && row.end_utc_ms >= pair[1])
+                        .map(|row| row.domain.clone());
+                }
+                current
+            })
+            .collect();
+        for current in parts {
+            self.push_projected(current, segment, facts, detail, pixel_ms);
+        }
+    }
+    fn push_projected(
+        &mut self,
+        current: TimelineSegment,
+        segment: &DerivedSegment,
+        facts: &SegmentFacts,
+        detail: TimelineDetail,
+        pixel_ms: u64,
+    ) {
         let identity = DocumentIdentity::from_segment(&current);
         let raw_title = facts
             .foreground(segment)
@@ -1140,6 +1213,7 @@ impl TimelineProjection {
                         current.category_source,
                         quartz_protocol::CategorySource::Annotation { .. }
                     )))
+            && last.domain == current.domain
             && last.app == current.app
             && last.window_instance == current.window_instance
             && (detail == TimelineDetail::Category || same_identity)
