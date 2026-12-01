@@ -37,17 +37,16 @@
 -        end_mono_ms -> Nullable<Integer>,
 -        confirmed_utc_ms -> Nullable<Integer>,
 -        confirmed_mono_ms -> Nullable<Integer>,
--        end_reason -> Nullable<Integer>,
--        last_input_utc_ms -> Nullable<Integer>,
--        detected_utc_ms -> Nullable<Integer>,
--        threshold_ms -> Nullable<Integer>,
 +        start_utc_ms -> BigInt,
 +        start_mono_ms -> BigInt,
 +        end_utc_ms -> Nullable<BigInt>,
 +        end_mono_ms -> Nullable<BigInt>,
 +        confirmed_utc_ms -> Nullable<BigInt>,
 +        confirmed_mono_ms -> Nullable<BigInt>,
-+        end_reason -> Nullable<Integer>,
+         end_reason -> Nullable<Integer>,
+-        last_input_utc_ms -> Nullable<Integer>,
+-        detected_utc_ms -> Nullable<Integer>,
+-        threshold_ms -> Nullable<Integer>,
 +        last_input_utc_ms -> Nullable<BigInt>,
 +        detected_utc_ms -> Nullable<BigInt>,
 +        threshold_ms -> Nullable<BigInt>,
@@ -343,34 +342,3 @@
      }
  }
  
-@@ -366,4 +366,29 @@
- diesel::joinable!(window_instances -> capture_runs (run_id));
- 
- diesel::allow_tables_to_appear_in_same_query!(
--    annotations,applications,availability_intervals,browser_streams,capture_gaps,capture_runs,categories,clock_segments,data_day_versions,deletion_barriers,domains,enum_labels,external_sources,ingest_receipts,intervals,protocol_events,protocol_objects,protocol_requests,rule_set_versions,rule_sets,settings,timed_policies,titles,web_intervals,window_instances,);
-+    annotations,
-+    applications,
-+    availability_intervals,
-+    browser_streams,
-+    capture_gaps,
-+    capture_runs,
-+    categories,
-+    clock_segments,
-+    data_day_versions,
-+    deletion_barriers,
-+    domains,
-+    enum_labels,
-+    external_sources,
-+    ingest_receipts,
-+    intervals,
-+    protocol_events,
-+    protocol_objects,
-+    protocol_requests,
-+    rule_set_versions,
-+    rule_sets,
-+    settings,
-+    timed_policies,
-+    titles,
-+    web_intervals,
-+    window_instances,
-+);
