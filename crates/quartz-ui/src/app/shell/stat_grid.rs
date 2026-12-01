@@ -58,14 +58,6 @@ impl std::fmt::Debug for StatGrid {
     }
 }
 
-impl IntoElement for StatGrid {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for StatGrid {
     type RequestLayoutState = ();
     type PrepaintState = AnyElement;
