@@ -100,6 +100,7 @@ fn publication() -> SelfregPublication {
         }
     }
     SelfregPublication {
+        reset_notices: Vec::new(),
         toast_observations: Default::default(),
         review: None,
         settings: SelfregSettings {
@@ -182,4 +183,60 @@ fn suppressed_or_failed_delivery_keeps_pending_records_and_failed_delivery_can_r
     .expect("retry");
     assert_eq!(port.seen.len(), 1);
     assert_eq!(publication.pending_count, 1);
+}
+
+#[test]
+fn silent_reset_notices_are_deduplicated_and_disabled_delivery_has_no_effects() {
+    let mut port = Toasts::new(MemoryRegistry::default(), MemoryNotifier::default());
+    let mut publication = publication();
+    publication.intent = SelfregIntent::Snapshot;
+    publication
+        .reset_notices
+        .push(crate::core::app::selfreg::toast::ResetNotice {
+            object: "20000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("chain"),
+            name: "深度工作".into(),
+            generation: 4,
+        });
+    publication.settings.enabled = SelfregEnabled::Disabled;
+    port.publish(
+        &publication,
+        Language::SimplifiedChinese,
+        Path::new("C:/Quartz/quartz.exe"),
+    )
+    .expect("disabled");
+    assert!(port.notifier.xml.is_empty());
+    assert_eq!(port.registry.writes, 0);
+    publication.settings.enabled = SelfregEnabled::Enabled;
+    port.notifier.fail = true;
+    assert!(
+        port.publish(
+            &publication,
+            Language::SimplifiedChinese,
+            Path::new("C:/Quartz/quartz.exe")
+        )
+        .is_err()
+    );
+    assert!(port.reset_generations.is_empty());
+    port.notifier.fail = false;
+    for _ in 0..2 {
+        port.publish(
+            &publication,
+            Language::SimplifiedChinese,
+            Path::new("C:/Quartz/quartz.exe"),
+        )
+        .expect("deliver");
+    }
+    assert_eq!(port.notifier.xml.len(), 1);
+    assert!(port.notifier.xml[0].contains("下次从 #1 开始，第 4 代。"));
+    assert!(port.notifier.xml[0].contains("<audio silent=\"true\"/>"));
+    publication.reset_notices[0].generation = 5;
+    port.publish(
+        &publication,
+        Language::English,
+        Path::new("C:/Quartz/quartz.exe"),
+    )
+    .expect("next generation");
+    assert_eq!(port.notifier.xml.len(), 2);
 }

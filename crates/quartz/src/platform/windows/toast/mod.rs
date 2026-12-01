@@ -14,7 +14,7 @@ use quartz_protocols::{
 };
 use registration::Registry;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     marker::PhantomData,
     path::{Path, PathBuf},
     rc::Rc,
@@ -79,6 +79,7 @@ struct Toasts<R, N> {
     notifier: N,
     registered: Option<PathBuf>,
     seen: BTreeSet<(ObjectId, RequestId)>,
+    reset_generations: BTreeMap<ObjectId, u64>,
 }
 impl<R: Registry, N: Notifier> Toasts<R, N> {
     fn new(registry: R, notifier: N) -> Self {
@@ -87,6 +88,7 @@ impl<R: Registry, N: Notifier> Toasts<R, N> {
             notifier,
             registered: None,
             seen: BTreeSet::new(),
+            reset_generations: BTreeMap::new(),
         }
     }
     fn publish(
@@ -108,6 +110,17 @@ impl<R: Registry, N: Notifier> Toasts<R, N> {
             .snapshot
             .as_ref()
             .expect("checked enabled snapshot");
+        for notice in &publication.reset_notices {
+            if self
+                .reset_generations
+                .get(&notice.object)
+                .is_none_or(|generation| *generation < notice.generation)
+            {
+                self.notifier.show(&xml::reset(notice, language))?;
+                self.reset_generations
+                    .insert(notice.object.clone(), notice.generation);
+            }
+        }
         let mut pending = BTreeSet::new();
         for object in snapshot
             .ctdp

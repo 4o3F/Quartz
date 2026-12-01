@@ -5,6 +5,54 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, str::FromStr};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResetNotice {
+    pub object: ObjectId,
+    pub name: String,
+    pub generation: u64,
+}
+
+impl ResetNotice {
+    pub(super) fn from_events(events: &[super::Event], snapshot: &Snapshot) -> Vec<Self> {
+        events
+            .iter()
+            .filter_map(|event| {
+                let super::Event::Ctdp(quartz_protocols::ctdp::Event::ChainReset {
+                    metadata,
+                    generation,
+                    ..
+                }) = event
+                else {
+                    return None;
+                };
+                let name = snapshot
+                    .ctdp
+                    .chains()
+                    .get(&metadata.object)
+                    .map(|chain| chain.definition.name.clone())
+                    .or_else(|| {
+                        snapshot
+                            .ctdp
+                            .reservations()
+                            .get(&metadata.object)
+                            .and_then(|reservation| {
+                                snapshot
+                                    .ctdp
+                                    .chains()
+                                    .get(&reservation.definition.target_chain)
+                            })
+                            .map(|chain| chain.definition.name.clone())
+                    })?;
+                Some(Self {
+                    object: metadata.object.clone(),
+                    name,
+                    generation: *generation,
+                })
+            })
+            .collect()
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ForwardRequest {
@@ -40,6 +88,7 @@ impl crate::core::app::SelfregPort {
 pub(crate) enum Action {
     JudgeFail,
     OpenReview,
+    OpenAllow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +135,7 @@ impl Activation {
         let action = match self.action {
             Action::JudgeFail => "judge_fail",
             Action::OpenReview => "open_adjudicate",
+            Action::OpenAllow => "open_allow",
         };
         let mut arguments = format!(
             "action={action}&v=1&vid={}&cid={}&gen={}&ver={}",
@@ -140,6 +190,7 @@ impl FromStr for Activation {
         let action = match field("action")? {
             "judge_fail" => Action::JudgeFail,
             "open_adjudicate" => Action::OpenReview,
+            "open_allow" => Action::OpenAllow,
             _ => return Err(ParseActivationError),
         };
         let parsed = Self {
@@ -183,7 +234,7 @@ mod tests {
 
     #[test]
     fn arguments_round_trip_and_reject_missing_duplicate_unknown_and_modified_fields() {
-        for action in [Action::JudgeFail, Action::OpenReview] {
+        for action in [Action::JudgeFail, Action::OpenReview, Action::OpenAllow] {
             let value = sample(action);
             assert_eq!(
                 value.arguments().parse::<Activation>().expect("parse"),

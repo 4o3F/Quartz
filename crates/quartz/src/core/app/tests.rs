@@ -392,6 +392,11 @@ mod selfreg_wiring {
             (SelfregIntent::Snapshot, None),
         ] {
             port.send(MainCommand::Selfreg(app::SelfregPublication {
+                reset_notices: vec![selfreg::toast::ResetNotice {
+                    object: object(1),
+                    name: "Chain".into(),
+                    generation: 4,
+                }],
                 toast_observations: Default::default(),
                 review,
                 settings: quartz_protocol::SelfregSettings {
@@ -410,9 +415,12 @@ mod selfreg_wiring {
         };
         assert_eq!(publication.intent, SelfregIntent::OpenReview);
         assert_eq!(publication.review, Some(target));
+        assert_eq!(publication.reset_notices.len(), 1);
+        assert_eq!(publication.reset_notices[0].generation, 4);
         assert_eq!(publication.pending_count, 1);
         for intent in [SelfregIntent::Notify, SelfregIntent::ToastExpired] {
             port.send(MainCommand::Selfreg(app::SelfregPublication {
+                reset_notices: Vec::new(),
                 toast_observations: [(
                     uuid(101),
                     crate::store::selfreg::notice::Observation::External {
@@ -456,6 +464,20 @@ mod selfreg_wiring {
         assert_eq!(review.intent, SelfregIntent::OpenReview);
         assert_eq!(review.review.expect("target"), target);
         assert_eq!(count(&runtime.directory, "protocol_events"), before);
+        target.action = selfreg::toast::Action::OpenAllow;
+        runtime
+            .workers
+            .selfreg
+            .toast(target.clone())
+            .expect("allow open")
+            .blocking_recv()
+            .expect("reply")
+            .expect("accepted");
+        assert_eq!(
+            publication(&runtime).review.expect("allow target").action,
+            selfreg::toast::Action::OpenAllow
+        );
+        assert_eq!(count(&runtime.directory, "protocol_events"), before);
         target.action = selfreg::toast::Action::JudgeFail;
         runtime
             .workers
@@ -467,6 +489,8 @@ mod selfreg_wiring {
             .expect("accepted");
         let failed = publication(&runtime);
         assert_eq!(failed.pending_count, 0);
+        assert_eq!(failed.reset_notices.len(), 1);
+        assert_eq!(failed.reset_notices[0].generation, 1);
         assert_eq!(
             failed
                 .snapshot
@@ -1064,6 +1088,7 @@ mod selfreg_wiring {
             .expect("ordinary queue full");
         for version in 1..=3 {
             port.send(MainCommand::Selfreg(app::SelfregPublication {
+                reset_notices: Vec::new(),
                 toast_observations: Default::default(),
                 review: None,
                 settings: Default::default(),
@@ -1199,7 +1224,8 @@ mod selfreg_wiring {
             .expect("load");
         for (index, command) in actions.into_iter().enumerate() {
             let id = match &command {
-                ctdp::Command::TrayComplete { request_uuid, .. } => request_uuid.clone(),
+                ctdp::Command::TrayComplete { request_uuid, .. }
+                | ctdp::Command::TrayAbandon { request_uuid, .. } => request_uuid.clone(),
                 ctdp::Command::User(command) => command.request_uuid.clone(),
                 ctdp::Command::Signal(signal) => signal.request_uuid.clone(),
                 ctdp::Command::Deadline(command) => command.request_uuid.clone(),

@@ -88,6 +88,15 @@ impl Ready {
             cumulative: String::new(),
         }
     }
+    fn preselect(&mut self, target: &Target) {
+        self.outcome = match target {
+            Target::Link(wire::SelfregOpenReview::Pending {
+                preselect_allow: true,
+                ..
+            }) => Some(true),
+            _ => None,
+        };
+    }
     fn caps(&self) -> Result<Option<wire::PrecedentCaps>, ()> {
         fn minutes(value: &str) -> Result<Option<std::num::NonZeroU64>, ()> {
             if value.trim().is_empty() {
@@ -359,10 +368,9 @@ impl AppShell {
                 match result {
                     Ok(Some(loaded)) => {
                         if let Some(uuid) = selfreg::object_uuid() {
-                            this.adjudication.panel = Panel::Ready(Box::new(Ready::new(
-                                loaded,
-                                wire::PrecedentId(uuid.0),
-                            )));
+                            let mut ready = Ready::new(loaded, wire::PrecedentId(uuid.0));
+                            ready.preselect(&target);
+                            this.adjudication.panel = Panel::Ready(Box::new(ready));
                         } else {
                             this.adjudication.panel = Panel::Failed;
                         }

@@ -144,6 +144,7 @@ fn writes_wait_for_page_reload_and_matching_snapshot_version() {
 fn cold_start_review_deep_link_survives_the_first_snapshot() {
     let mut shell = enabled();
     let intent = wire::SelfregOpenReview::Pending {
+        preselect_allow: false,
         object: id(1),
         generation: wire::ChainGeneration(2),
         event_uuid: uuid(),

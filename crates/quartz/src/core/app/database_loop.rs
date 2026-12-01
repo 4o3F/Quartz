@@ -494,7 +494,9 @@ impl DatabaseLoop {
                     Err(error) => return Err(error),
                 }
             }
-            selfreg::toast::Action::OpenReview if activation.is_pending(&snapshot) => {
+            selfreg::toast::Action::OpenReview | selfreg::toast::Action::OpenAllow
+                if activation.is_pending(&snapshot) =>
+            {
                 let mut publication =
                     SelfregPublication::enabled(snapshot, SelfregIntent::OpenReview)?;
                 let version = publication.version;
@@ -507,13 +509,16 @@ impl DatabaseLoop {
                     Some(publication),
                 ));
             }
-            selfreg::toast::Action::OpenReview => {}
+            selfreg::toast::Action::OpenReview | selfreg::toast::Action::OpenAllow => {}
         }
         tracing::info!("ignored handled or expired toast activation");
         self.toast_feedback = Some(quartz_protocol::ToastFeedback::Expired);
         let version = snapshot.last_event_id;
         let mut publication = SelfregPublication::enabled(snapshot, SelfregIntent::ToastExpired)?;
-        if activation.action == selfreg::toast::Action::OpenReview {
+        if matches!(
+            activation.action,
+            selfreg::toast::Action::OpenReview | selfreg::toast::Action::OpenAllow
+        ) {
             publication.review = Some(activation);
         }
         Ok((
@@ -807,11 +812,12 @@ impl DatabaseLoop {
                 })?;
                 let publication = outcome
                     .publication
-                    .map(|publication| {
+                    .map(|committed| {
                         let mut publication = SelfregPublication::enabled(
-                            publication.snapshot,
+                            committed.snapshot,
                             SelfregIntent::Snapshot,
                         )?;
+                        publication.reset_notices = committed.reset_notices;
                         if publication.pending_count > 0 {
                             publication.intent = SelfregIntent::Notify;
                         }

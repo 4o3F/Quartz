@@ -1385,3 +1385,28 @@ fn monitor_settings_default_for_old_definitions_and_validate_configured_duration
     configured.monitor.version = 99;
     assert!(configured.validate().is_err());
 }
+
+#[test]
+fn tray_abandon_replays_and_rejects_external_sources_and_absent_sessions() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    let command = Command::TrayAbandon {
+        request_uuid: request(99),
+        object: object(1),
+    };
+    assert!(decide(&harness.state, &command, &context(1)).is_err());
+    harness.start(1, 0);
+    let before = harness.state.clone();
+    let mut events = harness.execute(command, 1);
+    assert_eq!(events[0].metadata().source, SignalSource::Tray);
+    assert_eq!(replay(&harness.events).expect("replay"), harness.state);
+    let Event::SessionAbandoned { metadata } = &mut events[0] else {
+        panic!("abandon");
+    };
+    metadata.source = SignalSource::External(
+        "00000000-0000-0000-0000-000000000099"
+            .parse()
+            .expect("source"),
+    );
+    assert!(apply(&before, &events[0]).is_err());
+}

@@ -115,6 +115,7 @@ pub(crate) enum SelfregIntent {
 
 #[derive(Debug, Clone)]
 pub(crate) struct SelfregPublication {
+    pub reset_notices: Vec<selfreg::toast::ResetNotice>,
     pub toast_observations: std::collections::BTreeMap<
         quartz_protocols::signal::RequestId,
         crate::store::selfreg::notice::Observation,
@@ -144,6 +145,7 @@ impl SelfregPublication {
             })
             .map_err(|source| selfreg::Error::Ctdp { source })?;
         Ok(Self {
+            reset_notices: Vec::new(),
             toast_observations: Default::default(),
             review: None,
             settings: quartz_protocol::SelfregSettings {
@@ -158,6 +160,7 @@ impl SelfregPublication {
     }
     fn disabled(version: i64) -> Self {
         Self {
+            reset_notices: Vec::new(),
             toast_observations: Default::default(),
             review: None,
             settings: quartz_protocol::SelfregSettings {
@@ -171,6 +174,15 @@ impl SelfregPublication {
         }
     }
     fn merge_intent(&mut self, previous: &Self) {
+        if self.snapshot.is_some() {
+            let mut notices = previous.reset_notices.clone();
+            for notice in &self.reset_notices {
+                if !notices.contains(notice) {
+                    notices.push(notice.clone());
+                }
+            }
+            self.reset_notices = notices;
+        }
         if self.review.is_none() && self.snapshot.is_some() {
             self.review = previous.review.clone();
         }

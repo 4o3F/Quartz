@@ -1486,6 +1486,7 @@ mod tests {
             outbox: writer.handle.clone(),
         };
         let review = quartz_protocol::SelfregOpenReview::Pending {
+            preselect_allow: false,
             object: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
             generation: quartz_protocol::ChainGeneration(2),
             event_uuid: "00000000-0000-4000-8000-000000000002".parse().expect("id"),

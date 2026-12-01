@@ -11,6 +11,7 @@ pub(crate) enum Action {
     Start,
     Immediate,
     Complete,
+    Abandon,
     Report,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,13 +36,18 @@ impl TrayRequest {
             .ctdp
             .generation(&self.target.object)
             .map_err(|source| Error::Ctdp { source })?;
-        if current != self.target.generation || snapshot.last_event_id != self.target.version {
+        // The writer checks UUID receipts before rejecting an old expected version.
+        if snapshot.last_event_id == self.target.version && current != self.target.generation {
             return Err(Error::VersionConflict {
                 expected: self.target.version,
                 actual: snapshot.last_event_id,
             });
         }
         let command = match self.target.action {
+            Action::Abandon => ctdp::Command::TrayAbandon {
+                request_uuid: self.uuid.clone(),
+                object: self.target.object,
+            },
             Action::Complete => ctdp::Command::TrayComplete {
                 request_uuid: self.uuid.clone(),
                 object: self.target.object,
@@ -53,7 +59,7 @@ impl TrayRequest {
                     Action::Start => SignalKind::Start { goal: None },
                     Action::Immediate => SignalKind::Immediate,
                     Action::Report => SignalKind::ReportSuspected,
-                    Action::Complete => {
+                    Action::Complete | Action::Abandon => {
                         return Err(Error::Focus {
                             kind: quartz_protocol::ErrorKind::BadRequest,
                         });

@@ -199,6 +199,7 @@ fn deep_link_matches_event_uuid_and_rejects_handled_or_old_generation() {
         evidence: wire::SelfregEvidenceView::None,
     });
     let target = Target::Link(wire::SelfregOpenReview::Pending {
+        preselect_allow: false,
         object: id(1),
         generation: wire::ChainGeneration(2),
         event_uuid: uuid(7),
@@ -206,6 +207,7 @@ fn deep_link_matches_event_uuid_and_rejects_handled_or_old_generation() {
     });
     assert!(evidence::locate(&target, &data.state, &history).is_some());
     let old = Target::Link(wire::SelfregOpenReview::Pending {
+        preselect_allow: false,
         object: id(1),
         generation: wire::ChainGeneration(1),
         event_uuid: uuid(7),
@@ -285,4 +287,28 @@ fn local_target_uses_numeric_event_and_exact_chain() {
         history_complete: true,
     };
     assert!(evidence::locate(&target, &data.state, &history).is_some());
+}
+
+#[test]
+fn notification_button_preselects_allow_and_body_and_local_review_leave_choice_empty() {
+    let mut ready = ready();
+    for preselect_allow in [true, false] {
+        ready.preselect(&Target::Link(wire::SelfregOpenReview::Pending {
+            preselect_allow,
+            object: id(1),
+            generation: wire::ChainGeneration(2),
+            event_uuid: uuid(7),
+            version: wire::SelfregVersion(8),
+        }));
+        assert_eq!(ready.outcome, preselect_allow.then_some(true));
+        assert_eq!(ready.model.submission, Submission::Editing);
+    }
+    ready.preselect(&Target::Local(ready.target.clone()));
+    assert_eq!(ready.outcome, None);
+    let legacy: wire::SelfregOpenReview = serde_json::from_value(serde_json::json!({
+        "kind":"pending", "object":id(1), "generation":2, "event_uuid":uuid(7), "version":8
+    }))
+    .expect("legacy review message");
+    ready.preselect(&Target::Link(legacy));
+    assert_eq!(ready.outcome, None);
 }

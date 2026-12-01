@@ -2196,3 +2196,18 @@ focus_redesign.event.external:
   zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，收到来自 %{value} 的信号，持续 %{duration}，超过 %{count} 秒宽限期。"
 focus_redesign.event.duration:
   zh-CN: "%{minutes} 分 %{value} 秒"
+
+tray.selfreg.abandon:
+  zh-CN: "放弃本次任务…"
+
+tray.selfreg.abandon_confirm:
+  zh-CN: "放弃本次任务？放弃后会生成一项待裁决记录。"
+
+tray.selfreg.switch_chain:
+  zh-CN: "切换热键链"
+
+toast.selfreg.reset.title:
+  zh-CN: "%{chain} 已清零"
+
+toast.selfreg.reset.body:
+  zh-CN: "下次从 #1 开始，第 %{generation} 代。"

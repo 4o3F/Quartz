@@ -174,6 +174,7 @@ mod tests {
     #[test]
     fn open_review_control_retains_targets_and_wakes_a_hidden_ui() {
         let review = wire::SelfregOpenReview::Pending {
+            preselect_allow: false,
             object: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
             generation: wire::ChainGeneration(2),
             event_uuid: "00000000-0000-4000-8000-000000000002".parse().expect("id"),

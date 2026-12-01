@@ -2196,3 +2196,18 @@ focus_redesign.event.external:
   en: "At minute %{minutes} of “%{name}”, %{value} reported activity for %{duration} — past the %{count}-second grace period."
 focus_redesign.event.duration:
   en: "%{minutes}m %{value}s"
+
+tray.selfreg.abandon:
+  en: "Abandon this task…"
+
+tray.selfreg.abandon_confirm:
+  en: "Abandon this task? A record will be added for review."
+
+tray.selfreg.switch_chain:
+  en: "Switch hotkey chain"
+
+toast.selfreg.reset.title:
+  en: "%{chain} reset"
+
+toast.selfreg.reset.body:
+  en: "Next task starts at #1, generation %{generation}."

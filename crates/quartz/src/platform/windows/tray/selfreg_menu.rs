@@ -21,6 +21,7 @@ const FIRST_COMMAND: usize = 0x4000;
 pub(in crate::platform::windows) enum Command {
     Write(Target),
     Review(Activation),
+    SwitchChain(quartz_protocol::ProtocolObjectId),
 }
 #[derive(Debug)]
 enum Entry {
@@ -28,6 +29,7 @@ enum Entry {
     Item {
         label: String,
         command: Command,
+        checked: bool,
     },
     Submenu {
         label: String,
@@ -75,6 +77,7 @@ impl Model {
                     }
                     .text(now, language)
                     .expect("pending label"),
+                    checked: false,
                     command: Command::Review(Activation {
                         action: toast::Action::OpenReview,
                         event: pending.id.as_str().parse().expect("canonical suspect uuid"),
@@ -105,7 +108,7 @@ impl Model {
             entries.extend(chain_entries(publication, id, chain, now, language));
         }
         if !chains.is_empty() {
-            let chain_menu = chains
+            let mut chain_menu: Vec<_> = chains
                 .iter()
                 .map(|(id, chain)| Entry::Submenu {
                     label: MessageKey::new("tray.selfreg.chain").format(
@@ -116,9 +119,28 @@ impl Model {
                         )],
                     ),
                     entries: chain_actions(publication, id, chain, now, language),
-                    checked: primary.is_some_and(|(primary_id, _)| primary_id == id),
+                    checked: publication
+                        .settings
+                        .hotkey_chain
+                        .as_ref()
+                        .is_some_and(|hotkey| hotkey.to_string() == id.as_str()),
                 })
                 .collect();
+            chain_menu.push(Entry::Submenu {
+                label: text("tray.selfreg.switch_chain"),
+                entries: chains
+                    .iter()
+                    .filter_map(|(id, chain)| {
+                        let object = id.as_str().parse().ok()?;
+                        Some(Entry::Item {
+                            label: safe_name(&chain.definition.name),
+                            checked: publication.settings.hotkey_chain.as_ref() == Some(&object),
+                            command: Command::SwitchChain(object),
+                        })
+                    })
+                    .collect(),
+                checked: false,
+            });
             entries.push(Entry::Submenu {
                 label: text("tray.selfreg.section"),
                 entries: chain_menu,
@@ -386,6 +408,7 @@ fn chain_actions(
     let mut item = |action, object: &ObjectId, generation, key| {
         entries.push(Entry::Item {
             label: MessageKey::new(key).in_language(language).into_owned(),
+            checked: false,
             command: Command::Write(Target {
                 action,
                 object: object.clone(),
@@ -405,9 +428,21 @@ fn chain_actions(
                 );
             }
             item(Action::Report, id, chain.generation, "tray.selfreg.report");
+            item(
+                Action::Abandon,
+                id,
+                chain.generation,
+                "tray.selfreg.abandon",
+            );
         }
         ctdp::ChainPhase::AwaitingJudgment(_) => {
             item(Action::Report, id, chain.generation, "tray.selfreg.report");
+            item(
+                Action::Abandon,
+                id,
+                chain.generation,
+                "tray.selfreg.abandon",
+            );
         }
         ctdp::ChainPhase::Ready => match active_reservation(publication, id) {
             Some(reservation) => {
@@ -477,9 +512,22 @@ fn append_entries(
     for entry in entries {
         match entry {
             Entry::Label(label) => menu.append_text(diagnostic, label, 0, MF_STRING | MF_GRAYED)?,
-            Entry::Item { label, command } => {
+            Entry::Item {
+                label,
+                command,
+                checked,
+            } => {
                 let id = FIRST_COMMAND + commands.len();
-                menu.append_text(diagnostic, label, id, MF_STRING)?;
+                menu.append_text(
+                    diagnostic,
+                    label,
+                    id,
+                    if *checked {
+                        MF_STRING | MF_CHECKED
+                    } else {
+                        MF_STRING
+                    },
+                )?;
                 commands.push(command.clone());
             }
             Entry::Submenu {

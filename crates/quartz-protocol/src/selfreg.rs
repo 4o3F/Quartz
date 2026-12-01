@@ -1547,6 +1547,8 @@ pub struct SelfregEventPayload {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SelfregOpenReview {
     Pending {
+        #[serde(default)]
+        preselect_allow: bool,
         object: ProtocolObjectId,
         generation: ChainGeneration,
         event_uuid: SelfregRequestUuid,

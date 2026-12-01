@@ -199,6 +199,11 @@ pub(crate) struct CoreProcess {
     versions: Option<crate::query::versions::VersionPort>,
     annotation: crate::core::app::annotation::QuickAnnotation,
     annotation_reply: Option<PendingAnnotation>,
+    chain_reply: Option<
+        tokio::sync::oneshot::Receiver<
+            Result<crate::persistence::dispatch::WriteResponse, quartz_protocol::ProtocolError>,
+        >,
+    >,
 }
 #[derive(Debug)]
 struct PendingAnnotation {
@@ -227,6 +232,7 @@ impl CoreProcess {
             versions: None,
             annotation: Default::default(),
             annotation_reply: None,
+            chain_reply: None,
         }
     }
     /// Runs the Windows core on the calling main thread and reports startup failures.
@@ -437,6 +443,8 @@ impl CoreProcess {
                             .as_ref()
                             .and_then(|r| {
                                 Some(quartz_protocol::SelfregOpenReview::Pending {
+                                    preselect_allow: r.action
+                                        == crate::core::app::selfreg::toast::Action::OpenAllow,
                                     object: r.chain.as_str().parse().ok()?,
                                     generation: quartz_protocol::ChainGeneration(r.generation),
                                     event_uuid: r.event.as_str().parse().ok()?,
@@ -452,6 +460,17 @@ impl CoreProcess {
             }
             self.hooks = sources.hook_health();
             self.poll_annotation();
+            if let Some(reply) = &mut self.chain_reply {
+                match reply.try_recv() {
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
+                    result => {
+                        if !matches!(result, Ok(Ok(_))) {
+                            tracing::warn!(?result, "could not save tray hotkey chain");
+                        }
+                        self.chain_reply = None;
+                    }
+                }
+            }
             self.refresh_tray(tray, status, TrayRefresh::Capture);
             loop {
                 let events = tray.commands();
@@ -806,7 +825,53 @@ impl CoreProcess {
                             tracing::warn!(kind = ?error.kind, "tray review request was not admitted");
                         }
                     }
+                    Command::SwitchChain(object) => {
+                        let request = crate::persistence::dispatch::WriteRequest::SettingsSet(
+                            quartz_protocol::SettingsSetRequest {
+                                selfreg: Some(quartz_protocol::SelfregUpdate {
+                                    hotkey_chain: Some(Some(object)),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
+                            },
+                        );
+                        match runtime.writes().submit(request) {
+                            Ok(reply) => self.chain_reply = Some(reply),
+                            Err(error) => {
+                                tracing::warn!(kind = ?error.kind, "could not admit tray hotkey chain change")
+                            }
+                        }
+                    }
                     Command::Write(target) => {
+                        if target.action == crate::core::app::selfreg::tray::Action::Abandon {
+                            use windows::Win32::UI::WindowsAndMessaging::{
+                                IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
+                            };
+                            let language = match status.ui_settings().ui_language {
+                                quartz_protocol::UiLanguage::English => {
+                                    quartz_i18n::Language::English
+                                }
+                                quartz_protocol::UiLanguage::SimplifiedChinese => {
+                                    quartz_i18n::Language::SimplifiedChinese
+                                }
+                            };
+                            let text = quartz_i18n::MessageKey::new("tray.selfreg.abandon_confirm")
+                                .in_language(language);
+                            let title = quartz_i18n::MessageKey::new("tray.selfreg.abandon")
+                                .in_language(language);
+                            // SAFETY: Both strings live through the modal call on the main thread.
+                            if unsafe {
+                                MessageBoxW(
+                                    None,
+                                    &windows::core::HSTRING::from(text.as_ref()),
+                                    &windows::core::HSTRING::from(title.as_ref()),
+                                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+                                )
+                            } != IDYES
+                            {
+                                return Ok(None);
+                            }
+                        }
                         match windows::core::GUID::new()
                             .map(|guid| format!("{guid:?}").to_ascii_lowercase())
                         {

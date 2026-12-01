@@ -73,6 +73,7 @@ impl Fixture {
             .map(|id| self.snapshot.ctdp.pending(id).expect("pending").len())
             .sum();
         SelfregPublication {
+            reset_notices: Vec::new(),
             toast_observations: Default::default(),
             review: None,
             settings: quartz_protocol::SelfregSettings {
@@ -149,6 +150,7 @@ fn disabled_is_empty_and_pending_review_is_the_first_row() {
     let Entry::Item {
         label,
         command: Command::Review(target),
+        ..
     } = &model.entries[0]
     else {
         panic!("pending first");
@@ -176,7 +178,7 @@ fn multiple_chains_keep_only_the_hotkey_chain_inline_and_check_its_submenu() {
         panic!("more submenu");
     };
     assert_eq!(label, "Self-control");
-    assert_eq!(entries.len(), 4);
+    assert_eq!(entries.len(), 5);
     assert_eq!(
         entries
             .iter()
@@ -187,7 +189,30 @@ fn multiple_chains_keep_only_the_hotkey_chain_inline_and_check_its_submenu() {
     assert!(
         matches!(&entries[2], Entry::Submenu { checked: true, label, .. } if label == "Chain: Chain 3")
     );
-    assert_eq!(commands(&model).len(), 5);
+    let Entry::Submenu {
+        entries: switches, ..
+    } = &entries[4]
+    else {
+        panic!("chain switch submenu");
+    };
+    assert_eq!(switches.len(), 4);
+    for (index, entry) in switches.iter().enumerate() {
+        assert!(
+            matches!(entry, Entry::Item { command: Command::SwitchChain(id), checked, .. }
+            if id.to_string() == object(index as u64 + 1).as_str() && *checked == (index == 2))
+        );
+    }
+    assert_eq!(commands(&model).len(), 9);
+    publication.settings.hotkey_chain = None;
+    let unset = Model::build(Some(&publication), 0, Language::English);
+    let Entry::Submenu { entries, .. } = unset.entries.last().expect("selfreg") else {
+        panic!("selfreg");
+    };
+    assert!(
+        entries
+            .iter()
+            .all(|entry| !matches!(entry, Entry::Submenu { checked: true, .. }))
+    );
 }
 
 #[test]
@@ -242,7 +267,7 @@ fn reservation_stages_and_open_completion_map_to_tray_sourced_commands() {
 }
 
 #[test]
-fn commands_have_distinct_ids_and_old_menu_targets_are_rejected() {
+fn commands_have_distinct_ids_and_old_menu_targets_keep_their_expected_version() {
     let mut fixture = Fixture::default();
     fixture.chain(1, ctdp::TaskSpec::Open);
     let menu = commands(&fixture.model(0));
@@ -253,14 +278,13 @@ fn commands_have_distinct_ids_and_old_menu_targets_are_rejected() {
         panic!("start target");
     };
     fixture.tray(Action::Start, 0);
-    assert!(matches!(
-        TrayRequest {
-            target: old_target,
-            uuid: request(99)
-        }
-        .prepare(&fixture.snapshot, &context(1)),
-        Err(selfreg::Error::VersionConflict { .. })
-    ));
+    let prepared = TrayRequest {
+        target: old_target,
+        uuid: request(99),
+    }
+    .prepare(&fixture.snapshot, &context(1))
+    .expect("prepare without changing expected version");
+    assert!(prepared.expected_version < fixture.snapshot.last_event_id);
 }
 
 #[test]
@@ -311,4 +335,43 @@ fn parameterized_reservation_explicitly_selects_one_unit() {
         panic!("running");
     };
     assert_eq!(task.deadline, Some(UtcMillis::new(300001)));
+}
+
+#[test]
+fn abandon_is_hidden_without_a_session_and_preserves_tray_source() {
+    let mut fixture = Fixture::default();
+    fixture.chain(1, ctdp::TaskSpec::Open);
+    let has_abandon = |model: &Model| {
+        commands(model).iter().any(|command| {
+            matches!(
+                command,
+                Command::Write(Target {
+                    action: Action::Abandon,
+                    ..
+                })
+            )
+        })
+    };
+    assert!(!has_abandon(&fixture.model(0)));
+    fixture.tray(Action::Start, 0);
+    assert!(has_abandon(&fixture.model(0)));
+    fixture.tray(Action::Abandon, 1);
+    assert!(matches!(
+        fixture.events.last(),
+        Some(ctdp::Event::SessionAbandoned { .. })
+    ));
+    assert_eq!(
+        fixture
+            .snapshot
+            .ctdp
+            .pending(&object(1))
+            .expect("pending")
+            .len(),
+        1
+    );
+    assert!(has_abandon(&fixture.model(1)));
+    assert_eq!(
+        ctdp::replay(&fixture.events).expect("replay"),
+        fixture.snapshot.ctdp
+    );
 }

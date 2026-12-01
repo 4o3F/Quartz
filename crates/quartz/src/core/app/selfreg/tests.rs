@@ -1141,3 +1141,111 @@ fn object_uuid_cannot_be_reused_by_another_protocol() {
         &fixture.service.snapshot().expect("unchanged")
     ));
 }
+
+#[test]
+fn tray_abandon_is_idempotent_and_stale_requests_cannot_abandon_a_new_session() {
+    let mut fixture = Fixture::new();
+    fixture.enable();
+    fixture.send(ctdp::UserAction::CreateChain(chain(1)), 1);
+    fixture.send(
+        ctdp::UserAction::Start {
+            object: object(1),
+            goal: None,
+            unit_type: None,
+        },
+        2,
+    );
+    let target = tray::Target {
+        action: tray::Action::Abandon,
+        object: object(1),
+        generation: 0,
+        version: fixture.service.snapshot().expect("snapshot").last_event_id,
+    };
+    let tray_request = tray::TrayRequest {
+        target: target.clone(),
+        uuid: uuid(900),
+    };
+    let snapshot = fixture.service.snapshot().expect("snapshot");
+    let first = fixture
+        .handle(
+            tray_request
+                .clone()
+                .prepare(&snapshot, &context(3))
+                .expect("prepare"),
+            3,
+        )
+        .expect("abandon");
+    let snapshot = fixture.service.snapshot().expect("snapshot");
+    let pending = snapshot.ctdp.pending(&object(1)).expect("pending");
+    assert_eq!(pending[0].metadata.source, SignalSource::Tray);
+    assert!(first.publication.expect("commit").reset_notices.is_empty());
+    let repeat = fixture
+        .handle(
+            tray_request
+                .prepare(&snapshot, &context(4))
+                .expect("retry prepare"),
+            4,
+        )
+        .expect("retry");
+    assert_eq!(repeat.receipt, first.receipt);
+    assert!(repeat.publication.is_none());
+    let stale = tray::TrayRequest {
+        target: target.clone(),
+        uuid: uuid(901),
+    }
+    .prepare(&snapshot, &context(4))
+    .expect("prepare stale");
+    assert!(matches!(
+        fixture.handle(stale, 4),
+        Err(Error::VersionConflict { .. })
+    ));
+    let failed = fixture.send(ctdp::UserAction::JudgeFail(pending[0].target()), 5);
+    let notice = failed.publication.expect("committed fail").reset_notices;
+    assert_eq!(
+        notice,
+        vec![toast::ResetNotice {
+            object: object(1),
+            name: "Chain 1".into(),
+            generation: 1
+        }]
+    );
+    fixture.send(
+        ctdp::UserAction::Start {
+            object: object(1),
+            goal: None,
+            unit_type: None,
+        },
+        6,
+    );
+    let snapshot = fixture.service.snapshot().expect("new session");
+    let stale = tray::TrayRequest {
+        target,
+        uuid: uuid(902),
+    }
+    .prepare(&snapshot, &context(7))
+    .expect("old menu request");
+    assert!(matches!(
+        fixture.handle(stale, 7),
+        Err(Error::VersionConflict { .. })
+    ));
+    assert!(matches!(
+        fixture
+            .service
+            .snapshot()
+            .expect("unchanged session")
+            .ctdp
+            .chains()[&object(1)]
+            .phase,
+        ctdp::ChainPhase::Running(_)
+    ));
+    assert!(
+        fixture
+            .service
+            .snapshot()
+            .expect("snapshot")
+            .ctdp
+            .pending(&object(1))
+            .expect("pending")
+            .is_empty()
+    );
+}

@@ -107,6 +107,8 @@ pub(super) fn violation(target: &Activation, content: &Content<'_>, language: La
     let text = |key| escape(&MessageKey::new(key).in_language(language));
     let mut open = target.clone();
     open.action = Action::OpenReview;
+    let mut allow = target.clone();
+    allow.action = Action::OpenAllow;
     let mut fail = target.clone();
     fail.action = Action::JudgeFail;
     let title = MessageKey::new("toast.selfreg.violation.title")
@@ -127,7 +129,27 @@ pub(super) fn violation(target: &Activation, content: &Content<'_>, language: La
         text("selfreg.adjudicate.btn_fail"),
         escape(&fail.arguments()),
         text("selfreg.adjudicate.btn_allow_preview"),
-        escape(&open.arguments()),
+        escape(&allow.arguments()),
+    )
+}
+
+pub(super) fn reset(
+    notice: &crate::core::app::selfreg::toast::ResetNotice,
+    language: Language,
+) -> String {
+    let title = MessageKey::new("toast.selfreg.reset.title")
+        .format(language, &[MessageArgument::new("chain", &notice.name)]);
+    let body = MessageKey::new("toast.selfreg.reset.body").format(
+        language,
+        &[MessageArgument::new(
+            "generation",
+            &notice.generation.to_string(),
+        )],
+    );
+    format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><audio silent=\"true\"/></toast>",
+        escape(&title),
+        escape(&body)
     )
 }
 
@@ -166,10 +188,37 @@ mod tests {
             assert!(xml.contains(&format!("&amp;req={}", target.request_uuid())));
             assert!(xml.contains("activationType=\"background\""));
             assert!(xml.contains("activationType=\"foreground\""));
+            assert!(xml.starts_with("<toast launch=\"action=open_adjudicate&amp;"));
+            assert!(xml.contains("arguments=\"action=open_allow&amp;"));
             assert!(xml.contains("15"));
             assert!(!xml.contains("toast.selfreg") && !xml.contains("selfreg.adjudicate"));
             assert!(!xml.contains("title=") && !xml.contains("evidence") && !xml.contains("goal"));
         }
+    }
+    #[test]
+    fn reset_notice_uses_design_copy_escapes_names_and_is_silent() {
+        let notice = crate::core::app::selfreg::toast::ResetNotice {
+            object: "20000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("object"),
+            name: "深度工作".into(),
+            generation: 4,
+        };
+        let xml = reset(&notice, Language::SimplifiedChinese);
+        assert!(xml.contains("<text>深度工作 已清零</text>"));
+        assert!(xml.contains("<text>下次从 #1 开始，第 4 代。</text>"));
+        assert!(xml.contains("<audio silent=\"true\"/>"));
+        assert!(!xml.contains("<actions>"));
+        let english = reset(&notice, Language::English);
+        assert!(english.contains("Next task starts at #1, generation 4."));
+        let escaped = reset(
+            &crate::core::app::selfreg::toast::ResetNotice {
+                name: "<&>".into(),
+                ..notice
+            },
+            Language::English,
+        );
+        assert!(escaped.contains("&lt;&amp;&gt; reset"));
     }
     #[test]
     fn notification_copy_describes_domain_duration_and_external_interruption() {

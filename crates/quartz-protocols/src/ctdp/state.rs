@@ -157,6 +157,10 @@ pub struct DeadlineCommand {
 /// 用户操作、信号与调度通知保持独立。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
+    TrayAbandon {
+        request_uuid: RequestId,
+        object: ObjectId,
+    },
     TrayComplete {
         request_uuid: RequestId,
         object: ObjectId,
@@ -426,6 +430,22 @@ pub(super) fn metadata(
 pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec<Event>, Error> {
     context.validate()?;
     let events = match command {
+        Command::TrayAbandon {
+            request_uuid,
+            object,
+        } => {
+            let chain = state.chain(object)?;
+            vec![Event::SessionAbandoned {
+                metadata: metadata(
+                    object,
+                    chain.configuration_version,
+                    request_uuid,
+                    SignalSource::Tray,
+                    None,
+                    context,
+                ),
+            }]
+        }
         Command::TrayComplete {
             request_uuid,
             object,
@@ -891,7 +911,11 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
             hierarchy::record_completion(&mut updated, id, *node, session.unit_type.clone())?;
         }
         Event::SessionAbandoned { .. } => {
-            user(metadata)?;
+            if !matches!(metadata.source, SignalSource::User | SignalSource::Tray)
+                || metadata.signal_at.is_some()
+            {
+                return Err(Error::InvalidEvent);
+            }
             let chain = state.chain(id)?;
             version(metadata, chain.configuration_version)?;
             let session = match &chain.phase {

@@ -58,9 +58,10 @@ pub(crate) enum Command {
 impl Command {
     fn identity(&self) -> (RequestId, SignalSource) {
         match self {
-            Self::Ctdp(ctdp::Command::TrayComplete { request_uuid, .. }) => {
-                (request_uuid.clone(), SignalSource::Tray)
-            }
+            Self::Ctdp(
+                ctdp::Command::TrayComplete { request_uuid, .. }
+                | ctdp::Command::TrayAbandon { request_uuid, .. },
+            ) => (request_uuid.clone(), SignalSource::Tray),
             Self::Focus(request) => (
                 request
                     .identity()
@@ -225,6 +226,7 @@ impl Snapshot {
 
 #[derive(Debug)]
 pub(crate) struct Publication {
+    pub reset_notices: Vec<toast::ResetNotice>,
     pub snapshot: Arc<Snapshot>,
     pub rules: Option<RegistryResult>,
 }
@@ -703,10 +705,11 @@ impl Selfreg {
             storage::save_receipt(connection, &receipt.request_uuid, &receipt)?;
             if let Some(verified) = &external { verified.touch(connection).map_err(|source| Error::External { source })?; }
             if external.as_ref().is_some_and(|v| matches!(v.payload(), quartz_protocol::ExternalSignal::Heartbeat { .. })) { return Ok((receipt, None)); }
-            Ok((receipt, Some((candidate, rules))))
+            let reset_notices = toast::ResetNotice::from_events(&events, &candidate);
+            Ok((receipt, Some((candidate, rules, reset_notices))))
         })?;
         let (receipt, committed) = transaction;
-        let publication = if let Some((candidate, rules)) = committed {
+        let publication = if let Some((candidate, rules, reset_notices)) = committed {
             let snapshot = Arc::new(candidate);
             self.cache = Some(snapshot.clone());
             let rules = rules
@@ -716,7 +719,11 @@ impl Selfreg {
                     receipt: receipt.clone(),
                     source,
                 })?;
-            Some(Publication { snapshot, rules })
+            Some(Publication {
+                snapshot,
+                rules,
+                reset_notices,
+            })
         } else {
             None
         };
