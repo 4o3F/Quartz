@@ -94,6 +94,10 @@ const REVIEW_DIAMOND_VERTICES: [(f64, f64); 4] = [
 const INK_LIGHT_TASKBAR: Rgb = Rgb(0x1A, 0x1A, 0x1A);
 /// Tray ink on dark taskbars (`docs/design/redesign/src/quartz/docs/tray.tsx`).
 const INK_DARK_TASKBAR: Rgb = Rgb(0xFF, 0xFF, 0xFF);
+/// Upper-right crescent on light taskbars (`docs/design/redesign/src/quartz/brand.tsx`, `amethyst`).
+const AMETHYST_LIGHT_TASKBAR: Rgb = Rgb(0x7A, 0x5C, 0xFA);
+/// Upper-right crescent on dark taskbars (`docs/design/redesign/src/quartz/brand.tsx`, `amethystLight`).
+const AMETHYST_DARK_TASKBAR: Rgb = Rgb(0xB4, 0xA2, 0xFF);
 /// Warning triangle fill in both taskbar themes (`docs/design/redesign/src/quartz/brand.tsx`, `TrayMark`).
 const ERROR_WARNING_YELLOW: Rgb = Rgb(0xF7, 0xB5, 0x00);
 /// Exclamation stroke inside the warning triangle (`docs/design/redesign/src/quartz/brand.tsx`, `TrayMark`).
@@ -116,7 +120,7 @@ pub(crate) enum TrayBase {
     Error,
 }
 
-/// Taskbar background polarity used to pick monochrome tray ink.
+/// Taskbar background polarity used to pick the tray ink and amethyst.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum TaskbarTheme {
     Light,
@@ -128,6 +132,12 @@ impl TaskbarTheme {
         match self {
             Self::Light => INK_LIGHT_TASKBAR,
             Self::Dark => INK_DARK_TASKBAR,
+        }
+    }
+    const fn amethyst(self) -> Rgb {
+        match self {
+            Self::Light => AMETHYST_LIGHT_TASKBAR,
+            Self::Dark => AMETHYST_DARK_TASKBAR,
         }
     }
 }
@@ -152,6 +162,7 @@ pub(crate) fn render(
         .expect("tray icon pixel count fits usize");
     let spec = MarkSpec {
         ink: theme.ink(),
+        amethyst: theme.amethyst(),
         base,
         badge,
         half_gap: optical_gap(side) / 2.0,
@@ -212,6 +223,7 @@ fn optical_gap(side: u32) -> f64 {
 #[derive(Debug, Clone, Copy)]
 struct MarkSpec {
     ink: Rgb,
+    amethyst: Rgb,
     base: TrayBase,
     badge: SelfregBadge,
     half_gap: f64,
@@ -247,23 +259,39 @@ impl MarkSpec {
             return None;
         }
 
-        if in_mark(point, self.base == TrayBase::Paused, self.half_gap) {
-            Some(self.ink)
-        } else {
-            None
+        match in_mark(point, self.base == TrayBase::Paused, self.half_gap) {
+            Some(Crescent::LowerLeft) => Some(self.ink),
+            Some(Crescent::UpperRight) => Some(self.amethyst),
+            None => None,
         }
     }
 }
 
-fn in_mark(point: (f64, f64), outline: bool, half_gap: f64) -> bool {
+/// The two halves of the Phase mark: ink lower-left, amethyst upper-right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Crescent {
+    LowerLeft,
+    UpperRight,
+}
+
+fn in_mark(point: (f64, f64), outline: bool, half_gap: f64) -> Option<Crescent> {
     let d1 = distance(point, CENTER_LOWER_LEFT);
     let d2 = distance(point, CENTER_UPPER_RIGHT);
-    if outline {
-        (d1 - MARK_RADIUS).abs() <= PAUSED_HALF_STROKE
-            || (d2 - MARK_RADIUS).abs() <= PAUSED_HALF_STROKE
+    let (lower_left, upper_right) = if outline {
+        (
+            (d1 - MARK_RADIUS).abs() <= PAUSED_HALF_STROKE,
+            (d2 - MARK_RADIUS).abs() <= PAUSED_HALF_STROKE,
+        )
     } else {
         let cut = MARK_RADIUS + half_gap;
-        (d1 <= MARK_RADIUS && d2 > cut) || (d2 <= MARK_RADIUS && d1 > cut)
+        (d1 <= MARK_RADIUS && d2 > cut, d2 <= MARK_RADIUS && d1 > cut)
+    };
+    if upper_right {
+        Some(Crescent::UpperRight)
+    } else if lower_left {
+        Some(Crescent::LowerLeft)
+    } else {
+        None
     }
 }
 
@@ -393,6 +421,20 @@ mod tests {
                 0,
                 "paused interior for {theme:?}"
             );
+        }
+    }
+
+    #[test]
+    fn upper_right_crescent_interior_is_amethyst_in_both_themes() {
+        let side = 32;
+        // Grid (18, 6) mirrors the lower-left probe into the upper-right crescent.
+        let (x, y) = (24, 8);
+        for (theme, expected) in [
+            (TaskbarTheme::Light, 0xFF7A_5CFA),
+            (TaskbarTheme::Dark, 0xFFB4_A2FF),
+        ] {
+            let recording = render(side, theme, TrayBase::Recording, SelfregBadge::None);
+            assert_eq!(pixel_at(&recording, side, x, y), expected, "{theme:?}");
         }
     }
 

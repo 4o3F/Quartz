@@ -465,10 +465,8 @@ impl Render for FailureScreen {
                 .m_auto()
                 .flex_shrink_0()
                 .child(
-                    Icon::default()
-                        .path(AppAssets::brand_mark_path(BrandMarkSize::Display))
-                        .size(ui.metrics.failure.tile_size)
-                        .text_color(ui.palette.text_primary),
+                    ui.brand_mark(BrandMarkSize::Display)
+                        .size(ui.metrics.failure.tile_size),
                 )
                 .child(ui.ring(RingSize::Large, RingTone::Accent))
                 .child(

@@ -2,12 +2,12 @@
 //! `components.css`. Colors and geometry resolve through the embedded Fluent theme.
 
 use gpui_kit::{
-    BoxShadow, Div, Font, FontFeatures, FontWeight, Hsla, InteractiveElement as _,
+    BoxShadow, Div, Font, FontFeatures, FontWeight, Hsla, Img, InteractiveElement as _,
     ParentElement as _, Pixels, SharedString, Stateful, StatefulInteractiveElement as _,
     StyleRefinement, Styled, Window, WindowControlArea,
     assets::IconName,
     component::{Icon, ThemeMode},
-    div, font, point, px,
+    div, font, img, point, px,
 };
 
 use std::sync::Arc;
@@ -304,6 +304,17 @@ impl<'a> Widgets<'a> {
             .bg(color)
     }
 
+    /// The two-colour Phase mark pre-rendered for this palette's polarity. Light text means a dark
+    /// surface; this also holds for high-contrast themes and translucent (Mica) backgrounds.
+    pub(crate) fn brand_mark(&self, size: BrandMarkSize) -> Img {
+        let mode = if self.palette.text_primary.l > 0.5 {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+        img(AppAssets::brand_mark_path(size, mode))
+    }
+
     /// Caption buttons retain native Windows hit testing with compact Fluent glyphs (11 sections 5.4 and 7).
     pub(crate) fn title_bar(&self, title: String, window: &Window) -> Div {
         let supported = window.window_controls();
@@ -327,11 +338,9 @@ impl<'a> Widgets<'a> {
                     .ramp(self, Ramp::Caption)
                     .text_color(self.palette.text_primary)
                     .child(
-                        Icon::default()
-                            .path(AppAssets::brand_mark_path(BrandMarkSize::Small))
+                        self.brand_mark(BrandMarkSize::Small)
                             .size(px(TITLE_BAR_MARK_SIZE))
-                            .flex_shrink_0()
-                            .text_color(self.palette.text_primary),
+                            .flex_shrink_0(),
                     )
                     .child(title),
             );

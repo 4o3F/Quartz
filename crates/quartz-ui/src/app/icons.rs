@@ -1,7 +1,7 @@
 //! Fluent UI System Icons, embedded without the bundled Lucide asset source (11 section 7).
 
 use super::metrics::Density;
-use gpui_kit::{AssetSource, SharedString, assets::IconName};
+use gpui_kit::{AssetSource, SharedString, assets::IconName, component::ThemeMode};
 use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,16 +116,43 @@ const TODAY_ICON_ASSETS: &[(&str, &[u8])] = &[
     ),
 ];
 
-/// Optical size variants of the monochrome Quartz Phase mark (`crates/quartz-ui/assets/brand`).
+/// Optical size variants of the two-colour Quartz Phase mark, pre-rendered at 2x by
+/// `scripts/brand-marks.py` into `crates/quartz-ui/assets/brand`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BrandMarkSize {
-    /// Wide channel for marks at most 16 px.
+    /// Wide channel for the 16 px title bar mark.
     Small,
-    /// Medium channel for 20 to 32 px marks.
-    Text,
-    /// Tight channel for marks at least 48 px.
+    /// Tight channel for the 48 px startup and failure tile.
     Display,
 }
+
+/// Every embedded brand mark: size, theme and file under `assets/brand`.
+const BRAND_MARKS: &[(BrandMarkSize, ThemeMode, &str, &[u8])] = &[
+    (
+        BrandMarkSize::Small,
+        ThemeMode::Light,
+        "QuartzMark-small-light.png",
+        include_bytes!("../../assets/brand/QuartzMark-small-light.png"),
+    ),
+    (
+        BrandMarkSize::Small,
+        ThemeMode::Dark,
+        "QuartzMark-small-dark.png",
+        include_bytes!("../../assets/brand/QuartzMark-small-dark.png"),
+    ),
+    (
+        BrandMarkSize::Display,
+        ThemeMode::Light,
+        "QuartzMark-display-light.png",
+        include_bytes!("../../assets/brand/QuartzMark-display-light.png"),
+    ),
+    (
+        BrandMarkSize::Display,
+        ThemeMode::Dark,
+        "QuartzMark-display-dark.png",
+        include_bytes!("../../assets/brand/QuartzMark-display-dark.png"),
+    ),
+];
 
 #[derive(Debug)]
 struct IconAsset {
@@ -293,13 +320,12 @@ impl AppAssets {
     pub(crate) fn progress_path() -> SharedString {
         "quartz/ProgressRing.svg".into()
     }
-    pub(crate) fn brand_mark_path(size: BrandMarkSize) -> SharedString {
-        match size {
-            BrandMarkSize::Small => "quartz/QuartzMark-small.svg",
-            BrandMarkSize::Text => "quartz/QuartzMark-text.svg",
-            BrandMarkSize::Display => "quartz/QuartzMark-display.svg",
-        }
-        .into()
+    pub(crate) fn brand_mark_path(size: BrandMarkSize, mode: ThemeMode) -> SharedString {
+        let (_, _, file, _) = BRAND_MARKS
+            .iter()
+            .find(|(s, m, _, _)| *s == size && *m == mode)
+            .expect("every brand mark size has both themes");
+        format!("quartz/{file}").into()
     }
     pub(crate) fn status_path(severity: crate::failure::Severity) -> SharedString {
         match severity {
@@ -328,6 +354,12 @@ impl AssetSource for AppAssets {
             .iter()
             .chain(TODAY_ICON_ASSETS)
             .find(|(name, _)| *name == path)
+        {
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
+        if let Some((_, _, _, bytes)) = BRAND_MARKS
+            .iter()
+            .find(|(_, _, file, _)| path.strip_prefix("quartz/") == Some(*file))
         {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
@@ -401,21 +433,6 @@ impl AssetSource for AppAssets {
             "quartz/ProgressRing.svg" => {
                 return Ok(Some(Cow::Borrowed(include_bytes!(
                     "../../assets/icons/ProgressRing.svg"
-                ))));
-            }
-            "quartz/QuartzMark-small.svg" => {
-                return Ok(Some(Cow::Borrowed(include_bytes!(
-                    "../../assets/brand/QuartzMark-small.svg"
-                ))));
-            }
-            "quartz/QuartzMark-text.svg" => {
-                return Ok(Some(Cow::Borrowed(include_bytes!(
-                    "../../assets/brand/QuartzMark-text.svg"
-                ))));
-            }
-            "quartz/QuartzMark-display.svg" => {
-                return Ok(Some(Cow::Borrowed(include_bytes!(
-                    "../../assets/brand/QuartzMark-display.svg"
                 ))));
             }
             "fluent/TriangleAlert-28-regular.svg" => {
@@ -546,9 +563,6 @@ impl AssetSource for AppAssets {
         let mut paths = vec![
             Self::progress_path(),
             Self::progress_track_path(),
-            Self::brand_mark_path(BrandMarkSize::Small),
-            Self::brand_mark_path(BrandMarkSize::Text),
-            Self::brand_mark_path(BrandMarkSize::Display),
             Self::status_path(crate::failure::Severity::Recoverable),
             Self::status_path(crate::failure::Severity::Unrecoverable),
         ];
@@ -577,6 +591,11 @@ impl AssetSource for AppAssets {
                 }
             }
         }
+        paths.extend(
+            BRAND_MARKS
+                .iter()
+                .map(|(size, mode, _, _)| Self::brand_mark_path(*size, *mode)),
+        );
         paths.extend(
             NAVIGATION_ASSETS
                 .iter()
@@ -720,38 +739,36 @@ mod tests {
     }
 
     #[test]
-    fn brand_marks_embed_every_brand_svg_verbatim() {
+    fn brand_marks_embed_every_brand_png_verbatim() {
         let mut declared = std::collections::BTreeSet::new();
-        for (size, file) in [
-            (BrandMarkSize::Small, "QuartzMark-small.svg"),
-            (BrandMarkSize::Text, "QuartzMark-text.svg"),
-            (BrandMarkSize::Display, "QuartzMark-display.svg"),
-        ] {
-            let embedded = AppAssets
-                .load(&AppAssets::brand_mark_path(size))
-                .expect("registered brand mark")
-                .expect("brand SVG");
-            assert!(declared.insert(file));
-            assert_eq!(
-                embedded.as_ref(),
-                fs::read(
-                    Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("assets/brand")
-                        .join(file)
-                )
-                .expect("brand SVG file")
-            );
+        for size in [BrandMarkSize::Small, BrandMarkSize::Display] {
+            for mode in [ThemeMode::Light, ThemeMode::Dark] {
+                let path = AppAssets::brand_mark_path(size, mode);
+                let embedded = AppAssets
+                    .load(&path)
+                    .expect("registered brand mark")
+                    .expect("brand PNG");
+                let file = path.strip_prefix("quartz/").expect("brand namespace");
+                assert!(declared.insert(file.to_owned()));
+                assert_eq!(
+                    embedded.as_ref(),
+                    fs::read(
+                        Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("assets/brand")
+                            .join(file)
+                    )
+                    .expect("brand PNG file")
+                );
+            }
         }
         let files = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/brand"))
             .expect("brand directory");
         for entry in files {
             let path = entry.expect("brand entry").path();
-            if path.extension().is_some_and(|extension| extension == "svg") {
-                assert!(
-                    declared.contains(path.file_name().expect("filename").to_str().expect("UTF-8")),
-                    "undeclared brand SVG {path:?}"
-                );
-            }
+            assert!(
+                declared.contains(path.file_name().expect("filename").to_str().expect("UTF-8")),
+                "undeclared brand asset {path:?}"
+            );
         }
     }
 }
