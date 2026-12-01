@@ -29,7 +29,12 @@ impl PoliciesPage {
                     .data
                     .pointer("/event/kind")
                     .and_then(serde_json::Value::as_str)
-                    == Some("policy_lit")
+                    .is_some_and(|kind| {
+                        matches!(
+                            kind,
+                            "policy_lit" | "policy_group_created" | "policy_group_member_relit"
+                        )
+                    })
         })
     }
     pub fn result_on(
@@ -46,10 +51,18 @@ impl PoliciesPage {
                         .data
                         .pointer("/event/kind")
                         .and_then(serde_json::Value::as_str),
-                    Some("policy_settled" | "policy_strength_reset" | "settlement_deferred")
+                    Some(
+                        "policy_settled"
+                            | "policy_strength_reset"
+                            | "policy_group_member_failed"
+                            | "settlement_deferred"
+                    )
                 )
         })?;
-        if event.kind == "policy_strength_reset" {
+        if matches!(
+            event.kind.as_str(),
+            "policy_strength_reset" | "policy_group_member_failed"
+        ) {
             return Some(wire::PolicyCheckResult::Unsatisfied);
         }
         match event

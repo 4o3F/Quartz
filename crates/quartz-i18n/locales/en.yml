@@ -2277,3 +2277,66 @@ policy_protection.Reset:
 
 policy_protection.FreezeHelp:
   en: "Frozen dates are skipped. The next logical day must be satisfied again."
+
+policy_group.New:
+  en: "New policy group…"
+
+policy_group.DialogTitle:
+  en: "New policy group"
+
+policy_group.Name:
+  en: "Group name"
+
+policy_group.Create:
+  en: "Create and join tree"
+
+policy_group.Members:
+  en: "Select at least two library policies"
+
+policy_group.Tolerance:
+  en: "Allow %{count} failures"
+
+policy_group.Caption:
+  en: "Failed %{count} · Tolerance %{value}"
+
+policy_group.Failed:
+  en: "Failed"
+
+policy_group.Relight:
+  en: "Re-light"
+
+policy_group.Valid:
+  en: "Enter a name, select at least two members, and keep tolerance below the member count."
+
+policy_group.Type:
+  en: "Policy group"
+
+policy_group.Meta:
+  en: "Policy group · %{count} members · %{value} accumulated days"
+
+policy_group.MemberTitle:
+  en: "Members"
+
+policy_group.Days:
+  en: "%{count} accumulated days"
+
+policy_group.Return:
+  en: "Return to library"
+
+policy_group.Expand:
+  en: "Expand members"
+
+policy_group.Collapse:
+  en: "Collapse members"
+
+policy_group.Example:
+  en: "Evening routine"
+
+policy_group.Bed:
+  en: "Go to bed before 23:30"
+
+policy_group.Shower:
+  en: "Shower within 15 minutes of arriving home"
+
+policy_group.Phone:
+  en: "No phone scrolling before bed"

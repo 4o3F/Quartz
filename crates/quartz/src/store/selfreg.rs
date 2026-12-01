@@ -273,6 +273,7 @@ impl Event {
                     at: metadata.context.at,
                     logical_date: match event {
                         rsip::Event::EvidenceRecorded { day: Some(day), .. }
+                        | rsip::Event::PolicyGroupMemberFailed { day, .. }
                         | rsip::Event::PolicyStrengthReset { day, .. }
                         | rsip::Event::PolicySettled { day, .. }
                         | rsip::Event::SettlementDeferred { day, .. } => &day.date,
@@ -306,6 +307,9 @@ impl Event {
                 ctdp::Event::ChainReset { .. } => K::ChainReset,
             },
             Self::Rsip(event) => match event {
+                rsip::Event::PolicyGroupCreated { .. } => K::PolicyGroupCreated,
+                rsip::Event::PolicyGroupMemberFailed { .. } => K::PolicyGroupMemberFailed,
+                rsip::Event::PolicyGroupMemberRelit { .. } => K::PolicyGroupMemberRelit,
                 rsip::Event::PolicyCreated { .. } => K::PolicyCreated,
                 rsip::Event::PolicyUpdated { .. } => K::PolicyUpdated,
                 rsip::Event::PolicyStrengthened { .. } => K::PolicyStrengthened,
@@ -584,6 +588,7 @@ pub(crate) fn save_objects(
         .into_iter()
         .map(|entry| entry.policy)
         .chain(rsip.library())
+        .chain(rsip.policies().values().filter(|p| p.member_of.is_some()))
     {
         if excluded.contains(&policy.definition.id) {
             continue;

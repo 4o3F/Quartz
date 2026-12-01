@@ -210,6 +210,15 @@ impl AppShell {
         )
     }
     fn policy_metadata(&self, policy: &wire::PolicyState) -> String {
+        if let Some(group) = &policy.group {
+            return self.formatter.text_with(
+                Msg::P9GroupMeta,
+                &[
+                    Arg::Count.with(&group.members.len().to_string()),
+                    Arg::Value.with(&policy.internalized_days.to_string()),
+                ],
+            );
+        }
         self.formatter.text_with(
             Msg::P6Meta,
             &[
@@ -246,6 +255,9 @@ impl AppShell {
             .pb(ui.metrics.space.s);
         for (index, row) in self.selfreg_view.policies.rows.iter().enumerate() {
             list = list.child(self.render_policy_node(ui, index, row, cx));
+            if row.policy.group.is_some() {
+                list = list.child(self.render_group_tree_members(ui, row));
+            }
         }
         ui.card_with(
             "policy-lit-card",
@@ -280,6 +292,13 @@ impl AppShell {
             .items_center()
             .flex_wrap()
             .gap(ui.metrics.space.s)
+            .when(policy.group.is_some(), |title| {
+                title.child(ui.design_icon(
+                    DesignIcon::Branch,
+                    Density::Compact,
+                    ui.palette.text_secondary,
+                ))
+            })
             .child(policy.definition.name.clone());
         if parent {
             title = title.child(self.policy_chip(
@@ -317,7 +336,9 @@ impl AppShell {
                     .text_color(ui.palette.text_secondary)
                     .child(self.policy_metadata(policy)),
             )
-            .child(div().flex().child(today));
+            .when(policy.group.is_none(), |text| {
+                text.child(div().flex().child(today))
+            });
         let id = policy.definition.id.clone();
         let menu_id = id.clone();
         div()
@@ -349,29 +370,7 @@ impl AppShell {
                         .bg(ui.palette.accent_fill),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .w(px(24.))
-                    .h(px(24.))
-                    .flex_shrink_0()
-                    .when(
-                        self.selfreg_view
-                            .policies
-                            .rows
-                            .iter()
-                            .any(|r| r.policy.parent.as_ref() == Some(&policy.definition.id)),
-                        |d| {
-                            d.child(ui.icon(
-                                IconName::ChevronDown,
-                                Density::Compact,
-                                ui.palette.text_secondary,
-                            ))
-                        },
-                    ),
-            )
+            .child(self.render_policy_node_chevron(ui, row, cx))
             .child(text.into_any_element())
             .children(
                 (self.selfreg_view.menu.as_ref() == Some(&policy.definition.id))
@@ -630,13 +629,34 @@ impl AppShell {
             "policy-library",
             CardOptions {
                 title: Some(&self.formatter.text(Msg::SelfregLibrary)),
-                description: Some(&self.formatter.text(Msg::P6LibraryHelp)),
+                description: None,
                 list: true,
                 ..Default::default()
             },
             Some(new.into_any_element()),
         )
+        .child(
+            div()
+                .ramp(ui, Ramp::Caption)
+                .truncate()
+                .text_color(ui.palette.text_secondary)
+                .px(ui.metrics.rhythm.card_padding)
+                .pb(ui.metrics.space.s)
+                .child(self.formatter.text(Msg::P6LibraryHelp)),
+        )
         .child(list)
+        .child(
+            div().px(ui.metrics.space.s).pb(ui.metrics.space.s).child(
+                ui.button_in_state(
+                    "new-policy-group",
+                    Density::Compact,
+                    ButtonContent::Label(self.formatter.text(Msg::P9GroupNew)),
+                    crate::app::widgets::ButtonStyle::Subtle,
+                    ControlState::Rest,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.open_policy_group(window, cx))),
+            ),
+        )
         .into_any_element()
     }
     fn render_policy_detail(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
@@ -651,6 +671,9 @@ impl AppShell {
         else {
             return div().into_any_element();
         };
+        if policy.group.is_some() {
+            return self.render_policy_group_detail(ui, policy, cx);
+        }
         let parent = self.selfreg_view.parent.as_ref() == Some(&policy.definition.id);
         let mut chips = div()
             .flex()
@@ -807,7 +830,11 @@ impl AppShell {
         }
         card.into_any_element()
     }
-    fn render_policy_stats(&self, ui: &Widgets<'_>, policy: &wire::PolicyState) -> AnyElement {
+    pub(super) fn render_policy_stats(
+        &self,
+        ui: &Widgets<'_>,
+        policy: &wire::PolicyState,
+    ) -> AnyElement {
         let rows = &self.selfreg_view.policies.rows;
         let children = rows
             .iter()
@@ -889,8 +916,23 @@ impl AppShell {
                     .child(format!("{date} · {parent}")),
             );
         }
-        stats
-            .child(
+        stats = stats.child(
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .ramp(ui, Ramp::Caption)
+                        .text_color(ui.palette.text_secondary)
+                        .child(self.formatter.text(Msg::P6Children)),
+                )
+                .child(
+                    self.formatter
+                        .text_with(Msg::P6ChildCount, &[Arg::Count.with(&children.to_string())]),
+                ),
+        );
+        if let Some(group) = &policy.group {
+            stats = stats.child(
                 div()
                     .flex()
                     .flex_col()
@@ -898,18 +940,21 @@ impl AppShell {
                         div()
                             .ramp(ui, Ramp::Caption)
                             .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::P6Children)),
+                            .child(self.formatter.text(Msg::P9GroupMemberTitle)),
                     )
-                    .child(
-                        self.formatter.text_with(
-                            Msg::P6ChildCount,
-                            &[Arg::Count.with(&children.to_string())],
-                        ),
-                    ),
-            )
-            .into_any_element()
+                    .child(self.formatter.text_with(
+                        Msg::P6ChildCount,
+                        &[Arg::Count.with(&group.members.len().to_string())],
+                    )),
+            );
+        }
+        stats.into_any_element()
     }
-    fn render_policy_history(&self, ui: &Widgets<'_>, policy: &wire::PolicyState) -> AnyElement {
+    pub(super) fn render_policy_history(
+        &self,
+        ui: &Widgets<'_>,
+        policy: &wire::PolicyState,
+    ) -> AnyElement {
         let mut strip = div().flex().gap(px(2.));
         let states = self
             .selfreg

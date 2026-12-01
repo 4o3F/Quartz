@@ -781,3 +781,74 @@ async fn protection_commands_persist_idempotently_and_recover() {
         before
     );
 }
+
+#[tokio::test]
+async fn group_commands_snapshot_and_replay_preserve_members_and_daily_join() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(86_400_100));
+    let status = StatusPublisher::new(wire::InstanceId("policy-groups".into()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(policy_port(data.clone(), clock.clone()), &status, &database),
+        ui(),
+    )
+    .await;
+    for n in [12, 13] {
+        execute(
+            &mut client,
+            &data,
+            9200 + n,
+            wire::Op::PolicyCreate,
+            json!({"definition": definition(n)}),
+        )
+        .await;
+    }
+    let fields = json!({"request_uuid": request(9300), "expected_version": version(&data), "object": id(20), "name": "Daily group", "members": [id(12), id(13)], "tolerance": 1, "parent": id(10)});
+    let receipt = ok(rpc(
+        &mut client,
+        9300,
+        wire::Op::PolicyGroupCreate,
+        fields.clone(),
+    )
+    .await);
+    assert_eq!(
+        ok(rpc(&mut client, 9301, wire::Op::PolicyGroupCreate, fields).await),
+        receipt
+    );
+    execute(&mut client, &data, 9302, wire::Op::PolicySettle, json!({"object":id(12),"logical_day":logical_day(1),"result":"unsatisfied","confirmation":"confirmed","timing":"manual_early"})).await;
+    rejected(rpc(&mut client, 9303, wire::Op::PolicyGroupRelightMember, json!({"request_uuid":request(9303),"expected_version":version(&data),"object":id(20),"member":id(12)})).await, wire::ErrorKind::BadRequest);
+    {
+        let data = data.lock().expect("data");
+        let snapshot = data.service.snapshot().expect("snapshot");
+        let group = snapshot.rsip.policy(&id(20)).expect("group");
+        let view = crate::ipc::selfreg::view::policy(&snapshot.rsip, group).expect("group view");
+        assert_eq!(view.group.as_ref().expect("members").members.len(), 2);
+        assert!(view.group.as_ref().expect("members").members[0].failed);
+        assert!(
+            !snapshot
+                .rsip
+                .tree()
+                .iter()
+                .any(|row| row.policy.definition.id == id(12))
+        );
+    }
+    clock.store(172_800_100, Ordering::Relaxed);
+    execute(
+        &mut client,
+        &data,
+        9304,
+        wire::Op::PolicyGroupRelightMember,
+        json!({"object":id(20),"member":id(12)}),
+    )
+    .await;
+    let mut data = data.lock().expect("data");
+    let before = data.service.snapshot().expect("snapshot").rsip.clone();
+    let recovered = data
+        .store
+        .with_selfreg_writer(Selfreg::load)
+        .expect("reload groups");
+    assert_eq!(
+        recovered.snapshot().expect("recovered snapshot").rsip,
+        before
+    );
+}

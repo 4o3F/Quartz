@@ -41,8 +41,13 @@ impl AppShell {
         }
     }
     fn settlement_policies(&self) -> Vec<&wire::PolicyState> {
-        if let Some(review) = &self.selfreg.review {
-            review.policies.iter().map(|p| &p.policy).collect()
+        let roots: Vec<_> = if let Some(review) = &self.selfreg.review {
+            review
+                .policies
+                .iter()
+                .filter(|p| p.policy.member_of.is_none())
+                .map(|p| &p.policy)
+                .collect()
         } else {
             self.selfreg_view
                 .policies
@@ -50,7 +55,15 @@ impl AppShell {
                 .iter()
                 .map(|r| &r.policy)
                 .collect()
+        };
+        let mut policies = Vec::new();
+        for policy in roots {
+            policies.push(policy);
+            if let Some(group) = &policy.group {
+                policies.extend(group.members.iter());
+            }
         }
+        policies
     }
     fn confirm_policy_settlement(&mut self, cx: &mut Context<Self>) {
         if !self.selfreg_write_ready() {
@@ -67,7 +80,11 @@ impl AppShell {
         let Some(results) = selected_policy_results(
             policies
                 .iter()
-                .filter(|policy| !policy.frozen_on(&day.date.to_string()))
+                .filter(|policy| {
+                    policy.group.is_none()
+                        && !policy.failed
+                        && !policy.frozen_on(&day.date.to_string())
+                })
                 .map(|policy| &policy.definition.id),
             &self.selfreg_view.settlement_results,
             &self.selfreg_view.settlement_completed,
@@ -95,12 +112,63 @@ impl AppShell {
                 preview_token: None,
             });
         }
+        for policy in policies.iter().filter(|p| p.group.is_some()) {
+            if self
+                .selfreg_view
+                .settlement_completed
+                .contains(&policy.definition.id)
+            {
+                continue;
+            }
+            let Some(uuid) = selfreg::request_uuid() else {
+                return;
+            };
+            requests.push(wire::PolicySettleRequest {
+                request_uuid: uuid,
+                expected_version: snapshot.version,
+                object: policy.definition.id.clone(),
+                logical_day: selfreg::day(day),
+                result: wire::PolicyCheckResult::Satisfied,
+                confirmation: wire::UserConfirmation::Confirmed,
+                history_choice: None,
+                timing: if self.policy_early() {
+                    wire::PolicySettlementTiming::ManualEarly
+                } else {
+                    wire::PolicySettlementTiming::CompletedDay
+                },
+                unmet_action: wire::PolicyUnmetAction::Keep,
+                preview_token: None,
+            });
+        }
         if requests.is_empty() {
             return;
         }
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
+        let proposal = policies
+            .iter()
+            .find(|policy| {
+                policy.group.as_ref().is_some_and(|group| {
+                    group
+                        .members
+                        .iter()
+                        .filter(|member| {
+                            member.failed
+                                || (self
+                                    .selfreg_view
+                                    .settlement_results
+                                    .get(&member.definition.id)
+                                    == Some(&wire::PolicyCheckResult::Unsatisfied)
+                                    && (member.strength == 0
+                                        || member.thaw_on(&day.date.to_string()))
+                                    && !member.frozen_on(&day.date.to_string()))
+                        })
+                        .fold(0_u64, |count, _| count + 1)
+                        > group.tolerance
+                })
+            })
+            .map(|policy| policy.definition.id.clone());
         let mut version = snapshot.version;
         let instance = self.selfreg_view.instance.clone();
         self.selfreg_view.busy = true;
@@ -135,6 +203,9 @@ impl AppShell {
                     this.selfreg_view.settlement_completed.clear();
                     this.close_policy_panel();
                     this.selfreg_view.settlement_results.clear();
+                }
+                if failure.is_none() {
+                    this.selfreg_view.pending_group_extinguish = proposal;
                 }
                 this.open_selfreg_page(cx);
                 this.selfreg_view.error = failure;
@@ -206,17 +277,20 @@ impl AppShell {
         }
         let mut first_unselected = None;
         for (index, policy) in policies.iter().enumerate() {
-            if !policy.frozen_on(
-                &self
+            if policy.group.is_none()
+                && !policy.failed
+                && !policy.frozen_on(
+                    &self
+                        .selfreg_view
+                        .review_day
+                        .as_ref()
+                        .map(|day| day.date.to_string())
+                        .unwrap_or_default(),
+                )
+                && !self
                     .selfreg_view
-                    .review_day
-                    .as_ref()
-                    .map(|day| day.date.to_string())
-                    .unwrap_or_default(),
-            ) && !self
-                .selfreg_view
-                .settlement_results
-                .contains_key(&policy.definition.id)
+                    .settlement_results
+                    .contains_key(&policy.definition.id)
                 && first_unselected.is_none()
             {
                 first_unselected = Some(policy.definition.name.as_str());
@@ -309,6 +383,38 @@ impl AppShell {
         policy: &wire::PolicyState,
         cx: &Context<Self>,
     ) -> AnyElement {
+        if policy.group.is_some() {
+            let id = policy.definition.id.clone();
+            let mut header = div()
+                .ramp(ui, Ramp::BodyStrong)
+                .child(policy.definition.name.clone())
+                .child(self.group_caption(policy));
+            if policy.group.as_ref().is_some_and(|g| {
+                g.members
+                    .iter()
+                    .filter(|m| m.failed)
+                    .fold(0_u64, |count, _| count + 1)
+                    > g.tolerance
+            }) {
+                header = header.child(
+                    ui.button(
+                        ("group-over-preview", index),
+                        Density::Compact,
+                        ButtonContent::Label(self.formatter.text(Msg::P6Extinguish)),
+                    )
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.preview_extinguish(id.clone(), cx)),
+                    ),
+                );
+            }
+            return header.into_any_element();
+        }
+        if policy.failed {
+            return div()
+                .child(policy.definition.name.clone())
+                .child(self.formatter.text(Msg::P9GroupFailed))
+                .into_any_element();
+        }
         let mut row = div()
             .id(("policy-settlement-row", index))
             .flex()
@@ -456,7 +562,8 @@ impl AppShell {
             },
         );
         row = row.child(control);
-        if selected == Some(wire::PolicyCheckResult::Unsatisfied)
+        if policy.member_of.is_none()
+            && selected == Some(wire::PolicyCheckResult::Unsatisfied)
             && (policy.strength == 0 || policy.thaw_on(&date))
         {
             let id = policy.definition.id.clone();
@@ -504,6 +611,9 @@ impl AppShell {
     ) -> Option<AnyElement> {
         if self.page != super::super::Page::SelfReg {
             return None;
+        }
+        if matches!(self.selfreg_view.panel, Some(PolicyPanel::GroupCreate)) {
+            return self.render_policy_group_dialog(ui, cx);
         }
         if matches!(self.selfreg_view.panel, Some(PolicyPanel::Freeze(_))) {
             return self.render_policy_freeze_dialog(ui, cx);
@@ -566,6 +676,11 @@ impl AppShell {
                                 )),
                         ),
                 );
+                if let Some(group) = &policy.group {
+                    for member in &group.members {
+                        affected = affected.child(self.render_group_return_member(ui, member));
+                    }
+                }
             }
         }
         body = body.child(affected);

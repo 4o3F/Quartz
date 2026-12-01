@@ -403,15 +403,31 @@ impl AppShell {
                 });
             }
         }
+        if matches!(
+            state,
+            Policy::Group | Policy::GroupOver | Policy::GroupCreate
+        ) {
+            let Ok(group_policies) = fixture_group_policies(self.formatter, state) else {
+                return;
+            };
+            policies = group_policies;
+            if let Some(group) = policies.first() {
+                self.selfreg_view
+                    .group_expanded
+                    .insert(group.definition.id.clone());
+            }
+        }
         self.selfreg_view.policies.version = wire::SelfregVersion(1);
-        self.selfreg_view.policies.lit_today = !matches!(state, Policy::NotLit | Policy::Empty);
+        self.selfreg_view.policies.lit_today =
+            !matches!(state, Policy::NotLit | Policy::Empty | Policy::GroupCreate);
         self.selfreg_view.policies.library = policies.clone();
         if let Some(policy) = self.selfreg_view.policies.library.last_mut() {
             policy.definition.evaluation = wire::PolicyEvaluationModeView::Manual;
         }
-        if state != Policy::Empty {
+        if !matches!(state, Policy::Empty | Policy::GroupCreate) {
             self.selfreg_view.policies.rows = policies
                 .iter()
+                .filter(|policy| policy.lit)
                 .take(3)
                 .enumerate()
                 .map(|(index, p)| wire::PolicyTreeRow {
@@ -456,6 +472,41 @@ impl AppShell {
                         } else {
                             wire::PolicyCheckResult::Satisfied
                         },
+                    );
+                }
+            }
+            Policy::GroupCreate => {
+                self.selfreg_view.parent = None;
+                self.open_policy_group(window, cx);
+                self.selfreg_view.group_name = self.formatter.text(Msg::P9GroupExample);
+                self.selfreg_view.group_members = policies
+                    .iter()
+                    .take(3)
+                    .map(|p| p.definition.id.clone())
+                    .collect();
+                self.selfreg_view.group_tolerance = 1;
+                if let Some(input) = self.selfreg_view.group_name_input.clone() {
+                    input.update(cx, |input, cx| {
+                        input.set_value(self.selfreg_view.group_name.clone(), window, cx)
+                    });
+                }
+            }
+            Policy::GroupOver => {
+                if let Some(p) = policies.first() {
+                    self.selfreg_view.panel =
+                        Some(PolicyPanel::Extinguish(p.definition.id.clone()));
+                    self.selfreg_view.policies.accept_preview(
+                        p.definition.id.clone(),
+                        wire::PolicyPreviewExtinguishResponse {
+                            token: wire::SelfregPreviewToken("preview".into()),
+                            policies: policies
+                                .iter()
+                                .take(3)
+                                .map(|p| p.definition.id.clone())
+                                .collect(),
+                            version: wire::SelfregVersion(1),
+                        },
+                        selfreg::now(),
                     );
                 }
             }
@@ -531,9 +582,100 @@ fn fixture_policy_states(
     Ok(policies)
 }
 
+fn fixture_group_policies(
+    formatter: Formatter,
+    state: crate::app::preview::PolicyPreviewState,
+) -> Result<Vec<wire::PolicyState>, serde_json::Error> {
+    use crate::app::preview::PolicyPreviewState as Policy;
+    let mut policies = fixture_policy_states(formatter)?;
+    let mut members: Vec<_> = policies.drain(..3).collect();
+    for (index, (member, name)) in members
+        .iter_mut()
+        .zip([Msg::P9GroupBed, Msg::P9GroupShower, Msg::P9GroupPhone])
+        .enumerate()
+    {
+        member.definition.name = formatter.text(name);
+        member.definition.description.clear();
+        member.definition.evaluation = wire::PolicyEvaluationModeView::Manual;
+        member.parent = None;
+        member.lit = state != Policy::GroupCreate;
+        member.failed = state != Policy::GroupCreate
+            && (index == 1 || state == Policy::GroupOver && index == 0);
+        member.latest_satisfied = index == 0 && !member.failed;
+    }
+    if state == Policy::GroupCreate {
+        members.extend(policies);
+        return Ok(members);
+    }
+    let mut group: wire::PolicyState = serde_json::from_value(serde_json::json!({
+        "definition": { "version":1, "id":"00000000-0000-4000-8000-000000000105", "name":formatter.text(Msg::P9GroupExample), "description":"", "kind":"active", "evaluation":{"kind":"manual"}},
+        "configuration_version":1, "generation":1, "parent":null, "lit":true, "archived":false, "internalized_days":41
+    }))?;
+    for member in &mut members {
+        member.member_of = Some(group.definition.id.clone());
+    }
+    if let Some(child) = policies.first_mut() {
+        child.parent = Some(group.definition.id.clone());
+        child.lit = true;
+    }
+    group.group = Some(wire::PolicyGroupView {
+        tolerance: 1,
+        members,
+    });
+    if let Some(child) = policies.first() {
+        let mut library = child.clone();
+        library.definition.id =
+            serde_json::from_value(serde_json::json!("00000000-0000-4000-8000-000000000106"))?;
+        library.definition.name = formatter.text(Msg::P6Video);
+        library.definition.description = formatter.text(Msg::P6VideoDesc);
+        library.parent = None;
+        library.lit = false;
+        policies.push(library);
+    }
+    policies.insert(0, group);
+    Ok(policies)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn group_fixtures_separate_members_tree_children_and_available_creation_members() {
+        use crate::app::preview::PolicyPreviewState as Policy;
+        for language in [
+            quartz_i18n::Language::SimplifiedChinese,
+            quartz_i18n::Language::English,
+        ] {
+            let formatter = Formatter::new(language);
+            for state in [Policy::Group, Policy::GroupOver] {
+                let policies = fixture_group_policies(formatter, state).expect("group fixtures");
+                let group = policies.first().expect("group root");
+                assert_eq!(group.definition.name, formatter.text(Msg::P9GroupExample));
+                assert!(group.definition.description.is_empty());
+                let members = &group.group.as_ref().expect("group members").members;
+                assert_eq!(members.len(), 3);
+                assert_eq!(
+                    members.iter().filter(|m| m.failed).count(),
+                    if state == Policy::Group { 1 } else { 2 }
+                );
+                assert!(
+                    members
+                        .iter()
+                        .all(|m| m.member_of.as_ref() == Some(&group.definition.id))
+                );
+                assert_eq!(policies.iter().filter(|p| p.lit).count(), 2);
+                assert_eq!(policies.iter().filter(|p| !p.lit).count(), 1);
+            }
+            let policies =
+                fixture_group_policies(formatter, Policy::GroupCreate).expect("creation members");
+            assert!(
+                policies
+                    .iter()
+                    .take(3)
+                    .all(|m| !m.lit && m.member_of.is_none() && m.group.is_none())
+            );
+        }
+    }
     #[test]
     fn policy_fixtures_preserve_tree_library_counts_and_rule_versions() {
         for language in [

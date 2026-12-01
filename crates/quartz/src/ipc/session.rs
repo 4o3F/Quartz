@@ -497,6 +497,8 @@ impl ConnectionSession {
                     Op::PolicyCreate
                     | Op::PolicyUpdate
                     | Op::PolicyArchive
+                    | Op::PolicyGroupCreate
+                    | Op::PolicyGroupRelightMember
                     | Op::PolicyStrengthen
                     | Op::PolicyFreeze
                     | Op::PolicyUnfreeze

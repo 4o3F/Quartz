@@ -798,6 +798,9 @@ pub(super) enum ProtocolEventKind {
     PolicyFrozen = 27,
     PolicyUnfrozen = 28,
     PolicyStrengthReset = 29,
+    PolicyGroupCreated = 30,
+    PolicyGroupMemberFailed = 31,
+    PolicyGroupMemberRelit = 32,
 }
 
 impl EnumColumn for ProtocolEventKind {

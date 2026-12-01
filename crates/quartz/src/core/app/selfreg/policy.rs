@@ -186,6 +186,24 @@ impl Selfreg {
     ) -> Result<Command, Error> {
         let request_uuid = uuid(request.identity().0);
         let action = match request {
+            WriteRequest::GroupCreate(r) => rsip::UserAction::GroupCreate {
+                definition: rsip::PolicyDefinition {
+                    version: 1,
+                    id: object(&r.object),
+                    name: r.name.clone(),
+                    description: r.name,
+                    kind: rsip::PolicyKind::Active,
+                    evaluation: rsip::EvaluationMode::Manual,
+                    strengthenable: None,
+                },
+                members: r.members.iter().map(object).collect(),
+                tolerance: r.tolerance,
+                parent: r.parent.as_ref().map(object),
+            },
+            WriteRequest::GroupRelightMember(r) => rsip::UserAction::GroupRelightMember {
+                group: object(&r.object),
+                member: object(&r.member),
+            },
             WriteRequest::Create(r) => {
                 rsip::UserAction::Create(definition(r.definition, registry)?)
             }

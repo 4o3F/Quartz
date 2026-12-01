@@ -151,6 +151,8 @@ impl Op {
             | Self::PolicyCreate
             | Self::PolicyUpdate
             | Self::PolicyArchive
+            | Self::PolicyGroupCreate
+            | Self::PolicyGroupRelightMember
             | Self::PolicyStrengthen
             | Self::PolicyFreeze
             | Self::PolicyUnfreeze

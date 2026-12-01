@@ -80,6 +80,15 @@ fn rsip(command: &rsip::Command) -> Value {
         rsip::Command::User(command) => {
             use rsip::UserAction as A;
             let action = match &command.action {
+                A::GroupCreate {
+                    definition,
+                    members,
+                    tolerance,
+                    parent,
+                } => json!(["group_create", definition, members, tolerance, parent]),
+                A::GroupRelightMember { group, member } => {
+                    json!(["group_relight_member", group, member])
+                }
                 A::Create(value) => json!(["create", value]),
                 A::Update(value) => json!(["update", value]),
                 A::Strengthen(value) => json!(["strengthen", value]),

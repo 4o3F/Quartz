@@ -1,11 +1,13 @@
 //! RSIP 国策库、点亮树、证据建议与用户结算。
 
 mod definition;
+mod group;
 mod protection;
 mod settlement;
 mod tree;
 
 pub use definition::{EvaluationMode, PolicyCheckRef, PolicyDefinition, PolicyKind};
+pub use group::PolicyGroup;
 pub use protection::FrozenRange;
 pub use settlement::{
     DailyStatus, SettlementDecision, SettlementRecord, SettlementResult, Suggestion, UnmetAction,
@@ -40,6 +42,16 @@ pub enum Error {
     InvalidFreezeReason,
     #[snafu(display("invalid policy definition"))]
     InvalidDefinition,
+    #[snafu(display("group requires at least two distinct available library policies"))]
+    InvalidGroupMembers,
+    #[snafu(display("group tolerance must be less than its member count"))]
+    InvalidGroupTolerance,
+    #[snafu(display("policy is not a failed member of this lit group"))]
+    NotFailedMember,
+    #[snafu(display("failed group member must be re-lit before settlement"))]
+    GroupMemberFailed,
+    #[snafu(display("group members must be settled before the group"))]
+    GroupSettlementPending,
     #[snafu(display("invalid policy check reference"))]
     InvalidPolicyCheck,
     #[snafu(display("invalid logical day"))]
@@ -138,6 +150,16 @@ impl Context {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserAction {
     Create(PolicyDefinition),
+    GroupCreate {
+        definition: PolicyDefinition,
+        members: Vec<ObjectId>,
+        tolerance: u64,
+        parent: Option<ObjectId>,
+    },
+    GroupRelightMember {
+        group: ObjectId,
+        member: ObjectId,
+    },
     Update(PolicyDefinition),
     Archive(ObjectId),
     Light {
@@ -210,6 +232,22 @@ pub struct EventMetadata {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
+    PolicyGroupCreated {
+        metadata: EventMetadata,
+        definition: PolicyDefinition,
+        members: Vec<ObjectId>,
+        tolerance: u64,
+        parent: Option<ObjectId>,
+    },
+    PolicyGroupMemberFailed {
+        metadata: EventMetadata,
+        day: LogicalDay,
+        group: ObjectId,
+    },
+    PolicyGroupMemberRelit {
+        metadata: EventMetadata,
+        member: ObjectId,
+    },
     PolicyStrengthened {
         metadata: EventMetadata,
     },
@@ -272,7 +310,10 @@ impl Event {
     #[must_use]
     pub fn metadata(&self) -> &EventMetadata {
         match self {
-            Self::PolicyStrengthened { metadata, .. }
+            Self::PolicyGroupCreated { metadata, .. }
+            | Self::PolicyGroupMemberFailed { metadata, .. }
+            | Self::PolicyGroupMemberRelit { metadata, .. }
+            | Self::PolicyStrengthened { metadata, .. }
             | Self::PolicyFrozen { metadata, .. }
             | Self::PolicyUnfrozen { metadata, .. }
             | Self::PolicyStrengthReset { metadata, .. }
@@ -335,6 +376,9 @@ pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec
                 UserAction::Strengthen(_) | UserAction::Freeze { .. } | UserAction::Unfreeze(_) => {
                     protection::decide(state, command, context)?
                 }
+                UserAction::GroupCreate { .. } | UserAction::GroupRelightMember { .. } => {
+                    group::decide(state, command, context)?
+                }
                 UserAction::Settle { .. } => settlement::decide(state, command, context)?,
                 _ => tree::decide(state, command, context)?,
             }
@@ -389,6 +433,9 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
     }
     let mut updated = state.clone();
     match event {
+        Event::PolicyGroupCreated { .. }
+        | Event::PolicyGroupMemberFailed { .. }
+        | Event::PolicyGroupMemberRelit { .. } => group::apply(&mut updated, event)?,
         Event::PolicyStrengthened { .. }
         | Event::PolicyFrozen { .. }
         | Event::PolicyUnfrozen { .. } => protection::apply(&mut updated, event)?,

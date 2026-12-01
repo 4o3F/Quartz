@@ -1268,7 +1268,7 @@ fn deleting_a_referenced_suspect_nulls_foreign_keys_and_rejects_late_signals() {
 }
 
 #[test]
-fn redaction_migration_preserves_event_foreign_keys_and_the_autoincrement_high_water_mark() {
+fn policy_group_migration_preserves_event_foreign_keys_and_the_autoincrement_high_water_mark() {
     use diesel::Connection;
     let mut conn = SqliteConnection::establish(":memory:").expect("legacy database");
     conn.batch_execute("PRAGMA foreign_keys=ON;")
@@ -1299,6 +1299,14 @@ fn redaction_migration_preserves_event_foreign_keys_and_the_autoincrement_high_w
         "/migrations/20261129000000_selfreg_redaction/up.sql"
     )))
     .expect("redaction migration");
+    conn.batch_execute(include_str!(
+        "../../../../migrations/20261130000000_policy_protection/up.sql"
+    ))
+    .expect("protection migration");
+    conn.batch_execute(include_str!(
+        "../../../../migrations/20261130010000_policy_groups/up.sql"
+    ))
+    .expect("group migration");
     let refs = diesel::sql_query(
         "SELECT count(*) AS count FROM protocol_events WHERE id=2 AND ref_event_id=1",
     )

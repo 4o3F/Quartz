@@ -2277,3 +2277,66 @@ policy_protection.Reset:
 
 policy_protection.FreezeHelp:
   zh-CN: "冻结日期不结算；结束后的下一逻辑日必须重新满足。"
+
+policy_group.New:
+  zh-CN: "新建国策组…"
+
+policy_group.DialogTitle:
+  zh-CN: "新建国策组"
+
+policy_group.Name:
+  zh-CN: "国策组名称"
+
+policy_group.Create:
+  zh-CN: "创建并加入树"
+
+policy_group.Members:
+  zh-CN: "选择至少两个库中国策"
+
+policy_group.Tolerance:
+  zh-CN: "允许 %{count} 个失败"
+
+policy_group.Caption:
+  zh-CN: "已失败 %{count} · 容错 %{value}"
+
+policy_group.Failed:
+  zh-CN: "失败"
+
+policy_group.Relight:
+  zh-CN: "重新点亮"
+
+policy_group.Valid:
+  zh-CN: "填写名称，选择至少两个成员，并使容错数量小于成员数量。"
+
+policy_group.Type:
+  zh-CN: "国策组"
+
+policy_group.Meta:
+  zh-CN: "国策组 · %{count} 个成员 · 累计 %{value} 天"
+
+policy_group.MemberTitle:
+  zh-CN: "成员"
+
+policy_group.Days:
+  zh-CN: "累计 %{count} 天"
+
+policy_group.Return:
+  zh-CN: "回到国策库"
+
+policy_group.Expand:
+  zh-CN: "展开成员"
+
+policy_group.Collapse:
+  zh-CN: "收起成员"
+
+policy_group.Example:
+  zh-CN: "晚间作息"
+
+policy_group.Bed:
+  zh-CN: "23:30 前上床"
+
+policy_group.Shower:
+  zh-CN: "回家 15 分钟内洗澡"
+
+policy_group.Phone:
+  zh-CN: "睡前不刷手机"

@@ -799,6 +799,12 @@ pub struct PolicyState {
     pub frozen_ranges: Vec<PolicyFrozenRange>,
     #[serde(default)]
     pub latest_satisfied: bool,
+    #[serde(default)]
+    pub group: Option<PolicyGroupView>,
+    #[serde(default)]
+    pub member_of: Option<ProtocolObjectId>,
+    #[serde(default)]
+    pub failed: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyFrozenRange {
@@ -1642,4 +1648,37 @@ pub struct PolicyUnfreezeRequest {
 impl CoreRequest for PolicyUnfreezeRequest {
     type Response = SelfregReceipt;
     const OP: Op = Op::PolicyUnfreeze;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyGroupView {
+    pub tolerance: u64,
+    pub members: Vec<PolicyState>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyGroupCreateRequest {
+    pub request_uuid: SelfregRequestUuid,
+    pub expected_version: SelfregVersion,
+    pub object: ProtocolObjectId,
+    pub name: String,
+    pub members: Vec<ProtocolObjectId>,
+    pub tolerance: u64,
+    pub parent: Option<ProtocolObjectId>,
+}
+impl CoreRequest for PolicyGroupCreateRequest {
+    type Response = SelfregReceipt;
+    const OP: Op = Op::PolicyGroupCreate;
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyGroupRelightMemberRequest {
+    pub request_uuid: SelfregRequestUuid,
+    pub expected_version: SelfregVersion,
+    pub object: ProtocolObjectId,
+    pub member: ProtocolObjectId,
+}
+impl CoreRequest for PolicyGroupRelightMemberRequest {
+    type Response = SelfregReceipt;
+    const OP: Op = Op::PolicyGroupRelightMember;
 }

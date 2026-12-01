@@ -232,6 +232,10 @@ pub enum Op {
     PolicyArchive,
     #[serde(rename = "policy.light")]
     PolicyLight,
+    #[serde(rename = "policy.group_create")]
+    PolicyGroupCreate,
+    #[serde(rename = "policy.group_relight_member")]
+    PolicyGroupRelightMember,
     #[serde(rename = "policy.strengthen")]
     PolicyStrengthen,
     #[serde(rename = "policy.freeze")]
@@ -340,6 +344,8 @@ impl Op {
             | Self::PolicyCreate
             | Self::PolicyUpdate
             | Self::PolicyArchive
+            | Self::PolicyGroupCreate
+            | Self::PolicyGroupRelightMember
             | Self::PolicyStrengthen
             | Self::PolicyFreeze
             | Self::PolicyUnfreeze

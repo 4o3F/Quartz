@@ -16,11 +16,11 @@ pub enum Placement {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Activation {
-    generation: u64,
-    started_at: UtcMillis,
-    ended_at: Option<UtcMillis>,
-    order: u64,
+pub(super) struct Activation {
+    pub(super) generation: u64,
+    pub(super) started_at: UtcMillis,
+    pub(super) ended_at: Option<UtcMillis>,
+    pub(super) order: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,8 +43,12 @@ pub struct PolicyState {
     pub strength: u64,
     pub last_strengthened: Option<String>,
     pub frozen_ranges: Vec<super::FrozenRange>,
-    created_at: UtcMillis,
-    activations: Vec<Activation>,
+    pub group: Option<super::PolicyGroup>,
+    pub member_of: Option<ObjectId>,
+    pub failed: bool,
+    pub(super) failed_periods: Vec<super::group::FailedPeriod>,
+    pub(super) created_at: UtcMillis,
+    pub(super) activations: Vec<Activation>,
 }
 
 /// 按前序排列的树行，根节点深度为零。
@@ -101,7 +105,9 @@ impl State {
     pub fn library(&self) -> Vec<&PolicyState> {
         self.policies
             .values()
-            .filter(|policy| matches!(policy.placement, Placement::Library))
+            .filter(|policy| {
+                matches!(policy.placement, Placement::Library) && policy.member_of.is_none()
+            })
             .collect()
     }
 
@@ -110,6 +116,9 @@ impl State {
     pub fn tree(&self) -> Vec<TreeEntry<'_>> {
         let mut children: BTreeMap<Option<&ObjectId>, Vec<&PolicyState>> = BTreeMap::new();
         for policy in self.policies.values() {
+            if policy.member_of.is_some() {
+                continue;
+            }
             if let Placement::Lit { parent } = &policy.placement {
                 children.entry(parent.as_ref()).or_default().push(policy);
             }
@@ -154,6 +163,9 @@ impl State {
     /// # Errors
     /// 国策不存在或未点亮时返回错误。
     pub fn preview_extinguish(&self, object: &ObjectId) -> Result<ExtinguishPreview, Error> {
+        if self.policy(object)?.member_of.is_some() {
+            return Err(Error::InvalidGroupMembers);
+        }
         self.active_generation(object)?;
         let rows = self.tree();
         let index = rows
@@ -190,7 +202,7 @@ impl State {
 
     pub(super) fn active_generation(&self, object: &ObjectId) -> Result<u64, Error> {
         let policy = self.policy(object)?;
-        if !matches!(policy.placement, Placement::Lit { .. }) {
+        if policy.failed || !matches!(policy.placement, Placement::Lit { .. }) {
             return Err(Error::NotLit);
         }
         Ok(policy.generation)
@@ -315,6 +327,10 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
                     strength: 0,
                     last_strengthened: None,
                     frozen_ranges: Vec::new(),
+                    group: None,
+                    member_of: None,
+                    failed: false,
+                    failed_periods: Vec::new(),
                     created_at: at,
                     activations: Vec::new(),
                 },
@@ -324,6 +340,9 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             definition, status, ..
         } => {
             let policy = state.policy(object)?;
+            if policy.group.is_some() || policy.member_of.is_some() {
+                return Err(Error::InvalidGroupMembers);
+            }
             if policy.status == PolicyStatus::Archived {
                 return Err(Error::Archived);
             }
@@ -377,7 +396,9 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
                 return Err(Error::TimeOrder);
             }
             if let Some(parent) = parent
-                && (parent == object || state.active_generation(parent).is_err())
+                && (parent == object
+                    || state.active_generation(parent).is_err()
+                    || state.policy(parent)?.member_of.is_some())
             {
                 return Err(Error::InvalidParent);
             }
@@ -438,6 +459,28 @@ pub(super) fn extinguish(
             }
         }
         policy.placement = Placement::Library;
+        if let Some(group) = policy.group.clone() {
+            policy.status = PolicyStatus::Archived;
+            for member in group.members {
+                let member = state
+                    .policies
+                    .get_mut(&member)
+                    .ok_or(Error::UnknownPolicy)?;
+                member.member_of = None;
+                member.failed = false;
+                member.placement = Placement::Library;
+                if let Some(activation) = member.activations.last_mut() {
+                    activation.ended_at = Some(at);
+                }
+                for range in &mut member.frozen_ranges {
+                    if range.generation == member.generation
+                        && range.until > context.logical_day.date
+                    {
+                        range.until = context.logical_day.date.clone();
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }

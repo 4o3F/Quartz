@@ -7,6 +7,8 @@ use serde::Serialize;
 #[serde(tag = "op", content = "body")]
 pub(crate) enum WriteRequest {
     Create(wire::PolicyCreateRequest),
+    GroupCreate(wire::PolicyGroupCreateRequest),
+    GroupRelightMember(wire::PolicyGroupRelightMemberRequest),
     Update(wire::PolicyUpdateRequest),
     Archive(wire::PolicyArchiveRequest),
     Strengthen(wire::PolicyStrengthenRequest),
@@ -22,6 +24,10 @@ impl WriteRequest {
         body: serde_json::Value,
     ) -> Result<Self, wire::ProtocolError> {
         match op {
+            wire::Op::PolicyGroupCreate => serde_json::from_value(body).map(Self::GroupCreate),
+            wire::Op::PolicyGroupRelightMember => {
+                serde_json::from_value(body).map(Self::GroupRelightMember)
+            }
             wire::Op::PolicyCreate => serde_json::from_value(body).map(Self::Create),
             wire::Op::PolicyUpdate => serde_json::from_value(body).map(Self::Update),
             wire::Op::PolicyArchive => serde_json::from_value(body).map(Self::Archive),
@@ -37,6 +43,8 @@ impl WriteRequest {
     }
     pub(crate) fn identity(&self) -> (&wire::SelfregRequestUuid, wire::SelfregVersion) {
         match self {
+            Self::GroupCreate(r) => (&r.request_uuid, r.expected_version),
+            Self::GroupRelightMember(r) => (&r.request_uuid, r.expected_version),
             Self::Create(r) => (&r.request_uuid, r.expected_version),
             Self::Update(r) => (&r.request_uuid, r.expected_version),
             Self::Archive(r) => (&r.request_uuid, r.expected_version),

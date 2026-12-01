@@ -1224,3 +1224,330 @@ fn strength_definition_validation_and_non_strengthenable_rejection() {
         Err(Error::NotStrengthenable)
     );
 }
+
+fn grouped(tolerance: u64) -> Harness {
+    let mut h = Harness::default();
+    h.create(1);
+    h.create(2);
+    h.user(
+        UserAction::GroupCreate {
+            definition: definition(10),
+            members: vec![object(1), object(2)],
+            tolerance,
+            parent: None,
+        },
+        &context(0, 10),
+    );
+    h
+}
+
+#[test]
+fn group_tolerance_boundary_and_extinguish_preserve_member_days() {
+    let mut h = grouped(1);
+    h.user(
+        UserAction::Settle {
+            policy: object(2),
+            day: context(0, 0).logical_day,
+            decision: SettlementDecision::Satisfied,
+        },
+        &context(0, 20),
+    );
+    let events = h.user(
+        UserAction::Settle {
+            policy: object(1),
+            day: context(0, 0).logical_day,
+            decision: SettlementDecision::Unsatisfied {
+                action: UnmetAction::Keep,
+            },
+        },
+        &context(0, 30),
+    );
+    assert!(matches!(events[0], Event::PolicyGroupMemberFailed { .. }));
+    assert_eq!(
+        h.state
+            .group_result(&object(10), &context(0, 0).logical_day),
+        Ok(SettlementResult::Satisfied)
+    );
+    h.user(
+        UserAction::Settle {
+            policy: object(10),
+            day: context(0, 0).logical_day,
+            decision: SettlementDecision::Satisfied,
+        },
+        &context(0, 40),
+    );
+    assert_eq!(
+        h.state
+            .policy(&object(10))
+            .expect("valid group state")
+            .internalized_days,
+        1
+    );
+    h.user(
+        UserAction::Settle {
+            policy: object(2),
+            day: context(1, 0).logical_day,
+            decision: SettlementDecision::Unsatisfied {
+                action: UnmetAction::Keep,
+            },
+        },
+        &context(1, 20),
+    );
+    assert_eq!(
+        h.state
+            .group_result(&object(10), &context(1, 0).logical_day),
+        Ok(SettlementResult::Unsatisfied)
+    );
+    assert_eq!(
+        h.state
+            .preview_extinguish(&object(10))
+            .expect("valid group state")
+            .policies,
+        vec![object(10)]
+    );
+    h.user(
+        UserAction::Settle {
+            policy: object(10),
+            day: context(1, 0).logical_day,
+            decision: SettlementDecision::Unsatisfied {
+                action: UnmetAction::Extinguish,
+            },
+        },
+        &context(1, 40),
+    );
+    assert_eq!(
+        h.state
+            .policy(&object(10))
+            .expect("valid group state")
+            .status,
+        PolicyStatus::Archived
+    );
+    assert_eq!(
+        h.state
+            .policy(&object(2))
+            .expect("valid group state")
+            .internalized_days,
+        1
+    );
+    assert!(
+        h.state
+            .policy(&object(2))
+            .expect("valid group state")
+            .member_of
+            .is_none()
+    );
+    assert_eq!(replay(&h.events).expect("valid group state"), h.state);
+}
+
+#[test]
+fn group_relight_consumes_daily_join_and_failed_members_gain_no_days() {
+    let mut h = grouped(0);
+    assert_eq!(h.state.tree().len(), 1);
+    assert!(h.state.library().is_empty());
+    h.user(
+        UserAction::Settle {
+            policy: object(1),
+            day: context(0, 0).logical_day,
+            decision: SettlementDecision::Unsatisfied {
+                action: UnmetAction::Keep,
+            },
+        },
+        &context(0, 20),
+    );
+    let command = h.command(UserAction::GroupRelightMember {
+        group: object(10),
+        member: object(1),
+    });
+    assert_eq!(
+        decide(&h.state, &command, &context(0, 30)),
+        Err(Error::DailyLightLimit)
+    );
+    let command = h.command(UserAction::Settle {
+        policy: object(1),
+        day: context(1, 0).logical_day,
+        decision: SettlementDecision::Satisfied,
+    });
+    assert_eq!(
+        decide(&h.state, &command, &context(1, 20)),
+        Err(Error::GroupMemberFailed)
+    );
+    h.user(
+        UserAction::GroupRelightMember {
+            group: object(10),
+            member: object(1),
+        },
+        &context(1, 30),
+    );
+    assert!(
+        h.state
+            .lit_today(&context(1, 30))
+            .expect("valid group state")
+    );
+    assert!(
+        !h.state
+            .policy(&object(1))
+            .expect("valid group state")
+            .failed
+    );
+    assert_eq!(replay(&h.events).expect("valid group state"), h.state);
+}
+
+#[test]
+fn group_validates_members_and_tolerance() {
+    let mut h = Harness::default();
+    h.create(1);
+    h.create(2);
+    for (members, tolerance, expected) in [
+        (vec![object(1)], 0, Error::InvalidGroupMembers),
+        (vec![object(1), object(1)], 0, Error::InvalidGroupMembers),
+        (vec![object(1), object(2)], 2, Error::InvalidGroupTolerance),
+    ] {
+        let command = h.command(UserAction::GroupCreate {
+            definition: definition(10),
+            members,
+            tolerance,
+            parent: None,
+        });
+        assert_eq!(decide(&h.state, &command, &context(0, 20)), Err(expected));
+    }
+}
+
+#[test]
+fn group_frozen_and_strengthened_members_keep_existing_protection() {
+    let mut h = Harness::default();
+    let mut policy = definition(1);
+    policy.strengthenable = Some("每级提前十分钟".into());
+    h.user(UserAction::Create(policy), &context(0, 0));
+    h.create(2);
+    h.user(
+        UserAction::GroupCreate {
+            definition: definition(10),
+            members: vec![object(1), object(2)],
+            tolerance: 0,
+            parent: None,
+        },
+        &context(0, 10),
+    );
+    h.user(
+        UserAction::Settle {
+            policy: object(1),
+            day: context(0, 0).logical_day,
+            decision: SettlementDecision::Satisfied,
+        },
+        &context(0, 20),
+    );
+    h.user(UserAction::Strengthen(object(1)), &context(1, 10));
+    h.user(
+        UserAction::Freeze {
+            policy: object(2),
+            from: context(1, 0).logical_day.date.clone(),
+            until: context(1, 0).logical_day.date.clone(),
+            reason: "出差".into(),
+        },
+        &context(1, 20),
+    );
+    let events = h.user(
+        UserAction::Settle {
+            policy: object(1),
+            day: context(1, 0).logical_day,
+            decision: SettlementDecision::Unsatisfied {
+                action: UnmetAction::Keep,
+            },
+        },
+        &context(1, 30),
+    );
+    assert!(matches!(events[0], Event::PolicyStrengthReset { .. }));
+    assert!(
+        !h.state
+            .policy(&object(1))
+            .expect("valid group state")
+            .failed
+    );
+    assert_eq!(
+        h.state
+            .group_result(&object(10), &context(1, 0).logical_day),
+        Ok(SettlementResult::Satisfied)
+    );
+    assert_eq!(replay(&h.events).expect("valid group state"), h.state);
+}
+
+#[test]
+fn group_keeps_children_at_tolerance_and_archives_on_subtree_extinguish() {
+    let mut h = grouped(1);
+    h.create(3);
+    h.light(3, Some(10), 1);
+    h.user(
+        UserAction::Settle {
+            policy: object(1),
+            day: context(1, 0).logical_day,
+            decision: SettlementDecision::Unsatisfied {
+                action: UnmetAction::Keep,
+            },
+        },
+        &context(1, 20),
+    );
+    assert!(matches!(
+        h.state.policy(&object(3)).expect("child").placement,
+        Placement::Lit { .. }
+    ));
+    assert_eq!(
+        h.state
+            .preview_extinguish(&object(10))
+            .expect("preview")
+            .policies,
+        vec![object(10), object(3)]
+    );
+    let preview = h.state.preview_extinguish(&object(10)).expect("preview");
+    h.user(UserAction::Extinguish(preview), &context(1, 30));
+    for id in [1, 2, 3] {
+        assert_eq!(
+            h.state
+                .policy(&object(id))
+                .expect("returned policy")
+                .placement,
+            Placement::Library
+        );
+    }
+    assert_eq!(replay(&h.events).expect("replay"), h.state);
+}
+
+#[test]
+fn relighting_does_not_allow_backfilling_failed_days() {
+    let mut h = grouped(1);
+    h.user(
+        UserAction::Settle {
+            policy: object(1),
+            day: context(0, 0).logical_day,
+            decision: SettlementDecision::Unsatisfied {
+                action: UnmetAction::Keep,
+            },
+        },
+        &context(0, 20),
+    );
+    h.user(
+        UserAction::GroupRelightMember {
+            group: object(10),
+            member: object(1),
+        },
+        &context(2, 20),
+    );
+    let command = h.command(UserAction::Settle {
+        policy: object(1),
+        day: context(1, 0).logical_day,
+        decision: SettlementDecision::Satisfied,
+    });
+    assert_eq!(
+        decide(&h.state, &command, &context(2, 30)),
+        Err(Error::GroupMemberFailed)
+    );
+    h.user(
+        UserAction::Settle {
+            policy: object(1),
+            day: context(2, 0).logical_day,
+            decision: SettlementDecision::Satisfied,
+        },
+        &context(2, 40),
+    );
+    assert_eq!(h.state.internalized_days(&object(1)), Ok(1));
+    assert_eq!(replay(&h.events).expect("replay"), h.state);
+}

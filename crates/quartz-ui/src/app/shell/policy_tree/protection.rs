@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 impl AppShell {
-    fn policy_date(&self) -> String {
+    pub(super) fn policy_date(&self) -> String {
         self.selfreg
             .snapshot
             .as_ref()
@@ -34,6 +34,9 @@ impl AppShell {
                     &[Arg::Count.with(&policy.strength.to_string())],
                 ),
             ));
+        }
+        if policy.group.is_some() {
+            chips = chips.child(ui.chip(ChipTone::Neutral, self.group_caption(policy)));
         }
         let date = self.policy_date();
         if let Some(range) = policy
@@ -83,6 +86,9 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Vec<crate::app::widgets::Button> {
         let mut actions = Vec::new();
+        if policy.group.is_some() {
+            return actions;
+        }
         if policy.definition.strengthenable.is_some() {
             let reason = self.policy_strength_disabled_reason(policy);
             let id = policy.definition.id.clone();

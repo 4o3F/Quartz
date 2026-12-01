@@ -74,7 +74,7 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 | 规则与分类 | `rules`、`rule-editor`、`rule-editor-preview`、`rule-import`、`rules-conflict`、`rules-load-failed`、`rules-detail-failed`、`rules-categories`、`rules-category-edit`、`unclassified`、`progress` |
 | 设置 | `settings`、`settings-saving`、`settings-item-failed`、`settings-shorten-confirm`、`settings-selfreg`、`settings-hotkey-recording`、`settings-hotkey-failed`、`settings-add-source`、`settings-source-secret`、`settings-data`、`settings-delete-confirm`、`settings-load-failed` |
 | 专注与裁决 | `selfreg`、`selfreg-*` 与 `ruling-*`，共 24 个场景 |
-| 国策 | `policy`、`policy-not-lit`、`policy-settle`、`policy-settle-early`、`policy-extinguish`、`policy-extinguish-expired`、`policy-form`、`policy-empty` |
+| 国策 | `policy`、`policy-strengthen`、`policy-frozen`、`policy-group`、`policy-group-over`、`policy-group-create`、`policy-not-lit`、`policy-settle`、`policy-settle-early`、`policy-extinguish`、`policy-extinguish-expired`、`policy-form`、`policy-empty` |
 | 连接与故障 | `connecting`、`core-starting`、八个设计故障、身份／握手／响应／界面附加故障，以及 `query-failed` |
 
 `QUARTZ_PREVIEW_SCROLL_Y=<逻辑像素>` 设置初始纵向滚动位置，默认 0；它作用于主内容、组件和模板预览，超出范围时由滚动容器限制。其他参数支持主题、语言、窗口尺寸、文字缩放、Mica 回退与高对比度。
@@ -106,7 +106,7 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 | Rules 错误码 | 展示 `core_unavailable`、`ruleset_read_failed` | InfoBar 显示实际请求错误码，如 `connection_error`、`invalid_response` | 保留核心与连接层现有诊断信息 |
 | 链与预约保存 | 一个保存按钮提交两份定义 | 依次提交链定义和预约定义；第二步失败时保留表单及已创建对象，允许重试 | 核心接口分别接收链和预约定义，没有跨对象事务 |
 | 实时情况说明 | 自然语言描述任务经过与已有判例 | 保留现有规则格式、证据字段和判例导出；brief 预览提供设计稿中的文字 | 现有复制内容包含规则格式入口，需保留已有导出行为 |
-| 冻结、强化与分组 | 任务要求保留这些标记和操作 | 已接入强化等级、每日强化、冻结区间、提前解冻及结算标记 | 国策组待后续实现 |
+| 冻结、强化与分组 | 任务要求保留这些标记和操作 | 已接入强化、冻结、国策组容错、成员失败与重新点亮及组熄灭预览 | 无 |
 | 编辑与选择根节点 | 设计中的详情没有独立编辑或根节点按钮 | 点击详情标题或国策库名称进入编辑；树节点右键菜单提供编辑、选择父节点和根节点操作 | 保留现有操作入口，同时保持常态布局与设计一致 |
 | 说明字数 | 样例固定显示 `19 / 500` | 按说明实际字符数计算，中文样例为 `23 / 500` | 输入变化和中英文切换后保持计数准确 |
 | 今日未点亮样例 | `notLit` 复用的静态树仍含“今日点亮”标记 | 该场景隐藏今日点亮标记，启用国策库的“加入树” | 按任务中“今日未点亮”的状态定义展示 |
@@ -139,6 +139,6 @@ cargo.exe build -j 1 -p quartz-ui --example preview --target-dir target/windows
 deno.exe run -A scripts/preview-smoke.ts
 ```
 
-默认功能编译与 Clippy 无警告，382 项界面测试、12 项翻译测试、68 项协议测试和 74 项定向核心测试通过；预览构建与 46/46 个离屏场景通过，`git diff --check` 通过。`scripts/preview-smoke.ts` 默认检查 46 个离屏场景，每个运行八秒并检查存活及标准错误；可传入场景名定向运行。离屏预览使用模拟数据，不打开可见窗口，不访问用户 Quartz 数据目录。
+默认功能编译与 Clippy 无警告，384 项界面测试、12 项翻译测试、82 项协议单元测试和 2 项协议文档测试通过；核心定向检查分别通过 162 项自控相关测试、23 项国策相关测试及 37 项存储测试。预览构建与 51/51 个离屏场景通过，`git diff --check` 通过。`scripts/preview-smoke.ts` 默认检查 51 个离屏场景，每个运行八秒并检查存活及标准错误；可传入场景名定向运行。离屏预览使用模拟数据，不打开可见窗口，不访问用户 Quartz 数据目录。
 
 死代码核查使用 `cargo.exe rustc -j 1 -p quartz-ui --lib --target-dir target/windows -- -W dead_code -W unused`，并检索 `pub(crate)` 项、图标宏和翻译键的调用。阶段 8 删除未调用的 `Link::policy_archive`、未读取的 `PoliciesPage::review` 和两处过期的模块级死代码警告压制；删除 115 个无引用翻译键（两种语言共 464 行），旧 Tag／Minus 图标的 6 个 SVG（18 行）、清单条目（42 行）及注册与测试引用（3 行）。Rust 源码共删除 10 行，清理合计删除 534 行。动态翻译键、预览与测试使用的组件保留。

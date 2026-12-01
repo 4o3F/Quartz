@@ -155,9 +155,30 @@ pub(super) fn decide(
     let mut metadata = metadata(state, policy, command, context)?;
     metadata.generation = state.generation_on(policy, day)?;
     check_open(state, policy, day)?;
+    if state.member_failed_on(policy, day)? {
+        return Err(Error::GroupMemberFailed);
+    }
     if state.policy(policy)?.frozen_on(&day.date) {
         return Err(Error::Frozen);
     }
+    let derived;
+    let decision = if state.policy(policy)?.group.is_some() {
+        let result = state.group_result(policy, day)?;
+        derived = match result {
+            SettlementResult::Satisfied => SettlementDecision::Satisfied,
+            SettlementResult::Unsatisfied => SettlementDecision::Unsatisfied {
+                action: if let SettlementDecision::Unsatisfied { action } = decision {
+                    *action
+                } else {
+                    UnmetAction::Keep
+                },
+            },
+            SettlementResult::Pending => return Err(Error::GroupSettlementPending),
+        };
+        &derived
+    } else {
+        decision
+    };
     match decision {
         SettlementDecision::Pending => Ok(Event::SettlementDeferred {
             metadata,
@@ -180,6 +201,13 @@ pub(super) fn decide(
                 return Ok(Event::PolicyStrengthReset {
                     metadata,
                     day: day.clone(),
+                });
+            }
+            if let Some(group) = &current.member_of {
+                return Ok(Event::PolicyGroupMemberFailed {
+                    metadata,
+                    day: day.clone(),
+                    group: group.clone(),
                 });
             }
             let extinguished = match action {
@@ -241,6 +269,14 @@ pub(super) fn signal_event(
 }
 
 pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
+    apply_result(state, event, false)
+}
+
+pub(super) fn apply_member_failure(state: &mut State, event: &Event) -> Result<(), Error> {
+    apply_result(state, event, true)
+}
+
+fn apply_result(state: &mut State, event: &Event, member_failure: bool) -> Result<(), Error> {
     let metadata = event.metadata();
     let object = &metadata.object;
     let day = match event {
@@ -261,8 +297,29 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
         return Err(Error::StaleActivation);
     }
     check_open(state, object, day)?;
+    if state.member_failed_on(object, day)? {
+        return Err(Error::GroupMemberFailed);
+    }
+    if policy.group.is_some() && !matches!(event, Event::EvidenceRecorded { .. }) {
+        let expected = state.group_result(object, day)?;
+        if !matches!(event, Event::PolicySettled { result, .. } if *result == expected) {
+            return Err(Error::InvalidSettlement);
+        }
+    }
     if !matches!(event, Event::EvidenceRecorded { .. }) && policy.frozen_on(&day.date) {
         return Err(Error::Frozen);
+    }
+    if !member_failure
+        && policy.member_of.is_some()
+        && matches!(
+            event,
+            Event::PolicySettled {
+                result: SettlementResult::Unsatisfied,
+                ..
+            }
+        )
+    {
+        return Err(Error::InvalidEvent);
     }
     let key = (object.clone(), day.date.clone());
     match event {

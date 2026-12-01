@@ -496,6 +496,25 @@ pub(super) fn policy(
         last_strengthened: value.last_strengthened.clone(),
         frozen_ranges: convert(&value.frozen_ranges)?,
         latest_satisfied: state.latest_satisfied(&value.definition.id),
+        member_of: value.member_of.as_ref().map(object).transpose()?,
+        failed: value.failed,
+        group: value
+            .group
+            .as_ref()
+            .map(|group| {
+                Ok(wire::PolicyGroupView {
+                    tolerance: group.tolerance,
+                    members: group
+                        .members
+                        .iter()
+                        .map(|id| {
+                            let member = state.policy(id).map_err(super::internal)?;
+                            policy(state, member)
+                        })
+                        .collect::<Result<_, wire::ProtocolError>>()?,
+                })
+            })
+            .transpose()?,
     })
 }
 pub(super) fn result(value: rsip::SettlementResult) -> wire::PolicyCheckResult {
@@ -702,6 +721,7 @@ pub(super) fn history(
                 (
                     policy_day(match event {
                         rsip::Event::EvidenceRecorded { day: Some(day), .. }
+                        | rsip::Event::PolicyGroupMemberFailed { day, .. }
                         | rsip::Event::PolicyStrengthReset { day, .. }
                         | rsip::Event::PolicySettled { day, .. }
                         | rsip::Event::SettlementDeferred { day, .. } => day,

@@ -1151,6 +1151,12 @@ fn selfreg_migration_preserves_existing_rule_sets_and_versions() {
         ))
     })
     .expect("policy protection migration");
+    conn.transaction::<_, diesel::result::Error, _>(|conn| {
+        conn.batch_execute(include_str!(
+            "../../migrations/20261130010000_policy_groups/up.sql"
+        ))
+    })
+    .expect("policy group migration");
     let rule = schema::rule_sets::table
         .select(rows::RuleSetsRow::as_select())
         .first::<rows::RuleSetsRow>(&mut conn)
@@ -1273,7 +1279,10 @@ fn selfreg_precedent_ownership_is_unique_per_chain_generation() {
 
 #[test]
 fn selfreg_policy_day_indexes_reject_duplicates_and_invalid_dates() {
-    use enums::ProtocolEventKind::{PolicyLit, PolicySettled};
+    use enums::ProtocolEventKind::{
+        PolicyGroupCreated, PolicyGroupMemberFailed, PolicyGroupMemberRelit, PolicyLit,
+        PolicySettled,
+    };
     let mut conn = protocol_fixture();
     let first = protocol_event(1, 3, PolicyLit, Some("2026-11-28"));
     diesel::insert_into(schema::protocol_events::table)
@@ -1283,6 +1292,10 @@ fn selfreg_policy_day_indexes_reject_duplicates_and_invalid_dates() {
     for event in [
         protocol_event(2, 4, PolicyLit, Some("2026-11-28")),
         protocol_event(2, 4, PolicyLit, None),
+        protocol_event(2, 4, PolicyGroupCreated, Some("2026-11-28")),
+        protocol_event(2, 4, PolicyGroupMemberRelit, Some("2026-11-28")),
+        protocol_event(2, 4, PolicyGroupCreated, None),
+        protocol_event(2, 4, PolicyGroupMemberFailed, None),
         protocol_event(2, 4, PolicySettled, None),
         protocol_event(2, 4, PolicyLit, Some("2026-02-30")),
         protocol_event(2, 4, PolicyLit, Some("2026-13-01")),
@@ -1313,6 +1326,18 @@ fn selfreg_policy_day_indexes_reject_duplicates_and_invalid_dates() {
             .execute(&mut conn)
             .is_err(),
         "single settlement per policy per day"
+    );
+    assert!(
+        diesel::insert_into(schema::protocol_events::table)
+            .values(protocol_event(
+                5,
+                3,
+                PolicyGroupMemberFailed,
+                Some("2026-11-28")
+            ))
+            .execute(&mut conn)
+            .is_err(),
+        "member failure shares the final settlement index"
     );
     let events = schema::protocol_events::table
         .order(schema::protocol_events::id)

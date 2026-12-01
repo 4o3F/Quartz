@@ -39,6 +39,9 @@ impl MigrationSource<Sqlite> for Migrations {
                     "20261130000000" => {
                         include_str!("../../migrations/20261130000000_policy_protection/up.sql")
                     }
+                    "20261130010000" => {
+                        include_str!("../../migrations/20261130010000_policy_groups/up.sql")
+                    }
                     _ => return Err(ApplyMigrationError::UnregisteredSql.into()),
                 };
                 let migration: Box<dyn Migration<Sqlite>> =

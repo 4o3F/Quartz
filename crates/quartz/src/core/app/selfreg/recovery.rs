@@ -99,9 +99,10 @@ pub(super) fn replay(
                 ctdp::Event::ChainCreated { metadata, .. }
                 | ctdp::Event::ReservationCreated { metadata, .. },
             ) => Some(metadata.object.clone()),
-            Event::Rsip(rsip::Event::PolicyCreated { metadata, .. }) => {
-                Some(metadata.object.clone())
-            }
+            Event::Rsip(
+                rsip::Event::PolicyCreated { metadata, .. }
+                | rsip::Event::PolicyGroupCreated { metadata, .. },
+            ) => Some(metadata.object.clone()),
             _ => None,
         })
         .collect();

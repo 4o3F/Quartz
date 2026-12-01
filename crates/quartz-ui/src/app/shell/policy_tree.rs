@@ -1,4 +1,6 @@
 mod form;
+mod group;
+mod group_detail;
 mod panel;
 mod protection;
 mod render;
@@ -35,6 +37,9 @@ impl AppShell {
             else {
                 return;
             };
+            if policy.group.is_some() || policy.member_of.is_some() {
+                return;
+            }
             let Ok(definition) = selfreg::decode(&policy.definition) else {
                 return;
             };

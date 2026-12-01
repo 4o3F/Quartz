@@ -71,6 +71,8 @@ requests! {
     policy_review:PolicyReviewRequest,
     policy_create:PolicyCreateRequest,
     policy_update:PolicyUpdateRequest,
+    policy_group_create:PolicyGroupCreateRequest,
+    policy_group_relight_member:PolicyGroupRelightMemberRequest,
     policy_strengthen:PolicyStrengthenRequest,
     policy_freeze:PolicyFreezeRequest,
     policy_unfreeze:PolicyUnfreezeRequest,

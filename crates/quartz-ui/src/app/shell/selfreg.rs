@@ -36,6 +36,7 @@ pub(super) enum FocusAction {
 }
 #[derive(Debug)]
 pub(super) enum PolicyPanel {
+    GroupCreate,
     Freeze(wire::ProtocolObjectId),
     Extinguish(wire::ProtocolObjectId),
     Settle(wire::ProtocolObjectId),
@@ -50,6 +51,12 @@ pub(super) struct View {
     #[cfg(feature = "preview")]
     pub policy_preview_state: Option<crate::app::preview::PolicyPreviewState>,
     pub settlement_extinguish: bool,
+    pub pending_group_extinguish: Option<wire::ProtocolObjectId>,
+    pub group_name: String,
+    pub group_name_input: Option<Entity<InputState>>,
+    pub group_members: BTreeSet<wire::ProtocolObjectId>,
+    pub group_tolerance: u64,
+    pub group_expanded: BTreeSet<wire::ProtocolObjectId>,
     pub freeze_until: String,
     pub freeze_reason: String,
     pub freeze_until_input: Option<Entity<InputState>>,
@@ -125,6 +132,8 @@ pub(super) enum Write {
     PolicyCreate(wire::PolicyCreateRequest),
     PolicyUpdate(wire::PolicyUpdateRequest),
     Strengthen(wire::PolicyStrengthenRequest),
+    GroupCreate(wire::PolicyGroupCreateRequest),
+    GroupRelightMember(wire::PolicyGroupRelightMemberRequest),
     Freeze(wire::PolicyFreezeRequest),
     Unfreeze(wire::PolicyUnfreezeRequest),
     Light(wire::PolicyLightRequest),
@@ -145,6 +154,8 @@ impl Write {
             Self::Report(r) => link.focus_report(r).await.map(|r| r.receipt),
             Self::PolicyCreate(r) => link.policy_create(r).await,
             Self::PolicyUpdate(r) => link.policy_update(r).await,
+            Self::GroupCreate(r) => link.policy_group_create(r).await,
+            Self::GroupRelightMember(r) => link.policy_group_relight_member(r).await,
             Self::Strengthen(r) => link.policy_strengthen(r).await,
             Self::Freeze(r) => link.policy_freeze(r).await,
             Self::Unfreeze(r) => link.policy_unfreeze(r).await,
@@ -160,6 +171,7 @@ impl Write {
                 wire::FocusDefinition::Reservation { definition } => definition.id.clone(),
             }),
             Self::PolicyCreate(r) => Some(r.definition.id.clone()),
+            Self::GroupCreate(r) => Some(r.object.clone()),
             _ => None,
         }
     }
@@ -196,6 +208,7 @@ impl<F> AppShell<F> {
         }
         self.selfreg_view.instance = Some(snapshot.instance_id.clone());
         self.selfreg_view.policies = PoliciesPage::default();
+        self.selfreg_view.pending_group_extinguish = None;
         self.selfreg_view.loaded_version = None;
         self.selfreg_view.loading = false;
         self.selfreg_view.busy = false;
@@ -545,6 +558,13 @@ impl AppShell {
                     if this.page == Page::SelfReg {
                         this.open_selfreg_page(cx);
                     }
+                }
+                if this.page == Page::SelfReg
+                    && this.selfreg_write_ready()
+                    && this.selfreg_view.error.is_none()
+                    && let Some(group) = this.selfreg_view.pending_group_extinguish.take()
+                {
+                    this.preview_extinguish(group, cx);
                 }
                 cx.notify();
             });
