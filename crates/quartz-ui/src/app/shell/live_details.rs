@@ -326,8 +326,14 @@ impl AppShell {
             },
             None,
             Some(
-                ui.icon(header_icon, Density::Standard, ui.palette.text_primary)
-                    .into_any_element(),
+                self.application_icon(
+                    ui,
+                    panel.request.app(),
+                    header_icon,
+                    Density::Standard,
+                    ui.palette.text_primary,
+                )
+                .into_any_element(),
             ),
             None,
             ui.icon_button(

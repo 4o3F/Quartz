@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 /// Permission families matching operation prefixes in 04 §5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OpFamily {
+    /// The UI-only `app` operation family.
+    App,
     /// The `hello` operation family.
     Hello,
     /// The `subscribe` operation family.
@@ -72,6 +74,9 @@ pub enum Op {
     /// UI reports that its last window has closed.
     #[serde(rename = "ui.hidden")]
     UiHidden,
+    /// Requests an application icon lazily.
+    #[serde(rename = "app.icon")]
+    AppIcon,
     /// The `query.facts` request.
     #[serde(rename = "query.facts")]
     QueryFacts,
@@ -372,6 +377,7 @@ impl Op {
             | Self::SignalSourcesUpdate
             | Self::SignalSourcesRotate
             | Self::SignalSourcesDelete => OpFamily::SignalSources,
+            Self::AppIcon => OpFamily::App,
             Self::Unknown => OpFamily::Unknown,
         }
     }

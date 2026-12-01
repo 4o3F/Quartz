@@ -396,11 +396,16 @@ impl AppShell {
                     .items_center()
                     .gap(space.s)
                     .ml(space.xs)
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .child(ui.icon(icon, Density::Compact, icon_color)),
-                    )
+                    .child(div().flex_shrink_0().child(self.application_icon(
+                        ui,
+                        match row.key {
+                            RankKey::App(app) => self.day.protocol_app(app),
+                            _ => None,
+                        },
+                        icon,
+                        Density::Compact,
+                        icon_color,
+                    )))
                     .child(name_column),
             )
             .child(

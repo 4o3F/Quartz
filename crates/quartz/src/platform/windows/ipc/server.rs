@@ -1114,6 +1114,7 @@ mod tests {
                     crate::ipc::browser::BrowserCapturePort::noop(),
                 ),
                 services: Services {
+                    icons: crate::app_icons::IconPort::unavailable(),
                     summary: None,
                     timed: crate::ipc::TimedPolicyPort::unavailable(),
                     queries: channel.port,

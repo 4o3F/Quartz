@@ -94,6 +94,10 @@ pub(crate) struct ConnectionSession {
 }
 #[derive(Debug)]
 pub(crate) enum Action {
+    Icon {
+        id: RequestId,
+        request: quartz_protocol::AppIconRequest,
+    },
     Reply(Response),
     Hidden {
         id: RequestId,
@@ -316,6 +320,12 @@ impl ConnectionSession {
                     return Action::error(Some(id), ErrorKind::Forbidden);
                 }
                 match request.op {
+                    Op::AppIcon => match serde_json::from_value::<quartz_protocol::AppIconRequest>(
+                        request.body,
+                    ) {
+                        Ok(request) if request.app_id.0 > 0 => Action::Icon { id, request },
+                        _ => Action::error(Some(id), ErrorKind::BadRequest),
+                    },
                     Op::TrackingPause
                     | Op::TrackingResume
                     | Op::TrackingKeepAlive

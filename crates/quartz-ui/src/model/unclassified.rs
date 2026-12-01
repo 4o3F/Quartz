@@ -80,6 +80,7 @@ pub(crate) enum UnclassifiedEntityKind {
 /// One sorted row in the unclassified queue.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct UnclassifiedRow {
+    pub(crate) app_id: Option<wire::ApplicationId>,
     pub(crate) kind: UnclassifiedEntityKind,
     pub(crate) label: UnclassifiedEntityLabel,
     pub(crate) secondary: Option<String>,
@@ -103,6 +104,10 @@ impl UnclassifiedRow {
     /// fields exactly as returned.
     #[must_use]
     pub(crate) fn from_protocol(item: wire::UnclassifiedItem) -> Self {
+        let app_id = match &item.entity {
+            wire::WorkEntity::App { id, .. } => Some(*id),
+            wire::WorkEntity::Document { .. } => None,
+        };
         let prefill = prefill_from_work_entity(&item.entity);
         let (kind, label, secondary) = match item.entity {
             wire::WorkEntity::App {
@@ -162,6 +167,7 @@ impl UnclassifiedRow {
         };
 
         Self {
+            app_id,
             kind,
             label,
             secondary,
@@ -671,10 +677,12 @@ mod tests {
             first.label,
             UnclassifiedEntityLabel::Visible("Editor".to_owned())
         );
+        assert_eq!(first.app_id, Some(ApplicationId(2)));
         assert_eq!(first.secondary.as_deref(), Some("editor.exe"));
         assert!(first.prefill.is_some());
 
         let second = list.items.get(1).expect("second row");
+        assert_eq!(second.app_id, None);
         assert_eq!(second.kind, UnclassifiedEntityKind::Document);
         assert_eq!(
             second.label,

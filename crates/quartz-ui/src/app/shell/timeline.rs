@@ -1020,7 +1020,9 @@ impl AppShell {
                     .gap(ui.metrics.space.s)
                     .ramp(ui, Ramp::Caption)
                     .text_color(palette.text_secondary)
-                    .child(div().flex_shrink_0().child(ui.icon(
+                    .child(div().flex_shrink_0().child(self.application_icon(
+                        ui,
+                        self.day.protocol_app(app.id),
                         app.glyph.into(),
                         Density::Compact,
                         palette.text_secondary,
@@ -2046,7 +2048,13 @@ impl AppShell {
                     .flex()
                     .items_center()
                     .gap(ui.metrics.space.s)
-                    .child(ui.icon(app.glyph.into(), Density::Compact, p.text_primary))
+                    .child(self.application_icon(
+                        ui,
+                        self.day.protocol_app(app.id),
+                        app.glyph.into(),
+                        Density::Compact,
+                        p.text_primary,
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -2302,6 +2310,7 @@ pub(super) mod tests {
             text_scale::{LiveTextScale, TextScaleSource},
         };
         AppShell {
+            app_icons: Default::default(),
             live: None,
             #[cfg(feature = "preview")]
             preview: None,

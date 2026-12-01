@@ -2,6 +2,7 @@
 
 mod adjudicate_panel;
 mod annotation_editor;
+mod app_icons;
 mod calendar;
 mod charts;
 mod details;
@@ -278,6 +279,7 @@ pub(super) enum InputSyncState {
 /// Root view of the main window; headless controller tests supply unit focus handles.
 #[derive(Debug)]
 pub(crate) struct AppShell<Focus = FocusHandle> {
+    app_icons: app_icons::AppIcons,
     live: Option<live::LivePage>,
     #[cfg(feature = "preview")]
     preview: Option<preview::PreviewDay>,
@@ -423,6 +425,7 @@ impl AppShell {
             .details
             .and_then(|subject| open_details(&init.day, subject));
         Self {
+            app_icons: Default::default(),
             live: None,
             #[cfg(feature = "preview")]
             preview: None,
@@ -764,6 +767,7 @@ fn open_details(day: &Day, subject: DetailsSubject) -> Option<OpenDetails> {
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.bind_icon_view(cx);
         self.sync_rule_editor_inputs_if_needed(window, cx);
         self.sync_rule_import_input_if_needed(window, cx);
         self.sync_unclassified_search_input_if_needed(window, cx);

@@ -558,7 +558,13 @@ impl AppShell {
                     .gap(space.s)
                     .flex_1()
                     .min_w(px(0.))
-                    .child(ui.icon(icon, Density::Standard, palette.text_secondary))
+                    .child(self.application_icon(
+                        ui,
+                        if hidden { None } else { row.app_id },
+                        icon,
+                        Density::Standard,
+                        palette.text_secondary,
+                    ))
                     .child(
                         div()
                             .flex()

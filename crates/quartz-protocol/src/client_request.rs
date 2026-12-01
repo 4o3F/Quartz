@@ -47,6 +47,7 @@ macro_rules! requests {
     )*};
 }
 requests! {
+    crate::AppIconRequest => AppIcon => crate::AppIconResponse,
     crate::RulesPreviewRequest => RulesPreview => crate::RulesPreviewResponse,
     crate::RulesTextValidateRequest => RulesTextValidate => crate::RulesTextValidateResponse,
     crate::RulesTextExportRequest => RulesTextExport => crate::RulesTextExportResponse,

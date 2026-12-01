@@ -48,6 +48,7 @@ impl Fixture {
             name: name.clone(),
             timeouts,
             services: crate::ipc::Services {
+                icons: crate::app_icons::IconPort::unavailable(),
                 summary: None,
                 timed: crate::ipc::TimedPolicyPort::unavailable(),
                 queries: query_port.unwrap_or_else(|| database.port.clone()),
@@ -320,6 +321,7 @@ fn first_instance_refuses_an_occupied_name() {
         name: fixture.name.clone(),
         timeouts: server::ConnectionTimeouts::default(),
         services: crate::ipc::Services {
+            icons: crate::app_icons::IconPort::unavailable(),
             summary: None,
             timed: crate::ipc::TimedPolicyPort::unavailable(),
             queries: fixture.database.port.clone(),
@@ -589,6 +591,7 @@ impl SlowClientRun {
             name: name.clone(),
             timeouts: server::ConnectionTimeouts::default(),
             services: crate::ipc::Services {
+                icons: crate::app_icons::IconPort::unavailable(),
                 summary: None,
                 timed: crate::ipc::TimedPolicyPort::unavailable(),
                 queries: workers.queries.clone(),

@@ -5163,6 +5163,7 @@ dependencies = [
  "libsqlite3-sys",
  "num-traits",
  "num_enum",
+ "png 0.18.1",
  "quartz-domain",
  "quartz-i18n",
  "quartz-pipe",

@@ -56,6 +56,7 @@ impl Drop for PendingRegistration {
     }
 }
 enum PendingReply {
+    Icon(oneshot::Receiver<quartz_protocol::AppIconResponse>),
     Selfreg(super::selfreg::Reply),
     Write(oneshot::Receiver<Result<crate::persistence::dispatch::WriteResponse, ProtocolError>>),
     Query(oneshot::Receiver<Result<crate::query::QueryResponse, ProtocolError>>),
@@ -69,6 +70,12 @@ impl PendingReply {
         id: quartz_protocol::RequestId,
     ) -> io::Result<Option<quartz_protocol::Response>> {
         let response = match self {
+            Self::Icon(received) => Some(Action::success_response(
+                id,
+                received
+                    .await
+                    .unwrap_or(quartz_protocol::AppIconResponse { png: None }),
+            )),
             Self::Selfreg(received) => Some(
                 match received
                     .await
@@ -254,6 +261,14 @@ impl Connection {
             }
             let response = match action {
                 Action::Reply(response) => Some(response),
+                Action::Icon { id, request } => {
+                    self.admit_request(id, &outbox, &mut requests, &tracker, || {
+                        self.services
+                            .icons
+                            .submit(request.app_id)
+                            .map(PendingReply::Icon)
+                    })
+                }
                 Action::FirstFrame { id } => {
                     let connection = registration.as_ref().expect("first frame follows hello").id;
                     Some(
@@ -664,6 +679,7 @@ pub(crate) mod tests {
     fn connection(database: &TestDatabase, status: &StatusPublisher) -> Connection {
         Connection {
             services: Services {
+                icons: crate::app_icons::IconPort::unavailable(),
                 summary: None,
                 timed: crate::ipc::TimedPolicyPort::unavailable(),
                 queries: database.port.clone(),
@@ -689,6 +705,86 @@ pub(crate) mod tests {
             },
         }
     }
+    #[tokio::test]
+    async fn app_icon_round_trip_with_fake_extractor_does_not_block_queries() {
+        let database = TestDatabase::start();
+        let status = StatusPublisher::new(quartz_protocol::InstanceId("icons".into()));
+        let mut connection = connection(&database, &status);
+        let png = crate::app_icons::encode_rgba(1, 1, &[12, 34, 56, 128]).expect("PNG");
+        let expected = png.clone();
+        let (release, wait) = crossbeam_channel::bounded::<()>(1);
+        connection.services.icons = crate::app_icons::IconPort::with_loader(Box::new(move |id| {
+            if id.0 == 7 {
+                wait.recv().expect("release fake extractor");
+                Some(png.clone())
+            } else {
+                None
+            }
+        }));
+        let mut client = MemoryClient::connect(
+            connection,
+            HelloRole::Ui {
+                ui: quartz_protocol::UiHello {
+                    state: quartz_protocol::UiState::Visible,
+                },
+            },
+        )
+        .await;
+        client
+            .send_batch([
+                quartz_protocol::Request {
+                    id: RequestId(2),
+                    op: quartz_protocol::Op::AppIcon,
+                    body: serde_json::json!({"app_id":7}),
+                },
+                quartz_protocol::Request {
+                    id: RequestId(3),
+                    op: quartz_protocol::Op::CoreStatus,
+                    body: serde_json::json!({}),
+                },
+            ])
+            .await;
+        let Envelope::Response(response) = client.next().await else {
+            panic!("status response");
+        };
+        assert_eq!(
+            response.id,
+            Some(RequestId(3)),
+            "query completes while extraction is stalled"
+        );
+        release.send(()).expect("release");
+        let Envelope::Response(response) = client.next().await else {
+            panic!("icon response");
+        };
+        assert_eq!(response.id, Some(RequestId(2)));
+        let ResponseOutcome::Ok { body } = response.outcome else {
+            panic!("successful icon");
+        };
+        let icon: quartz_protocol::AppIconResponse =
+            serde_json::from_value(body).expect("icon body");
+        assert_eq!(icon.png, Some(expected));
+        client
+            .send_batch([quartz_protocol::Request {
+                id: RequestId(4),
+                op: quartz_protocol::Op::AppIcon,
+                body: serde_json::json!({"app_id":8}),
+            }])
+            .await;
+        let Envelope::Response(response) = client.next().await else {
+            panic!("none response");
+        };
+        let ResponseOutcome::Ok { body } = response.outcome else {
+            panic!("successful absence");
+        };
+        assert_eq!(
+            serde_json::from_value::<quartz_protocol::AppIconResponse>(body)
+                .expect("none body")
+                .png,
+            None
+        );
+        client.close().await;
+    }
+
     #[tokio::test]
     async fn buffered_writes_are_admitted_in_frame_order_before_replies() {
         let database = TestDatabase::start();

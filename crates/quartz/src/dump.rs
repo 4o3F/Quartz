@@ -768,6 +768,7 @@ mod tests {
                 name: name.clone(),
                 timeouts: Default::default(),
                 services: crate::ipc::Services {
+                    icons: crate::app_icons::IconPort::unavailable(),
                     summary: None,
                     queries: database.port.clone(),
                     versions: database.versions.clone(),

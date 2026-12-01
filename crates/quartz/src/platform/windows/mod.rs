@@ -1,5 +1,7 @@
 //! Windows core lifecycle and main-thread platform integration.
 
+pub(crate) mod app_icon;
+
 mod autostart;
 mod browser_hosts;
 pub(crate) mod dpapi;

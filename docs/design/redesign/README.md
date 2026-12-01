@@ -93,7 +93,7 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 | 设置日期输入 | 可编辑的日期 Input | 等宽日期按钮打开现有日历，保留昨天上限、范围校验与每周首日设置 | 继续复用已实现的日期选择行为 |
 | 设置保存失败详情 | 开机自启行显示注册表写入被拒绝 | 预览展示设计文案；实时请求在对应行显示通用保存失败 | 核心以 `internal` 返回自动启动和存储失败，响应没有注册表错误原因 |
 | 设置版本与许可证 | 关于显示样例版本 0.9.2 | 实时及预览使用构建版本和核心响应，并增加 MIT / Apache-2.0 许可证行 | 保留当前版本信息，并完成本阶段要求的许可证行 |
-| 应用图标 | 今天与未分类队列使用应用图标 | 继续使用现有应用类型图标；颜色取主题令牌 | 应用与队列模型仅携带应用类型，没有可供 UI 使用的应用图标资源 |
+| 应用图标 | 今天与未分类队列使用应用图标 | 时间轴泳道、排行、详情及未分类应用行按需显示真实应用图标；加载中或提取失败时显示原字形，预览保留占位图标 | 已补齐；`app.icon` 由独立的单工作线程读取应用路径、提取并缓存 32 px RGBA PNG，按路径与文件修改时间失效，磁盘缓存上限 16 MiB／2048 项，界面按应用 ID 复用会话内解码图片 |
 | Today 暂停恢复时间 | 暂停提示显示自动恢复时间 | 预览显示 15:30；实时状态显示暂停期间不记录的说明 | 当前状态快照没有暂停到期时间，不能向实时用户显示预览时间 |
 | 详情更多操作 | 创建隐私规则、删除相关数据 | 更多菜单打开隐私规则草稿，预填所选片段的应用或域名条件；确认后仅删除该对象在片段时间范围内的记录，并标记相关证据已删除 | 已补齐；数据删除仅允许已结束的逻辑日，其他日期显示禁用原因 |
 | Today 预览汇总 | 概览、排行、逐段时间轴分别使用 `data.ts` 中的样例数组 | 预览分别提供汇总值和逐段值；实时页面继续使用核心查询结果 | 设计样例的总计与逐段相加结果不同，例如概览为 447 分钟，活动片段合计为 404 分钟 |
@@ -124,6 +124,7 @@ cargo.exe check -j 1 -p quartz --target-dir target/windows
 cargo.exe test -j 1 -p quartz-ui -- --test-threads=1
 cargo.exe test -j 1 -p quartz-i18n -- --test-threads=1
 cargo.exe test -j 1 -p quartz-protocol -- --test-threads=1
+cargo.exe test -p quartz app_icon --target-dir target/windows -- --test-threads=1
 cargo.exe test -j 1 -p quartz store::tests -- --test-threads=1
 cargo.exe test -j 1 -p quartz store::raw::tests -- --test-threads=1
 cargo.exe test -j 1 -p quartz store::selfreg::notice::tests -- --test-threads=1
@@ -137,8 +138,9 @@ cargo.exe test -j 1 -p quartz invalid_arguments_fail_with_exit_code_two -- --tes
 cargo.exe test -j 1 -p quartz help_and_version_are_structured_clap_results -- --test-threads=1
 cargo.exe build -j 1 -p quartz-ui --example preview --target-dir target/windows
 deno.exe run -A scripts/preview-smoke.ts
+deno.exe run -A scripts/preview-smoke.ts today today-details today-app-details today-websites today-hover today-full-day unclassified
 ```
 
-默认功能编译与 Clippy 无警告，384 项界面测试、12 项翻译测试、82 项协议单元测试和 2 项协议文档测试通过；核心定向检查分别通过 162 项自控相关测试、23 项国策相关测试及 37 项存储测试。预览构建与 51/51 个离屏场景通过，`git diff --check` 通过。`scripts/preview-smoke.ts` 默认检查 51 个离屏场景，每个运行八秒并检查存活及标准错误；可传入场景名定向运行。离屏预览使用模拟数据，不打开可见窗口，不访问用户 Quartz 数据目录。
+默认功能编译与 Clippy 无警告，391 项界面测试、12 项翻译测试、71 项协议测试及 7 项应用图标核心定向测试通过。图标测试覆盖独立只读连接、路径与修改时间缓存键、缓存命中和失效、最近访问清理、损坏缓存修复、合成 RGBA 图片的 PNG 往返、真实 Shell 提取，以及假提取器的 IPC 往返和请求并发；界面测试覆盖加载中及无图标时的字形回退。预览构建、51 个默认离屏场景及 7 个今天与未分类相关场景通过，`git diff --check` 通过。`scripts/preview-smoke.ts` 默认检查 51 个离屏场景，每个运行八秒并检查存活及标准错误；可传入场景名定向运行。离屏预览使用模拟数据，不打开可见窗口，不访问用户 Quartz 数据目录。
 
 死代码核查使用 `cargo.exe rustc -j 1 -p quartz-ui --lib --target-dir target/windows -- -W dead_code -W unused`，并检索 `pub(crate)` 项、图标宏和翻译键的调用。阶段 8 删除未调用的 `Link::policy_archive`、未读取的 `PoliciesPage::review` 和两处过期的模块级死代码警告压制；删除 115 个无引用翻译键（两种语言共 464 行），旧 Tag／Minus 图标的 6 个 SVG（18 行）、清单条目（42 行）及注册与测试引用（3 行）。Rust 源码共删除 10 行，清理合计删除 534 行。动态翻译键、预览与测试使用的组件保留。

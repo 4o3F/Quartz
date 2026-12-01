@@ -30,6 +30,7 @@ use std::sync::Arc;
 /// Application services shared by transport, registry, and connection tasks.
 #[derive(Clone)]
 pub(crate) struct Services {
+    pub icons: crate::app_icons::IconPort,
     pub summary: Option<summary::SummaryTask>,
     pub writes: crate::persistence::dispatch::WritePort,
     pub queries: crate::query::dispatch::QueryPort,

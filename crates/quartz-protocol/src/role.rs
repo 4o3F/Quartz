@@ -29,7 +29,8 @@ impl Role {
         let allowed = match self {
             Self::Ui => match op.family() {
                 OpFamily::Unknown | OpFamily::Browser => false,
-                OpFamily::Hello
+                OpFamily::App
+                | OpFamily::Hello
                 | OpFamily::Subscribe
                 | OpFamily::Core
                 | OpFamily::Ui
@@ -57,7 +58,8 @@ impl Role {
                 | OpFamily::RulesText
                 | OpFamily::Focus
                 | OpFamily::Policy => op.cli_individual_permission(),
-                OpFamily::Subscribe
+                OpFamily::App
+                | OpFamily::Subscribe
                 | OpFamily::Categories
                 | OpFamily::Annotations
                 | OpFamily::Tracking
@@ -101,7 +103,8 @@ impl Op {
             | Self::RuleSetsTree
             | Self::RulesTextValidate
             | Self::RulesTextExport => true,
-            Self::Hello
+            Self::AppIcon
+            | Self::Hello
             | Self::Subscribe
             | Self::Unsubscribe
             | Self::CoreStatus
@@ -196,7 +199,7 @@ mod tests {
     #[test]
     fn every_role_and_operation_matches_the_independent_permission_table() {
         // Written as wire-name lists, independently of the production family helper.
-        let ui = "hello subscribe unsubscribe core.status ui.open ui.first_frame ui.hidden query.facts query.day query.timeline query.range query.segment_detail query.entity_detail query.unclassified query.pending_away query.annotations rule_sets.tree rule_sets.get rule_sets.set_enabled rule_sets.delete rule_sets.edit rules.preview rules_text.validate rules_text.import rules_text.export categories.list categories.create categories.update categories.archive categories.reorder annotations.create annotations.update annotations.delete settings.get settings.set tracking.pause tracking.resume tracking.keep_alive privacy_mode.set data.info data.backup data.compact data.delete_range data.delete_subject browser_hosts.status focus.chains focus.get focus.history focus.create focus.save_chain focus.update focus.archive focus.start focus.reserve focus.immediate focus.complete focus.abandon focus.report focus.judge_fail focus.preview_allow focus.judge_allow policy.library policy.tree policy.history policy.review policy.create policy.update policy.archive policy.light policy.preview_extinguish policy.extinguish policy.evaluate policy.settle policy.group_create policy.group_relight_member policy.strengthen policy.freeze policy.unfreeze signal.sources.list signal.sources.create signal.sources.update signal.sources.rotate signal.sources.delete signal.start signal.reserve signal.immediate signal.report signal.policy_evidence signal.heartbeat";
+        let ui = "app.icon hello subscribe unsubscribe core.status ui.open ui.first_frame ui.hidden query.facts query.day query.timeline query.range query.segment_detail query.entity_detail query.unclassified query.pending_away query.annotations rule_sets.tree rule_sets.get rule_sets.set_enabled rule_sets.delete rule_sets.edit rules.preview rules_text.validate rules_text.import rules_text.export categories.list categories.create categories.update categories.archive categories.reorder annotations.create annotations.update annotations.delete settings.get settings.set tracking.pause tracking.resume tracking.keep_alive privacy_mode.set data.info data.backup data.compact data.delete_range data.delete_subject browser_hosts.status focus.chains focus.get focus.history focus.create focus.save_chain focus.update focus.archive focus.start focus.reserve focus.immediate focus.complete focus.abandon focus.report focus.judge_fail focus.preview_allow focus.judge_allow policy.library policy.tree policy.history policy.review policy.create policy.update policy.archive policy.light policy.preview_extinguish policy.extinguish policy.evaluate policy.settle policy.group_create policy.group_relight_member policy.strengthen policy.freeze policy.unfreeze signal.sources.list signal.sources.create signal.sources.update signal.sources.rotate signal.sources.delete signal.start signal.reserve signal.immediate signal.report signal.policy_evidence signal.heartbeat";
         let cli = "hello settings.get settings.set ui.open query.facts query.day query.timeline query.range query.segment_detail query.entity_detail query.unclassified query.pending_away query.annotations core.status rules_text.validate rules_text.export rule_sets.tree rule_sets.get focus.chains focus.get focus.history focus.reserve focus.immediate focus.start focus.report focus.judge_fail policy.library policy.tree policy.history policy.review policy.evaluate";
         let browser = "hello browser.state";
         let external = "hello signal.start signal.reserve signal.immediate signal.report signal.policy_evidence signal.heartbeat";

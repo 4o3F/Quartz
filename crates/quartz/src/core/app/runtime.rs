@@ -276,6 +276,7 @@ impl CoreRuntime {
         let pipe_ports = PipePorts {
             shutdown_timeout: SHUTDOWN_TIMEOUT,
             services: Services {
+                icons: crate::app_icons::IconPort::new(directory.clone()),
                 summary: Some(summary.task),
                 queries: workers.queries.clone(),
                 writes: workers.writes.clone(),

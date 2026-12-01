@@ -200,6 +200,7 @@ fn connection(
     database: &crate::query::dispatch::test_support::TestDatabase,
 ) -> Connection {
     let services = Services {
+        icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         writes: crate::ipc::WriteChannel::new().port.with_selfreg(port),
         queries: database.port.clone(),

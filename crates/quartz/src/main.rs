@@ -2,6 +2,8 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(any(windows, test))]
+mod app_icons;
 mod bench_query;
 #[cfg(windows)]
 mod commands;

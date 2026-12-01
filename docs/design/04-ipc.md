@@ -95,7 +95,7 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 | 角色 | 允许的操作 |
 |---|---|
-| `ui` | 全部已实现操作：`hello`、`subscribe`/`unsubscribe`、`core.*`、`ui.*`、`query.*`、`rule_sets.*`、`rules.*`、`rules_text.*`、`categories.*`、`annotations.*`、`settings.*`、`tracking.*`、`privacy_mode.*`、`data.*`、`browser_hosts.*`；M7 增加 `focus.*`、`policy.*`、签名 `signal.*` 与外部源管理 |
+| `ui` | 全部已实现操作：`hello`、`subscribe`/`unsubscribe`、`core.*`、`ui.*`、`app.icon`、`query.*`、`rule_sets.*`、`rules.*`、`rules_text.*`、`categories.*`、`annotations.*`、`settings.*`、`tracking.*`、`privacy_mode.*`、`data.*`、`browser_hosts.*`；M7 增加 `focus.*`、`policy.*`、签名 `signal.*` 与外部源管理 |
 | `cli` | `hello`、`core.status`、`ui.open`、`query.*`、`settings.get`、`settings.set`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export`；M7 增加专注与国策读取、专注预约/即时信号/开始/完成/报告/判失败（第 6.4、6.5 节） |
 | `browser` | `hello`、`browser.state` |
 | `external`（M7） | `hello` 仅握手；业务操作只放行 `signal.start`、`signal.reserve`、`signal.immediate`、`signal.report`、`signal.policy_evidence`、`signal.heartbeat`，每次均校验签名及作用域 |
@@ -120,6 +120,8 @@ M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户
 | `ui.activate` | `control` 推送 | 通知已可见 UI 还原最小化窗口并请求前台激活 |
 | `ui.shutdown` | `control` 推送 | 退出 Quartz 时广播；预热 TTL 到期或关闭常驻时定向发送 |
 | `browser.state` | 请求（`browser`） | 上报当前浏览器窗口与活动标签状态，经校验入采集队列后返回接受 |
+
+UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应 `{ png: [字节, ...] }` 使用 JSON 字节数组；无法取得图标时返回 `{ png: null }`。仅 `ui` 角色可调用，队列满时返回 `busy`。路径查询、磁盘缓存和 Shell 提取在独立的单工作线程上执行，连接继续处理其他请求。
 
 ### 6.2 查询
 

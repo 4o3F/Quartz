@@ -2113,6 +2113,7 @@ fn io_write_replies_publish_committed_versions_and_rollback_keeps_versions() {
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
     let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("write-test".into()));
     let services = crate::ipc::Services {
+        icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::ipc::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
@@ -2301,6 +2302,7 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
         "category-integration".into(),
     ));
     let services = crate::ipc::Services {
+        icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::ipc::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
@@ -2372,6 +2374,7 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         "annotation-integration".into(),
     ));
     let services = crate::ipc::Services {
+        icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::ipc::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
@@ -2609,6 +2612,7 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
     let mut channel = crate::ipc::UiCommands::channel(Arc::new(|_| Ok(())));
     let services = crate::ipc::Services {
+        icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::ipc::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
@@ -2734,6 +2738,7 @@ fn timed_ipc_admits_typed_capture_events_and_reports_busy_and_invalid_deadlines(
         overloaded: overloaded.clone(),
     };
     let services = crate::ipc::Services {
+        icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: ingress.timed_port(
             Arc::new(TestClock(at(10))),
@@ -3185,6 +3190,7 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
     let channel = crate::ipc::UiCommands::channel(Arc::new(|_| Ok(())));
     let services = crate::ipc::Services {
+        icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::ipc::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
@@ -3450,6 +3456,7 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
         overloaded: Arc::new(AtomicBool::new(false)),
     };
     let services = crate::ipc::Services {
+        icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::ipc::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
@@ -3662,6 +3669,7 @@ fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
         overloaded: Arc::new(AtomicBool::new(false)),
     };
     let services = crate::ipc::Services {
+        icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::ipc::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),

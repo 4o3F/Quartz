@@ -815,3 +815,33 @@ impl ScanCursor {
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+
+/// Executable and optional package identity used by the icon worker.
+#[derive(Debug, diesel::Queryable)]
+pub(crate) struct IconSource {
+    pub(crate) exe_path: Option<String>,
+    pub(crate) aumid: Option<String>,
+}
+impl ReadOnlyStore {
+    /// Keeps the icon worker's resident SQLite page cache below the query-reader budget.
+    pub(crate) fn open_icons(path: &std::path::Path) -> Result<Self, super::OpenStoreError> {
+        use diesel::connection::SimpleConnection as _;
+        let mut store = Self::open_facts(path)?;
+        store
+            .connection
+            .batch_execute("PRAGMA cache_size = -128; PRAGMA shrink_memory;")
+            .map_err(|source| super::OpenStoreError::Configure { source })?;
+        Ok(store)
+    }
+    pub(crate) fn icon_source(
+        &mut self,
+        id: i64,
+    ) -> Result<Option<IconSource>, diesel::result::Error> {
+        use diesel::{OptionalExtension as _, RunQueryDsl as _};
+        applications::table
+            .filter(applications::id.eq(id))
+            .select((applications::exe_path, applications::aumid))
+            .first(&mut self.connection)
+            .optional()
+    }
+}

@@ -1,0 +1,380 @@
+//! A single lazy worker for shell extraction and a bounded persistent icon cache.
+
+use crate::{data_directory::DataDirectory, store::ReadOnlyStore};
+use quartz_protocol::{AppIconResponse, ApplicationId, ErrorKind, ProtocolError};
+use sha2::{Digest as _, Sha256};
+use std::{
+    fs,
+    io::{self, Write as _},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::SystemTime,
+};
+use tokio::sync::oneshot;
+
+const QUEUE_CAPACITY: usize = 64;
+const CACHE_BYTES: u64 = 16 * 1024 * 1024;
+const CACHE_FILES: usize = 2048;
+const MAX_PNG_BYTES: u64 = 64 * 1024;
+type Job = (ApplicationId, oneshot::Sender<AppIconResponse>);
+type LoadIcon = Box<dyn FnMut(ApplicationId) -> Option<Vec<u8>> + Send>;
+
+struct Worker {
+    sender: Option<crossbeam_channel::Sender<Job>>,
+    load: Option<LoadIcon>,
+}
+/// Shared admission handle; construction performs no disk I/O and starts no thread.
+#[derive(Clone)]
+pub(crate) struct IconPort(Arc<Mutex<Worker>>);
+impl IconPort {
+    pub(crate) fn new(directory: DataDirectory) -> Self {
+        let mut store = None;
+        let cache = IconCache::new(directory.as_path().join("cache/icons"));
+        Self::with_loader(Box::new(move |id| {
+            if store.is_none() {
+                store = ReadOnlyStore::open_icons(&directory.database()).ok();
+            }
+            let source = store.as_mut()?.icon_source(id.0).ok()??;
+            cache.load(
+                source.exe_path.as_deref().map(Path::new),
+                source.aumid.as_deref(),
+                extract,
+            )
+        }))
+    }
+    pub(crate) fn with_loader(load: LoadIcon) -> Self {
+        Self(Arc::new(Mutex::new(Worker {
+            sender: None,
+            load: Some(load),
+        })))
+    }
+    #[cfg(test)]
+    pub(crate) fn unavailable() -> Self {
+        Self::with_loader(Box::new(|_| None))
+    }
+    pub(crate) fn submit(
+        &self,
+        id: ApplicationId,
+    ) -> Result<oneshot::Receiver<AppIconResponse>, ProtocolError> {
+        let mut worker = self
+            .0
+            .lock()
+            .map_err(|_| ProtocolError::new(ErrorKind::Internal))?;
+        if worker.sender.is_none() {
+            let (sender, received) = crossbeam_channel::bounded::<Job>(QUEUE_CAPACITY);
+            let Some(mut load) = worker.load.take() else {
+                return Err(ProtocolError::new(ErrorKind::Internal));
+            };
+            std::thread::Builder::new()
+                .name("quartz-icons".into())
+                .spawn(move || {
+                    for (id, reply) in received {
+                        if !reply.is_closed() {
+                            let _ = reply.send(AppIconResponse { png: load(id) });
+                        }
+                    }
+                })
+                .map_err(|_| ProtocolError::new(ErrorKind::Internal))?;
+            worker.sender = Some(sender);
+        }
+        let (reply, received) = oneshot::channel();
+        worker
+            .sender
+            .as_ref()
+            .ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?
+            .try_send((id, reply))
+            .map_err(|error| {
+                ProtocolError::new(match error {
+                    crossbeam_channel::TrySendError::Full(_) => ErrorKind::Busy,
+                    crossbeam_channel::TrySendError::Disconnected(_) => ErrorKind::Internal,
+                })
+            })?;
+        Ok(received)
+    }
+}
+
+struct IconCache {
+    directory: PathBuf,
+}
+impl IconCache {
+    fn new(directory: PathBuf) -> Self {
+        Self { directory }
+    }
+    fn load(
+        &self,
+        exe: Option<&Path>,
+        aumid: Option<&str>,
+        extractor: impl FnOnce(Option<&Path>, Option<&str>) -> Option<Vec<u8>>,
+    ) -> Option<Vec<u8>> {
+        // Missing executables get no persistent entry, so a restored file can be retried.
+        let modified = exe.and_then(|path| fs::metadata(path).ok()?.modified().ok());
+        if modified.is_none() && aumid.is_none() {
+            return None;
+        }
+        let key = cache_key(exe, modified, aumid);
+        let png = self.directory.join(format!("{key}.png"));
+        let absent = self.directory.join(format!("{key}.none"));
+        for path in [&png, &absent] {
+            if let Ok(file) = fs::OpenOptions::new().read(true).write(true).open(path) {
+                let _ = file.set_times(fs::FileTimes::new().set_modified(SystemTime::now()));
+                let data = file
+                    .metadata()
+                    .ok()
+                    .filter(|meta| meta.len() <= MAX_PNG_BYTES)
+                    .and_then(|_| fs::read(path).ok());
+                if path == &absent {
+                    return None;
+                }
+                if let Some(data) = data.filter(|data| valid_png(data)) {
+                    return Some(data);
+                }
+                let _ = fs::remove_file(path);
+            }
+        }
+        let data = extractor(exe, aumid)
+            .filter(|data| data.len() as u64 <= MAX_PNG_BYTES && valid_png(data));
+        if fs::create_dir_all(&self.directory).is_ok() {
+            let target = if data.is_some() { &png } else { &absent };
+            if let Ok(mut staged) = tempfile::NamedTempFile::new_in(&self.directory)
+                && staged
+                    .write_all(data.as_deref().unwrap_or_default())
+                    .is_ok()
+            {
+                let _ = staged.persist(target);
+            }
+            self.prune(CACHE_BYTES, CACHE_FILES);
+        }
+        data
+    }
+    fn prune(&self, byte_cap: u64, file_cap: usize) {
+        let Ok(entries) = fs::read_dir(&self.directory) else {
+            return;
+        };
+        let mut files: Vec<_> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let path = entry.path();
+                if !matches!(
+                    path.extension().and_then(|value| value.to_str()),
+                    Some("png" | "none")
+                ) {
+                    return None;
+                }
+                let meta = entry.metadata().ok()?;
+                Some((
+                    meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    meta.len(),
+                    path,
+                ))
+            })
+            .collect();
+        files.sort_by_key(|entry| entry.0);
+        let mut bytes: u64 = files.iter().map(|entry| entry.1).sum();
+        let mut count = files.len();
+        for (_, len, path) in files {
+            if bytes <= byte_cap && count <= file_cap {
+                break;
+            }
+            if fs::remove_file(path).is_ok() {
+                bytes = bytes.saturating_sub(len);
+                count -= 1;
+            }
+        }
+    }
+}
+fn cache_key(exe: Option<&Path>, modified: Option<SystemTime>, aumid: Option<&str>) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"quartz-rgba-icon-32-v1\0");
+    if let Some(path) = exe {
+        hash.update(path.as_os_str().as_encoded_bytes());
+    }
+    hash.update([0]);
+    if let Some(time) = modified {
+        match time.duration_since(SystemTime::UNIX_EPOCH) {
+            Ok(elapsed) => {
+                hash.update([1]);
+                hash.update(elapsed.as_nanos().to_le_bytes());
+            }
+            Err(before_epoch) => {
+                hash.update([2]);
+                hash.update(before_epoch.duration().as_nanos().to_le_bytes());
+            }
+        }
+    }
+    hash.update([0]);
+    hash.update(aumid.unwrap_or_default().as_bytes());
+    hash.finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+fn valid_png(data: &[u8]) -> bool {
+    let Ok(mut reader) = png::Decoder::new(std::io::Cursor::new(data)).read_info() else {
+        return false;
+    };
+    let info = reader.info();
+    if info.width == 0
+        || info.width > 32
+        || info.height == 0
+        || info.height > 32
+        || info.color_type != png::ColorType::Rgba
+        || info.bit_depth != png::BitDepth::Eight
+    {
+        return false;
+    }
+    let Some(size) = reader
+        .output_buffer_size()
+        .filter(|size| *size <= 32 * 32 * 4)
+    else {
+        return false;
+    };
+    reader.next_frame(&mut vec![0; size]).is_ok()
+}
+pub(crate) fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(io::Error::other)?;
+        writer.write_image_data(rgba).map_err(io::Error::other)?;
+    }
+    Ok(bytes)
+}
+#[cfg(windows)]
+fn extract(exe: Option<&Path>, aumid: Option<&str>) -> Option<Vec<u8>> {
+    crate::platform::windows::app_icon::extract(exe, aumid)
+}
+#[cfg(not(windows))]
+fn extract(_: Option<&Path>, _: Option<&str>) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+    #[test]
+    fn icon_cache_key_tracks_path_mtime_and_package() {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(20);
+        let key = cache_key(Some(Path::new("a.exe")), Some(time), None);
+        assert_eq!(key, cache_key(Some(Path::new("a.exe")), Some(time), None));
+        assert_ne!(key, cache_key(Some(Path::new("b.exe")), Some(time), None));
+        assert_ne!(
+            key,
+            cache_key(
+                Some(Path::new("a.exe")),
+                Some(time + Duration::from_nanos(100)),
+                None
+            )
+        );
+        assert_ne!(
+            key,
+            cache_key(Some(Path::new("a.exe")), Some(time), Some("package!app"))
+        );
+    }
+    #[test]
+    fn icon_source_reads_an_isolated_database_without_capture_queries() {
+        let fixture = crate::store::query::test_support::QueryFixture::new(2);
+        let directory = DataDirectory::new(fixture.directory.path());
+        let mut reader = ReadOnlyStore::open_icons(&directory.database()).expect("icon reader");
+        let source = reader
+            .icon_source(1)
+            .expect("read icon source")
+            .expect("app");
+        assert_eq!(source.exe_path.as_deref(), Some("c:/fixture/app-1.exe"));
+        assert_eq!(source.aumid, None);
+        assert!(reader.icon_source(999).expect("missing app").is_none());
+        let before = SystemTime::UNIX_EPOCH - Duration::from_secs(20);
+        assert_ne!(
+            cache_key(None, Some(before), None),
+            cache_key(None, Some(before - Duration::from_secs(1)), None)
+        );
+    }
+    #[test]
+    fn icon_png_round_trip_preserves_color_and_alpha() {
+        let rgba = [255, 0, 11, 255, 8, 20, 30, 64];
+        let bytes = encode_rgba(2, 1, &rgba).expect("encode");
+        assert!(valid_png(&bytes));
+        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .expect("header");
+        let mut decoded = vec![0; reader.output_buffer_size().expect("size")];
+        reader.next_frame(&mut decoded).expect("decode");
+        assert_eq!(decoded, rgba);
+    }
+    #[test]
+    fn icon_cache_prunes_least_recently_used_and_repairs_corrupt_png() {
+        let temp = tempfile::tempdir().expect("temp");
+        let exe = temp.path().join("app.exe");
+        fs::write(&exe, b"exe").expect("exe");
+        let cache = IconCache::new(temp.path().join("icons"));
+        let png = encode_rgba(1, 1, &[1, 2, 3, 255]).expect("png");
+        cache.load(Some(&exe), Some("a"), |_, _| Some(png.clone()));
+        cache.load(Some(&exe), Some("b"), |_, _| Some(png.clone()));
+        let modified = fs::metadata(&exe)
+            .expect("exe metadata")
+            .modified()
+            .expect("mtime");
+        let first = cache.directory.join(format!(
+            "{}.png",
+            cache_key(Some(&exe), Some(modified), Some("a"))
+        ));
+        let second = cache.directory.join(format!(
+            "{}.png",
+            cache_key(Some(&exe), Some(modified), Some("b"))
+        ));
+        for file in [&first, &second] {
+            fs::OpenOptions::new()
+                .write(true)
+                .open(file)
+                .expect("cache file")
+                .set_times(
+                    fs::FileTimes::new()
+                        .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1)),
+                )
+                .expect("old timestamp");
+        }
+        assert_eq!(
+            cache.load(Some(&exe), Some("a"), |_, _| panic!("cache hit")),
+            Some(png.clone())
+        );
+        cache.prune(CACHE_BYTES, 1);
+        assert!(first.exists(), "most recently read icon survives");
+        assert!(!second.exists(), "older icon is evicted");
+        fs::write(&first, b"broken PNG").expect("corrupt cache");
+        assert_eq!(
+            cache.load(Some(&exe), Some("a"), |_, _| Some(png.clone())),
+            Some(png.clone())
+        );
+        assert_eq!(fs::read(&first).expect("repaired cache"), png);
+    }
+    #[test]
+    fn icon_cache_hits_invalidates_and_prunes() {
+        let temp = tempfile::tempdir().expect("temp");
+        let exe = temp.path().join("app.exe");
+        fs::write(&exe, b"exe").expect("exe");
+        let cache = IconCache::new(temp.path().join("icons"));
+        let png = encode_rgba(1, 1, &[1, 2, 3, 255]).expect("png");
+        assert_eq!(
+            cache.load(Some(&exe), None, |_, _| Some(png.clone())),
+            Some(png.clone())
+        );
+        assert_eq!(
+            cache.load(Some(&exe), None, |_, _| panic!("cache hit")),
+            Some(png.clone())
+        );
+        let file = fs::OpenOptions::new().write(true).open(&exe).expect("file");
+        file.set_times(
+            fs::FileTimes::new().set_modified(SystemTime::now() + Duration::from_secs(2)),
+        )
+        .expect("mtime");
+        assert_eq!(cache.load(Some(&exe), None, |_, _| None), None);
+        assert_eq!(
+            cache.load(Some(&exe), None, |_, _| panic!("negative cache hit")),
+            None
+        );
+        cache.prune(0, 0);
+        assert_eq!(fs::read_dir(&cache.directory).expect("cache").count(), 0);
+    }
+}

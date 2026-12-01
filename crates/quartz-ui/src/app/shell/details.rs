@@ -101,8 +101,14 @@ impl AppShell {
             },
             None,
             Some(
-                ui.icon(app.glyph.into(), Density::Standard, ui.palette.text_primary)
-                    .into_any_element(),
+                self.application_icon(
+                    ui,
+                    self.day.protocol_app(app.id),
+                    app.glyph.into(),
+                    Density::Standard,
+                    ui.palette.text_primary,
+                )
+                .into_any_element(),
             ),
             None,
             ui.icon_button(

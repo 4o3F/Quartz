@@ -29,6 +29,7 @@ pub use data::{
 };
 /// Raw JSON at the protocol envelope boundary.
 pub use serde_json::{Error as JsonError, Value as JsonValue};
+mod app_icon;
 mod envelope;
 mod error;
 pub mod facts;
@@ -36,6 +37,7 @@ mod frame;
 mod handshake;
 mod op;
 mod query;
+pub use app_icon::{AppIconRequest, AppIconResponse};
 mod role;
 mod rules;
 mod selfreg;
