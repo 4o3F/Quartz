@@ -422,3 +422,26 @@ fn policy_settlement_defaults_preserve_old_requests_and_early_extinguish_round_t
         .remove("confirmation");
     assert!(serde_json::from_value::<PolicySettleRequest>(early).is_err());
 }
+
+#[test]
+fn pending_event_summary_is_optional_and_round_trips() {
+    let old = json!({"target":suspect(),"evidence":{"kind":"none"},"at":1935000});
+    let pending = round_trip::<FocusPendingSuspect>(old.clone());
+    assert!(pending.summary.is_none());
+    let mut value = old;
+    value["summary"] = json!({"task_elapsed_minute":31,"trigger":{"kind":"domain","host":"bilibili.com"},"observed_ms":135000,"grace_ms":15000});
+    let pending = round_trip::<FocusPendingSuspect>(value);
+    let summary = pending.summary.expect("summary");
+    assert_eq!(summary.task_elapsed_minute, Some(31));
+    assert_eq!(summary.observed_ms, Some(135000));
+    assert_eq!(summary.grace_ms, Some(15000));
+    for trigger in [
+        json!({"kind":"application","name":"Editor"}),
+        json!({"kind":"title","title":"Research"}),
+        json!({"kind":"external","name":"Timer"}),
+    ] {
+        round_trip::<FocusEventTrigger>(trigger);
+    }
+    let partial: FocusEventSummary = serde_json::from_value(json!({})).expect("partial facts");
+    assert!(partial.trigger.is_none());
+}

@@ -155,18 +155,19 @@ pub enum StartCoreError {
     Launch { source: std::io::Error },
     #[snafu(display("could not connect to the started Quartz core"))]
     Connect { source: CallCoreError },
+    #[snafu(display("Quartz core exited before becoming ready ({code:?})"))]
+    Exited { code: Option<i32> },
 }
 impl StartCoreError {
     #[cfg(all(windows, not(test)))]
-    fn launch() -> Result<(), Self> {
+    fn launch() -> Result<std::process::Child, Self> {
         let executable = std::env::current_exe().context(start_core_error::LaunchSnafu)?;
         std::process::Command::new(executable)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .context(start_core_error::LaunchSnafu)?;
-        Ok(())
+            .context(start_core_error::LaunchSnafu)
     }
 }
 

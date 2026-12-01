@@ -735,3 +735,23 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
             .collect::<Vec<wire::ProtocolObjectId>>()
     );
 }
+
+#[test]
+fn pending_reads_supply_task_minute_and_grace_without_writing_storage() {
+    let mut data = Data::new();
+    data.ctdp(ctdp::UserAction::Abandon(id(1)));
+    data.forbid_writes();
+    let response: wire::FocusGetResponse = serde_json::from_value(
+        data.read(ReadRequest::Get(wire::FocusGetRequest {
+            object: id(1).to_string().parse().expect("object"),
+        }))
+        .expect("pending read"),
+    )
+    .expect("state");
+    let pending = response.state.pending.first().expect("pending event");
+    let summary = pending.summary.as_ref().expect("summary facts");
+    assert_eq!(summary.task_elapsed_minute, Some(1));
+    assert_eq!(summary.grace_ms, Some(15_000));
+    assert!(summary.trigger.is_none());
+    assert!(summary.observed_ms.is_none());
+}

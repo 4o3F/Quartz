@@ -200,6 +200,7 @@ pub struct Failure {
     kind: FailureKind,
     backups: Vec<PathBuf>,
     protocol: Option<ProtocolDetails>,
+    diagnostics: quartz_protocol::CoreDiagnostics,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProtocolDetails {
@@ -213,6 +214,7 @@ impl Failure {
             kind,
             backups: Vec::new(),
             protocol: None,
+            diagnostics: quartz_protocol::CoreDiagnostics::default(),
         }
     }
     pub fn kind(&self) -> FailureKind {
@@ -235,6 +237,7 @@ impl Failure {
             kind,
             backups: error.backup_paths,
             protocol: None,
+            diagnostics: error.diagnostics,
         }
     }
     /// Classifies typed connection causes without inspecting error text.
@@ -273,6 +276,7 @@ impl Failure {
                 return Self {
                     kind: FailureKind::VersionMismatch,
                     backups: Vec::new(),
+                    diagnostics: quartz_protocol::CoreDiagnostics::default(),
                     protocol: Some(ProtocolDetails {
                         core_version: core_version.clone(),
                         supported: *supported,
@@ -289,6 +293,7 @@ impl Failure {
                 return Self {
                     kind: FailureKind::VersionMismatch,
                     backups: Vec::new(),
+                    diagnostics: quartz_protocol::CoreDiagnostics::default(),
                     protocol: Some(ProtocolDetails {
                         core_version: core_version.clone(),
                         supported: ProtoRange::new(*received, *received)
@@ -326,6 +331,11 @@ impl Failure {
         match error {
             crate::link::StartCoreError::Closed => Self::new(FailureKind::InterfaceUnavailable),
             crate::link::StartCoreError::Launch { .. } => Self::new(FailureKind::CoreStartFailed),
+            crate::link::StartCoreError::Exited { code } => {
+                let mut failure = Self::new(FailureKind::CoreStartFailed);
+                failure.diagnostics.exit_code = *code;
+                failure
+            }
             crate::link::StartCoreError::Connect { source } => Self::from_connection(source),
         }
     }
@@ -404,6 +414,44 @@ impl FailurePresentation {
             label: formatter.text(Msg::FailureCode),
             value: failure.kind.code().into(),
         }];
+        let diagnostics = &failure.diagnostics;
+        let mut value = |label, value: String| {
+            details.push(DetailLine::Value {
+                label: formatter.text(label),
+                value,
+            })
+        };
+        if let Some(code) = diagnostics.exit_code {
+            value(
+                Msg::FailureExitCode,
+                if code < 0 {
+                    format!("0x{:08X}", u32::from_ne_bytes(code.to_ne_bytes()))
+                } else {
+                    code.to_string()
+                },
+            );
+        }
+        if let (Some(from), Some(to)) = (&diagnostics.migration_from, &diagnostics.migration_to) {
+            value(Msg::FailureMigration, format!("v{from} → v{to}"));
+        }
+        if let Some(version) = &diagnostics.database_version {
+            value(Msg::FailureDatabase, format!("v{version}"));
+        }
+        if let Some(version) = &diagnostics.supported_version {
+            value(Msg::FailureSupported, format!("v{version}"));
+        }
+        if let Some(version) = diagnostics.user_version {
+            value(Msg::FailureUserVersion, version.to_string());
+        }
+        if let Some(id) = diagnostics.session_id {
+            value(
+                Msg::FailureSession,
+                match &diagnostics.session_name {
+                    Some(name) => format!("{id} ({name})"),
+                    None => id.to_string(),
+                },
+            );
+        }
         if let Some(protocol) = &failure.protocol {
             details.push(DetailLine::Value {
                 label: formatter.text(Msg::FailureCoreVersion),

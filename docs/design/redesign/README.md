@@ -56,7 +56,11 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 | 7 | 连接与故障、托盘菜单、提示和通知 | 系统界面与双语事实文案接入 | 已完成，`c6e3899` |
 | 8 | 文档、死代码、翻译与图标清理 | 文档匹配实现，清理后编译、测试与离屏运行通过 | 已完成，收尾提交 |
 
-阶段 1–7 均已通过离屏预览逐状态对照浅色设计图，使用 `target/redesign/shoot-native.ts` 生成并排对比图，并在提交前修正。阶段 8 仅更新文档与删除未使用内容，不改变视觉；本次不生成截图。
+阶段 1–7 均已通过离屏预览逐状态对照浅色设计图，并在提交前修正。阶段 8 仅更新文档与删除未使用内容，不改变视觉；本次不生成截图。
+
+启动故障详情按设计顺序显示实际退出码、失败迁移的起止版本、数据库版本与支持版本、冲突会话编号，并纳入“复制详细信息”。数据库兼容性依据 Diesel 迁移记录判断，因此版本行使用实际迁移标识，并补充 SQLite `user_version`；会话守卫提供编号，缺少名称时仅显示编号。诊断字段为可选字段，旧消息仍可读取。
+
+裁决面板从现有待裁决查询读取任务所处分钟、触发对象、观察时长和链的宽限期，按设计生成中文或英文事件摘要。任务分钟依据观察起点或信号自带时间计算，第一分钟为 1；域名和前台观察时长截至事件报告时刻，并限制在当前任务内；外部源使用其报告的持续时间。缺少句子所需字段时保留原有链名、域名与时长文案。离屏预览与实时面板共用句式格式化函数。
 
 ## 预览场景
 
@@ -81,7 +85,6 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 |---|---|---|---|
 | exe 图标 | 任务栏、开始菜单用无底板标志（按浅深主题切换 altform） | `quartz.ico` 用带底板的主图标（墨底双色） | 经典 Win32 exe 只有一套图标资源，不能按主题切换；墨底在浅、深任务栏上都可读。无底板资源留到有 MSIX 包时再出 |
 | 16–32 px 位图 | 在像素网格上手工微调 | 由同一几何超采样抗锯齿生成（ico 由 `brand-export.mjs` 经 Chromium 渲染；托盘由 `tray_mark.rs` 运行时按系统小图标尺寸渲染） | 托盘要按 DPI 与任务栏主题动态生成；通道宽度仍按光学尺寸 1.8 / 1.2 / 0.8 |
-| 故障诊断字段 | 展示退出码、迁移前后版本、数据库版本、会话名称与静态示例代码 | 显示现有故障类型代码、核心与界面实际版本、协议范围和真实备份路径 | 启动错误协议没有退出码、数据库版本或冲突会话字段；TODO：补齐诊断数据后增加对应行 |
 | 数据库恢复命令 | `quartz db restore --from`，没有替换风险说明 | 保留现有可执行的 `quartz restore-backup --yes` 命令及恢复警告 | 继续使用当前命令行接口，并保留恢复会替换数据库的操作条件 |
 | 托盘中的放弃与切换链 | 提供“放弃本次任务…”及切换热键链 | 首层显示当前链的现有动作，链子菜单显示全部链与当前链勾选 | 托盘现有命令不含放弃或修改热键链；本阶段保留动作行为，TODO：接入对应命令后补齐入口 |
 | 通知后续动作 | “查看并判允许…”预选允许；判失败成功后发送静默重置通知 | 保留现有打开裁决面板和后台判失败行为，更新按钮文案 | 现有通知激活参数不区分正文与允许按钮，也没有重置通知发布路径；TODO：扩展激活与结果发布后接入 |
@@ -103,7 +106,6 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 | Rules 错误码 | 展示 `core_unavailable`、`ruleset_read_failed` | InfoBar 显示实际请求错误码，如 `connection_error`、`invalid_response` | 保留核心与连接层现有诊断信息 |
 | 链与预约保存 | 一个保存按钮提交两份定义 | 依次提交链定义和预约定义；第二步失败时保留表单及已创建对象，允许重试 | 核心接口分别接收链和预约定义，没有跨对象事务 |
 | 实时情况说明 | 自然语言描述任务经过与已有判例 | 保留现有规则格式、证据字段和判例导出；brief 预览提供设计稿中的文字 | 现有复制内容包含规则格式入口，需保留已有导出行为 |
-| 实时事件摘要 | 任务进行到第几分钟、域名、持续时间及宽限期 | 展示当前可用的链名、域名和持续时间 | TODO：将事件摘要所需的任务起点、触发原因及宽限期接入面板模型 |
 | 冻结、强化与分组 | 任务要求保留这些标记和操作 | 显示点亮状态、父子关系、国策类型和检查方式 | 协议缺少冻结、强化与分组状态及操作；TODO：补齐协议后接入 |
 | 编辑与选择根节点 | 设计中的详情没有独立编辑或根节点按钮 | 点击详情标题或国策库名称进入编辑；树节点右键菜单提供编辑、选择父节点和根节点操作 | 保留现有操作入口，同时保持常态布局与设计一致 |
 | 说明字数 | 样例固定显示 `19 / 500` | 按说明实际字符数计算，中文样例为 `23 / 500` | 输入变化和中英文切换后保持计数准确 |
@@ -112,7 +114,7 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 
 ## 验证
 
-各实现阶段均已执行格式、工作区 Clippy 与单线程测试。阶段 7 的界面测试为 379 项，翻译测试为 12 项；托盘、通知、摘要与证据读取的定向核心测试共 42 项。阶段 8 清理后使用 Windows Cargo 复查以下命令：
+当前实现使用 Windows Cargo 执行以下检查，核心测试按修改模块筛选，并采用单线程运行：
 
 ```bash
 cargo.exe fmt --all
@@ -121,10 +123,22 @@ cargo.exe check -j 1 -p quartz-ui --target-dir target/windows
 cargo.exe check -j 1 -p quartz --target-dir target/windows
 cargo.exe test -j 1 -p quartz-ui -- --test-threads=1
 cargo.exe test -j 1 -p quartz-i18n -- --test-threads=1
+cargo.exe test -j 1 -p quartz-protocol -- --test-threads=1
+cargo.exe test -j 1 -p quartz store::tests -- --test-threads=1
+cargo.exe test -j 1 -p quartz store::raw::tests -- --test-threads=1
+cargo.exe test -j 1 -p quartz store::selfreg::notice::tests -- --test-threads=1
+cargo.exe test -j 1 -p quartz ipc::selfreg::tests -- --test-threads=1
+cargo.exe test -j 1 -p quartz platform::windows::instance::tests -- --test-threads=1
+cargo.exe test -j 1 -p quartz conflicting_session_reaches_the_startup_report -- --test-threads=1
+cargo.exe test -j 1 -p quartz toast_embedding_startup_failure_reports_without_launching_error_ui -- --test-threads=1
+cargo.exe test -j 1 -p quartz startup_diagnostics_round_trip_through_the_ui_command_line -- --test-threads=1
+cargo.exe test -j 1 -p quartz parses_every_command_and_key_flags -- --test-threads=1
+cargo.exe test -j 1 -p quartz invalid_arguments_fail_with_exit_code_two -- --test-threads=1
+cargo.exe test -j 1 -p quartz help_and_version_are_structured_clap_results -- --test-threads=1
 cargo.exe build -j 1 -p quartz-ui --example preview --target-dir target/windows
 deno.exe run -A scripts/preview-smoke.ts
 ```
 
-默认功能编译与 Clippy 无警告，379 项界面测试和 12 项翻译测试通过；预览构建与 46/46 个离屏场景通过，`git diff --check` 通过。`scripts/preview-smoke.ts` 默认检查 46 个离屏场景，每个运行八秒并检查存活及标准错误；可传入场景名定向运行。离屏预览使用模拟数据，不打开可见窗口，不访问用户 Quartz 数据目录。
+默认功能编译与 Clippy 无警告，382 项界面测试、12 项翻译测试、68 项协议测试和 74 项定向核心测试通过；预览构建与 46/46 个离屏场景通过，`git diff --check` 通过。`scripts/preview-smoke.ts` 默认检查 46 个离屏场景，每个运行八秒并检查存活及标准错误；可传入场景名定向运行。离屏预览使用模拟数据，不打开可见窗口，不访问用户 Quartz 数据目录。
 
 死代码核查使用 `cargo.exe rustc -j 1 -p quartz-ui --lib --target-dir target/windows -- -W dead_code -W unused`，并检索 `pub(crate)` 项、图标宏和翻译键的调用。阶段 8 删除未调用的 `Link::policy_archive`、未读取的 `PoliciesPage::review` 和两处过期的模块级死代码警告压制；删除 115 个无引用翻译键（两种语言共 464 行），旧 Tag／Minus 图标的 6 个 SVG（18 行）、清单条目（42 行）及注册与测试引用（3 行）。Rust 源码共删除 10 行，清理合计删除 534 行。动态翻译键、预览与测试使用的组件保留。

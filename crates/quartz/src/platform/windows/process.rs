@@ -32,6 +32,8 @@ pub(super) enum LaunchCoreErrorUiError {
     ErrorExecutable { source: std::io::Error },
     #[snafu(display("could not create core error UI process"))]
     ErrorProcess { source: std::io::Error },
+    #[snafu(display("could not encode core startup diagnostics"))]
+    Diagnostics { source: serde_json::Error },
 }
 
 /// Owns the launched UI process handle until exit is observed.
@@ -154,6 +156,9 @@ impl<'error> CoreErrorUi<'error> {
             .arg("ui")
             .arg("--core-error")
             .arg(Into::<&'static str>::into(self.error.code));
+        command
+            .arg("--core-diagnostics")
+            .arg(serde_json::to_string(&self.error.diagnostics).context(DiagnosticsSnafu)?);
         for backup in &self.error.backup_paths {
             command.arg("--backup-path").arg(backup);
         }

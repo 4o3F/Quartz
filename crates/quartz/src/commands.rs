@@ -67,7 +67,8 @@ impl<'file> RestoreBackupCommand<'file> {
         directory.create().context(CreateDirectorySnafu)?;
         let _instance = match directory.acquire_instance().context(LockSnafu)? {
             platform::AcquireInstance::Acquired(instance) => instance,
-            platform::AcquireInstance::SameSession | platform::AcquireInstance::OtherSession => {
+            platform::AcquireInstance::SameSession
+            | platform::AcquireInstance::OtherSession { .. } => {
                 return CoreRunningSnafu.fail();
             }
         };

@@ -144,6 +144,14 @@ impl AppShell {
             },
             id,
         );
+        ready.summary = Some(wire::FocusEventSummary {
+            task_elapsed_minute: Some(31),
+            trigger: Some(wire::FocusEventTrigger::Domain {
+                host: "bilibili.com".into(),
+            }),
+            observed_ms: Some(135_000),
+            grace_ms: Some(15_000),
+        });
         ready.outcome = match state {
             Ruling::Allow | Ruling::Preview | Ruling::Expired | Ruling::Brief => Some(true),
             Ruling::Fail | Ruling::Submitting => Some(false),

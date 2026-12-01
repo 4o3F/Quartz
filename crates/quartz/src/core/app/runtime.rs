@@ -71,7 +71,7 @@ pub(crate) enum StartCoreError {
     ResolveLogicalDay { source: crate::query::RunQueryError },
     #[snafu(display("could not open core database"))]
     OpenStore {
-        source: store::OpenStoreError,
+        source: Box<store::OpenStoreError>,
         directory: DataDirectory,
     },
     #[snafu(display("could not load installation identity"))]
@@ -89,17 +89,28 @@ impl StartCoreError {
     pub(crate) fn report(&self) -> CoreError {
         if let Self::OpenStore { source, directory } = self {
             match source.startup_failure() {
-                store::StartupStoreFailure::NewerDatabase => {
-                    return CoreError::new(
-                        CoreErrorCode::NewerDatabase,
-                        directory.available_backups(),
-                    );
+                store::StartupStoreFailure::NewerDatabase {
+                    version,
+                    supported,
+                    user_version,
+                } => {
+                    let mut error =
+                        CoreError::new(CoreErrorCode::NewerDatabase, directory.available_backups());
+                    error.diagnostics.database_version = Some(version.to_owned());
+                    error.diagnostics.supported_version = Some(supported.to_owned());
+                    error.diagnostics.user_version = Some(user_version);
+                    return error;
                 }
-                store::StartupStoreFailure::MigrationFailed { backup } => {
-                    return CoreError::new(
-                        CoreErrorCode::MigrationFailed,
-                        vec![backup.to_path_buf()],
-                    );
+                store::StartupStoreFailure::MigrationFailed {
+                    backup,
+                    from_version,
+                    to_version,
+                } => {
+                    let mut error =
+                        CoreError::new(CoreErrorCode::MigrationFailed, vec![backup.to_path_buf()]);
+                    error.diagnostics.migration_from = Some(from_version.to_owned());
+                    error.diagnostics.migration_to = Some(to_version.to_owned());
+                    return error;
                 }
                 store::StartupStoreFailure::Other => {}
             }
@@ -194,7 +205,7 @@ impl CoreRuntime {
         ports: PlatformPorts,
     ) -> Result<Self, StartCoreError> {
         let mut store = Store::open(directory).map_err(|source| StartCoreError::OpenStore {
-            source,
+            source: Box::new(source),
             directory: directory.clone(),
         })?;
         let day_offset = store

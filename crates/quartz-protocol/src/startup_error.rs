@@ -46,6 +46,31 @@ fn parse_core_error_code(_: &str) -> ParseCoreErrorCodeError {
     ParseCoreErrorCodeError
 }
 
+/// Optional diagnostic values from the component that observed the failure.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoreDiagnostics {
+    /// Signed child-process exit status; Windows exception bits are preserved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migration_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migration_to: Option<String>,
+    /// The unknown migration identifier found in the database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_version: Option<String>,
+    /// The last migration embedded in this executable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported_version: Option<String>,
+    /// SQLite user_version, separate from the Diesel migration identifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_name: Option<String>,
+}
+
 /// A core failure and structured recovery paths, without presentation text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoreError {
@@ -54,12 +79,18 @@ pub struct CoreError {
     /// Available migration backups; migration failure carries its exact backup here.
     #[serde(default)]
     pub backup_paths: Vec<PathBuf>,
+    #[serde(flatten)]
+    pub diagnostics: CoreDiagnostics,
 }
 impl CoreError {
     /// Creates a failure payload without translating or inspecting its paths.
     #[must_use]
     pub fn new(code: CoreErrorCode, backup_paths: Vec<PathBuf>) -> Self {
-        Self { code, backup_paths }
+        Self {
+            code,
+            backup_paths,
+            diagnostics: CoreDiagnostics::default(),
+        }
     }
 }
 
@@ -93,6 +124,31 @@ mod tests {
             assert!(unknown.parse::<CoreErrorCode>().is_err());
         }
     }
+    #[test]
+    fn optional_diagnostics_accept_old_payloads_and_round_trip_real_values() {
+        let old: CoreError =
+            serde_json::from_str(r#"{"code":"core_start_failed"}"#).expect("old startup error");
+        assert_eq!(old.diagnostics, CoreDiagnostics::default());
+        let mut error = old;
+        error.diagnostics = CoreDiagnostics {
+            exit_code: Some(i32::from_ne_bytes(0xC0000135_u32.to_ne_bytes())),
+            migration_from: Some("14".into()),
+            migration_to: Some("15".into()),
+            database_version: Some("17".into()),
+            supported_version: Some("15".into()),
+            user_version: Some(17),
+            session_id: Some(2),
+            session_name: Some("lin@DESKTOP-Q7".into()),
+        };
+        let encoded = serde_json::to_value(&error).expect("encode");
+        assert_eq!(encoded["session_id"], 2);
+        assert_eq!(encoded["migration_from"], "14");
+        assert_eq!(
+            serde_json::from_value::<CoreError>(encoded).expect("decode"),
+            error
+        );
+    }
+
     #[test]
     fn recovery_paths_are_separate_structured_fields() {
         let error = CoreError::new(

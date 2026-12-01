@@ -322,3 +322,69 @@ fn restore_commands_and_warning_create_no_empty_value_groups() {
     assert_eq!(values.first().expect("code row").value, "migration_failed");
     assert!(DetailLine::grouped(Vec::new()).is_empty());
 }
+
+#[test]
+fn startup_diagnostics_render_in_design_order_and_are_copied() {
+    let mut error = CoreError::new(
+        CoreErrorCode::MigrationFailed,
+        vec![PathBuf::from("backup.db")],
+    );
+    error.diagnostics.migration_from = Some("14".into());
+    error.diagnostics.migration_to = Some("15".into());
+    let presentation = FailurePresentation::new(
+        &Failure::from_startup(error),
+        Formatter::new(Language::SimplifiedChinese),
+    );
+    assert!(
+        matches!(presentation.details.get(1), Some(DetailLine::Value { value, .. }) if value == "v14 → v15")
+    );
+    let text = presentation.copy_text();
+    assert!(text.contains("迁移: v14 → v15"));
+    assert!(text.find("v14 → v15") < text.find("backup.db"));
+
+    let mut error = CoreError::new(CoreErrorCode::NewerDatabase, vec![]);
+    error.diagnostics.database_version = Some("17".into());
+    error.diagnostics.supported_version = Some("15".into());
+    error.diagnostics.user_version = Some(17);
+    let text = FailurePresentation::new(
+        &Failure::from_startup(error),
+        Formatter::new(Language::English),
+    )
+    .copy_text();
+    assert!(text.contains("Database: v17\nSupported: v15\nSQLite user_version: 17"));
+    let mut error = CoreError::new(CoreErrorCode::OtherSession, vec![]);
+    error.diagnostics.session_id = Some(2);
+    let failure = Failure::from_startup(error.clone());
+    assert!(
+        FailurePresentation::new(&failure, Formatter::new(Language::English))
+            .copy_text()
+            .contains("Session: 2")
+    );
+    error.diagnostics.session_name = Some("lin@DESKTOP-Q7".into());
+    assert!(
+        FailurePresentation::new(
+            &Failure::from_startup(error),
+            Formatter::new(Language::English)
+        )
+        .copy_text()
+        .contains("Session: 2 (lin@DESKTOP-Q7)")
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn child_exit_status_reaches_copied_details() {
+    for (code, expected) in [
+        (1, "Exit code: 1"),
+        (-1_073_741_515, concat!("Exit code: 0x", "C0000135")),
+    ] {
+        let failure =
+            Failure::from_start(&crate::link::StartCoreError::Exited { code: Some(code) });
+        assert_eq!(failure.kind(), FailureKind::CoreStartFailed);
+        assert!(
+            FailurePresentation::new(&failure, Formatter::new(Language::English))
+                .copy_text()
+                .contains(expected)
+        );
+    }
+}

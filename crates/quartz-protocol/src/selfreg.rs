@@ -652,12 +652,36 @@ pub enum FocusPhase {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 
 pub struct FocusPendingSuspect {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<FocusEventSummary>,
     pub target: FocusSuspectRefView,
     pub evidence: SelfregEvidenceView,
     pub at: i64,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 
+pub struct FocusEventSummary {
+    /// One-based minute at the observation start, relative to the active task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_elapsed_minute: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<FocusEventTrigger>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FocusEventTrigger {
+    Domain { host: String },
+    Application { name: String },
+    Title { title: String },
+    External { name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FocusPrecedent {
     pub id: PrecedentId,
     pub text: String,

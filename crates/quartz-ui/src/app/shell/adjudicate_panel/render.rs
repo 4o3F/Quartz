@@ -83,8 +83,12 @@ impl AppShell {
                     self.formatter.text(Msg::R6CheckRetry),
                 ));
             }
-            let summary = if self.selfreg_view.is_focus_preview() {
-                self.formatter.text(Msg::R6Incident)
+            let summary = if let Some(summary) = ready
+                .summary
+                .as_ref()
+                .and_then(|summary| self.formatter.focus_event_summary(&name, summary))
+            {
+                summary
             } else {
                 format!(
                     "{} · {} · {}",

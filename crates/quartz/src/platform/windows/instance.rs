@@ -54,7 +54,7 @@ pub(crate) struct CoreInstance {
 pub(crate) enum AcquireInstance {
     Acquired(CoreInstance),
     SameSession,
-    OtherSession,
+    OtherSession { session_id: Option<u32> },
 }
 
 impl DataDirectory {
@@ -98,16 +98,51 @@ impl DataDirectory {
                 &mut overlapped,
             )
         } {
-            Ok(()) => Ok(AcquireInstance::Acquired(CoreInstance {
-                _lock: lock,
-                _mutex: mutex,
-            })),
+            Ok(()) => {
+                // The owner session is diagnostic only; failing to record it must not block startup.
+                match super::sources::SystemMessage::session_id() {
+                    Ok(session_id) => {
+                        if let Err(error) = write_session(&lock, session_id) {
+                            tracing::warn!(%error, "could not record lock owner session");
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "could not read current session id"),
+                }
+                Ok(AcquireInstance::Acquired(CoreInstance {
+                    _lock: lock,
+                    _mutex: mutex,
+                }))
+            }
             Err(error) if error.code() == HRESULT::from_win32(ERROR_LOCK_VIOLATION.0) => {
-                Ok(AcquireInstance::OtherSession)
+                Ok(AcquireInstance::OtherSession {
+                    session_id: read_session(&lock),
+                })
             }
             Err(source) => Err(source).context(LockFileSnafu),
         }
     }
+}
+
+fn write_session(file: &File, session_id: u32) -> std::io::Result<()> {
+    use std::os::windows::fs::FileExt as _;
+    let bytes = session_id.to_le_bytes();
+    let mut written = 0;
+    while written < bytes.len() {
+        let offset = u64::try_from(written)
+            .map_err(std::io::Error::other)?
+            .saturating_add(1);
+        let count = file.seek_write(&bytes[written..], offset)?;
+        if count == 0 {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        written += count;
+    }
+    Ok(())
+}
+fn read_session(file: &File) -> Option<u32> {
+    use std::os::windows::fs::FileExt as _;
+    let mut bytes = [0; 4];
+    (file.seek_read(&mut bytes, 1).ok()? == bytes.len()).then(|| u32::from_le_bytes(bytes))
 }
 
 impl UserSid {
@@ -161,5 +196,20 @@ impl UserSid {
             (revision, authority, subauthorities)
         };
         Ok(Self::from_components(revision, authority, &subauthorities))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_owner_session_is_optional_for_old_files_and_tracks_the_current_owner() {
+        let file = tempfile::tempfile().expect("isolated lock file");
+        assert_eq!(read_session(&file), None);
+        write_session(&file, 2).expect("write session");
+        assert_eq!(read_session(&file), Some(2));
+        write_session(&file, 7).expect("replace session");
+        assert_eq!(read_session(&file), Some(7));
     }
 }

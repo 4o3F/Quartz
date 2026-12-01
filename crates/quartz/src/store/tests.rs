@@ -176,15 +176,33 @@ fn newer_database_is_refused_without_modifying_any_database_bytes() {
         let mut conn = SqliteConnection::establish(path.to_str().expect("database path"))
             .expect("open database");
         conn.batch_execute(
-            "INSERT INTO __diesel_schema_migrations(version) VALUES ('99999999999999');",
+            "INSERT INTO __diesel_schema_migrations(version) VALUES ('99999999999999'); PRAGMA user_version = 17;",
         )
         .expect("simulate future migration");
     }
     let before = fs::read(&path).expect("database bytes");
-    assert!(matches!(
-        Store::open(&DataDirectory::new(directory.path())),
-        Err(OpenStoreError::NewerDatabase { .. })
-    ));
+    let error = Store::open(&DataDirectory::new(directory.path())).expect_err("future database");
+    let OpenStoreError::NewerDatabase {
+        version,
+        supported,
+        user_version,
+    } = error
+    else {
+        panic!("expected future database: {error}");
+    };
+    assert_eq!(version, "99999999999999");
+    assert_eq!(user_version, 17);
+    assert_eq!(
+        supported,
+        Migrations
+            .migrations()
+            .expect("migrations")
+            .last()
+            .expect("last migration")
+            .name()
+            .version()
+            .to_string()
+    );
     assert_eq!(fs::read(&path).expect("unchanged database"), before);
 }
 
@@ -260,9 +278,17 @@ fn migration_failure_rolls_back_its_transaction_and_backup_restores() {
     let source = WithRust(rust);
     let error = Store::open_with_migrations(&DataDirectory::new(directory.path()), source)
         .expect_err("migration failure stops startup");
-    let OpenStoreError::Migrate { backup, .. } = error else {
+    let OpenStoreError::Migrate {
+        backup,
+        from_version,
+        to_version,
+        ..
+    } = error
+    else {
         panic!("expected migration error: {error}");
     };
+    assert_eq!(from_version, "20990101000000");
+    assert_eq!(to_version, "20990102000000");
     let mut failed = ReadOnlyStore::connect(&path)
         .expect("partially migrated database")
         .connection;
@@ -574,23 +600,65 @@ fn prune_backups_propagates_directory_read_failure() {
 }
 
 #[test]
-fn startup_failure_exposes_only_recovery_classification_and_backup() {
+fn startup_failure_preserves_versions_and_backup_through_the_ui_report() {
     assert!(matches!(
         OpenStoreError::NewerDatabase {
-            version: "future".into()
+            version: "future".into(),
+            supported: "current".into(),
+            user_version: 0,
         }
         .startup_failure(),
-        StartupStoreFailure::NewerDatabase
+        StartupStoreFailure::NewerDatabase {
+            version: "future",
+            supported: "current",
+            user_version: 0
+        }
     ));
     let backup = PathBuf::from("migration-backup.db");
     let error = OpenStoreError::Migrate {
         backup: backup.clone(),
-        source: migrations::ApplyMigrationError::UnregisteredSql,
+        from_version: "14".into(),
+        to_version: "15".into(),
+        source: Box::new(migrations::ApplyMigrationError::UnregisteredSql),
     };
-    let StartupStoreFailure::MigrationFailed { backup: actual } = error.startup_failure() else {
+    let StartupStoreFailure::MigrationFailed {
+        backup: actual,
+        from_version: "14",
+        to_version: "15",
+    } = error.startup_failure()
+    else {
         panic!("expected migration recovery information");
     };
     assert_eq!(actual, backup);
+    let temporary = tempfile::tempdir().expect("isolated startup directory");
+    let directory = DataDirectory::new(temporary.path());
+    let report = crate::core::app::StartCoreError::OpenStore {
+        source: Box::new(error),
+        directory: directory.clone(),
+    }
+    .report();
+    assert_eq!(report.code, quartz_protocol::CoreErrorCode::MigrationFailed);
+    assert_eq!(report.diagnostics.migration_from.as_deref(), Some("14"));
+    assert_eq!(report.diagnostics.migration_to.as_deref(), Some("15"));
+    assert_eq!(report.backup_paths, vec![backup]);
+    let report = crate::core::app::StartCoreError::OpenStore {
+        source: Box::new(OpenStoreError::NewerDatabase {
+            version: "future".into(),
+            supported: "current".into(),
+            user_version: 17,
+        }),
+        directory,
+    }
+    .report();
+    assert_eq!(
+        report.diagnostics.database_version.as_deref(),
+        Some("future")
+    );
+    assert_eq!(
+        report.diagnostics.supported_version.as_deref(),
+        Some("current")
+    );
+    assert_eq!(report.diagnostics.user_version, Some(17));
     assert!(matches!(
         OpenStoreError::InvalidPath.startup_failure(),
         StartupStoreFailure::Other

@@ -1776,8 +1776,6 @@ focus_redesign.OperationFailed:
   zh-CN: "操作未完成"
 focus_redesign.CheckRetry:
   zh-CN: "请核对当前状态后重试。"
-focus_redesign.Incident:
-  zh-CN: "“深度工作”进行到第 31 分钟时，打开了 bilibili.com，持续 2 分 15 秒，超过 15 秒宽限期。"
 focus_redesign.WhatHappened:
   zh-CN: "发生了什么"
 focus_redesign.Evidence:
@@ -2174,3 +2172,27 @@ toast.selfreg.external_source:
 
 tray.paused_hover:
   zh-CN: "记录已暂停，%{time} 自动恢复"
+
+ui.failure.exit_code:
+  zh-CN: "退出码"
+ui.failure.migration:
+  zh-CN: "迁移"
+ui.failure.database:
+  zh-CN: "数据库"
+ui.failure.supported:
+  zh-CN: "支持至"
+ui.failure.user_version:
+  zh-CN: "SQLite user_version"
+ui.failure.session:
+  zh-CN: "会话"
+
+focus_redesign.event.domain:
+  zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，打开了 %{value}，持续 %{duration}，超过 %{count} 秒宽限期。"
+focus_redesign.event.application:
+  zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，使用了 %{value}，持续 %{duration}，超过 %{count} 秒宽限期。"
+focus_redesign.event.title:
+  zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，打开了“%{value}”，持续 %{duration}，超过 %{count} 秒宽限期。"
+focus_redesign.event.external:
+  zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，收到来自 %{value} 的信号，持续 %{duration}，超过 %{count} 秒宽限期。"
+focus_redesign.event.duration:
+  zh-CN: "%{minutes} 分 %{value} 秒"

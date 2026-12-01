@@ -17,6 +17,7 @@ fn loaded() -> Loaded {
     form.name = "Research".into();
     form.marker = "Desk".into();
     let pending = wire::FocusPendingSuspect {
+        summary: None,
         target: wire::FocusSuspectRefView {
             object: id(1),
             generation: wire::ChainGeneration(2),

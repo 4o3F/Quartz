@@ -238,17 +238,31 @@ impl ErrorPreviewState {
             | Self::CoreNotRunningStarting
             | Self::CoreNotRunningExpanded
             | Self::CoreNotRunningStartingExpanded => Failure::new(FailureKind::CoreNotRunning),
-            Self::CoreStartFailed => Failure::new(FailureKind::CoreStartFailed),
+            Self::CoreStartFailed => {
+                let mut error = CoreError::new(CoreErrorCode::CoreStartFailed, vec![]);
+                error.diagnostics.exit_code = Some(-1_073_741_515);
+                Failure::from_startup(error)
+            }
             Self::ConnectFailed | Self::ConnectFailedExpanded => {
                 Failure::new(FailureKind::ConnectTimeout)
             }
-            Self::MigrationFailed => Failure::from_startup(CoreError::new(
-                CoreErrorCode::MigrationFailed,
-                vec![std::path::PathBuf::from(
-                    r"C:\Users\lin\AppData\Local\Quartz\backups\quartz-2026-11-29-pre-v15.db",
-                )],
-            )),
-            Self::NewerDatabase => Failure::new(FailureKind::NewerDatabase),
+            Self::MigrationFailed => {
+                let mut error = CoreError::new(
+                    CoreErrorCode::MigrationFailed,
+                    vec![std::path::PathBuf::from(
+                        r"C:\Users\lin\AppData\Local\Quartz\backups\quartz-2026-11-29-pre-v15.db",
+                    )],
+                );
+                error.diagnostics.migration_from = Some("14".into());
+                error.diagnostics.migration_to = Some("15".into());
+                Failure::from_startup(error)
+            }
+            Self::NewerDatabase => {
+                let mut error = CoreError::new(CoreErrorCode::NewerDatabase, vec![]);
+                error.diagnostics.database_version = Some("17".into());
+                error.diagnostics.supported_version = Some("15".into());
+                Failure::from_startup(error)
+            }
             Self::VersionMismatch => {
                 Failure::from_connection(&quartz_pipe::CallCoreError::Protocol {
                     kind: quartz_protocol::ErrorKind::ProtoMismatch {
@@ -262,7 +276,9 @@ impl ErrorPreviewState {
                 })
             }
             Self::OtherSession | Self::OtherSessionExpanded => {
-                Failure::new(FailureKind::OtherSession)
+                let mut error = CoreError::new(CoreErrorCode::OtherSession, vec![]);
+                error.diagnostics.session_id = Some(2);
+                Failure::from_startup(error)
             }
             Self::IdentityRejected => Failure::new(FailureKind::IdentityRejected),
             Self::HandshakeRejected => Failure::new(FailureKind::HandshakeRejected),

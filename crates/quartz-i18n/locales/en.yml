@@ -1776,8 +1776,6 @@ focus_redesign.OperationFailed:
   en: "Didn’t go through"
 focus_redesign.CheckRetry:
   en: "Check the current state and try again."
-focus_redesign.Incident:
-  en: "At minute 31 of “Deep work”, bilibili.com was open for 2m 15s — past the 15-second grace period."
 focus_redesign.WhatHappened:
   en: "What happened"
 focus_redesign.Evidence:
@@ -2174,3 +2172,27 @@ toast.selfreg.external_source:
 
 tray.paused_hover:
   en: "Recording paused, resumes at %{time}"
+
+ui.failure.exit_code:
+  en: "Exit code"
+ui.failure.migration:
+  en: "Migration"
+ui.failure.database:
+  en: "Database"
+ui.failure.supported:
+  en: "Supported"
+ui.failure.user_version:
+  en: "SQLite user_version"
+ui.failure.session:
+  en: "Session"
+
+focus_redesign.event.domain:
+  en: "At minute %{minutes} of “%{name}”, %{value} was open for %{duration} — past the %{count}-second grace period."
+focus_redesign.event.application:
+  en: "At minute %{minutes} of “%{name}”, %{value} was in use for %{duration} — past the %{count}-second grace period."
+focus_redesign.event.title:
+  en: "At minute %{minutes} of “%{name}”, “%{value}” was open for %{duration} — past the %{count}-second grace period."
+focus_redesign.event.external:
+  en: "At minute %{minutes} of “%{name}”, %{value} reported activity for %{duration} — past the %{count}-second grace period."
+focus_redesign.event.duration:
+  en: "%{minutes}m %{value}s"

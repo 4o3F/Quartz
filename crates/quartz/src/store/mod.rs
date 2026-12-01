@@ -48,7 +48,11 @@ pub(crate) enum OpenStoreError {
     #[snafu(display("SQLite {version} is older than required 3.51.3"))]
     OldSqlite { version: String },
     #[snafu(display("database contains unknown migration {version}"))]
-    NewerDatabase { version: String },
+    NewerDatabase {
+        version: String,
+        supported: String,
+        user_version: i64,
+    },
     #[snafu(display("could not load embedded migrations"))]
     LoadMigrations {
         source: migrations::ApplyMigrationError,
@@ -65,21 +69,49 @@ pub(crate) enum OpenStoreError {
     #[snafu(display("migration failed; restore backup {}", backup.display()))]
     Migrate {
         backup: PathBuf,
-        source: migrations::ApplyMigrationError,
+        from_version: String,
+        to_version: String,
+        #[snafu(source(from(migrations::ApplyMigrationError, Box::new)))]
+        source: Box<migrations::ApplyMigrationError>,
     },
 }
 
 /// Recovery information needed when opening the core database fails.
 pub(crate) enum StartupStoreFailure<'error> {
-    NewerDatabase,
-    MigrationFailed { backup: &'error Path },
+    NewerDatabase {
+        version: &'error str,
+        supported: &'error str,
+        user_version: i64,
+    },
+    MigrationFailed {
+        backup: &'error Path,
+        from_version: &'error str,
+        to_version: &'error str,
+    },
     Other,
 }
 impl OpenStoreError {
     pub(crate) fn startup_failure(&self) -> StartupStoreFailure<'_> {
         match self {
-            Self::NewerDatabase { .. } => StartupStoreFailure::NewerDatabase,
-            Self::Migrate { backup, .. } => StartupStoreFailure::MigrationFailed { backup },
+            Self::NewerDatabase {
+                version,
+                supported,
+                user_version,
+            } => StartupStoreFailure::NewerDatabase {
+                version,
+                supported,
+                user_version: *user_version,
+            },
+            Self::Migrate {
+                backup,
+                from_version,
+                to_version,
+                ..
+            } => StartupStoreFailure::MigrationFailed {
+                backup,
+                from_version,
+                to_version,
+            },
             _ => StartupStoreFailure::Other,
         }
     }
@@ -221,12 +253,28 @@ impl Store {
                 .backup(backup.to_str().context(InvalidPathSnafu)?)
                 .context(BackupSnafu { path: &backup })?;
             tracing::info!(backup = %backup.display(), "upgrading database");
+            let target_version = pending
+                .first()
+                .map(|migration| migration.name().version().to_string())
+                .unwrap_or_else(|| old.to_owned());
             // Initialize Diesel's tracking table only after version checks and a usable backup.
-            ApplyMigrationError::from_result(writer.applied_migrations())
-                .context(MigrateSnafu { backup: &backup })?;
+            ApplyMigrationError::from_result(writer.applied_migrations()).context(
+                MigrateSnafu {
+                    backup: &backup,
+                    from_version: old,
+                    to_version: &target_version,
+                },
+            )?;
+            let mut from_version = old.to_owned();
             for migration in pending {
+                let to_version = migration.name().version().to_string();
                 ApplyMigrationError::from_result(writer.run_migration(migration.as_ref()))
-                    .context(MigrateSnafu { backup: &backup })?;
+                    .context(MigrateSnafu {
+                        backup: &backup,
+                        from_version: &from_version,
+                        to_version: &to_version,
+                    })?;
+                from_version = to_version;
             }
             directory.prune_backups();
         }
@@ -259,12 +307,21 @@ impl ConnectionSql<'_> {
     ) -> Result<Vec<String>, OpenStoreError> {
         self.check_sqlite()?;
         let applied = self.applied_versions().context(InspectSnafu)?;
+        let supported = source
+            .last()
+            .map(|migration| migration.name().version().to_string())
+            .unwrap_or_else(|| INITIAL_DATABASE_VERSION.to_owned());
+        let user_version = self.user_version().context(InspectSnafu)?;
         for version in &applied {
             snafu::ensure!(
                 source
                     .iter()
                     .any(|migration| migration.name().version().to_string() == *version),
-                NewerDatabaseSnafu { version }
+                NewerDatabaseSnafu {
+                    version,
+                    supported: &supported,
+                    user_version
+                }
             );
         }
         Ok(applied)

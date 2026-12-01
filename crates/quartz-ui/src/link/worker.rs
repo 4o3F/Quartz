@@ -308,16 +308,39 @@ impl Worker {
             None => return Err(StartCoreError::Closed),
         }
         #[cfg(not(test))]
-        StartCoreError::launch()?;
-        waiter
+        let mut child = StartCoreError::launch()?;
+        let readiness = waiter
             .wait()
             .await
             .map_err(|source| StartCoreError::Connect {
                 source: CallCoreError::Wait { source },
-            })?;
-        self.connect()
+            });
+        #[cfg(not(test))]
+        if readiness.is_err()
+            && let Some(status) = child
+                .try_wait()
+                .map_err(|source| StartCoreError::Launch { source })?
+        {
+            return Err(StartCoreError::Exited {
+                code: status.code(),
+            });
+        }
+        readiness?;
+        let connection = self
+            .connect()
             .await
-            .map_err(|source| StartCoreError::Connect { source })
+            .map_err(|source| StartCoreError::Connect { source });
+        #[cfg(not(test))]
+        if connection.is_err()
+            && let Some(status) = child
+                .try_wait()
+                .map_err(|source| StartCoreError::Launch { source })?
+        {
+            return Err(StartCoreError::Exited {
+                code: status.code(),
+            });
+        }
+        connection
     }
     fn prepare_wait(&self) -> Result<quartz_pipe::CoreReadyWaiter, CallCoreError> {
         #[cfg(test)]

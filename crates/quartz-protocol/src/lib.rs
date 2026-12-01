@@ -82,7 +82,7 @@ pub use rules::{
     RulesTextExportResponse, RulesTextImportRequest, RulesTextValidateRequest,
     RulesTextValidateResponse, ValidatePreviewDatesError,
 };
-pub use startup_error::{CoreError, CoreErrorCode, ParseCoreErrorCodeError, cli};
+pub use startup_error::{CoreDiagnostics, CoreError, CoreErrorCode, ParseCoreErrorCodeError, cli};
 pub use topic::{LocalDate, ParseTopicError, Subscribe, SubscribeResponse, Topic, Unsubscribe};
 
 pub use state::{

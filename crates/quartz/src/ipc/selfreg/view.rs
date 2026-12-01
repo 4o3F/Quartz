@@ -355,7 +355,31 @@ pub(super) fn focus(
             let event_id = store
                 .with_selfreg_writer(|conn| storage::suspect_event_id(conn, id, p.id.as_str()))
                 .map_err(internal)?;
+            let (task_start, grace_ms) = snapshot
+                .ctdp
+                .chains()
+                .get(id)
+                .map(|chain| {
+                    let start = match &chain.phase {
+                        ctdp::ChainPhase::Running(session)
+                        | ctdp::ChainPhase::AwaitingJudgment(session) => {
+                            Some(session.started_at.get())
+                        }
+                        ctdp::ChainPhase::Ready => None,
+                    };
+                    (
+                        start,
+                        u64::try_from(chain.definition.monitor.grace.as_millis()).ok(),
+                    )
+                })
+                .unwrap_or((None, None));
+            let summary = store
+                .with_selfreg_writer(|connection| {
+                    storage::notice::summary(connection, p, task_start, grace_ms)
+                })
+                .map_err(internal)?;
             Ok(wire::FocusPendingSuspect {
+                summary: Some(summary),
                 target: wire::FocusSuspectRefView {
                     object: object(id)?,
                     generation: wire::ChainGeneration(p.generation),

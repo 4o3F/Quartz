@@ -65,6 +65,11 @@ impl<'connection> ConnectionSql<'connection> {
             .get_result::<TextValue>(self.connection)
             .map(|row| row.value)
     }
+    pub(super) fn user_version(&mut self) -> QueryResult<i64> {
+        diesel::sql_query("SELECT user_version AS value FROM pragma_user_version")
+            .get_result::<IntegerValue>(self.connection)
+            .map(|row| row.value)
+    }
     pub(super) fn applied_versions(&mut self) -> QueryResult<Vec<String>> {
         if diesel::sql_query(HAS_MIGRATIONS)
             .get_result::<IntegerValue>(self.connection)?

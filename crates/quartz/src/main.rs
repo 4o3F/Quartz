@@ -74,6 +74,12 @@ struct Args {
     command: Option<Command>,
 }
 
+fn parse_core_diagnostics(
+    value: &str,
+) -> Result<quartz_protocol::CoreDiagnostics, serde_json::Error> {
+    serde_json::from_str(value)
+}
+
 #[derive(Debug, PartialEq, Eq, Subcommand)]
 enum Command {
     #[command(hide = true)]
@@ -82,6 +88,8 @@ enum Command {
         prewarm: bool,
         #[arg(long)]
         core_error: Option<quartz_protocol::CoreErrorCode>,
+        #[arg(long, requires = "core_error", value_parser = parse_core_diagnostics)]
+        core_diagnostics: Option<quartz_protocol::CoreDiagnostics>,
         #[arg(
             long,
             requires = "core_error",
@@ -437,6 +445,7 @@ fn main() -> ExitCode {
         Some(Command::Ui {
             prewarm,
             core_error,
+            core_diagnostics,
             backup_path,
         }) => {
             let mut core_error = core_error;
@@ -452,7 +461,10 @@ fn main() -> ExitCode {
             let options = if let Some(code) = core_error {
                 quartz_ui::RunOptions::CoreError {
                     language: platform::detect_ui_language().code(),
-                    error: quartz_protocol::CoreError::new(code, backup_path),
+                    error: quartz_protocol::CoreError {
+                        diagnostics: core_diagnostics.unwrap_or_default(),
+                        ..quartz_protocol::CoreError::new(code, backup_path)
+                    },
                 }
             } else {
                 match UiLaunch::from(prewarm) {
@@ -541,6 +553,39 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn startup_diagnostics_round_trip_through_the_ui_command_line() {
+        let args = Args::try_parse_from([
+            "quartz",
+            "ui",
+            "--core-error",
+            "other_session",
+            "--core-diagnostics",
+            r#"{"session_id":2,"session_name":"lin@DESKTOP-Q7"}"#,
+        ])
+        .expect("diagnostic arguments");
+        let Some(Command::Ui {
+            core_diagnostics: Some(diagnostics),
+            ..
+        }) = args.command
+        else {
+            panic!("UI diagnostics");
+        };
+        assert_eq!(diagnostics.session_id, Some(2));
+        assert_eq!(diagnostics.session_name.as_deref(), Some("lin@DESKTOP-Q7"));
+        assert!(
+            Args::try_parse_from([
+                "quartz",
+                "ui",
+                "--core-error",
+                "other_session",
+                "--core-diagnostics",
+                "broken"
+            ])
+            .is_err()
+        );
+    }
+
     #[cfg(windows)]
     #[test]
     fn missing_core_dump_reports_nonzero_with_offline_hint() {
@@ -596,6 +641,7 @@ mod tests {
                     command: Some(Command::Ui {
                         prewarm: true,
                         core_error: None,
+                        core_diagnostics: None,
                         backup_path: vec![],
                     }),
                 },
@@ -613,6 +659,7 @@ mod tests {
                     command: Some(Command::Ui {
                         prewarm: false,
                         core_error: Some(quartz_protocol::CoreErrorCode::MigrationFailed),
+                        core_diagnostics: None,
                         backup_path: vec![PathBuf::from("C:/数据/backup with spaces.db")],
                     }),
                 },

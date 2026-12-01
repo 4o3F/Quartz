@@ -78,7 +78,7 @@ enum RunCoreError {
     #[snafu(display("could not initialize shell tray"))]
     CreateTray { source: CreateTrayError },
     #[snafu(display("data directory is locked by another Windows session"))]
-    OtherSession,
+    OtherSession { session_id: Option<u32> },
     #[snafu(display("could not run core message loop"))]
     RunMessageLoop { source: WaitCoreEventsError },
 }
@@ -104,7 +104,11 @@ impl RunCoreError {
     fn report(&self) -> CoreError {
         match self {
             Self::StartRuntime { source } => source.report(),
-            Self::OtherSession => CoreError::new(CoreErrorCode::OtherSession, vec![]),
+            Self::OtherSession { session_id } => {
+                let mut error = CoreError::new(CoreErrorCode::OtherSession, vec![]);
+                error.diagnostics.session_id = *session_id;
+                error
+            }
             _ => CoreError::new(CoreErrorCode::CoreStartFailed, vec![]),
         }
     }
@@ -300,7 +304,9 @@ impl CoreProcess {
                 tracing::info!("core already running in this Windows session");
                 return Ok(());
             }
-            AcquireInstance::OtherSession => return OtherSessionSnafu.fail(),
+            AcquireInstance::OtherSession { session_id } => {
+                return OtherSessionSnafu { session_id }.fail();
+            }
             AcquireInstance::Acquired(instance) => instance,
         };
         let system_language = detect_ui_language();
@@ -1242,12 +1248,24 @@ mod tests {
     }
 
     #[test]
+    fn conflicting_session_reaches_the_startup_report() {
+        let report = RunCoreError::OtherSession {
+            session_id: Some(2),
+        }
+        .report();
+        assert_eq!(report.code, CoreErrorCode::OtherSession);
+        assert_eq!(report.diagnostics.session_id, Some(2));
+    }
+
+    #[test]
     fn toast_embedding_startup_failure_reports_without_launching_error_ui() {
         let mut process = CoreProcess::new();
         process.embedding = true;
         let mut diagnostics = 0;
         let exit = process.report_startup_failure(
-            &RunCoreError::OtherSession,
+            &RunCoreError::OtherSession {
+                session_id: Some(2),
+            },
             |_| -> Result<(), std::io::Error> {
                 panic!("background activation must not launch UI")
             },
