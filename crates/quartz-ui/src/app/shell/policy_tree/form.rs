@@ -5,7 +5,7 @@ use crate::{
         metrics::{Density, Ramp},
         widgets::{
             ButtonContent, ButtonStyle, ChoiceOptions, ControlState, FieldOptions, HeaderOptions,
-            InputOptions, RampExt as _, Segment,
+            InputOptions, RampExt as _, Segment, ToggleOptions,
         },
     },
     layout::PanelPlacement,
@@ -39,6 +39,15 @@ impl AppShell {
             ))
             .child(self.render_policy_kind(ui, form, cx))
             .child(self.render_policy_evaluation(ui, form, cx));
+        content = content.child(self.render_policy_strength_field(ui, form, cx));
+        if form.strengthenable {
+            content = content.child(self.policy_form_field(
+                ui,
+                Field::StrengthDescription,
+                Msg::P9StrengthDescription,
+                true,
+            ));
+        }
         if form.evaluation != Evaluation::Manual {
             content = content.child(self.render_policy_rule_select(ui, form, cx));
         }
@@ -103,6 +112,50 @@ impl AppShell {
         )
         .track_focus(&self.panel_focus)
     }
+    fn render_policy_strength_field(
+        &self,
+        ui: &Widgets<'_>,
+        form: &PolicyForm,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let toggle = ui
+            .toggle(
+                "policy-strengthenable",
+                ToggleOptions {
+                    on: form.strengthenable,
+                    label: Some(&self.formatter.text(if form.strengthenable {
+                        Msg::SettingsOn
+                    } else {
+                        Msg::SettingsOff
+                    })),
+                    busy: self.selfreg_view.busy,
+                    state: ControlState::Rest,
+                },
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                if !this.selfreg_view.busy
+                    && let Some(Form::Policy(form)) = &mut this.selfreg_view.form
+                {
+                    form.strengthenable = !form.strengthenable;
+                    this.selfreg_view.dirty = true;
+                    cx.notify();
+                }
+            }));
+        ui.field(
+            FieldOptions {
+                label: Some(&self.formatter.text(Msg::P9StrengthField)),
+                ..Default::default()
+            },
+            div()
+                .flex()
+                .items_center()
+                .justify_start()
+                .gap(ui.metrics.space.m)
+                .child(self.formatter.text(Msg::P9Strengthenable))
+                .child(toggle),
+        )
+        .into_any_element()
+    }
     fn policy_form_field(
         &self,
         ui: &Widgets<'_>,
@@ -147,7 +200,7 @@ impl AppShell {
             }
         } else if let Some(input) = self.selfreg_view.inputs.get(&field) {
             ui.input(
-                "policy-name",
+                format!("policy-field-{field:?}"),
                 options,
                 Input::new(input)
                     .appearance(false)

@@ -254,6 +254,8 @@ pub struct PolicyDefinition {
     pub description: String,
     pub kind: PolicyKind,
     pub evaluation: PolicyEvaluationMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strengthenable: Option<String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -464,6 +466,8 @@ pub struct PolicyDefinitionView {
     pub description: String,
     pub kind: PolicyKind,
     pub evaluation: PolicyEvaluationModeView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strengthenable: Option<String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 
@@ -787,6 +791,40 @@ pub struct PolicyState {
     pub lit: bool,
     pub archived: bool,
     pub internalized_days: u64,
+    #[serde(default)]
+    pub strength: u64,
+    #[serde(default)]
+    pub last_strengthened: Option<String>,
+    #[serde(default)]
+    pub frozen_ranges: Vec<PolicyFrozenRange>,
+    #[serde(default)]
+    pub latest_satisfied: bool,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyFrozenRange {
+    pub generation: u64,
+    pub from: String,
+    pub until: String,
+    pub reason: String,
+    pub ended_early: bool,
+}
+impl PolicyState {
+    pub fn frozen_on(&self, date: &str) -> bool {
+        self.frozen_ranges
+            .iter()
+            .any(|range| range.from.as_str() <= date && date <= range.until.as_str())
+    }
+    pub fn thaw_on(&self, date: &str) -> bool {
+        self.frozen_ranges.iter().any(|range| {
+            range.generation == self.generation
+                && range
+                    .until
+                    .parse::<jiff::civil::Date>()
+                    .ok()
+                    .and_then(|until| until.tomorrow().ok())
+                    .is_some_and(|next| next.to_string() == date)
+        }) && !self.frozen_on(date)
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 
@@ -845,6 +883,8 @@ pub struct PolicyEvaluateResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 
 pub struct PolicyReviewEntry {
+    #[serde(default)]
+    pub strength_reset: bool,
     pub policy: PolicyState,
     pub result: PolicyCheckResult,
     pub suggestions: Vec<PolicySuggestion>,
@@ -1565,4 +1605,41 @@ pub struct SelfregEvidenceSegment {
     pub end_utc_ms: i64,
     pub application_identity: Option<String>,
     pub domain: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyStrengthenRequest {
+    pub request_uuid: SelfregRequestUuid,
+    pub expected_version: SelfregVersion,
+    pub object: ProtocolObjectId,
+}
+impl CoreRequest for PolicyStrengthenRequest {
+    type Response = SelfregReceipt;
+    const OP: Op = Op::PolicyStrengthen;
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyFreezeRequest {
+    pub request_uuid: SelfregRequestUuid,
+    pub expected_version: SelfregVersion,
+    pub object: ProtocolObjectId,
+    pub from: LocalDate,
+    pub until: LocalDate,
+    pub reason: String,
+}
+impl CoreRequest for PolicyFreezeRequest {
+    type Response = SelfregReceipt;
+    const OP: Op = Op::PolicyFreeze;
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyUnfreezeRequest {
+    pub request_uuid: SelfregRequestUuid,
+    pub expected_version: SelfregVersion,
+    pub object: ProtocolObjectId,
+}
+impl CoreRequest for PolicyUnfreezeRequest {
+    type Response = SelfregReceipt;
+    const OP: Op = Op::PolicyUnfreeze;
 }

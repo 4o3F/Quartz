@@ -101,6 +101,7 @@ impl Data {
                 description: "private description".to_owned(),
                 kind: rsip::PolicyKind::Passive,
                 evaluation: rsip::EvaluationMode::Manual,
+                strengthenable: None,
             }));
         }
         data.rsip(rsip::UserAction::Light {

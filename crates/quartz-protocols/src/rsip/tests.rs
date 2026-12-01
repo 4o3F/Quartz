@@ -32,6 +32,7 @@ fn definition(id: u64) -> PolicyDefinition {
         description: "完成约定的生活行为".to_owned(),
         kind: PolicyKind::SemiPassive,
         evaluation: EvaluationMode::Manual,
+        strengthenable: None,
     }
 }
 
@@ -974,4 +975,252 @@ fn external_evidence_can_replay_an_explicit_logical_day_and_anchor() {
             ..
         }
     ));
+}
+
+fn strength_harness() -> Harness {
+    let mut h = Harness::default();
+    let mut d = definition(1);
+    d.strengthenable = Some("每级提前 15 分钟".into());
+    h.user(UserAction::Create(d), &context(0, 0));
+    h.light(1, None, 0);
+    h
+}
+
+#[test]
+fn strength_limits_reset_and_zero_level_extinguish_replay() {
+    let mut h = strength_harness();
+    let command = h.command(UserAction::Strengthen(object(1)));
+    assert_eq!(
+        decide(&h.state, &command, &context(0, 11)),
+        Err(Error::StrengthRequiresSatisfied)
+    );
+    h.settle(1, 0, SettlementDecision::Satisfied, &context(0, 20));
+    h.user(UserAction::Strengthen(object(1)), &context(0, 21));
+    let command = h.command(UserAction::Strengthen(object(1)));
+    assert_eq!(
+        decide(&h.state, &command, &context(0, 22)),
+        Err(Error::DailyStrengthLimit)
+    );
+    h.user(UserAction::Strengthen(object(1)), &context(1, 0));
+    assert_eq!(
+        h.state
+            .policy(&object(1))
+            .expect("valid test state")
+            .strength,
+        2
+    );
+    let events = h.settle(
+        1,
+        1,
+        SettlementDecision::Unsatisfied {
+            action: UnmetAction::Extinguish,
+        },
+        &context(1, 20),
+    );
+    assert!(matches!(events[0], Event::PolicyStrengthReset { .. }));
+    assert_eq!(
+        h.state
+            .policy(&object(1))
+            .expect("valid test state")
+            .strength,
+        0
+    );
+    assert_eq!(h.state.internalized_days(&object(1)), Ok(1));
+    assert!(matches!(
+        h.state
+            .policy(&object(1))
+            .expect("valid test state")
+            .placement,
+        Placement::Lit { .. }
+    ));
+    assert!(
+        h.state
+            .strength_reset_on(&object(1), &context(1, 0).logical_day.date)
+    );
+    h.settle(
+        1,
+        2,
+        SettlementDecision::Unsatisfied {
+            action: UnmetAction::Extinguish,
+        },
+        &context(2, 20),
+    );
+    assert_eq!(
+        h.state
+            .policy(&object(1))
+            .expect("valid test state")
+            .placement,
+        Placement::Library
+    );
+    assert_eq!(replay(&h.events).expect("valid test state"), h.state);
+}
+
+#[test]
+fn freeze_inclusive_boundary_children_and_thaw_failure() {
+    let mut h = strength_harness();
+    h.create(2);
+    h.settle(1, 0, SettlementDecision::Satisfied, &context(0, 20));
+    h.user(UserAction::Strengthen(object(1)), &context(0, 21));
+    h.light(2, Some(1), 1);
+    h.user(
+        UserAction::Freeze {
+            policy: object(1),
+            from: "1970-01-02".into(),
+            until: "1970-01-03".into(),
+            reason: "出差".into(),
+        },
+        &context(1, 86_399_999),
+    );
+    for day in [1, 2] {
+        let command = h.command(UserAction::Settle {
+            policy: object(1),
+            day: context(day, 0).logical_day,
+            decision: SettlementDecision::Satisfied,
+        });
+        assert_eq!(
+            decide(&h.state, &command, &context(day, 86_399_999)),
+            Err(Error::Frozen)
+        );
+    }
+    let command = h.command(UserAction::Strengthen(object(1)));
+    assert_eq!(
+        decide(&h.state, &command, &context(2, 0)),
+        Err(Error::Frozen)
+    );
+    h.settle(2, 2, SettlementDecision::Satisfied, &context(2, 20));
+    assert_eq!(h.state.internalized_days(&object(1)), Ok(1));
+    assert_eq!(h.state.internalized_days(&object(2)), Ok(1));
+    assert!(
+        h.state
+            .policy(&object(1))
+            .expect("valid test state")
+            .thaw_on("1970-01-04")
+    );
+    let events = h.settle(
+        1,
+        3,
+        SettlementDecision::Unsatisfied {
+            action: UnmetAction::Extinguish,
+        },
+        &context(3, 20),
+    );
+    assert!(
+        matches!(&events[0], Event::PolicySettled { extinguished, .. } if extinguished.len() == 2)
+    );
+    assert_eq!(replay(&h.events).expect("valid test state"), h.state);
+}
+
+#[test]
+fn early_unfreeze_range_validation_and_daily_join() {
+    let mut h = strength_harness();
+    for (from, until, reason, error) in [
+        (
+            "1970-01-01",
+            "1970-01-05",
+            "出差",
+            Error::InvalidFreezeRange,
+        ),
+        (
+            "1970-01-02",
+            "1970-01-01",
+            "出差",
+            Error::InvalidFreezeRange,
+        ),
+        (
+            "1970-01-02",
+            "1970-02-30",
+            "出差",
+            Error::InvalidFreezeRange,
+        ),
+        ("1970-01-02", "1970-01-05", " ", Error::InvalidFreezeReason),
+    ] {
+        let command = h.command(UserAction::Freeze {
+            policy: object(1),
+            from: from.into(),
+            until: until.into(),
+            reason: reason.into(),
+        });
+        assert_eq!(decide(&h.state, &command, &context(1, 0)), Err(error));
+    }
+    h.user(
+        UserAction::Freeze {
+            policy: object(1),
+            from: "1970-01-02".into(),
+            until: "1970-01-10".into(),
+            reason: "出差".into(),
+        },
+        &context(1, 0),
+    );
+    assert!(!h.state.lit_today(&context(1, 0)).expect("valid test state"));
+    h.user(UserAction::Unfreeze(object(1)), &context(2, 0));
+    let p = h.state.policy(&object(1)).expect("valid test state");
+    assert!(p.frozen_on("1970-01-03"));
+    assert!(p.thaw_on("1970-01-04"));
+    assert!(!p.frozen_on("1970-01-04"));
+    let command = h.command(UserAction::Unfreeze(object(1)));
+    assert_eq!(
+        decide(&h.state, &command, &context(2, 1)),
+        Err(Error::NotFrozen)
+    );
+    h.settle(1, 3, SettlementDecision::Satisfied, &context(3, 20));
+    assert_eq!(replay(&h.events).expect("valid test state"), h.state);
+}
+
+#[test]
+fn frozen_activation_ends_when_extinguished_and_relighting_starts_at_zero() {
+    let mut h = strength_harness();
+    h.settle(1, 0, SettlementDecision::Satisfied, &context(0, 20));
+    h.user(UserAction::Strengthen(object(1)), &context(0, 21));
+    h.user(UserAction::Strengthen(object(1)), &context(1, 0));
+    let duplicate = h.command(UserAction::Strengthen(object(1)));
+    assert_eq!(
+        decide(&h.state, &duplicate, &context(0, 22)),
+        Err(Error::DailyStrengthLimit)
+    );
+    h.user(
+        UserAction::Freeze {
+            policy: object(1),
+            from: "1970-01-03".into(),
+            until: "1970-01-10".into(),
+            reason: "Leave".into(),
+        },
+        &context(2, 0),
+    );
+    let preview = h
+        .state
+        .preview_extinguish(&object(1))
+        .expect("valid test state");
+    h.user(UserAction::Extinguish(preview), &context(2, 1));
+    h.light(1, None, 3);
+    let policy = h.state.policy(&object(1)).expect("valid test state");
+    assert_eq!(policy.strength, 0);
+    assert!(!policy.frozen_on("1970-01-04"));
+    assert!(!policy.thaw_on("1970-01-04"));
+    assert_eq!(replay(&h.events).expect("valid test state"), h.state);
+}
+
+#[test]
+fn strength_definition_validation_and_non_strengthenable_rejection() {
+    let mut d = definition(1);
+    d.strengthenable = Some(" ".into());
+    assert_eq!(d.validate(), Err(Error::InvalidStrengthDescription));
+    d.strengthenable = Some("早".repeat(201));
+    assert_eq!(d.validate(), Err(Error::InvalidStrengthDescription));
+    let legacy = serde_json::to_value(definition(1)).expect("legacy definition");
+    assert!(legacy.get("strengthenable").is_none());
+    assert_eq!(
+        serde_json::from_value::<PolicyDefinition>(legacy)
+            .expect("legacy decode")
+            .strengthenable,
+        None
+    );
+    let mut h = Harness::default();
+    h.create(1);
+    h.light(1, None, 0);
+    h.settle(1, 0, SettlementDecision::Satisfied, &context(0, 20));
+    let command = h.command(UserAction::Strengthen(object(1)));
+    assert_eq!(
+        decide(&h.state, &command, &context(0, 21)),
+        Err(Error::NotStrengthenable)
+    );
 }

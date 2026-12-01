@@ -65,7 +65,10 @@ impl AppShell {
             return;
         };
         let Some(results) = selected_policy_results(
-            policies.iter().map(|policy| &policy.definition.id),
+            policies
+                .iter()
+                .filter(|policy| !policy.frozen_on(&day.date.to_string()))
+                .map(|policy| &policy.definition.id),
             &self.selfreg_view.settlement_results,
             &self.selfreg_view.settlement_completed,
         ) else {
@@ -203,7 +206,14 @@ impl AppShell {
         }
         let mut first_unselected = None;
         for (index, policy) in policies.iter().enumerate() {
-            if !self
+            if !policy.frozen_on(
+                &self
+                    .selfreg_view
+                    .review_day
+                    .as_ref()
+                    .map(|day| day.date.to_string())
+                    .unwrap_or_default(),
+            ) && !self
                 .selfreg_view
                 .settlement_results
                 .contains_key(&policy.definition.id)
@@ -325,6 +335,20 @@ impl AppShell {
                             )),
                     ),
             );
+        let date = self
+            .selfreg_view
+            .review_day
+            .as_ref()
+            .map(|day| day.date.to_string())
+            .unwrap_or_default();
+        if policy.frozen_on(&date) {
+            return row
+                .child(self.formatter.text(Msg::P9Frozen))
+                .into_any_element();
+        }
+        if policy.thaw_on(&date) {
+            row = row.child(self.formatter.text(Msg::P9Thaw));
+        }
         let suggestion = self
             .selfreg_view
             .policies
@@ -383,6 +407,12 @@ impl AppShell {
         }
         let id = policy.definition.id.clone();
         let selected = self.selfreg_view.settlement_results.get(&id).copied();
+        if selected == Some(wire::PolicyCheckResult::Unsatisfied)
+            && policy.strength > 0
+            && !policy.thaw_on(&date)
+        {
+            row = row.child(self.formatter.text(Msg::P9Reset));
+        }
         let control = ui.segmented_in_state(
             "policy-results",
             [
@@ -425,7 +455,24 @@ impl AppShell {
                 })
             },
         );
-        row.child(control).into_any_element()
+        row = row.child(control);
+        if selected == Some(wire::PolicyCheckResult::Unsatisfied)
+            && (policy.strength == 0 || policy.thaw_on(&date))
+        {
+            let id = policy.definition.id.clone();
+            row = row.child(
+                ui.button(
+                    "policy-settle-preview-extinguish",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::P6Extinguish)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.preview_extinguish(id.clone(), cx);
+                    this.selfreg_view.settlement_extinguish = true;
+                })),
+            );
+        }
+        row.into_any_element()
     }
     pub(super) fn policy_panel_close(
         &self,
@@ -457,6 +504,9 @@ impl AppShell {
     ) -> Option<AnyElement> {
         if self.page != super::super::Page::SelfReg {
             return None;
+        }
+        if matches!(self.selfreg_view.panel, Some(PolicyPanel::Freeze(_))) {
+            return self.render_policy_freeze_dialog(ui, cx);
         }
         let PolicyPanel::Extinguish(object) = self.selfreg_view.panel.as_ref()? else {
             return None;

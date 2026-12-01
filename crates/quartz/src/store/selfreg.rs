@@ -273,6 +273,7 @@ impl Event {
                     at: metadata.context.at,
                     logical_date: match event {
                         rsip::Event::EvidenceRecorded { day: Some(day), .. }
+                        | rsip::Event::PolicyStrengthReset { day, .. }
                         | rsip::Event::PolicySettled { day, .. }
                         | rsip::Event::SettlementDeferred { day, .. } => &day.date,
                         _ => &metadata.context.logical_day.date,
@@ -307,6 +308,10 @@ impl Event {
             Self::Rsip(event) => match event {
                 rsip::Event::PolicyCreated { .. } => K::PolicyCreated,
                 rsip::Event::PolicyUpdated { .. } => K::PolicyUpdated,
+                rsip::Event::PolicyStrengthened { .. } => K::PolicyStrengthened,
+                rsip::Event::PolicyFrozen { .. } => K::PolicyFrozen,
+                rsip::Event::PolicyUnfrozen { .. } => K::PolicyUnfrozen,
+                rsip::Event::PolicyStrengthReset { .. } => K::PolicyStrengthReset,
                 rsip::Event::PolicyLit { .. } => K::PolicyLit,
                 rsip::Event::PoliciesExtinguished { .. } => K::PoliciesExtinguished,
                 rsip::Event::EvidenceRecorded { .. } => K::EvidenceRecorded,

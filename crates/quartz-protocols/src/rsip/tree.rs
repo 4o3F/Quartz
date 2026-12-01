@@ -40,6 +40,9 @@ pub struct PolicyState {
     pub placement: Placement,
     pub status: PolicyStatus,
     pub internalized_days: u64,
+    pub strength: u64,
+    pub last_strengthened: Option<String>,
+    pub frozen_ranges: Vec<super::FrozenRange>,
     created_at: UtcMillis,
     activations: Vec<Activation>,
 }
@@ -65,6 +68,7 @@ pub struct State {
     pub(super) policies: BTreeMap<ObjectId, PolicyState>,
     pub(super) days: BTreeMap<String, LogicalDay>,
     pub(super) lit_days: BTreeSet<String>,
+    pub(super) strengthened_days: BTreeSet<(ObjectId, String)>,
     pub(super) settlements: BTreeMap<(ObjectId, String), SettlementRecord>,
     pub(super) suggestions: BTreeMap<(ObjectId, String), Vec<Suggestion>>,
     pub(super) requests: BTreeSet<RequestId>,
@@ -279,7 +283,7 @@ pub(super) fn decide(
                 policies: preview.policies.clone(),
             })
         }
-        UserAction::Settle { .. } => Err(Error::InvalidEvent),
+        _ => Err(Error::InvalidEvent),
     }
 }
 
@@ -308,6 +312,9 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
                     placement: Placement::Library,
                     status: PolicyStatus::Active,
                     internalized_days: 0,
+                    strength: 0,
+                    last_strengthened: None,
+                    frozen_ranges: Vec::new(),
                     created_at: at,
                     activations: Vec::new(),
                 },
@@ -339,6 +346,9 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             }
             let policy = state.policies.get_mut(object).ok_or(Error::UnknownPolicy)?;
             policy.definition = definition.clone();
+            if definition.strengthenable.is_none() {
+                policy.strength = 0;
+            }
             policy.configuration_version = metadata.configuration_version;
             if let Some(status) = status {
                 policy.status = *status;
@@ -376,6 +386,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             }
             state.check_day(&metadata.context.logical_day)?;
             let policy = state.policies.get_mut(object).ok_or(Error::UnknownPolicy)?;
+            policy.strength = 0;
             policy.generation = metadata.generation;
             policy.placement = Placement::Lit {
                 parent: parent.clone(),
@@ -397,7 +408,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             {
                 return Err(Error::InvalidEvent);
             }
-            extinguish(state, object, policies, at)?;
+            extinguish(state, object, policies, &metadata.context)?;
         }
         _ => return Err(Error::InvalidEvent),
     }
@@ -408,8 +419,9 @@ pub(super) fn extinguish(
     state: &mut State,
     root: &ObjectId,
     policies: &[ObjectId],
-    at: UtcMillis,
+    context: &Context,
 ) -> Result<(), Error> {
+    let at = context.at;
     if state.preview_extinguish(root)?.policies != policies {
         return Err(Error::InvalidPreview);
     }
@@ -420,6 +432,11 @@ pub(super) fn extinguish(
             return Err(Error::TimeOrder);
         }
         activation.ended_at = Some(at);
+        for range in &mut policy.frozen_ranges {
+            if range.generation == policy.generation && range.until > context.logical_day.date {
+                range.until = context.logical_day.date.clone();
+            }
+        }
         policy.placement = Placement::Library;
     }
     Ok(())

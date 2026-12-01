@@ -16,6 +16,8 @@ const scenarios = [
   "query-failed",
 
   "policy",
+  "policy-strengthen",
+  "policy-frozen",
   "policy-not-lit",
   "policy-settle",
   "policy-settle-early",

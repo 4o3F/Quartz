@@ -210,7 +210,9 @@ impl Snapshot {
                     if candidate.incomplete.contains(&event.metadata().object)
                         && matches!(
                             event,
-                            rsip::Event::PolicyLit { .. } | rsip::Event::PolicySettled { .. }
+                            rsip::Event::PolicyLit { .. }
+                                | rsip::Event::PolicyStrengthReset { .. }
+                                | rsip::Event::PolicySettled { .. }
                         )
                     {
                         candidate.confirmed.insert(event.metadata().object.clone());
@@ -661,7 +663,7 @@ impl Selfreg {
                 if storage::redaction::contains(connection, signal_at.unwrap_or(metadata.at))? {
                     return Err(Error::RequestDeleted);
                 }
-                let explicit_policy = matches!(event, Event::Rsip(rsip::Event::PolicyLit { .. } | rsip::Event::PolicySettled { .. } | rsip::Event::SettlementDeferred { .. } | rsip::Event::PoliciesExtinguished { .. } | rsip::Event::PolicyUpdated { .. }));
+                let explicit_policy = matches!(event, Event::Rsip(rsip::Event::PolicyLit { .. } | rsip::Event::PolicyStrengthReset { .. } | rsip::Event::PolicySettled { .. } | rsip::Event::SettlementDeferred { .. } | rsip::Event::PoliciesExtinguished { .. } | rsip::Event::PolicyUpdated { .. }));
                 let definition = matches!(event, Event::Ctdp(ctdp::Event::ChainUpdated { .. } | ctdp::Event::ChainArchived { .. } | ctdp::Event::ReservationUpdated { .. } | ctdp::Event::ReservationArchived { .. }));
                 if !current.operable(metadata.object) && !resetting && !explicit_policy && !definition {
                     return Err(Error::HistoryIncomplete);

@@ -15,6 +15,7 @@ pub(in crate::app::shell) enum Field {
     Description,
     RuleName,
     RuleVersion,
+    StrengthDescription,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::app::shell) enum TaskMode {
@@ -243,6 +244,8 @@ pub(in crate::app::shell) struct PolicyForm {
     pub existing: bool,
     pub name: String,
     pub description: String,
+    pub strengthenable: bool,
+    pub strength_description: String,
     pub kind: wire::PolicyKind,
     pub evaluation: Evaluation,
     pub rule_name: String,
@@ -256,6 +259,8 @@ impl PolicyForm {
             existing: false,
             name: String::new(),
             description: String::new(),
+            strengthenable: false,
+            strength_description: String::new(),
             kind: wire::PolicyKind::Passive,
             evaluation: Evaluation::Manual,
             rule_name: String::new(),
@@ -268,6 +273,8 @@ impl PolicyForm {
         form.existing = true;
         form.name = d.name;
         form.description = d.description;
+        form.strengthenable = d.strengthenable.is_some();
+        form.strength_description = d.strengthenable.unwrap_or_default();
         form.kind = d.kind;
         form.version = d.version;
         match d.evaluation {
@@ -316,12 +323,21 @@ impl PolicyForm {
                 Evaluation::Manual => return Err(Msg::SelfregFormRuleError),
             }
         };
+        if self.strengthenable
+            && (self.strength_description.trim().is_empty()
+                || self.strength_description.chars().count() > 200)
+        {
+            return Err(Msg::P9StrengthDescriptionRequired);
+        }
         Ok(wire::PolicyDefinition {
             version: self.version,
             id: self.id.clone(),
             name: self.name.trim().into(),
             description: self.description.clone(),
             kind: self.kind,
+            strengthenable: self
+                .strengthenable
+                .then(|| self.strength_description.trim().to_owned()),
             evaluation,
         })
     }
@@ -343,6 +359,7 @@ impl Form {
             Self::Policy(f) => match field {
                 Field::Name => &f.name,
                 Field::Description => &f.description,
+                Field::StrengthDescription => &f.strength_description,
                 Field::RuleName => &f.rule_name,
                 Field::RuleVersion => &f.rule_version,
                 _ => "",
@@ -365,6 +382,7 @@ impl Form {
             Self::Policy(f) => match field {
                 Field::Name => f.name = value,
                 Field::Description => f.description = value,
+                Field::StrengthDescription => f.strength_description = value,
                 Field::RuleName => f.rule_name = value,
                 Field::RuleVersion => f.rule_version = value,
                 _ => {}

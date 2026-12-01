@@ -1,10 +1,12 @@
 //! RSIP 国策库、点亮树、证据建议与用户结算。
 
 mod definition;
+mod protection;
 mod settlement;
 mod tree;
 
 pub use definition::{EvaluationMode, PolicyCheckRef, PolicyDefinition, PolicyKind};
+pub use protection::FrozenRange;
 pub use settlement::{
     DailyStatus, SettlementDecision, SettlementRecord, SettlementResult, Suggestion, UnmetAction,
 };
@@ -20,6 +22,22 @@ use std::borrow::Borrow;
 pub enum Error {
     #[snafu(display("unsupported configuration version {version}"))]
     UnsupportedVersion { version: u32 },
+    #[snafu(display("strength level description must contain 1 to 200 characters"))]
+    InvalidStrengthDescription,
+    #[snafu(display("policy is not strengthenable"))]
+    NotStrengthenable,
+    #[snafu(display("most recent settlement must be satisfied"))]
+    StrengthRequiresSatisfied,
+    #[snafu(display("policy was already strengthened on this logical date"))]
+    DailyStrengthLimit,
+    #[snafu(display("policy is frozen on this logical date"))]
+    Frozen,
+    #[snafu(display("policy is not frozen"))]
+    NotFrozen,
+    #[snafu(display("freeze must start today and end on or after today"))]
+    InvalidFreezeRange,
+    #[snafu(display("freeze reason is required"))]
+    InvalidFreezeReason,
     #[snafu(display("invalid policy definition"))]
     InvalidDefinition,
     #[snafu(display("invalid policy check reference"))]
@@ -127,6 +145,14 @@ pub enum UserAction {
         parent: Option<ObjectId>,
     },
     Extinguish(ExtinguishPreview),
+    Strengthen(ObjectId),
+    Freeze {
+        policy: ObjectId,
+        from: String,
+        until: String,
+        reason: String,
+    },
+    Unfreeze(ObjectId),
     Settle {
         policy: ObjectId,
         day: LogicalDay,
@@ -184,6 +210,22 @@ pub struct EventMetadata {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
+    PolicyStrengthened {
+        metadata: EventMetadata,
+    },
+    PolicyFrozen {
+        metadata: EventMetadata,
+        from: String,
+        until: String,
+        reason: String,
+    },
+    PolicyUnfrozen {
+        metadata: EventMetadata,
+    },
+    PolicyStrengthReset {
+        metadata: EventMetadata,
+        day: LogicalDay,
+    },
     PolicyCreated {
         metadata: EventMetadata,
         definition: PolicyDefinition,
@@ -230,7 +272,11 @@ impl Event {
     #[must_use]
     pub fn metadata(&self) -> &EventMetadata {
         match self {
-            Self::PolicyCreated { metadata, .. }
+            Self::PolicyStrengthened { metadata, .. }
+            | Self::PolicyFrozen { metadata, .. }
+            | Self::PolicyUnfrozen { metadata, .. }
+            | Self::PolicyStrengthReset { metadata, .. }
+            | Self::PolicyCreated { metadata, .. }
             | Self::PolicyUpdated { metadata, .. }
             | Self::PolicyLit { metadata, .. }
             | Self::PoliciesExtinguished { metadata, .. }
@@ -286,6 +332,9 @@ pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec
                 });
             }
             match &command.action {
+                UserAction::Strengthen(_) | UserAction::Freeze { .. } | UserAction::Unfreeze(_) => {
+                    protection::decide(state, command, context)?
+                }
                 UserAction::Settle { .. } => settlement::decide(state, command, context)?,
                 _ => tree::decide(state, command, context)?,
             }
@@ -340,6 +389,9 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
     }
     let mut updated = state.clone();
     match event {
+        Event::PolicyStrengthened { .. }
+        | Event::PolicyFrozen { .. }
+        | Event::PolicyUnfrozen { .. } => protection::apply(&mut updated, event)?,
         Event::PolicyCreated { .. }
         | Event::PolicyUpdated { .. }
         | Event::PolicyLit { .. }

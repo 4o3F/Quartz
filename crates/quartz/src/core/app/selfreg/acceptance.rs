@@ -353,6 +353,7 @@ fn definition(n: u64) -> rsip::PolicyDefinition {
         description: "每日要求".into(),
         kind: rsip::PolicyKind::Passive,
         evaluation: rsip::EvaluationMode::Manual,
+        strengthenable: None,
     }
 }
 fn logical_day(context: &ctdp::Context) -> rsip::LogicalDay {

@@ -193,6 +193,14 @@ impl Selfreg {
                 rsip::UserAction::Update(definition(r.definition, registry)?)
             }
             WriteRequest::Archive(r) => rsip::UserAction::Archive(object(&r.object)),
+            WriteRequest::Strengthen(r) => rsip::UserAction::Strengthen(object(&r.object)),
+            WriteRequest::Freeze(r) => rsip::UserAction::Freeze {
+                policy: object(&r.object),
+                from: r.from.to_string(),
+                until: r.until.to_string(),
+                reason: r.reason,
+            },
+            WriteRequest::Unfreeze(r) => rsip::UserAction::Unfreeze(object(&r.object)),
             WriteRequest::Light(r) => rsip::UserAction::Light {
                 policy: object(&r.object),
                 parent: r.parent.as_ref().map(object),

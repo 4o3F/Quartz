@@ -794,6 +794,10 @@ pub(super) enum ProtocolEventKind {
     SettlementDeferred = 23,
     PolicySettled = 24,
     HistoryRedacted = 25,
+    PolicyStrengthened = 26,
+    PolicyFrozen = 27,
+    PolicyUnfrozen = 28,
+    PolicyStrengthReset = 29,
 }
 
 impl EnumColumn for ProtocolEventKind {

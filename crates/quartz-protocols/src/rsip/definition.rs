@@ -38,6 +38,9 @@ pub struct PolicyDefinition {
     pub description: String,
     pub kind: PolicyKind,
     pub evaluation: EvaluationMode,
+    /// 每级的用户说明；None 表示不可强化。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strengthenable: Option<String>,
 }
 
 impl PolicyDefinition {
@@ -50,6 +53,13 @@ impl PolicyDefinition {
             return Err(Error::UnsupportedVersion {
                 version: self.version,
             });
+        }
+        if self
+            .strengthenable
+            .as_ref()
+            .is_some_and(|text| text.trim().is_empty() || text.chars().count() > 200)
+        {
+            return Err(Error::InvalidStrengthDescription);
         }
         if self.name.trim().is_empty() || self.description.trim().is_empty() {
             return Err(Error::InvalidDefinition);

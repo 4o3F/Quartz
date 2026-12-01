@@ -477,7 +477,10 @@ pub(super) fn focus(
         history_complete: !snapshot.incomplete.contains(id),
     })
 }
-pub(super) fn policy(value: &rsip::PolicyState) -> Result<wire::PolicyState, wire::ProtocolError> {
+pub(super) fn policy(
+    state: &rsip::State,
+    value: &rsip::PolicyState,
+) -> Result<wire::PolicyState, wire::ProtocolError> {
     Ok(wire::PolicyState {
         definition: convert(&value.definition)?,
         configuration_version: value.configuration_version,
@@ -489,6 +492,10 @@ pub(super) fn policy(value: &rsip::PolicyState) -> Result<wire::PolicyState, wir
         lit: matches!(value.placement, rsip::Placement::Lit { .. }),
         archived: value.status == rsip::PolicyStatus::Archived,
         internalized_days: value.internalized_days,
+        strength: value.strength,
+        last_strengthened: value.last_strengthened.clone(),
+        frozen_ranges: convert(&value.frozen_ranges)?,
+        latest_satisfied: state.latest_satisfied(&value.definition.id),
     })
 }
 pub(super) fn result(value: rsip::SettlementResult) -> wire::PolicyCheckResult {
@@ -695,6 +702,7 @@ pub(super) fn history(
                 (
                     policy_day(match event {
                         rsip::Event::EvidenceRecorded { day: Some(day), .. }
+                        | rsip::Event::PolicyStrengthReset { day, .. }
                         | rsip::Event::PolicySettled { day, .. }
                         | rsip::Event::SettlementDeferred { day, .. } => day,
                         _ => &m.context.logical_day,

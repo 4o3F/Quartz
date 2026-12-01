@@ -1,5 +1,6 @@
 mod form;
 mod panel;
+mod protection;
 mod render;
 
 use super::{
@@ -94,7 +95,9 @@ impl AppShell {
         };
         let version = self.selfreg_view.policies.version;
         let instance = self.selfreg_view.instance.clone();
+        let settlement_extinguish = self.selfreg_view.settlement_extinguish;
         self.close_policy_panel();
+        self.selfreg_view.settlement_extinguish = settlement_extinguish;
         self.selfreg_view.panel = Some(PolicyPanel::Extinguish(object.clone()));
         self.selfreg_view.busy = true;
         self.selfreg_view.error = None;

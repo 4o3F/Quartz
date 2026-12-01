@@ -82,6 +82,14 @@ fn rsip(command: &rsip::Command) -> Value {
             let action = match &command.action {
                 A::Create(value) => json!(["create", value]),
                 A::Update(value) => json!(["update", value]),
+                A::Strengthen(value) => json!(["strengthen", value]),
+                A::Freeze {
+                    policy,
+                    from,
+                    until,
+                    reason,
+                } => json!(["freeze", policy, from, until, reason]),
+                A::Unfreeze(value) => json!(["unfreeze", value]),
                 A::Archive(value) => json!(["archive", value]),
                 A::Light { policy, parent } => json!(["light", policy, parent]),
                 A::Extinguish(preview) => json!(["extinguish", preview]),

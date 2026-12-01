@@ -1145,6 +1145,12 @@ fn selfreg_migration_preserves_existing_rule_sets_and_versions() {
         ))
     })
     .expect("redaction migration");
+    conn.transaction::<_, diesel::result::Error, _>(|conn| {
+        conn.batch_execute(include_str!(
+            "../../migrations/20261130000000_policy_protection/up.sql"
+        ))
+    })
+    .expect("policy protection migration");
     let rule = schema::rule_sets::table
         .select(rows::RuleSetsRow::as_select())
         .first::<rows::RuleSetsRow>(&mut conn)

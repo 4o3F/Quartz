@@ -165,6 +165,8 @@ pub enum FocusPreviewState {
 /// Policy tree design fixtures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PolicyPreviewState {
+    Strengthen,
+    Frozen,
     Normal,
     NotLit,
     Settle,
@@ -302,6 +304,8 @@ impl FromStr for PreviewState {
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         match name {
+            "policy-strengthen" => Ok(Self::Policy(PolicyPreviewState::Strengthen)),
+            "policy-frozen" => Ok(Self::Policy(PolicyPreviewState::Frozen)),
             "policy" => Ok(Self::Policy(PolicyPreviewState::Normal)),
             "policy-not-lit" => Ok(Self::Policy(PolicyPreviewState::NotLit)),
             "policy-settle" => Ok(Self::Policy(PolicyPreviewState::Settle)),

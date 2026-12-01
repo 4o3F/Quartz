@@ -115,7 +115,7 @@ impl ReadRequest {
                     .rsip
                     .library()
                     .into_iter()
-                    .map(view::policy)
+                    .map(|policy| view::policy(&snapshot.rsip, policy))
                     .collect::<Result<Vec<_>, _>>()?;
                 policies.retain(|p| {
                     view::include(request.archived, p.archived)
@@ -143,7 +143,7 @@ impl ReadRequest {
                     .into_iter()
                     .map(|row| {
                         Ok(wire::PolicyTreeRow {
-                            policy: view::policy(row.policy)?,
+                            policy: view::policy(&snapshot.rsip, row.policy)?,
                             depth: row.depth.try_into().map_err(internal)?,
                         })
                     })
@@ -167,7 +167,10 @@ impl ReadRequest {
                     .into_iter()
                     .map(|entry| {
                         Ok(wire::PolicyReviewEntry {
-                            policy: view::policy(entry.policy)?,
+                            strength_reset: snapshot
+                                .rsip
+                                .strength_reset_on(&entry.policy.definition.id, &day.date),
+                            policy: view::policy(&snapshot.rsip, entry.policy)?,
                             result: if !snapshot.operable(&entry.policy.definition.id) {
                                 wire::PolicyCheckResult::Unknown
                             } else {
@@ -193,7 +196,8 @@ impl ReadRequest {
                         entry.policy.definition.id.to_string() == policy.definition.id.as_str()
                     }) {
                         policies.push(wire::PolicyReviewEntry {
-                            policy: view::policy(policy)?,
+                            strength_reset: false,
+                            policy: view::policy(&snapshot.rsip, policy)?,
                             result: wire::PolicyCheckResult::Unknown,
                             suggestions: Vec::new(),
                         });

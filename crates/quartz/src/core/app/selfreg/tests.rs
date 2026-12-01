@@ -956,6 +956,7 @@ fn rsip_events_and_backdated_settlement_replay_with_global_event_order() {
             description: "Daily walk".to_owned(),
             kind: rsip::PolicyKind::Active,
             evaluation: rsip::EvaluationMode::Manual,
+            strengthenable: None,
         }),
         rsip::UserAction::Light {
             policy: object(7),
@@ -1125,6 +1126,7 @@ fn object_uuid_cannot_be_reused_by_another_protocol() {
                 description: "Daily walk".to_owned(),
                 kind: rsip::PolicyKind::Active,
                 evaluation: rsip::EvaluationMode::Manual,
+                strengthenable: None,
             }),
         })),
     };

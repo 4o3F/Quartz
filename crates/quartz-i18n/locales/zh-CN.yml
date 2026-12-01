@@ -2211,3 +2211,69 @@ toast.selfreg.reset.title:
 
 toast.selfreg.reset.body:
   zh-CN: "下次从 #1 开始，第 %{generation} 代。"
+
+policy_protection.StrengthField:
+  zh-CN: "强化"
+
+policy_protection.Strengthenable:
+  zh-CN: "可强化"
+
+policy_protection.StrengthDescription:
+  zh-CN: "每级要求"
+
+policy_protection.StrengthDescriptionRequired:
+  zh-CN: "请填写 1–200 字的每级说明。"
+
+policy_protection.Strength:
+  zh-CN: "强化 +%{count}"
+
+policy_protection.Strengthen:
+  zh-CN: "强化…"
+
+policy_protection.StrengthSatisfied:
+  zh-CN: "最近一次结算满足后可强化。"
+
+policy_protection.StrengthDaily:
+  zh-CN: "今天已强化，下一逻辑日可再强化。"
+
+policy_protection.StrengthFrozen:
+  zh-CN: "冻结中，解冻后可强化。"
+
+policy_protection.Freeze:
+  zh-CN: "冻结…"
+
+policy_protection.FreezeConfirm:
+  zh-CN: "冻结"
+
+policy_protection.FreezeTitle:
+  zh-CN: "冻结国策"
+
+policy_protection.FreezeFrom:
+  zh-CN: "从今天起：%{value}"
+
+policy_protection.FreezeUntil:
+  zh-CN: "冻结至（YYYY-MM-DD）"
+
+policy_protection.FreezeReason:
+  zh-CN: "冻结原因"
+
+policy_protection.FrozenUntil:
+  zh-CN: "冻结至 %{value}"
+
+policy_protection.Frozen:
+  zh-CN: "冻结中"
+
+policy_protection.Unfreeze:
+  zh-CN: "解冻"
+
+policy_protection.UnfreezePending:
+  zh-CN: "明天解冻"
+
+policy_protection.Thaw:
+  zh-CN: "解冻日 · 必须重新满足"
+
+policy_protection.Reset:
+  zh-CN: "未满足 → 退回 +0"
+
+policy_protection.FreezeHelp:
+  zh-CN: "冻结日期不结算；结束后的下一逻辑日必须重新满足。"

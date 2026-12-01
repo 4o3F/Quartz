@@ -46,6 +46,7 @@ pub struct SettlementRecord {
     pub metadata: EventMetadata,
     pub day: LogicalDay,
     pub result: SettlementResult,
+    pub strength_reset: bool,
 }
 
 /// 某逻辑日曾点亮国策的结算状态。
@@ -154,6 +155,9 @@ pub(super) fn decide(
     let mut metadata = metadata(state, policy, command, context)?;
     metadata.generation = state.generation_on(policy, day)?;
     check_open(state, policy, day)?;
+    if state.policy(policy)?.frozen_on(&day.date) {
+        return Err(Error::Frozen);
+    }
     match decision {
         SettlementDecision::Pending => Ok(Event::SettlementDeferred {
             metadata,
@@ -166,6 +170,18 @@ pub(super) fn decide(
             extinguished: Vec::new(),
         }),
         SettlementDecision::Unsatisfied { action } => {
+            let current = state.policy(policy)?;
+            if matches!(current.placement, super::Placement::Lit { .. })
+                && metadata.generation == current.generation
+                && current.definition.strengthenable.is_some()
+                && current.strength > 0
+                && !current.thaw_on(&day.date)
+            {
+                return Ok(Event::PolicyStrengthReset {
+                    metadata,
+                    day: day.clone(),
+                });
+            }
             let extinguished = match action {
                 UnmetAction::Keep => Vec::new(),
                 UnmetAction::Extinguish => {
@@ -231,7 +247,9 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
         Event::EvidenceRecorded { day, .. } => {
             day.as_ref().unwrap_or(&metadata.context.logical_day)
         }
-        Event::SettlementDeferred { day, .. } | Event::PolicySettled { day, .. } => day,
+        Event::SettlementDeferred { day, .. }
+        | Event::PolicySettled { day, .. }
+        | Event::PolicyStrengthReset { day, .. } => day,
         _ => return Err(Error::InvalidEvent),
     };
     check_day(state, day, &metadata.context)?;
@@ -243,6 +261,9 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
         return Err(Error::StaleActivation);
     }
     check_open(state, object, day)?;
+    if !matches!(event, Event::EvidenceRecorded { .. }) && policy.frozen_on(&day.date) {
+        return Err(Error::Frozen);
+    }
     let key = (object.clone(), day.date.clone());
     match event {
         Event::EvidenceRecorded {
@@ -298,6 +319,31 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
                     metadata: metadata.clone(),
                     day: day.clone(),
                     result: SettlementResult::Pending,
+                    strength_reset: false,
+                },
+            );
+        }
+        Event::PolicyStrengthReset { .. } => {
+            if !matches!(policy.placement, super::Placement::Lit { .. })
+                || metadata.generation != policy.generation
+                || policy.definition.strengthenable.is_none()
+                || policy.strength == 0
+                || policy.thaw_on(&day.date)
+            {
+                return Err(Error::InvalidSettlement);
+            }
+            state
+                .policies
+                .get_mut(object)
+                .ok_or(Error::UnknownPolicy)?
+                .strength = 0;
+            state.settlements.insert(
+                key,
+                SettlementRecord {
+                    metadata: metadata.clone(),
+                    day: day.clone(),
+                    result: SettlementResult::Unsatisfied,
+                    strength_reset: true,
                 },
             );
         }
@@ -306,6 +352,15 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             extinguished,
             ..
         } => {
+            if *result == SettlementResult::Unsatisfied
+                && matches!(policy.placement, super::Placement::Lit { .. })
+                && metadata.generation == policy.generation
+                && policy.definition.strengthenable.is_some()
+                && policy.strength > 0
+                && !policy.thaw_on(&day.date)
+            {
+                return Err(Error::InvalidSettlement);
+            }
             if *result == SettlementResult::Pending
                 || (*result != SettlementResult::Unsatisfied && !extinguished.is_empty())
             {
@@ -315,7 +370,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
                 if state.active_generation(object)? != metadata.generation {
                     return Err(Error::StaleActivation);
                 }
-                tree::extinguish(state, object, extinguished, metadata.context.at)?;
+                tree::extinguish(state, object, extinguished, &metadata.context)?;
             }
             if *result == SettlementResult::Satisfied {
                 let policy = state.policies.get_mut(object).ok_or(Error::UnknownPolicy)?;
@@ -327,6 +382,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
                     metadata: metadata.clone(),
                     day: day.clone(),
                     result: *result,
+                    strength_reset: false,
                 },
             );
         }

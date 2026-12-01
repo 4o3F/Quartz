@@ -685,3 +685,99 @@ fn evaluation_yields_to_writes_rejects_overlap_and_returns_its_reader_on_cancel(
     assert!(!runner.is_running());
     evaluate(&mut data, request, 1000).expect("reader returned");
 }
+
+#[tokio::test]
+async fn protection_commands_persist_idempotently_and_recover() {
+    let data = Arc::new(Mutex::new(Data::new()));
+    let clock = Arc::new(AtomicI64::new(86_400_100));
+    let status = StatusPublisher::new(wire::InstanceId("policy-protection".into()));
+    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let mut client = MemoryClient::connect(
+        connection(policy_port(data.clone(), clock.clone()), &status, &database),
+        ui(),
+    )
+    .await;
+    let mut d = definition(10);
+    d["strengthenable"] = json!("15 minutes earlier per level");
+    execute(
+        &mut client,
+        &data,
+        9100,
+        wire::Op::PolicyUpdate,
+        json!({"definition":d}),
+    )
+    .await;
+    execute(&mut client, &data, 9101, wire::Op::PolicySettle, json!({"object":id(10),"logical_day":logical_day(1),"result":"satisfied","confirmation":"confirmed","timing":"manual_early"})).await;
+    let fields =
+        json!({"request_uuid":request(9102),"expected_version":version(&data),"object":id(10)});
+    let receipt = ok(rpc(
+        &mut client,
+        9102,
+        wire::Op::PolicyStrengthen,
+        fields.clone(),
+    )
+    .await);
+    assert_eq!(
+        ok(rpc(&mut client, 9103, wire::Op::PolicyStrengthen, fields).await),
+        receipt
+    );
+    rejected(
+        rpc(
+            &mut client,
+            9104,
+            wire::Op::PolicyStrengthen,
+            json!({"request_uuid":request(9104),"expected_version":version(&data),"object":id(10)}),
+        )
+        .await,
+        wire::ErrorKind::BadRequest,
+    );
+    clock.store(172_800_100, Ordering::Relaxed);
+    execute(
+        &mut client,
+        &data,
+        9105,
+        wire::Op::PolicyFreeze,
+        json!({"object":id(10),"from":"1970-01-03","until":"1970-01-08","reason":"Travel"}),
+    )
+    .await;
+    rejected(rpc(&mut client, 9106, wire::Op::PolicySettle, json!({"request_uuid":request(9106),"expected_version":version(&data),"object":id(10),"logical_day":logical_day(2),"result":"satisfied","confirmation":"confirmed","timing":"manual_early"})).await, wire::ErrorKind::BadRequest);
+    execute(
+        &mut client,
+        &data,
+        9107,
+        wire::Op::PolicyUnfreeze,
+        json!({"object":id(10)}),
+    )
+    .await;
+    let mut data = data.lock().expect("data");
+    let before = data.service.snapshot().expect("snapshot").rsip.clone();
+    assert_eq!(before.policy(&id(10)).expect("policy").strength, 1);
+    assert!(
+        before
+            .policy(&id(10))
+            .expect("policy")
+            .thaw_on("1970-01-04")
+    );
+    let mut events = data
+        .store
+        .with_selfreg_writer(storage::load_events)
+        .expect("events");
+    assert!(events.iter().any(|stored| matches!(&stored.event, storage::Event::Rsip(rsip::Event::PolicyFrozen { reason, .. }) if reason == "Travel")));
+    events.sort_by_key(|stored| stored.id);
+    let rsip_events: Vec<_> = events
+        .iter()
+        .filter_map(|stored| match &stored.event {
+            storage::Event::Rsip(event) => Some(event),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rsip::replay(rsip_events).expect("replay"), before);
+    let recovered = data
+        .store
+        .with_selfreg_writer(Selfreg::load)
+        .expect("reload persisted events");
+    assert_eq!(
+        recovered.snapshot().expect("recovered snapshot").rsip,
+        before
+    );
+}

@@ -302,6 +302,7 @@ impl AppShell {
         {
             title = title.child(ui.chip(ChipTone::Accent, self.formatter.text(Msg::P6TodayLit)));
         }
+        title = title.child(self.policy_protection_chips(ui, policy));
         let today = self.policy_today_chip(ui, policy);
         let text = div()
             .flex()
@@ -438,6 +439,34 @@ impl AppShell {
             .into_any_element()
     }
     fn policy_today_chip(&self, ui: &Widgets<'_>, policy: &wire::PolicyState) -> AnyElement {
+        if let Some(day) = &self.selfreg_view.review_day {
+            if policy.frozen_on(&day.date.to_string()) {
+                return ui
+                    .chip(ChipTone::Muted, self.formatter.text(Msg::P9Frozen))
+                    .into_any_element();
+            }
+            if self.selfreg.review.as_ref().is_some_and(|r| {
+                r.policies
+                    .iter()
+                    .any(|p| p.policy.definition.id == policy.definition.id && p.strength_reset)
+            }) || self
+                .selfreg_view
+                .policies
+                .history
+                .as_ref()
+                .is_some_and(|h| {
+                    h.events.iter().any(|e| {
+                        e.object == policy.definition.id
+                            && e.kind == "policy_strength_reset"
+                            && e.logical_day.date == day.date
+                    })
+                })
+            {
+                return ui
+                    .chip(ChipTone::Neutral, self.formatter.text(Msg::P9Reset))
+                    .into_any_element();
+            }
+        }
         let review_result = self
             .selfreg
             .review
@@ -646,6 +675,7 @@ impl AppShell {
                 Some(DesignIcon::Branch),
             ));
         }
+        chips = chips.child(self.policy_protection_chips(ui, policy));
         let parent_id = policy.definition.id.clone();
         let button = ui
             .button_in_state(
@@ -678,8 +708,16 @@ impl AppShell {
                 cx.notify();
             }));
         let extinguish_id = policy.definition.id.clone();
-        let actions =
-            div().flex().gap(ui.metrics.space.s).child(button).child(
+        let buttons = div()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .justify_end()
+            .gap(ui.metrics.space.s)
+            .w_full()
+            .child(button)
+            .children(self.policy_protection_actions(ui, policy, cx))
+            .child(
                 ui.button(
                     "policy-extinguish",
                     Density::Standard,
@@ -689,18 +727,36 @@ impl AppShell {
                     this.preview_extinguish(extinguish_id.clone(), cx)
                 })),
             );
+        let mut actions = div()
+            .flex()
+            .flex_col()
+            .items_end()
+            .flex_shrink_1()
+            .min_w(px(0.))
+            .gap(ui.metrics.space.xs)
+            .child(buttons);
+        if policy.definition.strengthenable.is_some()
+            && let Some(reason) = self.policy_strength_disabled_reason(policy)
+        {
+            actions = actions.child(
+                div()
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(ui.palette.text_secondary)
+                    .text_right()
+                    .child(self.formatter.text(reason)),
+            );
+        }
         let edit_id = policy.definition.id.clone();
         let head = div()
             .flex()
             .items_start()
-            .flex_wrap()
             .gap(ui.metrics.space.m)
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .min_w(px(200.))
+                    .min_w(px(150.))
                     .gap(ui.metrics.space.xxs)
                     .child(
                         div()
@@ -712,7 +768,24 @@ impl AppShell {
                                 this.edit_policy(Some(&edit_id), window, cx)
                             })),
                     )
-                    .child(chips),
+                    .child(chips)
+                    .when_some(
+                        policy.definition.strengthenable.as_ref(),
+                        |title, description| {
+                            title.child(
+                                div()
+                                    .ramp(ui, Ramp::Caption)
+                                    .text_color(ui.palette.text_secondary)
+                                    .child(format!(
+                                        "{} · {description}",
+                                        self.formatter.text_with(
+                                            Msg::P9Strength,
+                                            &[Arg::Count.with(&policy.strength.to_string())]
+                                        )
+                                    )),
+                            )
+                        },
+                    ),
             )
             .child(actions.into_any_element());
         let stats = self.render_policy_stats(ui, policy);

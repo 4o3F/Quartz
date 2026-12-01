@@ -377,9 +377,32 @@ impl AppShell {
         } else {
             yesterday.clone()
         });
-        let Ok(policies) = fixture_policy_states(self.formatter) else {
+        let Ok(mut policies) = fixture_policy_states(self.formatter) else {
             return;
         };
+        if matches!(state, Policy::Strengthen | Policy::Frozen)
+            && let Some(p) = policies.first_mut()
+        {
+            p.definition.strengthenable = Some(
+                if self.formatter.text(Msg::P9Strengthenable) == "可强化" {
+                    "每级提前 15 分钟"
+                } else {
+                    "15 minutes earlier per level"
+                }
+                .into(),
+            );
+            p.strength = 2;
+            p.latest_satisfied = true;
+            if state == Policy::Frozen {
+                p.frozen_ranges.push(wire::PolicyFrozenRange {
+                    generation: p.generation,
+                    from: "2026-11-16".into(),
+                    until: "2026-11-20".into(),
+                    reason: "Travel".into(),
+                    ended_early: false,
+                });
+            }
+        }
         self.selfreg_view.policies.version = wire::SelfregVersion(1);
         self.selfreg_view.policies.lit_today = !matches!(state, Policy::NotLit | Policy::Empty);
         self.selfreg_view.policies.library = policies.clone();
@@ -407,6 +430,7 @@ impl AppShell {
                 .iter()
                 .enumerate()
                 .map(|(index, p)| wire::PolicyReviewEntry {
+                    strength_reset: false,
                     policy: p.clone(),
                     result: if index == 1 {
                         wire::PolicyCheckResult::Satisfied

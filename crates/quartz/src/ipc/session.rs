@@ -497,6 +497,9 @@ impl ConnectionSession {
                     Op::PolicyCreate
                     | Op::PolicyUpdate
                     | Op::PolicyArchive
+                    | Op::PolicyStrengthen
+                    | Op::PolicyFreeze
+                    | Op::PolicyUnfreeze
                     | Op::PolicyLight
                     | Op::PolicyExtinguish
                     | Op::PolicySettle => {

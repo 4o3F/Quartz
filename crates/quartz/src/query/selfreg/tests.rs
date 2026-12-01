@@ -564,6 +564,7 @@ fn service_evaluates_automatic_modes_without_confirming_or_extinguishing() {
                 description: "Policy".to_owned(),
                 kind: rsip::PolicyKind::Passive,
                 evaluation,
+                strengthenable: None,
             }),
             rsip::UserAction::Light {
                 policy: id.clone(),

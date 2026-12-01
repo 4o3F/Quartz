@@ -2211,3 +2211,69 @@ toast.selfreg.reset.title:
 
 toast.selfreg.reset.body:
   en: "Next task starts at #1, generation %{generation}."
+
+policy_protection.StrengthField:
+  en: "Strengthening"
+
+policy_protection.Strengthenable:
+  en: "Strengthenable"
+
+policy_protection.StrengthDescription:
+  en: "Requirement per level"
+
+policy_protection.StrengthDescriptionRequired:
+  en: "Enter a level description of 1–200 characters."
+
+policy_protection.Strength:
+  en: "Strength +%{count}"
+
+policy_protection.Strengthen:
+  en: "Strengthen…"
+
+policy_protection.StrengthSatisfied:
+  en: "The most recent settlement must be satisfied."
+
+policy_protection.StrengthDaily:
+  en: "Already strengthened today. Available next logical day."
+
+policy_protection.StrengthFrozen:
+  en: "Strengthening is unavailable while frozen."
+
+policy_protection.Freeze:
+  en: "Freeze…"
+
+policy_protection.FreezeConfirm:
+  en: "Freeze"
+
+policy_protection.FreezeTitle:
+  en: "Freeze policy"
+
+policy_protection.FreezeFrom:
+  en: "From today: %{value}"
+
+policy_protection.FreezeUntil:
+  en: "Until (YYYY-MM-DD)"
+
+policy_protection.FreezeReason:
+  en: "Reason for freezing"
+
+policy_protection.FrozenUntil:
+  en: "Frozen until %{value}"
+
+policy_protection.Frozen:
+  en: "Frozen"
+
+policy_protection.Unfreeze:
+  en: "Unfreeze"
+
+policy_protection.UnfreezePending:
+  en: "Thaws tomorrow"
+
+policy_protection.Thaw:
+  en: "Thaw day · Must satisfy again"
+
+policy_protection.Reset:
+  en: "Unsatisfied → Reset to +0"
+
+policy_protection.FreezeHelp:
+  en: "Frozen dates are skipped. The next logical day must be satisfied again."

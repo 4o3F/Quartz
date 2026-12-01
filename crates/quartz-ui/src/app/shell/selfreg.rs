@@ -36,6 +36,7 @@ pub(super) enum FocusAction {
 }
 #[derive(Debug)]
 pub(super) enum PolicyPanel {
+    Freeze(wire::ProtocolObjectId),
     Extinguish(wire::ProtocolObjectId),
     Settle(wire::ProtocolObjectId),
 }
@@ -48,6 +49,11 @@ pub(super) struct View {
     pub preview_task_at: Option<i64>,
     #[cfg(feature = "preview")]
     pub policy_preview_state: Option<crate::app::preview::PolicyPreviewState>,
+    pub settlement_extinguish: bool,
+    pub freeze_until: String,
+    pub freeze_reason: String,
+    pub freeze_until_input: Option<Entity<InputState>>,
+    pub freeze_reason_input: Option<Entity<InputState>>,
     pub settlement_completed: BTreeSet<wire::ProtocolObjectId>,
     pub settlement_results: BTreeMap<wire::ProtocolObjectId, wire::PolicyCheckResult>,
     pub rule_choices: Vec<(String, String, u32)>,
@@ -118,6 +124,9 @@ pub(super) enum Write {
     Report(wire::FocusReportRequest),
     PolicyCreate(wire::PolicyCreateRequest),
     PolicyUpdate(wire::PolicyUpdateRequest),
+    Strengthen(wire::PolicyStrengthenRequest),
+    Freeze(wire::PolicyFreezeRequest),
+    Unfreeze(wire::PolicyUnfreezeRequest),
     Light(wire::PolicyLightRequest),
     Extinguish(wire::PolicyExtinguishRequest),
     Settle(wire::PolicySettleRequest),
@@ -136,6 +145,9 @@ impl Write {
             Self::Report(r) => link.focus_report(r).await.map(|r| r.receipt),
             Self::PolicyCreate(r) => link.policy_create(r).await,
             Self::PolicyUpdate(r) => link.policy_update(r).await,
+            Self::Strengthen(r) => link.policy_strengthen(r).await,
+            Self::Freeze(r) => link.policy_freeze(r).await,
+            Self::Unfreeze(r) => link.policy_unfreeze(r).await,
             Self::Light(r) => link.policy_light(r).await,
             Self::Extinguish(r) => link.policy_extinguish(r).await,
             Self::Settle(r) => link.policy_settle(r).await,
@@ -200,6 +212,7 @@ impl<F> AppShell<F> {
     }
     pub(super) fn close_policy_panel(&mut self) {
         self.selfreg_view.panel = None;
+        self.selfreg_view.settlement_extinguish = false;
         self.selfreg_view.policy_expiry = None;
         if self.selfreg_view.policy_preview.take().is_some() {
             self.selfreg_view.busy = false;
@@ -412,7 +425,35 @@ impl<F> AppShell<F> {
         self.selfreg_view
             .policies
             .extinguish_request(request_uuid, object, now)
-            .map(Write::Extinguish)
+            .map(|request| {
+                if self.selfreg_view.settlement_extinguish
+                    && let Some(day) = &self.selfreg_view.review_day
+                {
+                    Write::Settle(wire::PolicySettleRequest {
+                        request_uuid: request.request_uuid,
+                        expected_version: request.expected_version,
+                        object: request.object,
+                        logical_day: crate::app::shell::selfreg::day(day),
+                        result: wire::PolicyCheckResult::Unsatisfied,
+                        confirmation: request.confirmation,
+                        history_choice: None,
+                        timing: if self
+                            .selfreg
+                            .snapshot
+                            .as_ref()
+                            .is_some_and(|snapshot| snapshot.logical_day.date == day.date)
+                        {
+                            wire::PolicySettlementTiming::ManualEarly
+                        } else {
+                            wire::PolicySettlementTiming::CompletedDay
+                        },
+                        unmet_action: wire::PolicyUnmetAction::Extinguish,
+                        preview_token: Some(request.preview_token),
+                    })
+                } else {
+                    Write::Extinguish(request)
+                }
+            })
     }
 }
 impl AppShell {
@@ -753,6 +794,7 @@ impl AppShell {
                 Field::Description,
                 Field::RuleName,
                 Field::RuleVersion,
+                Field::StrengthDescription,
             ],
         };
         for field in fields {

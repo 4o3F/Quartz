@@ -46,9 +46,12 @@ impl PoliciesPage {
                         .data
                         .pointer("/event/kind")
                         .and_then(serde_json::Value::as_str),
-                    Some("policy_settled" | "settlement_deferred")
+                    Some("policy_settled" | "policy_strength_reset" | "settlement_deferred")
                 )
         })?;
+        if event.kind == "policy_strength_reset" {
+            return Some(wire::PolicyCheckResult::Unsatisfied);
+        }
         match event
             .payload
             .data
