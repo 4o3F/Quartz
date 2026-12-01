@@ -179,6 +179,31 @@ fn every_new_operation_has_a_typed_round_trip_request_and_response_binding() {
             json!({"object":ID,"logical_day":day(),"result":"unknown","confirmation":"confirmed","history_choice":"keep_unknown"})
         )
     );
+    request!(
+        PolicyStrengthenRequest,
+        PolicyStrengthen,
+        write(json!({"object":ID}))
+    );
+    request!(
+        PolicyFreezeRequest,
+        PolicyFreeze,
+        write(json!({"object":ID,"from":"2026-11-20","until":"2026-11-22","reason":"travel"}))
+    );
+    request!(
+        PolicyUnfreezeRequest,
+        PolicyUnfreeze,
+        write(json!({"object":ID}))
+    );
+    request!(
+        PolicyGroupCreateRequest,
+        PolicyGroupCreate,
+        write(json!({"object":ID,"name":"Evening","members":[ID,ID],"tolerance":1,"parent":null}))
+    );
+    request!(
+        PolicyGroupRelightMemberRequest,
+        PolicyGroupRelightMember,
+        write(json!({"object":ID,"member":ID}))
+    );
     request!(SignalSourcesListRequest, SignalSourcesList, json!({}));
     request!(
         SignalSourcesCreateRequest,

@@ -13,7 +13,7 @@ use snafu::Snafu;
 use crate::{
     link::LoadDataError,
     model::{
-        LoadProgress, ProgressUpdate, QueryProgress,
+        LoadProgress, ProgressUpdate,
         rule_editor::{ClassificationRulePrefill, PrefilledCondition},
         rules::LoadState,
     },
@@ -306,6 +306,7 @@ pub(crate) struct UnclassifiedQueue {
     search_error: Option<ValidateUnclassifiedSearchError>,
     state: LoadState<UnclassifiedList>,
     progress: LoadProgress,
+    partial: Option<UnclassifiedList>,
     loaded_range: Option<(LocalDate, LocalDate)>,
     freshness: QueueFreshness,
     generation: UnclassifiedGeneration,
@@ -342,10 +343,16 @@ impl UnclassifiedQueue {
             search_error: None,
             state: LoadState::Loading,
             progress: LoadProgress::Waiting,
+            partial: None,
             loaded_range: None,
             freshness: QueueFreshness::Unloaded,
             generation: UnclassifiedGeneration::default(),
         }
+    }
+
+    /// Rows aggregated so far for the current loading generation.
+    pub(crate) fn partial(&self) -> Option<&UnclassifiedList> {
+        self.partial.as_ref()
     }
 
     /// Active grouping mode (application vs document).
@@ -423,6 +430,7 @@ impl UnclassifiedQueue {
         if self.search_error.is_some() {
             self.generation = self.generation.next();
             self.progress = LoadProgress::Waiting;
+            self.partial = None;
             return UnclassifiedEffect::None;
         }
         self.issue_query(today)
@@ -438,6 +446,7 @@ impl UnclassifiedQueue {
         self.search_text = raw;
         self.generation = self.generation.next();
         self.progress = LoadProgress::Waiting;
+        self.partial = None;
         if self.search_text.trim().chars().count() > wire::UNCLASSIFIED_MAX_SEARCH_SCALARS {
             self.search_error = Some(ValidateUnclassifiedSearchError::TooLong);
             return UnclassifiedEffect::None;
@@ -464,6 +473,7 @@ impl UnclassifiedQueue {
         let request = self.build_request(start_date, end_date);
         self.state = LoadState::Loading;
         self.progress = LoadProgress::Waiting;
+        self.partial = None;
         self.loaded_range = Some((start_date, end_date));
         UnclassifiedEffect::Query {
             request,
@@ -477,12 +487,15 @@ impl UnclassifiedQueue {
     pub(crate) fn apply_progress(
         &mut self,
         generation: UnclassifiedGeneration,
-        progress: QueryProgress,
+        mut progress: wire::Progress,
     ) -> ProgressUpdate {
         if !self.generation.accepts(generation) || !matches!(self.state, LoadState::Loading) {
             return ProgressUpdate::Ignored;
         }
-        self.progress.record(progress);
+        if let Some(page) = progress.unclassified.take() {
+            self.partial = Some(UnclassifiedList::from_protocol(*page));
+        }
+        self.progress.record(progress.into());
         ProgressUpdate::Applied
     }
 
@@ -497,6 +510,7 @@ impl UnclassifiedQueue {
             return;
         }
         self.progress = LoadProgress::Waiting;
+        self.partial = None;
         match result {
             Ok(response) => {
                 self.loaded_range = Some(range);
@@ -544,6 +558,7 @@ impl UnclassifiedQueue {
         self.freshness = QueueFreshness::Stale;
         self.generation = self.generation.next();
         self.progress = LoadProgress::Waiting;
+        self.partial = None;
         UnclassifiedEffect::ScheduleQuery {
             generation: self.generation,
         }
@@ -556,6 +571,7 @@ impl UnclassifiedQueue {
         self.generation = self.generation.next();
         self.state = LoadState::Loading;
         self.progress = LoadProgress::Waiting;
+        self.partial = None;
         self.loaded_range = Some((start_date, end_date));
         UnclassifiedEffect::Query {
             request: self.build_request(start_date, end_date),
@@ -902,7 +918,15 @@ mod tests {
         };
         assert_eq!(queue.progress(), LoadProgress::Waiting);
         assert_eq!(
-            queue.apply_progress(gen_first, QueryProgress { done: 3, total: 7 }),
+            queue.apply_progress(
+                gen_first,
+                wire::Progress {
+                    id: wire::RequestId(0),
+                    done: 3,
+                    total: 7,
+                    unclassified: None
+                }
+            ),
             ProgressUpdate::Applied
         );
         assert_eq!(
@@ -919,19 +943,118 @@ mod tests {
         };
         assert_eq!(queue.progress(), LoadProgress::Waiting);
         assert_eq!(
-            queue.apply_progress(gen_first, QueryProgress { done: 5, total: 7 }),
+            queue.apply_progress(
+                gen_first,
+                wire::Progress {
+                    id: wire::RequestId(0),
+                    done: 5,
+                    total: 7,
+                    unclassified: None
+                }
+            ),
             ProgressUpdate::Ignored,
             "progress for superseded generation must be dropped"
         );
         assert_eq!(queue.progress(), LoadProgress::Waiting);
 
         assert_eq!(
-            queue.apply_progress(gen_second, QueryProgress { done: 2, total: 7 }),
+            queue.apply_progress(
+                gen_second,
+                wire::Progress {
+                    id: wire::RequestId(0),
+                    done: 2,
+                    total: 7,
+                    unclassified: None
+                }
+            ),
             ProgressUpdate::Applied
         );
         assert_eq!(
             queue.progress(),
             LoadProgress::Counting { done: 2, total: 7 }
+        );
+    }
+    #[test]
+    fn partial_results_replace_snapshots_and_reset_at_generation_boundaries() {
+        let mut queue = UnclassifiedQueue::new();
+        let today = "2026-11-26".parse().expect("date");
+        let UnclassifiedEffect::Query {
+            generation, range, ..
+        } = queue.open(today)
+        else {
+            panic!("query");
+        };
+        let response = |duration| QueryUnclassifiedResponse {
+            time_zone: "UTC".into(),
+            day_start_offset_min: 0,
+            reference_range: None,
+            items: vec![UnclassifiedItem {
+                entity: WorkEntity::App {
+                    id: ApplicationId(1),
+                    exe_name: None,
+                    display_name: "Editor".into(),
+                },
+                active_ms: duration,
+                sample_ranges: Vec::new(),
+            }],
+            versions: QueryVersions("test".into()),
+            truncated: false,
+        };
+        for (done, duration) in [(1, 100), (2, 300)] {
+            assert_eq!(
+                queue.apply_progress(
+                    generation,
+                    wire::Progress {
+                        id: wire::RequestId(1),
+                        done,
+                        total: 7,
+                        unclassified: Some(Box::new(response(duration))),
+                    }
+                ),
+                ProgressUpdate::Applied
+            );
+            assert!(matches!(queue.state(), LoadState::Loading));
+            assert_eq!(
+                queue
+                    .partial()
+                    .expect("partial")
+                    .items
+                    .first()
+                    .expect("partial row")
+                    .active_ms,
+                duration
+            );
+        }
+        queue.apply_loaded(generation, range, Ok(response(700)));
+        assert!(queue.partial().is_none());
+        assert!(
+            matches!(queue.state(), LoadState::Ready(list) if list.items.first().is_some_and(|row| row.active_ms == 700))
+        );
+        assert_eq!(
+            queue.apply_progress(
+                generation,
+                wire::Progress {
+                    id: wire::RequestId(1),
+                    done: 6,
+                    total: 7,
+                    unclassified: Some(Box::new(response(600))),
+                }
+            ),
+            ProgressUpdate::Ignored
+        );
+        let _ = queue.reload(today);
+        assert!(queue.partial().is_none());
+        assert_eq!(
+            queue.apply_progress(
+                generation,
+                wire::Progress {
+                    id: wire::RequestId(1),
+                    done: 6,
+                    total: 7,
+                    unclassified: Some(Box::new(response(600))),
+                }
+            ),
+            ProgressUpdate::Ignored
         );
     }
 }

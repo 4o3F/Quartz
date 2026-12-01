@@ -630,7 +630,35 @@ impl QueryJob {
     }
     fn report_progress(&mut self, done: u32, total: u32) {
         #[cfg(any(windows, test))]
-        self.progress.report(done, total);
+        {
+            let groups = self.unclassified.as_ref();
+            let calendar = self.day_walker.as_ref();
+            let versions = &self.versions;
+            let reference_range = quartz_protocol::ReferenceRange {
+                start_utc_ms: self.range.start,
+                end_utc_ms: self.range.end,
+            };
+            self.progress.report_with(done, total, || {
+                let (groups, calendar) = (groups?, calendar?);
+                let (items, truncated) = groups.partial_items(reference_range, versions).ok()?;
+                let page = quartz_protocol::QueryUnclassifiedResponse {
+                    time_zone: calendar.time_zone.clone(),
+                    day_start_offset_min: calendar.offset.minutes(),
+                    reference_range: Some(reference_range),
+                    items,
+                    versions: versions.clone(),
+                    truncated,
+                };
+                fit_single_list(
+                    page,
+                    QUERY_MAX_RESPONSE_BYTES,
+                    |page| &mut page.items,
+                    |page| page.truncated = true,
+                )
+                .ok()
+                .map(Box::new)
+            });
+        }
         #[cfg(not(any(windows, test)))]
         let _ = (done, total);
     }

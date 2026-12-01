@@ -177,7 +177,7 @@ impl AppShell {
                 let (progress_tx, mut progress_rx) = tokio::sync::watch::channel(None);
                 cx.spawn(async move |this, cx| {
                     while progress_rx.changed().await.is_ok() {
-                        let Some(progress) = *progress_rx.borrow_and_update() else {
+                        let Some(progress) = progress_rx.borrow_and_update().clone() else {
                             continue;
                         };
                         let keep_listening = this
@@ -325,12 +325,11 @@ impl AppShell {
                     Arg::Count.with(&current.total.to_string()),
                 ],
             );
-            #[cfg(feature = "preview")]
-            let caption = if self
-                .preview
-                .as_ref()
-                .is_some_and(|preview| preview.unclassified_partial.is_some())
-            {
+            let has_partial = self
+                .unclassified
+                .partial()
+                .is_some_and(|list| !list.items.is_empty());
+            let caption = if has_partial {
                 format!(
                     "{caption} · {}",
                     self.formatter.text(Msg::RulesUnclassifiedPartial)
@@ -358,13 +357,10 @@ impl AppShell {
         });
         let body = match self.unclassified.state() {
             LoadState::Loading => {
-                #[cfg(not(feature = "preview"))]
-                let partial: Option<&crate::model::UnclassifiedList> = None;
-                #[cfg(feature = "preview")]
                 let partial = self
-                    .preview
-                    .as_ref()
-                    .and_then(|preview| preview.unclassified_partial.as_ref());
+                    .unclassified
+                    .partial()
+                    .filter(|list| !list.items.is_empty());
                 match partial {
                     Some(list) => self
                         .render_unclassified_list(ui, list, cx)

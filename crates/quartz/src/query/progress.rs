@@ -147,6 +147,16 @@ impl ProgressSink {
 
     /// Reports `(done, total)` logical days, emitting at most once per interval after first delay.
     pub(crate) fn report(&mut self, done: u32, total: u32) {
+        self.report_with(done, total, || None);
+    }
+
+    /// Builds a partial page only when the throttled progress frame is due.
+    pub(crate) fn report_with(
+        &mut self,
+        done: u32,
+        total: u32,
+        partial: impl FnOnce() -> Option<Box<quartz_protocol::QueryUnclassifiedResponse>>,
+    ) {
         let Some(active) = &mut self.active else {
             return;
         };
@@ -174,6 +184,7 @@ impl ProgressSink {
         active.last_emitted = Some(elapsed);
         active.last_done = Some(done);
         active.target.send(Progress {
+            unclassified: partial(),
             id: active.id,
             done,
             total,
@@ -296,16 +307,71 @@ mod tests {
             updates.as_slice(),
             [
                 Progress {
+                    unclassified: None,
                     id: RequestId(11),
                     done: 2,
                     total: 6,
                 },
                 Progress {
+                    unclassified: None,
                     id: RequestId(11),
                     done: 4,
                     total: 6,
                 },
             ]
         );
+    }
+    #[test]
+    fn unclassified_progress_streams_folded_rows_matching_final_response() {
+        use crate::query::{QueryJob, QueryRequest, QueryResponse};
+        let mut fixture = crate::store::query::test_support::QueryFixture::new(4);
+        let emitted = Arc::new(Mutex::new(Vec::new()));
+        let sink = ProgressSink::with_callback(
+            RequestId(12),
+            {
+                let emitted = Arc::clone(&emitted);
+                Arc::new(move |progress| emitted.lock().expect("updates").push(progress))
+            },
+            Arc::new(|| Duration::from_secs(1)),
+            Duration::ZERO,
+            Duration::ZERO,
+        );
+        let mut reader = fixture.store.take_query_reader();
+        let mut job = QueryJob::start(
+            &mut reader,
+            QueryRequest::Unclassified(quartz_protocol::QueryUnclassifiedRequest {
+                start_date: "2025-01-02".parse().expect("start"),
+                end_date: "2025-01-08".parse().expect("end"),
+                group_by: quartz_protocol::UnclassifiedGroupBy::App,
+                search: None,
+            }),
+            fixture.rules(),
+        )
+        .expect("query")
+        .with_progress(sink);
+        let final_page = loop {
+            if let Some(response) = job.advance().expect("advance") {
+                let QueryResponse::Unclassified(page) = response else {
+                    panic!("unclassified response");
+                };
+                break page;
+            }
+        };
+        fixture
+            .store
+            .return_query_reader(job.finish().expect("finish"));
+        let updates = emitted.lock().expect("updates");
+        assert_eq!(updates.len(), 5);
+        assert!(!final_page.items.is_empty());
+        for (index, progress) in updates.iter().enumerate() {
+            assert_eq!(progress.done, u32::try_from(index + 1).expect("day count"));
+            assert_eq!(progress.total, 6);
+            assert_eq!(progress.unclassified.as_deref(), Some(&final_page));
+            let encoded = quartz_protocol::encode_json(&quartz_protocol::Envelope::Progress(
+                progress.clone(),
+            ))
+            .expect("bounded progress frame");
+            assert!(encoded.len() < quartz_protocol::MAX_FRAME_LEN);
+        }
     }
 }

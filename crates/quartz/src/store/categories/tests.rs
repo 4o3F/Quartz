@@ -434,6 +434,7 @@ fn reorder_requires_the_complete_set_including_archives_and_bumps_once() {
         vec![first.uuid.clone(), third.uuid.clone()],
         vec![first.uuid.clone(), second.uuid.clone(), second.uuid.clone()],
         vec![first.uuid.clone(), second.uuid.clone(), parent.uuid.clone()],
+        vec![second.uuid.clone(), first.uuid.clone(), third.uuid.clone()],
         vec![
             first.uuid.clone(),
             second.uuid.clone(),

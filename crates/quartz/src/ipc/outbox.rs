@@ -187,6 +187,7 @@ impl OutboxHandle {
         if self.is_closed() {
             return;
         }
+        let (id, done, total) = (progress.id, progress.done, progress.total);
         let payload = match encode_json(&Envelope::Progress(progress)) {
             Ok(payload) => payload,
             Err(error) => {
@@ -196,9 +197,9 @@ impl OutboxHandle {
         };
         let Some(reservation) = self.try_reserve_lossy(payload.len()) else {
             tracing::debug!(
-                id = ?progress.id,
-                done = progress.done,
-                total = progress.total,
+                ?id,
+                done,
+                total,
                 "dropped progress frame: outbox over budget"
             );
             return;
@@ -209,7 +210,7 @@ impl OutboxHandle {
         }) {
             tracing::debug!(
                 %error,
-                id = ?progress.id,
+                ?id,
                 "dropped progress frame: outbox mailbox unavailable"
             );
         }
@@ -670,6 +671,7 @@ mod tests {
             }
             assert_eq!(stalled.handle.queued_bytes(), SEND_BUFFER_LIMIT);
             stalled.handle.try_progress(Progress {
+                unclassified: None,
                 id: quartz_protocol::RequestId(1),
                 done: 1,
                 total: 10,

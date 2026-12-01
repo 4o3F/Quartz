@@ -111,6 +111,18 @@ pub(super) enum RulesMenu {
     },
 }
 
+#[derive(Clone)]
+struct DraggedCategory {
+    uuid: Uuid,
+    label: String,
+}
+
+impl gpui_kit::Render for DraggedCategory {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().child(self.label.clone())
+    }
+}
+
 pub(super) fn tree_indent(depth: usize) -> f32 {
     f32::from(u16::try_from(depth.min(MAX_INDENT_DEPTH)).unwrap_or(0)) * TREE_INDENT_STEP
 }
@@ -2347,7 +2359,20 @@ impl AppShell {
         let palette = ui.palette;
         let active = self.rules.active_categories();
         let notices = self.render_categories_notices(ui, catalog, cx);
-        let mut container = div().flex().flex_col().gap(space.xxs).children(notices);
+        let mut container = div()
+            .flex()
+            .flex_col()
+            .gap(space.xxs)
+            .children(notices)
+            .on_drag_move(cx.listener(
+                |this, event: &gpui_kit::DragMoveEvent<DraggedCategory>, _, cx| {
+                    if !event.bounds.contains(&event.event.position)
+                        && this.category_drag_gap.take().is_some()
+                    {
+                        cx.notify();
+                    }
+                },
+            ));
 
         if catalog.truncated {
             container = container.child(self.render_truncated_notice(
@@ -2517,7 +2542,7 @@ impl AppShell {
     fn render_active_category_row(
         &self,
         ui: &Widgets<'_>,
-        _catalog: &CategoryCatalog,
+        catalog: &CategoryCatalog,
         index: usize,
         item: &CategoryItem,
         cx: &Context<Self>,
@@ -2604,8 +2629,77 @@ impl AppShell {
             item.color,
         );
 
+        let target_uuid = item.uuid.clone();
+        let drop_uuid = item.uuid.clone();
+        let dragged = DraggedCategory {
+            uuid: item.uuid.clone(),
+            label: self.formatter.category_name(&item.display_name),
+        };
+        let can_drag = !busy && !catalog.truncated;
+        let valid_sources: Vec<_> = catalog
+            .active_items()
+            .into_iter()
+            .filter(|candidate| candidate.parent_uuid == item.parent_uuid)
+            .map(|candidate| candidate.uuid.clone())
+            .collect();
+        let gap_after = self
+            .category_drag_gap
+            .as_ref()
+            .filter(|_| cx.has_active_drag())
+            .and_then(|(uuid, after)| {
+                catalog
+                    .drop_anchor(uuid, *after)
+                    .filter(|anchor| anchor.uuid == item.uuid)
+                    .map(|_| *after)
+            });
         div()
             .id(("category-row", index))
+            .can_drop(move |value, _, _| {
+                can_drag
+                    && value
+                        .downcast_ref::<DraggedCategory>()
+                        .is_some_and(|drag| valid_sources.contains(&drag.uuid))
+            })
+            .on_drag_move(cx.listener(
+                move |this, event: &gpui_kit::DragMoveEvent<DraggedCategory>, _, cx| {
+                    if !event.bounds.contains(&event.event.position) {
+                        return;
+                    }
+                    let after = event.event.position.y > event.bounds.center().y;
+                    let drag = event.drag(cx);
+                    let gap = this
+                        .rules
+                        .categories()
+                        .and_then(|catalog| catalog.drop_request(&drag.uuid, &target_uuid, after))
+                        .map(|_| (target_uuid.clone(), after));
+                    if this.category_drag_gap != gap {
+                        this.category_drag_gap = gap;
+                        cx.notify();
+                    }
+                },
+            ))
+            .on_drop(cx.listener(move |this, drag: &DraggedCategory, _, cx| {
+                if let Some((_, after)) = this
+                    .category_drag_gap
+                    .take()
+                    .filter(|(uuid, _)| uuid == &drop_uuid)
+                {
+                    let effect = this.rules.drop_category(&drag.uuid, &drop_uuid, after);
+                    this.run_rules_effect(effect, cx);
+                }
+                cx.notify();
+            }))
+            .when_some(gap_after, |row, after| {
+                row.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .h(px(2.))
+                        .map(|line| if after { line.bottom_0() } else { line.top_0() })
+                        .bg(palette.accent_fill),
+                )
+            })
             .group("category-row")
             .relative()
             .flex()
@@ -2626,6 +2720,20 @@ impl AppShell {
             .when(!is_editing, |row| row.hover(ui.subtle_hover()))
             .child(
                 div()
+                    .id(("category-drag-handle", index))
+                    .on_mouse_down(
+                        gpui_kit::MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.category_drag_gap = None;
+                            cx.notify();
+                        }),
+                    )
+                    .when(can_drag, |handle| {
+                        handle.cursor_grab().on_drag(dragged, |drag, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.new(|_| drag.clone())
+                        })
+                    })
                     .w(px(16.))
                     .text_color(palette.text_tertiary)
                     .when(!preview_hover, |handle| handle.invisible())

@@ -249,6 +249,13 @@ impl Store {
             if requested.len() != command.uuids.len() || requested != expected {
                 return Err(EditCategoryError::ReorderSetMismatch.into());
             }
+            if siblings
+                .iter()
+                .zip(&command.uuids)
+                .any(|(row, uuid)| row.archived != 0 && row.uuid != uuid.0)
+            {
+                return Err(EditCategoryError::ReorderSetMismatch.into());
+            }
             // Repeating the current order is a no-op even when its numeric positions have gaps.
             if siblings
                 .iter()

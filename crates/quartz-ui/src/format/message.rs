@@ -323,7 +323,6 @@ messages! {
     RulesImportPreview => "rules.import.preview",
     RulesHiddenAppCount => "rules.unclassified.hidden_count" [Count],
     RulesUnclassifiedComputing => "rules.unclassified.computing" [Value, Count],
-    #[cfg(feature = "preview")]
     RulesUnclassifiedPartial => "rules.unclassified.partial",
 
     RulesPreviewActive => "rules.preview.active",

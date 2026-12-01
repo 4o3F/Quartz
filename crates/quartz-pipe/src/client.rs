@@ -1076,6 +1076,7 @@ mod tests {
         assert_eq!(
             progress,
             Progress {
+                unclassified: None,
                 id: first,
                 done: 2,
                 total: 5,

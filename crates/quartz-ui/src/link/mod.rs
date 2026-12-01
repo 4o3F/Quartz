@@ -174,7 +174,24 @@ impl StartCoreError {
 #[cfg(windows)]
 type Reply = oneshot::Sender<Result<JsonValue, RequestCoreError>>;
 #[cfg(windows)]
-type ProgressObserver = watch::Sender<Option<QueryProgress>>;
+enum ProgressObserver {
+    Counts(watch::Sender<Option<QueryProgress>>),
+    Unclassified(watch::Sender<Option<quartz_protocol::Progress>>),
+}
+
+#[cfg(windows)]
+impl ProgressObserver {
+    fn send(&self, progress: quartz_protocol::Progress) {
+        match self {
+            Self::Counts(observer) => {
+                let _ = observer.send(Some(QueryProgress::from(progress)));
+            }
+            Self::Unclassified(observer) => {
+                let _ = observer.send(Some(progress));
+            }
+        }
+    }
+}
 #[cfg(windows)]
 enum Command {
     SelectDetails {
@@ -389,7 +406,8 @@ impl Link {
         request: R,
         progress: watch::Sender<Option<QueryProgress>>,
     ) -> Result<R::Response, RequestCoreError> {
-        self.send_request(request, Some(progress)).await
+        self.send_request(request, Some(ProgressObserver::Counts(progress)))
+            .await
     }
     async fn send_request<R: CoreRequest>(
         &self,

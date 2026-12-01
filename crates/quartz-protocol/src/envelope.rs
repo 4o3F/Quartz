@@ -146,7 +146,7 @@ impl<'de> Deserialize<'de> for Response {
 }
 
 /// Core-to-client progress update for an in-flight multi-day query.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Progress {
     /// Client request identity this progress belongs to.
     pub id: RequestId,
@@ -154,9 +154,11 @@ pub struct Progress {
     pub done: u32,
     /// Total logical days in the query (`total >= 1`).
     pub total: u32,
+    /// Current top unclassified rows, bounded by the query page size.
+    pub unclassified: Option<Box<crate::QueryUnclassifiedResponse>>,
 }
 
-/// A progress frame contains id, done, and total; `t` belongs to the envelope.
+/// Required progress fields; `t` belongs to the envelope.
 const PROGRESS_FIELD_COUNT: usize = 3;
 
 impl Progress {
@@ -167,6 +169,13 @@ impl Progress {
         if self.done > self.total {
             return Err("progress done must not exceed total");
         }
+        if self
+            .unclassified
+            .as_ref()
+            .is_some_and(|page| page.items.len() > crate::UNCLASSIFIED_MAX_ITEMS)
+        {
+            return Err("partial unclassified result exceeds the page size");
+        }
         Ok(())
     }
 }
@@ -174,10 +183,15 @@ impl Progress {
 impl Serialize for Progress {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.validate().map_err(serde::ser::Error::custom)?;
-        let mut map = serializer.serialize_map(Some(PROGRESS_FIELD_COUNT))?;
+        let mut map = serializer.serialize_map(Some(
+            PROGRESS_FIELD_COUNT + usize::from(self.unclassified.is_some()),
+        ))?;
         map.serialize_entry("id", &self.id)?;
         map.serialize_entry("done", &self.done)?;
         map.serialize_entry("total", &self.total)?;
+        if let Some(page) = &self.unclassified {
+            map.serialize_entry("unclassified", page)?;
+        }
         map.end()
     }
 }
@@ -187,6 +201,8 @@ struct ProgressWire {
     id: RequestId,
     done: u32,
     total: u32,
+    #[serde(default)]
+    unclassified: Option<Box<crate::QueryUnclassifiedResponse>>,
 }
 
 impl<'de> Deserialize<'de> for Progress {
@@ -196,6 +212,7 @@ impl<'de> Deserialize<'de> for Progress {
             id: wire.id,
             done: wire.done,
             total: wire.total,
+            unclassified: wire.unclassified,
         };
         progress.validate().map_err(serde::de::Error::custom)?;
         Ok(progress)
@@ -371,6 +388,7 @@ mod tests {
             assert_eq!(
                 decoded,
                 Envelope::Progress(Progress {
+                    unclassified: None,
                     id: RequestId(17),
                     done,
                     total,
@@ -389,18 +407,47 @@ mod tests {
         }
         for invalid in [
             Progress {
+                unclassified: None,
                 id: RequestId(17),
                 done: 4,
                 total: 3,
             },
             Progress {
+                unclassified: None,
                 id: RequestId(17),
                 done: 0,
                 total: 0,
             },
         ] {
-            assert!(serde_json::to_value(invalid).is_err(), "{invalid:?}");
+            assert!(serde_json::to_value(&invalid).is_err(), "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn progress_partial_rows_roundtrip_and_enforce_page_bound() {
+        let mut page: crate::QueryUnclassifiedResponse =
+            serde_json::from_str(include_str!("../tests/fixtures/unclassified-app.json"))
+                .expect("page fixture");
+        let progress = Progress {
+            id: RequestId(17),
+            done: 2,
+            total: 7,
+            unclassified: Some(Box::new(page.clone())),
+        };
+        let encoded = encode_json(&Envelope::Progress(progress.clone())).expect("progress frame");
+        assert_eq!(
+            decode_json::<Envelope>(&encoded).expect("decode"),
+            Envelope::Progress(progress)
+        );
+        let item = page.items[0].clone();
+        page.items = vec![item; crate::UNCLASSIFIED_MAX_ITEMS + 1];
+        let oversized = Progress {
+            id: RequestId(17),
+            done: 2,
+            total: 7,
+            unclassified: Some(Box::new(page)),
+        };
+        assert!(serde_json::to_value(oversized).is_err());
     }
 
     #[test]

@@ -63,7 +63,7 @@ pub struct CategoriesCreateRequest {
 pub struct CategoriesUpdateRequest {
     pub entity: CategoryEdit,
 }
-/// Sets the complete sibling order, including archived siblings.
+/// Sets the complete sibling order, keeping archived siblings in their existing slots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CategoriesReorderRequest {

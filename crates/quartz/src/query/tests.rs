@@ -2642,3 +2642,72 @@ fn adjudication_evidence_preserves_fact_identity_and_filters_hidden_application_
             .all(|i| i.app.is_none() && i.title.is_none())
     );
 }
+
+#[test]
+fn unclassified_partial_fold_retains_groups_outside_top_page_and_equals_final() {
+    use quartz_protocol::{ReferenceRange, UnclassifiedGroupBy, WorkEntity};
+    let count = i64::try_from(quartz_protocol::UNCLASSIFIED_MAX_ITEMS).expect("page size") + 2;
+    let end = count * 10 + 200;
+    let mut rows = vec![clock(1, 0, 0, end)];
+    for id in 1..=count {
+        rows.push(classified_window(id, (id - 1) * 10, id * 10, "msedge.exe"));
+    }
+    let mut last = classified_window(count + 1, count * 10, end, "msedge.exe");
+    if let InputRow::Foreground(row) = &mut last {
+        edit_foreground(row, CaptureLevel::Full, |content| {
+            std::sync::Arc::make_mut(content.app.as_mut().expect("app")).id = ApplicationId(count);
+        });
+    }
+    rows.push(last);
+    let derived = derive_classified(rows, QueryRange { start: 0, end }, classifier(&[]));
+    let request = unclassified_request(UnclassifiedGroupBy::App);
+    let mut accumulator = UnclassifiedAccumulator::new(&request);
+    let range = ReferenceRange {
+        start_utc_ms: 0,
+        end_utc_ms: 1000,
+    };
+    let versions = QueryVersions("test".into());
+    let mut previous_page = Vec::new();
+    let mut saw_excluded_group = false;
+    for segment in &derived.segments {
+        accumulator.push(segment, &derived.facts);
+        if segment.span.end_utc_ms == count * 10 {
+            let (page, truncated) = accumulator
+                .partial_items(range, &versions)
+                .expect("first full page");
+            assert!(truncated);
+            assert!(
+                !page
+                    .iter()
+                    .any(|item| matches!(item.entity, WorkEntity::App { id, .. } if id.0 == count))
+            );
+            saw_excluded_group = true;
+        }
+        let (page, _) = accumulator
+            .partial_items(range, &versions)
+            .expect("partial page");
+        assert!(page.len() <= quartz_protocol::UNCLASSIFIED_MAX_ITEMS);
+        previous_page = page;
+    }
+    assert!(
+        saw_excluded_group,
+        "group was outside an emitted top page before accumulating more time"
+    );
+    assert!(matches!(previous_page[0].entity, WorkEntity::App { id, .. } if id.0 == count));
+    assert_eq!(previous_page[0].active_ms, 210);
+    let mut expected = grouped_unclassified(&derived, &request);
+    expected.truncate(quartz_protocol::UNCLASSIFIED_MAX_ITEMS);
+    assert_eq!(previous_page, expected);
+    let (snapshot, truncated) = accumulator
+        .partial_items(range, &versions)
+        .expect("same snapshot");
+    assert!(truncated);
+    assert_eq!(snapshot, expected);
+    let final_items: Vec<_> = accumulator
+        .finish()
+        .into_iter()
+        .take(quartz_protocol::UNCLASSIFIED_MAX_ITEMS)
+        .map(|group| group.into_item(range, &versions).expect("final item"))
+        .collect();
+    assert_eq!(snapshot, final_items);
+}

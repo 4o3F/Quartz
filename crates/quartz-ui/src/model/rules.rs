@@ -482,6 +482,8 @@ impl RuleEntryDetail {
 
         let summary = if entry.entry_kind == wire::RuleEntryKind::Disable
             && content.when.as_ref().is_none_or(Vec::is_empty)
+            && !matches!(content.app, Some(wire::RuleApp::Conditions(_)))
+            && content.pattern.is_none()
         {
             EntryConditionSummary::DisableTarget {
                 target: content.target.clone().unwrap_or_default(),
@@ -801,7 +803,7 @@ impl CategoryCatalog {
         direction: ReorderDirection,
     ) -> Option<wire::CategoriesReorderRequest> {
         let item = self.find(uuid)?;
-        if item.archive_state != CategoryArchiveState::Active {
+        if self.truncated || item.archive_state != CategoryArchiveState::Active {
             return None;
         }
         let parent_uuid = item.parent_uuid.clone();
@@ -833,6 +835,75 @@ impl CategoryCatalog {
             parent_uuid,
             uuids: all_siblings,
         })
+    }
+
+    /// Inserts an active sibling at a gap before or after another active sibling.
+    /// Archived siblings retain their slots; moving across parents is rejected.
+    #[must_use]
+    pub(crate) fn drop_request(
+        &self,
+        uuid: &wire::Uuid,
+        target: &wire::Uuid,
+        after: bool,
+    ) -> Option<wire::CategoriesReorderRequest> {
+        let item = self.find(uuid)?;
+        let target_item = self.find(target)?;
+        if self.truncated
+            || item.archive_state != CategoryArchiveState::Active
+            || target_item.archive_state != CategoryArchiveState::Active
+            || item.parent_uuid != target_item.parent_uuid
+        {
+            return None;
+        }
+        let siblings: Vec<_> = self
+            .items
+            .iter()
+            .filter(|candidate| candidate.parent_uuid == item.parent_uuid)
+            .collect();
+        let mut active: Vec<_> = siblings
+            .iter()
+            .filter(|candidate| candidate.archive_state == CategoryArchiveState::Active)
+            .map(|candidate| candidate.uuid.clone())
+            .collect();
+        let from = active.iter().position(|candidate| candidate == uuid)?;
+        let gap = active.iter().position(|candidate| candidate == target)? + usize::from(after);
+        let to = gap - usize::from(from < gap);
+        if from == to {
+            return None;
+        }
+        let moved = active.remove(from);
+        active.insert(to, moved);
+        let mut active = active.into_iter();
+        let uuids = siblings
+            .iter()
+            .map(|candidate| {
+                if candidate.archive_state == CategoryArchiveState::Active {
+                    active.next()
+                } else {
+                    Some(candidate.uuid.clone())
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(wire::CategoriesReorderRequest {
+            parent_uuid: item.parent_uuid.clone(),
+            uuids,
+        })
+    }
+
+    /// Places an insertion after a category below its visible descendants.
+    pub(crate) fn drop_anchor(&self, target: &wire::Uuid, after: bool) -> Option<&CategoryItem> {
+        let index = self.items.iter().position(|item| &item.uuid == target)?;
+        let target = self.items.get(index)?;
+        if !after {
+            return Some(target);
+        }
+        self.items
+            .get(index + 1..)?
+            .iter()
+            .take_while(|item| item.depth > target.depth)
+            .filter(|item| item.archive_state == CategoryArchiveState::Active)
+            .last()
+            .or(Some(target))
     }
 
     /// Next recommended palette color for a newly created category.
@@ -1789,6 +1860,33 @@ impl RulesPage {
         }
     }
 
+    /// Submits one complete sibling order for a drag drop.
+    #[must_use]
+    pub(crate) fn drop_category(
+        &mut self,
+        uuid: &wire::Uuid,
+        target: &wire::Uuid,
+        after: bool,
+    ) -> RulesEffect {
+        if self.category_mutating == MutationActivity::Busy {
+            return RulesEffect::None;
+        }
+        let Some(request) = self
+            .categories()
+            .and_then(|catalog| catalog.drop_request(uuid, target, after))
+        else {
+            return RulesEffect::None;
+        };
+        self.archive_confirm = ArchiveConfirmation::Idle;
+        self.category_mutation_notice = None;
+        self.category_mutating = MutationActivity::Busy;
+        self.category_mutation_generation = self.category_mutation_generation.next();
+        RulesEffect::MutateCategory {
+            mutation: CategoryMutation::Reorder(request),
+            generation: self.category_mutation_generation,
+        }
+    }
+
     /// Applies the outcome of a category mutation; success closes the editor and reloads the list.
     #[must_use]
     pub(crate) fn apply_category_mutation_finished(
@@ -2686,6 +2784,93 @@ mod tests {
                 ..
             } if *uuids == vec![second_active_root.clone(), archived_root.clone(), top_root.clone()]
         ));
+    }
+
+    #[test]
+    fn category_drop_gap_math_preserves_archives_and_rejects_other_parents() {
+        let page = loaded_categories_page();
+        let catalog = page.categories().expect("catalog");
+        assert_eq!(
+            catalog
+                .drop_anchor(&uuid(1), false)
+                .expect("before parent")
+                .uuid,
+            uuid(1)
+        );
+        assert_eq!(
+            catalog
+                .drop_anchor(&uuid(1), true)
+                .expect("after subtree")
+                .uuid,
+            uuid(2)
+        );
+        assert_eq!(
+            catalog
+                .drop_anchor(&uuid(4), true)
+                .expect("after leaf")
+                .uuid,
+            uuid(4)
+        );
+        for (from, target, after) in [(1, 1, false), (1, 1, true), (1, 4, false), (4, 1, true)] {
+            assert!(
+                catalog
+                    .drop_request(&uuid(from), &uuid(target), after)
+                    .is_none()
+            );
+        }
+        for (from, target, after) in [(1, 4, true), (4, 1, false)] {
+            let request = catalog
+                .drop_request(&uuid(from), &uuid(target), after)
+                .expect("move");
+            assert_eq!(request.uuids, vec![uuid(4), uuid(3), uuid(1)]);
+        }
+        for (from, target) in [(3, 1), (1, 3), (2, 1), (1, 2), (99, 1), (1, 99)] {
+            assert!(
+                catalog
+                    .drop_request(&uuid(from), &uuid(target), false)
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn category_drop_moves_across_multiple_siblings_in_one_request() {
+        let page = loaded_categories_page();
+        let mut catalog = page.categories().expect("catalog").clone();
+        let template = catalog.find(&uuid(4)).expect("active root").clone();
+        for id in [5, 6] {
+            let mut item = template.clone();
+            item.uuid = uuid(id);
+            catalog.items.push(item);
+        }
+        for (from, target, after, expected) in [
+            (1, 6, false, vec![4, 3, 5, 1, 6]),
+            (1, 6, true, vec![4, 3, 5, 6, 1]),
+            (6, 4, false, vec![1, 3, 6, 4, 5]),
+            (6, 4, true, vec![1, 3, 4, 6, 5]),
+        ] {
+            let request = catalog
+                .drop_request(&uuid(from), &uuid(target), after)
+                .expect("move");
+            assert_eq!(
+                request.uuids,
+                expected.into_iter().map(uuid).collect::<Vec<_>>()
+            );
+        }
+        catalog.truncated = true;
+        assert!(catalog.drop_request(&uuid(1), &uuid(6), true).is_none());
+        let mut page = loaded_categories_page();
+        assert!(matches!(
+            page.drop_category(&uuid(1), &uuid(4), true),
+            RulesEffect::MutateCategory {
+                mutation: CategoryMutation::Reorder(_),
+                ..
+            }
+        ));
+        assert_eq!(
+            page.drop_category(&uuid(4), &uuid(1), false),
+            RulesEffect::None
+        );
     }
 
     #[test]

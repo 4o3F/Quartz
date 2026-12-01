@@ -2320,6 +2320,7 @@ pub(super) mod tests {
             rules_compact_detail: false,
             rules_collapsed: Default::default(),
             rules_menu: None,
+            category_drag_gap: None,
             placement: crate::layout::PanelPlacement::Closed,
             panel_focus: (),
             root_focus: (),

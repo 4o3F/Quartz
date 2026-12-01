@@ -18,7 +18,7 @@ enum GroupIdentity {
     App(ApplicationId),
     Document(DocumentIdentity),
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum VisibleEntity {
     App(WorkEntity),
     Document(DocumentIdentity),
@@ -41,7 +41,7 @@ impl VisibleEntity {
         })
     }
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct UnclassifiedGroup {
     identity: GroupIdentity,
     entity: VisibleEntity,
@@ -172,6 +172,32 @@ impl UnclassifiedAccumulator {
             });
         group.push(segment);
     }
+    /// Projects only the top page from the groups already folded, without rereading days.
+    pub(super) fn partial_items(
+        &self,
+        range: ReferenceRange,
+        versions: &QueryVersions,
+    ) -> Result<(Vec<UnclassifiedItem>, bool), RunQueryError> {
+        let mut groups: Vec<_> = self.groups.values().collect();
+        let compare = |left: &&UnclassifiedGroup, right: &&UnclassifiedGroup| {
+            right
+                .active_ms
+                .cmp(&left.active_ms)
+                .then_with(|| left.identity.cmp(&right.identity))
+        };
+        let truncated = groups.len() > quartz_protocol::UNCLASSIFIED_MAX_ITEMS;
+        if truncated {
+            groups.select_nth_unstable_by(quartz_protocol::UNCLASSIFIED_MAX_ITEMS, compare);
+            groups.truncate(quartz_protocol::UNCLASSIFIED_MAX_ITEMS);
+        }
+        groups.sort_by(compare);
+        let items = groups
+            .into_iter()
+            .map(|group| group.clone().into_item(range, versions))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((items, truncated))
+    }
+
     pub(super) fn finish(self) -> Vec<UnclassifiedGroup> {
         let mut groups: Vec<_> = self.groups.into_values().collect();
         groups.sort_by(|left, right| {

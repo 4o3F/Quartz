@@ -281,7 +281,40 @@ impl ReadInputs {
             .current
             .set
             .content;
-        let encoded = entry.format_entry(content);
+        let mut encoded = entry.format_entry(content);
+        if let domain::EntryPosition::Disable(index) = entry.position {
+            let target = &content.disable[index].target;
+            // Provenance runs from the base definition through ancestor replacements.
+            let original = entry
+                .provenance
+                .iter()
+                .rev()
+                .filter(|source| source.key != entry.key)
+                .find_map(|source| {
+                    let key: domain::RuleSetKey = source.key.parse().ok()?;
+                    let content = &self.snapshot.state().sets.get(&key)?.current.set.content;
+                    let position = content
+                        .r#override
+                        .iter()
+                        .position(|item| &item.target == target)
+                        .map(domain::EntryPosition::Override)
+                        .or_else(|| {
+                            content
+                                .rule
+                                .iter()
+                                .position(|item| item.id == source.id)
+                                .map(domain::EntryPosition::Rule)
+                        })?;
+                    Some(content.entry_fields(position))
+                });
+            if let Some(original) = original {
+                for field in ["match", "when", "app", "pattern"] {
+                    if let Some(value) = original.get(field) {
+                        encoded["content"][field] = value.clone();
+                    }
+                }
+            }
+        }
         if encoded.to_string().len() > domain::MAX_ENTRY_BYTES {
             return Err(Self::internal());
         }

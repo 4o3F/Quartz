@@ -89,7 +89,6 @@ pub(super) struct PreviewDay {
     pub timeline_overlay: Option<PreviewTimelineOverlay>,
     pub rules_conflict: bool,
     pub settings_item_failed: bool,
-    pub unclassified_partial: Option<crate::model::UnclassifiedList>,
 }
 
 /// The web design supplies independent overview totals and timeline intervals.
@@ -568,9 +567,6 @@ impl AppShell {
         self.preview = Some(PreviewDay {
             rules_conflict: state == PreviewState::RulesConflict,
             settings_item_failed: state == PreviewState::SettingsItemFailed,
-            unclassified_partial: (state == PreviewState::Progress).then(|| {
-                crate::model::UnclassifiedList::from_protocol(fixture_unclassified_response())
-            }),
             overview: redesign_overview(&self.day),
             snapshot: StateSnapshot {
                 ui_resident: wire::ResidentEnabled::Disabled,
@@ -821,9 +817,11 @@ impl AppShell {
         };
         let _ = self.unclassified.apply_progress(
             generation,
-            QueryProgress {
+            wire::Progress {
+                id: wire::RequestId(0),
                 done: PREVIEW_PROGRESS_DONE,
                 total: PREVIEW_PROGRESS_TOTAL,
+                unclassified: Some(Box::new(fixture_unclassified_response())),
             },
         );
         self.unclassified_search_sync = InputSyncState::NeedsSync;
@@ -2475,14 +2473,17 @@ mod tests {
         assert_eq!(
             loading_queue.apply_progress(
                 generation,
-                QueryProgress {
+                wire::Progress {
+                    id: wire::RequestId(0),
                     done: PREVIEW_PROGRESS_DONE,
                     total: PREVIEW_PROGRESS_TOTAL,
+                    unclassified: Some(Box::new(fixture_unclassified_response())),
                 },
             ),
             ProgressUpdate::Applied
         );
         assert!(matches!(loading_queue.state(), LoadState::Loading));
+        assert_eq!(loading_queue.partial(), Some(list));
         assert_eq!(
             loading_queue.progress(),
             LoadProgress::Counting {

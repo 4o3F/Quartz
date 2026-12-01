@@ -2,7 +2,7 @@
 
 use super::{
     BRIDGE_CAPACITY, Command, ConnectionState, InitialConnection, LinkEvent, ProgressObserver,
-    QueryProgress, Reply, RequestCoreError, SendUiEventError, StartCoreError, TopicChange,
+    Reply, RequestCoreError, SendUiEventError, StartCoreError, TopicChange,
 };
 use crate::failure::Failure;
 use quartz_pipe::{AsyncCoreClient, CallCoreError, IncomingFrame, PipeClient, RESPONSE_TIMEOUT};
@@ -637,7 +637,7 @@ impl Worker {
                         ..
                     } = &pending.completion
                     {
-                        let _ = observer.send(Some(QueryProgress::from(progress)));
+                        observer.send(progress);
                     }
                 }
             }

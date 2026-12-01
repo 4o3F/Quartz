@@ -207,10 +207,13 @@ impl Link {
     pub(crate) async fn query_unclassified(
         &self,
         request: QueryUnclassifiedRequest,
-        progress: watch::Sender<Option<QueryProgress>>,
+        progress: watch::Sender<Option<quartz_protocol::Progress>>,
     ) -> Result<QueryUnclassifiedResponse, LoadDataError> {
-        self.request_with_progress(request, progress)
-            .await
-            .map_err(LoadDataError::from)
+        self.send_request(
+            request,
+            Some(super::ProgressObserver::Unclassified(progress)),
+        )
+        .await
+        .map_err(LoadDataError::from)
     }
 }

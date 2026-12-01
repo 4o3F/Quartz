@@ -331,7 +331,7 @@ pub struct UpdateCategory {
     pub values: CategoryValues,
 }
 
-/// Complete final sibling order, including archived children.
+/// Complete final sibling order, keeping archived children in their existing slots.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReorderCategories {
     pub parent_uuid: Option<CategoryUuid>,

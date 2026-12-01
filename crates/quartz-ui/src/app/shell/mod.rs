@@ -303,6 +303,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     rules_compact_detail: bool,
     rules_collapsed: std::collections::BTreeSet<String>,
     rules_menu: Option<rules::RulesMenu>,
+    category_drag_gap: Option<(quartz_protocol::Uuid, bool)>,
     /// The placement the previous frame used, to notice when the panel starts to float.
     placement: PanelPlacement,
     /// Focus of the details panel, so `Esc` reaches it while it floats.
@@ -444,6 +445,7 @@ impl AppShell {
             rules_compact_detail: false,
             rules_collapsed: Default::default(),
             rules_menu: None,
+            category_drag_gap: None,
             placement: PanelPlacement::Closed,
             panel_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),

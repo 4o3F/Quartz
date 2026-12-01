@@ -196,7 +196,12 @@ mod pipe {
         }
         async fn progress(&mut self, id: RequestId, done: u32, total: u32) {
             self.peer
-                .send(Envelope::Progress(Progress { id, done, total }))
+                .send(Envelope::Progress(Progress {
+                    unclassified: None,
+                    id,
+                    done,
+                    total,
+                }))
                 .await
                 .expect("progress");
         }
@@ -527,6 +532,70 @@ mod pipe {
             .await
             .expect("unsubscribe task")
             .expect("unsubscribe remains usable");
+        ui.stop().await;
+    }
+
+    #[tokio::test]
+    async fn unclassified_request_receives_partial_rows_and_final_response() {
+        let listener = TestPipeServer::bind().expect("listener");
+        let mut ui = Harness::start(listener.name().clone());
+        ui.connecting().await;
+        let mut core = Core::accept(listener).await;
+        core.handshake().await;
+        ui.connected().await;
+        let (tx, mut rx) = watch::channel(None);
+        let link = ui.link.clone();
+        let task = tokio::spawn(async move {
+            link.query_unclassified(
+                quartz_protocol::QueryUnclassifiedRequest {
+                    start_date: "2025-01-02".parse().expect("start"),
+                    end_date: "2025-01-09".parse().expect("end"),
+                    group_by: quartz_protocol::UnclassifiedGroupBy::App,
+                    search: None,
+                },
+                tx,
+            )
+            .await
+        });
+        let request = core.request(Op::QueryUnclassified).await;
+        let page = quartz_protocol::QueryUnclassifiedResponse {
+            time_zone: "UTC".into(),
+            day_start_offset_min: 0,
+            reference_range: None,
+            items: vec![quartz_protocol::UnclassifiedItem {
+                entity: quartz_protocol::WorkEntity::App {
+                    id: quartz_protocol::ApplicationId(1),
+                    exe_name: None,
+                    display_name: "Editor".into(),
+                },
+                active_ms: 100,
+                sample_ranges: Vec::new(),
+            }],
+            versions: quartz_protocol::QueryVersions("test".into()),
+            truncated: false,
+        };
+        let progress = Progress {
+            id: request.id,
+            done: 2,
+            total: 7,
+            unclassified: Some(Box::new(page.clone())),
+        };
+        core.peer
+            .send(Envelope::Progress(progress.clone()))
+            .await
+            .expect("partial frame");
+        rx.changed().await.expect("partial update");
+        assert_eq!(rx.borrow_and_update().as_ref(), Some(&progress));
+        core.ok(request, serde_json::to_value(&page).expect("final body"))
+            .await;
+        assert_eq!(
+            task.await.expect("query task").expect("final response"),
+            page
+        );
+        assert!(
+            rx.changed().await.is_err(),
+            "response closes progress watch"
+        );
         ui.stop().await;
     }
 

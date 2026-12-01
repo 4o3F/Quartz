@@ -549,3 +549,56 @@ fn policy_check_tree_and_entries_expose_selectable_rule_identity() {
     assert_eq!(entry.content.label.as_deref(), Some("First activity"));
     assert_eq!(entry.state, RuleEntryState::Effective);
 }
+
+#[test]
+fn own_disable_reads_builtin_condition_snapshot() {
+    let mut fixture = Fixture::new();
+    fixture.builtin(&Fixture::rule("editor", 50), 1);
+    fixture.apply(
+        "user.disable",
+        Some("builtin.read-test"),
+        "[[disable]]\ntarget='builtin.read-test/editor'\n",
+        0,
+    );
+    let own = fixture.get("user.disable", RuleView::Own);
+    let disabled = &own.entries[0];
+    assert_eq!(disabled.entry_kind, RuleEntryKind::Disable);
+    assert_eq!(disabled.state, RuleEntryState::Disabled);
+    assert_eq!(
+        disabled.content.target.as_deref(),
+        Some("builtin.read-test/editor")
+    );
+    let conditions = disabled.content.when.as_ref().expect("original condition");
+    assert_eq!(conditions.len(), 1);
+    assert_eq!(conditions[0].value, "code.exe");
+    assert_eq!(disabled.content.r#match, Some(wire::RuleMatch::All));
+}
+
+#[test]
+fn own_disable_uses_the_latest_ancestor_replacement_condition() {
+    let mut fixture = Fixture::new();
+    fixture.builtin(&Fixture::rule("editor", 50), 1);
+    fixture.apply(
+        "user.replace",
+        Some("builtin.read-test"),
+        &Fixture::replacement("builtin.read-test/editor").replace("code.exe", "fork.exe"),
+        0,
+    );
+    fixture.apply(
+        "user.disable",
+        Some("user.replace"),
+        "[[disable]]\ntarget='builtin.read-test/editor'\n",
+        0,
+    );
+    let own = fixture.get("user.disable", RuleView::Own);
+    let disabled = &own.entries[0];
+    assert_eq!(
+        disabled.content.when.as_ref().expect("snapshot")[0].value,
+        "fork.exe"
+    );
+    assert_eq!(disabled.entry_kind, RuleEntryKind::Disable);
+    assert_eq!(
+        disabled.content.target.as_deref(),
+        Some("builtin.read-test/editor")
+    );
+}
