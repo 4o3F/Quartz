@@ -46,7 +46,7 @@ pub const BUILTIN_PRIVACY_REVISION: u32 = 1;
 /// Embedded application classification rules, using currently captured fields.
 pub const BUILTIN_CLASSIFICATION: &str = include_str!("builtin-classification.toml");
 /// Published classification revision installed through the builtin upgrade path.
-pub const BUILTIN_CLASSIFICATION_REVISION: u32 = 2;
+pub const BUILTIN_CLASSIFICATION_REVISION: u32 = 3;
 
 /// Embedded document, project, and browser-profile title extractors.
 pub const BUILTIN_EXTRACTION: &str = include_str!("builtin-extraction.toml");

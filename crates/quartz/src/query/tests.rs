@@ -672,7 +672,7 @@ when=[{field='title.raw',op='equals',value='document'}]
         matches!(&segments.display(0).category, CategoryRef::Classified { category } if category.builtin_key == Some(BuiltinCategory::Development))
     );
     assert!(
-        matches!(&segments.display(0).category_source, CategorySource::Rule { rule } if rule.as_str() == "builtin.classification/vscode@2")
+        matches!(&segments.display(0).category_source, CategorySource::Rule { rule } if *rule.as_str() == format!("builtin.classification/vscode@{}", quartz_domain::rules::BUILTIN_CLASSIFICATION_REVISION))
     );
     assert_eq!(segments.display(1).category, CategoryRef::Unclassified);
     assert_eq!(segments.display(2).category, CategoryRef::Unclassified);
@@ -783,7 +783,7 @@ when=[{field='title.raw',op='equals',value='document'}]
     assert!(
         matches!(
             &segments.display(3).category_source,
-            CategorySource::Rule { rule } if rule.as_str() == "builtin.classification/vscode@2"
+            CategorySource::Rule { rule } if *rule.as_str() == format!("builtin.classification/vscode@{}", quartz_domain::rules::BUILTIN_CLASSIFICATION_REVISION)
         ),
         "a new title for the same application must be evaluated against the overlay"
     );

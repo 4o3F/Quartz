@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn classification_revision_two_upgrades_revision_one_and_preserves_overlay() {
+    fn classification_upgrade_from_revision_one_preserves_overlay() {
         let directory = tempfile::tempdir().expect("isolated classification database");
         let data = DataDirectory::new(directory.path());
         let mut store = Store::open(&data).expect("store");
@@ -405,7 +405,10 @@ mod tests {
             after.sets[&key].builtin_revision,
             Some(rules::BUILTIN_CLASSIFICATION_REVISION)
         );
-        assert_eq!(after.sets[&key].current.version, 2);
+        assert_eq!(
+            after.sets[&key].current.version,
+            rules::BUILTIN_CLASSIFICATION_REVISION
+        );
         assert_eq!(after.sets[&key].versions.len(), 2);
         let mut fields = FieldSnapshot::default();
         fields.text.insert(Field::ExeName, NfcText::new("code.exe"));
@@ -435,7 +438,10 @@ mod tests {
                 .expect("new manifest rule")
                 .rule
                 .as_str(),
-            "builtin.classification/notepad-cargo-manifest@2"
+            format!(
+                "builtin.classification/notepad-cargo-manifest@{}",
+                rules::BUILTIN_CLASSIFICATION_REVISION
+            )
         );
         let reopened = RegistryShell::open(&mut store, now).expect("idempotent upgrade");
         assert_eq!(reopened.snapshots().load().hashes(), snapshot.hashes());

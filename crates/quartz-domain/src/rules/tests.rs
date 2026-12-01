@@ -913,7 +913,7 @@ fn builtin_classification_validates_and_matches_only_current_fields_and_known_ca
         },
     )
     .expect("valid embedded classification");
-    assert_eq!(set.content.rule.len(), 52);
+    assert_eq!(set.content.rule.len(), 53);
     for rule in &set.content.rule {
         let RuleBody::Classification { category, when, .. } = &rule.body else {
             panic!("classification body");

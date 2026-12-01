@@ -523,6 +523,17 @@ when = [
   { field = "app.exe_name", op = "equals", value = "msinfo32.exe" },
 ]
 
+# Quartz itself (core and window share one executable).
+[[rule]]
+id = "quartz"
+label = "Quartz"
+category = "builtin:system"
+priority = 50
+match = "any"
+when = [
+  { field = "app.exe_name", op = "equals", value = "quartz.exe" },
+]
+
 # Exact project manifest names refine otherwise unclassified Notepad windows.
 [[rule]]
 id = "notepad-cargo-manifest"

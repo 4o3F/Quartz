@@ -334,7 +334,7 @@ fn builtin_classification_upgrade_preserves_user_sets_and_retains_inflight_snaps
         panic!("timeline");
     };
     assert!(
-        matches!(&old.segments[0].category_source, CategorySource::Rule { rule } if rule.as_str() == "builtin.classification/vscode@2")
+        matches!(&old.segments[0].category_source, CategorySource::Rule { rule } if *rule.as_str() == format!("builtin.classification/vscode@{}", quartz_domain::rules::BUILTIN_CLASSIFICATION_REVISION))
     );
     fixture
         .store
@@ -1007,7 +1007,10 @@ fn entity_detail_aggregates_app_activity_rules_titles_and_unknown_apps() {
     assert_eq!(page.rules.len(), 1);
     assert_eq!(
         page.rules[0].rule.as_str(),
-        "builtin.classification/vscode@2"
+        format!(
+            "builtin.classification/vscode@{}",
+            quartz_domain::rules::BUILTIN_CLASSIFICATION_REVISION
+        )
     );
     assert!(page.rules[0].label.is_some() || page.rules[0].label_key.is_some());
     let unknown = entity_page(&mut fixture, entity_request(i64::MAX));
@@ -1599,7 +1602,10 @@ fn document_detail_collects_clean_dirty_and_fallback_titles_and_final_rules() {
     assert_eq!(detail.rules.len(), 1);
     assert_eq!(
         detail.rules[0].rule.as_str(),
-        "builtin.classification/vscode@2"
+        format!(
+            "builtin.classification/vscode@{}",
+            quartz_domain::rules::BUILTIN_CLASSIFICATION_REVISION
+        )
     );
     fixture.annotate(
         2,
