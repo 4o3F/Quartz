@@ -7,7 +7,7 @@ use windows::{
         Foundation::{ERROR_INVALID_WINDOW_HANDLE, HWND, LPARAM},
         UI::WindowsAndMessaging,
     },
-    core::{BOOL, HRESULT},
+    core::BOOL,
 };
 
 /// Window classes are limited to 256 characters by RegisterClassExW, capture 02 §2.1.
@@ -32,9 +32,7 @@ pub(super) enum ReadWindowClassErrorKind {
 impl ReadWindowClassError {
     pub(super) fn log_level(&self) -> tracing::Level {
         match self {
-            Self::Query { source }
-                if source.code() == HRESULT::from_win32(ERROR_INVALID_WINDOW_HANDLE.0) =>
-            {
+            Self::Query { source } if source.code() == ERROR_INVALID_WINDOW_HANDLE.to_hresult() => {
                 tracing::Level::DEBUG
             }
             _ => tracing::Level::WARN,
@@ -162,7 +160,7 @@ mod tests {
     #[test]
     fn only_invalid_window_handle_class_queries_use_debug_level() {
         let invalid_window =
-            windows::core::Error::from_hresult(HRESULT::from_win32(ERROR_INVALID_WINDOW_HANDLE.0));
+            windows::core::Error::from_hresult(ERROR_INVALID_WINDOW_HANDLE.to_hresult());
         assert_eq!(
             ReadWindowClassError::Query {
                 source: invalid_window,
@@ -171,7 +169,7 @@ mod tests {
             tracing::Level::DEBUG
         );
         for code in [ERROR_ACCESS_DENIED, ERROR_INVALID_HANDLE] {
-            let source = windows::core::Error::from_hresult(HRESULT::from_win32(code.0));
+            let source = windows::core::Error::from_hresult(code.to_hresult());
             assert_eq!(
                 ReadWindowClassError::Query { source }.log_level(),
                 tracing::Level::WARN

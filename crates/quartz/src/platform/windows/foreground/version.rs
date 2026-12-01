@@ -103,9 +103,7 @@ impl Resource {
                 | ERROR_RESOURCE_LANG_NOT_FOUND => Ok(None),
                 ERROR_SUCCESS => Err(ReadVersionInfoError::Layout),
                 code => Err(ReadVersionInfoError::SizeQuery {
-                    source: windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(
-                        code.0,
-                    )),
+                    source: windows::core::Error::from_hresult(code.to_hresult()),
                 }),
             };
         }

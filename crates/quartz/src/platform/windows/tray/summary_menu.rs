@@ -171,9 +171,7 @@ mod tests {
                         return Err(ShowTrayMenuError::AppendMenu {
                             item,
                             source: windows::core::Error::from_hresult(
-                                windows::core::HRESULT::from_win32(
-                                    windows::Win32::Foundation::ERROR_ACCESS_DENIED.0,
-                                ),
+                                windows::Win32::Foundation::ERROR_ACCESS_DENIED.to_hresult(),
                             ),
                         });
                     }

@@ -14,7 +14,7 @@ use windows::{
             RegQueryValueExW, RegSetValueExW,
         },
     },
-    core::{HRESULT, PCWSTR},
+    core::PCWSTR,
 };
 
 /// Current-user Windows startup registry key (01 §8).
@@ -27,9 +27,7 @@ const MAX_QUERY_ATTEMPTS: usize = 2;
 const UTF16_UNIT_BYTES: usize = size_of::<u16>();
 
 fn win32_source(code: WIN32_ERROR) -> Box<dyn std::error::Error + Send + Sync> {
-    Box::new(windows::core::Error::from_hresult(HRESULT::from_win32(
-        code.0,
-    )))
+    Box::new(windows::core::Error::from_hresult(code.to_hresult()))
 }
 
 fn current_exe_utf8() -> Result<String, AccessAutostartError> {
