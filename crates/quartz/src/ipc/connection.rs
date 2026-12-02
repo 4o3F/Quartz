@@ -1213,7 +1213,8 @@ pub(crate) mod tests {
         use quartz_protocol::{ControlOp, UiHello, UiState};
         let database = TestDatabase::start();
         let status = StatusPublisher::new(quartz_protocol::InstanceId("ui-lifecycle".into()));
-        let (send, mut commands) = tokio::sync::mpsc::channel(crate::ipc::MAIN_COMMAND_CAPACITY);
+        let (send, mut commands) =
+            tokio::sync::mpsc::channel(crate::core::app::ports::MAIN_COMMAND_CAPACITY);
         let mut services = connection(&database, &status).services;
         services.ui =
             Arc::new(move |command| send.try_send(command).map_err(|_| crate::ipc::QueueUiError));
