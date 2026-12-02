@@ -842,10 +842,12 @@ rules.unclassified.range:
   zh-CN: "%{range} · 最近 7 天"
 rules.unclassified.group.app:
   zh-CN: "按应用"
+rules.unclassified.group.website:
+  zh-CN: "按网站"
 rules.unclassified.group.document:
   zh-CN: "按文档"
 rules.unclassified.search.placeholder:
-  zh-CN: "搜索名称或 exe"
+  zh-CN: "搜索名称、域名或 exe"
 rules.unclassified.search.too_long:
   zh-CN: "搜索关键词不能超过 256 个字符。"
 rules.unclassified.empty:

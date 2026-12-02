@@ -536,6 +536,60 @@ mod pipe {
     }
 
     #[tokio::test]
+    async fn unclassified_website_request_sends_group_and_returns_domain_rows() {
+        let listener = TestPipeServer::bind().expect("listener");
+        let mut ui = Harness::start(listener.name().clone());
+        ui.connecting().await;
+        let mut core = Core::accept(listener).await;
+        core.handshake().await;
+        ui.connected().await;
+        let (tx, _rx) = watch::channel(None);
+        let link = ui.link.clone();
+        let task = tokio::spawn(async move {
+            link.query_unclassified(
+                quartz_protocol::QueryUnclassifiedRequest {
+                    start_date: "2025-01-02".parse().expect("start"),
+                    end_date: "2025-01-09".parse().expect("end"),
+                    group_by: quartz_protocol::UnclassifiedGroupBy::Website,
+                    search: Some("github".into()),
+                },
+                tx,
+            )
+            .await
+        });
+        let request = core.request(Op::QueryUnclassified).await;
+        assert_eq!(
+            request.body.get("group_by"),
+            Some(&serde_json::json!("website"))
+        );
+        assert_eq!(
+            request.body.get("search"),
+            Some(&serde_json::json!("github"))
+        );
+        let page = quartz_protocol::QueryUnclassifiedResponse {
+            time_zone: "UTC".into(),
+            day_start_offset_min: 0,
+            reference_range: None,
+            items: vec![quartz_protocol::UnclassifiedItem {
+                entity: quartz_protocol::WorkEntity::Website {
+                    domain: "github.com".into(),
+                },
+                active_ms: 100,
+                sample_ranges: Vec::new(),
+            }],
+            versions: quartz_protocol::QueryVersions("test".into()),
+            truncated: false,
+        };
+        core.ok(request, serde_json::to_value(&page).expect("response body"))
+            .await;
+        assert_eq!(
+            task.await.expect("query task").expect("website response"),
+            page
+        );
+        ui.stop().await;
+    }
+
+    #[tokio::test]
     async fn unclassified_request_receives_partial_rows_and_final_response() {
         let listener = TestPipeServer::bind().expect("listener");
         let mut ui = Harness::start(listener.name().clone());

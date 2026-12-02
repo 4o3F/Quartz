@@ -799,14 +799,20 @@ impl AppShell {
     fn configure_unclassified_preview(&mut self, today: wire::LocalDate) {
         self.load_fixture_rules_and_categories();
         self.rules.set_active_tab(RulesTab::Unclassified);
+        let _ = self
+            .unclassified
+            .set_group_by(wire::UnclassifiedGroupBy::Website, today);
         let UnclassifiedEffect::Query {
             range, generation, ..
         } = self.unclassified.open(today)
         else {
             unreachable!("opening UnclassifiedQueue emits Query");
         };
-        self.unclassified
-            .apply_loaded(generation, range, Ok(fixture_unclassified_response()));
+        self.unclassified.apply_loaded(
+            generation,
+            range,
+            Ok(fixture_unclassified_website_response()),
+        );
         self.unclassified_search_sync = InputSyncState::NeedsSync;
     }
 
@@ -1824,6 +1830,30 @@ fn fixture_rule_preview_response(day_start: i64) -> wire::RulesPreviewResponse {
     }
 }
 
+fn fixture_unclassified_website_response() -> wire::QueryUnclassifiedResponse {
+    wire::QueryUnclassifiedResponse {
+        time_zone: "UTC".to_owned(),
+        day_start_offset_min: 0,
+        reference_range: None,
+        items: [
+            ("github.com", 32),
+            ("developer.mozilla.org", 18),
+            ("xn--mnchen-3ya.de", 5),
+        ]
+        .into_iter()
+        .map(|(domain, minutes)| wire::UnclassifiedItem {
+            entity: wire::WorkEntity::Website {
+                domain: domain.to_owned(),
+            },
+            active_ms: minutes * MINUTE_MS,
+            sample_ranges: Vec::new(),
+        })
+        .collect(),
+        versions: wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
+        truncated: false,
+    }
+}
+
 fn fixture_unclassified_response() -> wire::QueryUnclassifiedResponse {
     wire::QueryUnclassifiedResponse {
         time_zone: "UTC".to_owned(),
@@ -2255,6 +2285,46 @@ mod tests {
         ValidateAnnotationDraftError, ValidateAnnotationTimeError, ValidationState,
         resolve_annotation_category,
     };
+
+    #[test]
+    fn unclassified_website_preview_has_domain_rule_prefills_without_sentinels() {
+        let mut queue = UnclassifiedQueue::new();
+        let UnclassifiedEffect::Query {
+            request,
+            range,
+            generation,
+        } = queue.set_group_by(wire::UnclassifiedGroupBy::Website, sample_day_date())
+        else {
+            panic!("website grouping queries");
+        };
+        assert_eq!(request.group_by, wire::UnclassifiedGroupBy::Website);
+        queue.apply_loaded(
+            generation,
+            range,
+            Ok(fixture_unclassified_website_response()),
+        );
+        let LoadState::Ready(list) = queue.state() else {
+            panic!("website preview ready");
+        };
+        assert_eq!(list.items.len(), 3);
+        for row in &list.items {
+            assert_eq!(row.kind, crate::model::UnclassifiedEntityKind::Website);
+            assert!(row.app_id.is_none());
+            let UnclassifiedEntityLabel::Visible(domain) = &row.label else {
+                panic!("visible domain");
+            };
+            assert!(!matches!(
+                domain.as_str(),
+                wire::INTERNAL_BROWSER_DOMAIN | wire::LOCAL_FILE_BROWSER_DOMAIN
+            ));
+            let prefill = row.prefill.as_ref().expect("website rule prefill");
+            assert_eq!(prefill.conditions.len(), 1);
+            let condition = prefill.conditions.first().expect("domain condition");
+            assert_eq!(condition.field, "web.domain");
+            assert_eq!(condition.op, "domain_suffix");
+            assert_eq!(&condition.value, domain);
+        }
+    }
 
     #[test]
     fn m4_rules_and_categories_fixtures_satisfy_scenario_invariants() {

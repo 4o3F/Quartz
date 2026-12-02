@@ -1,5 +1,5 @@
 //! Unclassified queue tab on the Rules page: last-7-logical-days `query.unclassified`,
-//! application/document group toggle, debounced search input, sorted list with localized hidden
+//! application/website/document group toggle, debounced search input, sorted list with localized hidden
 //! entity labels, truncation notice, and per-row "Create rule…" handoff to the H4 rule editor.
 
 use gpui_kit::{
@@ -238,6 +238,11 @@ impl AppShell {
                     id: "unclassified-group-app",
                     label: self.formatter.text(Msg::RulesUnclassifiedGroupApp),
                     value: UnclassifiedGroupBy::App,
+                },
+                Segment {
+                    id: "unclassified-group-website",
+                    label: self.formatter.text(Msg::RulesUnclassifiedGroupWebsite),
+                    value: UnclassifiedGroupBy::Website,
                 },
                 Segment {
                     id: "unclassified-group-document",

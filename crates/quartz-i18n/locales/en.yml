@@ -842,10 +842,12 @@ rules.unclassified.range:
   en: "%{range} · Last 7 days"
 rules.unclassified.group.app:
   en: "Applications"
+rules.unclassified.group.website:
+  en: "Sites"
 rules.unclassified.group.document:
   en: "Documents"
 rules.unclassified.search.placeholder:
-  en: "Search name or exe"
+  en: "Search name, domain, or exe"
 rules.unclassified.search.too_long:
   en: "Search query must be 256 characters or fewer."
 rules.unclassified.empty:

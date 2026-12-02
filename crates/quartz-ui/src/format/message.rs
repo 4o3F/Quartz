@@ -867,6 +867,7 @@ messages! {
     RulesTabUnclassified => "rules.tab.unclassified",
     RulesUnclassifiedRange => "rules.unclassified.range" [Range],
     RulesUnclassifiedGroupApp => "rules.unclassified.group.app",
+    RulesUnclassifiedGroupWebsite => "rules.unclassified.group.website",
     RulesUnclassifiedGroupDocument => "rules.unclassified.group.document",
     RulesUnclassifiedSearchPlaceholder => "rules.unclassified.search.placeholder",
     RulesUnclassifiedSearchTooLong => "rules.unclassified.search.too_long",
