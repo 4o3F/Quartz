@@ -1630,6 +1630,8 @@ rules.op.starts:
   zh-CN: "以…开头"
 rules.op.ends:
   zh-CN: "以…结尾"
+rules.op.domain_suffix:
+  zh-CN: "匹配域名及子域名"
 rules.op.regex:
   zh-CN: "匹配正则"
 rules.categories.order_help:
@@ -1644,6 +1646,8 @@ rules.editor.copy_diagnostics:
   zh-CN: "复制全部"
 rules.diag.field_suggestion:
   zh-CN: "字段未知：%{field}。是否想写 web.domain？"
+rules.diag.field_unsupported_classification:
+  zh-CN: "分类规则暂不支持该字段，请改用 web.domain。"
 rules.import.replace_title:
   zh-CN: "将替换已有规则集"
 rules.preview.unsaved:

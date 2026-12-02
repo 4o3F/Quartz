@@ -14,7 +14,9 @@ mod resolve;
 
 pub use caps::{PrecedentCaps, PrecedentUsage};
 pub use content_hash::{ContentHash, ParseContentHashError};
-pub use diagnostic::{Diagnostic, DiagnosticCode, SourceLocation};
+pub use diagnostic::{
+    Diagnostic, DiagnosticCode, SourceLocation, UNSUPPORTED_CLASSIFICATION_FIELD,
+};
 pub use evaluate::{
     ClassificationMatch, CompileRulesError, CompiledRules, ConditionOutcome, Evaluation,
     ExplanationId, ExtractedTitle, Extraction, ExtractionStatus, FieldSnapshot,

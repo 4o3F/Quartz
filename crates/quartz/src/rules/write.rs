@@ -353,6 +353,26 @@ mod tests {
         assert!(encoded["diagnostics"][0]["location"].is_null());
     }
     #[test]
+    fn unsupported_classification_fields_carry_a_localizable_reason() {
+        let diagnostic = |message: &str| domain::Diagnostic {
+            code: domain::DiagnosticCode::Field,
+            set_key: "user.test".into(),
+            path: "rule[0].when[0].field".into(),
+            location: domain::SourceLocation::database(&"user.test".parse().expect("key"), 1),
+            message: message.into(),
+        };
+        let encoded = serde_json::to_value(super::super::diagnostic::Diagnostics::error(&[
+            diagnostic(domain::UNSUPPORTED_CLASSIFICATION_FIELD),
+            diagnostic("unknown or unavailable field"),
+        ]))
+        .expect("error");
+        assert_eq!(
+            encoded["diagnostics"][0]["params"]["reason"],
+            "unsupported_in_classification"
+        );
+        assert!(encoded["diagnostics"][1]["params"].get("reason").is_none());
+    }
+    #[test]
     fn internal_rule_failures_log_only_typed_causes() {
         use crate::store::rules::ExecuteRuleWritesError;
         use domain::registry::CommitRuleDecisionError;

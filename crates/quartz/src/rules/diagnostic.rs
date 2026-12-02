@@ -3,6 +3,9 @@ use crate::query::JsonBytes;
 use quartz_domain::rules as domain;
 use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
 
+/// Structured `reason` the UI localizes for webpage fields classification rules cannot read yet.
+const UNSUPPORTED_IN_CLASSIFICATION: &str = "unsupported_in_classification";
+
 pub(super) struct Diagnostics;
 enum DiagnosticLocations<'keys> {
     Text,
@@ -44,7 +47,14 @@ impl Diagnostics {
                     line: diagnostic.location.line,
                     column: diagnostic.location.column,
                 }),
-                params: Default::default(),
+                params: if diagnostic.message == domain::UNSUPPORTED_CLASSIFICATION_FIELD {
+                    std::collections::BTreeMap::from([(
+                        "reason".to_owned(),
+                        UNSUPPORTED_IN_CLASSIFICATION.to_owned(),
+                    )])
+                } else {
+                    Default::default()
+                },
             };
             let separator_bytes = usize::from(!items.is_empty());
             let item_bytes =

@@ -2013,13 +2013,22 @@ impl AppShell {
         if let Some(first) = items.first()
             && *combinator == quartz_protocol::RuleMatch::Any
             && items.len() > 1
+            && matches!(
+                first.op,
+                quartz_protocol::RuleOperator::Equals | quartz_protocol::RuleOperator::DomainSuffix
+            )
             && items.iter().all(|item| {
                 item.field == first.field
-                    && item.op == quartz_protocol::RuleOperator::Equals
+                    && item.op == first.op
                     && item.polarity == crate::model::rules::ConditionPolarity::Positive
             })
         {
-            let (field, raw, _) = self.formatter.readable_rule_condition(first);
+            let (field, raw, operator) = self.formatter.readable_rule_condition(first);
+            let operator = if first.op == quartz_protocol::RuleOperator::DomainSuffix {
+                operator
+            } else {
+                self.formatter.text(Msg::RulesOpIn)
+            };
             let value = format!(
                 "[{}]",
                 items
@@ -2054,7 +2063,7 @@ impl AppShell {
                     div()
                         .ramp(ui, Ramp::Body)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(Msg::RulesOpIn)),
+                        .child(operator),
                 )
                 .child(
                     div()

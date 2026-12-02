@@ -271,6 +271,7 @@ pub(crate) fn template_for_kind(key: &str, kind: wire::RuleKind, parent: Option<
                  match = \"all\"\n\
                  when = [\n\
                    { field = \"app.exe_name\", op = \"equals\", value = \"example.exe\" },\n\
+                   # { field = \"web.domain\", op = \"domain_suffix\", value = \"github.com\" },\n\
                  ]\n",
             );
         }
@@ -1783,6 +1784,11 @@ mod tests {
                 None => assert!(!text.contains("parent =")),
             }
             assert!(text.contains(body_marker));
+            if kind == RuleKind::Classification {
+                assert!(text.contains(
+                    "# { field = \"web.domain\", op = \"domain_suffix\", value = \"github.com\" },"
+                ));
+            }
         }
 
         let child = override_child_template(

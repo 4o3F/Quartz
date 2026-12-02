@@ -110,6 +110,9 @@ impl SourceLocation {
     }
 }
 
+/// Message of the `E-RULE-FIELD` diagnostic for webpage fields that classification rules do not support yet.
+pub const UNSUPPORTED_CLASSIFICATION_FIELD: &str = "field is not supported in classification rules";
+
 /// A structured diagnostic with an independent code, logical path, and source location.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostic {

@@ -674,7 +674,7 @@ impl Check<'_> {
                         let message = if kind == RuleKind::Classification
                             && matches!(field, Some(Field::TabTitle | Field::BrowserProfile))
                         {
-                            "field is not supported in classification rules"
+                            super::UNSUPPORTED_CLASSIFICATION_FIELD
                         } else {
                             "unknown or unavailable field"
                         };

@@ -1630,6 +1630,8 @@ rules.op.starts:
   en: "starts with"
 rules.op.ends:
   en: "ends with"
+rules.op.domain_suffix:
+  en: "matches domain"
 rules.op.regex:
   en: "matches pattern"
 rules.categories.order_help:
@@ -1644,6 +1646,8 @@ rules.editor.copy_diagnostics:
   en: "Copy all"
 rules.diag.field_suggestion:
   en: "Unknown field: %{field}. Did you mean web.domain?"
+rules.diag.field_unsupported_classification:
+  en: "Classification rules cannot use this field yet; use web.domain instead."
 rules.import.replace_title:
   en: "Will replace the existing rule set"
 rules.preview.unsaved:

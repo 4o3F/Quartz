@@ -486,7 +486,8 @@ impl Formatter {
             RuleOperator::Equals => Msg::RulesOpEquals,
             RuleOperator::Contains => Msg::RulesOpContains,
             RuleOperator::StartsWith => Msg::RulesOpStarts,
-            RuleOperator::EndsWith | RuleOperator::DomainSuffix => Msg::RulesOpEnds,
+            RuleOperator::EndsWith => Msg::RulesOpEnds,
+            RuleOperator::DomainSuffix => Msg::RulesOpDomainSuffix,
             RuleOperator::Regex => Msg::RulesOpRegex,
         });
         let op = if item.polarity == ConditionPolarity::Negated {
@@ -592,6 +593,14 @@ impl Formatter {
         self,
         diagnostic: &quartz_protocol::RuleDiagnostic,
     ) -> String {
+        if diagnostic.code == "E-RULE-FIELD"
+            && diagnostic
+                .params
+                .get("reason")
+                .is_some_and(|reason| reason == "unsupported_in_classification")
+        {
+            return self.text(Msg::RulesDiagFieldUnsupportedClassification);
+        }
         if diagnostic.code == "E-RULE-FIELD"
             && diagnostic
                 .params
@@ -1258,16 +1267,26 @@ mod tests {
         };
         assert_eq!(
             ZH.readable_rule_condition(&condition),
-            ("网站域名".into(), "web.domain".into(), "以…结尾".into())
+            (
+                "网站域名".into(),
+                "web.domain".into(),
+                "匹配域名及子域名".into()
+            )
         );
         assert_eq!(
             EN.readable_rule_condition(&condition),
             (
                 "Website domain".into(),
                 "web.domain".into(),
-                "ends with".into()
+                "matches domain".into()
             )
         );
+        let ends_with = ConditionItem {
+            op: quartz_protocol::RuleOperator::EndsWith,
+            ..condition
+        };
+        assert_eq!(ZH.readable_rule_condition(&ends_with).2, "以…结尾");
+        assert_eq!(EN.readable_rule_condition(&ends_with).2, "ends with");
 
         let mut params = std::collections::BTreeMap::new();
         params.insert("detail".to_owned(), "custom_server_hint".to_owned());
@@ -1296,6 +1315,32 @@ mod tests {
         assert_eq!(
             EN.preview_output(&privacy),
             "app=keep, title=drop, web=domain_only"
+        );
+    }
+
+    #[test]
+    fn unsupported_classification_fields_have_localized_diagnostics() {
+        let mut diagnostic = quartz_protocol::RuleDiagnostic {
+            code: "E-RULE-FIELD".into(),
+            path: "rule[0].when[0].field".into(),
+            location: None,
+            params: std::collections::BTreeMap::from([(
+                "reason".into(),
+                "unsupported_in_classification".into(),
+            )]),
+        };
+        assert_eq!(
+            ZH.rule_diagnostic_message(&diagnostic),
+            "分类规则暂不支持该字段，请改用 web.domain。"
+        );
+        assert_eq!(
+            EN.rule_diagnostic_message(&diagnostic),
+            "Classification rules cannot use this field yet; use web.domain instead."
+        );
+        diagnostic.params.clear();
+        assert!(
+            EN.rule_diagnostic_message(&diagnostic)
+                .starts_with(&EN.text(Msg::RulesDiagField))
         );
     }
 
