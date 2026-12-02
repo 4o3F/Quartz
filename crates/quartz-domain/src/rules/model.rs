@@ -92,6 +92,7 @@ impl Field {
                             | Self::Document
                             | Self::Project
                             | Self::Profile
+                            | Self::Domain
                     )
             }
             RuleKind::Privacy => {

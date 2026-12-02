@@ -671,11 +671,14 @@ impl Check<'_> {
                 .and_then(|value| {
                     let field = Field::parse(&value);
                     if field.is_none_or(|f| !f.allows(kind)) {
-                        self.error(
-                            DiagnosticCode::Field,
-                            &format!("{path}.field"),
-                            "unknown or unavailable field",
-                        );
+                        let message = if kind == RuleKind::Classification
+                            && matches!(field, Some(Field::TabTitle | Field::BrowserProfile))
+                        {
+                            "field is not supported in classification rules"
+                        } else {
+                            "unknown or unavailable field"
+                        };
+                        self.error(DiagnosticCode::Field, &format!("{path}.field"), message);
                     }
                     field
                 });

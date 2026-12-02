@@ -148,10 +148,10 @@ when = [
 
 | 规则类型 | 可用字段 | 原因 |
 |---|---|---|
-| `classification` | `app.identity_key`、`app.exe_name`、`app.display_name`、`window.class`、`title.raw`、`title.normalized`、`doc.document`、`doc.project`、`doc.profile`；M5 加入 `web.*`、`browser.profile_label` | 使用当前查询输入，不能依赖分类本身 |
+| `classification` | `app.identity_key`、`app.exe_name`、`app.display_name`、`window.class`、`title.raw`、`title.normalized`、`doc.document`、`doc.project`、`doc.profile`、`web.domain` | 使用当前分类输入，按规则顺序选择首条命中 |
 | `privacy` | `app.*`、`window.class`、`title.raw`、`web.domain`、`web.tab_title`、`browser.profile_label` | 隐私规则在入库前求值，只能用采集时就有的字段 |
 
-M4 先提取再分类，窗口类名取自已保留的窗口实例；标题隐藏时 `title.raw`、`title.normalized` 与 `doc.*` 缺失。分类的 `web.*` 与 `browser.profile_label` 待 M5；尚未交付的字段在校验阶段返回 `E-RULE-FIELD`。
+先提取再分类，窗口类名取自已保留的窗口实例；标题隐藏时 `title.raw`、`title.normalized` 与 `doc.*` 缺失，已保留的域名仍可用于分类。分类字段 `web.domain` 使用调用方提供的关联网页域名，按 IDNA 规范化后求值；查询管线接入关联网页字段后，网站规则参与历史时长分类。`web.tab_title` 与 `browser.profile_label` 用于分类时返回 `E-RULE-FIELD`，诊断说明该字段尚不支持分类规则。
 
 `web.*` 只在浏览器扩展已连接且关联到当前窗口时存在。字段不存在时，普通条件不成立，`negate = true` 的条件成立。
 
@@ -314,26 +314,25 @@ error[E-RULE-TARGET]: user.my-tweaks: override[0].target: "builtin.classificatio
 
 把下面的需求交给 AI 时，期望得到类似的结果。
 
-**需求**：“在 B 站看教程算学习，但首页和推荐不算。”
+**需求**：“访问 GitHub 及其子域名算开发。”
 
 ```toml
 format = "quartz-rules/1"
 
 [set]
-key = "user.study-sites"
+key = "user.development-sites"
 kind = "classification"
-name = "学习网站"
+name = "开发网站"
 parent = "builtin.classification"
 
 [[rule]]
-id = "bili-tutorial"
-label = "B 站视频页且标题含教程关键词算学习"
-category = "builtin:learning"
+id = "github"
+label = "GitHub 网站算开发"
+category = "builtin:development"
 priority = 60
 match = "all"
 when = [
-  { field = "web.domain", op = "domain_suffix", value = "bilibili.com" },
-  { field = "web.tab_title", op = "regex", value = "(?i)(教程|课程|讲解|tutorial|lecture)" },
+  { field = "web.domain", op = "domain_suffix", value = "github.com" },
 ]
 ```
 

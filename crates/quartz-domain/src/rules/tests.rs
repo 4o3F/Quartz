@@ -316,7 +316,7 @@ fn diagnostics_collect_independent_failures_and_exact_unicode_locations() {
     assert_eq!(&source[field.location.bytes.clone()], "'app.nope'");
 }
 #[test]
-fn specification_examples_validate_or_report_unavailable_capabilities() {
+fn specification_examples_validate_current_capabilities() {
     let specification = include_str!("../../../../docs/rules/rule-format.md");
     let section = specification
         .split("## 5. 示例")
@@ -328,25 +328,15 @@ fn specification_examples_validate_or_report_unavailable_capabilities() {
     let mut count = 0;
     for block in section.split("```toml\n").skip(1) {
         let source = block.split("```").next().expect("example body");
-        let parsed = RuleSet::parse(
+        RuleSet::parse(
             "spec.toml",
             source,
             ParseContext {
                 origin: RuleOrigin::User,
                 references: &catalog(),
             },
-        );
-        if source.contains("field = \"web.") {
-            assert!(
-                parsed
-                    .expect_err("web classification requires a supplied field")
-                    .diagnostics()
-                    .iter()
-                    .any(|diagnostic| diagnostic.code == DiagnosticCode::Field)
-            );
-        } else {
-            parsed.expect("supported specification example");
-        }
+        )
+        .expect("supported specification example");
         count += 1;
     }
     assert_eq!(count, 2);
@@ -960,12 +950,7 @@ fn builtin_classification_validates_and_matches_only_current_fields_and_known_ca
             "{exe}"
         );
     }
-    for field in [
-        "app.name",
-        "web.tab_title",
-        "web.domain",
-        "browser.profile_label",
-    ] {
+    for field in ["app.name", "web.tab_title", "browser.profile_label"] {
         let source = format!(
             "format='quartz-rules/1'\n[set]\nkey='user.future'\nkind='classification'\nname='Future'\n[[rule]]\nid='future'\nlabel='Future'\ncategory='builtin:learning'\nwhen=[{{field='{field}',op='equals',value='example'}}]"
         );
@@ -985,6 +970,247 @@ fn builtin_classification_validates_and_matches_only_current_fields_and_known_ca
                 .any(|diagnostic| diagnostic.code == DiagnosticCode::Field),
             "{field}"
         );
+    }
+}
+
+fn browser_foreground(level: crate::facts::CaptureLevel) -> crate::facts::Foreground {
+    use crate::facts::{
+        ApplicationId, ApplicationRef, ClockSegmentId, FactId, FactSpan, Foreground,
+        ForegroundContent, ForegroundKind, TitleId,
+    };
+    Foreground::new(
+        FactSpan {
+            id: FactId(1),
+            segment: ClockSegmentId(1),
+            start_utc_ms: 0,
+            end_utc_ms: 1_000,
+            start_mono_ms: 0,
+            end_mono_ms: 1_000,
+        },
+        ForegroundKind::Window,
+        level,
+        ForegroundContent {
+            app: Some(
+                ApplicationRef {
+                    id: ApplicationId(1),
+                    identity_key: r"exe:c:\firefox.exe".into(),
+                    exe_name: Some("firefox.exe".into()),
+                    display_name: "Firefox".into(),
+                    aumid: None,
+                }
+                .into(),
+            ),
+            title: Some("Retained window title".into()),
+            title_id: Some(TitleId(1)),
+            ..Default::default()
+        },
+    )
+}
+
+#[test]
+fn classification_rejects_unsupported_web_fields_at_their_source_positions() {
+    for field in ["web.tab_title", "browser.profile_label"] {
+        let source = format!(
+            "format='quartz-rules/1'\n[set]\nkey='user.web'\nkind='classification'\nname='Website'\n[[rule]]\nid='web'\nlabel='Website'\ncategory='builtin:learning'\nwhen=[{{field='{field}',op='equals',value='example'}}]"
+        );
+        let error = RuleSet::parse(
+            "web.toml",
+            &source,
+            ParseContext {
+                origin: RuleOrigin::User,
+                references: &catalog(),
+            },
+        )
+        .expect_err("unsupported classification field");
+        let diagnostic = &error.diagnostics()[0];
+        assert_eq!(diagnostic.code, DiagnosticCode::Field, "{field}");
+        assert_eq!(diagnostic.path, "rule[0].when[0].field", "{field}");
+        assert_eq!(
+            (diagnostic.location.line, diagnostic.location.column),
+            (10, 14)
+        );
+        assert_eq!(
+            &source[diagnostic.location.bytes.clone()],
+            format!("'{field}'")
+        );
+        assert_eq!(
+            diagnostic.message, "field is not supported in classification rules",
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn foreground_domain_snapshot_projects_retained_fields_and_redacts_domains() {
+    use crate::facts::CaptureLevel;
+    let domain = DomainName::parse("例子.测试").expect("IDNA domain");
+    assert_eq!(domain.as_ascii(), "xn--fsqu00a.xn--0zwm56d");
+    let extraction = Extraction {
+        document: Some("Retained document".into()),
+        project: None,
+        profile: None,
+        dirty: false,
+        normalized_title: Some("Retained window title".into()),
+        status: ExtractionStatus::Extracted,
+    };
+    for level in [
+        CaptureLevel::Full,
+        CaptureLevel::TitleHidden,
+        CaptureLevel::Excluded,
+    ] {
+        let row = browser_foreground(level);
+        let fields = FieldSnapshot::from_foreground_with_domain(
+            &row,
+            [
+                Field::ExeName,
+                Field::RawTitle,
+                Field::Document,
+                Field::Domain,
+            ],
+            Some(&extraction),
+            Some(&domain),
+        );
+        assert_eq!(fields.domain.is_some(), level != CaptureLevel::Excluded);
+        assert_eq!(
+            fields.text.contains_key(&Field::RawTitle),
+            level == CaptureLevel::Full
+        );
+        assert_eq!(
+            fields.text.contains_key(&Field::Document),
+            level == CaptureLevel::Full
+        );
+        assert!(!fields.text.contains_key(&Field::Domain));
+        let debug = format!("{fields:?}");
+        assert!(!debug.contains(domain.as_ascii()));
+        assert!(!debug.contains("例子.测试"));
+        assert!(
+            FieldSnapshot::from_foreground_with_domain(&row, [Field::ExeName], None, Some(&domain))
+                .domain
+                .is_none(),
+            "unrequested domains remain absent"
+        );
+        assert!(
+            FieldSnapshot::from_foreground(&row, [Field::Domain], None)
+                .domain
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn foreground_domain_classification_matches_prepared_snapshots_and_explanations() {
+    use crate::facts::CaptureLevel;
+    let cases = [
+        ("domain_suffix", "github.com", Some("GITHUB.COM."), true),
+        ("domain_suffix", "github.com", Some("www.github.com"), true),
+        ("domain_suffix", "github.com", Some("evilgithub.com"), false),
+        (
+            "domain_suffix",
+            "github.com",
+            Some("github.com.evil"),
+            false,
+        ),
+        ("domain_suffix", "github.com", None, false),
+        ("domain_suffix", "例子.测试", Some("子.例子.测试"), true),
+        (
+            "domain_suffix",
+            "例子.测试",
+            Some("www.xn--fsqu00a.xn--0zwm56d"),
+            true,
+        ),
+        ("domain_suffix", "例子.测试", Some("evil例子.测试"), false),
+        ("equals", "例子.测试", Some("xn--fsqu00a.xn--0zwm56d"), true),
+        ("equals", "github.com", Some("www.github.com"), false),
+        (
+            "regex",
+            r"\Awww\.github\.com\z",
+            Some("WWW.GITHUB.COM"),
+            true,
+        ),
+    ];
+    for mode in ["all", "any"] {
+        for app_matches in [false, true] {
+            let exe = if app_matches {
+                "firefox.exe"
+            } else {
+                "other.exe"
+            };
+            for negate in [false, true] {
+                for (op, value, input, positive_match) in cases {
+                    let source = format!(
+                        r"format='quartz-rules/1'
+[set]
+key='user.website'
+kind='classification'
+name='Website'
+[[rule]]
+id='website'
+label='Website'
+category='builtin:learning'
+priority=60
+match='{mode}'
+when=[{{field='app.exe_name',op='equals',value='{exe}'}},{{field='web.domain',op='{op}',value='{value}',negate={negate}}}]
+[[rule]]
+id='fallback'
+label='Application fallback'
+category='builtin:development'
+when=[{{field='app.exe_name',op='equals',value='firefox.exe'}}]
+"
+                    );
+                    let compiled =
+                        Resolution::resolve(&[installed(user(&source))], RuleKind::Classification)
+                            .effective
+                            .compile()
+                            .expect("domain classification compiles");
+                    let domain = input.map(|value| DomainName::parse(value).expect("valid domain"));
+                    let domain_matches = positive_match != negate;
+                    let website_matches = if mode == "all" {
+                        app_matches && domain_matches
+                    } else {
+                        app_matches || domain_matches
+                    };
+                    let selected = if website_matches {
+                        "user.website/website@1"
+                    } else {
+                        "user.website/fallback@1"
+                    };
+                    for level in [CaptureLevel::Full, CaptureLevel::TitleHidden] {
+                        let row = browser_foreground(level);
+                        let app = FieldSnapshot::from_foreground(&row, [Field::ExeName], None);
+                        let prepared = compiled.prepare_classifier(&app);
+                        let fields = FieldSnapshot::from_foreground_with_domain(
+                            &row,
+                            compiled.fields(),
+                            None,
+                            domain.as_ref(),
+                        );
+                        let direct =
+                            compiled.classify_foreground_with_domain(&row, None, domain.as_ref());
+                        let explained = compiled.evaluate(&fields);
+                        assert_eq!(direct, compiled.classify(&fields));
+                        assert_eq!(direct, prepared.classify(&fields));
+                        assert_eq!(
+                            direct,
+                            prepared.classify_foreground_with_domain(&row, None, domain.as_ref())
+                        );
+                        assert_eq!(
+                            direct.as_ref().map(|matched| matched.rule.as_str()),
+                            Some(selected)
+                        );
+                        assert_eq!(explained.selected.as_deref(), Some(selected));
+                        assert_eq!(
+                            direct.as_ref().map(|matched| matched.category.0.as_str()),
+                            explained.category_uuid.as_deref()
+                        );
+                        if domain.is_none() {
+                            assert_eq!(direct, compiled.classify_foreground(&row, None));
+                            assert_eq!(direct, prepared.classify_foreground(&row, None));
+                            assert!(!explained.rules[0].conditions[1].present);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

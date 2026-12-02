@@ -49,12 +49,21 @@ impl RuleObserver for Unobserved {
 }
 
 /// An observation with typed field names, NFC text, and a validated IDNA domain.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct FieldSnapshot {
     /// Present non-domain fields as NFC text; absent map entries represent unavailable fields.
     pub text: BTreeMap<Field, NfcText>,
     /// Validated IDNA domain used for `web.domain`, independently of the text map.
     pub domain: Option<DomainName>,
+}
+impl std::fmt::Debug for FieldSnapshot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("FieldSnapshot")
+            .field("text", &self.text)
+            .field("domain", &self.domain.as_ref().map(|_| "[redacted]"))
+            .finish()
+    }
 }
 impl FieldSnapshot {
     /// Projects only requested foreground fields, including permitted extraction outputs.
@@ -64,10 +73,26 @@ impl FieldSnapshot {
         required: impl IntoIterator<Item = Field>,
         extraction: Option<&Extraction>,
     ) -> Self {
+        Self::from_foreground_with_domain(row, required, extraction, None)
+    }
+    /// Projects requested foreground fields and a retained webpage domain.
+    #[must_use]
+    pub fn from_foreground_with_domain(
+        row: &crate::facts::Foreground,
+        required: impl IntoIterator<Item = Field>,
+        extraction: Option<&Extraction>,
+        domain: Option<&DomainName>,
+    ) -> Self {
         let mut snapshot = Self::default();
-        let values = ForegroundFields { row, extraction };
+        let values = ForegroundFields {
+            row,
+            extraction,
+            domain,
+        };
         for field in required {
-            if let Some(FieldText::Nfc(value) | FieldText::Raw(value)) = values.text(field) {
+            if field == Field::Domain {
+                snapshot.domain = values.domain().cloned();
+            } else if let Some(FieldText::Nfc(value) | FieldText::Raw(value)) = values.text(field) {
                 snapshot.text.insert(field, NfcText::new(value));
             }
         }
@@ -130,6 +155,7 @@ impl ReadFields for FieldSnapshot {
 struct ForegroundFields<'row> {
     row: &'row crate::facts::Foreground,
     extraction: Option<&'row Extraction>,
+    domain: Option<&'row DomainName>,
 }
 impl ReadFields for ForegroundFields<'_> {
     fn text(&self, field: Field) -> Option<FieldText<'_>> {
@@ -154,8 +180,8 @@ impl ReadFields for ForegroundFields<'_> {
             Field::Document => extraction.and_then(|value| value.document.as_deref()),
             Field::Project => extraction.and_then(|value| value.project.as_deref()),
             Field::Profile => extraction.and_then(|value| value.profile.as_deref()),
-            Field::Domain
-            | Field::TabTitle
+            Field::Domain => self.domain().map(DomainName::as_ascii),
+            Field::TabTitle
             | Field::BrowserProfile
             | Field::Category
             | Field::Tendency
@@ -164,7 +190,7 @@ impl ReadFields for ForegroundFields<'_> {
         value.map(FieldText::Raw)
     }
     fn domain(&self) -> Option<&DomainName> {
-        None
+        self.domain.filter(|_| self.row.is_retained_window())
     }
 }
 struct FieldValues<'snapshot, Snapshot> {
@@ -557,7 +583,21 @@ impl PreparedClassifier {
         row: &crate::facts::Foreground,
         extraction: Option<&Extraction>,
     ) -> Option<ClassificationMatch> {
-        self.classify_fields(&ForegroundFields { row, extraction })
+        self.classify_foreground_with_domain(row, extraction, None)
+    }
+    /// Reads requested foreground and domain fields for the retained candidate rules.
+    #[must_use]
+    pub fn classify_foreground_with_domain(
+        &self,
+        row: &crate::facts::Foreground,
+        extraction: Option<&Extraction>,
+        domain: Option<&DomainName>,
+    ) -> Option<ClassificationMatch> {
+        self.classify_fields(&ForegroundFields {
+            row,
+            extraction,
+            domain,
+        })
     }
     fn classify_fields(&self, snapshot: &impl ReadFields) -> Option<ClassificationMatch> {
         let mut values = FieldValues::new(snapshot);
@@ -786,7 +826,21 @@ impl CompiledRules {
         row: &crate::facts::Foreground,
         extraction: Option<&Extraction>,
     ) -> Option<ClassificationMatch> {
-        self.classify_fields(&ForegroundFields { row, extraction })
+        self.classify_foreground_with_domain(row, extraction, None)
+    }
+    /// Evaluates foreground and retained domain fields in effective rule order.
+    #[must_use]
+    pub fn classify_foreground_with_domain(
+        &self,
+        row: &crate::facts::Foreground,
+        extraction: Option<&Extraction>,
+        domain: Option<&DomainName>,
+    ) -> Option<ClassificationMatch> {
+        self.classify_fields(&ForegroundFields {
+            row,
+            extraction,
+            domain,
+        })
     }
     fn classify_fields(&self, snapshot: &impl ReadFields) -> Option<ClassificationMatch> {
         let mut fields = FieldValues::new(snapshot);
