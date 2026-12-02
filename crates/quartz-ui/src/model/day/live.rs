@@ -1094,7 +1094,9 @@ mod tests {
         invalid.metrics.active_ms = -1;
         assert!(Day::from_protocol(invalid).is_err());
         let mut invalid = serde_json::to_value(data().hours).expect("hour JSON");
-        invalid[0]["categories"][0]["category"]["color"] = serde_json::json!("#invalid");
+        *invalid
+            .pointer_mut("/0/categories/0/category/color")
+            .expect("hour category color") = serde_json::json!("#invalid");
         assert!(serde_json::from_value::<Vec<wire::HourStack>>(invalid).is_err());
     }
     #[test]
