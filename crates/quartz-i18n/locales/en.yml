@@ -990,6 +990,8 @@ timeline.classify.title:
   en: "Categorize this segment as"
 timeline.classify.other:
   en: "Other…"
+timeline.classify.create_domain_rule:
+  en: "Create rule for %{name}…"
 query.progress.days:
   en: "Calculating day %{done} of %{total}"
 date.month_day:

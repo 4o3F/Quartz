@@ -990,6 +990,8 @@ timeline.classify.title:
   zh-CN: "将这一段归类为"
 timeline.classify.other:
   zh-CN: "其他…"
+timeline.classify.create_domain_rule:
+  zh-CN: "为 %{name} 创建分类规则…"
 query.progress.days:
   zh-CN: "正在计算 %{done}/%{total} 天"
 date.month_day:

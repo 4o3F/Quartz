@@ -183,6 +183,28 @@ impl UnclassifiedRow {
     }
 }
 
+pub(crate) fn real_domain(domain: &str) -> Option<&str> {
+    (!domain.trim().is_empty()
+        && !matches!(
+            domain,
+            wire::INTERNAL_BROWSER_DOMAIN | wire::LOCAL_FILE_BROWSER_DOMAIN
+        ))
+    .then_some(domain)
+}
+
+pub(crate) fn prefill_for_domain(domain: &str) -> Option<ClassificationRulePrefill> {
+    let domain = real_domain(domain)?;
+    Some(ClassificationRulePrefill {
+        slug_hint: domain.to_owned(),
+        rule_label: domain.to_owned(),
+        conditions: vec![PrefilledCondition {
+            field: "web.domain",
+            op: "domain_suffix",
+            value: domain.to_owned(),
+        }],
+    })
+}
+
 /// Builds a prefilled classification rule template input from a visible [`wire::WorkEntity`], or
 /// `None` when every matchable field is hidden or empty.
 #[must_use]
@@ -190,25 +212,7 @@ pub(crate) fn prefill_from_work_entity(
     entity: &wire::WorkEntity,
 ) -> Option<ClassificationRulePrefill> {
     match entity {
-        wire::WorkEntity::Website { domain } => {
-            if domain.trim().is_empty()
-                || matches!(
-                    domain.as_str(),
-                    wire::INTERNAL_BROWSER_DOMAIN | wire::LOCAL_FILE_BROWSER_DOMAIN
-                )
-            {
-                return None;
-            }
-            Some(ClassificationRulePrefill {
-                slug_hint: domain.clone(),
-                rule_label: domain.clone(),
-                conditions: vec![PrefilledCondition {
-                    field: "web.domain",
-                    op: "domain_suffix",
-                    value: domain.clone(),
-                }],
-            })
-        }
+        wire::WorkEntity::Website { domain } => prefill_for_domain(domain),
         wire::WorkEntity::App {
             exe_name,
             display_name,

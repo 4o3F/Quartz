@@ -66,7 +66,11 @@ const ANNO_3_UUID: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PreviewTimelineOverlay {
     DragSelect(TimeSpan),
-    ClassifyMenu { span: TimeSpan, range: UtcRange },
+    ClassifyMenu {
+        span: TimeSpan,
+        range: UtcRange,
+        segment: SegmentId,
+    },
 }
 
 /// Which Settings section a preview screenshot anchors at the top of the viewport.
@@ -635,17 +639,24 @@ impl AppShell {
                     cx.notify();
                 }
             }
-            PreviewTimelineOverlay::ClassifyMenu { span, range } => {
+            PreviewTimelineOverlay::ClassifyMenu {
+                span,
+                range,
+                segment,
+            } => {
                 let Some(placement) = view.place(span) else {
                     return;
                 };
                 let menu_x = origin_x + placement.left * width + 16.;
                 let menu_y = origin_y + CLASSIFY_MENU_PLOT_OFFSET_Y;
-                let menu = SegmentContextMenu {
+                let menu = SegmentContextMenu::new(
                     range,
-                    position: point(px(menu_x), px(menu_y)),
-                };
-                if self.segment_menu != Some(menu) {
+                    point(px(menu_x), px(menu_y)),
+                    self.day
+                        .segment(segment)
+                        .and_then(|segment| segment.domain.as_deref()),
+                );
+                if self.segment_menu.as_ref() != Some(&menu) {
                     self.segment_menu = Some(menu);
                     cx.notify();
                 }
@@ -1141,18 +1152,23 @@ impl AppShell {
 
         let segment = self
             .day
-            .segment(SegmentId::new(2))
+            .segment(crate::sample::SampleDay::new().details_segment)
             .expect("classify sample segment exists");
         let span = segment.span;
         let range = self
             .day
             .utc_range(span)
             .expect("live day converts segment span to UTC range");
-        self.segment_menu = Some(SegmentContextMenu {
+        self.segment_menu = Some(SegmentContextMenu::new(
             range,
-            position: point(px(CLASSIFY_MENU_FALLBACK_X), px(CLASSIFY_MENU_FALLBACK_Y)),
-        });
-        PreviewTimelineOverlay::ClassifyMenu { span, range }
+            point(px(CLASSIFY_MENU_FALLBACK_X), px(CLASSIFY_MENU_FALLBACK_Y)),
+            segment.domain.as_deref(),
+        ));
+        PreviewTimelineOverlay::ClassifyMenu {
+            span,
+            range,
+            segment: segment.id,
+        }
     }
 }
 

@@ -7,7 +7,7 @@ use crate::{
     },
     format::{Arg, Msg},
     link::LoadDataError,
-    model::{DetailsSubject, rule_editor::PrefilledCondition},
+    model::{DetailsSubject, rule_editor::PrefilledCondition, unclassified::real_domain},
 };
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -27,13 +27,9 @@ impl AppShell {
             return None;
         };
         let segment = self.day.segment(id)?;
-        if let Some(domain) = &segment.domain
-            && !domain.is_empty()
-            && domain != wire::INTERNAL_BROWSER_DOMAIN
-            && domain != wire::LOCAL_FILE_BROWSER_DOMAIN
-        {
+        if let Some(domain) = segment.domain.as_deref().and_then(real_domain) {
             return Some(wire::DataDeleteSubject::Domain {
-                domain: domain.clone(),
+                domain: domain.to_owned(),
             });
         }
         let exe = &self.day.app(segment.app).exe;

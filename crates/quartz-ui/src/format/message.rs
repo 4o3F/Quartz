@@ -613,6 +613,7 @@ messages! {
     TimelineModeSelect => "timeline.mode.select",
     TimelineClassifyMenuTitle => "timeline.classify.title",
     TimelineClassifyMenuOther => "timeline.classify.other",
+    TimelineClassifyCreateDomainRule => "timeline.classify.create_domain_rule" [Name],
     TimelineLanesApps => "timeline.lanes.apps",
     TimelineLanesCategory => "timeline.lanes.category",
     TimelineFullDay => "timeline.full_day",

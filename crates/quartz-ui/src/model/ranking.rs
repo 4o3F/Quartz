@@ -9,6 +9,7 @@ use super::{
     details::DetailsSubject,
     segment::Segment,
     summary::{CategoryTotal, total},
+    unclassified::real_domain,
 };
 
 /// Ranking tabs of 07 section 3.
@@ -129,6 +130,13 @@ impl std::fmt::Debug for RankKey {
 }
 
 impl RankKey {
+    pub(crate) fn classification_domain(&self) -> Option<&str> {
+        match self {
+            Self::Domain(domain) => real_domain(domain),
+            Self::App(_) | Self::Document(_) => None,
+        }
+    }
+
     /// What the details sidebar shows when the row is clicked; domains and fixture documents have
     /// no details view.
     #[must_use]
@@ -325,6 +333,32 @@ mod tests {
         DayParts,
         fixture::{BROWSER, EDITOR, PLAY, WORK, day, parts, segment},
     };
+
+    #[test]
+    fn website_rule_menu_is_available_only_for_real_domain_rows() {
+        assert_eq!(
+            RankKey::Domain("github.com".into()).classification_domain(),
+            Some("github.com")
+        );
+        for domain in [
+            "",
+            " ",
+            quartz_protocol::INTERNAL_BROWSER_DOMAIN,
+            quartz_protocol::LOCAL_FILE_BROWSER_DOMAIN,
+        ] {
+            assert!(
+                RankKey::Domain(domain.into())
+                    .classification_domain()
+                    .is_none()
+            );
+        }
+        assert!(RankKey::App(BROWSER).classification_domain().is_none());
+        assert!(
+            RankKey::Document(DocumentKey::Fixture("github.com".into()))
+                .classification_domain()
+                .is_none()
+        );
+    }
 
     #[test]
     fn rows_are_longest_first_with_the_dominant_category() {

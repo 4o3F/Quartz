@@ -21,10 +21,14 @@ use crate::{
 };
 
 /// Menus anchored to Today controls, in window coordinates.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) enum TodayMenu {
     View(gpui_kit::Point<Pixels>),
     Details(gpui_kit::Point<Pixels>),
+    Website {
+        domain: String,
+        position: gpui_kit::Point<Pixels>,
+    },
     Away {
         range: crate::model::PendingAwaySpan,
         position: gpui_kit::Point<Pixels>,

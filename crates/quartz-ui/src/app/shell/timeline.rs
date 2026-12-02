@@ -28,7 +28,9 @@ use crate::{
         icons::DesignIcon,
         measure::TextMeasure,
         metrics::{Density, Ramp},
-        widgets::{ButtonContent, RampExt as _, Segment as SegmentedItem, Widgets},
+        widgets::{
+            ButtonContent, ControlState, MenuItem, RampExt as _, Segment as SegmentedItem, Widgets,
+        },
     },
     format::{Arg, Msg, SourceText},
     layout::{ColumnRange, LABEL_COLUMN_MAX_WIDTH},
@@ -37,6 +39,7 @@ use crate::{
         CategoryId, ClockAnomaly, DetailsSubject, EndpointRole, Lane, LoadState, MainBlock,
         MutationActivity, Segment, SegmentId, StateBlock, StateKind, TimeOfDay, TimeSpan,
         live_details::domain_label,
+        unclassified::{prefill_for_domain, real_domain},
     },
     timeline_scale::{
         BuildPlotGridError, Interval, PixelPlacement, PlotGrid, RangeSelectGesture, RowTiles,
@@ -109,10 +112,21 @@ const DRAG_MODES: [DragModeOption; 2] = [
 ];
 
 /// Anchored "Classify as…" context menu state for a timeline segment or active block (H15).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct SegmentContextMenu {
     pub(super) range: UtcRange,
     pub(super) position: Point<Pixels>,
+    pub(super) domain: Option<String>,
+}
+
+impl SegmentContextMenu {
+    pub(super) fn new(range: UtcRange, position: Point<Pixels>, domain: Option<&str>) -> Self {
+        Self {
+            range,
+            position,
+            domain: domain.and_then(real_domain).map(str::to_owned),
+        }
+    }
 }
 
 /// Whether the pointer is over a block.
@@ -257,6 +271,17 @@ enum TimelineEffect {
 }
 
 impl<Focus> AppShell<Focus> {
+    fn selected_classification_domain(&self) -> Option<&str> {
+        let DetailsSubject::Segment(id) = self.details.as_ref()?.subject else {
+            return None;
+        };
+        self.day
+            .segment(id)?
+            .domain
+            .as_deref()
+            .and_then(real_domain)
+    }
+
     pub(super) fn view(&self) -> View {
         match self.range {
             RangeChoice::Activity => {
@@ -543,7 +568,13 @@ impl AppShell {
         };
         let anchor_x =
             self.plot_origin_x.unwrap_or(KEYBOARD_MENU_FALLBACK_X) + KEYBOARD_MENU_OFFSET_X;
-        self.open_classify_menu(range, point(px(anchor_x), px(KEYBOARD_MENU_OFFSET_Y)), cx);
+        let domain = self.selected_classification_domain().map(str::to_owned);
+        self.open_classify_menu(
+            range,
+            point(px(anchor_x), px(KEYBOARD_MENU_OFFSET_Y)),
+            domain.as_deref(),
+            cx,
+        );
         KeyHandled::Handled
     }
 
@@ -556,7 +587,11 @@ impl AppShell {
         let Some(segment) = self.day.segment(id) else {
             return;
         };
-        self.open_span_classify_menu(segment.span, position, cx);
+        let Some(range) = self.day.utc_range(segment.span) else {
+            return;
+        };
+        let domain = segment.domain.clone();
+        self.open_classify_menu(range, position, domain.as_deref(), cx);
     }
 
     fn open_span_classify_menu(
@@ -568,13 +603,14 @@ impl AppShell {
         let Some(range) = self.day.utc_range(span) else {
             return;
         };
-        self.open_classify_menu(range, position, cx);
+        self.open_classify_menu(range, position, None, cx);
     }
 
     fn open_classify_menu(
         &mut self,
         range: UtcRange,
         position: Point<Pixels>,
+        domain: Option<&str>,
         cx: &mut Context<Self>,
     ) {
         if !matches!(self.day.source(), super::DaySource::Live(_)) {
@@ -589,8 +625,18 @@ impl AppShell {
         self.pan = None;
         self.range_select = None;
         self.calendar = None;
-        self.segment_menu = Some(SegmentContextMenu { range, position });
+        self.segment_menu = Some(SegmentContextMenu::new(range, position, domain));
         cx.notify();
+    }
+
+    fn create_domain_classification_rule(&mut self, domain: &str, cx: &mut Context<Self>) {
+        let Some(prefill) = prefill_for_domain(domain) else {
+            return;
+        };
+        self.segment_menu = None;
+        self.today_menu = None;
+        self.set_page(super::Page::Rules, cx);
+        self.open_prefilled_classification_rule_set(prefill, cx);
     }
 
     fn set_drag_mode(&mut self, mode: TimelineDragMode, cx: &mut Context<Self>) {
@@ -859,7 +905,8 @@ impl AppShell {
 
     pub(super) fn classify_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(range) = self.selected_segment_utc_range() {
-            self.open_classify_menu(range, window.mouse_position(), cx);
+            let domain = self.selected_classification_domain().map(str::to_owned);
+            self.open_classify_menu(range, window.mouse_position(), domain.as_deref(), cx);
         }
     }
 
@@ -869,11 +916,10 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         use super::today::TodayMenu;
-        use crate::app::widgets::{ControlState, MenuItem};
-        let menu = self.today_menu?;
+        let menu = self.today_menu.as_ref()?;
         let (position, items) = match menu {
             TodayMenu::View(position) => (
-                position,
+                *position,
                 vec![
                     Msg::TimelineLanesApps,
                     Msg::TimelineLanesCategory,
@@ -882,10 +928,13 @@ impl AppShell {
                 ],
             ),
             TodayMenu::Details(position) => {
-                (position, vec![Msg::DetailsPrivacy, Msg::DetailsDelete])
+                (*position, vec![Msg::DetailsPrivacy, Msg::DetailsDelete])
             }
             TodayMenu::Away { position, .. } => {
-                (position, vec![Msg::PendingDismiss, Msg::PendingOther])
+                (*position, vec![Msg::PendingDismiss, Msg::PendingOther])
+            }
+            TodayMenu::Website { position, .. } => {
+                (*position, vec![Msg::TimelineClassifyCreateDomainRule])
             }
         };
 
@@ -905,6 +954,11 @@ impl AppShell {
                             },
                         ))
                         .children(items.into_iter().enumerate().map(|(i, label)| {
+                            let label = if let TodayMenu::Website { domain, .. } = menu {
+                                self.formatter.text_with(label, &[Arg::Name.with(domain)])
+                            } else {
+                                self.formatter.text(label)
+                            };
                             let unavailable = matches!(menu, TodayMenu::Details(_))
                                 && (self.selected_details_subject().is_none()
                                     || (i == 1 && !self.can_delete_related()));
@@ -914,10 +968,11 @@ impl AppShell {
                                 }
                                 _ => None,
                             };
+                            let action_menu = menu.clone();
                             ui.menu_item(
                                 format!("today-menu-{i}"),
                                 MenuItem {
-                                    label: &self.formatter.text(label),
+                                    label: &label,
                                     check,
                                     state: if unavailable {
                                         ControlState::Disabled
@@ -930,7 +985,7 @@ impl AppShell {
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
                                     this.today_menu = None;
-                                    match menu {
+                                    match &action_menu {
                                         TodayMenu::View(_) => match i {
                                             0 => this.set_lanes(LaneMode::Swimlanes, cx),
                                             1 => this.set_lanes(LaneMode::CategoryOnly, cx),
@@ -951,7 +1006,7 @@ impl AppShell {
                                             if i == 0 {
                                                 this.annotate(
                                                     crate::link::AwayAction::Ignore,
-                                                    range,
+                                                    *range,
                                                     cx,
                                                 );
                                             } else if let Some(range) =
@@ -968,6 +1023,9 @@ impl AppShell {
                                             } else {
                                                 this.request_delete_related(cx);
                                             }
+                                        }
+                                        TodayMenu::Website { domain, .. } => {
+                                            this.create_domain_classification_rule(domain, cx);
                                         }
                                     }
                                     cx.notify();
@@ -1522,7 +1580,7 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let menu = self.segment_menu?;
+        let menu = self.segment_menu.as_ref()?;
         let palette = ui.palette;
         let space = &ui.metrics.space;
         let busy = self.annotation_editor.mutating() == MutationActivity::Busy;
@@ -1709,7 +1767,26 @@ impl AppShell {
                                 .my(space.xxs)
                                 .bg(palette.stroke_divider),
                         )
-                        .child(other_row),
+                        .child(other_row)
+                        .children(menu.domain.as_ref().map(|domain| {
+                            let label = self.formatter.text_with(
+                                Msg::TimelineClassifyCreateDomainRule,
+                                &[Arg::Name.with(domain)],
+                            );
+                            let domain = domain.clone();
+                            ui.menu_item(
+                                "segment-create-domain-rule",
+                                MenuItem {
+                                    label: &label,
+                                    ..Default::default()
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.create_domain_classification_rule(&domain, cx);
+                                },
+                            ))
+                        })),
                 )
                 .into_any_element(),
         )
@@ -2320,6 +2397,35 @@ pub(super) mod tests {
         },
         text_scale::TextScale,
     };
+
+    #[test]
+    fn timeline_classify_menu_keeps_only_real_domains_and_prefills_domain_suffix_rules() {
+        let range = UtcRange {
+            start: 100,
+            end: 200,
+        };
+        let position = point(px(20.), px(30.));
+        let menu = SegmentContextMenu::new(range, position, Some("github.com"));
+        assert_eq!(menu.range, range);
+        assert_eq!(menu.domain.as_deref(), Some("github.com"));
+        let prefill = prefill_for_domain(menu.domain.as_deref().expect("domain")).expect("prefill");
+        assert_eq!(prefill.conditions.len(), 1);
+        let condition = prefill.conditions.first().expect("domain condition");
+        assert_eq!(condition.field, "web.domain");
+        assert_eq!(condition.op, "domain_suffix");
+        assert_eq!(condition.value, "github.com");
+        for domain in [
+            None,
+            Some(""),
+            Some(" "),
+            Some(quartz_protocol::INTERNAL_BROWSER_DOMAIN),
+            Some(quartz_protocol::LOCAL_FILE_BROWSER_DOMAIN),
+        ] {
+            let menu = SegmentContextMenu::new(range, position, domain);
+            assert!(menu.domain.is_none());
+            assert!(domain.and_then(prefill_for_domain).is_none());
+        }
+    }
 
     pub(in crate::app::shell) fn shell() -> AppShell<()> {
         use crate::{

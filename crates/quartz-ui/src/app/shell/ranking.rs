@@ -3,12 +3,12 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Stateful,
-    StatefulInteractiveElement as _, Styled as _, assets::IconName, div,
-    prelude::FluentBuilder as _, px, relative,
+    ClickEvent, Context, Div, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, assets::IconName,
+    div, prelude::FluentBuilder as _, px, relative,
 };
 
-use super::{AppShell, Frame, Page};
+use super::{AppShell, Frame, Page, today::TodayMenu};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -298,6 +298,7 @@ impl AppShell {
         let space = &ui.metrics.space;
         let row_height = ui.metrics.density(Density::Compact).row_height;
         let subject = row.key.details_subject();
+        let domain = row.key.classification_domain().map(str::to_owned);
         let selected = subject.is_some() && self.details_subject() == subject;
         let icon = match &row.key {
             RankKey::App(app) => IconName::from(self.day.app(*app).glyph),
@@ -386,6 +387,28 @@ impl AppShell {
                         this.select(subject, window, cx);
                     },
                 ))
+            })
+            .when_some(domain, |row, domain| {
+                let right_click_domain = domain.clone();
+                row.cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.today_menu = Some(TodayMenu::Website {
+                            domain: domain.clone(),
+                            position: window.mouse_position(),
+                        });
+                        cx.notify();
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                            this.today_menu = Some(TodayMenu::Website {
+                                domain: right_click_domain.clone(),
+                                position: event.position,
+                            });
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
             })
             .child(
                 div()
