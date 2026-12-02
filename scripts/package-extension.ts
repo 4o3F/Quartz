@@ -50,12 +50,27 @@ async function assembleTarget(
   return targetDir;
 }
 
-async function main(): Promise<void> {
+/** Assembles one unpacked extension directory per browser under `target/extension`. */
+export async function packageExtensions(): Promise<
+  Record<(typeof targets)[number], string>
+> {
   const extensionRoot = join(repository, "extension");
   const outputRoot = join(repository, "target/extension");
   const files = await sourceFiles(join(extensionRoot, "src"));
+  const dirs = {} as Record<(typeof targets)[number], string>;
   for (const target of targets) {
-    const dir = await assembleTarget(extensionRoot, outputRoot, files, target);
+    dirs[target] = await assembleTarget(
+      extensionRoot,
+      outputRoot,
+      files,
+      target,
+    );
+  }
+  return dirs;
+}
+
+async function main(): Promise<void> {
+  for (const [target, dir] of Object.entries(await packageExtensions())) {
     console.log(`Packaged ${target} extension in ${dir}`);
   }
 }

@@ -22,6 +22,7 @@
     "verify-version": "deno run --frozen --allow-read --allow-write --allow-env=GITHUB_REF_NAME,GITHUB_OUTPUT scripts/verify-version.ts",
     "package": "deno run --frozen --allow-read --allow-write --allow-env=GITHUB_OUTPUT scripts/package.ts",
     "package-extension": "deno run --frozen --allow-read --allow-write=target/extension scripts/package-extension.ts",
+    "sign-firefox": "deno run --frozen --allow-read --allow-write=target/extension --allow-env=AMO_JWT_ISSUER,AMO_JWT_SECRET --allow-net=addons.mozilla.org,addons.cdn.mozilla.net scripts/sign-firefox.ts",
     "preview-screenshots": "deno run --frozen --allow-read --allow-write=target/m3-screenshots --allow-env=QUARTZ_PREVIEW_THEME,QUARTZ_PREVIEW_STATE,QUARTZ_PREVIEW_LANG,QUARTZ_PREVIEW_OFFSCREEN,QUARTZ_PREVIEW_SIZE,QUARTZ_PREVIEW_TEXT_SCALE,QUARTZ_PREVIEW_MICA_FALLBACK,QUARTZ_PREVIEW_HIGH_CONTRAST,QUARTZ_PREVIEW_DIAGNOSTICS --allow-ffi scripts/preview-screenshots.ts",
     "measure": "deno run --frozen --allow-ffi --allow-run --allow-read --allow-write --allow-env=LOCALAPPDATA scripts/measure.ts",
     "acceptance-summary": "deno run --frozen --allow-read scripts/acceptance-summary.ts",

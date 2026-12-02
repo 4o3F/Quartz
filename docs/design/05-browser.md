@@ -13,11 +13,13 @@
 ### 1.1 范围
 
 - Chrome、Edge 使用同一份 MV3 service worker 代码；Firefox 使用单独的 manifest 与 event page，共用同一份逻辑模块。
-- 最低版本 Chrome/Edge 120、Firefox 128。
+- 最低版本 Chrome/Edge 120、Firefox 140（Firefox 内置数据收集许可的最低版本）。
 - 权限：`tabs`、`nativeMessaging`、`alarms`、`storage`。不申请 `<all_urls>`，不注入内容脚本。
 - manifest 设 `incognito: "not_allowed"`，扩展不进入无痕窗口（06 第 3.4 节）。
 - Chrome/Edge 的 manifest 带 `key` 固定扩展 ID（`hmhnlfjafbcngnjgafhphcmljgldbakm`）；Firefox 用 `browser_specific_settings.gecko.id` 固定 ID（`quartz@4o3f.dev`）。
 - `storage.local` 只保存首次运行随机生成的 `profile_instance_id`，不存任何浏览内容。
+- Firefox manifest 声明 `data_collection_permissions.required: ["browsingActivity", "websiteContent"]`：活动标签页的域名与标题经 Native Messaging 离开浏览器（只到本机 Quartz），按 AMO 定义属于数据收集，安装时须用户同意。
+- Firefox 扩展经 AMO 非公开渠道签名后自行分发（`deno task sign-firefox`，见[安装说明](../install.md)）；不上架 AMO 公开列表。
 
 ### 1.2 握手与上报
 
