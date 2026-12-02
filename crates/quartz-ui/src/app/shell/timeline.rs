@@ -36,6 +36,7 @@ use crate::{
     model::{
         CategoryId, ClockAnomaly, DetailsSubject, EndpointRole, Lane, LoadState, MainBlock,
         MutationActivity, Segment, SegmentId, StateBlock, StateKind, TimeOfDay, TimeSpan,
+        live_details::domain_label,
     },
     timeline_scale::{
         BuildPlotGridError, Interval, PixelPlacement, PlotGrid, RangeSelectGesture, RowTiles,
@@ -2069,6 +2070,22 @@ impl AppShell {
                             .child(self.formatter.duration(segment.duration())),
                     ),
             )
+            .children(segment.domain.as_deref().map(|domain| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(ui.metrics.space.s)
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(p.text_secondary)
+                    .child(ui.icon(IconName::Globe, Density::Compact, p.text_secondary))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .whitespace_normal()
+                            .child(self.formatter.rank_label(&domain_label(domain))),
+                    )
+            }))
             .children(segment.visible_title().map(|title| {
                 div()
                     .ramp(ui, Ramp::Caption)

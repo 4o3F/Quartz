@@ -448,6 +448,27 @@ impl AppShell {
                                 .ramp(ui, Ramp::Caption)
                                 .child(app.clone())
                         }))
+                        .children(interval.domain.as_ref().map(|domain| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .min_w(px(0.))
+                                .gap(ui.metrics.space.s)
+                                .ramp(ui, Ramp::Caption)
+                                .text_color(ui.palette.text_secondary)
+                                .child(ui.icon(
+                                    IconName::Globe,
+                                    Density::Compact,
+                                    ui.palette.text_secondary,
+                                ))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .whitespace_normal()
+                                        .child(self.formatter.rank_label(domain)),
+                                )
+                        }))
                         .children(interval.title.as_ref().map(|title| {
                             div()
                                 .min_w(px(0.))

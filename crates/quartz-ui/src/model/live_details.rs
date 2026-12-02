@@ -1,6 +1,7 @@
 //! Typed sidebar content mapped from single-response detail queries.
 use super::{
     BuiltinCategory, CategoryColor, CategoryName, LoadProgress, PaletteSlot, QueryProgress,
+    RankLabel,
 };
 use crate::link::{
     DetailData, DetailGeneration, DetailRequest, EntityKey, LoadDataError, UtcRange,
@@ -72,9 +73,18 @@ pub(crate) struct DetailInterval {
     pub range: UtcRange,
     pub duration: Duration,
     pub app: Option<String>,
+    pub domain: Option<RankLabel>,
     pub title: Option<String>,
     pub category: CategoryDisplay,
     pub source: DetailSource,
+}
+
+pub(crate) fn domain_label(domain: &str) -> RankLabel {
+    match domain {
+        wire::INTERNAL_BROWSER_DOMAIN => RankLabel::BrowserInternal,
+        wire::LOCAL_FILE_BROWSER_DOMAIN => RankLabel::LocalFile,
+        _ => RankLabel::Visible(domain.to_owned()),
+    }
 }
 #[derive(Debug, Clone)]
 pub(crate) struct DetailDay {
@@ -250,6 +260,7 @@ impl LiveDetails {
                 },
                 duration: Self::duration(interval.duration_ms)?,
                 app: interval.app.map(|app| app.display_name),
+                domain: interval.domain.as_deref().map(domain_label),
                 title: interval.title,
                 category: CategoryDisplay::from_protocol(&interval.category)?,
                 source,
@@ -452,6 +463,49 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn interval_domains_are_preserved_and_sentinels_localize_in_both_languages() {
+        for (domain, label, zh, en) in [
+            (
+                "github.com",
+                RankLabel::Visible("github.com".into()),
+                "github.com",
+                "github.com",
+            ),
+            (
+                wire::INTERNAL_BROWSER_DOMAIN,
+                RankLabel::BrowserInternal,
+                "浏览器内部页面",
+                "Browser pages",
+            ),
+            (
+                wire::LOCAL_FILE_BROWSER_DOMAIN,
+                RankLabel::LocalFile,
+                "本地文件",
+                "Local files",
+            ),
+        ] {
+            let mut input = Fixture::data();
+            input.intervals.first_mut().expect("interval").domain = Some(domain.into());
+            let mapped = LiveDetails::from_protocol(input).expect("domain details");
+            let actual = mapped
+                .intervals
+                .first()
+                .expect("interval")
+                .domain
+                .as_ref()
+                .expect("domain label");
+            assert_eq!(actual, &label);
+            assert_eq!(
+                Formatter::new(Language::SimplifiedChinese).rank_label(actual),
+                zh
+            );
+            assert_eq!(Formatter::new(Language::English).rank_label(actual), en);
+        }
+        let mapped = LiveDetails::from_protocol(Fixture::data()).expect("details without domain");
+        assert!(mapped.intervals.first().expect("interval").domain.is_none());
+    }
+
     #[test]
     fn full_titles_and_rule_labels_remain_typed_and_language_dependent() {
         let mapped = LiveDetails::from_protocol(Fixture::data()).expect("mapped fixtures");

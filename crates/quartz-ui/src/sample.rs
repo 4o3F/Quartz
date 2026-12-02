@@ -322,9 +322,8 @@ fn rows() -> [Row; 18] {
             "timeline.rs — quartz — Visual Studio Code",
         )
         .doc("timeline.rs — quartz")
-        .merged(4)
-        .opens(PreviewRole::Details),
-        Row::site("github.com", hm(10, 55)..hm(11, 6), "github.com"),
+        .merged(4),
+        Row::site("github.com", hm(10, 55)..hm(11, 6), "github.com").opens(PreviewRole::Details),
         Row::app(WECHAT, hm(11, 6)..hm(11, 7), "微信"),
         Row::app(VS_CODE, hm(11, 7)..hm(11, 50), "main.rs — quartz").doc("main.rs — quartz"),
         Row::app(TERMINAL, hm(11, 50)..hm(11, 58), "Windows Terminal"),
@@ -495,12 +494,14 @@ mod tests {
             .day
             .segment(sample.details_segment)
             .expect("details segment exists");
-        assert_eq!(details.span.start(), hm(9, 10));
+        assert_eq!(details.span.start(), hm(10, 55));
+        assert_eq!(details.domain.as_deref(), Some("github.com"));
         let hover = sample
             .day
             .segment(sample.hover_segment)
             .expect("hover segment exists");
-        assert_eq!(hover.span.start(), hm(9, 10));
+        assert_eq!(hover.span.start(), hm(10, 55));
+        assert_eq!(hover.domain.as_deref(), Some("github.com"));
     }
 
     #[test]

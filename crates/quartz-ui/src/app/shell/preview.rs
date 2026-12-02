@@ -35,6 +35,7 @@ const CLASSIFY_MENU_FALLBACK_X: f32 = 560.;
 const CLASSIFY_MENU_FALLBACK_Y: f32 = 280.;
 
 /// Unclassified VS Code interval in the shared Today fixture.
+#[cfg(test)]
 const CLASSIFY_SEGMENT_ID: SegmentId = SegmentId::new(16);
 
 const PREVIEW_RULES_VERSION: &str = "preview-rules-v1";
@@ -2041,20 +2042,21 @@ fn fixture_preview_websites() -> Vec<wire::WebsiteRank> {
 }
 
 fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
-    let subject = DetailsSubject::Segment(CLASSIFY_SEGMENT_ID);
+    let segment_id = crate::sample::SampleDay::new().details_segment;
+    let subject = DetailsSubject::Segment(segment_id);
     let request = day
         .detail_request(subject)
         .expect("live day builds segment detail request");
     let segment = day
-        .segment(CLASSIFY_SEGMENT_ID)
-        .expect("classify sample segment exists");
+        .segment(segment_id)
+        .expect("browser sample segment exists");
     let range = day
         .utc_range(segment.span)
         .expect("live day converts span to UTC range");
-    let [app, _, _, _] = sample_live_apps();
+    let [_, app, _, _] = sample_live_apps();
     let app_id = app.id;
     let date = day.date();
-    let daily_minutes = [210_i64, 260, 0, 300, 120, 50, 245];
+    let daily_minutes = [95_i64, 80, 120, 70, 40, 20, 95];
     let daily = daily_minutes
         .into_iter()
         .enumerate()
@@ -2072,7 +2074,7 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
     let detail_data = DetailData {
         request: request.clone(),
         intervals: vec![wire::TimelineSegment {
-            domain: None,
+            domain: segment.domain.clone(),
             extraction: None,
             document_ref: None,
             start_utc_ms: range.start,
@@ -2080,23 +2082,27 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
             duration_ms: range.end - range.start,
             clock_segment_id: Some(wire::ClockSegmentId(7)),
             activity: wire::Activity::Active,
-            category: wire::CategoryRef::Unclassified,
-            category_source: wire::CategorySource::Unclassified,
+            category: category_ref_dev(),
+            category_source: wire::CategorySource::Rule {
+                rule: "builtin.classification/github@1"
+                    .parse()
+                    .expect("preview rule identity"),
+            },
             app: Some(app.clone()),
             window_instance: None,
-            title: Some("quartz-rules.toml".to_owned()),
+            title: Some(segment.title.clone()),
         }],
         entities: vec![EntityData {
             entity: EntityKey::App(app_id),
             daily,
             titles: vec![
                 wire::EntityTitleDuration {
-                    title: "quartz-rules.toml".to_owned(),
-                    duration_ms: 15 * MINUTE_MS,
+                    title: segment.title.clone(),
+                    duration_ms: range.end - range.start,
                 },
                 wire::EntityTitleDuration {
-                    title: "timeline.rs — quartz".to_owned(),
-                    duration_ms: 96 * MINUTE_MS,
+                    title: "docs.rs".to_owned(),
+                    duration_ms: 12 * MINUTE_MS,
                 },
             ],
             rules: Vec::new(),
@@ -2505,7 +2511,19 @@ mod tests {
             segment.span,
             TimeSpan::new(TimeOfDay::hm(16, 12), TimeOfDay::hm(16, 27))
         );
-        let _ = fixture_selected_segment_details(&day);
+        let details = fixture_selected_segment_details(&day);
+        let PanelContent::Live(panel) = details.content else {
+            panic!("live details fixture");
+        };
+        let DetailPhase::Ready(data) = panel.phase else {
+            panic!("ready browser details");
+        };
+        let interval = data.intervals.first().expect("browser interval");
+        assert_eq!(interval.app.as_deref(), Some("Microsoft Edge"));
+        assert_eq!(
+            interval.domain,
+            Some(crate::model::RankLabel::Visible("github.com".into()))
+        );
 
         let catalog =
             CategoryCatalog::from_protocol(fixture_categories_response()).expect("catalog");
