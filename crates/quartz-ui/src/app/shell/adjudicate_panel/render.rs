@@ -75,13 +75,28 @@ impl AppShell {
                     .map(|p| self.deadline_time(p.at))
                     .unwrap_or_default()
             ));
-            if self.adjudication.error.is_some() {
-                body = body.child(self.ruling_notice(
-                    ui,
-                    InfoBarStyle::Critical,
-                    Some(self.formatter.text(Msg::AdjudicateOperationFailed)),
-                    self.formatter.text(Msg::AdjudicateCheckRetry),
-                ));
+            if let Some(error) = &self.adjudication.error {
+                body = body.child(
+                    if error.code()
+                        == crate::link::LoadDataErrorCode::Protocol(
+                            wire::ErrorKind::SelfregPreviewStale,
+                        )
+                    {
+                        self.ruling_notice(
+                            ui,
+                            InfoBarStyle::Caution,
+                            None,
+                            self.formatter.text(Msg::AdjudicatePreviewExpired),
+                        )
+                    } else {
+                        self.ruling_notice(
+                            ui,
+                            InfoBarStyle::Critical,
+                            Some(self.formatter.text(Msg::AdjudicateOperationFailed)),
+                            self.formatter.text(Msg::AdjudicateCheckRetry),
+                        )
+                    },
+                );
             }
             let summary = if let Some(summary) = ready
                 .summary

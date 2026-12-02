@@ -1022,25 +1022,13 @@ pub(crate) fn suspect_target(
         suspect: ctdp::SuspectId::new(row.request_uuid.parse().map_err(|_| Error::InvalidRecord)?),
     })
 }
-pub(crate) fn preview_dependencies(
-    connection: &mut SqliteConnection,
-    range: crate::query::input::QueryRange,
-) -> Result<String, Error> {
-    use super::schema::data_day_versions as rows;
-    let versions = rows::table
-        .filter(rows::utc_date.ge(range.start.div_euclid(86_400_000)))
-        .filter(rows::utc_date.le((range.end - 1).div_euclid(86_400_000)))
-        .order((rows::source, rows::utc_date))
-        .select(super::rows::DataDayVersionsRow::as_select())
-        .load::<super::rows::DataDayVersionsRow>(connection)?;
-    let versions: Vec<_> = versions
-        .into_iter()
-        .map(|row| (row.source, row.utc_date, row.version))
-        .collect();
+/// Fingerprint of the stored state a focus allow preview depends on besides rules: category and
+/// other metadata. Fact edits (annotations, range deletion, title purge) invalidate outstanding
+/// previews in the database loop instead, because per-day fact versions also advance on every
+/// capture append and would expire a preview within a minute.
+pub(crate) fn preview_dependencies(connection: &mut SqliteConnection) -> Result<String, Error> {
     let metadata = Settings::new(connection)
         .metadata_version()
         .map_err(|source| Error::Setting { source })?;
-    Ok(quartz_domain::text::encode_hex(&Sha256::digest(
-        serde_json::to_vec(&(metadata, versions))?,
-    )))
+    Ok(metadata.to_string())
 }

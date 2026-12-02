@@ -1490,6 +1490,9 @@ impl DatabaseLoop {
             )
         {
             self.publish_versions()?;
+            if let Some(service) = &mut self.selfreg {
+                service.invalidate_focus_previews();
+            }
             if matches!(
                 result,
                 Ok(crate::persistence::dispatch::WriteResponse::Rules(_))
@@ -3100,6 +3103,36 @@ mod tests {
             MainCommand::Persistence(PersistenceState::Ready)
         ));
     }
+    #[test]
+    fn committed_user_write_invalidates_outstanding_focus_previews() {
+        use crate::persistence::dispatch::{TestCommit, WriteCommand, WriteRequest};
+        let mut fixture = Fixture::new();
+        let db = &mut fixture.database;
+        db.store
+            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .expect("enable");
+        db.sync_selfreg().expect("load");
+        let service = db.selfreg.as_mut().expect("service");
+        service.test_issue_focus_preview();
+        assert_eq!(service.focus_preview_count(), 1);
+        let (reply, received) = tokio::sync::oneshot::channel();
+        db.write_command(WriteCommand {
+            completion: None,
+            settings: None,
+            request: WriteRequest::BumpMetadata {
+                outcome: TestCommit::Commit,
+            },
+            reply,
+        })
+        .expect("write");
+        received.blocking_recv().expect("reply").expect("committed");
+        assert_eq!(
+            db.selfreg.as_ref().expect("service").focus_preview_count(),
+            0,
+            "a committed user write may rewrite previewed facts"
+        );
+    }
+
     #[test]
     fn shutdown_rejects_user_write_before_draining_capture() {
         use crate::persistence::dispatch::{TestCommit, WriteCommand, WriteRequest};

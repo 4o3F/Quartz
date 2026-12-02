@@ -293,7 +293,6 @@ pub(crate) fn machine(
 #[derive(Debug)]
 struct Ticket {
     binding: String,
-    range: crate::query::input::QueryRange,
     dependencies: String,
     epoch: u64,
     issued: i64,
@@ -305,6 +304,29 @@ pub(crate) struct Tickets {
     sequence: u64,
 }
 impl Selfreg {
+    /// Drops every outstanding allow preview after a committed user write that may rewrite facts
+    /// inside a preview window; the next confirmation then fails as stale and the UI re-previews.
+    pub(crate) fn invalidate_focus_previews(&mut self) {
+        self.previews.entries.clear();
+    }
+    #[cfg(test)]
+    pub(crate) fn test_issue_focus_preview(&mut self) {
+        self.previews.sequence += 1;
+        self.previews.entries.insert(
+            self.previews.sequence.to_string(),
+            Ticket {
+                binding: String::new(),
+                dependencies: String::new(),
+                epoch: 0,
+                issued: 0,
+                ready: Arc::new(AtomicBool::new(true)),
+            },
+        );
+    }
+    #[cfg(test)]
+    pub(crate) fn focus_preview_count(&self) -> usize {
+        self.previews.entries.len()
+    }
     pub(crate) fn wire_request(request: WriteRequest) -> Result<super::Request, Error> {
         let (id, version) = request.identity();
         Ok(super::Request {
@@ -333,7 +355,7 @@ impl Selfreg {
             || context.at.get() < ticket.issued
             || context.at.get().saturating_sub(ticket.issued) > 600_000
             || registry.snapshots().load().epoch().get() != ticket.epoch
-            || storage::preview_dependencies(connection, ticket.range)? != ticket.dependencies
+            || storage::preview_dependencies(connection)? != ticket.dependencies
         {
             return Err(stale());
         }
@@ -555,8 +577,7 @@ impl Selfreg {
         let windows = store.with_selfreg_writer(|conn| {
             storage::task_windows(conn, &target.object, range.start, range.end)
         })?;
-        let dependencies =
-            store.with_selfreg_writer(|conn| storage::preview_dependencies(conn, range))?;
+        let dependencies = store.with_selfreg_writer(storage::preview_dependencies)?;
         let binding = binding(
             request.expected_version,
             &request.suspect,
@@ -584,7 +605,6 @@ impl Selfreg {
             token.clone(),
             Ticket {
                 binding,
-                range,
                 dependencies,
                 epoch: rules.epoch().get(),
                 issued: context.at.get(),

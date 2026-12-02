@@ -288,6 +288,17 @@ impl Store {
             }
         })
     }
+    /// Simulates a capture append, which advances the fact-day versions it touches.
+    #[cfg(test)]
+    pub(crate) fn test_capture_append(
+        &mut self,
+        range: QueryRange,
+    ) -> Result<(), BumpVersionError> {
+        self.write(|tx| {
+            tx.effects
+                .bump_days(tx.connection, DataSource::Intervals, range)
+        })
+    }
     #[cfg(any(windows, test))]
     pub(crate) fn has_committed_metadata(&self) -> bool {
         self.pending_effects.metadata.is_some()

@@ -471,7 +471,8 @@ async fn cli_cannot_allow_or_modify_definitions_and_disabled_writes_fail() {
 }
 
 #[tokio::test]
-async fn fact_dependencies_invalidate_previews_and_website_rules_can_be_saved() {
+async fn metadata_changes_invalidate_previews_capture_appends_do_not_and_website_rules_can_be_saved()
+ {
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("preview-facts".to_owned()));
@@ -510,6 +511,15 @@ async fn fact_dependencies_invalidate_previews_and_website_rules_can_be_saved() 
     )
     .await);
     allow["preview_token"] = second["token"].clone();
+    // Capture keeps appending while the user reads the preview; appends must not expire it.
+    data.lock()
+        .expect("data")
+        .store
+        .test_capture_append(quartz_domain::facts::QueryRange {
+            start: 0,
+            end: 2000,
+        })
+        .expect("capture append");
     ok(rpc(&mut client, 944, wire::Op::FocusJudgeAllow, allow).await);
 }
 
