@@ -23,9 +23,7 @@ use quartz_domain::{
     facts::{ClockSegmentId, Foreground, SpanDuration},
 };
 const HOUR_MS: f64 = 3_600_000.0;
-/// Minimum active piece duration to count as a dwell for application switches;
-/// shorter pieces are transits (task switcher, focus flicker, brief popup) and
-/// are never the source or target of a switch.
+/// Minimum continuous active dwell required to count an application switch.
 const SWITCH_MIN_DWELL_MS: i64 = 2_000;
 #[derive(Debug, snafu::Snafu)]
 pub(crate) enum DeriveSegmentsError {
@@ -747,7 +745,7 @@ impl DayAggregation {
         builder.finish()
     }
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ActiveApplication {
     Captured(Option<ApplicationId>),
     Offline(quartz_protocol::AnnotationId),
@@ -756,6 +754,8 @@ enum ActiveApplication {
 struct PreviousActive {
     segment: Option<ClockSegmentId>,
     end: i64,
+    application: ActiveApplication,
+    dwell_ms: i64,
     last_dwell: Option<ActiveApplication>,
 }
 #[derive(Default)]
@@ -894,28 +894,29 @@ impl DayAccumulator {
                 }
             }
         }
-        let previous_dwell = if adjacent {
-            self.previous.take().and_then(|old| old.last_dwell)
-        } else {
-            None
+        let app = match &segment.activity {
+            Activity::OfflineActivity(id) => ActiveApplication::Offline(id.clone()),
+            _ => ActiveApplication::Captured(facts.app(segment).map(|app| ApplicationId(app.id.0))),
         };
-        let last_dwell = if current.duration_ms >= SWITCH_MIN_DWELL_MS {
-            let app = match &segment.activity {
-                Activity::OfflineActivity(id) => ActiveApplication::Offline(id.clone()),
-                _ => ActiveApplication::Captured(
-                    facts.app(segment).map(|app| ApplicationId(app.id.0)),
-                ),
-            };
-            if previous_dwell.is_some_and(|old| old != app) {
+        let previous = self.previous.take().filter(|_| adjacent);
+        let dwell_ms = previous
+            .as_ref()
+            .filter(|old| old.application == app)
+            .map_or(0, |old| old.dwell_ms)
+            .saturating_add(current.duration_ms)
+            .min(SWITCH_MIN_DWELL_MS);
+        let mut last_dwell = previous.and_then(|old| old.last_dwell);
+        if dwell_ms >= SWITCH_MIN_DWELL_MS && last_dwell.as_ref() != Some(&app) {
+            if last_dwell.is_some() {
                 self.switches += 1;
             }
-            Some(app)
-        } else {
-            previous_dwell
-        };
+            last_dwell = Some(app.clone());
+        }
         self.previous = Some(PreviousActive {
             segment: segment.clock_segment_id,
             end: current.end_utc_ms,
+            application: app,
+            dwell_ms,
             last_dwell,
         });
         for hour in &mut self.calendar.hours {

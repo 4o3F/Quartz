@@ -2589,6 +2589,141 @@ fn application_switches_ignore_transient_pieces_and_reset_across_gaps() {
         end,
         1,
     );
+
+    const PIECE_MS: i64 = 500;
+    for (b_pieces, expected_switches) in [(3, 0), (4, 1), (6, 1)] {
+        let end = MIN_DWELL_MS + b_pieces * PIECE_MS;
+        let mut rows = vec![clock(1, 0, 0, end)];
+        for index in 0..4 + b_pieces {
+            let (app, exe) = if index < 4 {
+                (APP_A, "code.exe")
+            } else {
+                (APP_B, "chrome.exe")
+            };
+            rows.push(app_window(
+                index + 1,
+                app,
+                index * PIECE_MS,
+                (index + 1) * PIECE_MS,
+                exe,
+            ));
+        }
+        assert_switches(
+            &format!("continuous dwell across {b_pieces} short target pieces"),
+            end,
+            rows,
+            end,
+            expected_switches,
+        );
+    }
+
+    for (return_ms, expected_switches) in [(PIECE_MS, 1), (MIN_DWELL_MS, 2)] {
+        let end = 2 * MIN_DWELL_MS + return_ms;
+        assert_switches(
+            "return to the previous app needs its own dwell threshold",
+            end,
+            vec![
+                clock(1, 0, 0, end),
+                app_window(1, APP_A, 0, MIN_DWELL_MS, "code.exe"),
+                app_window(2, APP_B, MIN_DWELL_MS, 2 * MIN_DWELL_MS, "chrome.exe"),
+                app_window(3, APP_A, 2 * MIN_DWELL_MS, end, "code.exe"),
+            ],
+            end,
+            expected_switches,
+        );
+    }
+
+    let end = 2 * MIN_DWELL_MS + 3 * PIECE_MS;
+    assert_switches(
+        "separate visits to the same app do not accumulate dwell",
+        end,
+        vec![
+            clock(1, 0, 0, end),
+            app_window(1, APP_A, 0, MIN_DWELL_MS, "code.exe"),
+            app_window(
+                2,
+                APP_B,
+                MIN_DWELL_MS,
+                MIN_DWELL_MS + 3 * PIECE_MS,
+                "chrome.exe",
+            ),
+            app_window(
+                3,
+                APP_EXPLORER,
+                MIN_DWELL_MS + 3 * PIECE_MS,
+                MIN_DWELL_MS + 4 * PIECE_MS,
+                "explorer.exe",
+            ),
+            app_window(4, APP_B, MIN_DWELL_MS + 4 * PIECE_MS, end, "chrome.exe"),
+        ],
+        end,
+        0,
+    );
+
+    for (label, middle, expected_switches) in [
+        (
+            "idle resets accumulated dwell",
+            InputRow::Availability {
+                span: span(3, 3_000, 4_000),
+                state: Availability::Idle,
+            },
+            0,
+        ),
+        (
+            "gap resets accumulated dwell",
+            InputRow::Gap {
+                span: span(3, 3_000, 4_000),
+                reason: quartz_domain::capture::GapReason::EventOverload,
+            },
+            0,
+        ),
+        (
+            "brief no-foreground preserves accumulated active dwell",
+            no_foreground(3, 3_000, 4_000),
+            1,
+        ),
+    ] {
+        assert_switches(
+            label,
+            5_000,
+            vec![
+                clock(1, 0, 0, 5_000),
+                app_window(1, APP_A, 0, 2_000, "code.exe"),
+                app_window(2, APP_B, 2_000, 5_000, "chrome.exe"),
+                middle,
+            ],
+            4_000,
+            expected_switches,
+        );
+    }
+
+    for boundary in [1_000, 2_000, 3_000] {
+        let end = 4_000;
+        let mut rows = vec![
+            clock(1, 0, 0, boundary),
+            clock(2, boundary, boundary, end - boundary),
+        ];
+        for index in 0..4 {
+            let start = index * 1_000;
+            let (app, exe) = if index < 2 {
+                (APP_A, "code.exe")
+            } else {
+                (APP_B, "chrome.exe")
+            };
+            let mut row = app_window(index + 1, app, start, start + 1_000, exe);
+            if let InputRow::Foreground(row) = &mut row {
+                row.span.segment = ClockSegmentId(if start < boundary { 1 } else { 2 });
+            }
+            rows.push(row);
+        }
+        assert_switches(
+            &format!("clock boundary at {boundary} resets accumulated and confirmed dwell"),
+            end,
+            rows,
+            end,
+            0,
+        );
+    }
 }
 
 #[test]
