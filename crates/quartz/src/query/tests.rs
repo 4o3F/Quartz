@@ -3310,3 +3310,18 @@ fn timeline_keeps_website_domains_separate_for_details_subject_actions() {
     let categories = category.into_segments();
     assert!(categories.iter().all(|s| s.domain.is_none()));
 }
+
+#[test]
+fn web_read_predicate_distinguishes_classification_and_website_output() {
+    use quartz_domain::rules::Field;
+    assert!(!needs_web_rows([], WebPurpose::ClassificationOnly));
+    assert!(!needs_web_rows(
+        [Field::ExeName, Field::RawTitle],
+        WebPurpose::ClassificationOnly
+    ));
+    assert!(needs_web_rows(
+        [Field::ExeName, Field::Domain],
+        WebPurpose::ClassificationOnly
+    ));
+    assert!(needs_web_rows([], WebPurpose::WebsiteOutput));
+}

@@ -128,6 +128,51 @@ mod tests {
     use quartz_domain::rules::ContentHash;
 
     #[test]
+    fn web_day_version_alone_changes_only_intersecting_digests() {
+        let mut fixture = crate::store::query::test_support::QueryFixture::new(0);
+        let rules = fixture.rules();
+        let before = VersionState::from_stored(
+            fixture.store.version_state().expect("versions"),
+            rules.hashes().clone(),
+        )
+        .expect("version state");
+        let range = QueryRange {
+            start: fixture.start,
+            end: fixture.start + 1_000,
+        };
+        let unrelated = QueryRange {
+            start: fixture.start + 2 * 86_400_000,
+            end: fixture.start + 3 * 86_400_000,
+        };
+        fixture.bump_web_version();
+        let after = VersionState::from_stored(
+            fixture.store.version_state().expect("web versions"),
+            rules.hashes().clone(),
+        )
+        .expect("version state");
+        assert_ne!(
+            before.digest(range).expect("before"),
+            after.digest(range).expect("after")
+        );
+        assert_eq!(
+            before.digest(unrelated).expect("unrelated before"),
+            after.digest(unrelated).expect("unrelated after")
+        );
+        assert_eq!(
+            before.settings.metadata_version,
+            after.settings.metadata_version
+        );
+        assert_eq!(
+            after
+                .days
+                .iter()
+                .filter(|(key, version)| before.days.get(*key) != Some(*version))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn document_versions_cover_rules_metadata_policy_zone_range_and_intersecting_fact_sources() {
         let range = QueryRange {
             start: 0,

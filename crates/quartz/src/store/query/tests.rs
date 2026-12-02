@@ -2992,6 +2992,302 @@ fn website_sweep_open_row_classifies_only_until_its_confirmed_end() {
     assert_eq!(day.websites[0].active_ms, 400);
 }
 
+fn install_web_read_rule(fixture: &mut QueryFixture) -> crate::rules::registry::RegistryShell {
+    let now = quartz_domain::capture::UtcInstant::try_from(0).expect("UTC");
+    let mut registry =
+        crate::rules::registry::RegistryShell::open(&mut fixture.store, now).expect("registry");
+    registry.run(&mut fixture.store, now, quartz_domain::rules::registry::RegistryCommand::Apply {
+        key: "user.web-read".parse().expect("key"),
+        file: "web-read.toml".into(),
+        text: "format='quartz-rules/1'\n[set]\nkey='user.web-read'\nkind='classification'\nname='Website'\n[[rule]]\nid='github'\nlabel='GitHub'\ncategory='builtin:learning'\npriority=80\nwhen=[{field='web.domain',op='domain_suffix',value='github.com'}]".into(),
+        base_version: 0,
+    }).expect("website rule");
+    registry
+}
+
+fn web_read_requests(fixture: &QueryFixture) -> Vec<QueryRequest> {
+    use quartz_protocol::{
+        ApplicationId, DetailEntity, MillisecondsPerPixel, QueryEntityDetailRequest,
+        QuerySegmentDetailRequest, QueryTimelineRequest, RangeBucket, TimelineDetail,
+        UnclassifiedGroupBy,
+    };
+    let timeline = QueryTimelineRequest {
+        start_utc_ms: fixture.start,
+        end_utc_ms: fixture.start + fixture.count * 1_000,
+        detail: TimelineDetail::Raw,
+        ms_per_pixel: MillisecondsPerPixel(std::num::NonZeroU64::MIN),
+    };
+    vec![
+        fixture.request_day(),
+        QueryRequest::Timeline(timeline.clone()),
+        QueryRequest::Timeline(QueryTimelineRequest {
+            detail: TimelineDetail::Category,
+            ..timeline
+        }),
+        QueryRequest::Range(fixture.range_request(RangeBucket::Day)),
+        QueryRequest::Unclassified(fixture.unclassified_request(UnclassifiedGroupBy::App)),
+        QueryRequest::EntityDetail(QueryEntityDetailRequest {
+            entity: DetailEntity::App {
+                id: ApplicationId(1),
+            },
+            reference_range: None,
+            local_date: FIXTURE_DATE.parse().expect("date"),
+        }),
+        QueryRequest::SegmentDetail(QuerySegmentDetailRequest {
+            start_utc_ms: fixture.start,
+            end_utc_ms: fixture.start + fixture.count * 1_000,
+            app: None,
+            window_instance: None,
+        }),
+    ]
+}
+
+fn run_web_read_query(fixture: &mut QueryFixture, request: QueryRequest) -> (QueryResponse, usize) {
+    let classification_only = matches!(
+        request,
+        QueryRequest::Range(_) | QueryRequest::Unclassified(_) | QueryRequest::EntityDetail(_)
+    ) || matches!(&request, QueryRequest::Timeline(request) if request.detail == quartz_protocol::TimelineDetail::Category);
+    let mut job = fixture.start(request);
+    let result = loop {
+        let response = job.advance().expect("query batch");
+        let (batches, retained) = job.web_read_stats();
+        if classification_only {
+            assert_eq!(
+                retained, 0,
+                "classification queries do not retain display rows across days"
+            );
+        }
+        if let Some(response) = response {
+            break (response, batches);
+        }
+    };
+    fixture
+        .store
+        .return_query_reader(job.finish().expect("finish query"));
+    result
+}
+
+fn learning_duration(response: &QueryResponse) -> i64 {
+    use quartz_protocol::{BuiltinCategory, CategoryEntity, CategoryRef, RangeEntity};
+    let is_learning = |category: &CategoryRef| matches!(category, CategoryRef::Classified { category } if category.builtin_key == Some(BuiltinCategory::Learning));
+    match response {
+        QueryResponse::Day(day) => day
+            .hours
+            .iter()
+            .flat_map(|hour| &hour.categories)
+            .filter(|bucket| is_learning(&bucket.category))
+            .map(|bucket| bucket.duration_ms)
+            .sum(),
+        QueryResponse::Timeline(timeline) => timeline
+            .segments
+            .iter()
+            .filter(|segment| is_learning(&segment.category))
+            .map(|segment| segment.duration_ms)
+            .sum(),
+        QueryResponse::SegmentDetail(detail) => detail
+            .intervals
+            .iter()
+            .filter(|segment| is_learning(&segment.category))
+            .map(|segment| segment.duration_ms)
+            .sum(),
+        QueryResponse::Range(range) => range
+            .buckets
+            .iter()
+            .flat_map(|bucket| &bucket.groups)
+            .filter(|group| {
+                matches!(&group.entity, RangeEntity::Category(CategoryEntity::Category { category }) if is_learning(category))
+            })
+            .map(|group| group.active_ms)
+            .sum(),
+        _ => panic!("response has no category durations"),
+    }
+}
+
+#[test]
+fn web_read_queries_share_domain_classification_and_skip_unneeded_reads() {
+    use test_support::WebIntervalEnd;
+    let mut fixture = QueryFixture::new(2);
+    for (interval, start) in [(1, 0), (2, 1_000)] {
+        fixture.insert_web_interval(
+            1,
+            interval,
+            start,
+            WebIntervalEnd::Closed(start + 400),
+            Some("github.com"),
+        );
+        fixture.insert_web_interval(
+            1,
+            interval,
+            start + 400,
+            WebIntervalEnd::Closed(start + 1_000),
+            Some("other.example"),
+        );
+    }
+    for request in web_read_requests(&fixture) {
+        let display = matches!(
+            request,
+            QueryRequest::Day(_) | QueryRequest::SegmentDetail(_)
+        ) || matches!(&request, QueryRequest::Timeline(request) if request.detail != quartz_protocol::TimelineDetail::Category);
+        let (_, batches) = run_web_read_query(&mut fixture, request);
+        assert_eq!(
+            batches > 0,
+            display,
+            "without domain rules only website output reads web rows"
+        );
+    }
+    install_web_read_rule(&mut fixture);
+    for request in web_read_requests(&fixture) {
+        let (response, batches) = run_web_read_query(&mut fixture, request);
+        assert!(batches > 0);
+        match &response {
+            QueryResponse::Unclassified(page) => assert_eq!(
+                page.items.iter().map(|item| item.active_ms).sum::<i64>(),
+                1_200
+            ),
+            QueryResponse::EntityDetail(detail) => assert!(
+                detail
+                    .rules
+                    .iter()
+                    .any(|rule| rule.rule.as_str() == "user.web-read/github@1")
+            ),
+            _ => assert_eq!(learning_duration(&response), 800),
+        }
+    }
+}
+
+#[test]
+fn web_read_decision_tracks_effective_rule_enablement() {
+    use quartz_domain::rules::{Enablement, registry::RegistryCommand};
+    use test_support::WebIntervalEnd;
+    let mut fixture = QueryFixture::new(1);
+    fixture.insert_web_interval(1, 1, 0, WebIntervalEnd::Closed(1_000), Some("github.com"));
+    let mut registry = install_web_read_rule(&mut fixture);
+    let QueryRequest::Timeline(mut request) = fixture.request_timeline() else {
+        panic!("timeline")
+    };
+    request.detail = quartz_protocol::TimelineDetail::Category;
+    for (enabled, version) in [(true, 1), (false, 2), (true, 3)] {
+        if version > 1 {
+            registry
+                .run(
+                    &mut fixture.store,
+                    quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+                    RegistryCommand::Toggle {
+                        key: "user.web-read".parse().expect("key"),
+                        base_version: version - 1,
+                        enabled: if enabled {
+                            Enablement::Enabled
+                        } else {
+                            Enablement::Disabled
+                        },
+                    },
+                )
+                .expect("toggle rule set");
+        }
+        let (response, batches) =
+            run_web_read_query(&mut fixture, QueryRequest::Timeline(request.clone()));
+        assert_eq!(batches > 0, enabled);
+        assert_eq!(
+            learning_duration(&response),
+            if enabled { 1_000 } else { 0 }
+        );
+    }
+}
+
+#[test]
+fn web_read_paging_restarts_each_day_without_accumulating_display_rows() {
+    use quartz_protocol::{RangeBucket, UnclassifiedGroupBy};
+    use test_support::WebIntervalEnd;
+    let mut fixture = QueryFixture::new(2);
+    let tomorrow = fixture.start + UTC_DAY_MS;
+    diesel::update(capture_runs::table)
+        .set(capture_runs::ended_utc_ms.eq(Some(tomorrow + UTC_DAY_MS)))
+        .execute(&mut fixture.store.writer)
+        .expect("run end");
+    diesel::update(clock_segments::table)
+        .set((
+            clock_segments::end_utc_ms.eq(Some(tomorrow + UTC_DAY_MS)),
+            clock_segments::end_mono_ms.eq(Some(2 * UTC_DAY_MS)),
+        ))
+        .execute(&mut fixture.store.writer)
+        .expect("clock end");
+    diesel::update(intervals::table.filter(intervals::id.eq(2_i64)))
+        .set((
+            intervals::app_id.eq(Some(1_i64)),
+            intervals::start_utc_ms.eq(tomorrow),
+            intervals::end_utc_ms.eq(Some(tomorrow + 1_000)),
+            intervals::start_mono_ms.eq(UTC_DAY_MS),
+            intervals::end_mono_ms.eq(Some(UTC_DAY_MS + 1_000)),
+        ))
+        .execute(&mut fixture.store.writer)
+        .expect("next-day foreground");
+    for index in 0..300 {
+        fixture.insert_web_interval(
+            1,
+            1,
+            index * 2,
+            WebIntervalEnd::Closed(index * 2 + 2),
+            Some(if index % 2 == 0 {
+                "github.com"
+            } else {
+                "other.example"
+            }),
+        );
+    }
+    fixture.insert_web_interval(
+        1,
+        2,
+        UTC_DAY_MS,
+        WebIntervalEnd::Closed(UTC_DAY_MS + 1_000),
+        Some("github.com"),
+    );
+    install_web_read_rule(&mut fixture);
+    let mut range = fixture.range_request(RangeBucket::Day);
+    range.end_date = range.end_date.tomorrow().expect("two days");
+    let (response, batches) = run_web_read_query(&mut fixture, QueryRequest::Range(range));
+    assert!(batches >= 7, "both days read their own paged web input");
+    assert_eq!(learning_duration(&response), 1_300);
+    let mut unclassified = fixture.unclassified_request(UnclassifiedGroupBy::App);
+    unclassified.end_date = unclassified.end_date.tomorrow().expect("two days");
+    let (QueryResponse::Unclassified(page), batches) =
+        run_web_read_query(&mut fixture, QueryRequest::Unclassified(unclassified))
+    else {
+        panic!("unclassified")
+    };
+    assert!(batches >= 7);
+    assert_eq!(
+        page.items.iter().map(|item| item.active_ms).sum::<i64>(),
+        700
+    );
+}
+
+#[test]
+fn web_read_version_change_expires_document_references() {
+    let mut fixture = QueryFixture::new(1);
+    let QueryResponse::Day(page) = fixture.run(fixture.request_day()).expect("day") else {
+        panic!("day")
+    };
+    let document_ref = page.documents.first().expect("document reference");
+    let request = QueryRequest::EntityDetail(quartz_protocol::QueryEntityDetailRequest {
+        entity: quartz_protocol::DetailEntity::Document {
+            document_ref: document_ref.document_ref.clone(),
+        },
+        local_date: FIXTURE_DATE.parse().expect("date"),
+        reference_range: page.reference_range,
+    });
+    fixture.run(request.clone()).expect("fresh reference");
+    fixture.bump_web_version();
+    assert_eq!(
+        fixture.run(request).expect_err("web input changed").kind(),
+        ErrorKind::StaleDocumentRef
+    );
+    let QueryResponse::Day(updated) = fixture.run(fixture.request_day()).expect("updated day")
+    else {
+        panic!("day")
+    };
+    assert_ne!(page.versions, updated.versions);
+}
+
 #[test]
 fn websites_sum_across_foreground_pieces_exclude_idle_and_ignore_domainless_rows() {
     use test_support::WebIntervalEnd;

@@ -304,6 +304,45 @@ mod tests {
     use quartz_domain::rules::registry::RuleRegistry;
 
     #[test]
+    fn web_versions_refresh_only_intersecting_subscription_digests() {
+        let mut fixture = QueryFixture::new(0);
+        let snapshots = RuleRegistry::from_state(Default::default())
+            .expect("rules")
+            .snapshots();
+        let VersionChannel {
+            mut publisher,
+            mut port,
+        } = VersionPublisher::open(&mut fixture.store, snapshots).expect("publisher");
+        publisher
+            .publish(&mut fixture.store)
+            .expect("initial effects");
+        let affected: LocalDate = "2025-01-02".parse().expect("date");
+        let unrelated: LocalDate = "2025-01-20".parse().expect("date");
+        let first = set_days(
+            &mut publisher,
+            &mut fixture.store,
+            BTreeSet::from([affected, unrelated]),
+        );
+        let metadata = publisher.state.settings.metadata_version;
+        port.updates.borrow_and_update();
+        fixture.bump_web_version();
+        publisher
+            .publish(&mut fixture.store)
+            .expect("web publication");
+        assert!(port.updates.has_changed().expect("watch"));
+        let after = port.updates.borrow();
+        assert_ne!(
+            first.days[&affected].versions,
+            after.days[&affected].versions
+        );
+        assert_eq!(
+            first.days[&unrelated].versions,
+            after.days[&unrelated].versions
+        );
+        assert_eq!(publisher.state.settings.metadata_version, metadata);
+    }
+
+    #[test]
     fn successful_subscription_clears_retry_without_republishing_unchanged_inputs() {
         let mut fixture = QueryFixture::new(0);
         let snapshots = RuleRegistry::from_state(Default::default())

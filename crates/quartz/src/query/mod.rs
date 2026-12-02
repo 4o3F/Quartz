@@ -30,6 +30,7 @@ mod tests;
 pub(crate) mod timing;
 mod unclassified;
 pub(crate) mod versions;
+mod web;
 
 use crate::store::{
     ReadOnlyStore,
@@ -54,9 +55,10 @@ use range::{FirstWeekday, RangeAccumulator};
 use serde::Serialize;
 use timing::{QueryStage, QueryTimer, QueryTimings};
 use unclassified::UnclassifiedAccumulator;
+use web::{WebPurpose, needs_web_rows};
 
 /// Increment whenever matching, slicing, duration, aggregation, or projection semantics change.
-pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 16;
+pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 17;
 /// UTC timeline ranges are bounded to one leap year to limit one job's retained inputs.
 pub(crate) const MAX_QUERY_RANGE_MS: i64 = 366 * quartz_domain::capture::limits::UTC_DAY_MS;
 /// A 366-logical-day reference can include a backward UTC offset change of up to one day.
@@ -280,6 +282,9 @@ pub(crate) struct QueryJob {
     unclassified: Option<UnclassifiedAccumulator>,
     range_accumulator: Option<RangeAccumulator>,
     websites: Vec<WebInterval>,
+    web_read: Option<WebPurpose>,
+    #[cfg(test)]
+    web_read_batches: usize,
     #[cfg(any(windows, test))]
     progress: progress::ProgressSink,
     stage: Stage,
@@ -311,6 +316,24 @@ impl QueryJob {
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         zone: jiff::tz::TimeZone,
     ) -> Result<Self, RunQueryError> {
+        let web_read = match &request {
+            QueryRequest::Day(_) | QueryRequest::SegmentDetail(_) => {
+                Some(WebPurpose::WebsiteOutput)
+            }
+            QueryRequest::Timeline(request)
+                if request.detail != quartz_protocol::TimelineDetail::Category =>
+            {
+                Some(WebPurpose::WebsiteOutput)
+            }
+            QueryRequest::Timeline(_)
+            | QueryRequest::Range(_)
+            | QueryRequest::Unclassified(_)
+            | QueryRequest::EntityDetail(_) => Some(WebPurpose::ClassificationOnly),
+            QueryRequest::PendingAway(_)
+            | QueryRequest::Facts(_)
+            | QueryRequest::Annotations(_) => None,
+        }
+        .filter(|&purpose| needs_web_rows(rules.classification().fields(), purpose));
         let mut snapshot = reader
             .take()
             .ok_or(RunQueryError::ReaderUnavailable)?
@@ -334,6 +357,9 @@ impl QueryJob {
                     _ => None,
                 },
                 websites: Vec::new(),
+                web_read,
+                #[cfg(test)]
+                web_read_batches: 0,
                 #[cfg(any(windows, test))]
                 progress: progress::ProgressSink::disabled(),
                 stage: if let Some(read) = prepared.annotations {
@@ -666,6 +692,10 @@ impl QueryJob {
     pub(crate) fn advance(&mut self) -> Result<Option<QueryResponse>, RunQueryError> {
         self.advance_timed(&mut QueryTimer::disabled())
     }
+    #[cfg(test)]
+    pub(crate) fn web_read_stats(&self) -> (usize, usize) {
+        (self.web_read_batches, self.websites.len())
+    }
     fn advance_timed(
         &mut self,
         timer: &mut QueryTimer<'_>,
@@ -729,11 +759,7 @@ impl QueryJob {
                     }
                     None => {
                         timer.measure(QueryStage::Slice, || pipeline.finish_input());
-                        self.stage = if matches!(
-                            self.request,
-                            QueryRequest::Day(_) | QueryRequest::SegmentDetail(_)
-                        ) || matches!(&self.request, QueryRequest::Timeline(request) if request.detail != quartz_protocol::TimelineDetail::Category)
-                        {
+                        self.stage = if self.web_read.is_some() {
                             Stage::ReadWeb(pipeline)
                         } else {
                             Stage::Sweep(pipeline)
@@ -743,13 +769,19 @@ impl QueryJob {
                 Ok(None)
             }
             Stage::ReadWeb(mut pipeline) => {
+                #[cfg(test)]
+                {
+                    self.web_read_batches += 1;
+                }
                 match timer.measure(QueryStage::Read, || {
                     self.snapshot
                         .read_web_batch(self.scan_range)
                         .map_err(RunQueryError::from)
                 })? {
                     Some(rows) => {
-                        self.websites.extend(rows.iter().cloned());
+                        if self.web_read == Some(WebPurpose::WebsiteOutput) {
+                            self.websites.extend(rows.iter().cloned());
+                        }
                         let rows = timer.measure(QueryStage::Classify, || {
                             pipeline
                                 .classify_rows(rows.into_iter().map(input::InputRow::Web).collect())
