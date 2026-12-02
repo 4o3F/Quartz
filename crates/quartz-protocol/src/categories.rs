@@ -1,6 +1,6 @@
 //! Category editing bodies and metadata-versioned list responses.
 
-use crate::{BuiltinCategory, CategoryTendency, QueryVersions, Uuid};
+use crate::{BuiltinCategory, CategoryColor, CategoryTendency, QueryVersions, Uuid};
 use serde::{Deserialize, Serialize};
 
 /// Maximum categories returned in a single `categories.list` response.
@@ -21,7 +21,7 @@ pub struct CategoryEdit {
     pub uuid: Uuid,
     pub parent_uuid: Option<Uuid>,
     pub name: Option<String>,
-    pub color: String,
+    pub color: CategoryColor,
     pub tendency: CategoryTendency,
 }
 /// New category values; the tendency defaults to neutral.
@@ -31,7 +31,7 @@ pub struct NewCategory {
     pub uuid: Uuid,
     pub parent_uuid: Option<Uuid>,
     pub name: Option<String>,
-    pub color: String,
+    pub color: CategoryColor,
     #[serde(default = "NewCategory::neutral")]
     pub tendency: CategoryTendency,
 }
@@ -84,7 +84,7 @@ pub struct EditableCategory {
     pub builtin_key: Option<BuiltinCategory>,
     pub parent_uuid: Option<Uuid>,
     pub name: Option<String>,
-    pub color: String,
+    pub color: CategoryColor,
     pub tendency: CategoryTendency,
     pub sort_order: i64,
     pub archived: bool,
@@ -113,6 +113,32 @@ mod tests {
             serde_json::to_value(decoded).expect("category JSON"),
             *value
         );
+    }
+
+    #[test]
+    fn category_colors_are_validated_when_decoding_requests_and_responses() {
+        let fixtures: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/categories.json"))
+                .expect("wire snapshots");
+        let variants: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/category-variants.json"))
+                .expect("category variants");
+        for color in [
+            "", "cat.0", "cat.15", "cat.01", "cat.+1", "Neutral", "cat.1 ",
+        ] {
+            let mut create = fixtures["create"].clone();
+            create["entity"]["color"] = serde_json::json!(color);
+            assert!(serde_json::from_value::<CategoriesCreateRequest>(create).is_err());
+            let mut update = fixtures["update"].clone();
+            update["entity"]["color"] = serde_json::json!(color);
+            assert!(serde_json::from_value::<CategoriesUpdateRequest>(update).is_err());
+            let mut response = fixtures["entity_response"].clone();
+            response["entity"]["color"] = serde_json::json!(color);
+            assert!(serde_json::from_value::<CategoryResponse>(response).is_err());
+            let mut query = variants["query_categories"][0].clone();
+            query["color"] = serde_json::json!(color);
+            assert!(serde_json::from_value::<crate::Category>(query).is_err());
+        }
     }
 
     #[test]

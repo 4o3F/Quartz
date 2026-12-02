@@ -1490,10 +1490,13 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n"
         wire::Op::CategoriesUpdate,
         serde_json::to_value(wire::CategoriesUpdateRequest {
             entity: wire::CategoryEdit {
-                uuid: dev.uuid().0.parse().expect("builtin category UUID"),
+                uuid: quartz_domain::categories::builtin_uuid(dev)
+                    .0
+                    .parse()
+                    .expect("builtin category UUID"),
                 parent_uuid: None,
                 name: Some("Engineering".into()),
-                color: dev.color().to_string(),
+                color: dev.color(),
                 tendency: wire::CategoryTendency::Focus,
             },
         })

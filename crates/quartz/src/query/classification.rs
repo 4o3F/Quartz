@@ -28,30 +28,15 @@ struct QueryCategory {
 }
 impl From<Category> for QueryCategory {
     fn from(category: Category) -> Self {
-        use quartz_domain::categories::{BuiltinCategory, CategoryTendency};
         Self {
             uuid: category.uuid.clone(),
             wire: Arc::new(quartz_protocol::Category {
                 id: quartz_protocol::CategoryId(category.id.0),
                 uuid: quartz_protocol::CategoryUuid(category.uuid.0),
-                builtin_key: category.builtin_key.map(|key| match key {
-                    BuiltinCategory::Development => quartz_protocol::BuiltinCategory::Development,
-                    BuiltinCategory::Learning => quartz_protocol::BuiltinCategory::Learning,
-                    BuiltinCategory::Communication => {
-                        quartz_protocol::BuiltinCategory::Communication
-                    }
-                    BuiltinCategory::Entertainment => {
-                        quartz_protocol::BuiltinCategory::Entertainment
-                    }
-                    BuiltinCategory::System => quartz_protocol::BuiltinCategory::System,
-                }),
+                builtin_key: category.builtin_key,
                 name: category.name,
-                color: category.color.to_string(),
-                tendency: match category.tendency {
-                    CategoryTendency::Focus => quartz_protocol::CategoryTendency::Focus,
-                    CategoryTendency::Neutral => quartz_protocol::CategoryTendency::Neutral,
-                    CategoryTendency::Distraction => quartz_protocol::CategoryTendency::Distraction,
-                },
+                color: category.color,
+                tendency: category.tendency,
             }),
         }
     }

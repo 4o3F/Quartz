@@ -201,7 +201,7 @@ impl AppShell {
                             .text(Msg::TodayAnnotationsEditorCategoryLabel)
                     {
                         let color = if self.selfreg_view.is_focus_preview() {
-                            crate::model::BuiltinCategory::Entertainment.default_color()
+                            crate::model::BuiltinCategory::Entertainment.color()
                         } else {
                             ready
                                 .evidence

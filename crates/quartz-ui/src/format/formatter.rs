@@ -283,7 +283,7 @@ impl Formatter {
             CategoryName::Builtin(BuiltinCategory::Communication) => Msg::CategoryCommunication,
             CategoryName::Builtin(BuiltinCategory::Entertainment) => Msg::CategoryEntertainment,
             CategoryName::Builtin(BuiltinCategory::System) => Msg::CategorySystem,
-            CategoryName::Builtin(BuiltinCategory::Uncategorized) => Msg::CategoryUncategorized,
+            CategoryName::Uncategorized => Msg::CategoryUncategorized,
         };
         self.text(msg)
     }
@@ -1183,7 +1183,7 @@ mod tests {
                 builtin_key: Some(quartz_protocol::BuiltinCategory::Development),
                 parent_uuid: None,
                 name: None,
-                color: "cat.8".into(),
+                color: "cat.8".parse().expect("valid category color"),
                 tendency: quartz_protocol::CategoryTendency::Focus,
                 sort_order: 0,
                 archived: false,

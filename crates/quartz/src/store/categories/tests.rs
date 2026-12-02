@@ -175,7 +175,9 @@ fn create_retry_returns_original_before_checking_parent_or_missing_name() {
     let builtin = fixture
         .all()
         .into_iter()
-        .find(|row| row.uuid == BuiltinCategory::Development.uuid())
+        .find(|row| {
+            row.uuid == quartz_domain::categories::builtin_uuid(BuiltinCategory::Development)
+        })
         .expect("builtin");
     let retry = fixture
         .store
@@ -247,7 +249,7 @@ fn missing_categories_parents_names_and_reserved_builtin_identity_are_atomic() {
     let values = fixture.values(None);
     fixture.reject(EditCategoryError::BuiltinIdentityViolation, |store| {
         store.create_category(CreateCategory {
-            uuid: BuiltinCategory::Development.uuid(),
+            uuid: quartz_domain::categories::builtin_uuid(BuiltinCategory::Development),
             values,
         })
     });
@@ -258,7 +260,7 @@ fn updates_replace_values_clear_nulls_preserve_builtin_identity_and_retry_withou
     let mut fixture = Fixture::new();
     let parent = fixture.create(1, None);
     let first_child = fixture.create(2, Some(parent.uuid.clone()));
-    let builtin_uuid = BuiltinCategory::Development.uuid();
+    let builtin_uuid = quartz_domain::categories::builtin_uuid(BuiltinCategory::Development);
     let mut values = fixture.values(Some(parent.uuid));
     values.tendency = CategoryTendency::Distraction;
     let before_version = fixture.version();

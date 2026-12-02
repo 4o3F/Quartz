@@ -16,6 +16,7 @@ jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform"] }
 num-traits.workspace = true
 quartz-i18n.workspace = true
 quartz-protocol.workspace = true
+quartz-types.workspace = true
 raw-window-handle.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -41,6 +42,7 @@ jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzd
 num-traits.workspace = true
 quartz-i18n.workspace = true
 quartz-protocol.workspace = true
+quartz-types.workspace = true
 snafu.workspace = true
 tracing.workspace = true
 # Tests and the preview example build against the mock data.

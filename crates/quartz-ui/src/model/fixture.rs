@@ -37,7 +37,7 @@ pub(crate) fn parts() -> DayParts {
         categories: vec![
             Category::builtin(WORK, BuiltinCategory::Development),
             Category::builtin(PLAY, BuiltinCategory::Entertainment),
-            Category::builtin(NONE, BuiltinCategory::Uncategorized),
+            Category::uncategorized(NONE),
         ],
         apps: vec![
             app(EDITOR, "editor", Glyph::Editor),

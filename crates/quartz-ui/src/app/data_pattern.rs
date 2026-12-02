@@ -21,7 +21,7 @@ pub(crate) enum DataPattern {
 impl DataPattern {
     pub(crate) fn for_category(category: CategoryColor) -> Self {
         let slot = match category {
-            CategoryColor::Palette(slot) => slot.ordinal(),
+            CategoryColor::Palette(slot) => slot.get(),
             CategoryColor::Neutral => return Self::Neutral,
         };
         // Builtin and sample categories use the pattern ids in data.ts.

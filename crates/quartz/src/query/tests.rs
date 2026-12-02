@@ -524,7 +524,7 @@ pub(super) fn categories() -> Vec<quartz_domain::categories::Category> {
         .enumerate()
         .map(|(index, builtin)| Category {
             id: CategoryId(i64::try_from(index + 1).expect("category id")),
-            uuid: builtin.uuid(),
+            uuid: quartz_domain::categories::builtin_uuid(builtin),
             builtin_key: Some(builtin),
             name: None,
             color: builtin.color(),
@@ -539,7 +539,11 @@ pub(super) fn classifier(overlays: &[&str]) -> classification::Classifier {
     };
     let mut references = ReferenceCatalog::default();
     for builtin in quartz_domain::categories::BuiltinCategory::ALL {
-        references.insert_category(&builtin.uuid().0, Some(builtin.key()), None);
+        references.insert_category(
+            &quartz_domain::categories::builtin_uuid(builtin).0,
+            Some(builtin.key()),
+            None,
+        );
     }
     let mut registry = RuleRegistry::from_state(RegistryState {
         references,
@@ -979,7 +983,11 @@ fn website_sweep_preview_fields_combine_foreground_extraction_and_domain() {
     );
     let mut references = ReferenceCatalog::default();
     let learning = quartz_domain::categories::BuiltinCategory::Learning;
-    references.insert_category(&learning.uuid().0, Some(learning.key()), None);
+    references.insert_category(
+        &quartz_domain::categories::builtin_uuid(learning).0,
+        Some(learning.key()),
+        None,
+    );
     let set = RuleSet::parse(
         "website.toml",
         &source,

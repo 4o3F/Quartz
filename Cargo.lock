@@ -5077,6 +5077,7 @@ dependencies = [
  "icu_normalizer",
  "idna",
  "jiff",
+ "quartz-types",
  "regex",
  "serde",
  "serde_json",
@@ -5124,6 +5125,7 @@ name = "quartz-protocol"
 version = "0.2.0"
 dependencies = [
  "jiff",
+ "quartz-types",
  "serde",
  "serde_json",
  "snafu",
@@ -5142,6 +5144,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "quartz-types"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "snafu",
+]
+
+[[package]]
 name = "quartz-ui"
 version = "0.2.0"
 dependencies = [
@@ -5152,6 +5162,7 @@ dependencies = [
  "quartz-i18n",
  "quartz-pipe",
  "quartz-protocol",
+ "quartz-types",
  "quartz-ui",
  "raw-window-handle",
  "serde",

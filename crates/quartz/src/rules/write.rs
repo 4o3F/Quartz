@@ -671,9 +671,10 @@ mod tests {
                 .expect("known category")
                 .valid
         );
-        let uuid = quartz_domain::categories::BuiltinCategory::Development
-            .uuid()
-            .0;
+        let uuid = quartz_domain::categories::builtin_uuid(
+            quartz_domain::categories::BuiltinCategory::Development,
+        )
+        .0;
         let archive = WriteRequest::decode(
             wire::Op::CategoriesArchive,
             serde_json::json!({"uuid":uuid,"archived":true}),

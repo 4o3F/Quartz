@@ -1,56 +1,13 @@
 //! Categories: name, palette color and focus tendency.
 
-use super::palette::{CategoryColor, PaletteSlot};
-
-/// Whether time in a category counts toward focus or distraction share (07 section 3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub(crate) enum Tendency {
-    Focus,
-    #[default]
-    Neutral,
-    Distraction,
-}
-
-/// Built-in categories, whose names are translated (03 section 5.3, 10 section 3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum BuiltinCategory {
-    Development,
-    Learning,
-    Communication,
-    Entertainment,
-    System,
-    Uncategorized,
-}
-
-impl BuiltinCategory {
-    /// Default color of the built-in category (11 section 3.3).
-    #[must_use]
-    pub(crate) const fn default_color(self) -> CategoryColor {
-        match self {
-            Self::Development => CategoryColor::Palette(PaletteSlot::numbered(8)),
-            Self::Learning => CategoryColor::Palette(PaletteSlot::numbered(1)),
-            Self::Communication => CategoryColor::Palette(PaletteSlot::numbered(3)),
-            Self::Entertainment => CategoryColor::Palette(PaletteSlot::numbered(13)),
-            Self::System => CategoryColor::Palette(PaletteSlot::numbered(10)),
-            Self::Uncategorized => CategoryColor::Neutral,
-        }
-    }
-
-    /// Default tendency of the built-in category; users can change it (07 section 6).
-    #[must_use]
-    pub(crate) const fn default_tendency(self) -> Tendency {
-        match self {
-            Self::Development | Self::Learning => Tendency::Focus,
-            Self::Entertainment => Tendency::Distraction,
-            Self::Communication | Self::System | Self::Uncategorized => Tendency::Neutral,
-        }
-    }
-}
+use quartz_types::CategoryColor;
+pub(crate) use quartz_types::{BuiltinCategory, CategoryTendency as Tendency};
 
 /// Display name of a category.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum CategoryName {
     Builtin(BuiltinCategory),
+    Uncategorized,
     /// User text shown as is.
     Custom(String),
 }
@@ -79,12 +36,23 @@ pub(crate) struct Category {
 impl Category {
     /// A built-in category with its default color and tendency.
     #[must_use]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) const fn builtin(id: CategoryId, kind: BuiltinCategory) -> Self {
         Self {
             id,
             name: CategoryName::Builtin(kind),
-            color: kind.default_color(),
-            tendency: kind.default_tendency(),
+            color: kind.color(),
+            tendency: kind.tendency(),
+        }
+    }
+
+    #[must_use]
+    pub(crate) const fn uncategorized(id: CategoryId) -> Self {
+        Self {
+            id,
+            name: CategoryName::Uncategorized,
+            color: CategoryColor::Neutral,
+            tendency: Tendency::Neutral,
         }
     }
 
@@ -115,13 +83,14 @@ impl Category {
         expect(dead_code, reason = "used by preview fixtures and their model tests")
     )]
     pub(crate) fn is_uncategorized(&self) -> bool {
-        self.name == CategoryName::Builtin(BuiltinCategory::Uncategorized)
+        self.name == CategoryName::Uncategorized
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quartz_types::PaletteSlot;
 
     #[test]
     fn builtin_categories_use_the_documented_defaults() {
@@ -131,7 +100,7 @@ mod tests {
             CategoryColor::Palette(PaletteSlot::numbered(8))
         );
         assert_eq!(development.tendency, Tendency::Focus);
-        let uncategorized = Category::builtin(CategoryId::new(2), BuiltinCategory::Uncategorized);
+        let uncategorized = Category::uncategorized(CategoryId::new(2));
         assert_eq!(uncategorized.color, CategoryColor::Neutral);
         assert!(uncategorized.is_uncategorized());
         assert!(!development.is_uncategorized());

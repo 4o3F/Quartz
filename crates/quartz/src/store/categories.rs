@@ -37,7 +37,7 @@ impl Store {
                 inserted += diesel::insert_into(categories::table)
                     .values(CategoriesRow {
                         id: None,
-                        uuid: builtin.uuid().0,
+                        uuid: quartz_domain::categories::builtin_uuid(builtin).0,
                         parent_id: None,
                         builtin_key: Some(builtin.key().into()),
                         name: None,
@@ -163,7 +163,7 @@ impl Store {
             let tree = CategoryTree::load(tx.connection)?;
             if BuiltinCategory::ALL
                 .into_iter()
-                .any(|builtin| builtin.uuid() == command.uuid)
+                .any(|builtin| quartz_domain::categories::builtin_uuid(builtin) == command.uuid)
             {
                 return Err(EditCategoryError::BuiltinIdentityViolation.into());
             }

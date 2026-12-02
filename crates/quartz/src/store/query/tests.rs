@@ -445,7 +445,7 @@ fn user_category_uuid_and_metadata_are_returned_by_the_query() {
     assert_eq!(category.uuid.0, USER_UUID);
     assert_eq!(category.builtin_key, None);
     assert_eq!(category.name.as_deref(), Some("Research"));
-    assert_eq!(category.color, "cat.2");
+    assert_eq!(category.color.token_key(), "cat.2");
     assert_eq!(category.tendency, quartz_protocol::CategoryTendency::Focus);
 }
 

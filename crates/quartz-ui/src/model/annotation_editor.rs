@@ -13,7 +13,7 @@ use snafu::Snafu;
 use crate::{
     link::{LoadDataError, LoadDataErrorCode, LocalFailureCode, UtcRange},
     model::{
-        BuiltinCategory, CategoryColor, CategoryName,
+        CategoryColor, CategoryName,
         rules::{
             CategoryArchiveState, CategoryCatalog, CategoryOrigin, LoadState, MutationActivity,
         },
@@ -527,16 +527,6 @@ pub(crate) enum AnnotationCategoryDisplay {
     Missing,
 }
 
-const fn builtin_from_wire(builtin: wire::BuiltinCategory) -> BuiltinCategory {
-    match builtin {
-        wire::BuiltinCategory::Development => BuiltinCategory::Development,
-        wire::BuiltinCategory::Learning => BuiltinCategory::Learning,
-        wire::BuiltinCategory::Communication => BuiltinCategory::Communication,
-        wire::BuiltinCategory::Entertainment => BuiltinCategory::Entertainment,
-        wire::BuiltinCategory::System => BuiltinCategory::System,
-    }
-}
-
 /// Resolves an annotation's [`wire::AnnotationCategory`] using the shared [`CategoryCatalog`].
 #[must_use]
 pub(crate) fn resolve_annotation_category(
@@ -553,7 +543,7 @@ pub(crate) fn resolve_annotation_category(
             None => AnnotationCategoryDisplay::Missing,
         },
         wire::AnnotationCategory::Builtin { key } => {
-            let builtin = builtin_from_wire(*key);
+            let builtin = *key;
             if let Some(item) = catalog.and_then(|cat| {
                 cat.items
                     .iter()
@@ -567,7 +557,7 @@ pub(crate) fn resolve_annotation_category(
             } else {
                 AnnotationCategoryDisplay::Known {
                     name: CategoryName::Builtin(builtin),
-                    color: builtin.default_color(),
+                    color: builtin.color(),
                     archive_state: CategoryArchiveState::Active,
                 }
             }
@@ -1220,7 +1210,7 @@ impl AnnotationEditor {
         let category = row.category.as_ref().and_then(|cat| match cat {
             wire::AnnotationCategory::Uuid { uuid } => Some(uuid.clone()),
             wire::AnnotationCategory::Builtin { key } => {
-                let builtin = builtin_from_wire(*key);
+                let builtin = *key;
                 catalog.and_then(|items| {
                     items
                         .items
@@ -1752,7 +1742,7 @@ mod tests {
                     builtin_key: Some(wire::BuiltinCategory::Development),
                     parent_uuid: None,
                     name: None,
-                    color: "cat.8".into(),
+                    color: "cat.8".parse().expect("valid category color"),
                     tendency: wire::CategoryTendency::Focus,
                     sort_order: 0,
                     archived: false,
@@ -1762,7 +1752,7 @@ mod tests {
                     builtin_key: Some(wire::BuiltinCategory::Learning),
                     parent_uuid: None,
                     name: None,
-                    color: "cat.1".into(),
+                    color: "cat.1".parse().expect("valid category color"),
                     tendency: wire::CategoryTendency::Focus,
                     sort_order: 1,
                     archived: true,

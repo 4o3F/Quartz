@@ -52,7 +52,7 @@ impl DetailHarness {
                 uuid: wire::CategoryUuid("builtin-development".into()),
                 builtin_key: Some(wire::BuiltinCategory::Development),
                 name: None,
-                color: "cat.8".into(),
+                color: "cat.8".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Focus,
             }
             .into(),

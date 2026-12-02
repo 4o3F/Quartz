@@ -6,7 +6,11 @@ fn catalog() -> ReferenceCatalog {
     let mut catalog = ReferenceCatalog::default();
     for builtin in crate::categories::BuiltinCategory::ALL {
         let name = (builtin == crate::categories::BuiltinCategory::Development).then_some("开发");
-        catalog.insert_category(&builtin.uuid().0, Some(builtin.key()), name);
+        catalog.insert_category(
+            &crate::categories::builtin_uuid(builtin).0,
+            Some(builtin.key()),
+            name,
+        );
     }
     catalog
 }
@@ -736,8 +740,7 @@ fn extraction_and_shadowed_classification_have_structured_explanations() {
     assert_eq!(
         output.category_uuid.as_deref(),
         Some(
-            crate::categories::BuiltinCategory::Development
-                .uuid()
+            crate::categories::builtin_uuid(crate::categories::BuiltinCategory::Development)
                 .0
                 .as_str()
         )
@@ -911,7 +914,7 @@ fn builtin_classification_validates_and_matches_only_current_fields_and_known_ca
         assert!(
             crate::categories::BuiltinCategory::ALL
                 .into_iter()
-                .any(|builtin| builtin.uuid() == category.uuid)
+                .any(|builtin| crate::categories::builtin_uuid(builtin) == category.uuid)
         );
         assert!(when.iter().all(|condition| matches!(
             condition.field,

@@ -10,8 +10,8 @@ use snafu::Snafu;
 use crate::{
     link::LoadDataError,
     model::{
-        BuiltinCategory, CategoryCatalog, CategoryColor, CategoryName, LoadProgress,
-        ProgressUpdate, QueryProgress, Share, Tendency, live_details::CategoryDisplay,
+        CategoryCatalog, CategoryColor, CategoryName, LoadProgress, ProgressUpdate, QueryProgress,
+        Share, Tendency, live_details::CategoryDisplay,
     },
 };
 
@@ -465,7 +465,7 @@ fn resolve_category(
         wire::CategoryRef::Unclassified => Ok((
             WeekCategoryKey::Unclassified,
             ResolvedCategoryInfo {
-                name: CategoryName::Builtin(BuiltinCategory::Uncategorized),
+                name: CategoryName::Uncategorized,
                 color: CategoryColor::Neutral,
                 tendency: Tendency::Neutral,
                 catalog_order: None,
@@ -488,11 +488,7 @@ fn resolve_category(
             }
             let display = CategoryDisplay::from_protocol(category_ref)
                 .map_err(|_| BuildWeekError::InvalidCategoryDisplay)?;
-            let tendency = match category.tendency {
-                wire::CategoryTendency::Focus => Tendency::Focus,
-                wire::CategoryTendency::Neutral => Tendency::Neutral,
-                wire::CategoryTendency::Distraction => Tendency::Distraction,
-            };
+            let tendency = category.tendency;
             Ok((
                 key,
                 ResolvedCategoryInfo {
@@ -944,7 +940,7 @@ impl WeekPage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::PaletteSlot;
+    use crate::model::{BuiltinCategory, PaletteSlot};
 
     const DEV_UUID: &str = "11111111-1111-4111-8111-111111111111";
     const LEARN_UUID: &str = "22222222-2222-4222-8222-222222222222";
@@ -969,7 +965,7 @@ mod tests {
                 uuid: wire::CategoryUuid(uuid.to_owned()),
                 builtin_key: builtin,
                 name: name.map(str::to_owned),
-                color: color.to_owned(),
+                color: color.parse().expect("valid category color"),
                 tendency,
             }
             .into(),
@@ -1020,7 +1016,7 @@ mod tests {
             parent_uuid: None,
             builtin_key: builtin,
             name: name.map(str::to_owned),
-            color: color.to_owned(),
+            color: color.parse().expect("valid category color"),
             tendency,
             archived,
             sort_order,
@@ -1142,7 +1138,7 @@ mod tests {
                 &CategoryName::Builtin(BuiltinCategory::Learning),
                 &CategoryName::Builtin(BuiltinCategory::Development),
                 &CategoryName::Custom("Legacy".to_owned()),
-                &CategoryName::Builtin(BuiltinCategory::Uncategorized),
+                &CategoryName::Uncategorized,
             ]
         );
         assert_eq!(

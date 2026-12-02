@@ -3,6 +3,7 @@ members = [
     "crates/quartz",
     "crates/quartz-host",
     "crates/quartz-domain",
+    "crates/quartz-types",
     "crates/quartz-protocol",
     "crates/quartz-protocols",
     "crates/quartz-pipe",
@@ -44,6 +45,7 @@ icu_casemap = { version = "2.4.0", default-features = false, features = ["compil
 icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 idna = { version = "1.1.0", default-features = false, features = ["alloc", "compiled_data"] }
 quartz-domain = { path = "crates/quartz-domain" }
+quartz-types = { path = "crates/quartz-types" }
 num-traits = { version = "0.2.19", default-features = false }
 regex = "1.13.2"
 toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }

@@ -1,8 +1,5 @@
 //! Typed sidebar content mapped from single-response detail queries.
-use super::{
-    BuiltinCategory, CategoryColor, CategoryName, LoadProgress, PaletteSlot, QueryProgress,
-    RankLabel,
-};
+use super::{CategoryColor, CategoryName, LoadProgress, QueryProgress, RankLabel};
 use crate::link::{
     DetailData, DetailGeneration, DetailRequest, EntityKey, LoadDataError, UtcRange,
 };
@@ -21,31 +18,16 @@ impl CategoryDisplay {
     pub(crate) fn from_protocol(category: &wire::CategoryRef) -> Result<Self, MapDetailsError> {
         let wire::CategoryRef::Classified { category } = category else {
             return Ok(Self {
-                name: CategoryName::Builtin(BuiltinCategory::Uncategorized),
+                name: CategoryName::Uncategorized,
                 color: CategoryColor::Neutral,
             });
         };
         let name = match (&category.name, category.builtin_key) {
             (Some(name), _) => CategoryName::Custom(name.clone()),
-            (None, Some(key)) => CategoryName::Builtin(match key {
-                wire::BuiltinCategory::Development => BuiltinCategory::Development,
-                wire::BuiltinCategory::Learning => BuiltinCategory::Learning,
-                wire::BuiltinCategory::Communication => BuiltinCategory::Communication,
-                wire::BuiltinCategory::Entertainment => BuiltinCategory::Entertainment,
-                wire::BuiltinCategory::System => BuiltinCategory::System,
-            }),
+            (None, Some(key)) => CategoryName::Builtin(key),
             (None, None) => return Err(MapDetailsError),
         };
-        let color = if category.color == "neutral" {
-            CategoryColor::Neutral
-        } else {
-            CategoryColor::Palette(
-                PaletteSlot::ALL
-                    .into_iter()
-                    .find(|slot| slot.token_key() == category.color)
-                    .ok_or(MapDetailsError)?,
-            )
-        };
+        let color = category.color;
         Ok(Self { name, color })
     }
 }

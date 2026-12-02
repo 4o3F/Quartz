@@ -645,8 +645,6 @@ pub(crate) enum MapCategoriesError {
     DuplicateUuid,
     #[snafu(display("user category is missing a display name"))]
     MissingName,
-    #[snafu(display("category color is outside the supported palette"))]
-    InvalidColor,
     #[snafu(display("category list contained a parent cycle"))]
     ParentCycle,
 }
@@ -697,8 +695,8 @@ impl CategoryCatalog {
     /// Maps a `categories.list` response into a typed catalog.
     ///
     /// # Errors
-    /// Returns [`MapCategoriesError`] if UUIDs repeat, colors are invalid, a user category lacks
-    /// a name, or parent pointers form a cycle.
+    /// Returns [`MapCategoriesError`] if UUIDs repeat, a user category lacks a name, or parent
+    /// pointers form a cycle.
     pub(crate) fn from_protocol(
         response: wire::CategoriesListResponse,
     ) -> Result<Self, MapCategoriesError> {
@@ -716,7 +714,7 @@ impl CategoryCatalog {
         for entity in response.entities {
             let depth = compute_category_depth(&entity.uuid, &parent_by_uuid)?;
             let origin = match entity.builtin_key {
-                Some(builtin) => CategoryOrigin::Builtin(builtin_from_wire(builtin)),
+                Some(builtin) => CategoryOrigin::Builtin(builtin),
                 None => CategoryOrigin::User,
             };
             let custom_name = entity
@@ -728,16 +726,14 @@ impl CategoryCatalog {
                 (CategoryOrigin::Builtin(builtin), None) => CategoryName::Builtin(builtin),
                 (CategoryOrigin::User, None) => return Err(MapCategoriesError::MissingName),
             };
-            let color =
-                CategoryColor::parse_wire(&entity.color).ok_or(MapCategoriesError::InvalidColor)?;
             items.push(CategoryItem {
                 uuid: entity.uuid,
                 parent_uuid: entity.parent_uuid,
                 origin,
                 custom_name,
                 display_name,
-                color,
-                tendency: tendency_from_wire(entity.tendency),
+                color: entity.color,
+                tendency: entity.tendency,
                 archive_state: CategoryArchiveState::from_wire(entity.archived),
                 depth,
             });
@@ -937,32 +933,6 @@ fn compute_category_depth(
         current = parent;
     }
     Ok(depth)
-}
-
-const fn builtin_from_wire(builtin: wire::BuiltinCategory) -> BuiltinCategory {
-    match builtin {
-        wire::BuiltinCategory::Development => BuiltinCategory::Development,
-        wire::BuiltinCategory::Learning => BuiltinCategory::Learning,
-        wire::BuiltinCategory::Communication => BuiltinCategory::Communication,
-        wire::BuiltinCategory::Entertainment => BuiltinCategory::Entertainment,
-        wire::BuiltinCategory::System => BuiltinCategory::System,
-    }
-}
-
-const fn tendency_from_wire(tendency: wire::CategoryTendency) -> Tendency {
-    match tendency {
-        wire::CategoryTendency::Focus => Tendency::Focus,
-        wire::CategoryTendency::Neutral => Tendency::Neutral,
-        wire::CategoryTendency::Distraction => Tendency::Distraction,
-    }
-}
-
-const fn tendency_into_wire(tendency: Tendency) -> wire::CategoryTendency {
-    match tendency {
-        Tendency::Focus => wire::CategoryTendency::Focus,
-        Tendency::Neutral => wire::CategoryTendency::Neutral,
-        Tendency::Distraction => wire::CategoryTendency::Distraction,
-    }
 }
 
 fn is_reserved_category_name(value: &str) -> bool {
@@ -1701,8 +1671,8 @@ impl RulesPage {
                         uuid: uuid.clone(),
                         parent_uuid: None,
                         name: Some(name),
-                        color: draft.color.token_key().to_owned(),
-                        tendency: tendency_into_wire(draft.tendency),
+                        color: draft.color,
+                        tendency: draft.tendency,
                     },
                 })
             }
@@ -1738,8 +1708,8 @@ impl RulesPage {
                         uuid: uuid.clone(),
                         parent_uuid: parent_uuid.clone(),
                         name,
-                        color: draft.color.token_key().to_owned(),
-                        tendency: tendency_into_wire(draft.tendency),
+                        color: draft.color,
+                        tendency: draft.tendency,
                     },
                 })
             }
@@ -2529,7 +2499,7 @@ mod tests {
             builtin_key,
             parent_uuid: parent.map(uuid),
             name: name.map(str::to_owned),
-            color: color.to_owned(),
+            color: color.parse().expect("valid category color"),
             tendency,
             sort_order: i64::from(suffix),
             archived,
@@ -2701,7 +2671,7 @@ mod tests {
                     }
                 }),
                 ..
-            } if *uuid == new_id && name.as_deref() == Some("Research") && color == "cat.5"
+            } if *uuid == new_id && name.as_deref() == Some("Research") && *color == CategoryColor::Palette(PaletteSlot::numbered(5))
         ));
     }
 

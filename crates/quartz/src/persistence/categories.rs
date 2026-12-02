@@ -76,15 +76,8 @@ impl CategoryRequest {
                 .map_err(|source| {
                     Self::store_error(ExecuteCategoryCommandError::Validation { source })
                 })?,
-            color: entity
-                .color
-                .parse()
-                .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?,
-            tendency: match entity.tendency {
-                wire::CategoryTendency::Focus => domain::CategoryTendency::Focus,
-                wire::CategoryTendency::Neutral => domain::CategoryTendency::Neutral,
-                wire::CategoryTendency::Distraction => domain::CategoryTendency::Distraction,
-            },
+            color: entity.color,
+            tendency: entity.tendency,
         })
     }
     fn entity(entity: domain::CategoryEntity) -> Result<wire::EditableCategory, ProtocolError> {
@@ -94,13 +87,7 @@ impl CategoryRequest {
                 .0
                 .parse()
                 .map_err(|_| WriteFailure::Identity.into_protocol_error())?,
-            builtin_key: entity.builtin_key.map(|builtin| match builtin {
-                domain::BuiltinCategory::Development => wire::BuiltinCategory::Development,
-                domain::BuiltinCategory::Learning => wire::BuiltinCategory::Learning,
-                domain::BuiltinCategory::Communication => wire::BuiltinCategory::Communication,
-                domain::BuiltinCategory::Entertainment => wire::BuiltinCategory::Entertainment,
-                domain::BuiltinCategory::System => wire::BuiltinCategory::System,
-            }),
+            builtin_key: entity.builtin_key,
             parent_uuid: entity
                 .values
                 .parent_uuid
@@ -108,12 +95,8 @@ impl CategoryRequest {
                 .transpose()
                 .map_err(|_| WriteFailure::Identity.into_protocol_error())?,
             name: entity.values.name.map(String::from),
-            color: entity.values.color.to_string(),
-            tendency: match entity.values.tendency {
-                domain::CategoryTendency::Focus => wire::CategoryTendency::Focus,
-                domain::CategoryTendency::Neutral => wire::CategoryTendency::Neutral,
-                domain::CategoryTendency::Distraction => wire::CategoryTendency::Distraction,
-            },
+            color: entity.values.color,
+            tendency: entity.values.tendency,
             sort_order: entity.sort_order,
             archived: entity.archive_state == CategoryArchiveState::Archived,
         })
@@ -205,20 +188,21 @@ mod tests {
                         .expect("UUID"),
                     parent_uuid: None,
                     name: Some(name.into()),
-                    color: "neutral".into(),
+                    color: "neutral".parse().expect("valid category color"),
                     tendency: wire::CategoryTendency::Neutral,
                 },
             });
             let rename = CategoryRequest::Update(wire::CategoriesUpdateRequest {
                 entity: wire::CategoryEdit {
-                    uuid: domain::BuiltinCategory::Development
-                        .uuid()
-                        .0
-                        .parse()
-                        .expect("UUID"),
+                    uuid: quartz_domain::categories::builtin_uuid(
+                        domain::BuiltinCategory::Development,
+                    )
+                    .0
+                    .parse()
+                    .expect("UUID"),
                     parent_uuid: None,
                     name: Some(name.into()),
-                    color: "neutral".into(),
+                    color: "neutral".parse().expect("valid category color"),
                     tendency: wire::CategoryTendency::Neutral,
                 },
             });
@@ -243,7 +227,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("isolated database");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
         store.seed_categories().expect("builtins");
-        let uuid = domain::BuiltinCategory::Learning.uuid();
+        let uuid = quartz_domain::categories::builtin_uuid(domain::BuiltinCategory::Learning);
         let mut connection = diesel::SqliteConnection::establish(
             directory.path().join("quartz.db").to_str().expect("path"),
         )
@@ -272,7 +256,7 @@ mod tests {
                 uuid: uuid.0.parse().expect("UUID"),
                 parent_uuid: None,
                 name: Some("Renamed".into()),
-                color: "neutral".into(),
+                color: "neutral".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Neutral,
             },
         })

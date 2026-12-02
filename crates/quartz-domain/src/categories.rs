@@ -1,7 +1,12 @@
 //! Stable category metadata shared by storage and query projections.
 
 use serde::{Deserialize, Serialize};
-use std::{fmt, str::FromStr};
+use std::str::FromStr;
+
+pub use quartz_types::{
+    BuiltinCategory, CategoryColor, CategoryTendency, PALETTE_SLOT_COUNT, PaletteSlot,
+    ParseCategoryColorError, ParseCategoryTendencyError,
+};
 
 /// Database identity of a category row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -53,145 +58,16 @@ impl CategoryIdentifier {
     }
 }
 
-/// Number of category palette slots specified by design system section 3.3.
-pub const PALETTE_SLOT_COUNT: u8 = 14;
-
-/// A validated slot in the design system's category palette.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PaletteSlot(u8);
-impl TryFrom<u8> for PaletteSlot {
-    type Error = ParseCategoryColorError;
-    fn try_from(value: u8) -> Result<Self, Self::Error> {
-        if !(1..=PALETTE_SLOT_COUNT).contains(&value) {
-            return Err(ParseCategoryColorError);
-        }
-        Ok(Self(value))
-    }
-}
-impl PaletteSlot {
-    /// Returns the validated palette index.
-    pub const fn get(self) -> u8 {
-        self.0
-    }
-}
-/// A category uses neutral gray or one of the fourteen palette slots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub enum CategoryColor {
-    Neutral,
-    Palette(PaletteSlot),
-}
-/// The color is outside the fixed category palette or has a noncanonical spelling.
-#[derive(Debug, snafu::Snafu)]
-#[snafu(display("category color must be neutral or cat.1 through cat.14"))]
-pub struct ParseCategoryColorError;
-impl FromStr for CategoryColor {
-    type Err = ParseCategoryColorError;
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        if value == "neutral" {
-            return Ok(Self::Neutral);
-        }
-        let slot = value.strip_prefix("cat.").ok_or(ParseCategoryColorError)?;
-        let number: u8 = slot.parse().map_err(|_| ParseCategoryColorError)?;
-        if number.to_string() != slot {
-            return Err(ParseCategoryColorError);
-        }
-        Ok(Self::Palette(PaletteSlot::try_from(number)?))
-    }
-}
-impl fmt::Display for CategoryColor {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Neutral => formatter.write_str("neutral"),
-            Self::Palette(slot) => write!(formatter, "cat.{}", slot.get()),
-        }
-    }
-}
-impl TryFrom<String> for CategoryColor {
-    type Error = ParseCategoryColorError;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        value.parse()
-    }
-}
-impl From<CategoryColor> for String {
-    fn from(value: CategoryColor) -> Self {
-        value.to_string()
-    }
-}
-
-/// Stable builtin key used for localization and rule references.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BuiltinCategory {
-    Development,
-    Learning,
-    Communication,
-    Entertainment,
-    System,
-}
-impl BuiltinCategory {
-    /// Default display order, excluding the virtual unclassified result.
-    pub const ALL: [Self; 5] = [
-        Self::Development,
-        Self::Learning,
-        Self::Communication,
-        Self::Entertainment,
-        Self::System,
-    ];
-
-    /// Returns the database and translation-key suffix.
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Development => "development",
-            Self::Learning => "learning",
-            Self::Communication => "communication",
-            Self::Entertainment => "entertainment",
-            Self::System => "system",
-        }
-    }
-    /// Parses a persisted builtin key.
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|category| category.key() == key)
-    }
-    /// Returns the stable UUID assigned to a newly inserted builtin category.
-    pub fn uuid(self) -> CategoryUuid {
-        let value = match self {
-            Self::Development => "71f5a800-423a-4000-8000-000000000001",
-            Self::Learning => "71f5a800-423a-4000-8000-000000000002",
-            Self::Communication => "71f5a800-423a-4000-8000-000000000003",
-            Self::Entertainment => "71f5a800-423a-4000-8000-000000000004",
-            Self::System => "71f5a800-423a-4000-8000-000000000005",
-        };
-        CategoryUuid(value.into())
-    }
-    /// Initial tendency; subsequent user edits are retained.
-    pub const fn tendency(self) -> CategoryTendency {
-        match self {
-            Self::Development | Self::Learning => CategoryTendency::Focus,
-            Self::Communication | Self::System => CategoryTendency::Neutral,
-            Self::Entertainment => CategoryTendency::Distraction,
-        }
-    }
-    /// Initial palette slot from design system section 3.3.
-    pub const fn color(self) -> CategoryColor {
-        match self {
-            Self::Development => CategoryColor::Palette(PaletteSlot(8)),
-            Self::Learning => CategoryColor::Palette(PaletteSlot(1)),
-            Self::Communication => CategoryColor::Palette(PaletteSlot(3)),
-            Self::Entertainment => CategoryColor::Palette(PaletteSlot(13)),
-            Self::System => CategoryColor::Palette(PaletteSlot(10)),
-        }
-    }
-}
-
-/// Tendency used to compute focus and distraction shares of active time.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CategoryTendency {
-    Focus,
-    #[default]
-    Neutral,
-    Distraction,
+/// Returns the stable UUID assigned to a newly inserted builtin category.
+pub fn builtin_uuid(category: BuiltinCategory) -> CategoryUuid {
+    let value = match category {
+        BuiltinCategory::Development => "71f5a800-423a-4000-8000-000000000001",
+        BuiltinCategory::Learning => "71f5a800-423a-4000-8000-000000000002",
+        BuiltinCategory::Communication => "71f5a800-423a-4000-8000-000000000003",
+        BuiltinCategory::Entertainment => "71f5a800-423a-4000-8000-000000000004",
+        BuiltinCategory::System => "71f5a800-423a-4000-8000-000000000005",
+    };
+    CategoryUuid(value.into())
 }
 
 /// One category's presentation metadata, without resolving the interface language.
@@ -254,22 +130,6 @@ impl TryFrom<String> for CategoryName {
 impl From<CategoryName> for String {
     fn from(value: CategoryName) -> Self {
         value.0
-    }
-}
-
-/// A tendency outside the three supported values.
-#[derive(Debug, snafu::Snafu)]
-#[snafu(display("category tendency must be focus, neutral or distraction"))]
-pub struct ParseCategoryTendencyError;
-impl FromStr for CategoryTendency {
-    type Err = ParseCategoryTendencyError;
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "focus" => Ok(Self::Focus),
-            "neutral" => Ok(Self::Neutral),
-            "distraction" => Ok(Self::Distraction),
-            _ => Err(ParseCategoryTendencyError),
-        }
     }
 }
 

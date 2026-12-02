@@ -13,6 +13,7 @@ pub use browser_hosts::{
     BrowserHostConnection, BrowserHostEntry, BrowserHostRegistration, BrowserHostsStatusRequest,
     BrowserHostsStatusResponse,
 };
+pub use quartz_types::{BuiltinCategory, CategoryColor, CategoryTendency};
 mod categories;
 pub use categories::{
     CATEGORIES_MAX_ENTITIES, CategoriesArchiveRequest, CategoriesCreateRequest,
@@ -98,19 +99,18 @@ pub use status::{
 };
 
 pub use query::{
-    Activity, ApplicationId, ApplicationRank, ApplicationRef, BuiltinCategory, Category,
-    CategoryDuration, CategoryEntity, CategoryId, CategoryRef, CategorySource, CategoryTendency,
-    CategoryUuid, ClassificationRuleId, ClockSegmentId, DAY_MAX_APPLICATIONS, DAY_MAX_DOCUMENTS,
-    DAY_MAX_WEBSITES, DayChanged, DayMetrics, DetailEntity, DocumentRank, DocumentRef,
-    ENTITY_DETAIL_DAYS, ENTITY_DETAIL_MAX_EXTRACTION, ENTITY_DETAIL_MAX_RULES,
-    ENTITY_DETAIL_TOP_TITLES, EntityClassificationRule, EntityDailyDuration,
-    EntityExtractionProvenance, EntityTitleDuration, ExtractionStatus, FACTS_DEFAULT_LIMIT,
-    FACTS_MAX_LIMIT, HourStack, MillisecondsPerPixel, PENDING_AWAY_MAX_RANGES,
-    ParseClassificationRuleIdError, PendingAway, QueryDayRequest, QueryDayResponse,
-    QueryEntityDetailRequest, QueryEntityDetailResponse, QueryFactsRequest, QueryFactsResponse,
-    QueryGapReason, QueryPendingAwayRequest, QueryPendingAwayResponse, QueryRangeRequest,
-    QueryRangeResponse, QuerySegmentDetailRequest, QuerySegmentDetailResponse, QueryStopReason,
-    QueryTimelineRequest, QueryTimelineResponse, QueryUnclassifiedRequest,
+    Activity, ApplicationId, ApplicationRank, ApplicationRef, Category, CategoryDuration,
+    CategoryEntity, CategoryId, CategoryRef, CategorySource, CategoryUuid, ClassificationRuleId,
+    ClockSegmentId, DAY_MAX_APPLICATIONS, DAY_MAX_DOCUMENTS, DAY_MAX_WEBSITES, DayChanged,
+    DayMetrics, DetailEntity, DocumentRank, DocumentRef, ENTITY_DETAIL_DAYS,
+    ENTITY_DETAIL_MAX_EXTRACTION, ENTITY_DETAIL_MAX_RULES, ENTITY_DETAIL_TOP_TITLES,
+    EntityClassificationRule, EntityDailyDuration, EntityExtractionProvenance, EntityTitleDuration,
+    ExtractionStatus, FACTS_DEFAULT_LIMIT, FACTS_MAX_LIMIT, HourStack, MillisecondsPerPixel,
+    PENDING_AWAY_MAX_RANGES, ParseClassificationRuleIdError, PendingAway, QueryDayRequest,
+    QueryDayResponse, QueryEntityDetailRequest, QueryEntityDetailResponse, QueryFactsRequest,
+    QueryFactsResponse, QueryGapReason, QueryPendingAwayRequest, QueryPendingAwayResponse,
+    QueryRangeRequest, QueryRangeResponse, QuerySegmentDetailRequest, QuerySegmentDetailResponse,
+    QueryStopReason, QueryTimelineRequest, QueryTimelineResponse, QueryUnclassifiedRequest,
     QueryUnclassifiedResponse, QueryVersions, RANGE_MAX_DAYS, RANGE_MAX_GROUPS_PER_DIMENSION,
     RangeBucket, RangeDimension, RangeEntity, RangeGroup, RangeSummaryBucket, ReferenceRange,
     SEGMENT_DETAIL_MAX_INTERVALS, SEGMENT_DETAIL_MAX_SPAN_MS, TIMELINE_MAX_SEGMENTS,

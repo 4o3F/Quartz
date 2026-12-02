@@ -3,10 +3,10 @@ use super::{Day, DaySource, Derived};
 use crate::{
     link::{DayData, UtcRange},
     model::{
-        AppId, AppInfo, AwayLabel, BuiltinCategory, Category, CategoryId, ClassificationSource,
-        ClockAnomaly, DaySummary, DocumentId, DocumentMeta, Glyph, HourlyBar, MainBlock, RankLabel,
-        RankRow, Segment, SegmentId, Share, StateBlock, StateKind, Tendency, TimeOfDay, TimeSpan,
-        ranking::Rankings, summary::CategoryTotal,
+        AppId, AppInfo, AwayLabel, Category, CategoryId, ClassificationSource, ClockAnomaly,
+        DaySummary, DocumentId, DocumentMeta, Glyph, HourlyBar, MainBlock, RankLabel, RankRow,
+        Segment, SegmentId, Share, StateBlock, StateKind, TimeOfDay, TimeSpan, ranking::Rankings,
+        summary::CategoryTotal,
     },
 };
 use jiff::civil::Date;
@@ -88,7 +88,7 @@ impl Mapping {
         let id =
             CategoryId::new(u16::try_from(self.categories.len()).map_err(|_| BuildLiveDayError)?);
         let category = match value {
-            CategoryRef::Unclassified => Category::builtin(id, BuiltinCategory::Uncategorized),
+            CategoryRef::Unclassified => Category::uncategorized(id),
             CategoryRef::Classified { category } => {
                 let display = crate::model::live_details::CategoryDisplay::from_protocol(value)
                     .map_err(|_| BuildLiveDayError)?;
@@ -96,11 +96,7 @@ impl Mapping {
                     id,
                     name: display.name,
                     color: display.color,
-                    tendency: match category.tendency {
-                        wire::CategoryTendency::Focus => Tendency::Focus,
-                        wire::CategoryTendency::Neutral => Tendency::Neutral,
-                        wire::CategoryTendency::Distraction => Tendency::Distraction,
-                    },
+                    tendency: category.tendency,
                 }
             }
         };
@@ -619,7 +615,7 @@ mod tests {
                 uuid: wire::CategoryUuid("builtin-development".into()),
                 builtin_key: Some(wire::BuiltinCategory::Development),
                 name: None,
-                color: "cat.8".into(),
+                color: "cat.8".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Focus,
             }
             .into(),
@@ -1093,23 +1089,13 @@ mod tests {
         );
     }
     #[test]
-    fn invalid_palette_and_negative_metrics_report_mapping_errors() {
+    fn invalid_palette_is_rejected_on_decode_and_negative_metrics_report_mapping_errors() {
         let mut invalid = data();
         invalid.metrics.active_ms = -1;
         assert!(Day::from_protocol(invalid).is_err());
-        let mut invalid = data();
-        if let wire::CategoryRef::Classified { category } = &mut invalid
-            .hours
-            .first_mut()
-            .expect("hour")
-            .categories
-            .first_mut()
-            .expect("category")
-            .category
-        {
-            std::sync::Arc::make_mut(category).color = "#invalid".into();
-        }
-        assert!(Day::from_protocol(invalid).is_err());
+        let mut invalid = serde_json::to_value(data().hours).expect("hour JSON");
+        invalid[0]["categories"][0]["category"]["color"] = serde_json::json!("#invalid");
+        assert!(serde_json::from_value::<Vec<wire::HourStack>>(invalid).is_err());
     }
     #[test]
     fn live_day_maps_documents_in_order_with_metadata_truncation_and_details_subject() {

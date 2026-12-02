@@ -112,7 +112,7 @@ fn today_overview(day: &Day) -> Option<PreviewOverview> {
         (CategoryName::Builtin(BuiltinCategory::Communication), 97),
         (CategoryName::Builtin(BuiltinCategory::Entertainment), 40),
         (CategoryName::Custom("浏览".into()), 30),
-        (CategoryName::Builtin(BuiltinCategory::Uncategorized), 15),
+        (CategoryName::Uncategorized, 15),
     ]
     .into_iter()
     .filter_map(|(name, duration)| {
@@ -172,7 +172,7 @@ pub(super) fn today_rankings(
     let comm = category_id(CategoryName::Builtin(BuiltinCategory::Communication))?;
     let ent = category_id(CategoryName::Builtin(BuiltinCategory::Entertainment))?;
     let browse = category_id(CategoryName::Custom("浏览".into()))?;
-    let none = category_id(CategoryName::Builtin(BuiltinCategory::Uncategorized))?;
+    let none = category_id(CategoryName::Uncategorized)?;
     let parts = |values: &[(crate::model::CategoryId, u64)]| {
         values
             .iter()
@@ -1319,7 +1319,7 @@ fn category_ref_dev() -> wire::CategoryRef {
             uuid: wire::CategoryUuid(CAT_DEV_UUID.to_owned()),
             builtin_key: Some(wire::BuiltinCategory::Development),
             name: None,
-            color: "cat.8".to_owned(),
+            color: "cat.8".parse().expect("valid category color"),
             tendency: wire::CategoryTendency::Focus,
         }
         .into(),
@@ -1333,7 +1333,7 @@ fn category_ref_learning() -> wire::CategoryRef {
             uuid: wire::CategoryUuid(CAT_LEARN_UUID.to_owned()),
             builtin_key: Some(wire::BuiltinCategory::Learning),
             name: None,
-            color: "cat.1".to_owned(),
+            color: "cat.1".parse().expect("valid category color"),
             tendency: wire::CategoryTendency::Focus,
         }
         .into(),
@@ -1347,7 +1347,7 @@ fn category_ref_entertainment() -> wire::CategoryRef {
             uuid: wire::CategoryUuid(CAT_ENTERTAIN_UUID.into()),
             builtin_key: Some(wire::BuiltinCategory::Entertainment),
             name: None,
-            color: "cat.13".into(),
+            color: "cat.13".parse().expect("valid category color"),
             tendency: wire::CategoryTendency::Distraction,
         }
         .into(),
@@ -1362,7 +1362,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: Some(wire::BuiltinCategory::Development),
                 parent_uuid: None,
                 name: None,
-                color: "cat.8".to_owned(),
+                color: "cat.8".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Focus,
                 sort_order: 0,
                 archived: false,
@@ -1372,7 +1372,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: Some(wire::BuiltinCategory::Learning),
                 parent_uuid: None,
                 name: None,
-                color: "cat.1".to_owned(),
+                color: "cat.1".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Focus,
                 sort_order: 1,
                 archived: false,
@@ -1382,7 +1382,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: Some(wire::BuiltinCategory::Communication),
                 parent_uuid: None,
                 name: None,
-                color: "cat.3".to_owned(),
+                color: "cat.3".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Neutral,
                 sort_order: 2,
                 archived: false,
@@ -1392,7 +1392,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: Some(wire::BuiltinCategory::Entertainment),
                 parent_uuid: None,
                 name: None,
-                color: "cat.13".to_owned(),
+                color: "cat.13".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Distraction,
                 sort_order: 3,
                 archived: false,
@@ -1402,7 +1402,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: Some(wire::BuiltinCategory::System),
                 parent_uuid: None,
                 name: None,
-                color: "cat.10".to_owned(),
+                color: "cat.10".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Neutral,
                 sort_order: 4,
                 archived: false,
@@ -1412,7 +1412,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: None,
                 parent_uuid: None,
                 name: Some("浏览".into()),
-                color: "cat.2".into(),
+                color: "cat.2".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Neutral,
                 sort_order: 5,
                 archived: false,
@@ -1422,7 +1422,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: None,
                 parent_uuid: None,
                 name: Some("Research".to_owned()),
-                color: "cat.14".to_owned(),
+                color: "cat.14".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Focus,
                 sort_order: 6,
                 archived: false,
@@ -1432,7 +1432,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 builtin_key: None,
                 parent_uuid: None,
                 name: Some("Legacy Archive".to_owned()),
-                color: "cat.9".to_owned(),
+                color: "cat.9".parse().expect("valid category color"),
                 tendency: wire::CategoryTendency::Neutral,
                 sort_order: 7,
                 archived: true,
@@ -2180,7 +2180,7 @@ fn fixture_week_range_response(week_start: wire::LocalDate) -> wire::QueryRangeR
             uuid: wire::CategoryUuid(uuid.to_owned()),
             builtin_key,
             name: name.map(str::to_owned),
-            color: color.to_owned(),
+            color: color.parse().expect("valid category color"),
             tendency,
         }
         .into(),

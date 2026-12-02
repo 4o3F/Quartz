@@ -1,6 +1,7 @@
 //! Typed day summaries, timelines, and detail views.
 
 use crate::{AnnotationId, LocalDate};
+use quartz_types::{BuiltinCategory, CategoryColor, CategoryTendency};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU64;
 
@@ -430,24 +431,6 @@ pub struct CategoryId(pub i64);
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct CategoryUuid(pub String);
-/// Builtin localization key carried by category responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BuiltinCategory {
-    Development,
-    Learning,
-    Communication,
-    Entertainment,
-    System,
-}
-/// Tendency stored in category response metadata.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CategoryTendency {
-    Focus,
-    Neutral,
-    Distraction,
-}
 /// Category presentation fields with a protocol-owned JSON representation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Category {
@@ -456,7 +439,7 @@ pub struct Category {
     pub builtin_key: Option<BuiltinCategory>,
     pub name: Option<String>,
     /// Palette string `cat.1` through `cat.14`, or `neutral`.
-    pub color: String,
+    pub color: CategoryColor,
     pub tendency: CategoryTendency,
 }
 /// Revision-qualified classification source in `<set>/<rule>@<revision>` form.
@@ -861,7 +844,7 @@ mod tests {
                 uuid: CategoryUuid("71f5a800-423a-4000-8000-000000000001".into()),
                 builtin_key: Some(BuiltinCategory::Development),
                 name: None,
-                color: "cat.8".into(),
+                color: "cat.8".parse().expect("valid category color"),
                 tendency: CategoryTendency::Focus,
             }
             .into(),

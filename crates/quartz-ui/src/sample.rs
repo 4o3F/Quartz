@@ -357,7 +357,7 @@ fn categories() -> Vec<Category> {
         Category::builtin(COMMUNICATION, BuiltinCategory::Communication),
         Category::builtin(ENTERTAINMENT, BuiltinCategory::Entertainment),
         Category::builtin(SYSTEM, BuiltinCategory::System),
-        Category::builtin(UNCATEGORIZED, BuiltinCategory::Uncategorized),
+        Category::uncategorized(UNCATEGORIZED),
     ];
     let used: Vec<CategoryColor> = categories.iter().map(|category| category.color).collect();
     let slot = PaletteSlot::first_unused(&used).expect("built-in categories leave free slots");

@@ -290,7 +290,7 @@ mod tests {
                     ),
                     builtin_key: None,
                     name: Some("literal %{duration}".into()),
-                    color: "neutral".into(),
+                    color: "neutral".parse().expect("valid category color"),
                     tendency: quartz_protocol::CategoryTendency::Neutral,
                 }
                 .into(),

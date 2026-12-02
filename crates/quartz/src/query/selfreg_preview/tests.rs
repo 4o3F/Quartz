@@ -170,9 +170,10 @@ fn domain_conditions_use_linked_web_pieces_and_mark_unmentioned_applications() {
     let conditions = vec![condition(
         Field::Category,
         Operator::Equals,
-        &quartz_domain::categories::BuiltinCategory::Learning
-            .uuid()
-            .0,
+        &quartz_domain::categories::builtin_uuid(
+            quartz_domain::categories::BuiltinCategory::Learning,
+        )
+        .0,
     )];
     let prepared = input(
         &mut fixture,

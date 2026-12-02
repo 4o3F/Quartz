@@ -11,6 +11,7 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+quartz-types.workspace = true
 jiff.workspace = true
 arc-swap.workspace = true
 icu_casemap.workspace = true

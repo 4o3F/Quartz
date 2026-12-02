@@ -2917,7 +2917,9 @@ mod tests {
                 .sets
                 .contains_key(&"user.by-uuid".parse().expect("key"))
         );
-        let builtin = quartz_domain::categories::BuiltinCategory::Development.uuid();
+        let builtin = quartz_domain::categories::builtin_uuid(
+            quartz_domain::categories::BuiltinCategory::Development,
+        );
         fixture
             .ipc(
                 Op::CategoriesArchive,

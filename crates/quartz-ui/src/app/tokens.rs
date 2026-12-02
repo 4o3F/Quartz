@@ -201,7 +201,7 @@ struct CategorySources {
 impl CategorySources {
     fn resolve(self) -> Result<CategoryColors, LoadPaletteError> {
         CategoryColors::try_from_fn(|slot| {
-            let color = match slot.ordinal() {
+            let color = match slot.get() {
                 1 => self.cat1,
                 2 => self.cat2,
                 3 => self.cat3,
