@@ -43,7 +43,7 @@ const HOVER_POSITION: Point<Pixels> = point(px(900.), px(330.));
 const FAR_AWAY: i32 = -32000;
 
 /// A newer core and protocol deliberately disagree with the UI in the error fixture.
-const MISMATCH_CORE_VERSION: &str = "0.1.0";
+const MISMATCH_CORE_VERSION: &str = "99.0.0";
 const MISMATCH_CORE_PROTOCOL: quartz_protocol::ProtoVersion = quartz_protocol::ProtoVersion(2);
 
 /// Which screen state a preview opens in.
