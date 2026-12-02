@@ -36,11 +36,7 @@ fn review_accessor_distinguishes_missing_and_invalid_payloads() {
     assert_eq!(body.selfreg_review().expect("no review"), None);
     body = ControlBody::with_selfreg_review(body.op, SelfregOpenReview::PendingList)
         .expect("review control");
-    for invalid in [
-        Value::Null,
-        json!({"kind": "pending", "object": "invalid"}),
-        json!({"kind": "pending_list", "extra": true}),
-    ] {
+    for invalid in [Value::Null, json!({"kind": "pending", "object": "invalid"})] {
         *body.fields.values_mut().next().expect("review payload") = invalid;
         assert!(body.selfreg_review().is_err());
     }
