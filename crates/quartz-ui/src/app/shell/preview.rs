@@ -284,7 +284,7 @@ impl AppShell {
         let selected = if scenario == Some(TodayPreviewState::EmptyPast) {
             jiff::civil::date(2026, 11, 12)
         } else {
-            self.day.date()
+            self.today_screen.day.date()
         };
         let past = matches!(scenario, Some(TodayPreviewState::EmptyPast));
         let today = if matches!(
@@ -318,10 +318,10 @@ impl AppShell {
                     | TodayPreviewState::QueryFailed
             )
         ) {
-            self.day = Day::empty(selected);
+            self.today_screen.day = Day::empty(selected);
         }
         if scenario == Some(TodayPreviewState::DatePicker) {
-            self.calendar = Some(CalendarMonth::new(selected));
+            self.today_screen.calendar = Some(CalendarMonth::new(selected));
         }
 
         let mut timeline_overlay = None;
@@ -384,7 +384,7 @@ impl AppShell {
                 self.configure_progress_preview(selected);
             }
             PreviewState::TodayWebsites => {
-                self.day = sample_live_day();
+                self.today_screen.day = sample_live_day();
             }
             PreviewState::TodayAnnotations => {
                 self.configure_today_annotations_preview(false);
@@ -393,8 +393,8 @@ impl AppShell {
                 self.configure_today_annotations_preview(true);
             }
             PreviewState::TimelineSelect => {
-                self.day = sample_live_day();
-                self.drag_mode = TimelineDragMode::Select;
+                self.today_screen.day = sample_live_day();
+                self.today_screen.drag_mode = TimelineDragMode::Select;
                 timeline_overlay = Some(PreviewTimelineOverlay::DragSelect(TimeSpan::new(
                     TimeOfDay::hm(10, 20),
                     TimeOfDay::hm(11, 5),
@@ -592,7 +592,7 @@ impl AppShell {
         self.preview = Some(PreviewDay {
             rules_conflict: state == PreviewState::RulesConflict,
             settings_item_failed: state == PreviewState::SettingsItemFailed,
-            overview: today_overview(&self.day),
+            overview: today_overview(&self.today_screen.day),
             snapshot: StateSnapshot {
                 ui_resident: wire::settings::ResidentEnabled::Disabled,
                 logical_date: today,
@@ -644,7 +644,7 @@ impl AppShell {
         else {
             return;
         };
-        let view = self.view();
+        let view = self.today_screen.view();
         match overlay {
             PreviewTimelineOverlay::DragSelect(span) => {
                 let Some(placement) = view.place(span) else {
@@ -654,8 +654,8 @@ impl AppShell {
                 let current_x = origin_x + (placement.left + placement.width) * width;
                 let mut gesture = RangeSelectGesture::new(anchor_x, view);
                 let _ = gesture.move_to(current_x);
-                if self.range_select != Some(gesture) {
-                    self.range_select = Some(gesture);
+                if self.today_screen.range_select != Some(gesture) {
+                    self.today_screen.range_select = Some(gesture);
                     cx.notify();
                 }
             }
@@ -672,12 +672,13 @@ impl AppShell {
                 let menu = SegmentContextMenu::new(
                     range,
                     point(px(menu_x), px(menu_y)),
-                    self.day
+                    self.today_screen
+                        .day
                         .segment(segment)
                         .and_then(|segment| segment.domain.as_deref()),
                 );
-                if self.segment_menu.as_ref() != Some(&menu) {
-                    self.segment_menu = Some(menu);
+                if self.today_screen.segment_menu.as_ref() != Some(&menu) {
+                    self.today_screen.segment_menu = Some(menu);
                     cx.notify();
                 }
             }
@@ -1090,7 +1091,7 @@ impl AppShell {
     }
 
     fn configure_today_annotations_preview(&mut self, open_create_error: bool) {
-        self.day = sample_live_day();
+        self.today_screen.day = sample_live_day();
         let RulesEffect::LoadCategories { generation } =
             self.rules_screen.rules.reload_categories()
         else {
@@ -1108,21 +1109,25 @@ impl AppShell {
                 response
             }),
         );
-        self.details = Some(fixture_selected_segment_details(&self.day));
+        self.today_screen.details = Some(fixture_selected_segment_details(&self.today_screen.day));
 
         let ctx = self
+            .today_screen
             .day
             .live_time_context()
             .expect("sample live day provides time context");
         let day_start = ctx.bounds.start;
-        let _ = self.annotation_editor.set_day_context(Some(ctx));
+        let _ = self
+            .today_screen
+            .annotation_editor
+            .set_day_context(Some(ctx));
         let AnnotationEditorEffect::Query {
             date, generation, ..
-        } = self.annotation_editor.open_panel()
+        } = self.today_screen.annotation_editor.open_panel()
         else {
             unreachable!("opening annotations panel emits Query");
         };
-        self.annotation_editor.apply_loaded(
+        self.today_screen.annotation_editor.apply_loaded(
             generation,
             date,
             Ok({
@@ -1143,25 +1148,29 @@ impl AppShell {
         );
 
         if open_create_error {
-            self.annotation_editor.open_create(
+            self.today_screen.annotation_editor.open_create(
                 UtcRange {
                     start: day_start + 15 * HOUR_MS + 12 * MINUTE_MS,
                     end: day_start + 15 * HOUR_MS + 32 * MINUTE_MS,
                 },
                 Some(parse_uuid(CAT_LEARN_UUID)),
             );
-            self.annotation_editor
+            self.today_screen
+                .annotation_editor
                 .set_kind(wire::annotations::AnnotationKind::OfflineActivity);
-            self.annotation_editor
+            self.today_screen
+                .annotation_editor
                 .set_label_input(self.formatter.text(Msg::PreviewAnnotationReading));
-            self.annotation_editor.set_end_input("15:05".to_owned());
-            let _ = self.annotation_editor.submit(|| None);
-            self.annotation_inputs.mark_dirty();
+            self.today_screen
+                .annotation_editor
+                .set_end_input("15:05".to_owned());
+            let _ = self.today_screen.annotation_editor.submit(|| None);
+            self.today_screen.annotation_inputs.mark_dirty();
         }
     }
 
     fn configure_classify_menu_preview(&mut self) -> PreviewTimelineOverlay {
-        self.day = sample_live_day();
+        self.today_screen.day = sample_live_day();
         let RulesEffect::LoadCategories { generation } =
             self.rules_screen.rules.reload_categories()
         else {
@@ -1175,20 +1184,23 @@ impl AppShell {
             .rules
             .apply_categories_loaded(generation, Ok(categories));
         let _ = self
+            .today_screen
             .annotation_editor
-            .set_day_context(self.day.live_time_context());
-        self.details = None;
+            .set_day_context(self.today_screen.day.live_time_context());
+        self.today_screen.details = None;
 
         let segment = self
+            .today_screen
             .day
             .segment(crate::sample::SampleDay::new().details_segment)
             .expect("classify sample segment exists");
         let span = segment.span;
         let range = self
+            .today_screen
             .day
             .utc_range(span)
             .expect("live day converts segment span to UTC range");
-        self.segment_menu = Some(SegmentContextMenu::new(
+        self.today_screen.segment_menu = Some(SegmentContextMenu::new(
             range,
             point(px(CLASSIFY_MENU_FALLBACK_X), px(CLASSIFY_MENU_FALLBACK_Y)),
             segment.domain.as_deref(),

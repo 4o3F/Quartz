@@ -20,9 +20,10 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement> {
-        let mut pending = self.day.pending_ranges().to_vec();
-        if matches!(self.day.source(), super::DaySource::Fixture) {
+        let mut pending = self.today_screen.day.pending_ranges().to_vec();
+        if matches!(self.today_screen.day.source(), super::DaySource::Fixture) {
             pending = self
+                .today_screen
                 .day
                 .main_track()
                 .iter()
@@ -61,12 +62,17 @@ impl AppShell {
                         .child(self.formatter.text(Msg::PendingDescription)),
                 )
                 .children(pending.into_iter().enumerate().map(|(index, range)| {
-                    let busy = self.day.utc_range(range.span).is_some_and(|range| {
-                        self.live
-                            .as_ref()
-                            .is_some_and(|live| live.actions.contains(range))
-                    });
+                    let busy = self
+                        .today_screen
+                        .day
+                        .utc_range(range.span)
+                        .is_some_and(|range| {
+                            self.live
+                                .as_ref()
+                                .is_some_and(|live| live.actions.contains(range))
+                        });
                     let kind = self
+                        .today_screen
                         .day
                         .main_track()
                         .iter()
@@ -150,7 +156,7 @@ impl AppShell {
                                     )
                                     .on_click(cx.listener(
                                         move |this, _, window, cx| {
-                                            this.today_menu = Some(TodayMenu::Away {
+                                            this.today_screen.today_menu = Some(TodayMenu::Away {
                                                 range,
                                                 position: window.mouse_position(),
                                             });

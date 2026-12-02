@@ -141,11 +141,11 @@ impl AppShell {
         {
             return;
         }
-        self.calendar = match self.calendar {
-            None => Some(CalendarMonth::new(self.day.date())),
+        self.today_screen.calendar = match self.today_screen.calendar {
+            None => Some(CalendarMonth::new(self.today_screen.day.date())),
             Some(_) => None,
         };
-        self.hover = None;
+        self.today_screen.hover = None;
         cx.notify();
     }
 
@@ -157,14 +157,14 @@ impl AppShell {
     ) {
         match target {
             CalendarTarget::TodayDate => {
-                let Some(month) = self.calendar else {
+                let Some(month) = self.today_screen.calendar else {
                     return;
                 };
                 let Some(today) = self.day_snapshot().map(|snapshot| snapshot.logical_date) else {
                     return;
                 };
                 if let Some(next) = month.step(direction, today) {
-                    self.calendar = Some(next);
+                    self.today_screen.calendar = Some(next);
                     cx.notify();
                 }
             }
@@ -178,7 +178,7 @@ impl AppShell {
         match target {
             CalendarTarget::TodayDate => {
                 self.select_date(date, cx);
-                self.calendar = None;
+                self.today_screen.calendar = None;
                 cx.notify();
             }
             CalendarTarget::SettingsDeleteStart => {
@@ -193,7 +193,7 @@ impl AppShell {
     fn dismiss_calendar(&mut self, target: CalendarTarget, cx: &mut Context<Self>) {
         match target {
             CalendarTarget::TodayDate => {
-                self.calendar = None;
+                self.today_screen.calendar = None;
                 cx.notify();
             }
             CalendarTarget::SettingsDeleteStart | CalendarTarget::SettingsDeleteEnd => {
@@ -208,7 +208,7 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let month = self.calendar?;
+        let month = self.today_screen.calendar?;
         let snapshot = self.day_snapshot()?;
         let locale = snapshot.locale?;
         let first_weekday = crate::model::weekday_from_protocol(locale.first_day_of_week);
@@ -217,7 +217,7 @@ impl AppShell {
             ui,
             CalendarPopover {
                 month,
-                selected: Some(self.day.date()),
+                selected: Some(self.today_screen.day.date()),
                 today,
                 max_selectable: today,
                 first_weekday,

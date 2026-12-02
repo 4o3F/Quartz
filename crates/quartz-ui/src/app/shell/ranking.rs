@@ -117,24 +117,20 @@ impl AppShell {
         frame: &Frame<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let rows = if self.ranking == RankingKind::Domains
-            && !matches!(self.day.source(), super::DaySource::Fixture)
-        {
-            self.day.websites()
-        } else {
-            self.day.ranking(self.ranking)
-        };
+        let rows = self.today_screen.ranking_rows();
         #[cfg(feature = "preview")]
-        let preview_rows = super::preview::today_rankings(&self.day, self.ranking);
+        let preview_rows =
+            super::preview::today_rankings(&self.today_screen.day, self.today_screen.ranking);
         #[cfg(feature = "preview")]
         let rows = preview_rows.as_deref().unwrap_or(rows);
         let shown = || {
-            rows.iter()
-                .take(if !matches!(self.day.source(), super::DaySource::Fixture) {
+            rows.iter().take(
+                if !matches!(self.today_screen.day.source(), super::DaySource::Fixture) {
                     rows.len()
                 } else {
                     RANKING_ROWS
-                })
+                },
+            )
         };
         let longest = rows.iter().map(|row| row.total).max().unwrap_or_default();
         let durations: Vec<String> = shown()
@@ -169,17 +165,17 @@ impl AppShell {
                 label: self.formatter.ranking_tab(tab.kind),
                 value: tab.kind,
             }),
-            self.ranking,
+            self.today_screen.ranking,
             |kind| {
                 cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.ranking = kind;
+                    this.today_screen.ranking = kind;
                     cx.notify();
                 })
             },
         );
-        let truncated_notice = (self.day.ranking_truncated() && !rows.is_empty())
+        let truncated_notice = (self.today_screen.day.ranking_truncated() && !rows.is_empty())
             .then(|| self.render_truncated_notice(ui, Msg::RankingTruncated, rows.len()));
-        let content = if self.ranking == RankingKind::Documents && rows.is_empty() {
+        let content = if self.today_screen.ranking == RankingKind::Documents && rows.is_empty() {
             self.render_empty_documents(ui, cx)
         } else {
             list
@@ -299,16 +295,16 @@ impl AppShell {
         let row_height = ui.metrics.density(Density::Compact).row_height;
         let subject = row.key.details_subject();
         let domain = row.key.classification_domain().map(str::to_owned);
-        let selected = subject.is_some() && self.details_subject() == subject;
+        let selected = subject.is_some() && self.today_screen.details_subject() == subject;
         let icon = match &row.key {
-            RankKey::App(app) => IconName::from(self.day.app(*app).glyph),
+            RankKey::App(app) => IconName::from(self.today_screen.day.app(*app).glyph),
             RankKey::Domain(_) => IconName::Globe,
             RankKey::Document(_) => IconName::FileText,
         };
         let icon_color = row
             .dominant_category()
             .map_or(palette.text_secondary, |id| {
-                palette.category(self.day.category(id).color)
+                palette.category(self.today_screen.day.category(id).color)
             });
         let name = self.formatter.rank_label(&row.label);
         let has_meta =
@@ -392,7 +388,7 @@ impl AppShell {
                 let right_click_domain = domain.clone();
                 row.cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.today_menu = Some(TodayMenu::Website {
+                        this.today_screen.today_menu = Some(TodayMenu::Website {
                             domain: domain.clone(),
                             position: window.mouse_position(),
                         });
@@ -401,7 +397,7 @@ impl AppShell {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
-                            this.today_menu = Some(TodayMenu::Website {
+                            this.today_screen.today_menu = Some(TodayMenu::Website {
                                 domain: right_click_domain.clone(),
                                 position: event.position,
                             });
@@ -422,7 +418,7 @@ impl AppShell {
                     .child(div().flex_shrink_0().child(self.application_icon(
                         ui,
                         match row.key {
-                            RankKey::App(app) => self.day.protocol_app(app),
+                            RankKey::App(app) => self.today_screen.day.protocol_app(app),
                             _ => None,
                         },
                         icon,
@@ -477,7 +473,7 @@ impl AppShell {
             .children(bar.parts.iter().map(|part| {
                 ui.category_mark(
                     div().h_full().w(relative(part.share.fraction())),
-                    self.day.category(part.category).color,
+                    self.today_screen.day.category(part.category).color,
                 )
             }))
     }

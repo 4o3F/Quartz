@@ -38,7 +38,7 @@ impl AppShell {
             .pb(space.xs)
             .gap(space.xxs)
             .when(
-                shell.shows_nav_toggle(if self.details.is_some() {
+                shell.shows_nav_toggle(if self.today_screen.details.is_some() {
                     PanelState::Open
                 } else {
                     PanelState::Closed

@@ -30,9 +30,9 @@ impl AppShell {
             && self.rules_screen.rules.category_editor().is_some()
         {
             Some(ActiveSidePanel::CategoryEditor)
-        } else if self.details.is_some() {
+        } else if self.today_screen.details.is_some() {
             Some(ActiveSidePanel::Details)
-        } else if self.annotation_editor.is_panel_open() {
+        } else if self.today_screen.annotation_editor.is_panel_open() {
             Some(ActiveSidePanel::Annotation)
         } else if self.page == Page::SelfReg && self.selfreg_view.form.is_some() {
             Some(ActiveSidePanel::SelfregForm)
@@ -63,7 +63,7 @@ impl AppShell {
     ) {
         let previous = std::mem::replace(&mut self.placement, placement);
         if placement == PanelPlacement::Overlay && previous != PanelPlacement::Overlay {
-            self.hover = None;
+            self.today_screen.hover = None;
             let focus = self.panel_focus.clone();
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         } else if placement == PanelPlacement::Closed && previous != PanelPlacement::Closed {
@@ -89,10 +89,10 @@ impl AppShell {
                 {
                     return;
                 }
-                self.segment_menu = None;
+                self.today_screen.segment_menu = None;
                 self.rules_screen.rules.close_category_editor();
                 self.cancel_details(cx);
-                self.annotation_editor.close_panel();
+                self.today_screen.annotation_editor.close_panel();
             }
             ActiveSidePanel::Adjudication => {
                 if self.selfreg_view.busy {
@@ -143,7 +143,7 @@ impl AppShell {
                 if self.dismiss_timeline_transient(cx) {
                     return;
                 }
-                if let Some(draft) = self.annotation_editor.draft() {
+                if let Some(draft) = self.today_screen.annotation_editor.draft() {
                     if matches!(
                         draft.mode,
                         AnnotationEditorMode::Edit {
@@ -151,11 +151,11 @@ impl AppShell {
                             ..
                         }
                     ) {
-                        self.annotation_editor.cancel_delete();
+                        self.today_screen.annotation_editor.cancel_delete();
                         cx.notify();
                         return;
                     }
-                    self.annotation_editor.close_draft();
+                    self.today_screen.annotation_editor.close_draft();
                     cx.notify();
                     return;
                 }
@@ -190,8 +190,9 @@ impl AppShell {
                 return;
             }
             if self.active_side_panel().is_some() {
-                if self.annotation_editor.is_panel_open()
-                    && self.annotation_editor.active_tab() == TodayPanelTab::Annotations
+                if self.today_screen.annotation_editor.is_panel_open()
+                    && self.today_screen.annotation_editor.active_tab()
+                        == TodayPanelTab::Annotations
                 {
                     self.handle_annotations_escape(window, cx);
                 } else {

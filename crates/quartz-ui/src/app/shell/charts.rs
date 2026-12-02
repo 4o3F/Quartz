@@ -205,14 +205,15 @@ impl AppShell {
         if self.preview.is_some() {
             return true;
         }
-        matches!(self.day.source(), super::DaySource::Fixture)
+        matches!(self.today_screen.day.source(), super::DaySource::Fixture)
     }
 
     fn today_hourly_bars(&self) -> Vec<HourlyBar> {
         if self.preview_has_hourly_fixture() {
             return (0..24)
                 .map(|hour| {
-                    self.day
+                    self.today_screen
+                        .day
                         .hourly()
                         .iter()
                         .find(|bar| bar.hour == hour)
@@ -224,14 +225,18 @@ impl AppShell {
                 })
                 .collect();
         }
-        self.day.hourly().to_vec()
+        self.today_screen.day.hourly().to_vec()
     }
 
     /// 100% stacked category bar with legend; sits on the status card.
     pub(super) fn render_share_bar(&self, ui: &Widgets<'_>) -> impl IntoElement {
         let space = &ui.metrics.space;
         let active: Duration = self
-            .today_category_totals()
+            .today_screen
+            .today_category_totals(
+                #[cfg(feature = "preview")]
+                self.preview.as_ref(),
+            )
             .iter()
             .map(|entry| entry.total)
             .sum();
@@ -249,8 +254,11 @@ impl AppShell {
             .flex_wrap()
             .gap_x(space.l)
             .gap_y(space.xs);
-        for entry in self.today_category_totals() {
-            let category = self.day.category(entry.category);
+        for entry in self.today_screen.today_category_totals(
+            #[cfg(feature = "preview")]
+            self.preview.as_ref(),
+        ) {
+            let category = self.today_screen.day.category(entry.category);
             bar = bar.child(
                 ui.category_mark(
                     div()
@@ -414,10 +422,10 @@ impl AppShell {
 
     /// One hour's stacked bar, categories bottom to top in category order.
     fn hourly_column(&self, ui: &Widgets<'_>, index: usize, bar: &HourlyBar) -> impl IntoElement {
-        let label = self.formatter.hourly_bar(bar, &self.day);
+        let label = self.formatter.hourly_bar(bar, &self.today_screen.day);
         let scale = bar.chart_scale(CHART_SCALE);
         let segments = bar.visible_parts().map(|part| StackedSegment {
-            color: self.day.category(part.category).color,
+            color: self.today_screen.day.category(part.category).color,
             fraction: part.chart_share(scale).fraction(),
         });
         render_stacked_column(

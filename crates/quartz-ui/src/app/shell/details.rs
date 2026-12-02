@@ -41,10 +41,10 @@ impl AppShell {
         placement: PanelPlacement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let category = self.day.category(details.category).color;
+        let category = self.today_screen.day.category(details.category).color;
         let body = ui
             .panel_content("details-scroll")
-            .track_scroll(&self.details_scroll)
+            .track_scroll(&self.today_screen.details_scroll)
             .child(self.section(ui, Msg::DetailsWeek, self.week_chart(ui, details, category)))
             .child(self.detail_segments(ui, details, cx))
             .child(self.section(
@@ -54,16 +54,12 @@ impl AppShell {
             ))
             .child(
                 ui.panel_section(
-                    Some(
-                        self.formatter.text_with(
-                            Msg::DetailsWhyCategory,
-                            &[Arg::Name.with(
-                                &self
-                                    .formatter
-                                    .category_name(&self.day.category(details.category).name),
-                            )],
-                        ),
-                    ),
+                    Some(self.formatter.text_with(
+                        Msg::DetailsWhyCategory,
+                        &[Arg::Name.with(&self.formatter.category_name(
+                            &self.today_screen.day.category(details.category).name,
+                        ))],
+                    )),
                     None,
                 )
                 .child(self.explanation(ui, details.explanation.as_ref())),
@@ -82,7 +78,7 @@ impl AppShell {
     }
 
     fn details_header(&self, ui: &Widgets<'_>, details: &Details, cx: &mut Context<Self>) -> Div {
-        let app = self.day.app(details.app);
+        let app = self.today_screen.day.app(details.app);
         ui.panel_head(
             crate::app::widgets::HeaderOptions {
                 title: &app.name,
@@ -103,7 +99,7 @@ impl AppShell {
             Some(
                 self.application_icon(
                     ui,
-                    self.day.protocol_app(app.id),
+                    self.today_screen.day.protocol_app(app.id),
                     app.glyph.into(),
                     Density::Standard,
                     ui.palette.text_primary,
@@ -136,7 +132,7 @@ impl AppShell {
                     ButtonContent::Icon(IconName::Ellipsis),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.today_menu =
+                    this.today_screen.today_menu =
                         Some(super::today::TodayMenu::Details(window.mouse_position()));
                     cx.notify();
                 })),
@@ -166,11 +162,12 @@ impl AppShell {
 
     fn detail_segments(&self, ui: &Widgets<'_>, details: &Details, cx: &Context<Self>) -> Div {
         let segments: Vec<_> = self
+            .today_screen
             .day
             .lanes()
             .iter()
             .filter(|lane| lane.app == details.app)
-            .flat_map(|lane| self.day.lane_segments(lane))
+            .flat_map(|lane| self.today_screen.day.lane_segments(lane))
             .collect();
         ui.panel_section(
             Some(self.formatter.text(Msg::DetailsIntervals)),
@@ -187,7 +184,7 @@ impl AppShell {
         )
         .children(segments.into_iter().take(4).map(|segment| {
             let id = segment.id;
-            let category = self.day.category(segment.category);
+            let category = self.today_screen.day.category(segment.category);
             div()
                 .id(("detail-segment", id.get()))
                 .flex()
@@ -238,7 +235,7 @@ impl AppShell {
                             "{} · {}",
                             self.formatter.category_name(&category.name),
                             self.formatter.classification(
-                                &self.day,
+                                &self.today_screen.day,
                                 &segment.source,
                                 SourceText::Short
                             )
@@ -315,7 +312,7 @@ impl AppShell {
             .children(details.week.iter().map(|day| {
                 let name = match day.day {
                     BarDay::Earlier(weekday) => self.mini_bar_weekday(weekday),
-                    BarDay::Today => self.mini_bar_weekday(self.day.date().weekday()),
+                    BarDay::Today => self.mini_bar_weekday(self.today_screen.day.date().weekday()),
                 };
                 let text_color = match day.day {
                     BarDay::Earlier(_) => palette.text_secondary,

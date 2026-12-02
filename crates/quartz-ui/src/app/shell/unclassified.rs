@@ -41,7 +41,7 @@ impl AppShell {
     pub(super) fn current_logical_today(&self) -> LocalDate {
         self.day_snapshot()
             .map(|snapshot| snapshot.logical_date)
-            .unwrap_or_else(|| self.day.date())
+            .unwrap_or_else(|| self.today_screen.day.date())
     }
 
     /// Synchronizes the unclassified search GPUI input entity when the Unclassified tab is active.

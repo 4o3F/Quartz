@@ -454,7 +454,7 @@ impl AppShell {
             LeaveTarget::LeavePage => {
                 if let Some(page) = self.rules_screen.pending_leave_page.take() {
                     self.page = page;
-                    self.hover = None;
+                    self.today_screen.hover = None;
                     self.cancel_details(cx);
                 }
                 cx.notify();
@@ -498,7 +498,7 @@ impl AppShell {
         let today = self
             .day_snapshot()
             .map(|snapshot| snapshot.logical_date)
-            .unwrap_or_else(|| self.day.date());
+            .unwrap_or_else(|| self.today_screen.day.date());
         let effect = self.rules_screen.rule_editor.request_preview(today);
         self.run_rule_editor_effect(effect, cx);
         cx.notify();

@@ -21,7 +21,8 @@ use gpui_kit::{
 };
 
 use super::{
-    AppShell, Frame, HoverTarget, LaneMode, LayerCx, PanelContent, RangeChoice, rules::KeyHandled,
+    AppShell, Frame, HoverTarget, LaneMode, LayerCx, PanelContent, RangeChoice, TodayScreen,
+    rules::KeyHandled,
 };
 use crate::{
     app::{
@@ -280,7 +281,23 @@ enum TimelineEffect {
     CreateRange(UtcRange),
 }
 
-impl<Focus> AppShell<Focus> {
+impl TodayScreen {
+    fn dismiss_timeline_transient(&mut self) -> bool {
+        if self.today_menu.take().is_some() {
+            return true;
+        }
+        if self.selected_range.take().is_some() {
+            return true;
+        }
+        if self.segment_menu.take().is_some() {
+            return true;
+        }
+        if self.timeline_input(TimelineInput::CancelDrag) == TimelineEffect::Redraw {
+            return true;
+        }
+        false
+    }
+
     fn selected_classification_domain(&self) -> Option<&str> {
         let DetailsSubject::Segment(id) = self.details.as_ref()?.subject else {
             return None;
@@ -478,13 +495,13 @@ impl AppShell {
         }
         let is_today = self
             .day_snapshot()
-            .is_some_and(|snapshot| self.day.date() == snapshot.logical_date);
+            .is_some_and(|snapshot| self.today_screen.day.date() == snapshot.logical_date);
         is_today.then(|| jiff::Timestamp::now().as_millisecond())
     }
 
     fn start_pointer_gesture(&mut self, event: &gpui_kit::MouseDownEvent, cx: &mut Context<Self>) {
-        let closed_menu = self.segment_menu.take().is_some();
-        self.timeline_input(TimelineInput::Down(event));
+        let closed_menu = self.today_screen.segment_menu.take().is_some();
+        self.today_screen.timeline_input(TimelineInput::Down(event));
         if closed_menu {
             cx.notify();
         }
@@ -492,9 +509,12 @@ impl AppShell {
 
     fn finish_timeline_up(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let now_utc_ms = self.today_clamp_now_utc_ms();
-        match self.timeline_input(TimelineInput::Up { now_utc_ms }) {
+        match self
+            .today_screen
+            .timeline_input(TimelineInput::Up { now_utc_ms })
+        {
             TimelineEffect::CreateRange(range) => {
-                self.selected_range = Some(range);
+                self.today_screen.selected_range = Some(range);
                 cx.notify();
             }
             TimelineEffect::Redraw => cx.notify(),
@@ -510,14 +530,14 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let now_utc_ms = self.today_clamp_now_utc_ms();
-        match self.timeline_input(TimelineInput::Activate {
+        match self.today_screen.timeline_input(TimelineInput::Activate {
             event,
             subject,
             now_utc_ms,
         }) {
             TimelineEffect::Select(subject) => self.select(subject, window, cx),
             TimelineEffect::CreateRange(range) => {
-                self.selected_range = Some(range);
+                self.today_screen.selected_range = Some(range);
                 cx.notify();
             }
             TimelineEffect::Redraw => cx.notify(),
@@ -527,30 +547,18 @@ impl AppShell {
     }
 
     fn move_pointer_gesture(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if self.timeline_input(TimelineInput::Move(event)) == TimelineEffect::Redraw {
+        if self.today_screen.timeline_input(TimelineInput::Move(event)) == TimelineEffect::Redraw {
             cx.notify();
         }
     }
 
     /// Cancels an open segment context menu or active timeline drag selection on `Esc`.
     pub(super) fn dismiss_timeline_transient(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.today_menu.take().is_some() {
+        let dismissed = self.today_screen.dismiss_timeline_transient();
+        if dismissed {
             cx.notify();
-            return true;
         }
-        if self.selected_range.take().is_some() {
-            cx.notify();
-            return true;
-        }
-        if self.segment_menu.take().is_some() {
-            cx.notify();
-            return true;
-        }
-        if self.timeline_input(TimelineInput::CancelDrag) == TimelineEffect::Redraw {
-            cx.notify();
-            return true;
-        }
-        false
+        dismissed
     }
 
     /// Minimal keyboard parity (H15): pressing `C` while a live timeline segment is selected
@@ -560,9 +568,9 @@ impl AppShell {
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> KeyHandled {
-        if self.calendar.is_some()
-            || self.annotation_editor.draft().is_some()
-            || !matches!(self.day.source(), super::DaySource::Live(_))
+        if self.today_screen.calendar.is_some()
+            || self.today_screen.annotation_editor.draft().is_some()
+            || !matches!(self.today_screen.day.source(), super::DaySource::Live(_))
         {
             return KeyHandled::Ignored;
         }
@@ -573,12 +581,18 @@ impl AppShell {
         if !event.keystroke.key.eq_ignore_ascii_case("c") {
             return KeyHandled::Ignored;
         }
-        let Some(range) = self.selected_segment_utc_range() else {
+        let Some(range) = self.today_screen.selected_segment_utc_range() else {
             return KeyHandled::Ignored;
         };
-        let anchor_x =
-            self.plot_origin_x.unwrap_or(KEYBOARD_MENU_FALLBACK_X) + KEYBOARD_MENU_OFFSET_X;
-        let domain = self.selected_classification_domain().map(str::to_owned);
+        let anchor_x = self
+            .today_screen
+            .plot_origin_x
+            .unwrap_or(KEYBOARD_MENU_FALLBACK_X)
+            + KEYBOARD_MENU_OFFSET_X;
+        let domain = self
+            .today_screen
+            .selected_classification_domain()
+            .map(str::to_owned);
         self.open_classify_menu(
             range,
             point(px(anchor_x), px(KEYBOARD_MENU_OFFSET_Y)),
@@ -594,10 +608,10 @@ impl AppShell {
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let Some(segment) = self.day.segment(id) else {
+        let Some(segment) = self.today_screen.day.segment(id) else {
             return;
         };
-        let Some(range) = self.day.utc_range(segment.span) else {
+        let Some(range) = self.today_screen.day.utc_range(segment.span) else {
             return;
         };
         let domain = segment.domain.clone();
@@ -610,7 +624,7 @@ impl AppShell {
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let Some(range) = self.day.utc_range(span) else {
+        let Some(range) = self.today_screen.day.utc_range(span) else {
             return;
         };
         self.open_classify_menu(range, position, None, cx);
@@ -623,19 +637,19 @@ impl AppShell {
         domain: Option<&str>,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.day.source(), super::DaySource::Live(_)) {
+        if !matches!(self.today_screen.day.source(), super::DaySource::Live(_)) {
             return;
         }
-        if self.annotation_editor.day_context().is_none() {
-            let context = self.day.live_time_context();
-            let _ = self.annotation_editor.set_day_context(context);
+        if self.today_screen.annotation_editor.day_context().is_none() {
+            let context = self.today_screen.day.live_time_context();
+            let _ = self.today_screen.annotation_editor.set_day_context(context);
         }
         self.ensure_categories_loaded_for_annotations(cx);
-        self.hover = None;
-        self.pan = None;
-        self.range_select = None;
-        self.calendar = None;
-        self.segment_menu = Some(SegmentContextMenu::new(range, position, domain));
+        self.today_screen.hover = None;
+        self.today_screen.pan = None;
+        self.today_screen.range_select = None;
+        self.today_screen.calendar = None;
+        self.today_screen.segment_menu = Some(SegmentContextMenu::new(range, position, domain));
         cx.notify();
     }
 
@@ -643,55 +657,29 @@ impl AppShell {
         let Some(prefill) = prefill_for_domain(domain) else {
             return;
         };
-        self.segment_menu = None;
-        self.today_menu = None;
+        self.today_screen.segment_menu = None;
+        self.today_screen.today_menu = None;
         self.set_page(super::Page::Rules, cx);
         self.open_prefilled_classification_rule_set(prefill, cx);
     }
 
     fn set_drag_mode(&mut self, mode: TimelineDragMode, cx: &mut Context<Self>) {
-        self.drag_mode = mode;
-        self.selected_range = None;
-        self.pan = None;
-        self.range_select = None;
-        self.hover = None;
+        self.today_screen.set_drag_mode(mode);
         cx.notify();
     }
     fn zoom(&mut self, step: ZoomStep, cx: &mut Context<Self>) {
-        self.timeline_input(TimelineInput::Zoom(step));
+        self.today_screen.timeline_input(TimelineInput::Zoom(step));
         cx.notify();
     }
     fn toggle_full_day(&mut self, cx: &mut Context<Self>) {
-        self.timeline_input(TimelineInput::ToggleFullDay);
+        self.today_screen
+            .timeline_input(TimelineInput::ToggleFullDay);
         cx.notify();
     }
 
     fn set_lanes(&mut self, lanes: LaneMode, cx: &mut Context<Self>) {
-        self.lanes = lanes;
-        self.hover = None;
+        self.today_screen.set_lanes(lanes);
         cx.notify();
-    }
-
-    fn visible_lanes(&self) -> Vec<&Lane> {
-        let lanes: Vec<_> = match self.lanes {
-            LaneMode::Swimlanes => self.day.lanes().iter().collect(),
-            LaneMode::CategoryOnly => Vec::new(),
-        };
-        #[cfg(feature = "preview")]
-        let lanes = {
-            let mut lanes = lanes;
-            if self.preview.is_some()
-                && let Some(rows) =
-                    super::preview::today_rankings(&self.day, crate::model::RankingKind::Apps)
-            {
-                lanes.sort_by_key(|lane| {
-                    rows.iter()
-                        .position(|row| row.key == crate::model::RankKey::App(lane.app))
-                });
-            }
-            lanes
-        };
-        lanes
     }
 
     /// The height of the main track row.
@@ -723,8 +711,16 @@ impl AppShell {
     fn plot_height(&self, ui: &Widgets<'_>) -> Pixels {
         let sizes = &ui.metrics.timeline;
         let lane_row = sizes.lane_gap + Self::lane_height(ui);
-        let lane_rows = std::iter::repeat_n(lane_row, self.visible_lanes().len())
-            .fold(px(0.), |total, row| total + row);
+        let lane_rows = std::iter::repeat_n(
+            lane_row,
+            self.today_screen
+                .visible_lanes(
+                    #[cfg(feature = "preview")]
+                    self.preview.is_some(),
+                )
+                .len(),
+        )
+        .fold(px(0.), |total, row| total + row);
         2. * ui.metrics.space.xs + Self::track_height(ui) + lane_rows + Self::axis_height(ui)
     }
 
@@ -759,9 +755,18 @@ impl AppShell {
         let icon = f32::from(ui.metrics.density(Density::Compact).icon_size)
             + f32::from(ui.metrics.space.s);
         let lanes = self
-            .visible_lanes()
+            .today_screen
+            .visible_lanes(
+                #[cfg(feature = "preview")]
+                self.preview.is_some(),
+            )
             .into_iter()
-            .map(|lane| icon + measure.width(&self.day.app(lane.app).short_name, Ramp::Caption));
+            .map(|lane| {
+                icon + measure.width(
+                    &self.today_screen.day.app(lane.app).short_name,
+                    Ramp::Caption,
+                )
+            });
         LABEL_COLUMN_RANGE.select(std::iter::once(main).chain(lanes))
     }
 
@@ -796,8 +801,8 @@ impl AppShell {
                     .mr(ui.metrics.space.s)
                     .child(format!(
                         "{} – {}",
-                        self.clock_label(self.view().span().start()),
-                        self.clock_label(self.view().span().end())
+                        self.clock_label(self.today_screen.view().span().start()),
+                        self.clock_label(self.today_screen.view().span().end())
                     )),
             )
             .child(div().flex_1())
@@ -808,7 +813,7 @@ impl AppShell {
                     label: self.formatter.text(option.label),
                     value: option.mode,
                 }),
-                self.drag_mode,
+                self.today_screen.drag_mode,
                 crate::app::widgets::SegmentOptions {
                     density,
                     icons: &[DesignIcon::Hand, DesignIcon::CursorClick],
@@ -857,7 +862,8 @@ impl AppShell {
                 )
                 .child(ui.icon(IconName::ChevronDown, density, ui.palette.text_secondary))
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.today_menu = Some(super::today::TodayMenu::View(window.mouse_position()));
+                    this.today_screen.today_menu =
+                        Some(super::today::TodayMenu::View(window.mouse_position()));
                     cx.notify();
                 })),
             )
@@ -914,8 +920,11 @@ impl AppShell {
     }
 
     pub(super) fn classify_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(range) = self.selected_segment_utc_range() {
-            let domain = self.selected_classification_domain().map(str::to_owned);
+        if let Some(range) = self.today_screen.selected_segment_utc_range() {
+            let domain = self
+                .today_screen
+                .selected_classification_domain()
+                .map(str::to_owned);
             self.open_classify_menu(range, window.mouse_position(), domain.as_deref(), cx);
         }
     }
@@ -926,7 +935,7 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         use super::today::TodayMenu;
-        let menu = self.today_menu.as_ref()?;
+        let menu = self.today_screen.today_menu.as_ref()?;
         let (position, items) = match menu {
             TodayMenu::View(position) => (
                 *position,
@@ -959,7 +968,7 @@ impl AppShell {
                         .occlude()
                         .on_mouse_down_out(cx.listener(
                             |this, _: &gpui_kit::MouseDownEvent, _, cx| {
-                                this.today_menu = None;
+                                this.today_screen.today_menu = None;
                                 cx.notify();
                             },
                         ))
@@ -970,12 +979,12 @@ impl AppShell {
                                 self.formatter.text(label)
                             };
                             let unavailable = matches!(menu, TodayMenu::Details(_))
-                                && (self.selected_details_subject().is_none()
+                                && (self.today_screen.selected_details_subject().is_none()
                                     || (i == 1 && !self.can_delete_related()));
                             let check = match menu {
-                                TodayMenu::View(_) if i < 2 => {
-                                    Some((i == 0) == (self.lanes == LaneMode::Swimlanes))
-                                }
+                                TodayMenu::View(_) if i < 2 => Some(
+                                    (i == 0) == (self.today_screen.lanes == LaneMode::Swimlanes),
+                                ),
                                 _ => None,
                             };
                             let action_menu = menu.clone();
@@ -994,21 +1003,21 @@ impl AppShell {
                             )
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
-                                    this.today_menu = None;
+                                    this.today_screen.today_menu = None;
                                     match &action_menu {
                                         TodayMenu::View(_) => match i {
                                             0 => this.set_lanes(LaneMode::Swimlanes, cx),
                                             1 => this.set_lanes(LaneMode::CategoryOnly, cx),
                                             2 => {
-                                                if this.range != RangeChoice::FullDay {
+                                                if this.today_screen.range != RangeChoice::FullDay {
                                                     this.toggle_full_day(cx);
                                                 }
                                             }
                                             _ => {
-                                                this.range = RangeChoice::Activity;
-                                                this.pan = None;
-                                                this.range_select = None;
-                                                this.selected_range = None;
+                                                this.today_screen.range = RangeChoice::Activity;
+                                                this.today_screen.pan = None;
+                                                this.today_screen.range_select = None;
+                                                this.today_screen.selected_range = None;
                                                 cx.notify();
                                             }
                                         },
@@ -1020,7 +1029,7 @@ impl AppShell {
                                                     cx,
                                                 );
                                             } else if let Some(range) =
-                                                this.day.utc_range(range.span)
+                                                this.today_screen.day.utc_range(range.span)
                                             {
                                                 this.open_create_annotation_range(
                                                     range, None, window, cx,
@@ -1046,7 +1055,7 @@ impl AppShell {
                             matches!(menu, TodayMenu::Details(_)) && !self.can_delete_related(),
                             |body| {
                                 body.child(ui.menu_header(&self.formatter.text(
-                                    if self.selected_details_subject().is_some() {
+                                    if self.today_screen.selected_details_subject().is_some() {
                                         Msg::TodayDetailsDeleteFinishedOnly
                                     } else {
                                         Msg::TodayDetailsSelectSegment
@@ -1078,33 +1087,41 @@ impl AppShell {
                     .text_color(palette.text_secondary)
                     .child(self.formatter.text(Msg::TimelineMainTrack)),
             )
-            .children(self.visible_lanes().into_iter().map(|lane| {
-                let app = self.day.app(lane.app);
-                div()
-                    .h(Self::lane_height(ui))
-                    .mt(sizes.lane_gap)
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(ui.metrics.space.s)
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(palette.text_secondary)
-                    .child(div().flex_shrink_0().child(self.application_icon(
-                        ui,
-                        self.day.protocol_app(app.id),
-                        app.glyph.into(),
-                        Density::Compact,
-                        palette.text_secondary,
-                    )))
-                    .child(
-                        div()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(app.short_name.clone()),
+            .children(
+                self.today_screen
+                    .visible_lanes(
+                        #[cfg(feature = "preview")]
+                        self.preview.is_some(),
                     )
-            }))
+                    .into_iter()
+                    .map(|lane| {
+                        let app = self.today_screen.day.app(lane.app);
+                        div()
+                            .h(Self::lane_height(ui))
+                            .mt(sizes.lane_gap)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(ui.metrics.space.s)
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(div().flex_shrink_0().child(self.application_icon(
+                                ui,
+                                self.today_screen.day.protocol_app(app.id),
+                                app.glyph.into(),
+                                Density::Compact,
+                                palette.text_secondary,
+                            )))
+                            .child(
+                                div()
+                                    .min_w(px(0.))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(app.short_name.clone()),
+                            )
+                    }),
+            )
     }
 
     /// The plot box. Its content is built from the bounds the layout gives the box in this
@@ -1166,7 +1183,7 @@ impl AppShell {
 
     fn plot_content(&self, layer: &LayerCx<'_>) -> AnyElement {
         layer.with_ui(|ui, measure, scale| {
-            let view = self.view();
+            let view = self.today_screen.view();
             let Ok(geometry) = PlotGeometry::new(
                 f32::from(layer.bounds.size.width),
                 scale,
@@ -1184,7 +1201,11 @@ impl AppShell {
                 .child(self.axis(ui, &geometry))
                 .child(self.main_track(ui, measure, &geometry, layer))
                 .children(
-                    self.visible_lanes()
+                    self.today_screen
+                        .visible_lanes(
+                            #[cfg(feature = "preview")]
+                            self.preview.is_some(),
+                        )
                         .into_iter()
                         .map(|lane| self.lane_row(ui, measure, view, &geometry, lane, layer)),
                 );
@@ -1239,10 +1260,15 @@ impl AppShell {
         view: View,
         geometry: &PlotGeometry,
     ) -> Option<Div> {
-        let selected = self.details.as_ref()?.span(&self.day)?;
+        let selected = self
+            .today_screen
+            .details
+            .as_ref()?
+            .span(&self.today_screen.day)?;
         let span = geometry.grid.span(view.place(selected)?);
-        if self.annotation_editor.is_panel_open()
-            && self.annotation_editor.active_tab() == crate::model::TodayPanelTab::Annotations
+        if self.today_screen.annotation_editor.is_panel_open()
+            && self.today_screen.annotation_editor.active_tab()
+                == crate::model::TodayPanelTab::Annotations
         {
             return None;
         }
@@ -1259,9 +1285,13 @@ impl AppShell {
     }
 
     fn current_selection(&self) -> Option<UtcRange> {
-        self.range_select
-            .and_then(|gesture| self.resolve_drag_selection(gesture, self.today_clamp_now_utc_ms()))
-            .or(self.selected_range)
+        self.today_screen
+            .range_select
+            .and_then(|gesture| {
+                self.today_screen
+                    .resolve_drag_selection(gesture, self.today_clamp_now_utc_ms())
+            })
+            .or(self.today_screen.selected_range)
     }
 
     fn drag_selection_overlay(
@@ -1272,10 +1302,10 @@ impl AppShell {
         layer: &LayerCx<'_>,
     ) -> Option<Div> {
         let range = self.current_selection()?;
-        let span = self.day.span_for_utc(range)?;
+        let span = self.today_screen.day.span_for_utc(range)?;
         let pixels = geometry.grid.span(view.place(span)?);
-        let origin = self.plot_origin_x?;
-        let width = self.plot_width?;
+        let origin = self.today_screen.plot_origin_x?;
+        let width = self.today_screen.plot_width?;
         let mut band = div()
             .absolute()
             .top(Self::axis_height(ui))
@@ -1307,10 +1337,11 @@ impl AppShell {
                     .on_mouse_down(
                         MouseButton::Left,
                         layer.listen(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
-                            let mut gesture = RangeSelectGesture::new(anchor, this.view());
+                            let mut gesture =
+                                RangeSelectGesture::new(anchor, this.today_screen.view());
                             gesture.move_to(f32::from(event.position.x));
-                            this.range_select = Some(gesture);
-                            this.selected_range = None;
+                            this.today_screen.range_select = Some(gesture);
+                            this.today_screen.selected_range = None;
                             #[cfg(feature = "preview")]
                             if let Some(preview) = &mut this.preview {
                                 preview.timeline_overlay = None;
@@ -1328,22 +1359,23 @@ impl AppShell {
 
     pub(super) fn sync_selection_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(range) = self.current_selection() else {
-            self.selection_inputs = None;
+            self.today_screen.selection_inputs = None;
             return;
         };
         if self
+            .today_screen
             .selection_inputs
             .as_ref()
             .is_some_and(|inputs| inputs.range == range)
         {
             return;
         }
-        let Some(ctx) = self.day.live_time_context() else {
+        let Some(ctx) = self.today_screen.day.live_time_context() else {
             return;
         };
         let start_text = ctx.format_endpoint_hm(range.start, EndpointRole::Start);
         let end_text = ctx.format_endpoint_hm(range.end, EndpointRole::End);
-        if let Some(inputs) = &mut self.selection_inputs {
+        if let Some(inputs) = &mut self.today_screen.selection_inputs {
             inputs.range = range;
             inputs.syncing = true;
             inputs
@@ -1367,7 +1399,7 @@ impl AppShell {
             })
             .detach();
         }
-        self.selection_inputs = Some(SelectionInputs {
+        self.today_screen.selection_inputs = Some(SelectionInputs {
             start,
             end,
             range,
@@ -1376,13 +1408,13 @@ impl AppShell {
     }
 
     fn update_selection_times(&mut self, cx: &mut Context<Self>) {
-        let Some(inputs) = &self.selection_inputs else {
+        let Some(inputs) = &self.today_screen.selection_inputs else {
             return;
         };
         if inputs.syncing {
             return;
         }
-        let Some(ctx) = self.day.live_time_context() else {
+        let Some(ctx) = self.today_screen.day.live_time_context() else {
             return;
         };
         let start_text = inputs.start.read(cx).value().to_string();
@@ -1391,9 +1423,9 @@ impl AppShell {
             edited_selection_range(&ctx, &start_text, &end_text, self.today_clamp_now_utc_ms())
             && range != inputs.range
         {
-            self.selected_range = Some(range);
-            self.range_select = None;
-            if let Some(inputs) = &mut self.selection_inputs {
+            self.today_screen.selected_range = Some(range);
+            self.today_screen.range_select = None;
+            if let Some(inputs) = &mut self.today_screen.selection_inputs {
                 inputs.range = range;
             }
             #[cfg(feature = "preview")]
@@ -1406,15 +1438,16 @@ impl AppShell {
 
     fn selection_actions(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Option<Div> {
         let range = self.current_selection()?;
-        let span = self.day.span_for_utc(range)?;
+        let span = self.today_screen.day.span_for_utc(range)?;
         let label = format!(
             "{} · {}",
             self.format_utc_range_hm(range),
             self.formatter.duration(span.duration())
         );
         let mut breakdown = Vec::new();
-        for total in self.day.category_totals() {
+        for total in self.today_screen.day.category_totals() {
             let duration: std::time::Duration = self
+                .today_screen
                 .day
                 .main_track()
                 .iter()
@@ -1434,7 +1467,7 @@ impl AppShell {
                 breakdown.push(format!(
                     "{} {}",
                     self.formatter
-                        .category_name(&self.day.category(total.category).name),
+                        .category_name(&self.today_screen.day.category(total.category).name),
                     self.formatter.duration(duration)
                 ));
             }
@@ -1454,18 +1487,25 @@ impl AppShell {
                 })
                 .collect();
         }
-        let input_valid = self.selection_inputs.as_ref().is_none_or(|inputs| {
-            self.day.live_time_context().is_some_and(|ctx| {
-                edited_selection_range(
-                    &ctx,
-                    &inputs.start.read(cx).value(),
-                    &inputs.end.read(cx).value(),
-                    self.today_clamp_now_utc_ms(),
-                )
-                .is_some()
-            })
-        });
-        let time_inputs = self.selection_inputs.as_ref().map(|inputs| {
+        let input_valid = self
+            .today_screen
+            .selection_inputs
+            .as_ref()
+            .is_none_or(|inputs| {
+                self.today_screen
+                    .day
+                    .live_time_context()
+                    .is_some_and(|ctx| {
+                        edited_selection_range(
+                            &ctx,
+                            &inputs.start.read(cx).value(),
+                            &inputs.end.read(cx).value(),
+                            self.today_clamp_now_utc_ms(),
+                        )
+                        .is_some()
+                    })
+            });
+        let time_inputs = self.today_screen.selection_inputs.as_ref().map(|inputs| {
             div()
                 .flex()
                 .items_center()
@@ -1555,8 +1595,8 @@ impl AppShell {
                         },
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.selected_range = None;
-                        this.range_select = None;
+                        this.today_screen.selected_range = None;
+                        this.today_screen.range_select = None;
                         #[cfg(feature = "preview")]
                         if let Some(preview) = &mut this.preview {
                             preview.timeline_overlay = None;
@@ -1568,12 +1608,12 @@ impl AppShell {
     }
 
     fn format_utc_range_hm(&self, range: UtcRange) -> String {
-        if let Some(ctx) = self.day.live_time_context() {
+        if let Some(ctx) = self.today_screen.day.live_time_context() {
             let start = ctx.format_endpoint_hm(range.start, EndpointRole::Start);
             let end = ctx.format_endpoint_hm(range.end, EndpointRole::End);
             return format!("{start} – {end}");
         }
-        if let Some(span) = self.day.span_for_utc(range) {
+        if let Some(span) = self.today_screen.day.span_for_utc(range) {
             return format!(
                 "{} – {}",
                 self.clock_label(span.start()),
@@ -1590,21 +1630,25 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let menu = self.segment_menu.as_ref()?;
+        let menu = self.today_screen.segment_menu.as_ref()?;
         let palette = ui.palette;
         let space = &ui.metrics.space;
-        let busy = self.annotation_editor.mutating() == MutationActivity::Busy;
+        let busy = self.today_screen.annotation_editor.mutating() == MutationActivity::Busy;
         let range = menu.range;
-        let current_category = self.day.span_for_utc(range).and_then(|span| {
-            self.day.main_track().iter().find_map(|block| match block {
-                MainBlock::Active {
-                    span: block_span,
-                    category,
-                } if block_span.start() <= span.start() && block_span.end() > span.start() => {
-                    Some(&self.day.category(*category).name)
-                }
-                _ => None,
-            })
+        let current_category = self.today_screen.day.span_for_utc(range).and_then(|span| {
+            self.today_screen
+                .day
+                .main_track()
+                .iter()
+                .find_map(|block| match block {
+                    MainBlock::Active {
+                        span: block_span,
+                        category,
+                    } if block_span.start() <= span.start() && block_span.end() > span.start() => {
+                        Some(&self.today_screen.day.category(*category).name)
+                    }
+                    _ => None,
+                })
         });
 
         let category_rows = match self.rules_screen.rules.categories_state() {
@@ -1683,7 +1727,7 @@ impl AppShell {
                                 .when(!busy, |row| {
                                     row.cursor_pointer().hover(ui.subtle_hover()).on_click(
                                         cx.listener(move |this, _, _, cx| {
-                                            this.segment_menu = None;
+                                            this.today_screen.segment_menu = None;
                                             this.quick_classify_range(
                                                 range,
                                                 target_uuid.clone(),
@@ -1739,7 +1783,7 @@ impl AppShell {
                 row.cursor_pointer()
                     .hover(ui.subtle_hover())
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.segment_menu = None;
+                        this.today_screen.segment_menu = None;
                         this.open_create_annotation_range(range, None, window, cx);
                     }))
             })
@@ -1765,7 +1809,7 @@ impl AppShell {
                         .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                         .on_mouse_down_out(cx.listener(
                             |this, _: &gpui_kit::MouseDownEvent, _, cx| {
-                                this.segment_menu = None;
+                                this.today_screen.segment_menu = None;
                                 cx.notify();
                             },
                         ))
@@ -1803,7 +1847,11 @@ impl AppShell {
     }
 
     fn block_hover(&self, target: HoverTarget) -> BlockHover {
-        if self.hover.is_some_and(|hover| hover.target == target) {
+        if self
+            .today_screen
+            .hover
+            .is_some_and(|hover| hover.target == target)
+        {
             BlockHover::Hovered
         } else {
             BlockHover::Idle
@@ -1836,9 +1884,9 @@ impl AppShell {
         geometry: &PlotGeometry,
         layer: &LayerCx<'_>,
     ) -> Div {
-        let view = self.view();
+        let view = self.today_screen.view();
         let mut intervals = Vec::new();
-        for (index, block) in self.day.main_track().iter().enumerate() {
+        for (index, block) in self.today_screen.day.main_track().iter().enumerate() {
             let span = block.span();
             let Some(placement) = view.place(span) else {
                 continue;
@@ -1849,7 +1897,7 @@ impl AppShell {
             let is_active_block = matches!(block, MainBlock::Active { .. });
             let body = match block {
                 MainBlock::Active { category, .. } => {
-                    ui.category_mark(body, self.day.category(*category).color)
+                    ui.category_mark(body, self.today_screen.day.category(*category).color)
                 }
                 MainBlock::State(state) => self.state_block(ui, measure, body, state, pixels),
             };
@@ -1863,7 +1911,8 @@ impl AppShell {
                     }),
                 )
                 .when(
-                    matches!(self.day.source(), super::DaySource::Live(_)) && is_active_block,
+                    matches!(self.today_screen.day.source(), super::DaySource::Live(_))
+                        && is_active_block,
                     |tile| {
                         tile.on_mouse_down(
                             MouseButton::Right,
@@ -1903,7 +1952,7 @@ impl AppShell {
         let body = match state.kind {
             StateKind::Idle { preceding, .. } => {
                 let color = preceding.map_or(palette.status_neutral, |id| {
-                    palette.category(self.day.category(id).color)
+                    palette.category(self.today_screen.day.category(id).color)
                 });
                 body.bg(ui.state_color(color, metrics.opacity.idle))
                     .child(idle_hatch(ui))
@@ -1988,7 +2037,7 @@ impl AppShell {
         layer: &LayerCx<'_>,
     ) -> Div {
         let mut intervals = Vec::new();
-        for segment in self.day.lane_segments(lane) {
+        for segment in self.today_screen.day.lane_segments(lane) {
             let Some(placement) = view.place(segment.span) else {
                 continue;
             };
@@ -2005,7 +2054,7 @@ impl AppShell {
                     }),
                 )
                 .when(
-                    matches!(self.day.source(), super::DaySource::Live(_)),
+                    matches!(self.today_screen.day.source(), super::DaySource::Live(_)),
                     |tile| {
                         tile.on_mouse_down(
                             MouseButton::Right,
@@ -2021,7 +2070,7 @@ impl AppShell {
                 }))
                 .child(ui.category_mark(
                     block_body(ui, self.block_hover(target), pixels),
-                    self.day.category(segment.category).color,
+                    self.today_screen.day.category(segment.category).color,
                 ));
             intervals.push(Interval {
                 placement: pixels,
@@ -2029,12 +2078,13 @@ impl AppShell {
                 item: self.with_hover(tile, target, layer),
             });
         }
-        for (index, block) in self.day.main_track().iter().enumerate() {
+        for (index, block) in self.today_screen.day.main_track().iter().enumerate() {
             let MainBlock::State(state) = block else {
                 continue;
             };
             if !matches!(state.kind, StateKind::Idle { .. })
                 || !self
+                    .today_screen
                     .day
                     .lane_segments(lane)
                     .any(|segment| segment.span.end() == state.span.start())
@@ -2071,33 +2121,45 @@ impl AppShell {
     }
 
     pub(super) fn render_tooltip(&self, ui: &Widgets<'_>) -> Option<impl IntoElement> {
-        let hover = self.hover?;
+        let hover = self.today_screen.hover?;
         let body = match hover.target {
             HoverTarget::Segment(id) => self.segment_tooltip(
                 ui,
-                self.day
+                self.today_screen
+                    .day
                     .segment(id)
                     .expect("hover targets are segments of the day shown"),
             ),
             HoverTarget::MainBlock(start) => self.block_tooltip(
                 ui,
-                self.day
+                self.today_screen
+                    .day
                     .main_block_at(start)
                     .expect("hover targets are main blocks of the day shown"),
             ),
         };
         let span = match hover.target {
-            HoverTarget::Segment(id) => self.day.segment(id).map(|segment| segment.span),
-            HoverTarget::MainBlock(start) => self.day.main_block_at(start).map(MainBlock::span),
+            HoverTarget::Segment(id) => self
+                .today_screen
+                .day
+                .segment(id)
+                .map(|segment| segment.span),
+            HoverTarget::MainBlock(start) => self
+                .today_screen
+                .day
+                .main_block_at(start)
+                .map(MainBlock::span),
         };
         let anchor = span
             .and_then(|span| {
-                self.plot_origin_x
-                    .zip(self.plot_width)
+                self.today_screen
+                    .plot_origin_x
+                    .zip(self.today_screen.plot_width)
                     .map(|(origin, width)| {
                         point(
-                            px(origin + self.view().fraction(span.start()).max(0.) * width),
-                            self.plot_origin_y.unwrap_or(hover.position.y)
+                            px(origin
+                                + self.today_screen.view().fraction(span.start()).max(0.) * width),
+                            self.today_screen.plot_origin_y.unwrap_or(hover.position.y)
                                 + Self::axis_height(ui)
                                 + Self::track_height(ui)
                                 + ui.metrics.space.s,
@@ -2125,8 +2187,8 @@ impl AppShell {
 
     fn segment_tooltip(&self, ui: &Widgets<'_>, segment: &Segment) -> Div {
         let p = ui.palette;
-        let app = self.day.app(segment.app);
-        let category = self.day.category(segment.category);
+        let app = self.today_screen.day.app(segment.app);
+        let category = self.today_screen.day.category(segment.category);
         div()
             .flex()
             .flex_col()
@@ -2138,7 +2200,7 @@ impl AppShell {
                     .gap(ui.metrics.space.s)
                     .child(self.application_icon(
                         ui,
-                        self.day.protocol_app(app.id),
+                        self.today_screen.day.protocol_app(app.id),
                         app.glyph.into(),
                         Density::Compact,
                         p.text_primary,
@@ -2207,7 +2269,7 @@ impl AppShell {
                     .child(ui.category_mark(ui.swatch(p.category(category.color)), category.color))
                     .child(self.formatter.category_name(&category.name))
                     .child(self.formatter.classification(
-                        &self.day,
+                        &self.today_screen.day,
                         &segment.source,
                         SourceText::WithCategory(&category.name),
                     )),
@@ -2217,10 +2279,11 @@ impl AppShell {
     fn block_tooltip(&self, ui: &Widgets<'_>, block: &MainBlock) -> Div {
         if matches!(block, MainBlock::Active { .. })
             && let Some(segment) = self
+                .today_screen
                 .day
                 .lanes()
                 .iter()
-                .flat_map(|lane| self.day.lane_segments(lane))
+                .flat_map(|lane| self.today_screen.day.lane_segments(lane))
                 .find(|segment| segment.span.start() == block.span().start())
         {
             return self.segment_tooltip(ui, segment);
@@ -2255,7 +2318,7 @@ impl AppShell {
     }
 
     pub(super) fn category_chip(&self, ui: &Widgets<'_>, id: CategoryId) -> Div {
-        let category = self.day.category(id);
+        let category = self.today_screen.day.category(id);
         div()
             .flex()
             .flex_row()
@@ -2473,26 +2536,33 @@ pub(super) mod tests {
             component_gallery: false,
             templates_gallery: false,
             preview_scroll: None,
-            calendar: None,
-            day: fixture::day(
-                vec![fixture::segment(
-                    1,
-                    fixture::EDITOR,
-                    fixture::WORK,
-                    (8, 0),
-                    (12, 0),
-                )],
-                vec![],
-            ),
+            today_screen: TodayScreen {
+                plot_origin_x: Some(0.),
+                plot_width: Some(480.),
+                ..TodayScreen::new(
+                    fixture::day(
+                        vec![fixture::segment(
+                            1,
+                            fixture::EDITOR,
+                            fixture::WORK,
+                            (8, 0),
+                            (12, 0),
+                        )],
+                        vec![],
+                    ),
+                    None,
+                    RangeChoice::Zoomed(
+                        View::new(TimeSpan::new(TimeOfDay::hm(8, 0), TimeOfDay::hm(12, 0)))
+                            .expect("view"),
+                    ),
+                )
+            },
             formatter: crate::format::Formatter::new(quartz_i18n::Language::English),
             tokens: ThemeBundle::embedded().expect("theme").tokens(),
             page: super::super::Page::Today,
             nav: crate::layout::NavLayout::Expanded,
-            details: None,
-            detail_generation: Default::default(),
             text_scale: LiveTextScale::read(TextScaleSource::Fixed(TextScale::UNSCALED))
                 .expect("scale"),
-            details_scroll: gpui_kit::ScrollHandle::new(),
             settings_screen: super::super::SettingsScreen::new(),
             placement: crate::layout::PanelPlacement::Closed,
             panel_focus: (),
@@ -2503,25 +2573,6 @@ pub(super) mod tests {
             selfreg: Default::default(),
             selfreg_view: Default::default(),
             adjudication: Default::default(),
-            annotation_editor: crate::model::AnnotationEditor::new(),
-            annotation_inputs: Default::default(),
-            ranking: Default::default(),
-            lanes: LaneMode::Swimlanes,
-            range: RangeChoice::Zoomed(
-                View::new(TimeSpan::new(TimeOfDay::hm(8, 0), TimeOfDay::hm(12, 0))).expect("view"),
-            ),
-            hover: None,
-            plot_origin_x: Some(0.),
-            plot_origin_y: None,
-            plot_width: Some(480.),
-            drag_mode: crate::app::shell::timeline::TimelineDragMode::Pan,
-            pan: None,
-            range_select: None,
-            segment_menu: None,
-            today_menu: None,
-            delete_related: None,
-            selected_range: None,
-            selection_inputs: None,
         }
     }
     fn down(x: f32) -> gpui_kit::MouseDownEvent {
@@ -2615,29 +2666,44 @@ pub(super) mod tests {
     fn shell_release_outside_tile_then_zoom_mouse_and_keyboard_activation() {
         let mut shell = shell();
         let subject = DetailsSubject::Segment(crate::model::SegmentId::new(1));
-        shell.timeline_input(TimelineInput::Down(&down(240.)));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Down(&down(240.)));
         assert_eq!(
-            shell.timeline_input(TimelineInput::Move(&movement(
-                120.,
-                Some(MouseButton::Left)
-            ))),
+            shell
+                .today_screen
+                .timeline_input(TimelineInput::Move(&movement(
+                    120.,
+                    Some(MouseButton::Left)
+                ))),
             TimelineEffect::Redraw
         );
-        assert_eq!(shell.view().span().start(), TimeOfDay::hm(9, 0));
-        shell.timeline_input(TimelineInput::Up { now_utc_ms: None });
+        assert_eq!(
+            shell.today_screen.view().span().start(),
+            TimeOfDay::hm(9, 0)
+        );
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Up { now_utc_ms: None });
         assert!(
-            shell.pan.is_none(),
+            shell.today_screen.pan.is_none(),
             "releasing outside the originating tile ends the drag"
         );
-        shell.timeline_input(TimelineInput::Zoom(ZoomStep::Out));
-        let zoomed = shell.view();
-        shell.timeline_input(TimelineInput::Move(&movement(60., Some(MouseButton::Left))));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Zoom(ZoomStep::Out));
+        let zoomed = shell.today_screen.view();
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Move(&movement(60., Some(MouseButton::Left))));
         assert_eq!(
-            shell.view(),
+            shell.today_screen.view(),
             zoomed,
             "a press from elsewhere cannot resume the old pan"
         );
-        shell.timeline_input(TimelineInput::Down(&down(240.)));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Down(&down(240.)));
         let click = ClickEvent::Mouse(gpui_kit::MouseClickEvent {
             down: down(240.),
             up: gpui_kit::MouseUpEvent {
@@ -2648,20 +2714,24 @@ pub(super) mod tests {
             },
         });
         assert_eq!(
-            shell.timeline_input(TimelineInput::Activate {
+            shell.today_screen.timeline_input(TimelineInput::Activate {
                 event: &click,
                 subject,
                 now_utc_ms: None,
             }),
             TimelineEffect::Select(subject)
         );
-        shell.timeline_input(TimelineInput::Down(&down(240.)));
-        shell.timeline_input(TimelineInput::Move(&movement(
-            120.,
-            Some(MouseButton::Left),
-        )));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Down(&down(240.)));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Move(&movement(
+                120.,
+                Some(MouseButton::Left),
+            )));
         assert_eq!(
-            shell.timeline_input(TimelineInput::Activate {
+            shell.today_screen.timeline_input(TimelineInput::Activate {
                 event: &click,
                 subject,
                 now_utc_ms: None,
@@ -2669,13 +2739,17 @@ pub(super) mod tests {
             TimelineEffect::None,
             "mouse release after a drag does not select"
         );
-        shell.timeline_input(TimelineInput::Down(&down(240.)));
-        shell.timeline_input(TimelineInput::Move(&movement(
-            120.,
-            Some(MouseButton::Left),
-        )));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Down(&down(240.)));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Move(&movement(
+                120.,
+                Some(MouseButton::Left),
+            )));
         assert_eq!(
-            shell.timeline_input(TimelineInput::Activate {
+            shell.today_screen.timeline_input(TimelineInput::Activate {
                 event: &ClickEvent::default(),
                 subject,
                 now_utc_ms: None,
@@ -2692,19 +2766,23 @@ pub(super) mod tests {
         const HOUR_MS: i64 = 60 * MINUTE_MS;
 
         let mut shell = shell();
-        shell.day = live_day_for_test(DAY_START, DAY_START + 24 * HOUR_MS);
-        shell.drag_mode = TimelineDragMode::Select;
-        shell.plot_origin_x = Some(100.);
-        shell.plot_width = Some(480.);
+        shell.today_screen.day = live_day_for_test(DAY_START, DAY_START + 24 * HOUR_MS);
+        shell.today_screen.drag_mode = TimelineDragMode::Select;
+        shell.today_screen.plot_origin_x = Some(100.);
+        shell.today_screen.plot_width = Some(480.);
         let subject = DetailsSubject::Segment(crate::model::SegmentId::new(1));
 
         // Sub-threshold horizontal jitter keeps existing click selection behavior.
-        shell.timeline_input(TimelineInput::Down(&down(220.)));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Down(&down(220.)));
         assert_eq!(
-            shell.timeline_input(TimelineInput::Move(&movement(
-                222.,
-                Some(MouseButton::Left)
-            ))),
+            shell
+                .today_screen
+                .timeline_input(TimelineInput::Move(&movement(
+                    222.,
+                    Some(MouseButton::Left)
+                ))),
             TimelineEffect::None
         );
         let click = ClickEvent::Mouse(gpui_kit::MouseClickEvent {
@@ -2717,7 +2795,7 @@ pub(super) mod tests {
             },
         });
         assert_eq!(
-            shell.timeline_input(TimelineInput::Activate {
+            shell.today_screen.timeline_input(TimelineInput::Activate {
                 event: &click,
                 subject,
                 now_utc_ms: None,
@@ -2727,16 +2805,20 @@ pub(super) mod tests {
 
         // Dragging past threshold in [08:00, 12:00) (2 px/min) from 09:00 to 11:00 with
         // today clamped to 10:30:40 emits CreateRange([09:00, 10:30)).
-        shell.timeline_input(TimelineInput::Down(&down(220.)));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Down(&down(220.)));
         assert_eq!(
-            shell.timeline_input(TimelineInput::Move(&movement(
-                460.,
-                Some(MouseButton::Left)
-            ))),
+            shell
+                .today_screen
+                .timeline_input(TimelineInput::Move(&movement(
+                    460.,
+                    Some(MouseButton::Left)
+                ))),
             TimelineEffect::Redraw
         );
         assert_eq!(
-            shell.timeline_input(TimelineInput::Up {
+            shell.today_screen.timeline_input(TimelineInput::Up {
                 now_utc_ms: Some(DAY_START + 10 * HOUR_MS + 30 * MINUTE_MS + 40_000),
             }),
             TimelineEffect::CreateRange(UtcRange {
@@ -2746,17 +2828,21 @@ pub(super) mod tests {
         );
 
         // Escape cancels an active drag without creating an annotation or selecting the tile.
-        shell.timeline_input(TimelineInput::Down(&down(220.)));
-        shell.timeline_input(TimelineInput::Move(&movement(
-            340.,
-            Some(MouseButton::Left),
-        )));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Down(&down(220.)));
+        shell
+            .today_screen
+            .timeline_input(TimelineInput::Move(&movement(
+                340.,
+                Some(MouseButton::Left),
+            )));
         assert_eq!(
-            shell.timeline_input(TimelineInput::CancelDrag),
+            shell.today_screen.timeline_input(TimelineInput::CancelDrag),
             TimelineEffect::Redraw
         );
         assert_eq!(
-            shell.timeline_input(TimelineInput::Activate {
+            shell.today_screen.timeline_input(TimelineInput::Activate {
                 event: &click,
                 subject,
                 now_utc_ms: None,
@@ -2772,13 +2858,17 @@ pub(super) mod tests {
             TimelineInput::ToggleFullDay,
         ] {
             let mut shell = shell();
-            shell.timeline_input(TimelineInput::Down(&down(240.)));
-            shell.timeline_input(TimelineInput::Move(&movement(
-                120.,
-                Some(MouseButton::Left),
-            )));
-            shell.timeline_input(input);
-            assert!(shell.pan.is_none());
+            shell
+                .today_screen
+                .timeline_input(TimelineInput::Down(&down(240.)));
+            shell
+                .today_screen
+                .timeline_input(TimelineInput::Move(&movement(
+                    120.,
+                    Some(MouseButton::Left),
+                )));
+            shell.today_screen.timeline_input(input);
+            assert!(shell.today_screen.pan.is_none());
         }
     }
 

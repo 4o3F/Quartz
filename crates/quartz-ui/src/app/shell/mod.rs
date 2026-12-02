@@ -28,6 +28,7 @@ mod stat_grid;
 mod synced_input;
 mod timeline;
 mod today;
+mod today_screen;
 mod unclassified;
 mod week;
 mod week_screen;
@@ -36,7 +37,7 @@ use std::{fmt, rc::Rc};
 
 use rules_screen::RulesScreen;
 use settings_screen::SettingsScreen;
-use synced_input::SyncedInput;
+use today_screen::TodayScreen;
 use week_screen::WeekScreen;
 
 use gpui_kit::{
@@ -55,7 +56,7 @@ use super::{
 use crate::{
     format::{Formatter, Msg},
     layout::{NavLayout, PanelPlacement, PanelState, ShellLayout},
-    model::{Day, DaySource, Details, DetailsSubject, RankingKind, SegmentId, TimeOfDay},
+    model::{Day, DaySource, Details, DetailsSubject, SegmentId, TimeOfDay},
     text_scale::{LiveTextScale, TextScaleChange},
     timeline_scale::{ScaleFactor, View},
 };
@@ -288,18 +289,13 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     component_gallery: bool,
     templates_gallery: bool,
     preview_scroll: Option<ScrollHandle>,
-    calendar: Option<calendar::CalendarMonth>,
-    day: Day,
+    today_screen: TodayScreen,
     formatter: Formatter,
     tokens: Rc<Tokens>,
     page: Page,
     /// The navigation the user chose; the layout may show the rail instead (07 section 2).
     nav: NavLayout,
-    details: Option<OpenDetails>,
-    detail_generation: crate::link::DetailGeneration,
     text_scale: LiveTextScale,
-    /// Scroll position of the details panel, kept across beside and overlay placement.
-    details_scroll: ScrollHandle,
     settings_screen: SettingsScreen,
     /// The placement the previous frame used, to notice when the panel starts to float.
     placement: PanelPlacement,
@@ -313,23 +309,6 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     selfreg: crate::model::selfreg::SelfRegPage,
     selfreg_view: selfreg::View,
     adjudication: adjudicate_panel::Adjudication,
-    annotation_editor: crate::model::AnnotationEditor,
-    annotation_inputs: SyncedInput<annotation_editor::AnnotationInputs>,
-    ranking: RankingKind,
-    lanes: LaneMode,
-    range: RangeChoice,
-    hover: Option<Hover>,
-    plot_origin_x: Option<f32>,
-    plot_origin_y: Option<Pixels>,
-    plot_width: Option<f32>,
-    drag_mode: timeline::TimelineDragMode,
-    pan: Option<timeline::PanGesture>,
-    range_select: Option<crate::timeline_scale::RangeSelectGesture>,
-    segment_menu: Option<timeline::SegmentContextMenu>,
-    today_menu: Option<today::TodayMenu>,
-    delete_related: Option<details_more::DeleteRelated>,
-    selected_range: Option<crate::link::UtcRange>,
-    selection_inputs: Option<timeline::SelectionInputs>,
 }
 
 impl AppShell {
@@ -339,7 +318,7 @@ impl AppShell {
                 .live
                 .as_ref()
                 .map_or_else(Default::default, |live| live.generation),
-            details: self.detail_generation,
+            details: self.today_screen.detail_generation,
         }
     }
     pub(crate) fn resume_queries(&mut self, previous: QueryGenerations) {
@@ -347,7 +326,7 @@ impl AppShell {
         if let Some(live) = &mut self.live {
             live.generation = next.day;
         }
-        self.detail_generation = next.details;
+        self.today_screen.detail_generation = next.details;
     }
     /// Builds the shell from its initial state; re-reads the text size whenever `window` is
     /// activated, since Windows has no notification the window can rely on while in the background.
@@ -357,9 +336,6 @@ impl AppShell {
             this.refresh_text_scale(cx);
         })
         .detach();
-        let details = init
-            .details
-            .and_then(|subject| open_details(&init.day, subject));
         Self {
             app_icons: Default::default(),
             live: None,
@@ -368,16 +344,12 @@ impl AppShell {
             component_gallery: false,
             templates_gallery: false,
             preview_scroll: None,
-            calendar: None,
-            day: init.day,
+            today_screen: TodayScreen::new(init.day, init.details, init.range),
             formatter: init.formatter,
             tokens: init.tokens,
             page: init.page,
             nav: NavLayout::Expanded,
-            details,
-            detail_generation: crate::link::DetailGeneration::default(),
             text_scale: init.text_scale,
-            details_scroll: ScrollHandle::new(),
             settings_screen: SettingsScreen::new(),
             placement: PanelPlacement::Closed,
             panel_focus: cx.focus_handle(),
@@ -388,23 +360,6 @@ impl AppShell {
             selfreg: Default::default(),
             selfreg_view: Default::default(),
             adjudication: Default::default(),
-            annotation_editor: crate::model::AnnotationEditor::new(),
-            annotation_inputs: Default::default(),
-            ranking: RankingKind::default(),
-            lanes: LaneMode::Swimlanes,
-            range: init.range,
-            hover: None,
-            plot_origin_x: None,
-            plot_origin_y: None,
-            plot_width: None,
-            drag_mode: timeline::TimelineDragMode::default(),
-            pan: None,
-            range_select: None,
-            segment_menu: None,
-            today_menu: None,
-            delete_related: None,
-            selected_range: None,
-            selection_inputs: None,
         }
     }
 
@@ -414,22 +369,10 @@ impl AppShell {
         expect(dead_code, reason = "used by preview fixtures and their model tests")
     )]
     pub(crate) fn show_tooltip(&mut self, segment: SegmentId, position: Point<Pixels>) {
-        self.hover = Some(Hover {
+        self.today_screen.hover = Some(Hover {
             target: HoverTarget::Segment(segment),
             position,
         });
-    }
-
-    /// The subject of the open details sidebar.
-    fn details_subject(&self) -> Option<DetailsSubject> {
-        self.details
-            .as_ref()
-            .and_then(|details| match &details.content {
-                PanelContent::Fixture(_) => Some(details.subject),
-                PanelContent::Live(panel) => (self.day.detail_request(details.subject).as_ref()
-                    == Some(&panel.request))
-                .then_some(details.subject),
-            })
     }
 
     /// The layout of a window `window` wide with the current navigation choice and panel.
@@ -456,17 +399,18 @@ impl AppShell {
     }
 
     fn select(&mut self, subject: DetailsSubject, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.day.source(), DaySource::Live(_)) {
+        if matches!(self.today_screen.day.source(), DaySource::Live(_)) {
             self.select_live_details(subject, cx);
         } else {
-            self.details = open_details(&self.day, subject);
+            self.today_screen.details = open_details(&self.today_screen.day, subject);
         }
         let _ = self
+            .today_screen
             .annotation_editor
             .select_tab(crate::model::TodayPanelTab::Details);
-        self.hover = None;
-        self.segment_menu = None;
-        if self.details.is_some() {
+        self.today_screen.hover = None;
+        self.today_screen.segment_menu = None;
+        if self.today_screen.details.is_some() {
             window.focus(&self.panel_focus, cx);
         }
         cx.notify();
@@ -535,14 +479,14 @@ impl AppShell {
                 self.close_source_dialog(cx);
             }
             self.page = page;
-            self.hover = None;
-            self.pan = None;
-            self.range_select = None;
-            self.segment_menu = None;
+            self.today_screen.hover = None;
+            self.today_screen.pan = None;
+            self.today_screen.range_select = None;
+            self.today_screen.segment_menu = None;
             self.settings_screen.settings_calendar = None;
             self.settings_screen.settings_index_open = false;
             self.cancel_details(cx);
-            self.annotation_editor.close_panel();
+            self.today_screen.annotation_editor.close_panel();
             if page == Page::Rules {
                 self.open_rules_page(cx);
             }
@@ -563,15 +507,13 @@ impl AppShell {
     }
 
     fn set_hover(&mut self, target: HoverTarget, position: Point<Pixels>, cx: &mut Context<Self>) {
-        if self.hover.map(|hover| hover.target) != Some(target) {
-            self.hover = Some(Hover { target, position });
+        if self.today_screen.set_hover(target, position) {
             cx.notify();
         }
     }
 
     fn clear_hover(&mut self, target: HoverTarget, cx: &mut Context<Self>) {
-        if self.hover.map(|hover| hover.target) == Some(target) {
-            self.hover = None;
+        if self.today_screen.clear_hover(target) {
             cx.notify();
         }
     }
@@ -651,8 +593,9 @@ impl Render for AppShell {
                 .into_any_element(),
         };
         let measure = TextMeasure::new(window, ui, font_family.clone());
-        let suppress_tooltip = self.segment_menu.is_some()
+        let suppress_tooltip = self.today_screen.segment_menu.is_some()
             || self
+                .today_screen
                 .range_select
                 .is_some_and(crate::timeline_scale::RangeSelectGesture::is_dragging);
         let tooltip = match (self.page, layout.panel, suppress_tooltip) {
@@ -693,19 +636,23 @@ impl Render for AppShell {
             self.render_policy_panel(&ui, layout.panel, cx)
         } else if self.adjudication_open() {
             Some(self.render_adjudicate_panel(&ui, layout.panel, cx))
-        } else if self.annotation_editor.is_panel_open()
-            && self.annotation_editor.active_tab() == crate::model::TodayPanelTab::Annotations
+        } else if self.today_screen.annotation_editor.is_panel_open()
+            && self.today_screen.annotation_editor.active_tab()
+                == crate::model::TodayPanelTab::Annotations
         {
             Some(self.render_annotations_panel(&ui, layout.panel, cx))
         } else {
-            self.details.as_ref().map(|details| match &details.content {
-                PanelContent::Fixture(content) => {
-                    self.render_details(&ui, &measure, content, layout.panel, cx)
-                }
-                PanelContent::Live(panel) => {
-                    self.render_live_details(&ui, &measure, panel, layout.panel, cx)
-                }
-            })
+            self.today_screen
+                .details
+                .as_ref()
+                .map(|details| match &details.content {
+                    PanelContent::Fixture(content) => {
+                        self.render_details(&ui, &measure, content, layout.panel, cx)
+                    }
+                    PanelContent::Live(panel) => {
+                        self.render_live_details(&ui, &measure, panel, layout.panel, cx)
+                    }
+                })
         };
         let panel = if source_panel {
             self.render_source_dialog(&ui, layout.panel, window, cx)
@@ -781,7 +728,7 @@ impl Render for AppShell {
                         cx.stop_propagation();
                         return;
                     }
-                    if this.calendar.take().is_some() {
+                    if this.today_screen.calendar.take().is_some() {
                         cx.notify();
                         cx.stop_propagation();
                         return;

@@ -9,7 +9,7 @@ use crate::{
     layout::PanelPlacement,
     link::{DetailData, DetailGeneration, DetailRequest, DetailTarget, LoadDataError},
     model::{
-        CategoryColor, DetailsSubject, LoadProgress, QueryProgress, RankLabel,
+        CategoryColor, DetailsSubject, LoadProgress, QueryProgress,
         live_details::{CategoryDisplay, LiveDetails},
     },
 };
@@ -85,92 +85,23 @@ impl LivePanel {
 }
 impl AppShell {
     pub(super) fn cancel_details(&mut self, cx: &mut Context<Self>) {
-        if self.details.take().is_some() {
+        if self.today_screen.details.take().is_some() {
             self.send_detail_intent(None, cx);
         }
     }
 
     pub(super) fn select_live_details(&mut self, subject: DetailsSubject, cx: &mut Context<Self>) {
-        let Some(request) = self.day.detail_request(subject) else {
-            return;
-        };
-        let (heading, subtitle) = match subject {
-            DetailsSubject::App(app) => {
-                let info = self.day.app(app);
-                (
-                    PanelHeading::Text(info.name.clone()),
-                    (!info.exe.is_empty()).then(|| info.exe.clone()),
-                )
-            }
-            DetailsSubject::Segment(id) => match self.day.segment(id) {
-                Some(segment) => {
-                    let info = self.day.app(segment.app);
-                    (
-                        PanelHeading::Text(info.name.clone()),
-                        (!info.exe.is_empty()).then(|| info.exe.clone()),
-                    )
-                }
-                None => (PanelHeading::Intervals, None),
-            },
-            DetailsSubject::MainBlock(_) => (PanelHeading::Intervals, None),
-            DetailsSubject::Document(id) => match self.day.live_document(id) {
-                Some(doc) => {
-                    let heading = match &doc.label {
-                        RankLabel::Visible(name) => PanelHeading::Text(name.clone()),
-                        RankLabel::HiddenDocument
-                        | RankLabel::BrowserInternal
-                        | RankLabel::LocalFile => PanelHeading::HiddenDocument,
-                    };
-                    let mut parts = Vec::new();
-                    if let Some(project) = &doc.project {
-                        parts.push(project.as_str());
-                    }
-                    if let Some(profile) = &doc.profile {
-                        parts.push(profile.as_str());
-                    }
-                    if let Some(app_name) = &doc.app_name {
-                        parts.push(app_name.as_str());
-                    }
-                    if let Some(app_exe) = &doc.app_exe
-                        && doc.app_name.as_deref() != Some(app_exe.as_str())
-                    {
-                        parts.push(app_exe.as_str());
-                    }
-                    let subtitle = (!parts.is_empty()).then(|| parts.join(" · "));
-                    (heading, subtitle)
-                }
-                None => (PanelHeading::HiddenDocument, None),
-            },
-        };
-        let color = match subject {
-            DetailsSubject::Segment(id) => self
-                .day
-                .segment(id)
-                .map(|segment| self.day.category(segment.category).color),
-            DetailsSubject::App(_) | DetailsSubject::MainBlock(_) | DetailsSubject::Document(_) => {
-                None
-            }
-        };
-        let intent = request.clone();
-        self.details = Some(OpenDetails {
-            subject,
-            content: PanelContent::Live(LivePanel {
-                request,
-                heading,
-                subtitle,
-                color,
-                phase: DetailPhase::Loading(LoadProgress::Waiting),
-            }),
-        });
-        self.send_detail_intent(Some(intent), cx);
+        if let Some(request) = self.today_screen.open_live_details(subject) {
+            self.send_detail_intent(Some(request), cx);
+        }
     }
     pub(super) fn send_detail_intent(
         &mut self,
         request: Option<DetailRequest>,
         cx: &mut Context<Self>,
     ) {
-        self.detail_generation = self.detail_generation.next();
-        let generation = self.detail_generation;
+        self.today_screen.detail_generation = self.today_screen.detail_generation.next();
+        let generation = self.today_screen.detail_generation;
         let Some(live) = &self.live else {
             return;
         };
@@ -185,15 +116,7 @@ impl AppShell {
         .detach();
     }
     pub(crate) fn detail_loading(&mut self, generation: DetailGeneration, cx: &mut Context<Self>) {
-        if let Some(OpenDetails {
-            content: PanelContent::Live(panel),
-            ..
-        }) = &mut self.details
-            && panel
-                .phase
-                .apply_loading(self.detail_generation, generation)
-                == DetailUpdate::Applied
-        {
+        if self.today_screen.apply_detail_loading(generation) {
             cx.notify();
         }
     }
@@ -203,15 +126,9 @@ impl AppShell {
         progress: QueryProgress,
         cx: &mut Context<Self>,
     ) {
-        let Some(OpenDetails {
-            content: PanelContent::Live(panel),
-            ..
-        }) = &mut self.details
-        else {
-            return;
-        };
-        if panel.apply_progress(self.detail_generation, generation, progress)
-            == DetailUpdate::Applied
+        if self
+            .today_screen
+            .apply_detail_progress(generation, progress)
         {
             cx.notify();
         }
@@ -222,14 +139,7 @@ impl AppShell {
         result: Result<DetailData, LoadDataError>,
         cx: &mut Context<Self>,
     ) {
-        let Some(OpenDetails {
-            content: PanelContent::Live(panel),
-            ..
-        }) = &mut self.details
-        else {
-            return;
-        };
-        if panel.apply_loaded(self.detail_generation, generation, result) == DetailUpdate::Applied {
+        if self.today_screen.apply_detail_loaded(generation, result) {
             cx.notify();
         }
     }
@@ -237,7 +147,7 @@ impl AppShell {
         let Some(OpenDetails {
             content: PanelContent::Live(panel),
             ..
-        }) = &mut self.details
+        }) = &mut self.today_screen.details
         else {
             return;
         };
@@ -347,7 +257,7 @@ impl AppShell {
         );
         let content = ui
             .panel_content("details-scroll")
-            .track_scroll(&self.details_scroll)
+            .track_scroll(&self.today_screen.details_scroll)
             .child(body);
         ui.panel(
             "details-panel",
