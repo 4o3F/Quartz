@@ -46,6 +46,24 @@ pub(crate) fn bad(_: impl std::fmt::Debug) -> wire::ProtocolError {
 pub(crate) fn json(value: impl serde::Serialize) -> Result<Value, wire::ProtocolError> {
     serde_json::to_value(value).map_err(internal)
 }
+pub(crate) fn read_snapshot(
+    store: &mut Store,
+    snapshot: Option<&Snapshot>,
+    context: &ctdp::Context,
+    instance_id: wire::InstanceId,
+) -> Result<wire::SelfregSnapshot, wire::ProtocolError> {
+    let mut summary = view::summary(snapshot, context, instance_id)?;
+    if snapshot.is_none() {
+        summary.version = wire::SelfregVersion(
+            store
+                .with_selfreg_writer(storage::last_event_id)
+                .map_err(internal)?
+                .try_into()
+                .map_err(internal)?,
+        );
+    }
+    Ok(summary)
+}
 impl ReadRequest {
     pub(crate) fn decode(op: wire::Op, body: Value) -> Result<Self, wire::ProtocolError> {
         use wire::Op;
@@ -70,17 +88,7 @@ impl ReadRequest {
         context: &ctdp::Context,
     ) -> Result<Value, wire::ProtocolError> {
         if let Self::Snapshot(instance_id) = self {
-            let mut summary = view::summary(snapshot.as_deref(), context, instance_id)?;
-            if snapshot.is_none() {
-                summary.version = wire::SelfregVersion(
-                    store
-                        .with_selfreg_writer(storage::last_event_id)
-                        .map_err(internal)?
-                        .try_into()
-                        .map_err(internal)?,
-                );
-            }
-            return json(summary);
+            return read_snapshot(store, snapshot.as_deref(), context, instance_id).and_then(json);
         }
         let snapshot = snapshot.ok_or_else(|| error(wire::ErrorKind::SelfregDisabled))?;
         let version = view::version(&snapshot)?;

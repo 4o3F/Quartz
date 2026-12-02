@@ -1492,13 +1492,10 @@ mod tests {
             event_uuid: "00000000-0000-4000-8000-000000000002".parse().expect("id"),
             version: quartz_protocol::SelfregVersion(4),
         };
-        connection.deliver_control_body(ControlBody {
-            op: ControlOp::UiShow,
-            fields: serde_json::Map::from_iter([(
-                "selfreg_review".into(),
-                serde_json::to_value(&review).expect("review"),
-            )]),
-        });
+        connection.deliver_control_body(
+            ControlBody::with_selfreg_review(ControlOp::UiShow, review.clone())
+                .expect("review control"),
+        );
         let length = tokio::time::timeout(TEST_BARRIER_TIMEOUT, read.read_u32_le())
             .await
             .expect("frame deadline")
@@ -1506,10 +1503,9 @@ mod tests {
         let mut bytes = vec![0; usize::try_from(length).expect("length")];
         read.read_exact(&mut bytes).await.expect("body");
         let value: serde_json::Value = serde_json::from_slice(&bytes).expect("event");
-        assert_eq!(
-            value.pointer("/body/selfreg_review"),
-            Some(&serde_json::to_value(review).expect("review"))
-        );
+        let body: ControlBody =
+            serde_json::from_value(value["body"].clone()).expect("control body");
+        assert_eq!(body.selfreg_review().expect("review target"), Some(review));
         writer.handle.close();
     }
 }

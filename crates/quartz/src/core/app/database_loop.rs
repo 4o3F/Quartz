@@ -699,21 +699,22 @@ impl DatabaseLoop {
                             .map(selfreg::Selfreg::snapshot)
                             .transpose()
                             .map_err(crate::ipc::selfreg::internal)?;
-                        let is_snapshot =
-                            matches!(&request, crate::ipc::selfreg::ReadRequest::Snapshot(_));
-                        let mut result = request.execute(&mut self.store, snapshot, &context)?;
-                        if is_snapshot {
-                            result["hotkey_status"] = serde_json::to_value(
-                                self.hotkey_status
-                                    .lock()
-                                    .expect("bounded hotkey status lock")
-                                    .clone(),
-                            )
-                            .map_err(crate::ipc::selfreg::internal)?;
-                            result["toast_feedback"] = serde_json::to_value(self.toast_feedback)
-                                .map_err(crate::ipc::selfreg::internal)?;
+                        if let crate::ipc::selfreg::ReadRequest::Snapshot(instance_id) = request {
+                            let mut response = crate::ipc::selfreg::read_snapshot(
+                                &mut self.store,
+                                snapshot.as_deref(),
+                                &context,
+                                instance_id,
+                            )?;
+                            response.hotkey_status = self
+                                .hotkey_status
+                                .lock()
+                                .expect("bounded hotkey status lock")
+                                .clone();
+                            response.toast_feedback = self.toast_feedback;
+                            return crate::ipc::selfreg::json(response);
                         }
-                        Ok(result)
+                        request.execute(&mut self.store, snapshot, &context)
                     });
                 let _ = reply.send(result);
                 Ok((

@@ -2,6 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::SelfregOpenReview;
+
+const SELFREG_REVIEW_KEY: &str = "selfreg_review";
+
 /// Permission families matching operation prefixes in 04 §5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OpFamily {
@@ -418,4 +422,24 @@ pub struct ControlBody {
     /// Operation-specific fields at the same object level as `op`.
     #[serde(flatten)]
     pub fields: serde_json::Map<String, serde_json::Value>,
+}
+
+impl ControlBody {
+    pub fn with_selfreg_review(
+        op: ControlOp,
+        review: SelfregOpenReview,
+    ) -> Result<Self, serde_json::Error> {
+        let value = serde_json::to_value(review)?;
+        Ok(Self {
+            op,
+            fields: serde_json::Map::from_iter([(SELFREG_REVIEW_KEY.to_owned(), value)]),
+        })
+    }
+
+    pub fn selfreg_review(&self) -> Result<Option<SelfregOpenReview>, serde_json::Error> {
+        self.fields
+            .get(SELFREG_REVIEW_KEY)
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+    }
 }

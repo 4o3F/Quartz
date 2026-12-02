@@ -91,9 +91,9 @@ pub(super) fn decode_control(
     if matches!(
         body.op,
         wire::ControlOp::UiShow | wire::ControlOp::UiActivate
-    ) && let Some(review) = body.fields.get("selfreg_review")
+    ) && let Some(review) = body.selfreg_review()?
     {
-        return serde_json::from_value(review.clone()).map(super::LinkEvent::OpenReview);
+        return Ok(super::LinkEvent::OpenReview(review));
     }
     Ok(super::LinkEvent::Control(body.op))
 }
@@ -186,28 +186,20 @@ mod tests {
             event_uuid: "00000000-0000-4000-8000-000000000002".parse().expect("id"),
             version: wire::SelfregVersion(4),
         };
-        let event = decode_control(wire::ControlBody {
-            op: wire::ControlOp::UiShow,
-            fields: serde_json::Map::from_iter([(
-                "selfreg_review".into(),
-                serde_json::to_value(&review).expect("review"),
-            )]),
-        })
+        let event = decode_control(
+            wire::ControlBody::with_selfreg_review(wire::ControlOp::UiShow, review.clone())
+                .expect("review control"),
+        )
         .expect("event");
         assert_eq!(event.window_action(), super::super::WindowAction::Activate);
         let mut gate = crate::prewarm::PrewarmGate::Hidden;
         assert_eq!(gate.receive(&event), crate::prewarm::PrewarmAction::Open);
         assert!(matches!(event,super::super::LinkEvent::OpenReview(target) if target==review));
-        assert!(
-            decode_control(wire::ControlBody {
-                op: wire::ControlOp::UiShow,
-                fields: serde_json::Map::from_iter([(
-                    "selfreg_review".into(),
-                    serde_json::json!({"kind":"pending","object":"invalid"})
-                )])
-            })
-            .is_err()
-        );
+        let mut invalid = wire::ControlBody::with_selfreg_review(wire::ControlOp::UiShow, review)
+            .expect("review control");
+        *invalid.fields.values_mut().next().expect("review payload") =
+            serde_json::json!({"kind":"pending","object":"invalid"});
+        assert!(decode_control(invalid).is_err());
     }
     #[test]
     fn subscription_snapshot_is_typed_and_does_not_activate_the_window() {

@@ -189,15 +189,9 @@ impl CoreRuntime {
         review: quartz_protocol::SelfregOpenReview,
     ) {
         if let Some(pipe) = &self.pipe
-            && let Ok(value) = serde_json::to_value(review)
+            && let Ok(body) = quartz_protocol::ControlBody::with_selfreg_review(op, review)
         {
-            pipe.target_control_body(
-                connection,
-                quartz_protocol::ControlBody {
-                    op,
-                    fields: serde_json::Map::from_iter([("selfreg_review".to_owned(), value)]),
-                },
-            );
+            pipe.target_control_body(connection, body);
         }
     }
     pub(crate) fn start(
@@ -400,7 +394,7 @@ impl Drop for CoreRuntime {
 mod tests {
     use super::*;
     use crate::ipc::registry::ConnectionId;
-    use quartz_protocol::{ControlBody, ControlOp, SelfregOpenReview};
+    use quartz_protocol::{ControlBody, ControlOp};
     use std::sync::Mutex;
 
     type RecordedControls = Arc<Mutex<Vec<(ConnectionId, ControlBody)>>>;
@@ -452,10 +446,12 @@ mod tests {
         };
         let connection = ConnectionId::for_test(7);
         for expected in &controls {
-            let op: ControlOp = serde_json::from_value(expected["op"].clone()).expect("control op");
-            let review: SelfregOpenReview =
-                serde_json::from_value(expected["selfreg_review"].clone()).expect("review target");
-            runtime.target_ui_review(connection, op, review);
+            let body: ControlBody = serde_json::from_value(expected.clone()).expect("control body");
+            let review = body
+                .selfreg_review()
+                .expect("review target")
+                .expect("review");
+            runtime.target_ui_review(connection, body.op, review);
         }
         let recorded = recorded.lock().expect("recorded controls");
         assert_eq!(recorded.len(), controls.len());
