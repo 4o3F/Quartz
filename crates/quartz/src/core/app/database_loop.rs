@@ -1,6 +1,9 @@
 //! Database actor; each continuation requires observable flush progress.
 
-use super::database::selfreg_runtime::SelfregRuntime;
+use super::database::{
+    capture_commit::CaptureCommitCoordinator, maintenance::MaintenanceScheduler,
+    selfreg_runtime::SelfregRuntime,
+};
 use super::{
     COMMIT_HEADROOM, DatabaseCommand, Feedback, MainCommand, MainPort, SendDuringShutdown,
     SendMainCommandError,
@@ -8,8 +11,8 @@ use super::{
 use crate::{
     core::sources::{ClockReader, ReadClockError},
     persistence::{
-        CheckpointCollection, FlushProgress, FlushWritesError, Persistence, PersistenceOutcome,
-        PersistenceResult, PersistenceState, QueueShutdown,
+        CheckpointCollection, FlushWritesError, Persistence, PersistenceOutcome, PersistenceResult,
+        PersistenceState, QueueShutdown,
     },
     rules::registry::{RegistryResult, RegistryShell, RunRegistryCommandError},
     store::Store,
@@ -89,13 +92,6 @@ impl From<SendMainCommandError> for ShutdownDatabaseError {
     }
 }
 
-/// Tracks whether the one-shot startup title-retention purge has executed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum StartupPurge {
-    Pending,
-    Done,
-}
-
 pub(super) struct DatabaseLoop {
     pub deadline_requests: Receiver<Vec<super::deadlines::ProtocolDeadline>>,
     pub selfreg: SelfregRuntime,
@@ -104,16 +100,13 @@ pub(super) struct DatabaseLoop {
     pub runner: crate::query::runner::QueryRunner,
     pub store: Store,
     pub registry: RegistryShell,
-    pub persistence: Persistence,
-    pub writes: Receiver<DatabaseCommand>,
+    pub capture: CaptureCommitCoordinator,
     pub user_writes: Receiver<crate::persistence::dispatch::WriteCommand>,
     pub queries: Receiver<crate::query::dispatch::QueryCommand>,
     pub versions: crate::query::versions::VersionPublisher,
-    pub feedback: Sender<Feedback>,
     pub main: MainPort,
     pub clock: Arc<dyn ClockReader>,
-    pub startup_purge: StartupPurge,
-    pub title_purge_queued: Arc<std::sync::atomic::AtomicBool>,
+    pub maintenance: MaintenanceScheduler,
 }
 enum DatabaseInput {
     Deadlines(Vec<super::deadlines::ProtocolDeadline>),
@@ -132,22 +125,33 @@ enum DrainProgress {
     Waiting,
 }
 impl DatabaseLoop {
-    pub(in crate::core::app) fn selfreg_parts(
+    fn database_parts(
         &mut self,
-    ) -> (&mut SelfregRuntime, DatabaseContext<'_>) {
+    ) -> (
+        &mut SelfregRuntime,
+        &mut MaintenanceScheduler,
+        DatabaseContext<'_>,
+    ) {
         (
             &mut self.selfreg,
+            &mut self.maintenance,
             DatabaseContext {
                 store: &mut self.store,
                 registry: &mut self.registry,
-                persistence: &mut self.persistence,
+                persistence: &mut self.capture.persistence,
                 runner: &mut self.runner,
                 versions: &mut self.versions,
-                feedback: &self.feedback,
+                feedback: &self.capture.feedback,
                 main: &self.main,
                 clock: &self.clock,
             },
         )
+    }
+    pub(in crate::core::app) fn selfreg_parts(
+        &mut self,
+    ) -> (&mut SelfregRuntime, DatabaseContext<'_>) {
+        let (selfreg, _, database) = self.database_parts();
+        (selfreg, database)
     }
     pub(in crate::core::app) fn deadline_commands(
         &mut self,
@@ -177,23 +181,17 @@ impl DatabaseLoop {
     }
     fn publish(&mut self, result: PersistenceResult) -> Result<(), RunDatabaseLoopError> {
         let (selfreg, mut database) = self.selfreg_parts();
-        database.publish(selfreg, result)
+        CaptureCommitCoordinator::publish(selfreg, &mut database, result)
     }
     fn flush_and_publish(&mut self, now: Timestamp) -> Result<(), RunDatabaseLoopError> {
         let (selfreg, mut database) = self.selfreg_parts();
         database.flush_and_publish(selfreg, now)
     }
-    fn checkpoint_collection(&self) -> CheckpointCollection {
-        checkpoint_collection()
-    }
     fn now(&self) -> Result<Timestamp, ReadClockError> {
         self.clock.read()
     }
     fn wait_duration(&self, deadline: MonoInstant) -> Result<Duration, RunDatabaseLoopError> {
-        wait_duration(self.clock.as_ref(), &self.persistence, deadline)
-    }
-    fn trace_commit_latency(&self, result: &PersistenceResult) {
-        trace_commit_latency(self.clock.as_ref(), result)
+        wait_duration(self.clock.as_ref(), &self.capture.persistence, deadline)
     }
 
     fn version_command(
@@ -217,24 +215,24 @@ impl DatabaseLoop {
         Ok(())
     }
     pub(super) fn run(&mut self) -> Result<(), RunDatabaseLoopError> {
-        if let Some(request) = self.persistence.writer().shutdown() {
+        if let Some(request) = self.capture.persistence.writer().shutdown() {
             return self.shutdown(request);
         }
         self.sync_selfreg()?;
         loop {
-            if let Some(request) = self.persistence.writer().shutdown() {
+            if let Some(request) = self.capture.persistence.writer().shutdown() {
                 return self.shutdown(request);
             }
             if let DrainProgress::Drained = self.drain_ready()? {
                 continue;
             }
-            if let Ok(command) = self.writes.try_recv() {
+            if let Ok(command) = self.capture.writes.try_recv() {
                 if let DatabaseProgress::Ended = self.handle_command(Some(command))? {
                     return Ok(());
                 }
                 continue;
             }
-            if let Some(deadline) = self.persistence.next_deadline()
+            if let Some(deadline) = self.capture.persistence.next_deadline()
                 && self.wait_duration(deadline)?.is_zero()
             {
                 if let DatabaseProgress::Ended = self.handle_command(None)? {
@@ -264,11 +262,11 @@ impl DatabaseLoop {
                     .map_err(|source| RunDatabaseLoopError::Query { source })?;
                 continue;
             }
-            if self.startup_purge == StartupPurge::Pending
-                && self.persistence.state() == PersistenceState::Ready
-            {
-                self.startup_purge = StartupPurge::Done;
-                self.run_startup_title_purge()?;
+            let startup_purged = {
+                let (selfreg, maintenance, mut database) = self.database_parts();
+                maintenance.run_startup_if_ready(selfreg, &mut database)?
+            };
+            if startup_purged {
                 continue;
             }
             match self.wait_for_input()? {
@@ -299,37 +297,34 @@ impl DatabaseLoop {
         }
     }
     fn drain_ready(&mut self) -> Result<DrainProgress, RunDatabaseLoopError> {
-        if matches!(self.persistence.state(), PersistenceState::Ready) {
+        if matches!(self.capture.persistence.state(), PersistenceState::Ready) {
             return Ok(DrainProgress::Waiting);
         }
         let now = self
             .now()
             .map_err(|source| RunDatabaseLoopError::Clock { source })?;
-        if !self.persistence.is_due(now) {
+        if !self.capture.persistence.is_due(now) {
             return Ok(DrainProgress::Waiting);
         }
         self.flush_and_publish(now)?;
         Ok(
-            if matches!(self.persistence.state(), PersistenceState::Failed { .. }) {
+            if matches!(
+                self.capture.persistence.state(),
+                PersistenceState::Failed { .. }
+            ) {
                 DrainProgress::Waiting
             } else {
                 DrainProgress::Drained
             },
         )
     }
-    fn ensure_progress(result: &PersistenceResult) -> Result<(), FlushWritesError> {
-        match (result.state(), result.progress) {
-            (PersistenceState::Buffered { .. }, FlushProgress::None) => Err(FlushWritesError),
-            _ => Ok(()),
-        }
-    }
     fn wait_for_input(&self) -> Result<DatabaseInput, RunDatabaseLoopError> {
-        let wait = match self.persistence.next_deadline() {
+        let wait = match self.capture.persistence.next_deadline() {
             Some(deadline) => self.wait_duration(deadline)?,
             None => Duration::MAX,
         };
         crossbeam_channel::select_biased! {
-            recv(self.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
+            recv(self.capture.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.user_writes) -> command => command.map(DatabaseInput::UserWrite).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.versions.requests) -> command => command.map(DatabaseInput::Versions).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.deadline_requests) -> deadlines => deadlines.map(DatabaseInput::Deadlines).map_err(|_| RunDatabaseLoopError::Receive),
@@ -339,12 +334,12 @@ impl DatabaseLoop {
         }
     }
     fn wait_for_writes(&self) -> Result<DatabaseInput, RunDatabaseLoopError> {
-        let wait = match self.persistence.next_deadline() {
+        let wait = match self.capture.persistence.next_deadline() {
             Some(deadline) => self.wait_duration(deadline)?,
             None => Duration::MAX,
         };
         crossbeam_channel::select_biased! {
-            recv(self.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
+            recv(self.capture.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.user_writes) -> command => command.map(DatabaseInput::UserWrite).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.versions.requests) -> command => command.map(DatabaseInput::Versions).map_err(|_| RunDatabaseLoopError::Receive),
             recv(self.deadline_requests) -> deadlines => deadlines.map(DatabaseInput::Deadlines).map_err(|_| RunDatabaseLoopError::Receive),
@@ -356,7 +351,7 @@ impl DatabaseLoop {
         &mut self,
         command: Option<DatabaseCommand>,
     ) -> Result<DatabaseProgress, RunDatabaseLoopError> {
-        if let Some(request) = self.persistence.writer().shutdown() {
+        if let Some(request) = self.capture.persistence.writer().shutdown() {
             self.shutdown(request)?;
             return Ok(DatabaseProgress::Ended);
         }
@@ -365,12 +360,10 @@ impl DatabaseLoop {
                 let now = self
                     .now()
                     .map_err(|source| RunDatabaseLoopError::Clock { source })?;
-                let checkpoints = self.checkpoint_collection();
-                if self.persistence.is_due(now) {
-                    let result = self
-                        .persistence
-                        .flush_with_clock(&mut self.store, now, checkpoints, || self.clock.read())
-                        .map_err(|source| RunDatabaseLoopError::Clock { source })?;
+                if let Some(result) =
+                    self.capture
+                        .flush_due(&mut self.store, self.clock.as_ref(), now)?
+                {
                     self.publish(result)?;
                 }
             }
@@ -390,17 +383,14 @@ impl DatabaseLoop {
         &mut self,
         command: crate::persistence::dispatch::WriteCommand,
     ) -> Result<(), RunDatabaseLoopError> {
-        if matches!(
-            command.request,
-            crate::persistence::dispatch::WriteRequest::PurgeExpiredTitles
-        ) {
-            self.title_purge_queued
-                .store(false, std::sync::atomic::Ordering::Release);
-        }
+        self.maintenance.on_write(&command.request);
         // Commit queued capture prefixes, checking shutdown between transactions.
         loop {
-            if self.persistence.writer().shutdown().is_some()
-                || matches!(self.persistence.state(), PersistenceState::Failed { .. })
+            if self.capture.persistence.writer().shutdown().is_some()
+                || matches!(
+                    self.capture.persistence.state(),
+                    PersistenceState::Failed { .. }
+                )
             {
                 let _ = command.reply.send(Err(quartz_protocol::ProtocolError::new(
                     quartz_protocol::ErrorKind::Busy,
@@ -410,7 +400,7 @@ impl DatabaseLoop {
                 }
                 return Ok(());
             }
-            if self.persistence.state() == PersistenceState::Ready {
+            if self.capture.persistence.state() == PersistenceState::Ready {
                 break;
             }
             let now = self
@@ -421,7 +411,7 @@ impl DatabaseLoop {
         // Finish any active read snapshot before VACUUM or WAL truncation runs on the writer.
         if command.request.requires_idle_reader() {
             while self.runner.is_running() {
-                if self.persistence.writer().shutdown().is_some() {
+                if self.capture.persistence.writer().shutdown().is_some() {
                     let _ = command.reply.send(Err(quartz_protocol::ProtocolError::new(
                         quartz_protocol::ErrorKind::Busy,
                     )));
@@ -462,9 +452,7 @@ impl DatabaseLoop {
                 Ok(crate::persistence::dispatch::WriteResponse::Rules(_))
             ) {
                 self.refresh_monitoring()?;
-                self.feedback
-                    .send(Feedback::RulesChanged)
-                    .map_err(|_| RunDatabaseLoopError::Feedback)?;
+                self.capture.rules_changed()?;
             }
         }
         if settings_changed
@@ -489,26 +477,6 @@ impl DatabaseLoop {
         }
         if settings_changed {
             self.sync_selfreg()?;
-        }
-        Ok(())
-    }
-    fn run_startup_title_purge(&mut self) -> Result<(), RunDatabaseLoopError> {
-        let now = match self.now() {
-            Ok(now) => now,
-            Err(error) => {
-                tracing::warn!(%error, "could not read clock for startup title retention purge");
-                return Ok(());
-            }
-        };
-        self.store.limit_write_wait(COMMIT_HEADROOM);
-        let result =
-            crate::persistence::data::purge_expired_titles_for_store(&mut self.store, now.utc);
-        self.store.limit_write_wait(Duration::MAX);
-        match result {
-            Ok(_) => self.publish_versions()?,
-            Err(error) => {
-                tracing::error!(%error, "startup title retention purge failed");
-            }
         }
         Ok(())
     }
@@ -548,9 +516,7 @@ impl DatabaseLoop {
         self.publish_versions()?;
         if result.as_ref().is_ok_and(|result| result.event.is_some()) {
             self.refresh_monitoring()?;
-            self.feedback
-                .send(Feedback::RulesChanged)
-                .map_err(|_| RunDatabaseLoopError::Feedback)?;
+            self.capture.rules_changed()?;
         }
         reply.send_during_shutdown(result);
         Ok(())
@@ -592,9 +558,14 @@ impl DatabaseLoop {
                 .map_err(|source| ShutdownDatabaseError::Time { source })?;
             self.store
                 .limit_write_wait(request.deadline.saturating_duration_since(Instant::now()));
-            let checkpoints = self.checkpoint_collection();
-            let result = flush(&mut self.persistence, &mut self.store, now, checkpoints)?;
-            Self::ensure_progress(&result)
+            let checkpoints = CaptureCommitCoordinator::checkpoint_collection();
+            let result = flush(
+                &mut self.capture.persistence,
+                &mut self.store,
+                now,
+                checkpoints,
+            )?;
+            CaptureCommitCoordinator::ensure_progress(&result)
                 .map_err(|source| ShutdownDatabaseError::Stalled { source })?;
             if let DatabaseProgress::Ended = self.settle_shutdown(result, request.deadline)? {
                 return Ok(());
@@ -606,7 +577,7 @@ impl DatabaseLoop {
         result: PersistenceResult,
         deadline: Instant,
     ) -> Result<DatabaseProgress, ShutdownDatabaseError> {
-        self.trace_commit_latency(&result);
+        CaptureCommitCoordinator::trace_commit_latency(self.clock.as_ref(), &result);
         self.main
             .send_during_shutdown(MainCommand::Persistence(result.state()));
         if Instant::now() >= deadline {
@@ -614,16 +585,7 @@ impl DatabaseLoop {
         }
         match result.outcome {
             PersistenceOutcome::Ready => {
-                self.feedback
-                    .send_deadline(Feedback::Ended, deadline)
-                    .map_err(|error| match error {
-                        crossbeam_channel::SendTimeoutError::Timeout(_) => {
-                            ShutdownDatabaseError::Deadline
-                        }
-                        crossbeam_channel::SendTimeoutError::Disconnected(_) => {
-                            ShutdownDatabaseError::Feedback
-                        }
-                    })?;
+                self.capture.acknowledge_shutdown(deadline)?;
                 Ok(DatabaseProgress::Ended)
             }
             PersistenceOutcome::Buffered { .. } => Ok(DatabaseProgress::Continue),
@@ -634,14 +596,6 @@ impl DatabaseLoop {
                 Err(ShutdownDatabaseError::RetainedWrites)
             }
         }
-    }
-}
-
-fn checkpoint_collection() -> CheckpointCollection {
-    if tracing::enabled!(tracing::Level::DEBUG) {
-        CheckpointCollection::Collect
-    } else {
-        CheckpointCollection::Skip
     }
 }
 
@@ -658,35 +612,6 @@ fn wait_duration(
         PersistenceState::Failed { .. } => remaining,
         _ => remaining.saturating_sub(COMMIT_HEADROOM),
     })
-}
-
-fn trace_commit_latency(clock: &dyn ClockReader, result: &PersistenceResult) {
-    if !tracing::enabled!(tracing::Level::DEBUG) || result.checkpoints.is_empty() {
-        return;
-    }
-    let committed = match clock.read() {
-        Ok(at) => at.mono,
-        Err(error) => {
-            tracing::debug!(%error, "could not sample capture commit clock");
-            return;
-        }
-    };
-    for point in &result.checkpoints {
-        match point.latency_at(committed) {
-            Ok(elapsed) => tracing::debug!(
-                run = point.run.get(),
-                batch = point.batch.get(),
-                output_to_commit_ms = %elapsed.as_millis(),
-                confirmed_mono_ms = point.at.mono.get(),
-                commit_by_mono_ms = point.commit_by_mono.get(),
-                committed_mono_ms = committed.get(),
-                "capture batch committed"
-            ),
-            Err(error) => {
-                tracing::debug!(%error, "could not measure capture commit latency")
-            }
-        }
-    }
 }
 
 pub(in crate::core::app) struct DatabaseContext<'database> {
@@ -723,47 +648,12 @@ impl DatabaseContext<'_> {
         }
         Ok(())
     }
-    pub(in crate::core::app) fn publish(
-        &mut self,
-        selfreg: &mut SelfregRuntime,
-        result: PersistenceResult,
-    ) -> Result<(), RunDatabaseLoopError> {
-        let advanced = selfreg.on_capture_committed(&result.feedback);
-        self.trace_commit_latency(&result);
-        self.publish_versions(selfreg)?;
-        if let Some(error) = result.failure() {
-            tracing::error!(%error, "capture write failed");
-        }
-        self.main.send(MainCommand::Persistence(result.state()))?;
-        if !result.feedback.is_empty() {
-            self.feedback
-                .send(Feedback::Events(result.feedback))
-                .map_err(|_| RunDatabaseLoopError::Feedback)?;
-        }
-        if advanced {
-            selfreg.release_monitors(self)?;
-        }
-        Ok(())
-    }
     pub(in crate::core::app) fn flush_and_publish(
         &mut self,
         selfreg: &mut SelfregRuntime,
         now: Timestamp,
     ) -> Result<(), RunDatabaseLoopError> {
-        let checkpoints = self.checkpoint_collection();
-        let result = self
-            .persistence
-            .flush_with_clock(self.store, now, checkpoints, || self.clock.read())
-            .map_err(|source| RunDatabaseLoopError::Clock { source })?;
-        DatabaseLoop::ensure_progress(&result)
-            .map_err(|source| RunDatabaseLoopError::Stalled { source })?;
-        self.publish(selfreg, result)
-    }
-    fn trace_commit_latency(&self, result: &PersistenceResult) {
-        trace_commit_latency(self.clock.as_ref(), result)
-    }
-    fn checkpoint_collection(&self) -> CheckpointCollection {
-        checkpoint_collection()
+        CaptureCommitCoordinator::flush_and_publish(selfreg, self, now)
     }
     pub(in crate::core::app) fn now(&self) -> Result<Timestamp, ReadClockError> {
         self.clock.read()
@@ -779,6 +669,7 @@ impl DatabaseContext<'_> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::persistence::FlushProgress;
     use crate::{
         core::app::{CONTROL_CAPACITY, SHUTDOWN_TIMEOUT},
         data_directory::DataDirectory,
@@ -1037,9 +928,10 @@ pub(super) mod tests {
         let mut started = CaptureCore::start(RunId::new(1), at(0)).expect("capture");
         let _ = fixture
             .database
+            .capture
             .persistence
             .accept(started.step.into_parts(RunId::new(1)), at(0));
-        let initial = fixture.database.persistence.flush(
+        let initial = fixture.database.capture.persistence.flush(
             &mut fixture.database.store,
             at(0),
             CheckpointCollection::Skip,
@@ -1055,9 +947,10 @@ pub(super) mod tests {
             .expect("session");
         let _ = fixture
             .database
+            .capture
             .persistence
             .accept(ready.into_parts(RunId::new(1)), at(0));
-        let initial = fixture.database.persistence.flush(
+        let initial = fixture.database.capture.persistence.flush(
             &mut fixture.database.store,
             at(0),
             CheckpointCollection::Skip,
@@ -1073,9 +966,10 @@ pub(super) mod tests {
             .expect("stopped boundary");
         let _ = fixture
             .database
+            .capture
             .persistence
             .accept(stopped.into_parts(RunId::new(1)), at(1));
-        fixture.database.writes = crossbeam_channel::never();
+        fixture.database.capture.writes = crossbeam_channel::never();
         let mut inspection = Inspection::open(fixture._directory.path());
         inspection.inject_write_failure();
         fixture.database.clock = Arc::new(TransactionClock {
@@ -1086,11 +980,11 @@ pub(super) mod tests {
             "failure must return to channel servicing"
         );
         assert_eq!(
-            fixture.database.persistence.next_deadline(),
+            fixture.database.capture.persistence.next_deadline(),
             Some(at(3100).mono)
         );
         assert!(
-            !fixture.database.persistence.is_due(at(3000)),
+            !fixture.database.capture.persistence.is_due(at(3000)),
             "no back-to-back failure retries"
         );
         let writes = crate::ipc::WriteChannel::new();
@@ -1612,9 +1506,7 @@ pub(super) mod tests {
                     versions,
                     store,
                     runner: Default::default(),
-                    persistence: opened.persistence,
-                    writes,
-                    feedback,
+                    capture: CaptureCommitCoordinator::new(opened.persistence, writes, feedback),
                     main: MainPort {
                         sender,
                         wake: Arc::new(|| {}),
@@ -1623,8 +1515,10 @@ pub(super) mod tests {
                         utc: UtcInstant::try_from(0).expect("UTC"),
                         mono: MonoInstant::from_millis(0),
                     })),
-                    startup_purge: StartupPurge::Done,
-                    title_purge_queued: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    maintenance: MaintenanceScheduler::new(
+                        super::super::database::maintenance::StartupPurge::Done,
+                        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    ),
                 },
                 _directory: directory,
                 _commands: commands,
@@ -1668,14 +1562,6 @@ pub(super) mod tests {
         });
         assert!(matches!(result, Err(ShutdownDatabaseError::Deadline)));
     }
-    #[test]
-    fn stalled_drain_cannot_continue_the_event_loop() {
-        assert!(DatabaseLoop::ensure_progress(&stalled_result()).is_err());
-        let mut committed = stalled_result();
-        committed.progress = FlushProgress::Committed { commands: 1 };
-        assert!(DatabaseLoop::ensure_progress(&committed).is_ok());
-    }
-
     #[test]
     fn commit_wait_reserves_headroom_and_never_waits_past_the_deadline() {
         let fixture = Fixture::new();
@@ -1721,10 +1607,11 @@ pub(super) mod tests {
         let started = CaptureCore::start(run, at).expect("capture");
         let _ = fixture
             .database
+            .capture
             .persistence
             .accept(started.step.into_parts(run), at);
         assert!(matches!(
-            fixture.database.persistence.state(),
+            fixture.database.capture.persistence.state(),
             PersistenceState::Buffered { .. }
         ));
         let channel = WriteChannel::new();
@@ -1752,7 +1639,7 @@ pub(super) mod tests {
             .expect("reply channel")
             .expect("committed");
         assert_eq!(
-            fixture.database.persistence.state(),
+            fixture.database.capture.persistence.state(),
             PersistenceState::Ready,
             "capture commits before user reply"
         );
@@ -1775,10 +1662,16 @@ pub(super) mod tests {
         let started = CaptureCore::start(run, at).expect("capture");
         let _ = fixture
             .database
+            .capture
             .persistence
             .accept(started.step.into_parts(run), at);
         let request = fixture.shutdown_request(Instant::now() + SHUTDOWN_TIMEOUT);
-        fixture.database.persistence.writer().finish(request);
+        fixture
+            .database
+            .capture
+            .persistence
+            .writer()
+            .finish(request);
         let (reply, received) = tokio::sync::oneshot::channel();
         fixture
             .database
@@ -1801,7 +1694,7 @@ pub(super) mod tests {
         );
         assert!(
             matches!(
-                fixture.database.persistence.state(),
+                fixture.database.capture.persistence.state(),
                 PersistenceState::Buffered { .. }
             ),
             "shutdown owns the final capture drain"

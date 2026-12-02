@@ -5,7 +5,12 @@ use super::{
     RunWorkerError, SHUTDOWN_TIMEOUT, Shutdown, ShutdownPort, WORKER_COUNT, Worker, WorkerGuard,
 };
 use super::{
-    capture_loop::CaptureLoop, database::selfreg_runtime::SelfregRuntime,
+    capture_loop::CaptureLoop,
+    database::{
+        capture_commit::CaptureCommitCoordinator,
+        maintenance::{MaintenanceScheduler, StartupPurge},
+        selfreg_runtime::SelfregRuntime,
+    },
     database_loop::DatabaseLoop,
 };
 use crate::{
@@ -290,17 +295,21 @@ impl Workers {
             selfreg_requests: channels.selfreg.receiver.clone(),
             store,
             runner: Default::default(),
-            persistence,
+            capture: CaptureCommitCoordinator::new(
+                persistence,
+                channels.database.receiver.clone(),
+                channels.feedback.sender.clone(),
+            ),
             registry,
             queries: queries.receiver,
             user_writes: user_writes.receiver,
             versions,
-            writes: channels.database.receiver.clone(),
-            feedback: channels.feedback.sender.clone(),
             main: main.clone(),
             clock,
-            startup_purge: super::database_loop::StartupPurge::Pending,
-            title_purge_queued: user_writes.title_purge_queued,
+            maintenance: MaintenanceScheduler::new(
+                StartupPurge::Pending,
+                user_writes.title_purge_queued,
+            ),
         };
         let db = channels.spawn_database(database, main.clone())?;
         let mut workers = Self {
