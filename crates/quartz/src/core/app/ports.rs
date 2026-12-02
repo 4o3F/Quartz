@@ -52,7 +52,7 @@ pub(crate) struct Services {
     pub versions: crate::query::versions::VersionPort,
     pub status: tokio::sync::watch::Receiver<PublishedStatus>,
     pub browser_streams: BrowserStreamsHandle,
-    pub browser: crate::ipc::browser::BrowserCapturePort,
+    pub browser: super::browser_input::BrowserCapturePort,
     pub browser_hosts: Arc<dyn crate::core::browser_hosts::BrowserHostsPort>,
     pub ui: UiPort,
     pub timed: TimedPolicyPort,
