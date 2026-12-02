@@ -3,6 +3,7 @@
 use super::pipeline::CategorySource;
 use quartz_domain::{
     categories::{Category, CategoryUuid},
+    domain_name::DomainName,
     facts::{ApplicationId, CaptureLevel, Foreground, ForegroundKind, TitleId},
     rules::{Field, FieldSnapshot, PreparedClassifier, PreparedExtractor, registry::RuleSnapshot},
 };
@@ -75,13 +76,26 @@ impl QueryCategoryRef for CategoryRef {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq, Hash)]
 #[cfg_attr(test, derive(Clone))]
 struct MatchKey {
     app: Option<ApplicationId>,
     title: Option<TitleId>,
     window_class: Option<String>,
+    domain: Option<DomainName>,
     level: CaptureLevel,
+}
+impl std::fmt::Debug for MatchKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MatchKey")
+            .field("app", &self.app)
+            .field("title", &self.title)
+            .field("window_class", &self.window_class)
+            .field("domain", &self.domain.as_ref().map(|_| "[redacted]"))
+            .field("level", &self.level)
+            .finish()
+    }
 }
 /// Index into the immutable results retained by one query's classifier.
 #[derive(Debug, Clone, Copy)]
@@ -241,6 +255,7 @@ impl Classifier {
         &mut self,
         row: &Foreground,
         extraction: Option<&ExtractedTitle>,
+        domain: Option<&DomainName>,
     ) -> ClassificationId {
         if !row.is_retained_window() {
             return ClassificationId::UNCLASSIFIED;
@@ -292,12 +307,17 @@ impl Classifier {
             } else {
                 None
             },
+            domain: if plan.fields().any(|field| field == Field::Domain) {
+                domain.cloned()
+            } else {
+                None
+            },
             level: row.capture_level(),
         };
         if let Some(result) = self.cache.get(&key) {
             return *result;
         }
-        let result = self.evaluate(row, extraction);
+        let result = self.evaluate(row, extraction, domain);
         let id = if matches!(&result.category, CategoryRef::Unclassified) {
             ClassificationId::UNCLASSIFIED
         } else {
@@ -314,13 +334,18 @@ impl Classifier {
     ) -> Option<&Arc<quartz_protocol::Category>> {
         self.categories.get(category)
     }
-    fn evaluate(&self, row: &Foreground, extraction: Option<&ExtractedTitle>) -> Classification {
+    fn evaluate(
+        &self,
+        row: &Foreground,
+        extraction: Option<&ExtractedTitle>,
+        domain: Option<&DomainName>,
+    ) -> Classification {
         let app = row.visible_app().map(|app| app.id);
         match self
             .classifiers
             .get(&app)
             .expect("application classification is prepared before evaluation")
-            .classify_foreground(row, extraction.map(|value| &value.fields))
+            .classify_foreground_with_domain(row, extraction.map(|value| &value.fields), domain)
         {
             None => Classification::unclassified(),
             Some(matched) => match self.active_category(&matched.category) {

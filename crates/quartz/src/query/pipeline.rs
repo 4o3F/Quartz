@@ -345,7 +345,8 @@ impl Pipeline {
         };
         staged.classification = match &staged.input {
             InputRow::Foreground(row) => {
-                self.classifier.classify(row, staged.extraction.as_deref())
+                self.classifier
+                    .classify(row, staged.extraction.as_deref(), None)
             }
             InputRow::Annotation(annotation) => self.classifier.annotation(annotation),
             _ => ClassificationId::UNCLASSIFIED,

@@ -115,10 +115,11 @@ fn classification_cache_uses_only_effective_field_dependencies() {
         Field::Project,
         Field::Profile,
         Field::WindowClass,
+        Field::Domain,
     ] {
         let mut classifier = isolated_classifier(field);
         let mut row = foreground();
-        classifier.classify(&row, None);
+        classifier.classify(&row, None, None);
         let key = classifier.cache.keys().next().expect("cache key");
         let needs_extraction = matches!(
             field,
@@ -136,7 +137,7 @@ fn classification_cache_uses_only_effective_field_dependencies() {
             content.title_id = Some(TitleId(2));
             content.title = Some("another document".into());
         });
-        classifier.classify(&row, None);
+        classifier.classify(&row, None, None);
         let title_entries = if field == Field::RawTitle || needs_extraction {
             2
         } else {
@@ -146,7 +147,7 @@ fn classification_cache_uses_only_effective_field_dependencies() {
         edit_foreground(&mut row, CaptureLevel::Full, |content| {
             content.window_class = Some("document".into());
         });
-        let matched = classifier.classify(&row, None);
+        let matched = classifier.classify(&row, None, None);
         assert_eq!(
             classifier.cache.len(),
             title_entries + usize::from(field == Field::WindowClass),
@@ -158,15 +159,47 @@ fn classification_cache_uses_only_effective_field_dependencies() {
                 CategoryRef::Classified { .. }
             ));
             edit_foreground(&mut row, CaptureLevel::TitleHidden, |_| {});
-            let matched = classifier.classify(&row, None);
+            let matched = classifier.classify(&row, None, None);
             assert!(matches!(
                 classifier.result(matched).category,
                 CategoryRef::Classified { .. }
             ));
         }
         let entries = classifier.cache.len();
+        let without_domain = classifier.classify(&row, None, None);
+        let matching_domain = DomainName::parse("document.example").expect("matching domain");
+        let other_domain = DomainName::parse("other.example").expect("another domain");
+        let matched = classifier.classify(&row, None, Some(&matching_domain));
+        let other = classifier.classify(&row, None, Some(&other_domain));
+        if field == Field::Domain {
+            assert!(matches!(
+                classifier.result(matched).category,
+                CategoryRef::Classified { .. }
+            ));
+            assert_eq!(classifier.result(other).category, CategoryRef::Unclassified);
+            assert_eq!(
+                classifier.result(without_domain).category,
+                CategoryRef::Unclassified
+            );
+            assert_eq!(classifier.cache.len(), entries + 2);
+            let normalized = DomainName::parse("DOCUMENT.EXAMPLE.").expect("equivalent domain");
+            let repeated = classifier.classify(&row, None, Some(&normalized));
+            assert_eq!(matched.0, repeated.0);
+            assert_eq!(classifier.cache.len(), entries + 2);
+            let debug = format!("{:?}", classifier.cache);
+            assert!(!debug.contains(matching_domain.as_ascii()));
+            assert!(!debug.contains(other_domain.as_ascii()));
+            assert!(debug.contains("[redacted]"));
+        } else {
+            assert_eq!(matched.0, without_domain.0, "{field:?}");
+            assert_eq!(other.0, without_domain.0, "{field:?}");
+            assert_eq!(classifier.cache.len(), entries, "{field:?}");
+            assert!(classifier.cache.keys().all(|key| key.domain.is_none()));
+        }
+        assert_eq!(classifier.classify(&row, None, None).0, without_domain.0);
+        let entries = classifier.cache.len();
         edit_foreground(&mut row, CaptureLevel::Excluded, |_| {});
-        let excluded = classifier.classify(&row, None);
+        let excluded = classifier.classify(&row, None, Some(&matching_domain));
         assert!(matches!(
             classifier.result(excluded).category,
             CategoryRef::Unclassified
@@ -177,16 +210,27 @@ fn classification_cache_uses_only_effective_field_dependencies() {
 
 #[test]
 fn builtin_application_results_reuse_classification_while_every_title_is_extracted() {
-    let mut classifier = classifier(&[]);
+    let mut classifier = classifier(&[
+        "format='quartz-rules/1'\n[set]\nkey='user.web'\nkind='classification'\nname='Website'\nparent='builtin.classification'\n[[rule]]\nid='browser'\nlabel='Browser website'\npriority=80\ncategory='builtin:learning'\nwhen=[{field='app.exe_name',op='equals',value='firefox.exe'},{field='web.domain',op='domain_suffix',value='github.com'}]",
+    ]);
+    let first_domain = DomainName::parse("document.example").expect("first domain");
+    let second_domain = DomainName::parse("other.example").expect("second domain");
     let mut row = foreground();
     let first = classifier.extract(&row).expect("first extraction");
-    classifier.classify(&row, Some(&first));
+    let first_result = classifier.classify(&row, Some(&first), Some(&first_domain));
     edit_foreground(&mut row, CaptureLevel::Full, |content| {
         content.title_id = Some(TitleId(2));
         content.title = Some("another document".into());
     });
     let second = classifier.extract(&row).expect("second extraction");
-    classifier.classify(&row, Some(&second));
+    let second_result = classifier.classify(&row, Some(&second), Some(&second_domain));
+    assert_eq!(first_result.0, second_result.0);
+    assert_eq!(
+        classifier.classify(&row, Some(&second), None).0,
+        second_result.0
+    );
+    assert!(classifier.required_fields.contains(&Field::Domain));
+    assert!(classifier.cache.keys().all(|key| key.domain.is_none()));
     assert_eq!(classifier.extractions.len(), 2);
     assert_eq!(
         classifier.cache.len(),
@@ -215,7 +259,7 @@ fn daily_reset_releases_memos_plans_and_result_ids_without_changing_matches() {
                 content.title = Some(format!("document {day} {title}"));
             });
             let extraction = classifier.extract(&row).expect("visible extraction");
-            let id = classifier.classify(&row, Some(&extraction));
+            let id = classifier.classify(&row, Some(&extraction), None);
             assert!(matches!(
                 classifier.result(id).category,
                 CategoryRef::Classified { .. }
@@ -231,6 +275,45 @@ fn daily_reset_releases_memos_plans_and_result_ids_without_changing_matches() {
         assert!(classifier.extractors.is_empty());
         assert!(classifier.classifiers.is_empty());
         assert!(classifier.cache.is_empty());
+        assert_eq!(classifier.results.len(), 1);
+    }
+}
+
+#[test]
+fn domain_cache_resets_daily_and_reuses_foreground_extraction() {
+    let mut classifier = isolated_classifier(Field::Domain);
+    let row = foreground();
+    let matching = DomainName::parse("document.example").expect("matching domain");
+    let other = DomainName::parse("other.example").expect("another domain");
+    for _ in 0..3 {
+        let extraction = classifier.extract(&row).expect("foreground extraction");
+        for (domain, classified) in [
+            (None, false),
+            (Some(&matching), true),
+            (Some(&other), false),
+        ] {
+            let id = classifier.classify(&row, Some(&extraction), domain);
+            assert_eq!(
+                matches!(
+                    classifier.result(id).category,
+                    CategoryRef::Classified { .. }
+                ),
+                classified
+            );
+            assert!(Arc::ptr_eq(
+                &extraction,
+                &classifier.extract(&row).expect("same extraction")
+            ));
+        }
+        assert_eq!(classifier.cache.len(), 3);
+        assert_eq!(classifier.extractions.len(), 1);
+        assert_eq!(classifier.extractors.len(), 1);
+        assert_eq!(classifier.classifiers.len(), 1);
+        classifier.reset_day();
+        assert!(classifier.cache.is_empty());
+        assert!(classifier.extractions.is_empty());
+        assert!(classifier.extractors.is_empty());
+        assert!(classifier.classifiers.is_empty());
         assert_eq!(classifier.results.len(), 1);
     }
 }
