@@ -119,6 +119,7 @@ impl QueryRunner {
         store: &mut Store,
         command: QueryCommand,
         registry: &crate::rules::registry::RegistryShell,
+        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::Weekday, ()>,
     ) -> Result<(), RunQueryError> {
         if command.reply_is_closed() {
             return Ok(());
@@ -146,7 +147,7 @@ impl QueryRunner {
                 mut progress,
             } => {
                 progress.mark_started();
-                let result = QueryJob::start(&mut reader, request, rules)
+                let result = QueryJob::start(&mut reader, request, rules, read_first_weekday)
                     .map(|job| RunningJob::Query(Box::new(job.with_progress(progress))));
                 StartedQuery { result, reply }
             }

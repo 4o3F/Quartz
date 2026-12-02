@@ -20,7 +20,10 @@ use std::{collections::BTreeMap, sync::Arc};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct FirstWeekday(Weekday);
 impl FirstWeekday {
-    pub(super) fn resolve(setting: FirstDayOfWeekSetting) -> Result<Self, RunQueryError> {
+    pub(super) fn resolve(
+        setting: FirstDayOfWeekSetting,
+        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::Weekday, ()>,
+    ) -> Result<Self, RunQueryError> {
         Ok(Self(match setting {
             FirstDayOfWeekSetting::Monday => Weekday::Monday,
             FirstDayOfWeekSetting::Tuesday => Weekday::Tuesday,
@@ -30,22 +33,15 @@ impl FirstWeekday {
             FirstDayOfWeekSetting::Saturday => Weekday::Saturday,
             FirstDayOfWeekSetting::Sunday => Weekday::Sunday,
             FirstDayOfWeekSetting::Auto => {
-                #[cfg(windows)]
-                {
-                    let locale = crate::platform::windows::locale::UserLocale::read()
-                        .map_err(|_| RunQueryError::ReadFirstWeekdayError)?;
-                    match locale.first_day_of_week {
-                        quartz_protocol::Weekday::Monday => Weekday::Monday,
-                        quartz_protocol::Weekday::Tuesday => Weekday::Tuesday,
-                        quartz_protocol::Weekday::Wednesday => Weekday::Wednesday,
-                        quartz_protocol::Weekday::Thursday => Weekday::Thursday,
-                        quartz_protocol::Weekday::Friday => Weekday::Friday,
-                        quartz_protocol::Weekday::Saturday => Weekday::Saturday,
-                        quartz_protocol::Weekday::Sunday => Weekday::Sunday,
-                    }
+                match read_first_weekday().map_err(|_| RunQueryError::ReadFirstWeekdayError)? {
+                    quartz_protocol::Weekday::Monday => Weekday::Monday,
+                    quartz_protocol::Weekday::Tuesday => Weekday::Tuesday,
+                    quartz_protocol::Weekday::Wednesday => Weekday::Wednesday,
+                    quartz_protocol::Weekday::Thursday => Weekday::Thursday,
+                    quartz_protocol::Weekday::Friday => Weekday::Friday,
+                    quartz_protocol::Weekday::Saturday => Weekday::Saturday,
+                    quartz_protocol::Weekday::Sunday => Weekday::Sunday,
                 }
-                #[cfg(not(windows))]
-                return Err(RunQueryError::ReadFirstWeekdayError);
             }
         }))
     }
@@ -312,6 +308,41 @@ impl RangeAccumulator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn auto_uses_injected_first_weekday_once_per_resolution() {
+        let reads = std::cell::Cell::new(0);
+        for weekday in [
+            quartz_protocol::Weekday::Sunday,
+            quartz_protocol::Weekday::Tuesday,
+        ] {
+            let first = FirstWeekday::resolve(FirstDayOfWeekSetting::Auto, || {
+                reads.set(reads.get() + 1);
+                Ok(weekday)
+            })
+            .expect("injected first weekday");
+            let expected = match weekday {
+                quartz_protocol::Weekday::Sunday => Weekday::Sunday,
+                quartz_protocol::Weekday::Tuesday => Weekday::Tuesday,
+                _ => unreachable!("test weekdays"),
+            };
+            assert_eq!(first, FirstWeekday(expected));
+        }
+        assert_eq!(reads.get(), 2);
+    }
+    #[test]
+    fn auto_maps_injected_failure_to_read_first_weekday_error() {
+        let error = FirstWeekday::resolve(FirstDayOfWeekSetting::Auto, || Err(()))
+            .expect_err("injected locale failure");
+        assert!(matches!(error, RunQueryError::ReadFirstWeekdayError));
+    }
+    #[test]
+    fn explicit_first_weekday_does_not_read_system_locale() {
+        let first = FirstWeekday::resolve(FirstDayOfWeekSetting::Friday, || {
+            panic!("explicit setting must not read system locale")
+        })
+        .expect("explicit first weekday");
+        assert_eq!(first, FirstWeekday(Weekday::Friday));
+    }
     fn request() -> QueryRangeRequest {
         QueryRangeRequest {
             start_date: "2026-11-04".parse().expect("Wednesday"),

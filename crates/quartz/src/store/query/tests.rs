@@ -383,6 +383,7 @@ fn missing_or_archived_category_returns_unclassified_without_trying_a_later_rule
             &mut reader,
             fixture.request_timeline(),
             shell.snapshots().load(),
+            || Ok(quartz_protocol::Weekday::Monday),
         )
         .expect("query");
         let completed = job.run_measured().expect("run");
@@ -2161,7 +2162,9 @@ impl QueryFixture {
         zone: jiff::tz::TimeZone,
     ) -> Result<QueryResponse, RunQueryError> {
         let mut reader = self.store.take_query_reader();
-        match QueryJob::start_in_zone(&mut reader, request, self.rules(), zone) {
+        match QueryJob::start_in_zone(&mut reader, request, self.rules(), zone, || {
+            Ok(quartz_protocol::Weekday::Monday)
+        }) {
             Ok(job) => {
                 let completed = job.run_measured()?;
                 self.store.return_query_reader(completed.reader);
@@ -2755,6 +2758,7 @@ fn preparation_rollback_failure_returns_error_to_owner_and_recovers_reader() {
             progress: crate::query::progress::ProgressSink::disabled(),
         },
         &rules,
+        || Ok(quartz_protocol::Weekday::Monday),
     );
     assert!(
         matches!(result, Err(RunQueryError::Cleanup { .. })),

@@ -289,20 +289,29 @@ impl QueryJob {
         reader: &mut Option<ReadOnlyStore>,
         request: QueryRequest,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
+        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::Weekday, ()>,
     ) -> Result<Self, RunQueryError> {
-        Self::start_reading_zone(reader, request, rules, jiff::tz::TimeZone::try_system)
+        Self::start_reading_zone(
+            reader,
+            request,
+            rules,
+            jiff::tz::TimeZone::try_system,
+            read_first_weekday,
+        )
     }
     fn start_reading_zone(
         reader: &mut Option<ReadOnlyStore>,
         request: QueryRequest,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         read: impl FnOnce() -> Result<jiff::tz::TimeZone, jiff::Error>,
+        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::Weekday, ()>,
     ) -> Result<Self, RunQueryError> {
         Self::start_in_zone(
             reader,
             request,
             rules,
             RunQueryError::system_time_zone(read)?,
+            read_first_weekday,
         )
     }
     pub(crate) fn start_in_zone(
@@ -310,6 +319,7 @@ impl QueryJob {
         request: QueryRequest,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         zone: jiff::tz::TimeZone,
+        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::Weekday, ()>,
     ) -> Result<Self, RunQueryError> {
         let web_read = match &request {
             QueryRequest::Unclassified(request)
@@ -338,7 +348,13 @@ impl QueryJob {
             .take()
             .ok_or(RunQueryError::ReaderUnavailable)?
             .snapshot();
-        match Self::prepare(&mut snapshot, &request, rules.hashes(), zone) {
+        match Self::prepare(
+            &mut snapshot,
+            &request,
+            rules.hashes(),
+            zone,
+            read_first_weekday,
+        ) {
             Ok(prepared) => Ok(Self {
                 snapshot,
                 range: prepared.range,
@@ -391,6 +407,7 @@ impl QueryJob {
         request: &QueryRequest,
         rule_hashes: &quartz_domain::rules::registry::SnapshotHashes,
         zone: jiff::tz::TimeZone,
+        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::Weekday, ()>,
     ) -> Result<PreparedQuery, RunQueryError> {
         let facts = match request {
             QueryRequest::Facts(facts) => {
@@ -453,7 +470,10 @@ impl QueryJob {
             QueryRequest::Range(request)
                 if request.bucket == quartz_protocol::RangeBucket::Week =>
             {
-                Some(FirstWeekday::resolve(snapshot.first_day_of_week()?)?)
+                Some(FirstWeekday::resolve(
+                    snapshot.first_day_of_week()?,
+                    read_first_weekday,
+                )?)
             }
             _ => None,
         };

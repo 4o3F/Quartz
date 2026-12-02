@@ -210,11 +210,16 @@ impl QueryFixture {
     }
     pub(crate) fn start(&mut self, request: QueryRequest) -> QueryJob {
         let mut reader = self.store.take_query_reader();
-        QueryJob::start(&mut reader, request, self.rules()).expect("start snapshot query")
+        QueryJob::start(&mut reader, request, self.rules(), || {
+            Ok(quartz_protocol::Weekday::Monday)
+        })
+        .expect("start snapshot query")
     }
     pub(crate) fn run(&mut self, request: QueryRequest) -> Result<QueryResponse, RunQueryError> {
         let mut reader = self.store.take_query_reader();
-        match QueryJob::start(&mut reader, request, self.rules()) {
+        match QueryJob::start(&mut reader, request, self.rules(), || {
+            Ok(quartz_protocol::Weekday::Monday)
+        }) {
             Ok(mut job) => {
                 let result = loop {
                     match job.advance() {

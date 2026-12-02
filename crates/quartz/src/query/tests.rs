@@ -1325,7 +1325,9 @@ fn read_errors_day_offsets_and_missing_readers_keep_internal_protocol_codes() {
         .expect("empty rules")
         .snapshots()
         .load();
-    let error = match QueryJob::start(&mut None, request, rules) {
+    let error = match QueryJob::start(&mut None, request, rules, || {
+        Ok(quartz_protocol::Weekday::Monday)
+    }) {
         Err(error) => error,
         Ok(_) => panic!("a query requires a reader"),
     };

@@ -863,10 +863,12 @@ mod tests {
             .draft(&registry)
             .expect("identity draft");
         let mut reader = fixture.store.take_query_reader();
-        let completed = QueryJob::start(&mut reader, request, draft)
-            .expect("draft day")
-            .run_measured()
-            .expect("draft query pipeline");
+        let completed = QueryJob::start(&mut reader, request, draft, || {
+            Ok(quartz_protocol::Weekday::Monday)
+        })
+        .expect("draft day")
+        .run_measured()
+        .expect("draft query pipeline");
         fixture.store.return_query_reader(completed.reader);
         let QueryResponse::Day(before) = before else {
             panic!("production day response")

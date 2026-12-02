@@ -320,7 +320,9 @@ mod tests {
         zone: jiff::tz::TimeZone,
     ) -> Result<QueryResponse, ProtocolError> {
         let mut reader = fixture.store.take_query_reader();
-        match crate::query::QueryJob::start_in_zone(&mut reader, request, rules, zone) {
+        match crate::query::QueryJob::start_in_zone(&mut reader, request, rules, zone, || {
+            Ok(quartz_protocol::Weekday::Monday)
+        }) {
             Ok(mut job) => {
                 let result = loop {
                     match job.advance() {

@@ -1304,7 +1304,16 @@ impl DatabaseLoop {
                 }
                 DatabaseInput::Query(command) => {
                     self.runner
-                        .start(&mut self.store, command, &self.registry)
+                        .start(&mut self.store, command, &self.registry, || {
+                            #[cfg(windows)]
+                            {
+                                crate::platform::windows::locale::UserLocale::read()
+                                    .map(|locale| locale.first_day_of_week)
+                                    .map_err(|_| ())
+                            }
+                            #[cfg(not(windows))]
+                            Err(())
+                        })
                         .map_err(|source| RunDatabaseLoopError::Query { source })?;
                 }
                 DatabaseInput::Versions(command) => self.version_command(command)?,
@@ -2570,6 +2579,7 @@ mod tests {
                 &mut fixture.database.store,
                 command,
                 &fixture.database.registry,
+                || Ok(quartz_protocol::Weekday::Monday),
             )
             .expect("service read");
         let runtime = tokio::runtime::Builder::new_current_thread()

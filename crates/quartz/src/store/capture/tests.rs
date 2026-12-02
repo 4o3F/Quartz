@@ -1912,6 +1912,7 @@ impl Fixture {
             request,
             self.rules.clone(),
             jiff::tz::TimeZone::UTC,
+            || Ok(quartz_protocol::Weekday::Monday),
         )
         .expect("start UTC query");
         let response = loop {

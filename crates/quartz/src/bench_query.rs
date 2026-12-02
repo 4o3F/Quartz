@@ -15,6 +15,17 @@ use std::{
     time::Instant,
 };
 
+fn read_first_weekday() -> Result<quartz_protocol::Weekday, ()> {
+    #[cfg(windows)]
+    {
+        crate::platform::windows::locale::UserLocale::read()
+            .map(|locale| locale.first_day_of_week)
+            .map_err(|_| ())
+    }
+    #[cfg(not(windows))]
+    Err(())
+}
+
 /// Resources 08 §2.1: day/week/year reads each execute 100 times.
 pub(crate) const DEFAULT_RUNS: u32 = 100;
 /// Resources 08 §2.1 compares day, seven-day week, and 365-day year reads.
@@ -665,8 +676,13 @@ impl<'path> BenchQuery<'path> {
             memory.write_baseline(name, output).context(OutputSnafu)?;
             for request in &workload.requests {
                 let mut slot = Some(reader);
-                let mut job = QueryJob::start(&mut slot, request.clone(), rules.clone())
-                    .context(QuerySnafu)?;
+                let mut job = QueryJob::start(
+                    &mut slot,
+                    request.clone(),
+                    rules.clone(),
+                    read_first_weekday,
+                )
+                .context(QuerySnafu)?;
                 memory.observe(memory::PrivateBytes::sample()?);
                 loop {
                     let response = job.advance().context(QuerySnafu)?;
@@ -692,8 +708,13 @@ impl<'path> BenchQuery<'path> {
             for query in &workload.requests {
                 let mut snapshot_reader = Some(reader);
                 let prepare_started = Instant::now();
-                let job = QueryJob::start(&mut snapshot_reader, query.clone(), rules.clone())
-                    .context(QuerySnafu)?;
+                let job = QueryJob::start(
+                    &mut snapshot_reader,
+                    query.clone(),
+                    rules.clone(),
+                    read_first_weekday,
+                )
+                .context(QuerySnafu)?;
                 let prepare = prepare_started.elapsed();
                 let mut completed = job.run_measured().context(QuerySnafu)?;
                 completed.timings.read += prepare;
@@ -742,6 +763,7 @@ impl<'path> BenchQuery<'path> {
             &mut slot,
             QueryRequest::Day(QueryDayRequest { local_date }),
             rules.clone(),
+            read_first_weekday,
         )
         .context(QuerySnafu)?
         .run_measured()
@@ -767,6 +789,7 @@ impl<'path> BenchQuery<'path> {
             &mut slot,
             QueryRequest::EntityDetail(request.clone()),
             rules,
+            read_first_weekday,
         )
         .context(QuerySnafu)?
         .run_measured()
@@ -971,6 +994,7 @@ mod tests {
                     ms_per_pixel: quartz_protocol::MillisecondsPerPixel(std::num::NonZeroU64::MIN),
                 }),
                 registry.snapshots().load(),
+                read_first_weekday,
             )
             .expect("comparison query")
             .run_measured()
@@ -1077,11 +1101,15 @@ mod tests {
             detail: quartz_protocol::TimelineDetail::App,
             ms_per_pixel: quartz_protocol::MillisecondsPerPixel(std::num::NonZeroU64::MIN),
         });
-        let completed =
-            crate::query::QueryJob::start(&mut reader, request, shell.snapshots().load())
-                .expect("mapped query")
-                .run_measured()
-                .expect("mapped result");
+        let completed = crate::query::QueryJob::start(
+            &mut reader,
+            request,
+            shell.snapshots().load(),
+            read_first_weekday,
+        )
+        .expect("mapped query")
+        .run_measured()
+        .expect("mapped result");
         let crate::query::QueryResponse::Timeline(response) = completed.response else {
             panic!("timeline");
         };

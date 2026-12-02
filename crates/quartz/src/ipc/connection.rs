@@ -569,7 +569,7 @@ impl Connection {
         }
         #[cfg(test)]
         if let Some(clock) = &progress_clock.clock {
-            return crate::query::progress::ProgressSink::for_outbox_with_clock(
+            return crate::query::progress::ProgressSink::with_clock(
                 id,
                 outbox.clone(),
                 std::sync::Arc::clone(clock),
@@ -579,7 +579,7 @@ impl Connection {
         }
         #[cfg(not(test))]
         let _ = progress_clock;
-        crate::query::progress::ProgressSink::for_outbox(id, outbox.clone())
+        crate::query::progress::ProgressSink::new(id, outbox.clone())
     }
     fn admit_request<'connection>(
         &'connection self,

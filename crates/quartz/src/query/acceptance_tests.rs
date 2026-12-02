@@ -79,10 +79,12 @@ fn run_query_in_zone(
     zone: TimeZone,
 ) -> QueryResponse {
     let mut reader = store.take_query_reader();
-    let completed = QueryJob::start_in_zone(&mut reader, request, rules, zone)
-        .expect("start query")
-        .run_measured()
-        .expect("complete query");
+    let completed = QueryJob::start_in_zone(&mut reader, request, rules, zone, || {
+        Ok(quartz_protocol::Weekday::Monday)
+    })
+    .expect("start query")
+    .run_measured()
+    .expect("complete query");
     store.return_query_reader(completed.reader);
     completed.response
 }

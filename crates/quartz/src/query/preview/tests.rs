@@ -109,10 +109,12 @@ impl Fixture {
     }
     fn day_with_rules(&mut self, rules: Arc<RuleSnapshot>) -> wire::QueryDayResponse {
         let mut reader = self.facts.store.take_query_reader();
-        let completed = QueryJob::start(&mut reader, self.facts.request_day(), rules)
-            .expect("query day start")
-            .run_measured()
-            .expect("query day");
+        let completed = QueryJob::start(&mut reader, self.facts.request_day(), rules, || {
+            Ok(quartz_protocol::Weekday::Monday)
+        })
+        .expect("query day start")
+        .run_measured()
+        .expect("query day");
         self.facts.store.return_query_reader(completed.reader);
         let QueryResponse::Day(day) = completed.response else {
             panic!("day")

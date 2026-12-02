@@ -1,6 +1,5 @@
 //! Throttled, lossy progress reporting for multi-day query jobs.
 
-use crate::ipc::outbox::OutboxHandle;
 use quartz_protocol::{Progress, RequestId};
 #[cfg(test)]
 use std::sync::Arc;
@@ -14,20 +13,8 @@ pub(crate) const PROGRESS_FIRST_DELAY: Duration = Duration::from_millis(250);
 /// Minimum spacing between consecutive progress frames for one query job.
 pub(crate) const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
-enum ProgressTarget {
-    Outbox(OutboxHandle),
-    #[cfg(test)]
-    Callback(Arc<dyn Fn(Progress) + Send + Sync>),
-}
-
-impl ProgressTarget {
-    fn send(&self, progress: Progress) {
-        match self {
-            Self::Outbox(outbox) => outbox.try_progress(progress),
-            #[cfg(test)]
-            Self::Callback(callback) => callback(progress),
-        }
-    }
+pub(crate) trait ProgressReporter: Send + Sync {
+    fn report(&self, progress: Progress);
 }
 
 enum ProgressClock {
@@ -58,7 +45,7 @@ impl ProgressClock {
 
 struct ActiveProgress {
     id: RequestId,
-    target: ProgressTarget,
+    reporter: Box<dyn ProgressReporter>,
     clock: ProgressClock,
     first_delay: Duration,
     interval: Duration,
@@ -79,12 +66,12 @@ impl ProgressSink {
         Self { active: None }
     }
 
-    /// Creates a throttled sink targeting one UI connection's outbox.
-    pub(crate) fn for_outbox(id: RequestId, outbox: OutboxHandle) -> Self {
+    /// Creates a throttled sink targeting the supplied reporter.
+    pub(crate) fn new(id: RequestId, reporter: impl ProgressReporter + 'static) -> Self {
         Self {
             active: Some(ActiveProgress {
                 id,
-                target: ProgressTarget::Outbox(outbox),
+                reporter: Box::new(reporter),
                 clock: ProgressClock::System {
                     started_at: Instant::now(),
                 },
@@ -97,9 +84,9 @@ impl ProgressSink {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_outbox_with_clock(
+    pub(crate) fn with_clock(
         id: RequestId,
-        outbox: OutboxHandle,
+        reporter: impl ProgressReporter + 'static,
         clock: Arc<dyn Fn() -> Duration + Send + Sync>,
         first_delay: Duration,
         interval: Duration,
@@ -107,7 +94,7 @@ impl ProgressSink {
         Self {
             active: Some(ActiveProgress {
                 id,
-                target: ProgressTarget::Outbox(outbox),
+                reporter: Box::new(reporter),
                 clock: ProgressClock::Injected(clock),
                 first_delay,
                 interval,
@@ -125,17 +112,7 @@ impl ProgressSink {
         first_delay: Duration,
         interval: Duration,
     ) -> Self {
-        Self {
-            active: Some(ActiveProgress {
-                id,
-                target: ProgressTarget::Callback(callback),
-                clock: ProgressClock::Injected(clock),
-                first_delay,
-                interval,
-                last_emitted: None,
-                last_done: None,
-            }),
-        }
+        Self::with_clock(id, callback, clock, first_delay, interval)
     }
 
     /// Starts the runtime clock when the database thread begins executing the job.
@@ -183,7 +160,7 @@ impl ProgressSink {
         };
         active.last_emitted = Some(elapsed);
         active.last_done = Some(done);
-        active.target.send(Progress {
+        active.reporter.report(Progress {
             unclassified: partial(),
             id: active.id,
             done,
@@ -212,6 +189,12 @@ mod tests {
         Mutex,
         atomic::{AtomicU64, Ordering},
     };
+
+    impl ProgressReporter for Arc<dyn Fn(Progress) + Send + Sync> {
+        fn report(&self, progress: Progress) {
+            self(progress);
+        }
+    }
 
     #[test]
     fn fast_single_day_query_emits_no_progress() {
@@ -242,6 +225,7 @@ mod tests {
                 dimensions: vec![quartz_protocol::RangeDimension::Category],
             }),
             rules,
+            || Ok(quartz_protocol::Weekday::Monday),
         )
         .expect("start single-day range")
         .with_progress(sink);
@@ -290,6 +274,7 @@ mod tests {
                 dimensions: vec![quartz_protocol::RangeDimension::Category],
             }),
             rules,
+            || Ok(quartz_protocol::Weekday::Monday),
         )
         .expect("start multi-day range")
         .with_progress(sink);
@@ -346,6 +331,7 @@ mod tests {
                 search: None,
             }),
             fixture.rules(),
+            || Ok(quartz_protocol::Weekday::Monday),
         )
         .expect("query")
         .with_progress(sink);
