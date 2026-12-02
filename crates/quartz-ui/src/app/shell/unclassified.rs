@@ -50,18 +50,20 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.page != Page::Rules || self.rules.active_tab() != RulesTab::Unclassified {
-            return;
-        }
-        if self.unclassified_search_input.state.is_some()
-            && !self.unclassified_search_input.is_dirty()
+        if self.page != Page::Rules
+            || self.rules_screen.rules.active_tab() != RulesTab::Unclassified
         {
             return;
         }
-        self.unclassified_search_input.mark_synced();
-        let initial = self.unclassified.search_text().to_owned();
+        if self.rules_screen.unclassified_search_input.state.is_some()
+            && !self.rules_screen.unclassified_search_input.is_dirty()
+        {
+            return;
+        }
+        self.rules_screen.unclassified_search_input.mark_synced();
+        let initial = self.rules_screen.unclassified.search_text().to_owned();
         let placeholder = self.formatter.text(Msg::RulesUnclassifiedSearchPlaceholder);
-        if let Some(input) = self.unclassified_search_input.state.clone() {
+        if let Some(input) = self.rules_screen.unclassified_search_input.state.clone() {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 if state.value() != initial {
@@ -83,37 +85,33 @@ impl AppShell {
             }
         })
         .detach();
-        self.unclassified_search_input.state = Some(input);
+        self.rules_screen.unclassified_search_input.state = Some(input);
     }
 
     /// Refreshes the unclassified queue when opening or switching to the Unclassified tab.
     pub(super) fn open_unclassified_tab(&mut self, cx: &mut Context<Self>) {
-        self.unclassified_query_task = None;
-        self.unclassified_search_input.mark_dirty();
         let today = self.current_logical_today();
-        let effect = self.unclassified.open(today);
+        let effect = self.rules_screen.open_unclassified_tab(today);
         self.run_unclassified_effect(effect, cx);
     }
 
     /// Reloads the unclassified queue on explicit user request.
     pub(super) fn reload_unclassified(&mut self, cx: &mut Context<Self>) {
-        self.unclassified_query_task = None;
         let today = self.current_logical_today();
-        let effect = self.unclassified.reload(today);
+        let effect = self.rules_screen.reload_unclassified(today);
         self.run_unclassified_effect(effect, cx);
         cx.notify();
     }
 
     fn set_unclassified_group_by(&mut self, group_by: UnclassifiedGroupBy, cx: &mut Context<Self>) {
-        self.unclassified_query_task = None;
         let today = self.current_logical_today();
-        let effect = self.unclassified.set_group_by(group_by, today);
+        let effect = self.rules_screen.set_unclassified_group_by(group_by, today);
         self.run_unclassified_effect(effect, cx);
         cx.notify();
     }
 
     fn set_unclassified_search(&mut self, raw: String, cx: &mut Context<Self>) {
-        let effect = self.unclassified.set_search(raw);
+        let effect = self.rules_screen.unclassified.set_search(raw);
         self.run_unclassified_effect(effect, cx);
         cx.notify();
     }
@@ -123,13 +121,15 @@ impl AppShell {
     pub(crate) fn day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {
         self.on_annotations_day_changed(date, cx);
         self.on_week_day_changed(date, cx);
-        if self.page == Page::Rules && self.rules.active_tab() == RulesTab::Unclassified {
+        if self.page == Page::Rules
+            && self.rules_screen.rules.active_tab() == RulesTab::Unclassified
+        {
             let today = self.current_logical_today();
-            let effect = self.unclassified.on_day_changed(date, today);
+            let effect = self.rules_screen.unclassified.on_day_changed(date, today);
             self.run_unclassified_effect(effect, cx);
             cx.notify();
         } else {
-            self.unclassified.mark_stale();
+            self.rules_screen.unclassified.mark_stale();
             if matches!(self.page, Page::Today | Page::Week) {
                 cx.notify();
             }
@@ -139,8 +139,10 @@ impl AppShell {
     /// Refreshes or marks the unclassified queue stale after a rule save, import, toggle, or
     /// delete completes.
     pub(super) fn on_rules_mutated(&mut self, cx: &mut Context<Self>) {
-        self.unclassified.mark_stale();
-        if self.page == Page::Rules && self.rules.active_tab() == RulesTab::Unclassified {
+        self.rules_screen.unclassified.mark_stale();
+        if self.page == Page::Rules
+            && self.rules_screen.rules.active_tab() == RulesTab::Unclassified
+        {
             self.reload_unclassified(cx);
         }
         self.on_week_rules_mutated(cx);
@@ -151,15 +153,19 @@ impl AppShell {
             UnclassifiedEffect::None => {}
             UnclassifiedEffect::ScheduleQuery { generation } => {
                 let delay = cx.background_executor().timer(UNCLASSIFIED_DEBOUNCE_DELAY);
-                self.unclassified_query_task = Some(cx.spawn(async move |this, cx| {
-                    delay.await;
-                    let _ = this.update(cx, |this, cx| {
-                        let today = this.current_logical_today();
-                        let next = this.unclassified.trigger_debounced_query(generation, today);
-                        this.run_unclassified_effect(next, cx);
-                        cx.notify();
-                    });
-                }));
+                self.rules_screen.unclassified_query_task =
+                    Some(cx.spawn(async move |this, cx| {
+                        delay.await;
+                        let _ = this.update(cx, |this, cx| {
+                            let today = this.current_logical_today();
+                            let next = this
+                                .rules_screen
+                                .unclassified
+                                .trigger_debounced_query(generation, today);
+                            this.run_unclassified_effect(next, cx);
+                            cx.notify();
+                        });
+                    }));
             }
             UnclassifiedEffect::Query {
                 request,
@@ -167,7 +173,7 @@ impl AppShell {
                 generation,
             } => {
                 let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    self.unclassified.apply_loaded(
+                    self.rules_screen.unclassified.apply_loaded(
                         generation,
                         range,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -182,7 +188,10 @@ impl AppShell {
                         };
                         let keep_listening = this
                             .update(cx, |this, cx| {
-                                if this.unclassified.apply_progress(generation, progress)
+                                if this
+                                    .rules_screen
+                                    .unclassified
+                                    .apply_progress(generation, progress)
                                     == ProgressUpdate::Applied
                                 {
                                     cx.notify();
@@ -201,7 +210,9 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.query_unclassified(request, progress_tx).await;
                     let _ = this.update(cx, |this, cx| {
-                        this.unclassified.apply_loaded(generation, range, result);
+                        this.rules_screen
+                            .unclassified
+                            .apply_loaded(generation, range, result);
                         cx.notify();
                     });
                 })
@@ -220,6 +231,7 @@ impl AppShell {
         let palette = ui.palette;
 
         let range = self
+            .rules_screen
             .unclassified
             .loaded_range()
             .or_else(|| unclassified_last_seven_days(self.current_logical_today()));
@@ -250,7 +262,7 @@ impl AppShell {
                     value: UnclassifiedGroupBy::Document,
                 },
             ],
-            self.unclassified.group_by(),
+            self.rules_screen.unclassified.group_by(),
             crate::app::widgets::SegmentOptions {
                 density: Density::Compact,
                 ..Default::default()
@@ -266,7 +278,7 @@ impl AppShell {
             density: Density::Compact,
             ..Default::default()
         };
-        let search_content = match &self.unclassified_search_input.state {
+        let search_content = match &self.rules_screen.unclassified_search_input.state {
             Some(input) => Input::new(input)
                 .small()
                 .appearance(false)
@@ -295,7 +307,7 @@ impl AppShell {
             ),
         );
 
-        let search_error = self.unclassified.search_error().map(|error| {
+        let search_error = self.rules_screen.unclassified.search_error().map(|error| {
             let msg = match error {
                 ValidateUnclassifiedSearchError::TooLong => Msg::RulesUnclassifiedSearchTooLong,
             };
@@ -322,47 +334,54 @@ impl AppShell {
             )
             .children(search_error);
 
-        let progress = self.unclassified.progress().current().map(|current| {
-            let caption = self.formatter.text_with(
-                Msg::RulesUnclassifiedComputing,
-                &[
-                    Arg::Value.with(&current.done.to_string()),
-                    Arg::Count.with(&current.total.to_string()),
-                ],
-            );
-            let has_partial = self
-                .unclassified
-                .partial()
-                .is_some_and(|list| !list.items.is_empty());
-            let caption = if has_partial {
-                format!(
-                    "{caption} · {}",
-                    self.formatter.text(Msg::RulesUnclassifiedPartial)
-                )
-            } else {
-                caption
-            };
-            div()
-                .flex()
-                .flex_col()
-                .gap(space.xs)
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .ramp(ui, Ramp::Caption)
-                        .text_color(palette.text_secondary)
-                        .child(caption)
-                        .child(format!("{:.0}%", current.fraction() * 100.)),
-                )
-                .child(ui.progress(
-                    current.fraction() * 100.,
-                    crate::app::widgets::ProgressWeight::Standard,
-                ))
-        });
-        let body = match self.unclassified.state() {
+        let progress = self
+            .rules_screen
+            .unclassified
+            .progress()
+            .current()
+            .map(|current| {
+                let caption = self.formatter.text_with(
+                    Msg::RulesUnclassifiedComputing,
+                    &[
+                        Arg::Value.with(&current.done.to_string()),
+                        Arg::Count.with(&current.total.to_string()),
+                    ],
+                );
+                let has_partial = self
+                    .rules_screen
+                    .unclassified
+                    .partial()
+                    .is_some_and(|list| !list.items.is_empty());
+                let caption = if has_partial {
+                    format!(
+                        "{caption} · {}",
+                        self.formatter.text(Msg::RulesUnclassifiedPartial)
+                    )
+                } else {
+                    caption
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(space.xs)
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(caption)
+                            .child(format!("{:.0}%", current.fraction() * 100.)),
+                    )
+                    .child(ui.progress(
+                        current.fraction() * 100.,
+                        crate::app::widgets::ProgressWeight::Standard,
+                    ))
+            });
+        let body = match self.rules_screen.unclassified.state() {
             LoadState::Loading => {
                 let partial = self
+                    .rules_screen
                     .unclassified
                     .partial()
                     .filter(|list| !list.items.is_empty());
@@ -451,7 +470,7 @@ impl AppShell {
         }
 
         if list.items.is_empty() {
-            let empty_msg = if self.unclassified.has_search_filter() {
+            let empty_msg = if self.rules_screen.unclassified.has_search_filter() {
                 Msg::RulesUnclassifiedSearchEmpty
             } else {
                 Msg::RulesUnclassifiedEmpty

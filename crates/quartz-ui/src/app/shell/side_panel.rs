@@ -26,8 +26,8 @@ impl AppShell {
     /// Identifies the first open surface considered by the shell layout.
     pub(super) fn active_side_panel(&self) -> Option<ActiveSidePanel> {
         if self.page == Page::Rules
-            && self.rules.active_tab() == RulesTab::Categories
-            && self.rules.category_editor().is_some()
+            && self.rules_screen.rules.active_tab() == RulesTab::Categories
+            && self.rules_screen.rules.category_editor().is_some()
         {
             Some(ActiveSidePanel::CategoryEditor)
         } else if self.details.is_some() {
@@ -81,13 +81,13 @@ impl AppShell {
             | ActiveSidePanel::Details
             | ActiveSidePanel::Annotation => {
                 if self.page == Page::Rules
-                    && self.rules.category_editor().is_some()
-                    && self.rules.category_mutating() == MutationActivity::Busy
+                    && self.rules_screen.rules.category_editor().is_some()
+                    && self.rules_screen.rules.category_mutating() == MutationActivity::Busy
                 {
                     return;
                 }
                 self.segment_menu = None;
-                self.rules.close_category_editor();
+                self.rules_screen.rules.close_category_editor();
                 self.cancel_details(cx);
                 self.annotation_editor.close_panel();
             }
@@ -131,7 +131,7 @@ impl AppShell {
     ) {
         match panel {
             ActiveSidePanel::CategoryEditor => {
-                let effect = self.rules.handle_key(RulesKeyAction::Cancel);
+                let effect = self.rules_screen.rules.handle_key(RulesKeyAction::Cancel);
                 self.run_rules_effect(effect, cx);
                 cx.notify();
                 return;

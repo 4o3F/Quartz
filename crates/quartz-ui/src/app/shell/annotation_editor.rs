@@ -254,7 +254,7 @@ impl AppShell {
     /// Ensures the shared `CategoryCatalog` is loaded so annotation rows and picker resolve
     /// active categories without duplicating catalog state.
     pub(super) fn ensure_categories_loaded_for_annotations(&mut self, cx: &mut Context<Self>) {
-        let effect = self.rules.ensure_categories_loaded();
+        let effect = self.rules_screen.rules.ensure_categories_loaded();
         self.run_rules_effect(effect, cx);
     }
 
@@ -311,7 +311,7 @@ impl AppShell {
         let effect = self.annotation_editor.quick_classify(
             range,
             category,
-            self.rules.categories(),
+            self.rules_screen.rules.categories(),
             generate_annotation_id,
         );
         self.run_annotation_editor_effect(effect, cx);
@@ -335,7 +335,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.annotation_editor
-            .open_edit(&uuid, self.rules.categories());
+            .open_edit(&uuid, self.rules_screen.rules.categories());
         self.annotation_inputs.mark_dirty();
         self.ensure_categories_loaded_for_annotations(cx);
         cx.notify();
@@ -747,7 +747,7 @@ impl AppShell {
                 );
         }
 
-        let catalog = self.rules.categories();
+        let catalog = self.rules_screen.rules.categories();
         div()
             .flex()
             .flex_col()
@@ -1349,7 +1349,7 @@ impl AppShell {
         let space = &ui.metrics.space;
         let palette = ui.palette;
 
-        let (archived_note, tray) = match self.rules.categories_state() {
+        let (archived_note, tray) = match self.rules_screen.rules.categories_state() {
             LoadState::Loading => (
                 None,
                 div()
@@ -1390,7 +1390,7 @@ impl AppShell {
                             ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            let effect = this.rules.reload_categories();
+                            let effect = this.rules_screen.rules.reload_categories();
                             this.run_rules_effect(effect, cx);
                             cx.notify();
                         })),

@@ -19,6 +19,7 @@ mod ranking;
 mod rule_editor;
 mod rule_import;
 mod rules;
+mod rules_screen;
 mod selfreg;
 mod settings;
 mod side_panel;
@@ -31,6 +32,7 @@ mod week;
 
 use std::{fmt, rc::Rc};
 
+use rules_screen::RulesScreen;
 use synced_input::SyncedInput;
 
 use gpui_kit::{
@@ -299,34 +301,14 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     settings_scroll_target: Option<usize>,
     settings_index_open: bool,
     settings_backups_expanded: bool,
-    rules_compact_detail: bool,
-    rules_collapsed: std::collections::BTreeSet<String>,
-    rules_menu: Option<rules::RulesMenu>,
-    category_drag_gap: Option<(quartz_protocol::Uuid, bool)>,
     /// The placement the previous frame used, to notice when the panel starts to float.
     placement: PanelPlacement,
     /// Focus of the details panel, so `Esc` reaches it while it floats.
     panel_focus: Focus,
     /// Focus of the main area, where it returns when the panel closes.
     root_focus: Focus,
-    rules: crate::model::RulesPage,
+    rules_screen: RulesScreen,
     rules_focus: Focus,
-    category_name_input: Option<Entity<gpui_kit::component::input::InputState>>,
-    category_name_focused: bool,
-    rule_editor: crate::model::RuleEditor,
-    rule_editor_key_input: SyncedInput<Option<Entity<gpui_kit::component::input::InputState>>>,
-    rule_editor_text_input: SyncedInput<Option<Entity<gpui_kit::component::input::EditorState>>>,
-    rule_editor_diagnostics: Vec<quartz_protocol::rules::RuleDiagnostic>,
-    rule_editor_diagnostic_palette: Option<(gpui_kit::Hsla, gpui_kit::Hsla)>,
-    rule_editor_gutter: Option<gpui_kit::base::input::GutterDecorationCollection>,
-    rule_editor_error_background: Option<gpui_kit::base::input::RangeDecorationCollection>,
-    rule_editor_validate_task: Option<gpui_kit::Task<()>>,
-    rule_import: crate::model::RuleImport,
-    rule_import_text_input: SyncedInput<Option<Entity<gpui_kit::component::input::EditorState>>>,
-    rule_import_validate_task: Option<gpui_kit::Task<()>>,
-    unclassified: crate::model::UnclassifiedQueue,
-    unclassified_search_input: SyncedInput<Option<Entity<gpui_kit::component::input::InputState>>>,
-    unclassified_query_task: Option<gpui_kit::Task<()>>,
     week: crate::model::WeekPage,
     settings: crate::model::SettingsPage,
     selfreg: crate::model::selfreg::SelfRegPage,
@@ -338,7 +320,6 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     settings_calendar: Option<settings::SettingsCalendar>,
     annotation_editor: crate::model::AnnotationEditor,
     annotation_inputs: SyncedInput<annotation_editor::AnnotationInputs>,
-    pending_leave_page: Option<Page>,
     ranking: RankingKind,
     lanes: LaneMode,
     range: RangeChoice,
@@ -407,31 +388,11 @@ impl AppShell {
             settings_scroll_target: None,
             settings_index_open: false,
             settings_backups_expanded: true,
-            rules_compact_detail: false,
-            rules_collapsed: Default::default(),
-            rules_menu: None,
-            category_drag_gap: None,
             placement: PanelPlacement::Closed,
             panel_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
-            rules: crate::model::RulesPage::new(),
+            rules_screen: RulesScreen::new(),
             rules_focus: cx.focus_handle(),
-            category_name_input: None,
-            category_name_focused: false,
-            rule_editor: crate::model::RuleEditor::new(),
-            rule_editor_key_input: Default::default(),
-            rule_editor_text_input: Default::default(),
-            rule_editor_diagnostics: Vec::new(),
-            rule_editor_diagnostic_palette: None,
-            rule_editor_gutter: None,
-            rule_editor_error_background: None,
-            rule_editor_validate_task: None,
-            rule_import: crate::model::RuleImport::new(),
-            rule_import_text_input: Default::default(),
-            rule_import_validate_task: None,
-            unclassified: crate::model::UnclassifiedQueue::new(),
-            unclassified_search_input: Default::default(),
-            unclassified_query_task: None,
             week: crate::model::WeekPage::new(),
             settings: crate::model::SettingsPage::new(),
             selfreg: Default::default(),
@@ -443,7 +404,6 @@ impl AppShell {
             settings_calendar: None,
             annotation_editor: crate::model::AnnotationEditor::new(),
             annotation_inputs: Default::default(),
-            pending_leave_page: None,
             ranking: RankingKind::default(),
             lanes: LaneMode::Swimlanes,
             range: init.range,
@@ -547,17 +507,18 @@ impl AppShell {
             return;
         }
         if self.page != page {
-            if self.page == Page::Rules && self.rule_editor.is_open() {
+            if self.page == Page::Rules && self.rules_screen.rule_editor.is_open() {
                 match self
+                    .rules_screen
                     .rule_editor
                     .request_leave(crate::model::LeaveTarget::LeavePage)
                 {
                     crate::model::LeaveDecision::Proceed(_) => {
-                        self.rule_editor_validate_task = None;
-                        self.pending_leave_page = None;
+                        self.rules_screen.rule_editor_validate_task = None;
+                        self.rules_screen.pending_leave_page = None;
                     }
                     crate::model::LeaveDecision::NeedsConfirm => {
-                        self.pending_leave_page = Some(page);
+                        self.rules_screen.pending_leave_page = Some(page);
                         cx.notify();
                         return;
                     }
@@ -566,13 +527,18 @@ impl AppShell {
                     }
                 }
             }
-            if self.page == Page::Rules && self.rule_import.is_open() {
-                if self.rule_import.session().is_some_and(|session| {
-                    session.importing == crate::model::MutationActivity::Busy
-                }) {
+            if self.page == Page::Rules && self.rules_screen.rule_import.is_open() {
+                if self
+                    .rules_screen
+                    .rule_import
+                    .session()
+                    .is_some_and(|session| {
+                        session.importing == crate::model::MutationActivity::Busy
+                    })
+                {
                     return;
                 }
-                self.close_rule_import_silently();
+                self.rules_screen.close_rule_import_silently();
             }
             if self.page == Page::SelfReg && page != self.page {
                 self.close_policy_panel();
@@ -718,10 +684,11 @@ impl Render for AppShell {
                 crate::model::selfreg::settings::SourceDialog::Create(_)
             );
         let panel = if self.page == Page::Rules
-            && self.rules.active_tab() == crate::model::RulesTab::Categories
-            && self.rules.category_editor().is_some()
+            && self.rules_screen.rules.active_tab() == crate::model::RulesTab::Categories
+            && self.rules_screen.rules.category_editor().is_some()
         {
-            self.rules
+            self.rules_screen
+                .rules
                 .category_editor()
                 .map(|draft| self.render_category_editor_pane(&ui, draft, layout.panel, cx))
         } else if self.page == Page::SelfReg

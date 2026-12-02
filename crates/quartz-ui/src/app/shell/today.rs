@@ -627,7 +627,8 @@ impl AppShell {
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set_page(super::Page::Rules, cx);
-                        this.rules
+                        this.rules_screen
+                            .rules
                             .set_active_tab(crate::model::RulesTab::Unclassified);
                         this.open_unclassified_tab(cx);
                         cx.notify();

@@ -1607,7 +1607,7 @@ impl AppShell {
             })
         });
 
-        let category_rows = match self.rules.categories_state() {
+        let category_rows = match self.rules_screen.rules.categories_state() {
             LoadState::Loading => div()
                 .px(space.s)
                 .py(space.xs)
@@ -1639,7 +1639,7 @@ impl AppShell {
                             ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            let effect = this.rules.reload_categories();
+                            let effect = this.rules_screen.rules.reload_categories();
                             this.run_rules_effect(effect, cx);
                             cx.notify();
                         })),
@@ -2498,31 +2498,11 @@ pub(super) mod tests {
             settings_scroll_target: None,
             settings_index_open: false,
             settings_backups_expanded: true,
-            rules_compact_detail: false,
-            rules_collapsed: Default::default(),
-            rules_menu: None,
-            category_drag_gap: None,
             placement: crate::layout::PanelPlacement::Closed,
             panel_focus: (),
             root_focus: (),
-            rules: crate::model::RulesPage::new(),
+            rules_screen: super::super::RulesScreen::new(),
             rules_focus: (),
-            category_name_input: None,
-            category_name_focused: false,
-            rule_editor: crate::model::RuleEditor::new(),
-            rule_editor_key_input: Default::default(),
-            rule_editor_text_input: Default::default(),
-            rule_editor_diagnostics: Vec::new(),
-            rule_editor_diagnostic_palette: None,
-            rule_editor_gutter: None,
-            rule_editor_error_background: None,
-            rule_editor_validate_task: None,
-            rule_import: crate::model::RuleImport::new(),
-            rule_import_text_input: Default::default(),
-            rule_import_validate_task: None,
-            unclassified: crate::model::UnclassifiedQueue::new(),
-            unclassified_search_input: Default::default(),
-            unclassified_query_task: None,
             week: crate::model::WeekPage::new(),
             settings: crate::model::SettingsPage::new(),
             selfreg: Default::default(),
@@ -2534,7 +2514,6 @@ pub(super) mod tests {
             settings_calendar: None,
             annotation_editor: crate::model::AnnotationEditor::new(),
             annotation_inputs: Default::default(),
-            pending_leave_page: None,
             ranking: Default::default(),
             lanes: LaneMode::Swimlanes,
             range: RangeChoice::Zoomed(

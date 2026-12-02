@@ -98,7 +98,7 @@ impl AppShell {
     /// Loads the Week page when it opens (and ensures the shared category catalog is loaded for
     /// hierarchy ordering and category metadata).
     pub(super) fn open_week_page(&mut self, cx: &mut Context<Self>) {
-        let categories_effect = self.rules.ensure_categories_loaded();
+        let categories_effect = self.rules_screen.rules.ensure_categories_loaded();
         self.run_rules_effect(categories_effect, cx);
         let Some(first_weekday) = self.effective_first_weekday() else {
             return;
@@ -191,7 +191,7 @@ impl AppShell {
                 week_start,
                 today,
                 Err(LoadDataError::from(RequestCoreError::Disconnected)),
-                self.rules.categories(),
+                self.rules_screen.rules.categories(),
             );
             debug_assert_eq!(follow_up, WeekEffect::None);
             return;
@@ -227,7 +227,7 @@ impl AppShell {
                     week_start,
                     today,
                     result,
-                    this.rules.categories(),
+                    this.rules_screen.rules.categories(),
                 );
                 this.run_week_effect(follow_up, cx);
                 cx.notify();
