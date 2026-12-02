@@ -1,13 +1,18 @@
 use super::{Command, Error, Selfreg, Snapshot};
-use crate::{ipc::selfreg::policy::WriteRequest, rules::registry::RegistryShell};
+use crate::{
+    ipc::selfreg::policy::WriteRequest,
+    query::{RunQueryError, runner::QueryRunner},
+    rules::registry::RegistryShell,
+    store::Store,
+};
 use quartz_domain::rules::{self, RuleBody, RuleKind, RuleTarget};
-use quartz_protocol as wire;
+use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
 use quartz_protocols::{
     ctdp, rsip,
     signal::{ObjectId, RequestId, UtcMillis},
 };
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 fn reject() -> Error {
     Error::Focus {
@@ -87,6 +92,40 @@ pub(crate) struct EvaluationInput {
     pub zone: jiff::tz::TimeZone,
 }
 impl Selfreg {
+    pub(crate) fn begin_policy_checks(
+        &self,
+        reader: &mut Option<crate::store::ReadOnlyStore>,
+        day: rsip::LogicalDay,
+        zone: jiff::tz::TimeZone,
+        rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
+    ) -> Result<crate::query::selfreg::PolicyCheckJob, Error> {
+        let snapshot = self.snapshot()?;
+        let requests = snapshot
+            .rsip
+            .settlements_on(&day)
+            .map_err(|source| Error::Rsip { source })?
+            .into_iter()
+            .filter_map(|status| {
+                let policy = status.policy;
+                if policy.failed || !snapshot.operable(&policy.definition.id) {
+                    return None;
+                }
+                let check = match &policy.definition.evaluation {
+                    rsip::EvaluationMode::Manual => return None,
+                    rsip::EvaluationMode::Automatic { check }
+                    | rsip::EvaluationMode::AutomaticSuggestion { check } => check.clone(),
+                };
+                Some(crate::query::selfreg::PolicyCheck {
+                    policy: policy.definition.id.clone(),
+                    configuration_version: policy.configuration_version,
+                    check,
+                })
+            })
+            .collect();
+        crate::query::selfreg::PolicyCheckJob::start(reader, day, zone, rules, requests)
+            .map_err(|source| Error::PolicyQuery { source })
+    }
+
     pub(crate) fn policy_request(request: WriteRequest) -> Result<super::Request, Error> {
         let (id, version) = request.identity();
         Ok(super::Request {
@@ -383,4 +422,282 @@ pub(crate) fn evaluation_response(
         return Err(crate::ipc::selfreg::error(wire::ErrorKind::PageTooLarge));
     }
     Ok(result)
+}
+
+impl QueryRunner {
+    pub(crate) fn start_policy(
+        &mut self,
+        store: &mut Store,
+        service: &Selfreg,
+        input: EvaluationInput,
+        rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
+        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+    ) -> Result<(), RunQueryError> {
+        if self.is_running() {
+            let _ = reply.send(Err(ProtocolError::new(ErrorKind::Busy)));
+            return Ok(());
+        }
+        let mut reader = store.take_query_reader();
+        match service.begin_policy_checks(&mut reader, input.day.clone(), input.zone.clone(), rules)
+        {
+            Ok(job) => self.start_policy_job(
+                job,
+                move |suggestions| evaluation_response(&input, suggestions),
+                reply,
+            ),
+            Err(error) => {
+                if let Some(reader) = reader {
+                    store.return_query_reader(reader);
+                }
+                let kind = match &error {
+                    Error::PolicyQuery { source } => source.kind(),
+                    _ => ErrorKind::Internal,
+                };
+                let _ = reply.send(Err(ProtocolError::new(kind)));
+                if let Error::PolicyQuery { source } = error
+                    && matches!(
+                        source,
+                        RunQueryError::Cleanup { .. } | RunQueryError::ReaderUnavailable
+                    )
+                {
+                    return Err(source.recover_reader(store));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::{civil::Date, tz::TimeZone};
+    use quartz_domain::rules::{
+        Enablement, InstalledSet, ParseContext, RuleOrigin, RuleSet,
+        registry::{
+            RegistryState, RuleRegistry, RuleSetDeletion, RuleSetState, RuleSetVersion,
+            RuleSnapshot,
+        },
+    };
+    use quartz_protocols::rsip::{LogicalDay, SettlementResult};
+
+    const CATEGORY: &str = "00000000-0000-0000-0000-000000000099";
+    fn object(n: u64) -> ObjectId {
+        format!("00000000-0000-0000-0000-{n:012x}")
+            .parse()
+            .expect("object")
+    }
+    fn snapshot(predicate: &str, condition: &str) -> Arc<RuleSnapshot> {
+        let mut state = RegistryState::default();
+        state.references.insert_category(CATEGORY, None, None);
+        let condition = if condition.is_empty() && !predicate.contains("active_time") {
+            "when=[{field='activity',op='equals',value='active'}]"
+        } else {
+            condition
+        };
+        let text = format!(
+            "format='quartz-rules/1'\n[set]\nkey='user.check'\nkind='policy_check'\nname='Check'\n[[rule]]\nid='one'\nlabel='Check'\npredicate={predicate}\n{condition}\n"
+        );
+        let classification = format!(
+            "format='quartz-rules/1'\n[set]\nkey='user.classification'\nkind='classification'\nname='Class'\n[[rule]]\nid='one'\nlabel='Class'\ncategory='{CATEGORY}'\nwhen=[{{field='app.exe_name',op='equals',value='editor.exe'}}]\n"
+        );
+        for text in [&text, &classification] {
+            let set = RuleSet::parse(
+                "policy.toml",
+                text,
+                ParseContext {
+                    origin: RuleOrigin::User,
+                    references: &state.references,
+                },
+            )
+            .expect("rules");
+            let version = RuleSetVersion {
+                version: 1,
+                content: set.content.clone(),
+                header: Some(set.header.clone()),
+                parent_version: None,
+                note: None,
+                created_utc_ms: Some(0),
+            };
+            state.sets.insert(
+                set.header.key.parse().expect("key"),
+                RuleSetState {
+                    current: InstalledSet {
+                        set,
+                        version: 1,
+                        enabled: Enablement::Enabled,
+                        sibling_order: 0,
+                    },
+                    origin: RuleOrigin::User,
+                    builtin_revision: None,
+                    deletion: RuleSetDeletion::Active,
+                    versions: std::collections::BTreeMap::from([(1, version)]),
+                },
+            );
+        }
+        RuleRegistry::from_state(state)
+            .expect("registry")
+            .snapshots()
+            .load()
+    }
+    fn fixture_day(
+        fixture: &crate::store::query::test_support::QueryFixture,
+    ) -> (LogicalDay, TimeZone) {
+        let zone = TimeZone::try_system().expect("zone");
+        let start = jiff::Timestamp::from_millisecond(fixture.start)
+            .expect("start")
+            .to_zoned_datetime(zone.clone());
+        let end = start
+            .date()
+            .tomorrow()
+            .expect("tomorrow")
+            .to_datetime(start.time())
+            .to_zoned_datetime(zone.clone())
+            .expect("day end")
+            .timestamp()
+            .as_millisecond();
+        (
+            LogicalDay {
+                date: start.date().to_string(),
+                start: UtcMillis::new(fixture.start),
+                end: UtcMillis::new(end),
+            },
+            zone,
+        )
+    }
+    #[test]
+    fn service_evaluates_automatic_modes_without_confirming_or_extinguishing() {
+        use super::super::Request;
+        use quartz_protocols::{rsip, signal::RequestId};
+        let mut fixture = crate::store::query::test_support::QueryFixture::new(2);
+        fixture.fill_policy_inactive_tail();
+        fixture
+            .store
+            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .expect("enable");
+        let mut registry = crate::rules::registry::RegistryShell::open(
+            &mut fixture.store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("clock"),
+        )
+        .expect("registry");
+        let mut service = fixture
+            .store
+            .with_selfreg_writer(Selfreg::load)
+            .expect("load");
+        let (day, zone) = fixture_day(&fixture);
+        let check = rsip::PolicyCheckRef {
+            full_name: "user.check/one".to_owned(),
+            version: 1,
+        };
+        let mut n = 100;
+        for (index, evaluation) in [
+            rsip::EvaluationMode::Manual,
+            rsip::EvaluationMode::Automatic {
+                check: check.clone(),
+            },
+            rsip::EvaluationMode::AutomaticSuggestion { check },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let offset = i64::try_from(index).expect("index") - 2;
+            let date = day
+                .date
+                .parse::<Date>()
+                .expect("date")
+                .checked_add(jiff::Span::new().days(offset))
+                .expect("date offset");
+            let start = date
+                .at(0, 0, 0, 0)
+                .to_zoned_datetime(zone.clone())
+                .expect("start")
+                .timestamp()
+                .as_millisecond();
+            let end = date
+                .tomorrow()
+                .expect("tomorrow")
+                .at(0, 0, 0, 0)
+                .to_zoned_datetime(zone.clone())
+                .expect("end")
+                .timestamp()
+                .as_millisecond();
+            let context = quartz_protocols::ctdp::Context {
+                at: UtcMillis::new(start),
+                logical_day: quartz_protocols::ctdp::LogicalDay {
+                    date: date.to_string(),
+                    start: UtcMillis::new(start),
+                    end: UtcMillis::new(end),
+                },
+            };
+            let id = object(index as u64 + 1);
+            for action in [
+                rsip::UserAction::Create(rsip::PolicyDefinition {
+                    version: 1,
+                    id: id.clone(),
+                    name: "Policy".to_owned(),
+                    description: "Policy".to_owned(),
+                    kind: rsip::PolicyKind::Passive,
+                    evaluation,
+                    strengthenable: None,
+                }),
+                rsip::UserAction::Light {
+                    policy: id.clone(),
+                    parent: None,
+                },
+            ] {
+                n += 1;
+                let uuid: RequestId = format!("00000000-0000-0000-0000-{n:012x}")
+                    .parse()
+                    .expect("request");
+                let current = service.snapshot().expect("snapshot");
+                let request = Request {
+                    uuid: uuid.clone(),
+                    expected_version: current.last_event_id,
+                    command: Command::Rsip(rsip::Command::User(rsip::UserCommand {
+                        request_uuid: uuid,
+                        base_version: current.rsip.version(),
+                        action,
+                    })),
+                };
+                fixture
+                    .store
+                    .with_selfreg_writer(|conn| {
+                        service.handle(conn, &mut registry, request, &context)
+                    })
+                    .expect("policy command");
+            }
+        }
+        let before = service.snapshot().expect("before");
+        let mut reader = fixture.store.take_query_reader();
+        let rules = snapshot(
+            "{kind='duration_limit',start='00:00',end='23:59',max_duration_ms=2000}",
+            "",
+        );
+        let mut job = service
+            .begin_policy_checks(&mut reader, day.clone(), zone, rules)
+            .expect("begin policies");
+        let results = loop {
+            if let Some(results) = job.advance().expect("advance") {
+                break results;
+            }
+        };
+        fixture
+            .store
+            .return_query_reader(job.finish().expect("finish"));
+        assert_eq!(results.len(), 2);
+        assert!(
+            results
+                .iter()
+                .all(|suggestion| suggestion.result == SettlementResult::Satisfied)
+        );
+        assert_eq!(service.snapshot().expect("unchanged"), before);
+        for status in before.rsip.settlements_on(&day).expect("daily") {
+            assert_eq!(status.result, SettlementResult::Pending);
+            assert_eq!(status.policy.internalized_days, 0);
+            assert!(matches!(
+                status.policy.placement,
+                rsip::Placement::Lit { .. }
+            ));
+        }
+    }
 }

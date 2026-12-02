@@ -5,13 +5,18 @@ use quartz_protocol::{ErrorKind, ProtocolError};
 
 #[derive(Default)]
 pub(crate) struct QueryRunner {
-    running: Option<RunningQuery>,
-    focus: Option<RunningFocus>,
-    policy: Option<RunningPolicy>,
+    active: Option<ActiveJob>,
 }
+enum ActiveJob {
+    Query(RunningQuery),
+    Focus(Box<RunningFocus>),
+    Policy(Box<RunningPolicy>),
+}
+type FinishPolicy =
+    Box<dyn Fn(Vec<super::selfreg::Suggestion>) -> Result<serde_json::Value, ProtocolError> + Send>;
 struct RunningPolicy {
     job: super::selfreg::PolicyCheckJob,
-    input: crate::core::app::selfreg::policy::EvaluationInput,
+    finish: FinishPolicy,
     reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
 }
 struct RunningFocus {
@@ -46,44 +51,21 @@ impl RunningJob {
 }
 impl QueryRunner {
     pub(crate) fn is_running(&self) -> bool {
-        self.running.is_some() || self.focus.is_some() || self.policy.is_some()
+        self.active.is_some()
     }
-    pub(crate) fn start_policy(
+    pub(crate) fn start_policy_job(
         &mut self,
-        store: &mut Store,
-        service: &crate::core::app::selfreg::Selfreg,
-        input: crate::core::app::selfreg::policy::EvaluationInput,
-        rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
+        job: super::selfreg::PolicyCheckJob,
+        finish: impl Fn(Vec<super::selfreg::Suggestion>) -> Result<serde_json::Value, ProtocolError>
+        + Send
+        + 'static,
         reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
-    ) -> Result<(), RunQueryError> {
-        if self.is_running() {
-            let _ = reply.send(Err(ProtocolError::new(ErrorKind::Busy)));
-            return Ok(());
-        }
-        let mut reader = store.take_query_reader();
-        match service.begin_policy_checks(&mut reader, input.day.clone(), input.zone.clone(), rules)
-        {
-            Ok(job) => self.policy = Some(RunningPolicy { job, input, reply }),
-            Err(error) => {
-                if let Some(reader) = reader {
-                    store.return_query_reader(reader);
-                }
-                let kind = match &error {
-                    crate::core::app::selfreg::Error::PolicyQuery { source } => source.kind(),
-                    _ => ErrorKind::Internal,
-                };
-                let _ = reply.send(Err(ProtocolError::new(kind)));
-                if let crate::core::app::selfreg::Error::PolicyQuery { source } = error
-                    && matches!(
-                        source,
-                        RunQueryError::Cleanup { .. } | RunQueryError::ReaderUnavailable
-                    )
-                {
-                    return Err(source.recover_reader(store));
-                }
-            }
-        }
-        Ok(())
+    ) {
+        self.active = Some(ActiveJob::Policy(Box::new(RunningPolicy {
+            job,
+            finish: Box::new(finish),
+            reply,
+        })));
     }
     pub(crate) fn start_focus(
         &mut self,
@@ -97,7 +79,9 @@ impl QueryRunner {
         }
         let mut reader = store.take_query_reader();
         match super::selfreg_preview::Job::start(&mut reader, input) {
-            Ok(job) => self.focus = Some(RunningFocus { job, reply }),
+            Ok(job) => {
+                self.active = Some(ActiveJob::Focus(Box::new(RunningFocus { job, reply })));
+            }
             Err(error) => {
                 if let Some(reader) = reader {
                     store.return_query_reader(reader);
@@ -163,7 +147,7 @@ impl QueryRunner {
             }
         };
         match result {
-            Ok(job) => self.running = Some(RunningQuery { job, reply }),
+            Ok(job) => self.active = Some(ActiveJob::Query(RunningQuery { job, reply })),
             Err(error) => {
                 if let Some(reader) = reader {
                     store.return_query_reader(reader);
@@ -179,105 +163,104 @@ impl QueryRunner {
         Ok(())
     }
     pub(crate) fn step(&mut self, store: &mut Store) -> Result<(), RunQueryError> {
-        if let Some(mut policy) = self.policy.take() {
-            let result = if policy.reply.is_closed() {
-                Some(Err(ProtocolError::new(ErrorKind::Internal)))
-            } else {
-                match policy.job.advance() {
-                    Ok(Some(suggestions)) => {
-                        Some(crate::core::app::selfreg::policy::evaluation_response(
-                            &policy.input,
-                            suggestions,
-                        ))
-                    }
-                    Ok(None) => None,
-                    Err(error) => Some(Err(ProtocolError::new(error.kind()))),
-                }
-            };
-            if let Some(result) = result {
-                match policy.job.finish() {
-                    Ok(reader) => store.return_query_reader(reader),
-                    Err(error) => {
-                        let _ = policy
-                            .reply
-                            .send(Err(ProtocolError::new(ErrorKind::Internal)));
-                        return Err(error.recover_reader(store));
-                    }
-                }
-                let _ = policy.reply.send(result);
-            } else {
-                self.policy = Some(policy);
-            }
-            return Ok(());
-        }
-        if let Some(mut focus) = self.focus.take() {
-            let result = if focus.reply.is_closed() {
-                Some(Err(ProtocolError::new(ErrorKind::Internal)))
-            } else {
-                match focus.job.advance() {
-                    Ok(Some(response)) => Some(
-                        serde_json::to_value(response)
-                            .map_err(|_| ProtocolError::new(ErrorKind::Internal)),
-                    ),
-                    Ok(None) => None,
-                    Err(error) => Some(Err(ProtocolError::new(error.kind()))),
-                }
-            };
-            if let Some(result) = result {
-                let ready = focus.job.ready();
-                match focus.job.finish() {
-                    Ok(reader) => store.return_query_reader(reader),
-                    Err(error) => {
-                        let _ = focus
-                            .reply
-                            .send(Err(ProtocolError::new(ErrorKind::Internal)));
-                        return Err(error.recover_reader(store));
-                    }
-                }
-                if result.is_ok() {
-                    ready.store(true, std::sync::atomic::Ordering::Release);
-                }
-                let _ = focus.reply.send(result);
-            } else {
-                self.focus = Some(focus);
-            }
-            return Ok(());
-        }
-        let Some(mut active) = self.running.take() else {
+        let Some(active) = self.active.take() else {
             return Ok(());
         };
-        let result = if active.reply.is_closed() {
-            Some(Err(ProtocolError::new(ErrorKind::Internal)))
-        } else {
-            match active.job.advance() {
-                Ok(Some(response)) => Some(Ok(response)),
-                Ok(None) => None,
-                Err(error) => {
-                    tracing::warn!(%error, "could not compute query");
-                    Some(Err(ProtocolError::new(error.kind())))
+        match active {
+            ActiveJob::Policy(mut policy) => {
+                let result = if policy.reply.is_closed() {
+                    Some(Err(ProtocolError::new(ErrorKind::Internal)))
+                } else {
+                    match policy.job.advance() {
+                        Ok(Some(suggestions)) => Some((policy.finish)(suggestions)),
+                        Ok(None) => None,
+                        Err(error) => Some(Err(ProtocolError::new(error.kind()))),
+                    }
+                };
+                if let Some(result) = result {
+                    match policy.job.finish() {
+                        Ok(reader) => store.return_query_reader(reader),
+                        Err(error) => {
+                            let _ = policy
+                                .reply
+                                .send(Err(ProtocolError::new(ErrorKind::Internal)));
+                            return Err(error.recover_reader(store));
+                        }
+                    }
+                    let _ = policy.reply.send(result);
+                } else {
+                    self.active = Some(ActiveJob::Policy(policy));
                 }
+                Ok(())
             }
-        };
-        if let Some(result) = result {
-            match active.job.finish() {
-                Ok(reader) => store.return_query_reader(reader),
-                Err(source) => {
-                    let _ = active
-                        .reply
-                        .send(Err(ProtocolError::new(ErrorKind::Internal)));
-                    return Err(source.recover_reader(store));
+            ActiveJob::Focus(mut focus) => {
+                let result = if focus.reply.is_closed() {
+                    Some(Err(ProtocolError::new(ErrorKind::Internal)))
+                } else {
+                    match focus.job.advance() {
+                        Ok(Some(response)) => Some(
+                            serde_json::to_value(response)
+                                .map_err(|_| ProtocolError::new(ErrorKind::Internal)),
+                        ),
+                        Ok(None) => None,
+                        Err(error) => Some(Err(ProtocolError::new(error.kind()))),
+                    }
+                };
+                if let Some(result) = result {
+                    let ready = focus.job.ready();
+                    match focus.job.finish() {
+                        Ok(reader) => store.return_query_reader(reader),
+                        Err(error) => {
+                            let _ = focus
+                                .reply
+                                .send(Err(ProtocolError::new(ErrorKind::Internal)));
+                            return Err(error.recover_reader(store));
+                        }
+                    }
+                    if result.is_ok() {
+                        ready.store(true, std::sync::atomic::Ordering::Release);
+                    }
+                    let _ = focus.reply.send(result);
+                } else {
+                    self.active = Some(ActiveJob::Focus(focus));
                 }
+                Ok(())
             }
-            let _ = active.reply.send(result);
-        } else {
-            self.running = Some(active);
+            ActiveJob::Query(mut active) => {
+                let result = if active.reply.is_closed() {
+                    Some(Err(ProtocolError::new(ErrorKind::Internal)))
+                } else {
+                    match active.job.advance() {
+                        Ok(Some(response)) => Some(Ok(response)),
+                        Ok(None) => None,
+                        Err(error) => {
+                            tracing::warn!(%error, "could not compute query");
+                            Some(Err(ProtocolError::new(error.kind())))
+                        }
+                    }
+                };
+                if let Some(result) = result {
+                    match active.job.finish() {
+                        Ok(reader) => store.return_query_reader(reader),
+                        Err(source) => {
+                            let _ = active
+                                .reply
+                                .send(Err(ProtocolError::new(ErrorKind::Internal)));
+                            return Err(source.recover_reader(store));
+                        }
+                    }
+                    let _ = active.reply.send(result);
+                } else {
+                    self.active = Some(ActiveJob::Query(active));
+                }
+                Ok(())
+            }
         }
-        Ok(())
     }
 }
 
 impl RunQueryError {
-    fn recover_reader(self, store: &mut Store) -> Self {
+    pub(crate) fn recover_reader(self, store: &mut Store) -> Self {
         match store.reopen_query_reader() {
             Ok(()) => self,
             Err(source) => Self::RecoverReader {
