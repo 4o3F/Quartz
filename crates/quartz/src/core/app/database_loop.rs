@@ -1792,12 +1792,14 @@ mod tests {
                 db.toast_feedback = feedback;
                 let context = db.selfreg_context().expect("logical day");
                 let (reply, mut received) = tokio::sync::oneshot::channel();
-                db.execute_selfreg(super::super::SelfregAction::Read(Box::new(ReadCall {
-                    request: ReadRequest::Snapshot(quartz_protocol::InstanceId(
-                        "snapshot-test".into(),
-                    )),
-                    reply,
-                })))
+                db.execute_selfreg(super::super::AdmittedSelfregAction::Read(Box::new(
+                    ReadCall {
+                        request: ReadRequest::Snapshot(quartz_protocol::InstanceId(
+                            "snapshot-test".into(),
+                        )),
+                        reply,
+                    },
+                )))
                 .expect("execute snapshot read");
                 let mut actual = received
                     .try_recv()
