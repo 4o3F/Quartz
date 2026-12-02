@@ -62,32 +62,17 @@ impl Command {
                 ctdp::Command::TrayComplete { request_uuid, .. }
                 | ctdp::Command::TrayAbandon { request_uuid, .. },
             ) => (request_uuid.clone(), SignalSource::Tray),
-            Self::Focus(request) => (
-                request
-                    .identity()
-                    .0
-                    .to_string()
-                    .parse()
-                    .expect("canonical uuid"),
-                SignalSource::User,
-            ),
-            Self::Policy(request) => (
-                request
-                    .identity()
-                    .0
-                    .to_string()
-                    .parse()
-                    .expect("canonical uuid"),
-                SignalSource::User,
-            ),
-            Self::External(verified) => (
-                verified
-                    .request_uuid()
-                    .to_string()
-                    .parse()
-                    .expect("canonical request uuid"),
-                verified.source(),
-            ),
+            Self::Focus(request) => {
+                let (request_uuid, _) = request.identity();
+                (request_uuid.0.clone().into(), SignalSource::User)
+            }
+            Self::Policy(request) => {
+                let (request_uuid, _) = request.identity();
+                (request_uuid.0.clone().into(), SignalSource::User)
+            }
+            Self::External(verified) => {
+                (verified.request_uuid().0.clone().into(), verified.source())
+            }
             Self::Deadline(deadline) => (deadline.request_uuid(), SignalSource::Monitor),
             Self::Monitor(candidate) => {
                 (candidate.signal.request_uuid.clone(), SignalSource::Monitor)

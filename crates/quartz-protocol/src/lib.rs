@@ -13,7 +13,7 @@ pub use browser_hosts::{
     BrowserHostConnection, BrowserHostEntry, BrowserHostRegistration, BrowserHostsStatusRequest,
     BrowserHostsStatusResponse,
 };
-pub use quartz_types::{BuiltinCategory, CategoryColor, CategoryTendency};
+pub use quartz_types::{BuiltinCategory, CategoryColor, CategoryTendency, ParseUuidError, Uuid};
 mod categories;
 pub use categories::{
     CATEGORIES_MAX_ENTITIES, CategoriesArchiveRequest, CategoriesCreateRequest,
@@ -67,8 +67,8 @@ pub use frame::{
 pub use frame::{browser_frame_codec, frame_codec, frame_codec_with_max_len};
 pub use handshake::{
     ClientVersion, CoreVersion, Hello, HelloResponse, HelloRole, InstanceId, NegotiateProtoError,
-    PROTOCOL_VERSION, ParseHelloError, ParseProtoRangeError, ParseUuidError, ProtoRange,
-    ProtoVersion, UiHello, UiState, Uuid,
+    PROTOCOL_VERSION, ParseHelloError, ParseProtoRangeError, ProtoRange, ProtoVersion, UiHello,
+    UiState,
 };
 pub use op::{ControlBody, ControlOp, Op, OpFamily};
 pub use role::{AuthorizeOpError, AuthorizeTopicError, Role};

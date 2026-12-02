@@ -379,7 +379,7 @@ fn rules() -> Vec<Rule> {
             name: rule.name.to_owned(),
             priority: EXE_RULE_PRIORITY,
             condition: RuleCondition {
-                field: RuleField::AppExeName,
+                field: RuleField::ExeName,
                 operator: RuleOperator::Equals,
                 value: app.exe.to_owned(),
             },
@@ -391,7 +391,7 @@ fn rules() -> Vec<Rule> {
         name: site.name.to_owned(),
         priority: SITE_RULE_PRIORITY,
         condition: RuleCondition {
-            field: RuleField::WebDomain,
+            field: RuleField::Domain,
             operator: RuleOperator::Equals,
             value: site.domain.to_owned(),
         },

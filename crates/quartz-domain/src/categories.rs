@@ -32,22 +32,10 @@ impl CategoryIdentifier {
         if let Some(key) = value.strip_prefix("builtin:") {
             return Some(Self::Builtin(key.to_owned()));
         }
-        // UUID text has 32 hexadecimal digits separated into five groups.
-        const UUID_TEXT_LEN: usize = 36;
-        const UUID_HYPHENS: [usize; 4] = [8, 13, 18, 23];
-        if value.len() == UUID_TEXT_LEN
-            && value.bytes().enumerate().all(|(index, byte)| {
-                if UUID_HYPHENS.contains(&index) {
-                    byte == b'-'
-                } else {
-                    byte.is_ascii_hexdigit()
-                }
-            })
-        {
-            Some(Self::Uuid(CategoryUuid(value.to_ascii_lowercase())))
-        } else {
-            None
-        }
+        value
+            .parse::<quartz_types::Uuid>()
+            .ok()
+            .map(|uuid| Self::Uuid(CategoryUuid(uuid.into())))
     }
     /// Returns the normalized rule-text reference.
     pub fn key(&self) -> String {
@@ -60,14 +48,7 @@ impl CategoryIdentifier {
 
 /// Returns the stable UUID assigned to a newly inserted builtin category.
 pub fn builtin_uuid(category: BuiltinCategory) -> CategoryUuid {
-    let value = match category {
-        BuiltinCategory::Development => "71f5a800-423a-4000-8000-000000000001",
-        BuiltinCategory::Learning => "71f5a800-423a-4000-8000-000000000002",
-        BuiltinCategory::Communication => "71f5a800-423a-4000-8000-000000000003",
-        BuiltinCategory::Entertainment => "71f5a800-423a-4000-8000-000000000004",
-        BuiltinCategory::System => "71f5a800-423a-4000-8000-000000000005",
-    };
-    CategoryUuid(value.into())
+    CategoryUuid(category.uuid().into())
 }
 
 /// One category's presentation metadata, without resolving the interface language.

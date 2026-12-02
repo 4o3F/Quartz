@@ -62,10 +62,10 @@ fn decode<T: serde::de::DeserializeOwned>(value: &impl serde::Serialize) -> Resu
     serde_json::from_value(serde_json::to_value(value)?).map_err(|_| reject())
 }
 fn object(value: &wire::ProtocolObjectId) -> ObjectId {
-    value.to_string().parse().expect("canonical uuid")
+    value.0.clone().into()
 }
 fn uuid(value: &wire::SelfregRequestUuid) -> RequestId {
-    value.to_string().parse().expect("canonical uuid")
+    value.0.clone().into()
 }
 fn duration(value: std::num::NonZeroU64) -> Duration {
     Duration::from_millis(value.get())
@@ -466,9 +466,9 @@ impl Selfreg {
             WriteRequest::JudgeAllow(r) => {
                 let target = target(connection, &r.suspect)?;
                 let precedent = match &r.precedent {
-                    wire::PrecedentChoice::Existing { id } => ctdp::PrecedentChoice::Existing(
-                        ctdp::PrecedentId::new(id.to_string().parse().map_err(|_| reject())?),
-                    ),
+                    wire::PrecedentChoice::Existing { id } => {
+                        ctdp::PrecedentChoice::Existing(ctdp::PrecedentId::new(id.0.clone().into()))
+                    }
                     wire::PrecedentChoice::New {
                         id,
                         text,
@@ -476,9 +476,7 @@ impl Selfreg {
                     } => {
                         validate_precedent_text(&current.ctdp, &target.object, text.as_str())?;
                         let precedent = ctdp::PrecedentChoice::New(ctdp::Precedent {
-                            id: ctdp::PrecedentId::new(
-                                id.to_string().parse().map_err(|_| reject())?,
-                            ),
+                            id: ctdp::PrecedentId::new(id.0.clone().into()),
                             text: text.as_str().to_owned(),
                             machine_condition: None,
                         });
@@ -655,11 +653,7 @@ pub(crate) fn response(
     receipt: &super::Receipt,
 ) -> Result<serde_json::Value, wire::ProtocolError> {
     let wire = wire::SelfregReceipt {
-        request_uuid: receipt
-            .request_uuid
-            .to_string()
-            .parse()
-            .map_err(crate::ipc::selfreg::internal)?,
+        request_uuid: wire::SelfregRequestUuid(receipt.request_uuid.clone().into()),
         event_ids: receipt
             .event_ids
             .iter()

@@ -1,7 +1,7 @@
 //! Version negotiation and role-specific handshake bodies (04 §4).
 
-use std::{fmt, str::FromStr};
-
+#[cfg(test)]
+use crate::Uuid;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 
@@ -93,61 +93,6 @@ pub struct NegotiateProtoError {
     pub supported: ProtoRange,
     /// Client's requested range.
     pub client: ProtoRange,
-}
-
-/// Canonical UUID text in the 8-4-4-4-12 hexadecimal form.
-///
-/// Parsing accepts either hex case and stores lowercase for stable identity comparisons.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct Uuid(String);
-
-/// A UUID is not canonical hexadecimal text separated as 8-4-4-4-12.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Snafu)]
-#[snafu(display("expected a UUID in 8-4-4-4-12 hexadecimal form"))]
-pub struct ParseUuidError;
-
-/// The canonical UUID representation contains 32 hex digits and four hyphens.
-const UUID_TEXT_LEN: usize = 36;
-/// Hyphens separate the canonical UUID's five hexadecimal groups.
-const UUID_HYPHENS: [usize; 4] = [8, 13, 18, 23];
-
-impl FromStr for Uuid {
-    type Err = ParseUuidError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        if value.len() != UUID_TEXT_LEN
-            || !value.bytes().enumerate().all(|(index, byte)| {
-                if UUID_HYPHENS.contains(&index) {
-                    byte == b'-'
-                } else {
-                    byte.is_ascii_hexdigit()
-                }
-            })
-        {
-            return Err(ParseUuidError);
-        }
-        Ok(Self(value.to_ascii_lowercase()))
-    }
-}
-
-impl TryFrom<String> for Uuid {
-    type Error = ParseUuidError;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        value.parse()
-    }
-}
-
-impl From<Uuid> for String {
-    fn from(value: Uuid) -> Self {
-        value.0
-    }
-}
-
-impl fmt::Display for Uuid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
 }
 
 /// The client program's release version, independent of its protocol range.

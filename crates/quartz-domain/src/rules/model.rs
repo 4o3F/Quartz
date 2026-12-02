@@ -1,4 +1,5 @@
 use super::{ContentHash, SourceLocation};
+pub use quartz_types::{RuleField as Field, RuleOperator as Operator};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -32,115 +33,62 @@ text_enum! {
         PolicyCheck => "policy_check",
     }
 }
-text_enum! {
-    /// Fields available in an observation snapshot.
-    pub enum Field {
-        /// Executable file name, such as `code.exe`.
-        ExeName => "app.exe_name",
-        /// Stable application identity, such as an executable path or AUMID.
-        IdentityKey => "app.identity_key",
-        /// Application display name supplied by the operating system or user.
-        DisplayName => "app.display_name",
-        /// Operating system window class name.
-        WindowClass => "window.class",
-        /// Observed window title before application-specific extraction.
-        RawTitle => "title.raw",
-        /// Title produced by extraction or the generic suffix fallback.
-        NormalizedTitle => "title.normalized",
-        /// Document name obtained from extraction.
-        Document => "doc.document",
-        /// Project name obtained from extraction.
-        Project => "doc.project",
-        /// Profile suffix obtained from extraction.
-        Profile => "doc.profile",
-        /// Validated IDNA ASCII domain of the associated web page.
-        Domain => "web.domain",
-        /// Title of the associated browser tab.
-        TabTitle => "web.tab_title",
-        /// User-assigned browser profile label.
-        BrowserProfile => "browser.profile_label",
-        /// Category reference of an already classified activity.
-        Category => "category",
-        /// Category tendency: focus, neutral, or distraction.
-        Tendency => "category.tendency",
-        /// Observed activity state, such as active, idle, or locked.
-        Activity => "activity",
-    }
+pub(super) const fn field_is_app(field: Field) -> bool {
+    matches!(
+        field,
+        Field::ExeName | Field::IdentityKey | Field::DisplayName
+    )
 }
-impl Field {
-    pub(super) const fn is_app(self) -> bool {
-        matches!(self, Self::ExeName | Self::IdentityKey | Self::DisplayName)
-    }
-    pub(super) const fn allows(self, kind: RuleKind) -> bool {
-        match kind {
-            RuleKind::Precedent => {
-                self.allows(RuleKind::Classification)
-                    || matches!(self, Self::Domain | Self::Category)
-            }
-            RuleKind::PolicyCheck => {
-                self.allows(RuleKind::Classification)
-                    || matches!(self, Self::Category | Self::Tendency | Self::Activity)
-            }
-            RuleKind::Extraction => self.is_app(),
-            RuleKind::Classification => {
-                self.is_app()
-                    || matches!(
-                        self,
-                        Self::WindowClass
-                            | Self::RawTitle
-                            | Self::NormalizedTitle
-                            | Self::Document
-                            | Self::Project
-                            | Self::Profile
-                            | Self::Domain
-                    )
-            }
-            RuleKind::Privacy => {
-                self.is_app()
-                    || matches!(
-                        self,
-                        Self::WindowClass
-                            | Self::RawTitle
-                            | Self::Domain
-                            | Self::TabTitle
-                            | Self::BrowserProfile
-                    )
-            }
+pub(super) const fn field_allows(field: Field, kind: RuleKind) -> bool {
+    match kind {
+        RuleKind::Precedent => {
+            field_allows(field, RuleKind::Classification)
+                || matches!(field, Field::Domain | Field::Category)
+        }
+        RuleKind::PolicyCheck => {
+            field_allows(field, RuleKind::Classification)
+                || matches!(field, Field::Category | Field::Tendency | Field::Activity)
+        }
+        RuleKind::Extraction => field_is_app(field),
+        RuleKind::Classification => {
+            field_is_app(field)
+                || matches!(
+                    field,
+                    Field::WindowClass
+                        | Field::RawTitle
+                        | Field::NormalizedTitle
+                        | Field::Document
+                        | Field::Project
+                        | Field::Profile
+                        | Field::Domain
+                )
+        }
+        RuleKind::Privacy => {
+            field_is_app(field)
+                || matches!(
+                    field,
+                    Field::WindowClass
+                        | Field::RawTitle
+                        | Field::Domain
+                        | Field::TabTitle
+                        | Field::BrowserProfile
+                )
         }
     }
 }
-text_enum! {
-    /// Comparison operation, validated for its field.
-    pub enum Operator {
-        /// Matches the entire normalized value.
-        Equals => "equals",
-        /// Matches a contiguous substring of the normalized value.
-        Contains => "contains",
-        /// Matches a prefix of the normalized value.
-        StartsWith => "starts_with",
-        /// Matches a suffix of the normalized value.
-        EndsWith => "ends_with",
-        /// Matches NFC input with Rust regex syntax and flags supplied by the pattern.
-        Regex => "regex",
-        /// Matches a domain or its subdomains at a complete label boundary.
-        DomainSuffix => "domain_suffix",
-    }
-}
-impl Operator {
-    pub(super) fn normalize_domain_value(
-        &self,
-        value: &str,
-    ) -> Result<String, crate::domain_name::NormalizeDomainError> {
-        use crate::domain_name::{DomainFragment, DomainName};
-        match self {
-            Self::Equals | Self::DomainSuffix => {
-                DomainName::parse(value).map(|domain| domain.as_ascii().to_owned())
-            }
-            Self::Contains | Self::StartsWith | Self::EndsWith => {
-                DomainFragment::parse(value).map(|fragment| fragment.as_ascii().to_owned())
-            }
-            Self::Regex => Ok(value.to_owned()),
+pub(super) fn normalize_domain_value(
+    operator: Operator,
+    value: &str,
+) -> Result<String, crate::domain_name::NormalizeDomainError> {
+    use crate::domain_name::{DomainFragment, DomainName};
+    match operator {
+        Operator::Equals | Operator::DomainSuffix => {
+            DomainName::parse(value).map(|domain| domain.as_ascii().to_owned())
         }
+        Operator::Contains | Operator::StartsWith | Operator::EndsWith => {
+            DomainFragment::parse(value).map(|fragment| fragment.as_ascii().to_owned())
+        }
+        Operator::Regex => Ok(value.to_owned()),
     }
 }
 text_enum! {

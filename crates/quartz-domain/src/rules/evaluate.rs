@@ -1,4 +1,6 @@
-use super::model::{MAX_TEXT_UTF16, REGEX_SIZE_LIMIT};
+use super::model::{
+    MAX_TEXT_UTF16, REGEX_SIZE_LIMIT, field_allows, field_is_app, normalize_domain_value,
+};
 use super::parse::MAX_CONDITIONS;
 use super::{
     CaseSensitivity, Condition, EffectiveRules, Field, MatchMode, Operator, PrivacyAction, RuleBody,
@@ -297,10 +299,8 @@ impl CompiledCondition {
     fn compile(condition: &Condition) -> Result<Self, CompileRulesError> {
         let mut condition = condition.clone();
         if condition.field == Field::Domain && condition.op != Operator::DomainSuffix {
-            condition.value = condition
-                .op
-                .normalize_domain_value(&condition.value)
-                .context(DomainSnafu)?;
+            condition.value =
+                normalize_domain_value(condition.op, &condition.value).context(DomainSnafu)?;
         }
         let literal = |operation| ConditionMatcher::Literal {
             operation,
@@ -728,7 +728,7 @@ impl CompiledRules {
             let mut pending = Vec::new();
             let mut remaining = RemainingConditions::Always;
             for condition in &self.conditions[index] {
-                if !condition.condition.field.is_app() {
+                if !field_is_app(condition.condition.field) {
                     pending.push(condition.clone());
                     continue;
                 }
@@ -1140,7 +1140,7 @@ impl super::Rule {
             if (when.is_empty() && !empty_allowed)
                 || when.len() > MAX_CONDITIONS
                 || when.iter().any(|condition| {
-                    !condition.field.allows(kind)
+                    !field_allows(condition.field, kind)
                         || condition.value.is_empty()
                         || condition.value.encode_utf16().count() > MAX_TEXT_UTF16
                         || (condition.op == Operator::DomainSuffix

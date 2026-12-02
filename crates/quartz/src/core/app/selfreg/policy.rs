@@ -25,10 +25,10 @@ fn stale() -> Error {
     }
 }
 fn object(value: &wire::ProtocolObjectId) -> ObjectId {
-    value.to_string().parse().expect("canonical uuid")
+    value.0.clone().into()
 }
 fn uuid(value: &wire::SelfregRequestUuid) -> RequestId {
-    value.to_string().parse().expect("canonical uuid")
+    value.0.clone().into()
 }
 fn definition(
     value: wire::PolicyDefinition,
@@ -168,8 +168,8 @@ impl Selfreg {
         let policies = preview
             .policies
             .iter()
-            .map(|id| id.as_str().parse().map_err(|_| reject()))
-            .collect::<Result<_, _>>()?;
+            .map(|id| wire::ProtocolObjectId(id.clone().into()))
+            .collect();
         if self.policy_previews.entries.len() >= 128
             && let Some(old) = self
                 .policy_previews
@@ -359,7 +359,7 @@ pub(crate) fn evaluation_response(
     let mut entries = Vec::new();
     for suggestion in suggestions.by_ref().take(limit) {
         entries.push(wire::PolicySuggestion {
-            policy: suggestion.policy.as_str().parse().map_err(internal)?,
+            policy: wire::ProtocolObjectId(suggestion.policy.into()),
             configuration_version: suggestion.configuration_version,
             check: Some(wire::SelfregRuleReferenceView {
                 full_name: suggestion.check.full_name,

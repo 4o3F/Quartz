@@ -55,7 +55,7 @@ pub(crate) fn parts() -> DayParts {
             name: "editor is work".to_owned(),
             priority: 1,
             condition: RuleCondition {
-                field: RuleField::AppExeName,
+                field: RuleField::ExeName,
                 operator: RuleOperator::Equals,
                 value: "editor.exe".to_owned(),
             },

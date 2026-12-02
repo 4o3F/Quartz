@@ -1,5 +1,6 @@
 //! 协议信号与来源；用户裁决使用独立的用户命令类型。
 
+use quartz_types::Uuid;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::{fmt, num::NonZeroU32, str::FromStr, time::Duration};
@@ -14,31 +15,23 @@ macro_rules! uuid_id {
         #[doc = $doc]
         #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(try_from = "String", into = "String")]
-        pub struct $name(String);
+        pub struct $name(Uuid);
 
         impl $name {
             /// 返回规范 UUID 文本。
             #[must_use]
             pub fn as_str(&self) -> &str {
-                &self.0
+                self.0.as_str()
             }
         }
         impl TryFrom<String> for $name {
             type Error = ParseIdError;
 
             fn try_from(value: String) -> Result<Self, Self::Error> {
-                if value.len() != 36
-                    || !value.bytes().enumerate().all(|(index, byte)| {
-                        if matches!(index, 8 | 13 | 18 | 23) {
-                            byte == b'-'
-                        } else {
-                            byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
-                        }
-                    })
-                {
+                if value.bytes().any(|byte| byte.is_ascii_uppercase()) {
                     return Err(ParseIdError);
                 }
-                Ok(Self(value))
+                Uuid::try_from(value).map(Self).map_err(|_| ParseIdError)
             }
         }
         impl FromStr for $name {
@@ -49,6 +42,16 @@ macro_rules! uuid_id {
             }
         }
         impl From<$name> for String {
+            fn from(value: $name) -> Self {
+                value.0.into()
+            }
+        }
+        impl From<Uuid> for $name {
+            fn from(value: Uuid) -> Self {
+                Self(value)
+            }
+        }
+        impl From<$name> for Uuid {
             fn from(value: $name) -> Self {
                 value.0
             }

@@ -1,4 +1,9 @@
-//! Shared category vocabulary and validated palette values.
+//! Shared category and rule vocabulary, validated palette values, and UUID identity.
+
+mod rules;
+mod uuid;
+pub use rules::{RuleField, RuleOperator};
+pub use uuid::{ParseUuidError, Uuid};
 
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};

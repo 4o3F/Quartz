@@ -1,5 +1,7 @@
 //! Classification rules as the explain tree shows them (07 section 6).
 
+pub(crate) use quartz_types::{RuleField, RuleOperator};
+
 /// Identifies a rule within one day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct RuleId(u32);
@@ -13,53 +15,6 @@ impl RuleId {
     )]
     pub(crate) const fn new(id: u32) -> Self {
         Self(id)
-    }
-}
-
-/// A condition field of the rule format (03 section 2.6). The protocol mapping adds the others
-/// as the core starts sending them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum RuleField {
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
-    AppExeName,
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
-    WebDomain,
-}
-
-impl RuleField {
-    /// The field as written in rule text, such as `app.exe_name`.
-    #[must_use]
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::AppExeName => "app.exe_name",
-            Self::WebDomain => "web.domain",
-        }
-    }
-}
-
-/// A condition operator of the rule format (03 section 2.6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum RuleOperator {
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
-    Equals,
-}
-
-impl RuleOperator {
-    /// The operator as written in rule text, such as `equals`.
-    #[must_use]
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Equals => "equals",
-        }
     }
 }
 

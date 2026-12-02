@@ -148,7 +148,7 @@ fn builtin_extraction_matches_multilingual_fixtures_and_rejects_lookalikes() {
         .effective
         .compile()
         .expect("compile builtin extraction");
-    assert!(compiled.fields().all(Field::is_app));
+    assert!(compiled.fields().all(super::model::field_is_app));
     for fixture in fixtures {
         let mut snapshot = FieldSnapshot::default();
         for (field, value) in [

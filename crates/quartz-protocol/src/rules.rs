@@ -1,6 +1,7 @@
 //! Rule-set reads and atomic mutation contracts.
 
 use crate::{QueryVersions, Uuid};
+pub use quartz_types::{RuleField, RuleOperator};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 
@@ -243,17 +244,6 @@ pub struct RuleProvenance {
     pub version: u32,
     pub id: String,
 }
-/// Format comparison operators.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleOperator {
-    Equals,
-    Contains,
-    StartsWith,
-    EndsWith,
-    Regex,
-    DomainSuffix,
-}
 /// Format condition combination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -275,40 +265,6 @@ pub enum RuleWebAction {
     Full,
     DomainOnly,
     None,
-}
-/// Fields recognized by the rule format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RuleField {
-    #[serde(rename = "app.exe_name")]
-    ExeName,
-    #[serde(rename = "app.identity_key")]
-    IdentityKey,
-    #[serde(rename = "app.display_name")]
-    DisplayName,
-    #[serde(rename = "window.class")]
-    WindowClass,
-    #[serde(rename = "title.raw")]
-    RawTitle,
-    #[serde(rename = "title.normalized")]
-    NormalizedTitle,
-    #[serde(rename = "doc.document")]
-    Document,
-    #[serde(rename = "doc.project")]
-    Project,
-    #[serde(rename = "doc.profile")]
-    Profile,
-    #[serde(rename = "web.domain")]
-    Domain,
-    #[serde(rename = "web.tab_title")]
-    TabTitle,
-    #[serde(rename = "browser.profile_label")]
-    BrowserProfile,
-    #[serde(rename = "category")]
-    Category,
-    #[serde(rename = "category.tendency")]
-    Tendency,
-    #[serde(rename = "activity")]
-    Activity,
 }
 /// Canonical format condition; category values remain stored UUID text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

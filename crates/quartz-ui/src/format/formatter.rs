@@ -441,8 +441,8 @@ impl Formatter {
         let base = self.text_with(
             Msg::DetailsCondition,
             &[
-                Arg::Field.with(rule_field_str(item.field)),
-                Arg::Operator.with(rule_operator_str(item.op)),
+                Arg::Field.with(item.field.as_str()),
+                Arg::Operator.with(item.op.as_str()),
                 Arg::Value.with(&formatted_value),
             ],
         );
@@ -476,7 +476,7 @@ impl Formatter {
     /// Returns a readable field, its raw identifier, and the operator for a condition row.
     pub(crate) fn readable_rule_condition(self, item: &ConditionItem) -> (String, String, String) {
         use quartz_protocol::{RuleField, RuleOperator};
-        let raw = rule_field_str(item.field).to_owned();
+        let raw = item.field.as_str().to_owned();
         let field = match item.field {
             RuleField::Domain => self.text(Msg::RulesFieldDomain),
             RuleField::ExeName => self.text(Msg::RulesFieldApp),
@@ -890,39 +890,6 @@ fn fill_placeholders(template: &str, values: &[ArgValue<'_>]) -> String {
     text
 }
 
-const fn rule_field_str(field: quartz_protocol::RuleField) -> &'static str {
-    use quartz_protocol::RuleField;
-    match field {
-        RuleField::ExeName => "app.exe_name",
-        RuleField::IdentityKey => "app.identity_key",
-        RuleField::DisplayName => "app.display_name",
-        RuleField::WindowClass => "window.class",
-        RuleField::RawTitle => "title.raw",
-        RuleField::NormalizedTitle => "title.normalized",
-        RuleField::Document => "doc.document",
-        RuleField::Project => "doc.project",
-        RuleField::Profile => "doc.profile",
-        RuleField::Domain => "web.domain",
-        RuleField::TabTitle => "web.tab_title",
-        RuleField::BrowserProfile => "browser.profile_label",
-        RuleField::Category => "category",
-        RuleField::Tendency => "category.tendency",
-        RuleField::Activity => "activity",
-    }
-}
-
-const fn rule_operator_str(op: quartz_protocol::RuleOperator) -> &'static str {
-    use quartz_protocol::RuleOperator;
-    match op {
-        RuleOperator::Equals => "equals",
-        RuleOperator::Contains => "contains",
-        RuleOperator::StartsWith => "starts_with",
-        RuleOperator::EndsWith => "ends_with",
-        RuleOperator::Regex => "regex",
-        RuleOperator::DomainSuffix => "domain_suffix",
-    }
-}
-
 const fn rule_action_str(action: quartz_protocol::RuleAction) -> &'static str {
     match action {
         quartz_protocol::RuleAction::Keep => "keep",
@@ -1037,7 +1004,7 @@ mod tests {
     #[test]
     fn rule_conditions_quote_and_escape_the_value() {
         let condition = RuleCondition {
-            field: RuleField::AppExeName,
+            field: RuleField::ExeName,
             operator: RuleOperator::Equals,
             value: r#"a "b".exe"#.to_owned(),
         };

@@ -4,7 +4,7 @@ use super::{
         Action, BuiltinMetadata, CaseSensitivity, CategoryReference, Condition, Content, Disable,
         EntryPosition, Field, MAX_TEXT_UTF16, MatchMode, Operator, Override, PolicyPredicate,
         PrecedentBinding, PrivacyAction, REGEX_SIZE_LIMIT, Rule, RuleBody, RuleKind, RuleOrigin,
-        RuleSet, SetHeader, WebAction,
+        RuleSet, SetHeader, WebAction, field_allows, normalize_domain_value,
     },
 };
 use regex::RegexBuilder;
@@ -670,7 +670,7 @@ impl Check<'_> {
                 .string(entry, "field", &path, Required::Yes)
                 .and_then(|value| {
                     let field = Field::parse(&value);
-                    if field.is_none_or(|f| !f.allows(kind)) {
+                    if field.is_none_or(|f| !field_allows(f, kind)) {
                         let message = if kind == RuleKind::Classification
                             && matches!(field, Some(Field::TabTitle | Field::BrowserProfile))
                         {
@@ -717,7 +717,7 @@ impl Check<'_> {
                     self.regex(value, &format!("{path}.value"), RuleKind::Classification);
                 }
                 if field == Field::Domain && op != Operator::Regex {
-                    match op.normalize_domain_value(value) {
+                    match normalize_domain_value(op, value) {
                         Ok(normalized) => *value = normalized,
                         Err(_) => self.error(
                             DiagnosticCode::Value,
