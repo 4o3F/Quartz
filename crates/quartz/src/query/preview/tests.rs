@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     query::QueryJob,
-    store::query::test_support::{FIXTURE_DATE, QueryFixture},
+    store::query::test_support::{FIXTURE_DATE, QueryFixture, WebIntervalEnd},
 };
 use quartz_domain::capture::UtcInstant;
 use serde_json::{Value, json};
@@ -30,6 +30,41 @@ impl Fixture {
     }
     fn extraction() -> &'static str {
         "[[rule]]\nid='document'\nlabel='Document'\napp=[{field='app.exe_name',op='starts_with',value='app-'}]\npattern='private (?P<document>.+)'\n"
+    }
+    fn website() -> &'static str {
+        "[[rule]]\nid='github'\nlabel='GitHub'\ncategory='builtin:learning'\nwhen=[{field='web.domain',op='domain_suffix',value='github.com'}]\n"
+    }
+    fn with_websites() -> Self {
+        let mut fixture = Self::new(2);
+        for (interval, start, end, domain) in [
+            (1, 100, 400, "github.com"),
+            (1, 400, 700, "other.example"),
+            (1, 700, 900, "docs.github.com"),
+            (2, 1_100, 1_500, "github.com"),
+        ] {
+            fixture.facts.insert_web_interval(
+                1,
+                interval,
+                start,
+                WebIntervalEnd::Closed(end),
+                Some(domain),
+            );
+        }
+        fixture
+    }
+    fn install_website(&mut self) {
+        self.registry
+            .run(
+                &mut self.facts.store,
+                UtcInstant::try_from(0).expect("UTC"),
+                domain::registry::RegistryCommand::Apply {
+                    key: "user.preview".parse().expect("key"),
+                    file: "preview.toml".into(),
+                    text: Self::text("classification", Self::website()),
+                    base_version: 0,
+                },
+            )
+            .expect("install website rule");
     }
     fn body(&self, op: &str, key: &str, text: &str) -> Value {
         let base = self
@@ -227,6 +262,223 @@ fn annotation_override_takes_precedence_over_rule_effective_time() {
     assert_eq!(first.effective_ms, 2000);
 }
 
+fn learning_ms(totals: &wire::RulePreviewSideTotals) -> i64 {
+    totals
+        .categories
+        .iter()
+        .filter(|row| {
+            matches!(&row.category, wire::CategoryRef::Classified { category } if category.builtin_key == Some(wire::BuiltinCategory::Learning))
+        })
+        .map(|row| row.active_ms)
+        .sum()
+}
+
+#[test]
+fn website_rule_addition_shares_boundaries_with_a_domainless_before_snapshot() {
+    let mut fixture = Fixture::with_websites();
+    let body = fixture.edit_body(&Fixture::text("classification", Fixture::website()));
+    let before = fixture.registry.snapshots().load();
+    let after = PreviewRequest::decode(body.clone())
+        .expect("request")
+        .mutation
+        .draft(&fixture.registry)
+        .expect("draft");
+    assert!(
+        !before
+            .classification()
+            .fields()
+            .any(|field| field == domain::Field::Domain)
+    );
+    assert!(
+        after
+            .classification()
+            .fields()
+            .any(|field| field == domain::Field::Domain)
+    );
+    let before_day = fixture.day_with_rules(before);
+    let after_day = fixture.day_with_rules(after);
+    let response = fixture.run(body).expect("website preview");
+    assert_eq!(
+        response.totals.before.categories,
+        Fixture::day_category_totals(&before_day)
+    );
+    assert_eq!(
+        response.totals.after.categories,
+        Fixture::day_category_totals(&after_day)
+    );
+    assert_eq!(response.totals.before.active_ms, 2_000);
+    assert_eq!(response.totals.after.active_ms, 2_000);
+    assert_eq!(learning_ms(&response.totals.before), 0);
+    assert_eq!(learning_ms(&response.totals.after), 900);
+    let rule = response
+        .rules
+        .iter()
+        .find(|rule| rule.rule == "user.preview/github@1")
+        .expect("website rule");
+    assert_eq!(
+        (rule.matched_count, rule.matched_ms, rule.effective_ms),
+        (3, 900, 900)
+    );
+    assert_eq!(
+        response
+            .samples
+            .iter()
+            .map(|sample| (
+                sample.start_utc_ms - fixture.facts.start,
+                sample.end_utc_ms - fixture.facts.start
+            ))
+            .collect::<Vec<_>>(),
+        vec![(100, 400), (700, 900), (1_100, 1_500)]
+    );
+    for sample in &response.samples {
+        assert!(matches!(
+            sample.before,
+            wire::RulePreviewOutput::Classification {
+                category: wire::CategoryRef::Unclassified
+            }
+        ));
+        assert!(
+            matches!(&sample.after, wire::RulePreviewOutput::Classification { category: wire::CategoryRef::Classified { category } } if category.builtin_key == Some(wire::BuiltinCategory::Learning))
+        );
+    }
+}
+
+#[test]
+fn website_rule_disable_and_delete_read_the_before_only_domain_dependency() {
+    for op in ["rule_sets.set_enabled", "rule_sets.delete"] {
+        let mut fixture = Fixture::with_websites();
+        fixture.install_website();
+        let before = fixture.registry.snapshots().load();
+        let mut mutation = json!({"key": "user.preview", "base_version": 1});
+        if op == "rule_sets.set_enabled" {
+            mutation["enabled"] = json!(false);
+        }
+        let body = json!({
+            "mutation": {"op": op, "body": mutation},
+            "start_date": FIXTURE_DATE,
+            "end_date": "2025-01-03",
+        });
+        let after = PreviewRequest::decode(body.clone())
+            .expect("request")
+            .mutation
+            .draft(&fixture.registry)
+            .expect("draft");
+        assert!(
+            before
+                .classification()
+                .fields()
+                .any(|field| field == domain::Field::Domain)
+        );
+        assert!(
+            !after
+                .classification()
+                .fields()
+                .any(|field| field == domain::Field::Domain)
+        );
+        let before_day = fixture.day_with_rules(before.clone());
+        let after_day = fixture.day_with_rules(after);
+        let response = fixture.run(body).expect("website removal preview");
+        assert_eq!(response.totals.before.active_ms, 2_000);
+        assert_eq!(response.totals.after.active_ms, 2_000);
+        assert_eq!(learning_ms(&response.totals.before), 900);
+        assert_eq!(learning_ms(&response.totals.after), 0);
+        assert_eq!(
+            response.totals.before.categories,
+            Fixture::day_category_totals(&before_day)
+        );
+        assert_eq!(
+            response.totals.after.categories,
+            Fixture::day_category_totals(&after_day)
+        );
+        assert!(
+            !response
+                .rules
+                .iter()
+                .any(|rule| rule.rule.starts_with("user.preview/github@"))
+        );
+        assert!(Arc::ptr_eq(&before, &fixture.registry.snapshots().load()));
+    }
+}
+
+#[test]
+fn website_rule_shadowing_and_category_override_preserve_match_time() {
+    let mut fixture = Fixture::with_websites();
+    let winner = Fixture::website()
+        .replace("id='github'", "id='winner'")
+        .replace("builtin:learning", "builtin:development");
+    let text = Fixture::text("classification", &format!("{winner}{}", Fixture::website()));
+    let response = fixture
+        .run(fixture.edit_body(&text))
+        .expect("shadowed website preview");
+    let shadowed = response
+        .rules
+        .iter()
+        .find(|rule| rule.rule == "user.preview/github@1")
+        .expect("shadowed website rule");
+    assert_eq!(shadowed.matched_ms, 900);
+    assert_eq!(shadowed.effective_ms, 0);
+    let winner = response
+        .rules
+        .iter()
+        .find(|rule| rule.rule == "user.preview/winner@1")
+        .expect("winning website rule");
+    assert_eq!(winner.effective_ms, 900);
+
+    fixture.facts.annotate(
+        1,
+        wire::AnnotationKind::CategoryOverride,
+        200,
+        800,
+        Some(wire::BuiltinCategory::Development),
+    );
+    let response = fixture
+        .run(fixture.edit_body(&Fixture::text("classification", Fixture::website())))
+        .expect("manual category preview");
+    let rule = response
+        .rules
+        .iter()
+        .find(|rule| rule.rule == "user.preview/github@1")
+        .expect("website rule");
+    assert_eq!(rule.matched_ms, 900);
+    assert_eq!(rule.effective_ms, 600);
+    assert_eq!(learning_ms(&response.totals.after), 600);
+}
+
+#[test]
+fn website_preview_restarts_paged_web_reads_after_an_empty_logical_day() {
+    let mut fixture = Fixture::new(1);
+    for index in 0..300 {
+        fixture.facts.insert_web_interval(
+            1,
+            1,
+            index * 2,
+            WebIntervalEnd::Closed(index * 2 + 2),
+            Some(if index % 2 == 0 {
+                "github.com"
+            } else {
+                "other.example"
+            }),
+        );
+    }
+    let mut body = fixture.edit_body(&Fixture::text("classification", Fixture::website()));
+    body["start_date"] = json!("2025-01-01");
+    let response = fixture.run(body).expect("two-day website preview");
+    assert_eq!(response.totals.before.active_ms, 1_000);
+    assert_eq!(response.totals.after.active_ms, 1_000);
+    assert_eq!(learning_ms(&response.totals.before), 0);
+    assert_eq!(learning_ms(&response.totals.after), 300);
+    let rule = response
+        .rules
+        .iter()
+        .find(|rule| rule.rule == "user.preview/github@1")
+        .expect("website rule");
+    assert_eq!(
+        (rule.matched_count, rule.matched_ms, rule.effective_ms),
+        (150, 300, 300)
+    );
+    assert!(response.samples_truncated);
+}
+
 #[test]
 fn privacy_redacts_hidden_title_samples_and_counts_further_hidden_facts() {
     let mut fixture = Fixture::new(4);
@@ -302,6 +554,42 @@ fn rules_text_import_mutation_evaluates_without_persisting() {
         .expect("imported rule");
     assert_eq!(rule.effective_ms, 4000);
     assert!(Arc::ptr_eq(&before, &fixture.registry.snapshots().load()));
+}
+
+#[test]
+fn website_rules_text_import_previews_shared_web_pieces_without_persisting() {
+    let mut fixture = Fixture::with_websites();
+    let before = fixture.registry.snapshots().load();
+    let body = fixture.body(
+        "rules_text.import",
+        "user.imported",
+        &Fixture::text("classification", Fixture::website())
+            .replace("user.preview", "user.imported"),
+    );
+    let response = fixture.run(body).expect("website import preview");
+    assert_eq!(learning_ms(&response.totals.before), 0);
+    assert_eq!(learning_ms(&response.totals.after), 900);
+    let rule = response
+        .rules
+        .iter()
+        .find(|rule| rule.rule == "user.imported/github@1")
+        .expect("imported website rule");
+    assert_eq!(rule.matched_ms, 900);
+    assert_eq!(rule.effective_ms, 900);
+    assert!(Arc::ptr_eq(&before, &fixture.registry.snapshots().load()));
+    let reopened = RegistryShell::open(
+        &mut fixture.facts.store,
+        UtcInstant::try_from(0).expect("UTC"),
+    )
+    .expect("reload persisted rules");
+    assert!(
+        !reopened
+            .snapshots()
+            .load()
+            .state()
+            .sets
+            .contains_key(&"user.imported".parse().expect("key"))
+    );
 }
 
 #[test]

@@ -4,8 +4,9 @@ use super::{
     JsonBytes, QueryResponse, RunQueryError,
     classification::{Classifier, QueryCategoryRef},
     day_walker::DayWalker,
-    input::QueryRange,
+    input::{InputRow, QueryRange},
     pipeline::{DerivedSegment, Pipeline, QUERY_BATCH_ROWS, SegmentFacts},
+    web::{WebPurpose, needs_web_rows},
 };
 use crate::{
     rules::{registry::RegistryShell, write::RuleMutation},
@@ -170,6 +171,7 @@ struct SampleOrder {
 #[derive(Debug)]
 enum Stage {
     Read { before: Pipeline, after: Pipeline },
+    ReadWeb { before: Pipeline, after: Pipeline },
     Sweep { before: Pipeline, after: Pipeline },
     Analyze(Box<AnalyzeDay>),
     Complete,
@@ -201,6 +203,7 @@ pub(crate) struct PreviewJob {
     current: QueryRange,
     categories: Vec<quartz_domain::categories::Category>,
     stage: Stage,
+    read_web: bool,
     before_totals: CategoryTotals,
     after_totals: CategoryTotals,
     document_change_count: u64,
@@ -273,6 +276,13 @@ impl PreviewJob {
                         Classifier::new(after.clone(), prepared.categories.clone()),
                     ),
                 };
+                let read_web = needs_web_rows(
+                    before
+                        .classification()
+                        .fields()
+                        .chain(after.classification().fields()),
+                    WebPurpose::ClassificationOnly,
+                );
                 Ok(Self {
                     snapshot,
                     before,
@@ -283,6 +293,7 @@ impl PreviewJob {
                     current: prepared.current,
                     categories: prepared.categories,
                     stage,
+                    read_web,
                     before_totals: CategoryTotals::default(),
                     after_totals: CategoryTotals::default(),
                     document_change_count: 0,
@@ -353,8 +364,28 @@ impl PreviewJob {
                 None => {
                     before.finish_input();
                     after.finish_input();
-                    self.stage = Stage::Sweep { before, after };
+                    self.stage = if self.read_web {
+                        Stage::ReadWeb { before, after }
+                    } else {
+                        Stage::Sweep { before, after }
+                    };
                 }
+            },
+            Stage::ReadWeb {
+                mut before,
+                mut after,
+            } => match self.snapshot.read_web_batch(self.current)? {
+                Some(rows) => {
+                    for row in rows {
+                        let input = InputRow::Web(row);
+                        let row = before.classified(input.clone());
+                        before.ingest_classified(row)?;
+                        let row = after.classified(input);
+                        after.ingest_classified(row)?;
+                    }
+                    self.stage = Stage::ReadWeb { before, after };
+                }
+                None => self.stage = Stage::Sweep { before, after },
             },
             Stage::Sweep {
                 mut before,
@@ -402,6 +433,19 @@ impl PreviewJob {
                         return Ok(Some(QueryResponse::Preview(self.build_response()?)));
                     };
                     let before = day.before.next().ok_or(RunQueryError::InvalidRuleEntry)?;
+                    if (
+                        before.clock_segment_id,
+                        before.span.start_utc_ms,
+                        before.span.end_utc_ms,
+                        before.span.duration_ms,
+                    ) != (
+                        after.clock_segment_id,
+                        after.span.start_utc_ms,
+                        after.span.end_utc_ms,
+                        after.span.duration_ms,
+                    ) {
+                        return Err(RunQueryError::InvalidRuleEntry);
+                    }
                     self.before_totals.push(&before, &day.before_facts);
                     self.after_totals.push(&after, &day.after_facts);
                     if after.activity.is_active()
