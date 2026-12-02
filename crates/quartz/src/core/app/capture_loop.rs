@@ -746,6 +746,54 @@ mod tests {
         }
     }
     #[test]
+    fn browser_wire_snapshots_preserve_shared_extension_contract_in_capture() {
+        let wire: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../quartz-protocol/tests/fixtures/browser_contract.json"
+        ))
+        .expect("shared browser contract");
+        for vector in wire["cases"].as_array().expect("browser cases") {
+            let state: quartz_protocol::BrowserStateRequest =
+                serde_json::from_value(vector["expected"].clone()).expect("decode extension state");
+            let snapshot = browser_snapshot(state);
+            let window = snapshot.window_id.map(|id| {
+                serde_json::json!({
+                    "id": id,
+                    "state": match snapshot.window_state.expect("window state") {
+                        BrowserWindowState::Normal => "normal",
+                        BrowserWindowState::Maximized => "maximized",
+                        BrowserWindowState::Minimized => "minimized",
+                        BrowserWindowState::Fullscreen => "fullscreen",
+                    },
+                })
+            });
+            let tab = snapshot.tab.map(|tab| {
+                serde_json::json!({
+                    "id": tab.id,
+                    "domain": tab.domain,
+                    "title": tab.title.text(),
+                    "title_status": match tab.title.status() {
+                        TitleStatus::Ok => "ok",
+                        TitleStatus::Empty => "empty",
+                        TitleStatus::Truncated => "truncated",
+                        status => panic!("unexpected browser title status: {status:?}"),
+                    },
+                    "audible": tab.audible == BrowserAudible::Audible,
+                })
+            });
+            let actual = serde_json::json!({
+                "focused": snapshot.focus == BrowserFocus::Focused,
+                "window": window,
+                "tab": tab,
+            });
+            assert_eq!(
+                actual, vector["expected"],
+                "browser case {}",
+                vector["name"]
+            );
+        }
+    }
+
+    #[test]
     fn main_queue_overload_discards_stale_events_and_keeps_exact_gap_until_review() {
         let run = RunId::new(1);
         let mut started = CaptureCore::start(run, at(0)).expect("core");

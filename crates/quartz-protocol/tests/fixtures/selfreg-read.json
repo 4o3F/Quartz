@@ -1,0 +1,180 @@
+[
+  {
+    "instance_id": "snapshot-test",
+    "version": 0,
+    "enabled": false,
+    "focus": [],
+    "policies": [],
+    "pending_count": 0,
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 0,
+      "end_utc_ms": 86400000
+    },
+    "hotkey_status": [],
+    "toast_feedback": null
+  },
+  {
+    "instance_id": "snapshot-test",
+    "version": 0,
+    "enabled": false,
+    "focus": [],
+    "policies": [],
+    "pending_count": 0,
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 0,
+      "end_utc_ms": 86400000
+    },
+    "hotkey_status": [
+      {
+        "action": "start",
+        "binding": {
+          "modifiers": 2,
+          "key": 65
+        },
+        "result": {
+          "state": "registered"
+        }
+      },
+      {
+        "action": "report",
+        "binding": {
+          "modifiers": 3,
+          "key": 82
+        },
+        "result": {
+          "state": "failed",
+          "code": 1409
+        }
+      }
+    ],
+    "toast_feedback": "handled"
+  },
+  {
+    "instance_id": "snapshot-test",
+    "version": 0,
+    "enabled": false,
+    "focus": [],
+    "policies": [],
+    "pending_count": 0,
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 0,
+      "end_utc_ms": 86400000
+    },
+    "hotkey_status": [
+      {
+        "action": "start",
+        "binding": {
+          "modifiers": 2,
+          "key": 65
+        },
+        "result": {
+          "state": "registered"
+        }
+      },
+      {
+        "action": "report",
+        "binding": {
+          "modifiers": 3,
+          "key": 82
+        },
+        "result": {
+          "state": "failed",
+          "code": 1409
+        }
+      }
+    ],
+    "toast_feedback": "expired"
+  },
+  {
+    "instance_id": "snapshot-test",
+    "version": 0,
+    "enabled": true,
+    "focus": [],
+    "policies": [],
+    "pending_count": 0,
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 0,
+      "end_utc_ms": 86400000
+    },
+    "hotkey_status": [],
+    "toast_feedback": null
+  },
+  {
+    "instance_id": "snapshot-test",
+    "version": 0,
+    "enabled": true,
+    "focus": [],
+    "policies": [],
+    "pending_count": 0,
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 0,
+      "end_utc_ms": 86400000
+    },
+    "hotkey_status": [
+      {
+        "action": "start",
+        "binding": {
+          "modifiers": 2,
+          "key": 65
+        },
+        "result": {
+          "state": "registered"
+        }
+      },
+      {
+        "action": "report",
+        "binding": {
+          "modifiers": 3,
+          "key": 82
+        },
+        "result": {
+          "state": "failed",
+          "code": 1409
+        }
+      }
+    ],
+    "toast_feedback": "handled"
+  },
+  {
+    "instance_id": "snapshot-test",
+    "version": 0,
+    "enabled": true,
+    "focus": [],
+    "policies": [],
+    "pending_count": 0,
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 0,
+      "end_utc_ms": 86400000
+    },
+    "hotkey_status": [
+      {
+        "action": "start",
+        "binding": {
+          "modifiers": 2,
+          "key": 65
+        },
+        "result": {
+          "state": "registered"
+        }
+      },
+      {
+        "action": "report",
+        "binding": {
+          "modifiers": 3,
+          "key": 82
+        },
+        "result": {
+          "state": "failed",
+          "code": 1409
+        }
+      }
+    ],
+    "toast_feedback": "expired"
+  }
+]

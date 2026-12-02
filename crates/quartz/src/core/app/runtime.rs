@@ -395,3 +395,92 @@ impl Drop for CoreRuntime {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ipc::registry::ConnectionId;
+    use quartz_protocol::{ControlBody, ControlOp, SelfregOpenReview};
+    use std::sync::Mutex;
+
+    type RecordedControls = Arc<Mutex<Vec<(ConnectionId, ControlBody)>>>;
+
+    struct RecordingPipe(RecordedControls);
+    impl CorePipe for RecordingPipe {
+        fn control(&self, _: ControlOp) {
+            panic!("unexpected broadcast control");
+        }
+        fn target_control(&self, _: ConnectionId, _: ControlOp) {
+            panic!("unexpected control without review body");
+        }
+        fn target_control_body(&self, connection: ConnectionId, body: ControlBody) {
+            self.0
+                .lock()
+                .expect("recorded controls")
+                .push((connection, body));
+        }
+        fn shutdown(self: Box<Self>) -> Result<(), CallPlatformPortError> {
+            Ok(())
+        }
+    }
+
+    struct UnusedClock;
+    impl ClockReader for UnusedClock {
+        fn read(&self) -> Result<quartz_domain::capture::Timestamp, ReadClockError> {
+            panic!("review controls do not read the clock");
+        }
+    }
+
+    #[test]
+    fn selfreg_wire_snapshots_pin_runtime_review_control_body() {
+        let controls: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../../quartz-protocol/tests/fixtures/selfreg-control.json"
+        ))
+        .expect("review controls");
+        let recorded: RecordedControls = Default::default();
+        let ui: UiPort = Arc::new(|_| Ok(()));
+        let runtime = CoreRuntime {
+            workers: None,
+            pipe: Some(Box::new(RecordingPipe(recorded.clone()))),
+            browser_host_registration: None,
+            clock: Arc::new(UnusedClock),
+            status: StatusPublisher::new(InstanceId("control-test".into())),
+            _ui_port: ui.clone(),
+            summary: crate::ipc::summary::SummaryTask::channel(Arc::new(|| {})).port,
+            timed: crate::ipc::TimedPolicyPort::unavailable(),
+            ui_commands: crate::ipc::UiCommands::channel(ui).commands,
+        };
+        let connection = ConnectionId::for_test(7);
+        for expected in &controls {
+            let op: ControlOp = serde_json::from_value(expected["op"].clone()).expect("control op");
+            let review: SelfregOpenReview =
+                serde_json::from_value(expected["selfreg_review"].clone()).expect("review target");
+            runtime.target_ui_review(connection, op, review);
+        }
+        let recorded = recorded.lock().expect("recorded controls");
+        assert_eq!(recorded.len(), controls.len());
+        for ((actual_connection, body), mut expected) in recorded.iter().zip(controls) {
+            assert_eq!(*actual_connection, connection);
+            let mut actual = serde_json::to_value(body).expect("control body");
+            actual.sort_all_objects();
+            expected.sort_all_objects();
+            assert_eq!(actual, expected);
+            assert_eq!(
+                actual
+                    .as_object()
+                    .expect("control object")
+                    .keys()
+                    .collect::<std::collections::BTreeSet<_>>(),
+                expected
+                    .as_object()
+                    .expect("fixture object")
+                    .keys()
+                    .collect::<std::collections::BTreeSet<_>>()
+            );
+            assert_eq!(
+                serde_json::to_vec(&actual).expect("canonical control"),
+                serde_json::to_vec(&expected).expect("canonical fixture")
+            );
+        }
+    }
+}

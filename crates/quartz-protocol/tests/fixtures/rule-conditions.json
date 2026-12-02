@@ -1,0 +1,659 @@
+{
+  "fields": [
+    "app.exe_name",
+    "app.identity_key",
+    "app.display_name",
+    "window.class",
+    "title.raw",
+    "title.normalized",
+    "doc.document",
+    "doc.project",
+    "doc.profile",
+    "web.domain",
+    "web.tab_title",
+    "browser.profile_label",
+    "category",
+    "category.tendency",
+    "activity"
+  ],
+  "operators": [
+    "equals",
+    "contains",
+    "starts_with",
+    "ends_with",
+    "regex",
+    "domain_suffix"
+  ],
+  "conditions": [
+    {
+      "field": "app.exe_name",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "app.exe_name",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "app.exe_name",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "app.exe_name",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "app.exe_name",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "app.exe_name",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "app.identity_key",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "app.identity_key",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "app.identity_key",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "app.identity_key",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "app.identity_key",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "app.identity_key",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "app.display_name",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "app.display_name",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "app.display_name",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "app.display_name",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "app.display_name",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "app.display_name",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "window.class",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "window.class",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "window.class",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "window.class",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "window.class",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "window.class",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "title.raw",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "title.raw",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "title.raw",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "title.raw",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "title.raw",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "title.raw",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "title.normalized",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "title.normalized",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "title.normalized",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "title.normalized",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "title.normalized",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "title.normalized",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "doc.document",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "doc.document",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "doc.document",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "doc.document",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "doc.document",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "doc.document",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "doc.project",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "doc.project",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "doc.project",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "doc.project",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "doc.project",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "doc.project",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "doc.profile",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "doc.profile",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "doc.profile",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "doc.profile",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "doc.profile",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "doc.profile",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "web.domain",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "web.domain",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "web.domain",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "web.domain",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "web.domain",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "web.domain",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "web.tab_title",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "web.tab_title",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "web.tab_title",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "web.tab_title",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "web.tab_title",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "web.tab_title",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "browser.profile_label",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "browser.profile_label",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "browser.profile_label",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "browser.profile_label",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "browser.profile_label",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "browser.profile_label",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "category",
+      "op": "equals",
+      "value": "00000000-0000-4000-8000-000000000001",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "category",
+      "op": "contains",
+      "value": "00000000-0000-4000-8000-000000000001",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "category",
+      "op": "starts_with",
+      "value": "00000000-0000-4000-8000-000000000001",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "category",
+      "op": "ends_with",
+      "value": "00000000-0000-4000-8000-000000000001",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "category",
+      "op": "regex",
+      "value": "00000000-0000-4000-8000-000000000001",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "category",
+      "op": "domain_suffix",
+      "value": "00000000-0000-4000-8000-000000000001",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "category.tendency",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "category.tendency",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "category.tendency",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "category.tendency",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "category.tendency",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": false
+    },
+    {
+      "field": "category.tendency",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": true,
+      "negate": true
+    },
+    {
+      "field": "activity",
+      "op": "equals",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "activity",
+      "op": "contains",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "activity",
+      "op": "starts_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "activity",
+      "op": "ends_with",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    },
+    {
+      "field": "activity",
+      "op": "regex",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": false
+    },
+    {
+      "field": "activity",
+      "op": "domain_suffix",
+      "value": "example",
+      "case_sensitive": false,
+      "negate": true
+    }
+  ]
+}

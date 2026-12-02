@@ -1,0 +1,456 @@
+{
+  "focus_chains": {
+    "archived": "all",
+    "after": "00000000-0000-4000-8000-000000000002",
+    "limit": 20
+  },
+  "focus_get": {
+    "object": "00000000-0000-4000-8000-000000000002"
+  },
+  "focus_history": {
+    "object": "00000000-0000-4000-8000-000000000002",
+    "after": 1,
+    "limit": 20
+  },
+  "focus_save_chain": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "chain": {
+      "version": 1,
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Desk",
+      "marker": "Desk",
+      "task": {
+        "kind": "open"
+      },
+      "observability": "on_computer",
+      "default_unit_type": null,
+      "hierarchy": {
+        "version": 1,
+        "arities": [
+          3,
+          3
+        ],
+        "requirements": []
+      },
+      "monitor": {
+        "version": 1,
+        "grace_ms": 15000,
+        "conditions": [
+          {
+            "kind": "distraction"
+          },
+          {
+            "kind": "locked",
+            "after_ms": 300000
+          }
+        ]
+      }
+    },
+    "booking": {
+      "version": 1,
+      "id": "00000000-0000-4000-8000-000000000003",
+      "target_chain": "00000000-0000-4000-8000-000000000002",
+      "stages": [
+        {
+          "signal": "immediate",
+          "within_ms": 870000
+        },
+        {
+          "signal": "start_task",
+          "within_ms": null
+        }
+      ],
+      "per_count_ms": 300000
+    },
+    "archive_booking": "00000000-0000-4000-8000-000000000004"
+  },
+  "focus_create": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "definition": {
+      "kind": "chain",
+      "definition": {
+        "version": 1,
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "Desk",
+        "marker": "Desk",
+        "task": {
+          "kind": "open"
+        },
+        "observability": "on_computer",
+        "default_unit_type": null,
+        "hierarchy": {
+          "version": 1,
+          "arities": [
+            3,
+            3
+          ],
+          "requirements": []
+        },
+        "monitor": {
+          "version": 1,
+          "grace_ms": 15000,
+          "conditions": [
+            {
+              "kind": "distraction"
+            },
+            {
+              "kind": "locked",
+              "after_ms": 300000
+            }
+          ]
+        }
+      }
+    }
+  },
+  "focus_update": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "definition": {
+      "kind": "reservation",
+      "definition": {
+        "version": 1,
+        "id": "00000000-0000-4000-8000-000000000003",
+        "target_chain": "00000000-0000-4000-8000-000000000002",
+        "stages": [
+          {
+            "signal": "immediate",
+            "within_ms": 870000
+          },
+          {
+            "signal": "start_task",
+            "within_ms": null
+          }
+        ],
+        "per_count_ms": 300000
+      }
+    }
+  },
+  "focus_archive": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002"
+  },
+  "focus_start": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002",
+    "goal": "Review",
+    "unit_type": "custom",
+    "history_choice": "start_new_generation"
+  },
+  "focus_reserve": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000003",
+    "count": 5,
+    "stage": 0
+  },
+  "focus_immediate": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000003",
+    "generation": 2,
+    "stage": 1
+  },
+  "focus_complete": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "target": {
+      "kind": "task",
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "session_uuid": "00000000-0000-4000-8000-000000000003"
+    }
+  },
+  "focus_abandon": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "target": {
+      "kind": "task",
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "session_uuid": "00000000-0000-4000-8000-000000000003"
+    }
+  },
+  "focus_report": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "target": {
+      "kind": "task",
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "session_uuid": "00000000-0000-4000-8000-000000000003"
+    },
+    "explanation": "Review",
+    "evidence": {
+      "kind": "facts",
+      "fact_kind": "foreground",
+      "first": 1,
+      "last": 2
+    }
+  },
+  "focus_judge_fail": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "suspect": {
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "event_id": 3
+    }
+  },
+  "focus_preview_allow": {
+    "expected_version": 4,
+    "suspect": {
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "event_id": 3
+    },
+    "precedent": {
+      "kind": "existing",
+      "id": "00000000-0000-4000-8000-000000000004"
+    },
+    "scope": "application"
+  },
+  "focus_judge_allow": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "suspect": {
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "event_id": 3
+    },
+    "precedent": {
+      "kind": "existing",
+      "id": "00000000-0000-4000-8000-000000000004"
+    },
+    "scope": "text_only",
+    "preview_token": "opaque-token"
+  },
+  "policy_library": {
+    "archived": "all",
+    "after": "00000000-0000-4000-8000-000000000002",
+    "limit": 20
+  },
+  "policy_tree": {},
+  "policy_history": {
+    "object": "00000000-0000-4000-8000-000000000002",
+    "after": 1,
+    "limit": 20
+  },
+  "policy_review": {
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 0,
+      "end_utc_ms": 86400000
+    }
+  },
+  "policy_create": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "definition": {
+      "version": 1,
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Walk",
+      "description": "Daily walk",
+      "kind": "active",
+      "evaluation": {
+        "kind": "automatic_suggestion",
+        "check": {
+          "full_name": "user.check/one",
+          "version": 1
+        }
+      }
+    }
+  },
+  "policy_update": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "definition": {
+      "version": 1,
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Walk",
+      "description": "Daily walk",
+      "kind": "active",
+      "evaluation": {
+        "kind": "automatic_suggestion",
+        "check": {
+          "full_name": "user.check/one",
+          "version": 1
+        }
+      }
+    }
+  },
+  "policy_archive": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002"
+  },
+  "policy_light": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002",
+    "parent": "00000000-0000-4000-8000-000000000003",
+    "explanation": "Ready"
+  },
+  "policy_preview_extinguish": {
+    "object": "00000000-0000-4000-8000-000000000002",
+    "expected_version": 4
+  },
+  "policy_extinguish": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002",
+    "preview_token": "token",
+    "confirmation": "confirmed"
+  },
+  "policy_evaluate": {
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 0,
+      "end_utc_ms": 86400000
+    },
+    "after": "00000000-0000-4000-8000-000000000002",
+    "limit": 20
+  },
+  "policy_settle": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002",
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 0,
+      "end_utc_ms": 86400000
+    },
+    "result": "unknown",
+    "confirmation": "confirmed",
+    "history_choice": "keep_unknown",
+    "timing": "manual_early",
+    "unmet_action": "extinguish",
+    "preview_token": "token"
+  },
+  "policy_strengthen": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002"
+  },
+  "policy_freeze": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002",
+    "from": "2026-11-20",
+    "until": "2026-11-22",
+    "reason": "travel"
+  },
+  "policy_unfreeze": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002"
+  },
+  "policy_group_create": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002",
+    "name": "Evening",
+    "members": [
+      "00000000-0000-4000-8000-000000000003",
+      "00000000-0000-4000-8000-000000000004"
+    ],
+    "tolerance": 1,
+    "parent": null
+  },
+  "policy_group_relight_member": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "object": "00000000-0000-4000-8000-000000000002",
+    "member": "00000000-0000-4000-8000-000000000003"
+  },
+  "signal_sources_list": {
+    "after": "00000000-0000-4000-8000-000000000002",
+    "limit": 20
+  },
+  "signal_sources_create": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "name": "Detector",
+    "scopes": {
+      "kinds": [
+        "start",
+        "report"
+      ],
+      "objects": [
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003"
+      ]
+    },
+    "rate": {
+      "max_requests": 10,
+      "window_seconds": 60
+    }
+  },
+  "signal_sources_update": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "source_id": "00000000-0000-4000-8000-000000000002",
+    "expected_generation": 1,
+    "name": null,
+    "enabled": false,
+    "scopes": null,
+    "rate": null
+  },
+  "signal_sources_rotate": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "source_id": "00000000-0000-4000-8000-000000000002",
+    "expected_generation": 1
+  },
+  "signal_sources_delete": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "expected_version": 4,
+    "source_id": "00000000-0000-4000-8000-000000000002",
+    "expected_generation": 1
+  },
+  "signal_start": {
+    "source_id": "00000000-0000-4000-8000-000000000002",
+    "timestamp": "1795824000",
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "body": "{ \"kind\": \"heartbeat\", \"message\": \"\\u4e2d\" }\n",
+    "signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "signal_reserve": {
+    "source_id": "00000000-0000-4000-8000-000000000002",
+    "timestamp": "1795824000",
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "body": "{ \"kind\": \"heartbeat\", \"message\": \"\\u4e2d\" }\n",
+    "signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "signal_immediate": {
+    "source_id": "00000000-0000-4000-8000-000000000002",
+    "timestamp": "1795824000",
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "body": "{ \"kind\": \"heartbeat\", \"message\": \"\\u4e2d\" }\n",
+    "signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "signal_report": {
+    "source_id": "00000000-0000-4000-8000-000000000002",
+    "timestamp": "1795824000",
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "body": "{ \"kind\": \"heartbeat\", \"message\": \"\\u4e2d\" }\n",
+    "signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "signal_policy_evidence": {
+    "source_id": "00000000-0000-4000-8000-000000000002",
+    "timestamp": "1795824000",
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "body": "{ \"kind\": \"heartbeat\", \"message\": \"\\u4e2d\" }\n",
+    "signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "signal_heartbeat": {
+    "source_id": "00000000-0000-4000-8000-000000000002",
+    "timestamp": "1795824000",
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "body": "{ \"kind\": \"heartbeat\", \"message\": \"\\u4e2d\" }\n",
+    "signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}

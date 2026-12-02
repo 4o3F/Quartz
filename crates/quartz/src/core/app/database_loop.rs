@@ -1741,6 +1741,100 @@ mod tests {
     const CATEGORY_UUID: &str = "00000000-0000-4000-8000-000000000123";
 
     #[test]
+    fn selfreg_wire_snapshots_pin_patched_read_response() {
+        use crate::ipc::selfreg::{ReadCall, ReadRequest};
+        use quartz_protocol::{
+            HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult,
+            ToastFeedback,
+        };
+
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../../quartz-protocol/tests/fixtures/selfreg-read.json"
+        ))
+        .expect("selfreg read snapshots");
+        let mut cases = cases.into_iter();
+        for enabled in [false, true] {
+            for feedback in [
+                None,
+                Some(ToastFeedback::Handled),
+                Some(ToastFeedback::Expired),
+            ] {
+                let mut fixture = Fixture::new();
+                let db = &mut fixture.database;
+                if enabled {
+                    db.store
+                        .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+                        .expect("enable selfreg");
+                    db.sync_selfreg().expect("load selfreg");
+                }
+                let hotkeys = if feedback.is_some() {
+                    vec![
+                        HotkeyRegistration {
+                            action: HotkeyAction::Start,
+                            binding: HotkeyBinding {
+                                modifiers: 2,
+                                key: 65,
+                            },
+                            result: HotkeyRegistrationResult::Registered,
+                        },
+                        HotkeyRegistration {
+                            action: HotkeyAction::Report,
+                            binding: HotkeyBinding {
+                                modifiers: 3,
+                                key: 82,
+                            },
+                            result: HotkeyRegistrationResult::Failed { code: 1409 },
+                        },
+                    ]
+                } else {
+                    Vec::new()
+                };
+                *db.hotkey_status.lock().expect("hotkey status") = hotkeys;
+                db.toast_feedback = feedback;
+                let context = db.selfreg_context().expect("logical day");
+                let (reply, mut received) = tokio::sync::oneshot::channel();
+                db.execute_selfreg(super::super::SelfregAction::Read(Box::new(ReadCall {
+                    request: ReadRequest::Snapshot(quartz_protocol::InstanceId(
+                        "snapshot-test".into(),
+                    )),
+                    reply,
+                })))
+                .expect("execute snapshot read");
+                let mut actual = received
+                    .try_recv()
+                    .expect("snapshot reply")
+                    .expect("snapshot response");
+                let mut expected = cases.next().expect("snapshot case");
+                expected["logical_day"] = serde_json::json!({
+                    "date": context.logical_day.date,
+                    "start_utc_ms": context.logical_day.start.get(),
+                    "end_utc_ms": context.logical_day.end.get(),
+                });
+                actual.sort_all_objects();
+                expected.sort_all_objects();
+                assert_eq!(actual, expected, "enabled={enabled}, feedback={feedback:?}");
+                assert_eq!(
+                    actual
+                        .as_object()
+                        .expect("snapshot object")
+                        .keys()
+                        .collect::<std::collections::BTreeSet<_>>(),
+                    expected
+                        .as_object()
+                        .expect("fixture object")
+                        .keys()
+                        .collect::<std::collections::BTreeSet<_>>()
+                );
+                assert_eq!(
+                    serde_json::to_vec(&actual).expect("canonical response"),
+                    serde_json::to_vec(&expected).expect("canonical fixture")
+                );
+            }
+        }
+        assert!(cases.next().is_none(), "all read snapshots exercised");
+    }
+
+    #[test]
     fn monitor_barrier_defers_until_committed_and_resolves_database_fact_ids() {
         use super::super::{SelfregAction, SelfregRequest, selfreg};
         use diesel::connection::SimpleConnection;

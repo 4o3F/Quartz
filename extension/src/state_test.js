@@ -1,3 +1,6 @@
+import browserContract from "../../crates/quartz-protocol/tests/fixtures/browser_contract.json" with {
+  type: "json",
+};
 import {
   buildBrowserState,
   capTitle,
@@ -281,4 +284,14 @@ Deno.test("statesEqual detects unchanged and changed browser states", () => {
     true,
     "both unfocused equal",
   );
+});
+
+Deno.test("buildBrowserState matches shared Rust browser contract vectors", () => {
+  for (const vector of browserContract.cases) {
+    assertDeepEqual(
+      buildBrowserState(vector.window, vector.tab),
+      vector.expected,
+      vector.name,
+    );
+  }
 });

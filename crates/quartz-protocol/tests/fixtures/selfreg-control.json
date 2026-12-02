@@ -1,0 +1,70 @@
+[
+  {
+    "op": "ui.show",
+    "selfreg_review": {
+      "kind": "pending",
+      "preselect_allow": false,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "event_uuid": "00000000-0000-4000-8000-000000000003",
+      "version": 4
+    }
+  },
+  {
+    "op": "ui.show",
+    "selfreg_review": {
+      "kind": "pending",
+      "preselect_allow": true,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "event_uuid": "00000000-0000-4000-8000-000000000003",
+      "version": 4
+    }
+  },
+  {
+    "op": "ui.show",
+    "selfreg_review": {
+      "kind": "pending_list"
+    }
+  },
+  {
+    "op": "ui.show",
+    "selfreg_review": {
+      "kind": "handled"
+    }
+  },
+  {
+    "op": "ui.activate",
+    "selfreg_review": {
+      "kind": "pending",
+      "preselect_allow": false,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "event_uuid": "00000000-0000-4000-8000-000000000003",
+      "version": 4
+    }
+  },
+  {
+    "op": "ui.activate",
+    "selfreg_review": {
+      "kind": "pending",
+      "preselect_allow": true,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "event_uuid": "00000000-0000-4000-8000-000000000003",
+      "version": 4
+    }
+  },
+  {
+    "op": "ui.activate",
+    "selfreg_review": {
+      "kind": "pending_list"
+    }
+  },
+  {
+    "op": "ui.activate",
+    "selfreg_review": {
+      "kind": "handled"
+    }
+  }
+]

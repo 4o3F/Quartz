@@ -1,0 +1,292 @@
+{
+  "list_response": {
+    "entities": [
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "development",
+        "parent_uuid": null,
+        "name": null,
+        "color": "cat.1",
+        "tendency": "focus",
+        "sort_order": 0,
+        "archived": false
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "learning",
+        "parent_uuid": "00000000-0000-4000-8000-000000000002",
+        "name": "研究",
+        "color": "cat.2",
+        "tendency": "neutral",
+        "sort_order": 1,
+        "archived": true
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "communication",
+        "parent_uuid": null,
+        "name": null,
+        "color": "cat.3",
+        "tendency": "distraction",
+        "sort_order": 2,
+        "archived": false
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "entertainment",
+        "parent_uuid": "00000000-0000-4000-8000-000000000002",
+        "name": "研究",
+        "color": "cat.4",
+        "tendency": "focus",
+        "sort_order": 3,
+        "archived": true
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "system",
+        "parent_uuid": null,
+        "name": null,
+        "color": "cat.5",
+        "tendency": "neutral",
+        "sort_order": 4,
+        "archived": false
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "development",
+        "parent_uuid": "00000000-0000-4000-8000-000000000002",
+        "name": "研究",
+        "color": "cat.6",
+        "tendency": "distraction",
+        "sort_order": 5,
+        "archived": true
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "learning",
+        "parent_uuid": null,
+        "name": null,
+        "color": "cat.7",
+        "tendency": "focus",
+        "sort_order": 6,
+        "archived": false
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "communication",
+        "parent_uuid": "00000000-0000-4000-8000-000000000002",
+        "name": "研究",
+        "color": "cat.8",
+        "tendency": "neutral",
+        "sort_order": 7,
+        "archived": true
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "entertainment",
+        "parent_uuid": null,
+        "name": null,
+        "color": "cat.9",
+        "tendency": "distraction",
+        "sort_order": 8,
+        "archived": false
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "system",
+        "parent_uuid": "00000000-0000-4000-8000-000000000002",
+        "name": "研究",
+        "color": "cat.10",
+        "tendency": "focus",
+        "sort_order": 9,
+        "archived": true
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "development",
+        "parent_uuid": null,
+        "name": null,
+        "color": "cat.11",
+        "tendency": "neutral",
+        "sort_order": 10,
+        "archived": false
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "learning",
+        "parent_uuid": "00000000-0000-4000-8000-000000000002",
+        "name": "研究",
+        "color": "cat.12",
+        "tendency": "distraction",
+        "sort_order": 11,
+        "archived": true
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "communication",
+        "parent_uuid": null,
+        "name": null,
+        "color": "cat.13",
+        "tendency": "focus",
+        "sort_order": 12,
+        "archived": false
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "entertainment",
+        "parent_uuid": "00000000-0000-4000-8000-000000000002",
+        "name": "研究",
+        "color": "cat.14",
+        "tendency": "neutral",
+        "sort_order": 13,
+        "archived": true
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-000000000001",
+        "builtin_key": "system",
+        "parent_uuid": null,
+        "name": null,
+        "color": "neutral",
+        "tendency": "distraction",
+        "sort_order": 14,
+        "archived": false
+      }
+    ],
+    "versions": "categories.v1:2",
+    "truncated": false
+  },
+  "query_categories": [
+    {
+      "id": 1,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "development",
+      "name": null,
+      "color": "cat.1",
+      "tendency": "focus"
+    },
+    {
+      "id": 2,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "learning",
+      "name": "研究",
+      "color": "cat.2",
+      "tendency": "neutral"
+    },
+    {
+      "id": 3,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "communication",
+      "name": null,
+      "color": "cat.3",
+      "tendency": "distraction"
+    },
+    {
+      "id": 4,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "entertainment",
+      "name": "研究",
+      "color": "cat.4",
+      "tendency": "focus"
+    },
+    {
+      "id": 5,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "system",
+      "name": null,
+      "color": "cat.5",
+      "tendency": "neutral"
+    },
+    {
+      "id": 6,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "development",
+      "name": "研究",
+      "color": "cat.6",
+      "tendency": "distraction"
+    },
+    {
+      "id": 7,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "learning",
+      "name": null,
+      "color": "cat.7",
+      "tendency": "focus"
+    },
+    {
+      "id": 8,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "communication",
+      "name": "研究",
+      "color": "cat.8",
+      "tendency": "neutral"
+    },
+    {
+      "id": 9,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "entertainment",
+      "name": null,
+      "color": "cat.9",
+      "tendency": "distraction"
+    },
+    {
+      "id": 10,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "system",
+      "name": "研究",
+      "color": "cat.10",
+      "tendency": "focus"
+    },
+    {
+      "id": 11,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "development",
+      "name": null,
+      "color": "cat.11",
+      "tendency": "neutral"
+    },
+    {
+      "id": 12,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "learning",
+      "name": "研究",
+      "color": "cat.12",
+      "tendency": "distraction"
+    },
+    {
+      "id": 13,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "communication",
+      "name": null,
+      "color": "cat.13",
+      "tendency": "focus"
+    },
+    {
+      "id": 14,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "entertainment",
+      "name": "研究",
+      "color": "cat.14",
+      "tendency": "neutral"
+    },
+    {
+      "id": 15,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "builtin_key": "system",
+      "name": null,
+      "color": "neutral",
+      "tendency": "distraction"
+    }
+  ],
+  "builtin_categories": [
+    "development",
+    "learning",
+    "communication",
+    "entertainment",
+    "system"
+  ],
+  "tendencies": [
+    "focus",
+    "neutral",
+    "distraction"
+  ]
+}
