@@ -30,12 +30,14 @@ mod timeline;
 mod today;
 mod unclassified;
 mod week;
+mod week_screen;
 
 use std::{fmt, rc::Rc};
 
 use rules_screen::RulesScreen;
 use settings_screen::SettingsScreen;
 use synced_input::SyncedInput;
+use week_screen::WeekScreen;
 
 use gpui_kit::{
     AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, InteractiveElement as _,
@@ -307,7 +309,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     root_focus: Focus,
     rules_screen: RulesScreen,
     rules_focus: Focus,
-    week: crate::model::WeekPage,
+    week_screen: WeekScreen,
     selfreg: crate::model::selfreg::SelfRegPage,
     selfreg_view: selfreg::View,
     adjudication: adjudicate_panel::Adjudication,
@@ -382,7 +384,7 @@ impl AppShell {
             root_focus: cx.focus_handle(),
             rules_screen: RulesScreen::new(),
             rules_focus: cx.focus_handle(),
-            week: crate::model::WeekPage::new(),
+            week_screen: WeekScreen::new(),
             selfreg: Default::default(),
             selfreg_view: Default::default(),
             adjudication: Default::default(),

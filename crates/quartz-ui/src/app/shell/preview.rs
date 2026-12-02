@@ -10,7 +10,7 @@ use quartz_protocol::{
 };
 
 use super::{
-    AppShell, OpenDetails, PanelContent,
+    AppShell, OpenDetails, PanelContent, WeekScreen,
     calendar::CalendarMonth,
     live::LoadPhase,
     live_details::{DetailPhase, LivePanel, PanelHeading},
@@ -407,7 +407,8 @@ impl AppShell {
                 self.configure_week_preview(today, first_weekday);
             }
             PreviewState::WeekLoading => {
-                self.configure_week_loading_preview(today, first_weekday);
+                self.week_screen
+                    .configure_week_loading_preview(today, first_weekday);
             }
             PreviewState::WeekEmpty | PreviewState::WeekError => {
                 self.configure_week_unavailable_preview(
@@ -890,11 +891,11 @@ impl AppShell {
             week_start,
             generation,
             ..
-        } = self.week.open(today, first_weekday)
+        } = self.week_screen.week.open(today, first_weekday)
         else {
             unreachable!("opening WeekPage emits Query");
         };
-        let follow_up = self.week.apply_loaded(
+        let follow_up = self.week_screen.week.apply_loaded(
             generation,
             week_start,
             today,
@@ -902,7 +903,7 @@ impl AppShell {
             self.rules_screen.rules.categories(),
         );
         debug_assert_eq!(follow_up, WeekEffect::None);
-        if let Some(data) = self.week.preview_data_mut() {
+        if let Some(data) = self.week_screen.week.preview_data_mut() {
             let shares = [
                 (Some(80), Some(6)),
                 (Some(73), Some(9)),
@@ -976,11 +977,11 @@ impl AppShell {
         first_weekday: jiff::civil::Weekday,
         empty: bool,
     ) {
-        let _ = self.week.open(today, first_weekday);
+        let _ = self.week_screen.week.open(today, first_weekday);
         let effect = if empty {
-            self.week.previous_week(today)
+            self.week_screen.week.previous_week(today)
         } else {
-            self.week.reload(today)
+            self.week_screen.week.reload(today)
         };
         let WeekEffect::Query {
             week_start,
@@ -997,29 +998,12 @@ impl AppShell {
         } else {
             Err(LoadDataError::from(crate::link::RequestCoreError::Timeout))
         };
-        let _ = self.week.apply_loaded(
+        let _ = self.week_screen.week.apply_loaded(
             generation,
             week_start,
             today,
             result,
             self.rules_screen.rules.categories(),
-        );
-    }
-
-    fn configure_week_loading_preview(
-        &mut self,
-        today: wire::topic::LocalDate,
-        first_weekday: jiff::civil::Weekday,
-    ) {
-        let WeekEffect::Query { generation, .. } = self.week.open(today, first_weekday) else {
-            unreachable!("opening WeekPage emits Query");
-        };
-        let _ = self.week.apply_progress(
-            generation,
-            QueryProgress {
-                done: PREVIEW_WEEK_PROGRESS_DONE,
-                total: PREVIEW_WEEK_PROGRESS_TOTAL,
-            },
         );
     }
 
@@ -1214,6 +1198,25 @@ impl AppShell {
             range,
             segment: segment.id,
         }
+    }
+}
+
+impl WeekScreen {
+    fn configure_week_loading_preview(
+        &mut self,
+        today: wire::topic::LocalDate,
+        first_weekday: jiff::civil::Weekday,
+    ) {
+        let WeekEffect::Query { generation, .. } = self.week.open(today, first_weekday) else {
+            unreachable!("opening WeekPage emits Query");
+        };
+        let _ = self.week.apply_progress(
+            generation,
+            QueryProgress {
+                done: PREVIEW_WEEK_PROGRESS_DONE,
+                total: PREVIEW_WEEK_PROGRESS_TOTAL,
+            },
+        );
     }
 }
 

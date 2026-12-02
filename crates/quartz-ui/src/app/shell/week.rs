@@ -14,7 +14,7 @@ use jiff::civil::Weekday;
 use quartz_protocol::topic::LocalDate;
 
 use super::{
-    AppShell, Frame, Page,
+    AppShell, Frame, Page, WeekScreen,
     charts::{ChartGridline, render_gridline, render_legend_item},
 };
 use crate::{
@@ -25,7 +25,7 @@ use crate::{
             ProgressWeight, RampExt as _, SkeletonTone, Widgets,
         },
     },
-    format::{Arg, Msg},
+    format::{Arg, Formatter, Msg},
     link::{LoadDataError, RequestCoreError},
     model::{
         PageVisibility, ProgressUpdate, Share, WEEK_DAY_COUNT, WeekData, WeekDay, WeekDayKind,
@@ -104,7 +104,7 @@ impl AppShell {
             return;
         };
         let today = self.current_logical_today();
-        let effect = self.week.open(today, first_weekday);
+        let effect = self.week_screen.week.open(today, first_weekday);
         self.run_week_effect(effect, cx);
     }
 
@@ -112,7 +112,10 @@ impl AppShell {
     pub(super) fn on_week_day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {
         let visibility = self.week_visibility();
         let today = self.current_logical_today();
-        let effect = self.week.on_day_changed(date, today, visibility);
+        let effect = self
+            .week_screen
+            .week
+            .on_day_changed(date, today, visibility);
         self.run_week_effect(effect, cx);
     }
 
@@ -120,7 +123,7 @@ impl AppShell {
     pub(super) fn on_week_rules_mutated(&mut self, cx: &mut Context<Self>) {
         let visibility = self.week_visibility();
         let today = self.current_logical_today();
-        let effect = self.week.on_rules_mutated(today, visibility);
+        let effect = self.week_screen.week.on_rules_mutated(today, visibility);
         self.run_week_effect(effect, cx);
     }
 
@@ -133,9 +136,12 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let visibility = self.week_visibility();
-        let effect =
-            self.week
-                .on_snapshot_changed(previous_today, new_today, first_weekday, visibility);
+        let effect = self.week_screen.week.on_snapshot_changed(
+            previous_today,
+            new_today,
+            first_weekday,
+            visibility,
+        );
         self.run_week_effect(effect, cx);
     }
 
@@ -149,28 +155,28 @@ impl AppShell {
 
     fn select_previous_week(&mut self, cx: &mut Context<Self>) {
         let today = self.current_logical_today();
-        let effect = self.week.previous_week(today);
+        let effect = self.week_screen.week.previous_week(today);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
 
     fn select_next_week(&mut self, cx: &mut Context<Self>) {
         let today = self.current_logical_today();
-        let effect = self.week.next_week(today);
+        let effect = self.week_screen.week.next_week(today);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
 
     fn select_this_week(&mut self, cx: &mut Context<Self>) {
         let today = self.current_logical_today();
-        let effect = self.week.go_this_week(today);
+        let effect = self.week_screen.week.go_this_week(today);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
 
     fn retry_week(&mut self, cx: &mut Context<Self>) {
         let today = self.current_logical_today();
-        let effect = self.week.reload(today);
+        let effect = self.week_screen.week.reload(today);
         self.run_week_effect(effect, cx);
         cx.notify();
     }
@@ -186,7 +192,7 @@ impl AppShell {
             return;
         };
         let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-            let follow_up = self.week.apply_loaded(
+            let follow_up = self.week_screen.week.apply_loaded(
                 generation,
                 week_start,
                 today,
@@ -204,7 +210,8 @@ impl AppShell {
                 };
                 let keep_listening = this
                     .update(cx, |this, cx| {
-                        if this.week.apply_progress(generation, progress) == ProgressUpdate::Applied
+                        if this.week_screen.week.apply_progress(generation, progress)
+                            == ProgressUpdate::Applied
                         {
                             cx.notify();
                             true
@@ -222,7 +229,7 @@ impl AppShell {
         cx.spawn(async move |this, cx| {
             let result = link.query_range(request, progress_tx).await;
             let _ = this.update(cx, |this, cx| {
-                let follow_up = this.week.apply_loaded(
+                let follow_up = this.week_screen.week.apply_loaded(
                     generation,
                     week_start,
                     today,
@@ -248,10 +255,11 @@ impl AppShell {
         let has_locale = self.effective_first_weekday().is_some();
 
         let body: AnyElement = if !has_locale {
-            self.render_week_locale_unavailable(ui)
+            self.week_screen
+                .render_week_locale_unavailable(&self.formatter, ui)
         } else {
-            match self.week.state() {
-                WeekLoadState::Loading => self.render_week_loading(ui),
+            match self.week_screen.week.state() {
+                WeekLoadState::Loading => self.week_screen.render_week_loading(&self.formatter, ui),
                 WeekLoadState::Failed(error) => self.render_week_failure(ui, error, cx),
                 WeekLoadState::Ready(data) if data.is_empty() => {
                     self.render_week_empty(ui, today, cx)
@@ -260,45 +268,11 @@ impl AppShell {
             }
         };
 
-        let range = self
-            .week
-            .week_start()
-            .zip(self.week.week_end_inclusive())
-            .map(|(start, end)| self.formatter.week_range(start, end));
-        let subtitle = range.map(|range| {
-            let status = match self.week.state() {
-                WeekLoadState::Loading => self.formatter.text(Msg::WeekCalculating),
-                WeekLoadState::Ready(data) if data.is_empty() => {
-                    self.formatter.text(Msg::WeekNoRecords)
-                }
-                WeekLoadState::Ready(data) => self.formatter.text_with(
-                    Msg::WeekTotal,
-                    &[Arg::Duration.with(&self.formatter.duration(data.total_active))],
-                ),
-                WeekLoadState::Failed(_) => {
-                    #[cfg(feature = "preview")]
-                    if self.preview.is_some() {
-                        return format!(
-                            "{range} · {}",
-                            self.formatter.text_with(
-                                Msg::WeekTotal,
-                                &[Arg::Duration.with(
-                                    &self
-                                        .formatter
-                                        .duration(Duration::from_secs((32 * 60 + 3) * 60))
-                                )]
-                            )
-                        );
-                    }
-                    String::new()
-                }
-            };
-            if status.is_empty() {
-                range
-            } else {
-                format!("{range} · {status}")
-            }
-        });
+        let subtitle = self.week_screen.subtitle(
+            &self.formatter,
+            #[cfg(feature = "preview")]
+            self.preview.is_some(),
+        );
         let head = ui.page_head(
             crate::app::widgets::HeaderOptions {
                 title: &self.formatter.text(Msg::NavWeek),
@@ -330,9 +304,12 @@ impl AppShell {
     ) -> Div {
         let density = Density::Standard;
         let space = &ui.metrics.space;
-        let on_current_week = !has_locale || self.week.is_current_week(today);
+        let on_current_week = !has_locale || self.week_screen.week.is_current_week(today);
 
-        let range_text = match (self.week.week_start(), self.week.week_end_inclusive()) {
+        let range_text = match (
+            self.week_screen.week.week_start(),
+            self.week_screen.week.week_end_inclusive(),
+        ) {
             (Some(start), Some(end)) => self.formatter.week_range(start, end),
             _ => self.formatter.text(Msg::NavWeek),
         };
@@ -436,189 +413,15 @@ impl AppShell {
             .flex_col()
             .gap(ui.metrics.rhythm.section_gap)
             .children(truncation_notice)
-            .child(self.render_week_columns_card(ui, frame, data, today))
+            .child(self.week_screen.render_week_columns_card(
+                &self.formatter,
+                ui,
+                frame,
+                data,
+                today,
+            ))
             .child(self.render_week_shares_card(ui, frame, data, today, cx))
             .into_any_element()
-    }
-
-    fn render_week_columns_card(
-        &self,
-        ui: &Widgets<'_>,
-        _frame: &Frame<'_>,
-        data: &WeekData,
-        today: LocalDate,
-    ) -> Div {
-        let space = &ui.metrics.space;
-        let scale = data.chart_scale.max(Duration::from_hours(10));
-        let empty_days = data
-            .days
-            .iter()
-            .filter(|day| day.kind == WeekDayKind::Observed && day.active.is_zero())
-            .map(|day| self.formatter.weekday(day.date.weekday()))
-            .collect::<Vec<_>>();
-        let future_days = data
-            .days
-            .iter()
-            .filter(|day| day.kind == WeekDayKind::Future)
-            .map(|day| self.formatter.weekday(day.date.weekday()))
-            .collect::<Vec<_>>();
-        let note = (!empty_days.is_empty() && !future_days.is_empty()).then(|| {
-            self.formatter.text_with(
-                Msg::WeekColumnsNote,
-                &[
-                    Arg::Name.with(&empty_days.join(", ")),
-                    Arg::Value.with(&future_days.join(", ")),
-                ],
-            )
-        });
-        let gridlines = [
-            ChartGridline {
-                from_top: 1. - Share::of(scale * 4 / 5, scale).fraction(),
-                label: self.formatter.duration(scale * 4 / 5),
-            },
-            ChartGridline {
-                from_top: 1. - Share::of(scale * 2 / 5, scale).fraction(),
-                label: (scale.as_secs() * 2 / 5 / 3600).to_string(),
-            },
-            ChartGridline {
-                from_top: 1.,
-                label: "0".into(),
-            },
-        ];
-        let axis_width = 44.;
-        let columns = div()
-            .flex()
-            .flex_1()
-            .h_full()
-            .children(data.days.iter().enumerate().map(|(index, day)| {
-                let column = div()
-                    .flex()
-                    .flex_col_reverse()
-                    .w_full()
-                    .max_w(px(56.))
-                    .h_full()
-                    .gap(px(1.))
-                    .when(day.kind == WeekDayKind::Future, |column| {
-                        let color = ui.palette.stroke_control_strong;
-                        column.child(
-                            canvas(
-                                |_, _, _| (),
-                                move |bounds, _, window, _| {
-                                    let inset = px(0.5);
-                                    let left = bounds.left() + inset;
-                                    let right = bounds.right() - inset;
-                                    let top = bounds.top() + inset;
-                                    let bottom = bounds.bottom() - inset;
-                                    let style = ShareSeriesStyle {
-                                        color,
-                                        point: PointStyle::Square,
-                                        dash: LineDash::Dashed,
-                                    };
-                                    for (start, end) in [
-                                        (point(left, top), point(right, top)),
-                                        (point(right, top), point(right, bottom)),
-                                        (point(right, bottom), point(left, bottom)),
-                                        (point(left, bottom), point(left, top)),
-                                    ] {
-                                        paint_line_segment(window, start, end, style);
-                                    }
-                                },
-                            )
-                            .size_full(),
-                        )
-                    })
-                    .children(day.segments.iter().map(|segment| {
-                        ui.category_mark(
-                            div().w_full().flex_shrink_0().h(px((Share::of(
-                                segment.duration.min(scale),
-                                scale,
-                            )
-                            .fraction()
-                                * WEEK_COLUMNS_HEIGHT
-                                - 1.)
-                                .max(1.))),
-                            segment.color,
-                        )
-                    }));
-                div()
-                    .id(("week-col", index))
-                    .flex()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .h_full()
-                    .justify_center()
-                    .when_some(
-                        self.week_day_accessible_label(day, data),
-                        |column, label| column.aria_label(label),
-                    )
-                    .child(column)
-            }));
-        let plot = div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .relative()
-                    .h(px(WEEK_COLUMNS_HEIGHT))
-                    .children(gridlines.iter().flat_map(|line| {
-                        let [grid, label] =
-                            render_gridline(ui, line, WEEK_COLUMNS_HEIGHT, axis_width);
-                        [grid, label.text_right().pr(space.s)]
-                    }))
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(axis_width))
-                            .right(px(0.))
-                            .top(px(0.))
-                            .h_full()
-                            .flex()
-                            .child(columns),
-                    ),
-            )
-            .child(self.render_week_day_axis(ui, &data.days, today, axis_width));
-
-        let legend = div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .gap_x(space.l)
-            .gap_y(space.xs)
-            .children(data.categories.iter().map(|category| {
-                render_legend_item(
-                    ui,
-                    category.color,
-                    self.formatter.text_with(
-                        Msg::LegendItem,
-                        &[
-                            Arg::Name.with(&self.formatter.category_name(&category.name)),
-                            Arg::Duration.with(&self.formatter.duration(category.total)),
-                        ],
-                    ),
-                )
-            }));
-
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap(space.m)
-            .child(ui.section_head(
-                crate::app::widgets::HeaderOptions {
-                    title: &self.formatter.text(Msg::WeekColumnsTitle),
-                    description: None,
-                    meta: None,
-                },
-                div(),
-            ))
-            .child(plot)
-            .child(legend)
-            .children(note.map(|note| {
-                div()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(ui.palette.text_tertiary)
-                    .child(note)
-            }))
     }
 
     fn render_week_shares_card(
@@ -698,7 +501,13 @@ impl AppShell {
                             .child(points_layer),
                     ),
             )
-            .child(self.render_week_day_axis(ui, &data.days, today, axis_width));
+            .child(self.week_screen.render_week_day_axis(
+                &self.formatter,
+                ui,
+                &data.days,
+                today,
+                axis_width,
+            ));
 
         let legend = div()
             .flex()
@@ -740,130 +549,13 @@ impl AppShell {
             )
     }
 
-    fn render_week_day_axis(
-        &self,
-        ui: &Widgets<'_>,
-        days: &[WeekDay],
-        today: LocalDate,
-        axis_width: f32,
-    ) -> Div {
-        let palette = ui.palette;
-        let space = &ui.metrics.space;
-        div()
-            .flex()
-            .flex_row()
-            .ml(px(axis_width))
-            .mt(space.xs)
-            .children(days.iter().map(|day| {
-                let primary_color = if day.date == today {
-                    palette.text_primary
-                } else {
-                    palette.text_tertiary
-                };
-                let date_color = palette.text_tertiary;
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .px(space.xxs)
-                    .child(ui.axis_label(self.formatter.weekday(day.date.weekday()), primary_color))
-                    .child(ui.axis_label(
-                        format!("{:02}/{:02}", day.date.month(), day.date.day()),
-                        date_color,
-                    ))
-            }))
-    }
-
-    fn week_day_accessible_label(&self, day: &WeekDay, data: &WeekData) -> Option<String> {
-        if day.kind == WeekDayKind::Future || day.active.is_zero() {
-            return None;
-        }
-        let parts: Vec<String> = day
-            .segments
-            .iter()
-            .filter_map(|segment| {
-                let category = data.categories.get(segment.category)?;
-                Some(self.formatter.text_with(
-                    Msg::LegendItem,
-                    &[
-                        Arg::Name.with(&self.formatter.category_name(&category.name)),
-                        Arg::Duration.with(&self.formatter.duration(segment.duration)),
-                    ],
-                ))
-            })
-            .collect();
-        if parts.is_empty() {
-            return None;
-        }
-        Some(format!(
-            "{} · {}",
-            self.formatter.date(day.date),
-            parts.join("; ")
-        ))
-    }
-
-    fn render_week_loading(&self, ui: &Widgets<'_>) -> AnyElement {
-        let skeleton = |width: Option<f32>, height| {
-            ui.skeleton_block(SkeletonTone::Subtle)
-                .h(px(height))
-                .w_full()
-                .when_some(width, |block, width| block.w(px(width)))
-                .rounded(ui.metrics.radius.control)
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap(ui.metrics.rhythm.section_gap)
-            .children(self.week.progress().current().map(|progress| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(ui.metrics.space.xs)
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .ramp(ui, Ramp::Caption)
-                            .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.query_progress(progress))
-                            .child(format!("{:.0}%", progress.fraction() * 100.)),
-                    )
-                    .child(ui.progress(progress.fraction() * 100., ProgressWeight::Standard))
-            }))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(ui.metrics.space.m)
-                    .child(skeleton(Some(160.), 24.))
-                    .child(skeleton(None, WEEK_COLUMNS_HEIGHT))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(ui.metrics.space.l)
-                            .children((0..3).map(|_| skeleton(Some(90.), 14.))),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(ui.metrics.space.m)
-                    .child(skeleton(Some(200.), 24.))
-                    .child(skeleton(None, WEEK_SHARES_HEIGHT)),
-            )
-            .into_any_element()
-    }
-
     fn render_week_empty(
         &self,
         ui: &Widgets<'_>,
         today: LocalDate,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let actions = (!self.week.is_current_week(today)).then(|| {
+        let actions = (!self.week_screen.week.is_current_week(today)).then(|| {
             ui.accent_button(
                 "week-empty-go-current",
                 Density::Standard,
@@ -874,16 +566,20 @@ impl AppShell {
         });
         ui.empty(
             EmptyOptions {
-                title: &self.formatter.text(if self.week.is_current_week(today) {
-                    Msg::WeekEmptyCurrentTitle
-                } else {
-                    Msg::WeekEmptyPastTitle
-                }),
-                description: Some(&self.formatter.text(if self.week.is_current_week(today) {
-                    Msg::WeekEmptyCurrentMessage
-                } else {
-                    Msg::WeekEmptyPastMessage
-                })),
+                title: &self
+                    .formatter
+                    .text(if self.week_screen.week.is_current_week(today) {
+                        Msg::WeekEmptyCurrentTitle
+                    } else {
+                        Msg::WeekEmptyPastTitle
+                    }),
+                description: Some(&self.formatter.text(
+                    if self.week_screen.week.is_current_week(today) {
+                        Msg::WeekEmptyCurrentMessage
+                    } else {
+                        Msg::WeekEmptyPastMessage
+                    },
+                )),
                 compact: false,
             },
             ui.icon(
@@ -929,8 +625,318 @@ impl AppShell {
         )
         .into_any_element()
     }
+}
 
-    fn render_week_locale_unavailable(&self, ui: &Widgets<'_>) -> AnyElement {
+impl WeekScreen {
+    fn render_week_columns_card(
+        &self,
+        formatter: &Formatter,
+        ui: &Widgets<'_>,
+        _frame: &Frame<'_>,
+        data: &WeekData,
+        today: LocalDate,
+    ) -> Div {
+        let space = &ui.metrics.space;
+        let scale = data.chart_scale.max(Duration::from_hours(10));
+        let empty_days = data
+            .days
+            .iter()
+            .filter(|day| day.kind == WeekDayKind::Observed && day.active.is_zero())
+            .map(|day| formatter.weekday(day.date.weekday()))
+            .collect::<Vec<_>>();
+        let future_days = data
+            .days
+            .iter()
+            .filter(|day| day.kind == WeekDayKind::Future)
+            .map(|day| formatter.weekday(day.date.weekday()))
+            .collect::<Vec<_>>();
+        let note = (!empty_days.is_empty() && !future_days.is_empty()).then(|| {
+            formatter.text_with(
+                Msg::WeekColumnsNote,
+                &[
+                    Arg::Name.with(&empty_days.join(", ")),
+                    Arg::Value.with(&future_days.join(", ")),
+                ],
+            )
+        });
+        let gridlines = [
+            ChartGridline {
+                from_top: 1. - Share::of(scale * 4 / 5, scale).fraction(),
+                label: formatter.duration(scale * 4 / 5),
+            },
+            ChartGridline {
+                from_top: 1. - Share::of(scale * 2 / 5, scale).fraction(),
+                label: (scale.as_secs() * 2 / 5 / 3600).to_string(),
+            },
+            ChartGridline {
+                from_top: 1.,
+                label: "0".into(),
+            },
+        ];
+        let axis_width = 44.;
+        let columns = div()
+            .flex()
+            .flex_1()
+            .h_full()
+            .children(data.days.iter().enumerate().map(|(index, day)| {
+                let column = div()
+                    .flex()
+                    .flex_col_reverse()
+                    .w_full()
+                    .max_w(px(56.))
+                    .h_full()
+                    .gap(px(1.))
+                    .when(day.kind == WeekDayKind::Future, |column| {
+                        let color = ui.palette.stroke_control_strong;
+                        column.child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, _, window, _| {
+                                    let inset = px(0.5);
+                                    let left = bounds.left() + inset;
+                                    let right = bounds.right() - inset;
+                                    let top = bounds.top() + inset;
+                                    let bottom = bounds.bottom() - inset;
+                                    let style = ShareSeriesStyle {
+                                        color,
+                                        point: PointStyle::Square,
+                                        dash: LineDash::Dashed,
+                                    };
+                                    for (start, end) in [
+                                        (point(left, top), point(right, top)),
+                                        (point(right, top), point(right, bottom)),
+                                        (point(right, bottom), point(left, bottom)),
+                                        (point(left, bottom), point(left, top)),
+                                    ] {
+                                        paint_line_segment(window, start, end, style);
+                                    }
+                                },
+                            )
+                            .size_full(),
+                        )
+                    })
+                    .children(day.segments.iter().map(|segment| {
+                        ui.category_mark(
+                            div().w_full().flex_shrink_0().h(px((Share::of(
+                                segment.duration.min(scale),
+                                scale,
+                            )
+                            .fraction()
+                                * WEEK_COLUMNS_HEIGHT
+                                - 1.)
+                                .max(1.))),
+                            segment.color,
+                        )
+                    }));
+                div()
+                    .id(("week-col", index))
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .justify_center()
+                    .when_some(
+                        self.week_day_accessible_label(formatter, day, data),
+                        |column, label| column.aria_label(label),
+                    )
+                    .child(column)
+            }));
+        let plot = div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .relative()
+                    .h(px(WEEK_COLUMNS_HEIGHT))
+                    .children(gridlines.iter().flat_map(|line| {
+                        let [grid, label] =
+                            render_gridline(ui, line, WEEK_COLUMNS_HEIGHT, axis_width);
+                        [grid, label.text_right().pr(space.s)]
+                    }))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(axis_width))
+                            .right(px(0.))
+                            .top(px(0.))
+                            .h_full()
+                            .flex()
+                            .child(columns),
+                    ),
+            )
+            .child(self.render_week_day_axis(formatter, ui, &data.days, today, axis_width));
+
+        let legend = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap_x(space.l)
+            .gap_y(space.xs)
+            .children(data.categories.iter().map(|category| {
+                render_legend_item(
+                    ui,
+                    category.color,
+                    formatter.text_with(
+                        Msg::LegendItem,
+                        &[
+                            Arg::Name.with(&formatter.category_name(&category.name)),
+                            Arg::Duration.with(&formatter.duration(category.total)),
+                        ],
+                    ),
+                )
+            }));
+
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap(space.m)
+            .child(ui.section_head(
+                crate::app::widgets::HeaderOptions {
+                    title: &formatter.text(Msg::WeekColumnsTitle),
+                    description: None,
+                    meta: None,
+                },
+                div(),
+            ))
+            .child(plot)
+            .child(legend)
+            .children(note.map(|note| {
+                div()
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(ui.palette.text_tertiary)
+                    .child(note)
+            }))
+    }
+
+    fn render_week_day_axis(
+        &self,
+        formatter: &Formatter,
+        ui: &Widgets<'_>,
+        days: &[WeekDay],
+        today: LocalDate,
+        axis_width: f32,
+    ) -> Div {
+        let palette = ui.palette;
+        let space = &ui.metrics.space;
+        div()
+            .flex()
+            .flex_row()
+            .ml(px(axis_width))
+            .mt(space.xs)
+            .children(days.iter().map(|day| {
+                let primary_color = if day.date == today {
+                    palette.text_primary
+                } else {
+                    palette.text_tertiary
+                };
+                let date_color = palette.text_tertiary;
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .overflow_hidden()
+                    .px(space.xxs)
+                    .child(ui.axis_label(formatter.weekday(day.date.weekday()), primary_color))
+                    .child(ui.axis_label(
+                        format!("{:02}/{:02}", day.date.month(), day.date.day()),
+                        date_color,
+                    ))
+            }))
+    }
+
+    fn week_day_accessible_label(
+        &self,
+        formatter: &Formatter,
+        day: &WeekDay,
+        data: &WeekData,
+    ) -> Option<String> {
+        if day.kind == WeekDayKind::Future || day.active.is_zero() {
+            return None;
+        }
+        let parts: Vec<String> = day
+            .segments
+            .iter()
+            .filter_map(|segment| {
+                let category = data.categories.get(segment.category)?;
+                Some(formatter.text_with(
+                    Msg::LegendItem,
+                    &[
+                        Arg::Name.with(&formatter.category_name(&category.name)),
+                        Arg::Duration.with(&formatter.duration(segment.duration)),
+                    ],
+                ))
+            })
+            .collect();
+        if parts.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "{} · {}",
+            formatter.date(day.date),
+            parts.join("; ")
+        ))
+    }
+
+    fn render_week_loading(&self, formatter: &Formatter, ui: &Widgets<'_>) -> AnyElement {
+        let skeleton = |width: Option<f32>, height| {
+            ui.skeleton_block(SkeletonTone::Subtle)
+                .h(px(height))
+                .w_full()
+                .when_some(width, |block, width| block.w(px(width)))
+                .rounded(ui.metrics.radius.control)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(ui.metrics.rhythm.section_gap)
+            .children(self.week.progress().current().map(|progress| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(ui.metrics.space.xs)
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(ui.palette.text_secondary)
+                            .child(formatter.query_progress(progress))
+                            .child(format!("{:.0}%", progress.fraction() * 100.)),
+                    )
+                    .child(ui.progress(progress.fraction() * 100., ProgressWeight::Standard))
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(ui.metrics.space.m)
+                    .child(skeleton(Some(160.), 24.))
+                    .child(skeleton(None, WEEK_COLUMNS_HEIGHT))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(ui.metrics.space.l)
+                            .children((0..3).map(|_| skeleton(Some(90.), 14.))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(ui.metrics.space.m)
+                    .child(skeleton(Some(200.), 24.))
+                    .child(skeleton(None, WEEK_SHARES_HEIGHT)),
+            )
+            .into_any_element()
+    }
+
+    fn render_week_locale_unavailable(
+        &self,
+        formatter: &Formatter,
+        ui: &Widgets<'_>,
+    ) -> AnyElement {
         ui.card()
             .flex()
             .flex_col()
@@ -962,13 +968,13 @@ impl AppShell {
                 div()
                     .ramp(ui, Ramp::Subtitle)
                     .text_color(ui.palette.text_primary)
-                    .child(self.formatter.text(Msg::WeekLocaleUnavailableTitle)),
+                    .child(formatter.text(Msg::WeekLocaleUnavailableTitle)),
             )
             .child(
                 div()
                     .ramp(ui, Ramp::Body)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(Msg::WeekLocaleUnavailableMessage)),
+                    .child(formatter.text(Msg::WeekLocaleUnavailableMessage)),
             )
             .into_any_element()
     }

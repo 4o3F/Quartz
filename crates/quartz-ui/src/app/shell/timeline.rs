@@ -2499,7 +2499,7 @@ pub(super) mod tests {
             root_focus: (),
             rules_screen: super::super::RulesScreen::new(),
             rules_focus: (),
-            week: crate::model::WeekPage::new(),
+            week_screen: super::super::WeekScreen::new(),
             selfreg: Default::default(),
             selfreg_view: Default::default(),
             adjudication: Default::default(),
