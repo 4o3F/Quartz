@@ -70,11 +70,12 @@ pub(crate) enum UnclassifiedEntityLabel {
     HiddenDocument,
 }
 
-/// Whether an unclassified row represents an application or a document.
+/// Whether an unclassified row represents an application, document, or website.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UnclassifiedEntityKind {
     App,
     Document,
+    Website,
 }
 
 /// One sorted row in the unclassified queue.
@@ -106,7 +107,7 @@ impl UnclassifiedRow {
     pub(crate) fn from_protocol(item: wire::UnclassifiedItem) -> Self {
         let app_id = match &item.entity {
             wire::WorkEntity::App { id, .. } => Some(*id),
-            wire::WorkEntity::Document { .. } => None,
+            wire::WorkEntity::Document { .. } | wire::WorkEntity::Website { .. } => None,
         };
         let prefill = prefill_from_work_entity(&item.entity);
         let (kind, label, secondary) = match item.entity {
@@ -164,6 +165,11 @@ impl UnclassifiedRow {
                 };
                 (UnclassifiedEntityKind::Document, label, secondary)
             }
+            wire::WorkEntity::Website { domain } => (
+                UnclassifiedEntityKind::Website,
+                UnclassifiedEntityLabel::Visible(domain),
+                None,
+            ),
         };
 
         Self {
@@ -184,6 +190,25 @@ pub(crate) fn prefill_from_work_entity(
     entity: &wire::WorkEntity,
 ) -> Option<ClassificationRulePrefill> {
     match entity {
+        wire::WorkEntity::Website { domain } => {
+            if domain.trim().is_empty()
+                || matches!(
+                    domain.as_str(),
+                    wire::INTERNAL_BROWSER_DOMAIN | wire::LOCAL_FILE_BROWSER_DOMAIN
+                )
+            {
+                return None;
+            }
+            Some(ClassificationRulePrefill {
+                slug_hint: domain.clone(),
+                rule_label: domain.clone(),
+                conditions: vec![PrefilledCondition {
+                    field: "web.domain",
+                    op: "domain_suffix",
+                    value: domain.clone(),
+                }],
+            })
+        }
         wire::WorkEntity::App {
             exe_name,
             display_name,
@@ -361,7 +386,7 @@ impl UnclassifiedQueue {
         self.partial.as_ref()
     }
 
-    /// Active grouping mode (application vs document).
+    /// Active grouping mode.
     #[must_use]
     pub(crate) const fn group_by(&self) -> wire::UnclassifiedGroupBy {
         self.group_by
@@ -613,6 +638,53 @@ mod tests {
     use crate::model::rule_editor::{
         RuleEditor, RuleEditorMode, prefilled_classification_template, suggested_classification_key,
     };
+
+    #[test]
+    fn unclassified_website_maps_without_application_and_prefills_domain_rule() {
+        let row = UnclassifiedRow::from_protocol(UnclassifiedItem {
+            entity: WorkEntity::Website {
+                domain: "xn--fsqu00a.xn--0zwm56d".into(),
+            },
+            active_ms: 1_000,
+            sample_ranges: Vec::new(),
+        });
+        assert_eq!(row.kind, UnclassifiedEntityKind::Website);
+        assert!(row.app_id.is_none());
+        assert!(row.secondary.is_none());
+        assert_eq!(
+            row.label,
+            UnclassifiedEntityLabel::Visible("xn--fsqu00a.xn--0zwm56d".into())
+        );
+        let prefill = row.prefill.expect("website prefill");
+        assert_eq!(prefill.conditions.len(), 1);
+        let condition = prefill.conditions.first().expect("domain condition");
+        assert_eq!(condition.field, "web.domain");
+        assert_eq!(condition.op, "domain_suffix");
+        assert_eq!(condition.value, "xn--fsqu00a.xn--0zwm56d");
+        let template = prefilled_classification_template("user.website", None, &prefill);
+        assert!(template.contains("web.domain"));
+        assert!(template.contains("domain_suffix"));
+        for domain in [
+            "",
+            wire::INTERNAL_BROWSER_DOMAIN,
+            wire::LOCAL_FILE_BROWSER_DOMAIN,
+        ] {
+            assert!(
+                prefill_from_work_entity(&WorkEntity::Website {
+                    domain: domain.into()
+                })
+                .is_none()
+            );
+        }
+        let today = "2025-01-02".parse().expect("date");
+        let mut queue = UnclassifiedQueue::new();
+        let UnclassifiedEffect::Query { request, .. } =
+            queue.set_group_by(UnclassifiedGroupBy::Website, today)
+        else {
+            panic!("website request")
+        };
+        assert_eq!(request.group_by, UnclassifiedGroupBy::Website);
+    }
 
     #[test]
     fn maps_visible_and_hidden_entities_sorted_by_active_ms_desc() {

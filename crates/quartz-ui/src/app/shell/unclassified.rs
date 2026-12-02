@@ -504,6 +504,7 @@ impl AppShell {
             match row.kind {
                 UnclassifiedEntityKind::App => IconName::SquareTerminal,
                 UnclassifiedEntityKind::Document => IconName::FileText,
+                UnclassifiedEntityKind::Website => IconName::Globe,
             }
         };
         let label = hidden_count

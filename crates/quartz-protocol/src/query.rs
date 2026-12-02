@@ -173,6 +173,7 @@ pub const UNCLASSIFIED_MAX_SAMPLES: usize = 5;
 pub enum UnclassifiedGroupBy {
     App,
     Document,
+    Website,
 }
 /// A half-open range of logical dates, with core-side search.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,7 +185,7 @@ pub struct QueryUnclassifiedRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<String>,
 }
-/// Visible application or document identity, shared with range aggregation.
+/// Visible work identity, shared with range aggregation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WorkEntity {
@@ -199,6 +200,9 @@ pub enum WorkEntity {
         document: String,
         project: Option<String>,
         profile: Option<String>,
+    },
+    Website {
+        domain: String,
     },
 }
 /// One active slice that can preselect a logical day and classification range.
@@ -719,9 +723,24 @@ mod tests {
             <QueryUnclassifiedRequest as crate::CoreRequest>::OP,
             crate::Op::QueryUnclassified
         );
+        for (group_by, name) in [
+            (UnclassifiedGroupBy::App, "app"),
+            (UnclassifiedGroupBy::Document, "document"),
+            (UnclassifiedGroupBy::Website, "website"),
+        ] {
+            let mut request = request.clone();
+            request.group_by = group_by;
+            let encoded = serde_json::to_value(&request).expect("group request");
+            assert_eq!(encoded["group_by"], name);
+            assert_eq!(
+                serde_json::from_value::<QueryUnclassifiedRequest>(encoded).expect("decode group"),
+                request
+            );
+        }
         for fixture in [
             include_str!("../tests/fixtures/unclassified-app.json"),
             include_str!("../tests/fixtures/unclassified-document.json"),
+            include_str!("../tests/fixtures/unclassified-website.json"),
         ] {
             let wire: serde_json::Value = serde_json::from_str(fixture).expect("response snapshot");
             let response: QueryUnclassifiedResponse =

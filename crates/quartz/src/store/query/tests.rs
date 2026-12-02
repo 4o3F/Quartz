@@ -1915,6 +1915,7 @@ fn unclassified_filters_before_capping_sets_truncated_and_matches_segment_docume
                     }
                     *app
                 }
+                WorkEntity::Website { .. } => panic!("application or document grouping"),
             };
             assert_eq!(app.0, i64::try_from(index).expect("index") + 1);
         }

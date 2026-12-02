@@ -54,7 +54,7 @@ use unclassified::UnclassifiedAccumulator;
 use web::{WebPurpose, needs_web_rows};
 
 /// Increment whenever matching, slicing, duration, aggregation, or projection semantics change.
-pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 18;
+pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 19;
 /// UTC timeline ranges are bounded to one leap year to limit one job's retained inputs.
 pub(crate) const MAX_QUERY_RANGE_MS: i64 = 366 * quartz_domain::capture::limits::UTC_DAY_MS;
 /// A 366-logical-day reference can include a backward UTC offset change of up to one day.
@@ -312,6 +312,11 @@ impl QueryJob {
         zone: jiff::tz::TimeZone,
     ) -> Result<Self, RunQueryError> {
         let web_read = match &request {
+            QueryRequest::Unclassified(request)
+                if request.group_by == quartz_protocol::UnclassifiedGroupBy::Website =>
+            {
+                Some(WebPurpose::WebsiteOutput)
+            }
             QueryRequest::Day(_) | QueryRequest::SegmentDetail(_) => {
                 Some(WebPurpose::WebsiteOutput)
             }
