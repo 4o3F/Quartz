@@ -37,6 +37,9 @@ jobs:
       - name: Check scripts
         run: deno task check
 
+      - name: Run script and extension tests
+        run: deno task test
+
       - name: Install pinned Rust toolchain
         # rustup >= 1.28 installs the toolchain, components and targets listed in
         # rust-toolchain.toml only on an explicit install.
@@ -77,7 +80,7 @@ jobs:
         run: deno task check-schema --diesel "${{ runner.temp }}/diesel-cli/bin/diesel.exe"
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       # Tests do not open windows. GUI preview is never run in CI.
       - name: Run workspace tests
