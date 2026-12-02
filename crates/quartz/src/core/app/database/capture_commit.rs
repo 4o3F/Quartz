@@ -3,7 +3,10 @@ use crate::{
     core::{
         app::{
             DatabaseCommand, Feedback, MainCommand,
-            database_loop::{DatabaseContext, RunDatabaseLoopError, ShutdownDatabaseError},
+            database::{
+                context::DatabaseContext,
+                error::{RunDatabaseLoopError, ShutdownDatabaseError},
+            },
         },
         sources::ClockReader,
     },
@@ -53,12 +56,6 @@ impl CaptureCommitCoordinator {
         }
     }
 
-    pub(in crate::core::app) fn rules_changed(&self) -> Result<(), RunDatabaseLoopError> {
-        self.feedback
-            .send(Feedback::RulesChanged)
-            .map_err(|_| RunDatabaseLoopError::Feedback)
-    }
-
     pub(in crate::core::app) fn acknowledge_shutdown(
         &self,
         deadline: Instant,
@@ -73,7 +70,7 @@ impl CaptureCommitCoordinator {
             })
     }
 
-    pub(in crate::core::app) fn publish(
+    pub(super) fn publish(
         selfreg: &mut SelfregRuntime,
         database: &mut DatabaseContext<'_>,
         result: PersistenceResult,
@@ -98,7 +95,7 @@ impl CaptureCommitCoordinator {
         }
         Ok(())
     }
-    pub(in crate::core::app) fn flush_and_publish(
+    pub(super) fn flush_and_publish(
         selfreg: &mut SelfregRuntime,
         database: &mut DatabaseContext<'_>,
         now: Timestamp,

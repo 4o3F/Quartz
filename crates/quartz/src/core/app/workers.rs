@@ -1,17 +1,18 @@
 //! Startup ownership transfer and bounded worker completion.
 
 use super::{
-    CONTROL_CAPACITY, CaptureSender, DatabaseCommand, Feedback, MainPort, Observation,
-    RunWorkerError, SHUTDOWN_TIMEOUT, Shutdown, ShutdownPort, WORKER_COUNT, Worker, WorkerGuard,
+    CONTROL_CAPACITY, CaptureSender, DatabaseCommand, Feedback, MainCommand, MainPort, Observation,
+    RunWorkerError, SHUTDOWN_TIMEOUT, SendDuringShutdown, Shutdown, ShutdownPort, WORKER_COUNT,
+    Worker,
 };
 use super::{
     capture_loop::CaptureLoop,
     database::{
+        DatabaseLoop,
         capture_commit::CaptureCommitCoordinator,
         maintenance::{MaintenanceScheduler, StartupPurge},
         selfreg_runtime::SelfregRuntime,
     },
-    database_loop::DatabaseLoop,
 };
 use crate::{
     core::{
@@ -406,5 +407,39 @@ impl Workers {
                     source: crossbeam_channel::RecvError,
                 },
             })
+    }
+}
+
+struct WorkerGuard {
+    worker: Worker,
+    main: MainPort,
+}
+impl WorkerGuard {
+    fn run(
+        worker: Worker,
+        main: MainPort,
+        completed: Sender<Result<(), RunWorkerError>>,
+        finished: Sender<()>,
+        run: impl FnOnce() -> Result<(), RunWorkerError>,
+    ) {
+        let guard = Self { worker, main };
+        tracing::info!(?worker, "worker started");
+        let result = run();
+        if let Err(error) = &result {
+            tracing::error!(?worker, %error, "worker failed");
+            guard.main.send_during_shutdown(MainCommand::Fatal(worker));
+        }
+        tracing::info!(?worker, "worker stopped");
+        completed.send_during_shutdown(result);
+        finished.send_during_shutdown(());
+    }
+}
+impl Drop for WorkerGuard {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            tracing::error!(worker = ?self.worker, "worker panicked; stopping core");
+            self.main
+                .send_during_shutdown(MainCommand::Fatal(self.worker));
+        }
     }
 }

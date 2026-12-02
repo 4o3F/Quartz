@@ -2,7 +2,7 @@ use super::selfreg_runtime::SelfregRuntime;
 use crate::{
     core::app::{
         COMMIT_HEADROOM,
-        database_loop::{DatabaseContext, RunDatabaseLoopError},
+        database::{context::DatabaseContext, error::RunDatabaseLoopError},
     },
     persistence::{PersistenceState, dispatch::WriteRequest},
 };
@@ -43,7 +43,7 @@ impl MaintenanceScheduler {
         }
     }
 
-    pub(in crate::core::app) fn run_startup_if_ready(
+    pub(super) fn run_startup_if_ready(
         &mut self,
         selfreg: &mut SelfregRuntime,
         database: &mut DatabaseContext<'_>,

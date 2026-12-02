@@ -4,7 +4,6 @@ pub(crate) mod annotation;
 pub(crate) mod browser_input;
 mod capture_loop;
 mod database;
-mod database_loop;
 mod deadlines;
 mod main_queue;
 pub(crate) use main_queue::MainReceiver;
@@ -34,7 +33,6 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread,
     time::{Duration, Instant},
 };
 pub(crate) use workers::Workers;
@@ -594,7 +592,7 @@ pub(crate) enum RunWorkerError {
     },
     #[snafu(display("database worker failed: {source}"))]
     Database {
-        source: Box<database_loop::RunDatabaseLoopError>,
+        source: Box<database::RunDatabaseLoopError>,
     },
 }
 
@@ -779,40 +777,6 @@ impl SendDuringShutdown<MainCommand> for MainPort {
     fn send_during_shutdown(&self, command: MainCommand) {
         if let Err(error) = self.send(command) {
             tracing::debug!(%error, "could not deliver main notification during worker shutdown");
-        }
-    }
-}
-
-struct WorkerGuard {
-    worker: Worker,
-    main: MainPort,
-}
-impl WorkerGuard {
-    fn run(
-        worker: Worker,
-        main: MainPort,
-        completed: Sender<Result<(), RunWorkerError>>,
-        finished: Sender<()>,
-        run: impl FnOnce() -> Result<(), RunWorkerError>,
-    ) {
-        let guard = Self { worker, main };
-        tracing::info!(?worker, "worker started");
-        let result = run();
-        if let Err(error) = &result {
-            tracing::error!(?worker, %error, "worker failed");
-            guard.main.send_during_shutdown(MainCommand::Fatal(worker));
-        }
-        tracing::info!(?worker, "worker stopped");
-        completed.send_during_shutdown(result);
-        finished.send_during_shutdown(());
-    }
-}
-impl Drop for WorkerGuard {
-    fn drop(&mut self) {
-        if thread::panicking() {
-            tracing::error!(worker = ?self.worker, "worker panicked; stopping core");
-            self.main
-                .send_during_shutdown(MainCommand::Fatal(self.worker));
         }
     }
 }
