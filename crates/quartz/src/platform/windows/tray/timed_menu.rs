@@ -2,7 +2,7 @@
 
 use super::icon::{Menu, ShowTrayMenuError, TrayMenuItem};
 use crate::{
-    ipc::{TimedCommand, TimedDeadline},
+    core::app::ports::timed::{TimedCommand, TimedDeadline},
     platform::windows::WideString,
 };
 use quartz_i18n::{Language, MessageKey};

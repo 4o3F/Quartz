@@ -1895,7 +1895,7 @@ struct TestPipe {
 impl super::CorePipe for TestPipe {
     fn target_control_body(
         &self,
-        connection: crate::ipc::registry::ConnectionId,
+        connection: crate::core::app::ports::ConnectionId,
         body: quartz_protocol::ControlBody,
     ) {
         self.target_control(connection, body.op);
@@ -1903,7 +1903,7 @@ impl super::CorePipe for TestPipe {
 
     fn target_control(
         &self,
-        _: crate::ipc::registry::ConnectionId,
+        _: crate::core::app::ports::ConnectionId,
         op: quartz_protocol::ControlOp,
     ) {
         self.control(op);
@@ -1963,7 +1963,8 @@ impl RuntimePortsFixture {
                 match start {
                     StartTestPipe::Succeed => {
                         // Exercise the UI port assembled by the runtime.
-                        (ports.services.ui)(crate::ipc::UiCommand::Open).expect("queue UI request");
+                        (ports.services.ui)(crate::core::app::ports::UiCommand::Open)
+                            .expect("queue UI request");
                         Ok(Box::new(TestPipe { log: pipe_log }))
                     }
                     StartTestPipe::Fail => Err(Box::new(std::io::Error::from(
@@ -2003,7 +2004,7 @@ fn core_runtime_starts_resolves_observation_and_shuts_down_in_order() {
                 .expect("start core runtime");
         assert_eq!(
             runtime.ui_commands.try_recv().expect("UI request"),
-            crate::ipc::UiCommand::Open
+            crate::core::app::ports::UiCommand::Open
         );
         fixture.clock.advance(100);
         let at = fixture.clock.read().expect("observation time");
@@ -2115,11 +2116,13 @@ fn io_write_replies_publish_committed_versions_and_rollback_keeps_versions() {
     use crate::persistence::dispatch::{TestCommit, WriteRequest};
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("write-test".into()));
-    let services = crate::ipc::Services {
+    let status = crate::core::app::ports::status::StatusPublisher::new(
+        quartz_protocol::InstanceId("write-test".into()),
+    );
+    let services = crate::core::app::ports::Services {
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
-        timed: crate::ipc::TimedPolicyPort::unavailable(),
+        timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
         versions: runtime.workers.versions.clone(),
@@ -2220,7 +2223,7 @@ struct AnnotationClient {
 }
 impl AnnotationClient {
     async fn connect(
-        services: crate::ipc::Services,
+        services: crate::core::app::ports::Services,
         registry: crate::ipc::registry::RegistryHandle,
         role: quartz_protocol::Role,
     ) -> Self {
@@ -2302,13 +2305,13 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
     use quartz_protocol::{Envelope, ErrorKind, Op, ProtocolError, ResponseOutcome, Role};
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId(
-        "category-integration".into(),
-    ));
-    let services = crate::ipc::Services {
+    let status = crate::core::app::ports::status::StatusPublisher::new(
+        quartz_protocol::InstanceId("category-integration".into()),
+    );
+    let services = crate::core::app::ports::Services {
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
-        timed: crate::ipc::TimedPolicyPort::unavailable(),
+        timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
         versions: runtime.workers.versions.clone(),
@@ -2374,13 +2377,13 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
     use quartz_protocol::{ErrorKind, Op, ProtocolError, ResponseOutcome};
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId(
-        "annotation-integration".into(),
-    ));
-    let services = crate::ipc::Services {
+    let status = crate::core::app::ports::status::StatusPublisher::new(
+        quartz_protocol::InstanceId("annotation-integration".into()),
+    );
+    let services = crate::core::app::ports::Services {
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
-        timed: crate::ipc::TimedPolicyPort::unavailable(),
+        timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
         versions: runtime.workers.versions.clone(),
@@ -2601,9 +2604,9 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
     };
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId(
-        "settings-integration".into(),
-    ));
+    let status = crate::core::app::ports::status::StatusPublisher::new(
+        quartz_protocol::InstanceId("settings-integration".into()),
+    );
     let system = EffectiveUiSettings {
         resident: Default::default(),
         prewarm: Default::default(),
@@ -2615,11 +2618,11 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
     };
     let (autostart_port, autostart_registry) =
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
-    let mut channel = crate::ipc::UiCommands::channel(Arc::new(|_| Ok(())));
-    let services = crate::ipc::Services {
+    let mut channel = crate::core::app::ports::UiCommands::channel(Arc::new(|_| Ok(())));
+    let services = crate::core::app::ports::Services {
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
-        timed: crate::ipc::TimedPolicyPort::unavailable(),
+        timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone().with_settings(
             system,
@@ -2736,11 +2739,13 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
 
 #[test]
 fn timed_ipc_admits_typed_capture_events_and_reports_busy_and_invalid_deadlines() {
-    use crate::ipc::{TimedCommand, TimedDeadline};
+    use crate::core::app::ports::timed::{TimedCommand, TimedDeadline};
     use quartz_protocol::{ErrorKind, Op, ProtocolError, ResponseOutcome, Role};
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("timed-wire".into()));
+    let status = crate::core::app::ports::status::StatusPublisher::new(
+        quartz_protocol::InstanceId("timed-wire".into()),
+    );
     let (sender, observed) = crossbeam_channel::bounded(1);
     let overloaded = Arc::new(AtomicBool::new(false));
     let ingress = CaptureSender {
@@ -2748,7 +2753,7 @@ fn timed_ipc_admits_typed_capture_events_and_reports_busy_and_invalid_deadlines(
         sender,
         overloaded: overloaded.clone(),
     };
-    let services = crate::ipc::Services {
+    let services = crate::core::app::ports::Services {
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: ingress.timed_port(
@@ -3189,9 +3194,9 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
     });
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
 
-    let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId(
-        "retention-integration".into(),
-    ));
+    let status = crate::core::app::ports::status::StatusPublisher::new(
+        quartz_protocol::InstanceId("retention-integration".into()),
+    );
     let system = EffectiveUiSettings {
         resident: Default::default(),
         prewarm: Default::default(),
@@ -3203,11 +3208,11 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
     };
     let (autostart_port, _autostart_registry) =
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
-    let channel = crate::ipc::UiCommands::channel(Arc::new(|_| Ok(())));
-    let services = crate::ipc::Services {
+    let channel = crate::core::app::ports::UiCommands::channel(Arc::new(|_| Ok(())));
+    let services = crate::core::app::ports::Services {
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
-        timed: crate::ipc::TimedPolicyPort::unavailable(),
+        timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone().with_settings(
             system,
@@ -3350,7 +3355,7 @@ struct BrowserTestClient {
 
 impl BrowserTestClient {
     async fn connect(
-        services: crate::ipc::Services,
+        services: crate::core::app::ports::Services,
         registry: crate::ipc::registry::RegistryHandle,
         browser: quartz_protocol::browser::BrowserKind,
         profile_instance_id: quartz_protocol::Uuid,
@@ -3471,18 +3476,19 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
 
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("browser-integration".into()));
+    let status = crate::core::app::ports::status::StatusPublisher::new(
+        quartz_protocol::InstanceId("browser-integration".into()),
+    );
     let (capture_tx, capture_rx) = crossbeam_channel::bounded(16);
     let capture_sender = CaptureSender {
         life: Default::default(),
         sender: capture_tx,
         overloaded: Arc::new(AtomicBool::new(false)),
     };
-    let services = crate::ipc::Services {
+    let services = crate::core::app::ports::Services {
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
-        timed: crate::ipc::TimedPolicyPort::unavailable(),
+        timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
         versions: runtime.workers.versions.clone(),
@@ -3686,18 +3692,19 @@ fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
 
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("browser-replacement".into()));
+    let status = crate::core::app::ports::status::StatusPublisher::new(
+        quartz_protocol::InstanceId("browser-replacement".into()),
+    );
     let (capture_tx, capture_rx) = crossbeam_channel::bounded(16);
     let capture_sender = CaptureSender {
         life: Default::default(),
         sender: capture_tx,
         overloaded: Arc::new(AtomicBool::new(false)),
     };
-    let services = crate::ipc::Services {
+    let services = crate::core::app::ports::Services {
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
-        timed: crate::ipc::TimedPolicyPort::unavailable(),
+        timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
         versions: runtime.workers.versions.clone(),

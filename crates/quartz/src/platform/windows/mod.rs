@@ -19,11 +19,14 @@ mod toast;
 mod tray;
 
 use crate::{
+    core::app::ports::{
+        UiCommand,
+        status::{LogicalDayTransition, RefreshLogicalDay, StatusPublisher},
+    },
     core::app::{
         Autostart, CoreRuntime, MainCommand, PlatformPorts, RuntimeExit, StartCoreError,
         StopCoreError, Worker,
     },
-    ipc::{LogicalDayTransition, RefreshLogicalDay, StatusPublisher, UiCommand},
     persistence::PersistenceState,
 };
 use quartz_domain::capture::{CaptureEffect, CaptureState};
@@ -197,7 +200,7 @@ pub(crate) struct CoreProcess {
     embedding: bool,
     persistence: PersistenceState,
     untriggered_changes: u64,
-    summary: Option<crate::ipc::summary::SummaryPort>,
+    summary: Option<crate::core::app::ports::summary::SummaryPort>,
     versions: Option<crate::query::versions::VersionPort>,
     annotation: crate::core::app::annotation::QuickAnnotation,
     annotation_reply: Option<PendingAnnotation>,
@@ -1233,9 +1236,9 @@ mod tests {
                 };
                 assert_eq!(fields.level, CaptureLevel::TitleHidden);
                 assert_eq!(fields.title, None);
-                let publisher = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId(
-                    "offline-privacy".into(),
-                ));
+                let publisher = crate::core::app::ports::status::StatusPublisher::new(
+                    quartz_protocol::InstanceId("offline-privacy".into()),
+                );
                 publisher.publish_snapshot(
                     Some(&fixture.core.state()),
                     PersistenceState::Ready,

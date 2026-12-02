@@ -25,14 +25,7 @@ const REGISTRY_MAILBOX_CAPACITY: usize = 64;
 /// Reconciliation failures retry after one second without blocking registry controls.
 const RECONCILE_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct ConnectionId(u64);
-impl ConnectionId {
-    #[cfg(test)]
-    pub(crate) const fn for_test(value: u64) -> Self {
-        Self(value)
-    }
-}
+pub(crate) use crate::core::app::ports::ConnectionId;
 
 /// Kernel-authenticated identity and the UI phase declared in hello.
 #[derive(Debug, Clone, Copy)]
@@ -162,7 +155,7 @@ impl RegistryHandle {
         handle
     }
     fn allocate_id(&self) -> ConnectionId {
-        ConnectionId(
+        ConnectionId::new(
             self.next_id
                 .update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                     value

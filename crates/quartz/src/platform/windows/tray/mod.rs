@@ -45,7 +45,7 @@ pub(super) enum TrayCommand {
     OpenUi,
     Hover,
     Annotate(crate::core::app::annotation::AnnotationChoice),
-    Timed(crate::ipc::TimedCommand),
+    Timed(crate::core::app::ports::timed::TimedCommand),
     Exit,
     EndSession,
     Deadline(quartz_domain::capture::Timestamp),
@@ -78,7 +78,7 @@ pub(super) struct TrayContent {
 pub(super) struct Tray {
     // Fields drop in declaration order, removing the icon before its callback window.
     icon: TrayIcon,
-    summary: Option<crate::ipc::summary::SummaryPort>,
+    summary: Option<crate::core::app::ports::summary::SummaryPort>,
     state: TrayState,
     hotkeys: super::hotkeys::Hotkeys<super::hotkeys::WindowsPort>,
     window: Window,
@@ -115,7 +115,10 @@ impl Tray {
         self.icon.set_language(language);
         self.update(self.state)
     }
-    pub(super) fn attach_summary(&mut self, summary: crate::ipc::summary::SummaryPort) {
+    pub(super) fn attach_summary(
+        &mut self,
+        summary: crate::core::app::ports::summary::SummaryPort,
+    ) {
         self.summary = Some(summary);
     }
     pub(super) fn set_content(&mut self, content: TrayContent) {

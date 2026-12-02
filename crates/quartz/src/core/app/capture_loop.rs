@@ -1121,7 +1121,7 @@ mod tests {
     }
     #[test]
     fn overload_cleanup_preserves_admitted_controls_in_order_and_publishes_stopped_updates() {
-        use crate::ipc::{TimedCommand, TimedDeadline};
+        use crate::core::app::ports::timed::{TimedCommand, TimedDeadline};
         let run = RunId::new(1);
         let started = CaptureCore::start(run, at(0)).expect("core");
         let rules = RuleRegistry::from_state(RegistryState::default())

@@ -3,6 +3,13 @@
 use super::{
     CaptureSender, JoinWorkersError, RequestShutdownError, SHUTDOWN_TIMEOUT, ShutdownPort,
     StartWorkersError, Workers,
+    ports::{
+        ConnectionId, LogicalDay, QueueUiError, Services, UiCommand, UiCommandChannel, UiCommands,
+        UiPort,
+        status::StatusPublisher,
+        summary::{SummaryPort, SummaryTask},
+        timed::TimedPolicyPort,
+    },
 };
 use crate::{
     core::{
@@ -10,7 +17,6 @@ use crate::{
         sources::{ClockReader, ReadClockError},
     },
     data_directory::DataDirectory,
-    ipc::{QueueUiError, Services, StatusPublisher, UiCommand, UiPort},
     store::{
         self, Store,
         capture::{RunMetadata, WindowsSessionId},
@@ -34,16 +40,8 @@ pub(crate) struct PipePorts {
 
 pub(crate) trait CorePipe: Send {
     fn control(&self, op: quartz_protocol::ControlOp);
-    fn target_control(
-        &self,
-        connection: crate::ipc::registry::ConnectionId,
-        op: quartz_protocol::ControlOp,
-    );
-    fn target_control_body(
-        &self,
-        connection: crate::ipc::registry::ConnectionId,
-        body: quartz_protocol::ControlBody,
-    );
+    fn target_control(&self, connection: ConnectionId, op: quartz_protocol::ControlOp);
+    fn target_control_body(&self, connection: ConnectionId, body: quartz_protocol::ControlBody);
     /// Flushes pending control messages within the transport's shutdown budget and joins I/O.
     fn shutdown(self: Box<Self>) -> Result<(), CallPlatformPortError>;
 }
@@ -159,9 +157,9 @@ pub(crate) struct CoreRuntime {
     clock: Arc<dyn ClockReader>,
     pub status: StatusPublisher,
     _ui_port: UiPort,
-    pub summary: crate::ipc::summary::SummaryPort,
-    pub timed: crate::ipc::TimedPolicyPort,
-    pub ui_commands: crate::ipc::UiCommands,
+    pub summary: SummaryPort,
+    pub timed: TimedPolicyPort,
+    pub ui_commands: UiCommands,
 }
 impl DataDirectory {
     /// Installs core logging before platform instance acquisition and tray creation.
@@ -174,11 +172,7 @@ impl DataDirectory {
     }
 }
 impl CoreRuntime {
-    pub(crate) fn target_ui(
-        &self,
-        connection: crate::ipc::registry::ConnectionId,
-        op: quartz_protocol::ControlOp,
-    ) {
+    pub(crate) fn target_ui(&self, connection: ConnectionId, op: quartz_protocol::ControlOp) {
         if let Some(pipe) = &self.pipe {
             pipe.target_control(connection, op);
         } else {
@@ -188,7 +182,7 @@ impl CoreRuntime {
 
     pub(crate) fn target_ui_review(
         &self,
-        connection: crate::ipc::registry::ConnectionId,
+        connection: ConnectionId,
         op: quartz_protocol::ControlOp,
         review: quartz_protocol::selfreg::SelfregOpenReview,
     ) {
@@ -243,13 +237,13 @@ impl CoreRuntime {
             .clock
             .read()
             .map_err(|source| StartCoreError::ReadClock { source })?;
-        let logical_day = crate::ipc::LogicalDay::new(now.utc.get(), day_offset)
+        let logical_day = LogicalDay::new(now.utc.get(), day_offset)
             .map_err(|source| StartCoreError::ResolveLogicalDay { source })?;
         let status = StatusPublisher::with_locale(ports.instance_id, effective, logical_day);
-        let crate::ipc::UiCommandChannel {
+        let UiCommandChannel {
             port: ui_port,
             commands: ui_commands,
-        } = crate::ipc::UiCommands::channel(ports.ui_wake);
+        } = UiCommands::channel(ports.ui_wake);
         let mut workers = Workers::start(
             store,
             metadata,
@@ -269,7 +263,7 @@ impl CoreRuntime {
             .timed_port(Arc::clone(&ports.clock), day_offset);
         let browser = workers.sender.browser_port(Arc::clone(&ports.clock));
         let browser_streams = status.browser_streams().with_wake(Arc::clone(&ports.wake));
-        let summary = crate::ipc::summary::SummaryTask::channel(ports.wake);
+        let summary = SummaryTask::channel(ports.wake);
         let browser_hosts = Arc::clone(&ports.browser_hosts);
         let pipe_ports = PipePorts {
             shutdown_timeout: SHUTDOWN_TIMEOUT,
@@ -397,7 +391,6 @@ impl Drop for CoreRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ipc::registry::ConnectionId;
     use quartz_protocol::{ControlBody, ControlOp};
     use std::sync::Mutex;
 
@@ -444,9 +437,9 @@ mod tests {
             clock: Arc::new(UnusedClock),
             status: StatusPublisher::new(InstanceId("control-test".into())),
             _ui_port: ui.clone(),
-            summary: crate::ipc::summary::SummaryTask::channel(Arc::new(|| {})).port,
-            timed: crate::ipc::TimedPolicyPort::unavailable(),
-            ui_commands: crate::ipc::UiCommands::channel(ui).commands,
+            summary: SummaryTask::channel(Arc::new(|| {})).port,
+            timed: TimedPolicyPort::unavailable(),
+            ui_commands: UiCommands::channel(ui).commands,
         };
         let connection = ConnectionId::for_test(7);
         for expected in &controls {

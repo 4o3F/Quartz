@@ -1,7 +1,7 @@
 //! Pure connection state and request decisions, independent of named pipes.
 
 use super::{
-    ProcessId,
+    ProcessId, UiCommand,
     registry::{ConnectionPeer, UiPeer},
 };
 
@@ -30,26 +30,6 @@ impl AllowedRoles {
             (Self::Quartz, Role::Ui | Role::Cli | Role::External) | (Self::Host, Role::Browser)
         )
     }
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum UiCommand {
-    Open,
-    Hidden {
-        connection: super::registry::ConnectionId,
-    },
-    FirstFrame {
-        connection: super::registry::ConnectionId,
-    },
-    Registered {
-        connection: super::registry::ConnectionId,
-        pid: ProcessId,
-        state: quartz_protocol::UiState,
-        registered_at: std::time::Instant,
-    },
-    Unregistered {
-        connection: super::registry::ConnectionId,
-    },
-    SettingsChanged(quartz_protocol::settings::EffectiveUiSettings),
 }
 #[derive(Debug, Clone)]
 enum ReadyRole {

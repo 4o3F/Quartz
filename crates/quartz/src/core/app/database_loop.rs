@@ -471,7 +471,7 @@ impl DatabaseLoop {
             && let Ok(crate::persistence::dispatch::WriteResponse::Settings(response)) = &result
             && let Some(ports) = command.settings
             && let Err(error) =
-                (ports.notify)(crate::ipc::UiCommand::SettingsChanged(response.effective))
+                (ports.notify)(super::ports::UiCommand::SettingsChanged(response.effective))
         {
             tracing::error!(%error, "could not notify main thread of committed settings");
             result = Err(quartz_protocol::ProtocolError::new(
@@ -811,7 +811,10 @@ pub(super) mod tests {
             op: quartz_protocol::Op,
             body: serde_json::Value,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError> {
-            use crate::ipc::{Action, AllowedRoles, ConnectionSession, StatusPublisher};
+            use crate::{
+                core::app::ports::status::StatusPublisher,
+                ipc::{Action, AllowedRoles, ConnectionSession},
+            };
             use quartz_protocol::{Envelope, Request, RequestId, ResponseOutcome};
             let status = StatusPublisher::new(quartz_protocol::InstanceId("category-test".into()));
             let status = status.subscribe();

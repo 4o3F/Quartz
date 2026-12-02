@@ -1,22 +1,6 @@
-//! Typed nonblocking port to capture; assembly supplies clock and queue ownership.
+use crate::core::app::ports::timed::{TimedCommand, TimedDeadline};
+use quartz_protocol::{ErrorKind, Op, ProtocolError};
 
-use quartz_protocol::{ErrorKind, Op, ProtocolError, timed::TimedPolicyResponse};
-use std::{sync::Arc, time::Duration};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TimedDeadline {
-    UtcMillis(i64),
-    After(Duration),
-    NextLogicalDay,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TimedCommand {
-    Pause(TimedDeadline),
-    Resume,
-    KeepTiming(TimedDeadline),
-    EnablePrivacy(TimedDeadline),
-    DisablePrivacy,
-}
 impl TimedCommand {
     pub(crate) fn decode(op: Op, body: serde_json::Value) -> Result<Self, ProtocolError> {
         use quartz_protocol::timed::{
@@ -52,28 +36,5 @@ impl TimedCommand {
             }
             _ => return Err(invalid()),
         })
-    }
-}
-#[derive(Clone)]
-pub(crate) struct TimedPolicyPort {
-    submit: Arc<dyn Fn(TimedCommand) -> Result<TimedPolicyResponse, ProtocolError> + Send + Sync>,
-}
-impl TimedPolicyPort {
-    pub(crate) fn new(
-        submit: impl Fn(TimedCommand) -> Result<TimedPolicyResponse, ProtocolError>
-        + Send
-        + Sync
-        + 'static,
-    ) -> Self {
-        Self {
-            submit: Arc::new(submit),
-        }
-    }
-    pub(crate) fn call(&self, command: TimedCommand) -> Result<TimedPolicyResponse, ProtocolError> {
-        (self.submit)(command)
-    }
-    #[cfg(test)]
-    pub(crate) fn unavailable() -> Self {
-        Self::new(|_| Err(ProtocolError::new(ErrorKind::Internal)))
     }
 }

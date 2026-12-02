@@ -1,6 +1,7 @@
 //! Tray refresh task on the transport's existing I/O runtime.
 
 use crate::{
+    core::app::ports::summary::SummaryTask,
     query::{
         QueryRequest, QueryResponse, calendar::DayCalendar, dispatch::QueryPort,
         versions::VersionPort,
@@ -15,51 +16,13 @@ use quartz_protocol::{
     },
 };
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc, time::Duration};
-use tokio::sync::watch;
 
 /// Tooltip refresh cadence required by 07 §1.2.
 const SUMMARY_REFRESH_PERIOD: Duration = Duration::from_secs(60);
 /// The recent-application menu line covers the preceding sixty minutes (07 §1.3).
 const RECENT_WINDOW_MS: i64 = 60 * crate::tray_summary::MINUTE_MS;
 
-#[derive(Clone)]
-pub(crate) struct SummaryPort {
-    requests: watch::Sender<()>,
-    latest: watch::Receiver<Option<Arc<TraySummary>>>,
-}
-impl std::fmt::Debug for SummaryPort {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SummaryPort").finish_non_exhaustive()
-    }
-}
-impl SummaryPort {
-    /// Coalesces requests and wakes the I/O task without awaiting a query.
-    pub(crate) fn request(&self) {
-        self.requests.send_replace(());
-    }
-    pub(crate) fn latest(&self) -> Option<Arc<TraySummary>> {
-        self.latest.borrow().clone()
-    }
-}
-#[derive(Clone)]
-pub(crate) struct SummaryTask {
-    requests: watch::Receiver<()>,
-    published: watch::Sender<Option<Arc<TraySummary>>>,
-    wake: Arc<dyn Fn() + Send + Sync>,
-}
 impl SummaryTask {
-    pub(crate) fn channel(wake: Arc<dyn Fn() + Send + Sync>) -> SummaryChannel {
-        let (requests, received) = watch::channel(());
-        let (published, latest) = watch::channel(None);
-        SummaryChannel {
-            port: SummaryPort { requests, latest },
-            task: Self {
-                requests: received,
-                published,
-                wake,
-            },
-        }
-    }
     pub(crate) fn start(self, queries: QueryPort, versions: VersionPort) {
         tokio::spawn(self.run(queries, versions));
     }
@@ -185,10 +148,6 @@ impl SummaryTask {
 struct ComputedSummary {
     summary: TraySummary,
     versions: quartz_protocol::query::QueryVersions,
-}
-pub(crate) struct SummaryChannel {
-    pub port: SummaryPort,
-    pub task: SummaryTask,
 }
 
 #[cfg(test)]

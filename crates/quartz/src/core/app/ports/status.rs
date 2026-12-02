@@ -1,6 +1,7 @@
 //! Main-thread publication of status independently of SQLite and client writes.
 
-use super::{LogicalDay, RefreshLogicalDay, logical_day::RefreshLogicalDayError};
+pub(crate) use super::logical_day::RefreshLogicalDay;
+use super::{LogicalDay, logical_day::RefreshLogicalDayError};
 use crate::{core::sources::ClockReader, query::calendar::DayStartOffset};
 use quartz_domain::capture::{CaptureState, SessionReadiness, StopReason as CaptureStop};
 use quartz_protocol::{
@@ -882,7 +883,6 @@ mod tests {
 
     #[test]
     fn advance_logical_day_reports_transition_only_when_date_changes() {
-        use crate::ipc::LogicalDayTransition;
         let zone = jiff::tz::TimeZone::UTC;
         let before = "2026-11-26T23:59:59.999Z".parse().expect("before midnight");
         let boundary = "2026-11-27T00:00:00Z".parse().expect("midnight");

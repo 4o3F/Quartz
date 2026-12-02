@@ -2,8 +2,10 @@
 
 use super::{CaptureSender, ObservedEvent};
 use crate::{
-    core::sources::ClockReader,
-    ipc::{TimedCommand, TimedDeadline, TimedPolicyPort},
+    core::{
+        app::ports::timed::{TimedCommand, TimedDeadline, TimedPolicyPort},
+        sources::ClockReader,
+    },
     query::calendar::DayCalendar,
 };
 use quartz_domain::capture::{

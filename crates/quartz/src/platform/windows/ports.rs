@@ -151,7 +151,7 @@ impl PlatformPorts {
 impl CorePipe for ipc::PipeServer {
     fn target_control_body(
         &self,
-        connection: crate::ipc::registry::ConnectionId,
+        connection: crate::core::app::ports::ConnectionId,
         body: quartz_protocol::ControlBody,
     ) {
         self.target_control_body(connection, body);
@@ -159,7 +159,7 @@ impl CorePipe for ipc::PipeServer {
 
     fn target_control(
         &self,
-        connection: crate::ipc::registry::ConnectionId,
+        connection: crate::core::app::ports::ConnectionId,
         op: quartz_protocol::ControlOp,
     ) {
         self.target_control(connection, op);

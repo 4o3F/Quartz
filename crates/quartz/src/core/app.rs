@@ -9,6 +9,7 @@ mod deadlines;
 mod main_queue;
 pub(crate) use main_queue::MainReceiver;
 use main_queue::{MainChannel, MainSender};
+pub(crate) mod ports;
 mod runtime;
 pub(crate) mod selfreg;
 #[cfg(test)]
