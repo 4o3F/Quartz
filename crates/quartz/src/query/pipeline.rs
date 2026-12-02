@@ -17,7 +17,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 /// Bounds each compute turn independently of the size of the query range.
 pub(crate) use crate::store::query::READ_BATCH_ROWS as QUERY_BATCH_ROWS;
-use crate::store::query::WebInterval;
 use quartz_domain::{
     capture::{GapReason, StopReason},
     domain_name::DomainName,
@@ -174,6 +173,16 @@ impl SegmentFacts {
             return None;
         }
         self.rows[segment.web?.0].web.as_ref()?.domain.as_ref()
+    }
+    pub(super) fn display_domain(&self, segment: &DerivedSegment) -> Option<&str> {
+        if !segment.activity.is_captured_active() || !self.foreground(segment)?.is_retained_window()
+        {
+            return None;
+        }
+        match &self.rows[segment.web?.0].input {
+            InputRow::Web(row) => Some(&row.domain),
+            _ => unreachable!("web index references a web fact"),
+        }
     }
     pub(super) fn retained_foreground(&self, segment: &DerivedSegment) -> Option<&Foreground> {
         segment
@@ -890,7 +899,6 @@ pub(crate) struct DayAccumulator {
     switches: u32,
     ranking: BTreeMap<ApplicationId, ApplicationRank>,
     documents: BTreeMap<DocumentIdentity, DocumentDuration>,
-    web_by_interval: BTreeMap<FactId, Vec<WebInterval>>,
     websites: WebsiteTotals,
     previous: Option<PreviousActive>,
     focus_ms: i64,
@@ -900,25 +908,13 @@ pub(crate) struct DayAccumulator {
     longest_focus_ms: i64,
 }
 impl DayAccumulator {
-    #[cfg(test)]
     pub(crate) fn new(calendar: DayCalendar) -> Self {
-        Self::with_websites(calendar, Vec::new())
-    }
-    pub(crate) fn with_websites(calendar: DayCalendar, web_intervals: Vec<WebInterval>) -> Self {
-        let mut web_by_interval: BTreeMap<FactId, Vec<WebInterval>> = BTreeMap::new();
-        for row in web_intervals {
-            web_by_interval
-                .entry(row.interval_id)
-                .or_default()
-                .push(row);
-        }
         Self {
             calendar,
             active_ms: 0,
             switches: 0,
             ranking: BTreeMap::new(),
             documents: BTreeMap::new(),
-            web_by_interval,
             websites: WebsiteTotals::default(),
             previous: None,
             focus_ms: 0,
@@ -992,22 +988,8 @@ impl DayAccumulator {
                 })
                 .active_ms += current.duration_ms;
         }
-        if segment.activity.is_captured_active()
-            && let Some(interval_id) = segment.interval_id
-            && let Some(rows) = self.web_by_interval.get(&interval_id)
-        {
-            for row in rows {
-                let overlap = QueryRange {
-                    start: current.start_utc_ms.max(row.start_utc_ms),
-                    end: current.end_utc_ms.min(row.end_utc_ms),
-                };
-                if overlap.end > overlap.start {
-                    let duration_ms = segment.duration_within(overlap);
-                    if duration_ms > 0 {
-                        *self.websites.0.entry(row.domain.clone()).or_insert(0) += duration_ms;
-                    }
-                }
-            }
+        if let Some(domain) = facts.display_domain(segment) {
+            *self.websites.0.entry(domain.to_owned()).or_insert(0) += current.duration_ms;
         }
         let app = match &segment.activity {
             Activity::OfflineActivity(id) => ActiveApplication::Offline(id.clone()),
@@ -1122,23 +1104,10 @@ pub(crate) struct TimelineProjection {
     segments: Vec<TimelineSegment>,
     last_identity: Option<DocumentIdentity>,
     last_title: Option<String>,
-    web_by_interval: BTreeMap<FactId, Vec<WebInterval>>,
 }
 #[cfg(test)]
 std::thread_local! { pub(super) static PROJECTED_SEGMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 impl TimelineProjection {
-    pub(crate) fn with_websites(rows: Vec<WebInterval>) -> Self {
-        let mut result = Self::default();
-        for row in rows {
-            result
-                .web_by_interval
-                .entry(row.interval_id)
-                .or_default()
-                .push(row);
-        }
-        result
-    }
-
     pub(crate) fn project(
         segment: &DerivedSegment,
         facts: &SegmentFacts,
@@ -1147,7 +1116,10 @@ impl TimelineProjection {
         #[cfg(test)]
         PROJECTED_SEGMENTS.update(|count| count + 1);
         TimelineSegment {
-            domain: None,
+            domain: (detail != TimelineDetail::Category)
+                .then(|| facts.display_domain(segment))
+                .flatten()
+                .map(str::to_owned),
             extraction: (detail != TimelineDetail::Category).then(|| facts.extraction(segment)),
             document_ref: None,
             start_utc_ms: segment.span.start_utc_ms,
@@ -1246,57 +1218,13 @@ impl TimelineProjection {
         detail: TimelineDetail,
         pixel_ms: u64,
     ) {
-        if segment.span.start_utc_ms == segment.span.end_utc_ms {
-            self.push_projected(
-                Self::project(segment, facts, detail),
-                segment,
-                facts,
-                detail,
-                pixel_ms,
-            );
-            return;
-        }
-        let rows = segment
-            .interval_id
-            .and_then(|id| self.web_by_interval.get(&id));
-        let mut boundaries = BTreeSet::from([segment.span.start_utc_ms, segment.span.end_utc_ms]);
-        if detail != TimelineDetail::Category && segment.activity.is_captured_active() {
-            for row in rows.into_iter().flatten() {
-                if row.start_utc_ms < segment.span.end_utc_ms
-                    && row.end_utc_ms > segment.span.start_utc_ms
-                {
-                    boundaries.insert(row.start_utc_ms.max(segment.span.start_utc_ms));
-                    boundaries.insert(row.end_utc_ms.min(segment.span.end_utc_ms));
-                }
-            }
-        }
-        let boundaries: Vec<_> = boundaries.into_iter().collect();
-        let parts: Vec<_> = boundaries
-            .windows(2)
-            .map(|pair| {
-                let mut current = Self::project(segment, facts, detail);
-                current.start_utc_ms = pair[0];
-                current.end_utc_ms = pair[1];
-                current.duration_ms = segment.duration_within(QueryRange {
-                    start: pair[0],
-                    end: pair[1],
-                });
-                if detail != TimelineDetail::Category
-                    && segment.activity.is_captured_active()
-                    && current.app.is_some()
-                {
-                    current.domain = rows
-                        .into_iter()
-                        .flatten()
-                        .find(|row| row.start_utc_ms <= pair[0] && row.end_utc_ms >= pair[1])
-                        .map(|row| row.domain.clone());
-                }
-                current
-            })
-            .collect();
-        for current in parts {
-            self.push_projected(current, segment, facts, detail, pixel_ms);
-        }
+        self.push_projected(
+            Self::project(segment, facts, detail),
+            segment,
+            facts,
+            detail,
+            pixel_ms,
+        );
     }
     fn push_projected(
         &mut self,

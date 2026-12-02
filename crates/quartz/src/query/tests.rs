@@ -1707,7 +1707,7 @@ fn segment_details_keep_all_activity_states_without_display_merging() {
     };
     let mut projection = details::SegmentDetailProjection::default();
     for segment in &derived.segments {
-        projection.push(segment, &derived.facts, &request, &[]);
+        projection.push(segment, &derived.facts, &request);
     }
     let (intervals, _) = projection.finish();
     assert_eq!(
@@ -2061,7 +2061,7 @@ fn document_app_merge_ignores_dirty_churn_and_preserves_raw_display_and_boundari
     for segment in &derived.segments {
         app.push(segment, &derived.facts, TimelineDetail::App, 1);
         raw.push(segment, &derived.facts, TimelineDetail::Raw, 100);
-        detail.push(segment, &derived.facts, &request, &[]);
+        detail.push(segment, &derived.facts, &request);
     }
     let app = app.into_segments();
     let raw = raw.into_segments();
@@ -3141,7 +3141,13 @@ fn adjudication_evidence_preserves_fact_identity_and_filters_hidden_application_
         edit_foreground(row, CaptureLevel::Excluded, |_| {});
     }
     let derived = derive(
-        vec![clock(1, 0, 0, 100), window(1, 0, 50), hidden],
+        vec![
+            clock(1, 0, 0, 100),
+            window(1, 0, 50),
+            hidden,
+            website_row(1, 0, 50, "visible.example"),
+            website_row(2, 50, 100, "hidden.example"),
+        ],
         QueryRange { start: 0, end: 100 },
     );
     let request = QuerySegmentDetailRequest {
@@ -3150,23 +3156,9 @@ fn adjudication_evidence_preserves_fact_identity_and_filters_hidden_application_
         app: None,
         window_instance: None,
     };
-    let web = vec![
-        crate::store::query::WebInterval {
-            interval_id: FactId(1),
-            start_utc_ms: 0,
-            end_utc_ms: 50,
-            domain: "visible.example".into(),
-        },
-        crate::store::query::WebInterval {
-            interval_id: FactId(2),
-            start_utc_ms: 50,
-            end_utc_ms: 100,
-            domain: "hidden.example".into(),
-        },
-    ];
     let mut detail = details::SegmentDetailProjection::default();
     for segment in &derived.segments {
-        detail.push(segment, &derived.facts, &request, &web);
+        detail.push(segment, &derived.facts, &request);
     }
     let (intervals, evidence) = detail.finish();
     assert!(evidence.iter().any(|e| e.fact_id == 1
@@ -3258,24 +3250,15 @@ fn unclassified_partial_fold_retains_groups_outside_top_page_and_equals_final() 
 #[test]
 fn timeline_keeps_website_domains_separate_for_details_subject_actions() {
     let derived = derive(
-        vec![clock(1, 0, 0, 100), window(1, 0, 100)],
+        vec![
+            clock(1, 0, 0, 100),
+            window(1, 0, 100),
+            website_row(1, 10, 40, "first.example"),
+            website_row(1, 40, 80, "second.example"),
+        ],
         QueryRange { start: 0, end: 100 },
     );
-    let rows = vec![
-        WebInterval {
-            interval_id: FactId(1),
-            start_utc_ms: 10,
-            end_utc_ms: 40,
-            domain: "first.example".into(),
-        },
-        WebInterval {
-            interval_id: FactId(1),
-            start_utc_ms: 40,
-            end_utc_ms: 80,
-            domain: "second.example".into(),
-        },
-    ];
-    let mut projection = TimelineProjection::with_websites(rows.clone());
+    let mut projection = TimelineProjection::default();
     for segment in &derived.segments {
         projection.push(
             segment,
@@ -3298,7 +3281,7 @@ fn timeline_keeps_website_domains_separate_for_details_subject_actions() {
         ]
     );
     assert_eq!(segments.iter().map(|s| s.duration_ms).sum::<i64>(), 100);
-    let mut category = TimelineProjection::with_websites(rows);
+    let mut category = TimelineProjection::default();
     for segment in &derived.segments {
         category.push(
             segment,
@@ -3309,6 +3292,134 @@ fn timeline_keeps_website_domains_separate_for_details_subject_actions() {
     }
     let categories = category.into_segments();
     assert!(categories.iter().all(|s| s.domain.is_none()));
+}
+
+#[test]
+fn website_display_preserves_special_pages_and_hides_idle_and_offline_sites() {
+    use quartz_protocol::AnnotationKind;
+    let derived = derive_classified(
+        vec![
+            clock(1, 0, 0, 100),
+            classified_window(1, 0, 100, "code.exe"),
+            InputRow::Availability {
+                span: span(2, 10, 80),
+                state: Availability::Idle,
+            },
+            annotation(1, AnnotationKind::ActiveOverride, 20, 40, None),
+            annotation(2, AnnotationKind::OfflineActivity, 50, 70, None),
+            website_row(1, 0, 20, "github.com"),
+            website_row(1, 20, 30, "(internal)"),
+            website_row(1, 30, 40, "(local-file)"),
+            website_row(1, 40, 60, "github.com"),
+            website_row(1, 60, 100, "github.com"),
+        ],
+        QueryRange { start: 0, end: 100 },
+        classifier(&[WEBSITE_SWEEP_RULE]),
+    );
+    let day = DayAggregation::new(test_day_calendar(), &derived);
+    assert_eq!(day.metrics.active_ms, 70);
+    assert_eq!(
+        day.websites
+            .iter()
+            .map(|row| (row.domain.as_str(), row.active_ms))
+            .collect::<Vec<_>>(),
+        vec![("github.com", 30), ("(internal)", 10), ("(local-file)", 10)]
+    );
+    let request = QuerySegmentDetailRequest {
+        start_utc_ms: 0,
+        end_utc_ms: 100,
+        app: None,
+        window_instance: None,
+    };
+    let mut details = details::SegmentDetailProjection::default();
+    for segment in &derived.segments {
+        details.push(segment, &derived.facts, &request);
+    }
+    let (intervals, evidence) = details.finish();
+    assert_eq!(intervals.len(), derived.segments.len());
+    for interval in &intervals {
+        match interval.activity {
+            Activity::Idle | Activity::OfflineActivity { .. } => assert!(interval.domain.is_none()),
+            Activity::ActiveOverride { .. } => assert!(matches!(
+                interval.domain.as_deref(),
+                Some("(internal)" | "(local-file)")
+            )),
+            _ => assert_eq!(interval.domain.as_deref(), Some("github.com")),
+        }
+    }
+    assert_eq!(evidence.len(), 7);
+    for item in &evidence {
+        let interval = intervals
+            .iter()
+            .find(|interval| interval.start_utc_ms == item.start_utc_ms)
+            .expect("evidence piece");
+        assert_eq!(item.fact_id, 1);
+        assert_eq!(item.end_utc_ms, interval.end_utc_ms);
+        assert_eq!(item.domain, interval.domain);
+    }
+    assert!(
+        evidence
+            .iter()
+            .all(|item| item.end_utc_ms <= 50 || item.start_utc_ms >= 70)
+    );
+}
+
+#[test]
+fn website_display_conflicting_web_rows_have_no_site_or_website_ranking() {
+    for reverse in [false, true] {
+        let mut web = vec![
+            website_row(1, 20, 80, "github.com"),
+            website_row(1, 40, 60, "github.com"),
+        ];
+        if reverse {
+            web.reverse();
+        }
+        let mut rows = vec![
+            clock(1, 0, 0, 100),
+            classified_window(1, 0, 100, "code.exe"),
+        ];
+        rows.extend(web);
+        let derived = derive_classified(
+            rows,
+            QueryRange { start: 0, end: 100 },
+            classifier(&[WEBSITE_SWEEP_RULE]),
+        );
+        let day = DayAggregation::new(test_day_calendar(), &derived);
+        assert_eq!(day.websites.len(), 1);
+        assert_eq!(day.websites[0].active_ms, 40);
+        let request = QuerySegmentDetailRequest {
+            start_utc_ms: 0,
+            end_utc_ms: 100,
+            app: None,
+            window_instance: None,
+        };
+        let mut details = details::SegmentDetailProjection::default();
+        for segment in &derived.segments {
+            details.push(segment, &derived.facts, &request);
+        }
+        let (intervals, evidence) = details.finish();
+        let conflict = intervals
+            .iter()
+            .find(|interval| interval.start_utc_ms == 40)
+            .expect("conflict piece");
+        assert_eq!(conflict.end_utc_ms, 60);
+        assert!(conflict.domain.is_none());
+        assert!(
+            evidence
+                .iter()
+                .find(|item| item.start_utc_ms == 40)
+                .expect("conflict evidence")
+                .domain
+                .is_none()
+        );
+        assert_eq!(
+            intervals
+                .iter()
+                .map(|interval| interval.duration_ms)
+                .sum::<i64>(),
+            100
+        );
+    }
 }
 
 #[test]

@@ -67,7 +67,6 @@ impl SegmentDetailProjection {
         segment: &DerivedSegment,
         facts: &SegmentFacts,
         request: &QuerySegmentDetailRequest,
-        web: &[crate::store::query::WebInterval],
     ) {
         let interval = TimelineProjection::project(segment, facts, TimelineDetail::Raw);
         if request
@@ -86,37 +85,13 @@ impl SegmentDetailProjection {
                 .and_then(|_| facts.app(segment))
                 .map(|a| a.identity_key.clone())
                 .filter(|key| key.len() <= 4096);
-            let rows = web
-                .iter()
-                .filter(|row| {
-                    Some(row.interval_id) == segment.interval_id
-                        && row.start_utc_ms < interval.end_utc_ms
-                        && row.end_utc_ms > interval.start_utc_ms
-                })
-                .collect::<Vec<_>>();
-            let mut edges = BTreeSet::from([interval.start_utc_ms, interval.end_utc_ms]);
-            for row in &rows {
-                edges.insert(row.start_utc_ms.max(interval.start_utc_ms));
-                edges.insert(row.end_utc_ms.min(interval.end_utc_ms));
-            }
-            for pair in edges.into_iter().collect::<Vec<_>>().windows(2) {
-                if self.evidence.len() >= 129 {
-                    break;
-                }
+            if self.evidence.len() < 129 && interval.start_utc_ms < interval.end_utc_ms {
                 self.evidence.push(quartz_protocol::SelfregEvidenceSegment {
                     fact_id: id,
-                    start_utc_ms: pair[0],
-                    end_utc_ms: pair[1],
-                    application_identity: application.clone(),
-                    domain: interval
-                        .app
-                        .as_ref()
-                        .and_then(|_| {
-                            rows.iter().find(|row| {
-                                row.start_utc_ms <= pair[0] && row.end_utc_ms >= pair[1]
-                            })
-                        })
-                        .map(|row| row.domain.clone()),
+                    start_utc_ms: interval.start_utc_ms,
+                    end_utc_ms: interval.end_utc_ms,
+                    application_identity: application,
+                    domain: interval.domain.clone(),
                 });
             }
         }

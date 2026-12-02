@@ -32,11 +32,7 @@ mod unclassified;
 pub(crate) mod versions;
 mod web;
 
-use crate::store::{
-    ReadOnlyStore,
-    query::{ReadSnapshot, WebInterval},
-    query_error::ReadQueryError,
-};
+use crate::store::{ReadOnlyStore, query::ReadSnapshot, query_error::ReadQueryError};
 use calendar::DayCalendar;
 use day_walker::DayWalker;
 use details::{EntityCalendar, EntityDetailAccumulator, EntitySelection, SegmentDetailProjection};
@@ -58,7 +54,7 @@ use unclassified::UnclassifiedAccumulator;
 use web::{WebPurpose, needs_web_rows};
 
 /// Increment whenever matching, slicing, duration, aggregation, or projection semantics change.
-pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 17;
+pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 18;
 /// UTC timeline ranges are bounded to one leap year to limit one job's retained inputs.
 pub(crate) const MAX_QUERY_RANGE_MS: i64 = 366 * quartz_domain::capture::limits::UTC_DAY_MS;
 /// A 366-logical-day reference can include a backward UTC offset change of up to one day.
@@ -281,7 +277,6 @@ pub(crate) struct QueryJob {
     day_walker: Option<DayWalker>,
     unclassified: Option<UnclassifiedAccumulator>,
     range_accumulator: Option<RangeAccumulator>,
-    websites: Vec<WebInterval>,
     web_read: Option<WebPurpose>,
     #[cfg(test)]
     web_read_batches: usize,
@@ -356,7 +351,6 @@ impl QueryJob {
                     }
                     _ => None,
                 },
-                websites: Vec::new(),
                 web_read,
                 #[cfg(test)]
                 web_read_batches: 0,
@@ -693,8 +687,8 @@ impl QueryJob {
         self.advance_timed(&mut QueryTimer::disabled())
     }
     #[cfg(test)]
-    pub(crate) fn web_read_stats(&self) -> (usize, usize) {
-        (self.web_read_batches, self.websites.len())
+    pub(crate) fn web_read_batches(&self) -> usize {
+        self.web_read_batches
     }
     fn advance_timed(
         &mut self,
@@ -779,9 +773,6 @@ impl QueryJob {
                         .map_err(RunQueryError::from)
                 })? {
                     Some(rows) => {
-                        if self.web_read == Some(WebPurpose::WebsiteOutput) {
-                            self.websites.extend(rows.iter().cloned());
-                        }
                         let rows = timer.measure(QueryStage::Classify, || {
                             pipeline
                                 .classify_rows(rows.into_iter().map(input::InputRow::Web).collect())
@@ -815,9 +806,8 @@ impl QueryJob {
                     QueryRequest::Annotations(_) | QueryRequest::Facts(_) => {
                         unreachable!("stored entities bypass aggregation")
                     }
-                    QueryRequest::Day(_) => Aggregation::Day(DayAccumulator::with_websites(
+                    QueryRequest::Day(_) => Aggregation::Day(DayAccumulator::new(
                         self.calendar.take().expect("day calendar retained"),
-                        std::mem::take(&mut self.websites),
                     )),
                     QueryRequest::PendingAway(_) => {
                         Aggregation::PendingAway(pending_away::PendingAwayAccumulator::default())
@@ -833,9 +823,9 @@ impl QueryJob {
                                 .expect("entity calendar retained"),
                         ))
                     }
-                    QueryRequest::Timeline(_) => Aggregation::Timeline(
-                        TimelineProjection::with_websites(std::mem::take(&mut self.websites)),
-                    ),
+                    QueryRequest::Timeline(_) => {
+                        Aggregation::Timeline(TimelineProjection::default())
+                    }
                 };
                 let derived = timer.measure(QueryStage::Slice, || pipeline.into_segments());
                 self.stage = Stage::Aggregate {
@@ -861,7 +851,7 @@ impl QueryJob {
                                 let QueryRequest::SegmentDetail(request) = &self.request else {
                                     unreachable!("segment detail aggregation")
                                 };
-                                detail.push(&segment, &facts, request, &self.websites);
+                                detail.push(&segment, &facts, request);
                             }
                             Aggregation::EntityDetail(detail) => detail.push(&segment, &facts),
                             Aggregation::Timeline(timeline) => {

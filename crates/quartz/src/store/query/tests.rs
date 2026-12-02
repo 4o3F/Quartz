@@ -3043,20 +3043,10 @@ fn web_read_requests(fixture: &QueryFixture) -> Vec<QueryRequest> {
 }
 
 fn run_web_read_query(fixture: &mut QueryFixture, request: QueryRequest) -> (QueryResponse, usize) {
-    let classification_only = matches!(
-        request,
-        QueryRequest::Range(_) | QueryRequest::Unclassified(_) | QueryRequest::EntityDetail(_)
-    ) || matches!(&request, QueryRequest::Timeline(request) if request.detail == quartz_protocol::TimelineDetail::Category);
     let mut job = fixture.start(request);
     let result = loop {
         let response = job.advance().expect("query batch");
-        let (batches, retained) = job.web_read_stats();
-        if classification_only {
-            assert_eq!(
-                retained, 0,
-                "classification queries do not retain display rows across days"
-            );
-        }
+        let batches = job.web_read_batches();
         if let Some(response) = response {
             break (response, batches);
         }
@@ -3305,6 +3295,7 @@ fn websites_sum_across_foreground_pieces_exclude_idle_and_ignore_domainless_rows
     );
     fixture.insert_web_interval(1, 2, 1_500, WebIntervalEnd::Closed(1_800), Some("docs.rs"));
     fixture.insert_web_interval(1, 2, 1_800, WebIntervalEnd::Closed(2_000), None);
+    install_web_read_rule(&mut fixture);
 
     let QueryResponse::Day(day) = fixture.run(fixture.request_day()).expect("day websites") else {
         panic!("day response");
@@ -3322,6 +3313,105 @@ fn websites_sum_across_foreground_pieces_exclude_idle_and_ignore_domainless_rows
             },
         ]
     );
+    assert_eq!(learning_duration(&QueryResponse::Day(day)), 800);
+}
+
+#[test]
+fn website_display_pages_share_classification_ranking_timeline_and_detail_pieces() {
+    use test_support::WebIntervalEnd;
+    let mut fixture = QueryFixture::new(1);
+    diesel::update(intervals::table.filter(intervals::id.eq(1_i64)))
+        .set((
+            intervals::end_mono_ms.eq(Some(333_i64)),
+            intervals::duration_ms.eq(Some(333_i64)),
+        ))
+        .execute(&mut fixture.store.writer)
+        .expect("monotonic foreground duration");
+    for index in 0..300 {
+        fixture.insert_web_interval(
+            1,
+            1,
+            index * 2,
+            WebIntervalEnd::Closed(index * 2 + 2),
+            Some(if index % 2 == 0 {
+                "github.com"
+            } else {
+                "docs.github.com"
+            }),
+        );
+    }
+    install_web_read_rule(&mut fixture);
+    let request = fixture.request_day();
+    let (response, batches) = run_web_read_query(&mut fixture, request);
+    assert!(batches >= 4);
+    let classified_ms = learning_duration(&response);
+    let QueryResponse::Day(day) = response else {
+        panic!("day")
+    };
+    assert_eq!(day.metrics.active_ms, 333);
+    assert_eq!(classified_ms, 199);
+    assert_eq!(
+        day.websites.iter().map(|row| row.active_ms).sum::<i64>(),
+        classified_ms
+    );
+    assert!(!day.truncated);
+
+    let QueryResponse::Timeline(timeline) = fixture
+        .run(fixture.request_timeline())
+        .expect("raw timeline")
+    else {
+        panic!("timeline")
+    };
+    let pieces: Vec<_> = timeline
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment.start_utc_ms < fixture.start + 1_000 && segment.end_utc_ms > fixture.start
+        })
+        .collect();
+    assert_eq!(pieces.len(), 301);
+    assert_eq!(
+        pieces
+            .iter()
+            .filter(|segment| segment.domain.is_some())
+            .map(|segment| segment.duration_ms)
+            .sum::<i64>(),
+        classified_ms
+    );
+    for (index, piece) in pieces.iter().take(300).enumerate() {
+        assert_eq!(
+            piece.domain.as_deref(),
+            Some(if index % 2 == 0 {
+                "github.com"
+            } else {
+                "docs.github.com"
+            })
+        );
+    }
+    assert!(pieces[300].domain.is_none());
+
+    let QueryResponse::SegmentDetail(detail) = fixture
+        .run(QueryRequest::SegmentDetail(
+            quartz_protocol::QuerySegmentDetailRequest {
+                start_utc_ms: fixture.start,
+                end_utc_ms: fixture.start + 1_000,
+                app: None,
+                window_instance: None,
+            },
+        ))
+        .expect("detail")
+    else {
+        panic!("detail")
+    };
+    assert_eq!(detail.intervals.len(), 301);
+    assert_eq!(detail.evidence.len(), 128);
+    assert!(detail.truncated);
+    for (evidence, interval) in detail.evidence.iter().zip(&detail.intervals) {
+        assert_eq!(evidence.fact_id, 1);
+        assert_eq!(evidence.start_utc_ms, interval.start_utc_ms);
+        assert_eq!(evidence.end_utc_ms, interval.end_utc_ms);
+        assert_eq!(evidence.domain, interval.domain);
+    }
 }
 
 #[test]
