@@ -26,6 +26,22 @@ const MEDIAN_PERCENT: usize = 50;
 const TAIL_PERCENT: usize = 95;
 /// Resource measurements 08 §2.1 express query durations in milliseconds.
 const MILLISECONDS_PER_SECOND: f64 = 1_000.0;
+const WEBSITE_RULES: &str = "format='quartz-rules/1'\n[set]\nkey='user.benchmark-websites'\nkind='classification'\nname='Benchmark websites'\n[[rule]]\nid='github'\nlabel='GitHub'\ncategory='builtin:learning'\nwhen=[{field='web.domain',op='domain_suffix',value='github.com'}]\n[[rule]]\nid='wikipedia'\nlabel='Wikipedia'\ncategory='builtin:learning'\nwhen=[{field='web.domain',op='domain_suffix',value='wikipedia.org'}]\n[[rule]]\nid='youtube'\nlabel='YouTube'\ncategory='builtin:entertainment'\nwhen=[{field='web.domain',op='domain_suffix',value='youtube.com'}]\n";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClassificationWorkload {
+    WithoutWebsiteRules,
+    WithWebsiteRules,
+}
+impl ClassificationWorkload {
+    const ALL: [Self; 2] = [Self::WithoutWebsiteRules, Self::WithWebsiteRules];
+    fn label(self) -> &'static str {
+        match self {
+            Self::WithoutWebsiteRules => "without_website_rules",
+            Self::WithWebsiteRules => "with_website_rules",
+        }
+    }
+}
 
 #[derive(Debug, Snafu)]
 pub(crate) enum BenchQueryError {
@@ -65,6 +81,12 @@ pub(crate) enum BenchQueryError {
     },
     #[snafu(display("prepared database has no builtin classification set"))]
     MissingClassification,
+    #[snafu(display("website classification workload has no web intervals"))]
+    EmptyWebWorkload,
+    #[snafu(display("could not install website benchmark rules: {source}"))]
+    WebsiteRules {
+        source: Box<crate::rules::registry::RunRegistryCommandError>,
+    },
     #[snafu(display("benchmark day has no visible document identity"))]
     MissingDocument,
     #[snafu(display("runs must be positive"))]
@@ -161,7 +183,7 @@ impl RangeScenario {
     }
     #[cfg(all(windows, test))]
     fn runs(self) -> u32 {
-        /// Annual scans use ten latency samples per isolated process, plus a separate peak scan.
+        /// Annual scans default to ten latency samples, plus a separate peak scan.
         const ANNUAL_RUNS: u32 = 10;
         match self {
             Self::SevenDayCategory
@@ -220,50 +242,85 @@ impl<'path> BenchQuery<'path> {
                     .any(|key| key.as_str() == "builtin.classification"),
                 MissingClassificationSnafu
             );
-            return self.measure(reader, &mut io::stdout().lock());
+            let mut output = io::stdout().lock();
+            writeln!(output, "workload=prepared prepared_before_timing=true")
+                .context(OutputSnafu)?;
+            return self.measure(reader, &mut output);
         }
         let temporary = tempfile::Builder::new()
             .prefix("quartz-bench-query-")
             .tempdir()
             .context(TemporarySnafu)?;
-        let directory = crate::data_directory::DataDirectory::new(temporary.path());
-        let mut original = ReadOnlyStore::open_facts(path.as_path()).context(OpenSnafu)?;
+        let mut copies = Vec::new();
+        for workload in ClassificationWorkload::ALL {
+            let directory =
+                crate::data_directory::DataDirectory::new(temporary.path().join(workload.label()));
+            Self::prepare_workload(path.as_path(), &directory, workload)?;
+            copies.push((workload, directory));
+        }
+        let mut output = io::stdout().lock();
+        for (workload, directory) in copies {
+            let reader = ReadOnlyStore::open_facts(&directory.database()).context(OpenSnafu)?;
+            self.measure_classification_workload(reader, workload, &mut output)?;
+        }
+        Ok(())
+    }
+    fn prepare_workload(
+        source: &Path,
+        directory: &crate::data_directory::DataDirectory,
+        workload: ClassificationWorkload,
+    ) -> Result<(), BenchQueryError> {
+        std::fs::create_dir_all(directory.as_path()).context(TemporarySnafu)?;
+        let mut original = ReadOnlyStore::open_facts(source).context(OpenSnafu)?;
+        let counts = original.row_counts().context(ReadSnafu)?;
+        if workload == ClassificationWorkload::WithWebsiteRules {
+            snafu::ensure!(counts.web_intervals > 0, EmptyWebWorkloadSnafu);
+        }
         original
             .copy_simulation(&directory.database())
             .context(OpenSnafu)?;
-        let mut store = crate::store::Store::open(&directory).context(OpenSnafu)?;
+        let mut store = crate::store::Store::open(directory).context(OpenSnafu)?;
         store.seed_categories().context(SeedCategoriesSnafu)?;
-        crate::rules::registry::RegistryShell::open(
-            &mut store,
-            quartz_domain::capture::UtcInstant::try_from(0).expect("benchmark UTC origin"),
-        )
-        .context(BuiltinsSnafu)?;
-        let mut output = io::stdout().lock();
-        writeln!(
-            output,
-            "isolated snapshot copy; builtin categories and rules installed before timing; runs={}",
-            self.runs
-        )
-        .context(OutputSnafu)?;
-        let mut reader = ReadOnlyStore::open_facts(&directory.database()).context(OpenSnafu)?;
-        let from = reader
-            .extent()
-            .context(ReadSnafu)?
-            .ok_or(BenchQueryError::Empty)?
-            .from_utc_ms;
-        let baseline = memory::PrivateBytes::sample()?;
-        reader = self.measure_pipeline(reader, from, baseline, &mut output)?;
+        let now = quartz_domain::capture::UtcInstant::try_from(0).expect("benchmark UTC origin");
+        let mut registry =
+            crate::rules::registry::RegistryShell::open(&mut store, now).context(BuiltinsSnafu)?;
         store
             .use_classification_workload()
             .map_err(|source| BenchQueryError::Workload {
                 source: Box::new(source),
             })?;
-        writeln!(output, "classification workload: editor=code.exe terminal=windowsterminal.exe player=vlc.exe browser=msedge.exe (unclassified)").context(OutputSnafu)?;
-        reader = self.measure_pipeline(reader, from, baseline, &mut output)?;
-        if self.scope == BenchQueryScope::All {
-            self.measure_fact_reads(&mut reader, from, &mut output)?;
+        if workload == ClassificationWorkload::WithWebsiteRules {
+            registry
+                .run(
+                    &mut store,
+                    now,
+                    quartz_domain::rules::registry::RegistryCommand::Apply {
+                        key: "user.benchmark-websites".parse().expect("benchmark key"),
+                        file: "benchmark-websites.toml".into(),
+                        text: WEBSITE_RULES.into(),
+                        base_version: 0,
+                    },
+                )
+                .map_err(|source| BenchQueryError::WebsiteRules {
+                    source: Box::new(source),
+                })?;
         }
+        store.finish_simulation();
         Ok(())
+    }
+    fn measure_classification_workload(
+        &self,
+        reader: ReadOnlyStore,
+        workload: ClassificationWorkload,
+        output: &mut impl Write,
+    ) -> Result<(), BenchQueryError> {
+        writeln!(
+            output,
+            "workload={} prepared_before_timing=true",
+            workload.label()
+        )
+        .context(OutputSnafu)?;
+        self.measure(reader, output)
     }
     fn measure(
         &self,
@@ -272,6 +329,10 @@ impl<'path> BenchQuery<'path> {
     ) -> Result<(), BenchQueryError> {
         use snafu::OptionExt;
         snafu::ensure!(self.runs > 0, RunsSnafu);
+        let counts = reader.row_counts().context(ReadSnafu)?;
+        writeln!(output, "web_rows={} foreground_rows={} availability_rows={} gap_rows={} runs={} web_workload={}",
+            counts.web_intervals, counts.intervals, counts.availability_intervals, counts.capture_gaps,
+            self.runs, if counts.web_intervals > 0 { "linked" } else { "empty" }).context(OutputSnafu)?;
         let extent = reader.extent().context(ReadSnafu)?.context(EmptySnafu)?;
         let from = extent.from_utc_ms;
         reader = self.measure_pipeline(reader, from, memory::PrivateBytes::sample()?, output)?;
@@ -796,37 +857,43 @@ mod tests {
             .tempdir()
             .expect("isolated benchmark directory");
         let directory = DataDirectory::new(temporary.path());
-        ReadOnlyStore::open_facts(path.as_path())
-            .expect("simulation reader")
-            .copy_simulation(&directory.database())
-            .expect("snapshot copy");
-        let mut store = crate::store::Store::open(&directory).expect("benchmark store");
-        store.seed_categories().expect("categories");
-        crate::rules::registry::RegistryShell::open(
-            &mut store,
-            quartz_domain::capture::UtcInstant::try_from(0).expect("origin"),
-        )
-        .expect("builtin rules");
-        store
-            .use_classification_workload()
-            .expect("representative application names");
+        let workload = match std::env::var("QUARTZ_RANGE_BENCH_WORKLOAD")
+            .as_deref()
+            .unwrap_or("with_website_rules")
+        {
+            "without_website_rules" => ClassificationWorkload::WithoutWebsiteRules,
+            "with_website_rules" => ClassificationWorkload::WithWebsiteRules,
+            _ => panic!(
+                "QUARTZ_RANGE_BENCH_WORKLOAD must be without_website_rules or with_website_rules"
+            ),
+        };
+        BenchQuery::prepare_workload(path.as_path(), &directory, workload)
+            .expect("prepared benchmark workload");
         let selected =
             std::env::var("QUARTZ_RANGE_BENCH_SCENARIO").expect("one scenario per process");
         let scenario = RangeScenario::ALL
             .into_iter()
             .find(|scenario| scenario.name() == selected)
             .expect("known range scenario");
-        let runs = scenario.runs();
+        let runs = std::env::var("QUARTZ_RANGE_BENCH_RUNS")
+            .map(|value| {
+                value
+                    .parse::<u32>()
+                    .expect("QUARTZ_RANGE_BENCH_RUNS must be a positive integer")
+            })
+            .unwrap_or_else(|_| scenario.runs());
+        assert!(runs > 0, "QUARTZ_RANGE_BENCH_RUNS must be positive");
         println!(
-            "isolated classification workload; scenario={} runs={runs}; in-query peak scan before latency samples",
+            "scenario={} runs={runs}; in-query peak scan before latency samples",
             scenario.name()
         );
         let mut benchmark =
             BenchQuery::new(path.as_path(), runs).with_scope(BenchQueryScope::Range);
         benchmark.range_scenario = Some(scenario);
         benchmark
-            .measure(
+            .measure_classification_workload(
                 ReadOnlyStore::open_facts(&directory.database()).expect("prepared reader"),
+                workload,
                 &mut io::stdout().lock(),
             )
             .expect("range benchmark");
@@ -834,6 +901,19 @@ mod tests {
     #[test]
     fn benchmarks_tiny_capture_database() {
         let temporary = tempfile::tempdir().expect("temporary directory");
+        let empty = temporary.path().join("empty.db");
+        std::fs::File::create(&empty).expect("reserve empty simulation");
+        crate::store::Store::create_simulation(&empty)
+            .expect("empty simulation")
+            .finish_simulation();
+        assert!(matches!(
+            BenchQuery::prepare_workload(
+                &empty,
+                &DataDirectory::new(temporary.path().join("empty-workload")),
+                ClassificationWorkload::WithWebsiteRules
+            ),
+            Err(BenchQueryError::EmptyWebWorkload)
+        ));
         let path = temporary.path().join("tiny.db");
         GenerateData::new(&path, Profile::Light, 1, 1)
             .generate(
@@ -852,6 +932,102 @@ mod tests {
             ),
             "prepared inputs must include builtin classification rules"
         );
+        let mut copies = Vec::new();
+        for workload in ClassificationWorkload::ALL {
+            let directory = DataDirectory::new(temporary.path().join(workload.label()));
+            BenchQuery::prepare_workload(&path, &directory, workload).expect("comparison workload");
+            copies.push((workload, directory));
+        }
+        let mut comparison_output = Vec::new();
+        let mut fingerprints = Vec::new();
+        let mut classifications = Vec::new();
+        for (workload, directory) in copies {
+            let mut reader =
+                ReadOnlyStore::open_facts(&directory.database()).expect("comparison reader");
+            let extent = reader.extent().expect("extent").expect("facts");
+            let web = reader.simulation_web_rows().expect("linked web workload");
+            assert!(!web.is_empty());
+            fingerprints.push((
+                reader.row_counts().expect("counts"),
+                serde_json::to_vec(
+                    &reader
+                        .dump_range(extent.from_utc_ms, extent.to_utc_ms)
+                        .expect("facts"),
+                )
+                .expect("fact bytes"),
+                web,
+            ));
+            let registry = quartz_domain::rules::registry::RuleRegistry::from_state(
+                reader.rule_sets().load().expect("rules"),
+            )
+            .expect("registry");
+            let mut slot = Some(reader);
+            let completed = crate::query::QueryJob::start(
+                &mut slot,
+                crate::query::QueryRequest::Timeline(quartz_protocol::QueryTimelineRequest {
+                    start_utc_ms: extent.from_utc_ms,
+                    end_utc_ms: extent.to_utc_ms,
+                    detail: quartz_protocol::TimelineDetail::Raw,
+                    ms_per_pixel: quartz_protocol::MillisecondsPerPixel(std::num::NonZeroU64::MIN),
+                }),
+                registry.snapshots().load(),
+            )
+            .expect("comparison query")
+            .run_measured()
+            .expect("comparison result");
+            let crate::query::QueryResponse::Timeline(response) = completed.response else {
+                panic!("timeline")
+            };
+            let active = |segment: &&quartz_protocol::TimelineSegment| {
+                matches!(
+                    segment.activity,
+                    quartz_protocol::Activity::Active
+                        | quartz_protocol::Activity::ActiveOverride { .. }
+                )
+            };
+            let total = response
+                .segments
+                .iter()
+                .filter(active)
+                .map(|segment| segment.duration_ms)
+                .sum::<i64>();
+            let unclassified = response
+                .segments
+                .iter()
+                .filter(active)
+                .filter(|segment| segment.category == quartz_protocol::CategoryRef::Unclassified)
+                .map(|segment| segment.duration_ms)
+                .sum::<i64>();
+            classifications.push((total, unclassified));
+            BenchQuery::new(&path, 1)
+                .with_scope(BenchQueryScope::Pipeline)
+                .measure_classification_workload(completed.reader, workload, &mut comparison_output)
+                .expect("comparison timings");
+        }
+        assert_eq!(
+            fingerprints[0], fingerprints[1],
+            "both workloads read identical capture and web facts"
+        );
+        assert_eq!(classifications[0].0, classifications[1].0);
+        assert!(
+            classifications[1].1 < classifications[0].1,
+            "website rules classify browser time"
+        );
+        let comparison_output = String::from_utf8(comparison_output).expect("comparison output");
+        for name in [
+            "workload=without_website_rules",
+            "workload=with_website_rules",
+            "web_rows=250",
+            "web_workload=linked",
+            ".read p50_ms=",
+            ".slice p50_ms=",
+            ".classification p50_ms=",
+            ".aggregate_merge p50_ms=",
+            ".paging_encode p50_ms=",
+            ".memory ",
+        ] {
+            assert!(comparison_output.contains(name), "missing {name}");
+        }
         let isolated = DataDirectory::new(temporary.path().join("benchmark"));
         std::fs::create_dir(isolated.as_path()).expect("benchmark directory");
         ReadOnlyStore::open(&path)

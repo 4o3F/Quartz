@@ -65,6 +65,14 @@ const CHURN_SLICE_MS: i64 = 1_000;
 /// Four application identities exercise switches and terminal/player churn (03 §4.6).
 const APP_NAMES: [&str; 4] = ["editor", "browser", "terminal", "player"];
 const APP_COUNT: usize = APP_NAMES.len();
+const BROWSER_WINDOW: u64 = 2;
+const WEB_DOMAINS: [&str; 5] = [
+    "github.com",
+    "docs.github.com",
+    "wikipedia.org",
+    "youtube.com",
+    "example.com",
+];
 const CHURN_APP_COUNT: usize = 2;
 /// Availability evidence is included in the 03 §4.6 simulation workload.
 const IDLE_OFFSET_MS: i64 = HOUR_MS;
@@ -132,6 +140,10 @@ pub(crate) enum GenerateDataError {
     Output { source: io::Error },
     #[snafu(display("simulation count is outside its supported integer range: {source}"))]
     Count { source: TryFromIntError },
+    #[snafu(display("could not register simulation browser stream: {source}"))]
+    BrowserStream {
+        source: store::browser::UpsertBrowserStreamError,
+    },
     #[snafu(display("days must be positive"))]
     Days,
 }
@@ -213,18 +225,19 @@ impl<'path> GenerateData<'path> {
             parameters.web_slices,
         )
         .context(OutputSnafu)?;
-        writeln!(
-            output,
-            concat!(
-                "web_intervals skipped: CaptureWrite has no web writer (PendingM5); ",
-                "requested multi-web slices={}/workday",
-            ),
-            parameters.web_slices,
-        )
-        .context(OutputSnafu)?;
+        let stream = store
+            .upsert_browser_stream(
+                quartz_protocol::BrowserKind::Chrome,
+                &"00000000-0000-4000-8000-000000000001"
+                    .parse()
+                    .expect("simulation profile"),
+                capture::UtcInstant::try_from(EPOCH_MS).context(TimeSnafu)?,
+            )
+            .context(BrowserStreamSnafu)?;
         let mut workload = Workload {
             random: Random(self.seed),
             reusable: Vec::new(),
+            stream: capture::BrowserStreamKey::new(stream.get()),
         };
         let mut writes_count = 0_u64;
         for day in 0..self.days {
@@ -289,11 +302,17 @@ struct SyntheticInterval {
     range: TimeRange,
     fact: IntervalFact,
 }
+impl SyntheticInterval {
+    fn is_browser(&self) -> bool {
+        matches!(&self.fact, IntervalFact::Window { instance: Some(instance), .. } if *instance == WindowId::from_persisted(BROWSER_WINDOW))
+    }
+}
 
 #[derive(Debug)]
 struct Workload {
     random: Random,
     reusable: Vec<String>,
+    stream: capture::BrowserStreamKey,
 }
 impl Workload {
     fn day_divisor(&self, day: u32) -> usize {
@@ -456,6 +475,17 @@ impl Workload {
             };
             intervals.push(SyntheticInterval { range, fact });
         }
+        let browser_pieces = intervals
+            .iter()
+            .filter(|interval| interval.is_browser())
+            .map(|interval| interval.range.split_midnights().map(|pieces| pieces.len()))
+            .collect::<Result<Vec<_>, _>>()
+            .context(TimeSnafu)?
+            .into_iter()
+            .sum::<usize>();
+        let web_slices = parameters.web_slices / divisor;
+        let mut browser_piece = 0;
+        let mut web_index = 0;
         for (index, interval) in intervals.iter().enumerate() {
             let reason = match intervals.get(index + 1).map(|next| &next.fact) {
                 Some(IntervalFact::NoForeground(_)) => IntervalEndReason::NoForeground,
@@ -485,6 +515,53 @@ impl Workload {
                     start: piece.start,
                     fact: interval.fact.clone(),
                 }));
+                if interval.is_browser() {
+                    let slices = web_slices * (browser_piece + 1) / browser_pieces
+                        - web_slices * browser_piece / browser_pieces;
+                    browser_piece += 1;
+                    let length = usize::try_from(
+                        piece.end.utc.get().as_millisecond()
+                            - piece.start.utc.get().as_millisecond(),
+                    )
+                    .context(CountSnafu)?;
+                    let slices = slices.min(length);
+                    for slice in 0..slices {
+                        let web_id = RowId::from_persisted(next_row);
+                        next_row += 1;
+                        let at = |position: usize| -> Result<Timestamp, GenerateDataError> {
+                            let offset =
+                                u64::try_from(length * position / slices).context(CountSnafu)?;
+                            piece
+                                .start
+                                .checked_advance(std::time::Duration::from_millis(offset))
+                                .context(TimeSnafu)
+                        };
+                        writes.push(CaptureWrite::OpenWebInterval(capture::OpenWebInterval {
+                            id: web_id,
+                            interval: id,
+                            stream: self.stream,
+                            start: at(slice)?,
+                            domain: Some(WEB_DOMAINS[web_index % WEB_DOMAINS.len()].into()),
+                            tab_title: None,
+                            tab_title_status: capture::TitleStatus::Empty,
+                            tab_id: 1,
+                            browser_window_id: Some(1),
+                            audible: capture::BrowserAudible::Silent,
+                            web_level: capture::WebLevel::DomainOnly,
+                            privacy: None,
+                        }));
+                        writes.push(CaptureWrite::CloseWebInterval {
+                            id: web_id,
+                            at: at(slice + 1)?,
+                            reason: if slice + 1 == slices {
+                                capture::WebEndReason::ForegroundEnd
+                            } else {
+                                capture::WebEndReason::BrowserState
+                            },
+                        });
+                        web_index += 1;
+                    }
+                }
                 writes.push(CaptureWrite::CloseInterval {
                     id,
                     at: piece.end,
@@ -595,8 +672,9 @@ mod tests {
         let mut results = Vec::new();
         for name in ["first.db", "second.db"] {
             let path = directory.path().join(name);
+            let mut output = Vec::new();
             GenerateData::new(&path, Profile::Light, 42, 3)
-                .generate(&production, &mut Vec::new())
+                .generate(&production, &mut output)
                 .expect("generate workload");
             let mut reader = ReadOnlyStore::open(&path).expect("read generated database");
             let extent = reader.extent().expect("extent").expect("capture run");
@@ -606,9 +684,37 @@ mod tests {
                 .check_consistency(from, to)
                 .expect("duration conservation");
             let rows = reader.dump_range(from, to).expect("facts");
+            let web = reader
+                .simulation_web_rows()
+                .expect("linked non-overlapping web rows and valid foreign keys");
+            let counts = reader.row_counts().expect("row counts");
+            assert!(!web.is_empty());
+            assert_eq!(
+                i64::try_from(web.len()).expect("web count"),
+                counts.web_intervals
+            );
+            assert!(
+                String::from_utf8(output)
+                    .expect("output")
+                    .contains(&format!("rows web_intervals={}", counts.web_intervals))
+            );
+            let web: Vec<_> = web
+                .into_iter()
+                .map(|row| {
+                    (
+                        row.interval_id.0,
+                        row.start_utc_ms,
+                        row.end_utc_ms,
+                        row.domain,
+                    )
+                })
+                .collect();
             results.push((
-                reader.row_counts().expect("row counts"),
-                Sha256::digest(serde_json::to_vec(&rows).expect("canonical facts")).to_vec(),
+                counts,
+                Sha256::digest(
+                    serde_json::to_vec(&(rows, web)).expect("canonical facts and web rows"),
+                )
+                .to_vec(),
             ));
         }
         assert_eq!(
@@ -627,8 +733,14 @@ mod tests {
             let mut workload = Workload {
                 random: Random(7),
                 reusable: Vec::new(),
+                stream: capture::BrowserStreamKey::new(1),
             };
             let writes = workload.day(0, profile).expect("profile plan");
+            let web_count = writes
+                .iter()
+                .filter(|write| matches!(write, CaptureWrite::OpenWebInterval(_)))
+                .count();
+            assert_eq!(web_count, profile.parameters().web_slices);
             let titles: BTreeSet<_> = writes
                 .iter()
                 .filter_map(|write| match write {
@@ -670,6 +782,14 @@ mod tests {
                 _ => false,
             });
             assert!(short_title_change, "one-second title churn for {profile:?}");
+            let weekend = workload.day(3, profile).expect("weekend plan");
+            assert_eq!(
+                weekend
+                    .iter()
+                    .filter(|write| matches!(write, CaptureWrite::OpenWebInterval(_)))
+                    .count(),
+                profile.parameters().web_slices / WEEKEND_DIVISOR
+            );
         }
     }
 
@@ -678,10 +798,20 @@ mod tests {
         let mut workload = Workload {
             random: Random(0),
             reusable: Vec::new(),
+            stream: capture::BrowserStreamKey::new(1),
         };
         for day in [0, 3, 7] {
             let plan = workload.day(day, Profile::Light).expect("capture plan");
-            capture::test_support::assert_conservation(&plan);
+            let foreground: Vec<_> = plan
+                .into_iter()
+                .filter(|write| {
+                    !matches!(
+                        write,
+                        CaptureWrite::OpenWebInterval(_) | CaptureWrite::CloseWebInterval { .. }
+                    )
+                })
+                .collect();
+            capture::test_support::assert_conservation(&foreground);
         }
     }
     #[test]

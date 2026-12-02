@@ -121,4 +121,87 @@ impl ReadOnlyStore {
             .stage_backup(name)
             .context(BackupSnafu { path })
     }
+
+    #[cfg(test)]
+    pub(crate) fn simulation_web_rows(
+        &mut self,
+    ) -> Result<Vec<crate::store::query::WebInterval>, super::ReadFactsError> {
+        use crate::store::{
+            enums::IntervalKind,
+            rows::{IntervalsRow, WebIntervalsRow},
+            schema::{domains, intervals, web_intervals},
+        };
+        use diesel::{NullableExpressionMethods, SelectableHelper};
+        use std::collections::{BTreeMap, BTreeSet};
+        let invalid = || super::ReadFactsError::Inconsistent {
+            detail: "invalid simulated web linkage, boundary, overlap, or foreign key".into(),
+        };
+        if !ConnectionSql::new(&mut self.connection).is_healthy()? {
+            return Err(invalid());
+        }
+        let browser_ids: BTreeSet<_> = applications::table
+            .filter(applications::exe_name.eq_any(["browser.exe", "msedge.exe"]))
+            .select(applications::id.assume_not_null())
+            .load::<i64>(&mut self.connection)?
+            .into_iter()
+            .collect();
+        let foregrounds: BTreeMap<_, _> = intervals::table
+            .select(IntervalsRow::as_select())
+            .load::<IntervalsRow>(&mut self.connection)?
+            .into_iter()
+            .map(|row| (row.id, row))
+            .collect();
+        let domains: BTreeMap<_, _> = domains::table
+            .select((domains::id.assume_not_null(), domains::host))
+            .load::<(i64, String)>(&mut self.connection)?
+            .into_iter()
+            .collect();
+        let rows = web_intervals::table
+            .order((
+                web_intervals::interval_id,
+                web_intervals::start_utc_ms,
+                web_intervals::id,
+            ))
+            .select(WebIntervalsRow::as_select())
+            .load::<WebIntervalsRow>(&mut self.connection)?;
+        let mut previous = None;
+        let mut result = Vec::new();
+        for row in rows {
+            let foreground = foregrounds
+                .get(&Some(row.interval_id))
+                .ok_or_else(invalid)?;
+            let end = row.end_utc_ms.ok_or_else(invalid)?;
+            let enclosing_end = foreground.end_utc_ms.ok_or_else(invalid)?;
+            let domain = row
+                .domain_id
+                .and_then(|id| domains.get(&id))
+                .ok_or_else(invalid)?;
+            if foreground.kind != IntervalKind::Window
+                || !foreground
+                    .app_id
+                    .is_some_and(|id| browser_ids.contains(&id))
+                || row.link_status != 1
+                || row.start_utc_ms >= end
+                || row.start_utc_ms < foreground.start_utc_ms
+                || end > enclosing_end
+                || row
+                    .start_utc_ms
+                    .div_euclid(quartz_domain::capture::limits::UTC_DAY_MS)
+                    != (end - 1).div_euclid(quartz_domain::capture::limits::UTC_DAY_MS)
+                || previous.is_some_and(|(interval, at)| {
+                    interval == row.interval_id && at > row.start_utc_ms
+                })
+            {
+                return Err(invalid());
+            }
+            previous = Some((row.interval_id, end));
+            result.push(crate::store::query::WebInterval {
+                interval_id: quartz_domain::facts::FactId(row.interval_id),
+                start_utc_ms: row.start_utc_ms,
+                end_utc_ms: end,
+                domain: domain.clone(),
+            });
+        }
+        Ok(result)
+    }
 }
