@@ -18,7 +18,7 @@ use quartz_protocol::{
     rules::{RuleEntryKind, RuleEntryState, RuleKind, RuleSetSource, RuleView, RuleWarningCode},
 };
 
-use super::{AppShell, Frame};
+use super::{AppShell, Frame, side_panel::ActiveSidePanel};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -489,6 +489,7 @@ impl AppShell {
     pub(super) fn handle_rules_key(
         &mut self,
         event: &KeyDownEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> KeyHandled {
         if event.keystroke.key == "escape" && self.rules_menu.take().is_some() {
@@ -528,9 +529,7 @@ impl AppShell {
                     ArchiveConfirmation::Pending { .. }
                 ) || self.rules.category_editor().is_some())
             {
-                let effect = self.rules.handle_key(RulesKeyAction::Cancel);
-                self.run_rules_effect(effect, cx);
-                cx.notify();
+                self.handle_side_panel_escape(ActiveSidePanel::CategoryEditor, window, cx);
                 return KeyHandled::Handled;
             }
             return KeyHandled::Ignored;
@@ -1071,8 +1070,8 @@ impl AppShell {
         )
         .w_full()
         .track_focus(&self.rules_focus)
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-            if this.handle_rules_key(event, cx) == KeyHandled::Handled {
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            if this.handle_rules_key(event, window, cx) == KeyHandled::Handled {
                 cx.stop_propagation();
             }
         }))

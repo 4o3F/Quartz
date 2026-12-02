@@ -274,35 +274,6 @@ impl AppShell {
         self.run_annotation_editor_effect(effect, cx);
     }
 
-    /// Handles `Esc` when the Annotations panel is active: cancels transient timeline state,
-    /// delete confirm, closes draft, or closes the floating side panel.
-    pub(super) fn handle_annotations_escape(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.dismiss_timeline_transient(cx) {
-            return;
-        }
-        if let Some(draft) = self.annotation_editor.draft() {
-            if matches!(
-                draft.mode,
-                AnnotationEditorMode::Edit {
-                    delete_confirm: DeleteConfirmState::Confirming,
-                    ..
-                }
-            ) {
-                self.annotation_editor.cancel_delete();
-                cx.notify();
-                return;
-            }
-            self.annotation_editor.close_draft();
-            cx.notify();
-            return;
-        }
-        self.close_details(window, cx);
-    }
-
     /// Opens the annotation editor in create mode for a preselected UTC range and optional typed
     /// category UUID (H14 drag-select and H15 context menu "Other…").
     pub(super) fn open_create_annotation_range(

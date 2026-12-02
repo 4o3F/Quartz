@@ -21,6 +21,7 @@ mod rule_import;
 mod rules;
 mod selfreg;
 mod settings;
+mod side_panel;
 mod stat_grid;
 mod synced_input;
 mod timeline;
@@ -485,29 +486,9 @@ impl AppShell {
             })
     }
 
-    /// Right-side surfaces sharing `shell.tsx::Panel` participate in the same layout decision.
-    fn has_side_panel(&self) -> bool {
-        (self.page == Page::Rules
-            && self.rules.active_tab() == crate::model::RulesTab::Categories
-            && self.rules.category_editor().is_some())
-            || self.details.is_some()
-            || self.annotation_editor.is_panel_open()
-            || (self.page == Page::SelfReg && self.selfreg_view.form.is_some())
-            || self.adjudication_open()
-            || matches!(
-                self.selfreg_view.panel,
-                Some(selfreg::PolicyPanel::Settle(_))
-            )
-            || self.page == Page::Settings
-                && matches!(
-                    self.selfreg_settings.dialog,
-                    crate::model::selfreg::settings::SourceDialog::Create(_)
-                )
-    }
-
     /// The layout of a window `window` wide with the current navigation choice and panel.
     fn layout_in(&self, window: &Window) -> ShellLayout {
-        let has_panel = self.has_side_panel();
+        let has_panel = self.active_side_panel().is_some();
         let panel = if has_panel {
             PanelState::Open
         } else {
@@ -528,26 +509,6 @@ impl AppShell {
         }
     }
 
-    /// Notes the placement of this frame. When the panel starts to float, the tooltip of the
-    /// content below it is dropped and the keyboard focus moves into the panel, so `Esc` reaches
-    /// it whether it opened floating or a resize made it float (07 section 2.2).
-    fn enter_placement(
-        &mut self,
-        placement: PanelPlacement,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let previous = std::mem::replace(&mut self.placement, placement);
-        if placement == PanelPlacement::Overlay && previous != PanelPlacement::Overlay {
-            self.hover = None;
-            let focus = self.panel_focus.clone();
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        } else if placement == PanelPlacement::Closed && previous != PanelPlacement::Closed {
-            let focus = self.root_focus.clone();
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        }
-    }
-
     fn select(&mut self, subject: DetailsSubject, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.day.source(), DaySource::Live(_)) {
             self.select_live_details(subject, cx);
@@ -563,47 +524,6 @@ impl AppShell {
             window.focus(&self.panel_focus, cx);
         }
         cx.notify();
-    }
-
-    fn close_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page == Page::Rules
-            && self.rules.category_editor().is_some()
-            && self.rules.category_mutating() == crate::model::MutationActivity::Busy
-        {
-            return;
-        }
-        self.segment_menu = None;
-        self.rules.close_category_editor();
-        self.cancel_details(cx);
-        self.annotation_editor.close_panel();
-        window.focus(&self.root_focus, cx);
-        cx.notify();
-    }
-
-    /// Closes the panel on `Esc` while it floats over the main area (07 section 2.2).
-    fn dismiss_overlay_on_escape(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if event.keystroke.key == "escape" {
-            if self.dismiss_timeline_transient(cx) {
-                cx.stop_propagation();
-                return;
-            }
-            if self.has_side_panel() {
-                if self.annotation_editor.is_panel_open()
-                    && self.annotation_editor.active_tab()
-                        == crate::model::TodayPanelTab::Annotations
-                {
-                    self.handle_annotations_escape(window, cx);
-                } else {
-                    self.close_details(window, cx);
-                }
-                cx.stop_propagation();
-            }
-        }
     }
 
     fn toggle_nav(&mut self, cx: &mut Context<Self>) {
@@ -862,43 +782,7 @@ impl Render for AppShell {
                     cx.stop_propagation();
                     return;
                 }
-                if event.keystroke.key == "escape" && this.selfreg_view.panel.is_some() {
-                    if !this.selfreg_view.busy {
-                        this.close_policy_panel();
-                        cx.notify();
-                    }
-                    cx.stop_propagation();
-                    return;
-                }
-                if event.keystroke.key == "escape" && this.adjudication.copy.is_some() {
-                    this.adjudication.copy = None;
-                    this.adjudication.copy_text = None;
-                    cx.notify();
-                    cx.stop_propagation();
-                    return;
-                }
-                if event.keystroke.key == "escape"
-                    && (this.selfreg_view.start_flyout.is_some()
-                        || this.selfreg_view.menu.is_some()
-                        || this.selfreg_view.leave.is_some())
-                {
-                    this.selfreg_view.start_flyout = None;
-                    this.selfreg_view.menu = None;
-                    this.selfreg_view.leave = None;
-                    cx.notify();
-                    cx.stop_propagation();
-                    return;
-                }
-                if event.keystroke.key == "escape"
-                    && this.page == Page::SelfReg
-                    && this.selfreg_view.form.is_some()
-                {
-                    this.cancel_chain_form(cx);
-                    cx.stop_propagation();
-                    return;
-                }
-                if event.keystroke.key == "escape" && this.adjudication_open() {
-                    this.close_review(window, cx);
+                if this.dismiss_shell_side_panel_on_escape(event, window, cx) {
                     cx.stop_propagation();
                     return;
                 }
@@ -920,7 +804,7 @@ impl Render for AppShell {
                     cx.stop_propagation();
                     return;
                 }
-                if this.handle_selfreg_key(event, cx) {
+                if this.handle_selfreg_key(event, window, cx) {
                     cx.stop_propagation();
                     return;
                 }
@@ -961,7 +845,7 @@ impl Render for AppShell {
                     return;
                 }
                 if this.page == Page::Rules
-                    && this.handle_rules_key(event, cx) == rules::KeyHandled::Handled
+                    && this.handle_rules_key(event, window, cx) == rules::KeyHandled::Handled
                 {
                     cx.stop_propagation();
                 }
@@ -1042,27 +926,7 @@ impl AppShell {
             .bottom(px(0.))
             .occlude()
             .on_any_mouse_down(cx.listener(|this, _, window, cx| {
-                if this.page == Page::Settings
-                    && matches!(
-                        this.selfreg_settings.dialog,
-                        crate::model::selfreg::settings::SourceDialog::Create(_)
-                    )
-                {
-                    this.close_source_dialog(cx);
-                } else if this.selfreg_view.panel.is_some() {
-                    if !this.selfreg_view.busy {
-                        this.close_policy_panel();
-                        cx.notify();
-                    }
-                } else if this.page == Page::SelfReg && this.selfreg_view.form.is_some() {
-                    if !this.selfreg_view.busy {
-                        this.cancel_chain_form(cx);
-                    }
-                } else if this.adjudication_open() {
-                    this.close_review(window, cx);
-                } else {
-                    this.close_details(window, cx);
-                }
+                this.dismiss_side_panel_overlay(window, cx);
             }))
             .child(
                 div()

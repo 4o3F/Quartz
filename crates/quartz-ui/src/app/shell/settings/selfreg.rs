@@ -1,4 +1,4 @@
-use super::super::AppShell;
+use super::super::{AppShell, side_panel::ActiveSidePanel};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -275,6 +275,7 @@ impl AppShell {
     pub(in crate::app::shell) fn handle_selfreg_key(
         &mut self,
         event: &KeyDownEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.page != super::super::Page::Settings {
@@ -303,7 +304,11 @@ impl AppShell {
         if event.keystroke.key == "escape"
             && !matches!(self.selfreg_settings.dialog, SourceDialog::Closed)
         {
-            self.close_source_dialog(cx);
+            if matches!(self.selfreg_settings.dialog, SourceDialog::Create(_)) {
+                self.handle_side_panel_escape(ActiveSidePanel::SignalSourceCreate, window, cx);
+            } else {
+                self.close_source_dialog(cx);
+            }
             return true;
         }
         false

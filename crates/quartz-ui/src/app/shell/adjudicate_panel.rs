@@ -581,14 +581,6 @@ impl AppShell {
         self.adjudication.copy = Some(editor);
         cx.notify();
     }
-    pub(super) fn close_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selfreg_view.busy {
-            return;
-        }
-        self.close_review_state();
-        window.focus(&self.root_focus, cx);
-        cx.notify();
-    }
 }
 #[derive(Debug)]
 enum ReviewWrite {
