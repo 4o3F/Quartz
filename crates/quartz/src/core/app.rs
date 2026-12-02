@@ -274,6 +274,20 @@ pub(crate) enum SelfregAction {
     Monitor(Box<selfreg::MonitorCandidate>),
 }
 #[derive(Debug)]
+enum AdmittedSelfregAction {
+    Tray(Box<selfreg::tray::TrayRequest>),
+    Toast(Box<selfreg::toast::Call>),
+    FocusPreview(Box<crate::ipc::selfreg::focus::PreviewCall>),
+    PolicyEvaluate(Box<crate::ipc::selfreg::policy::EvaluateCall>),
+    Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
+    HotkeyHint,
+    Read(Box<crate::ipc::selfreg::ReadCall>),
+    Execute(Box<selfreg::Request>),
+    SetEnabled(crate::store::selfreg::Enablement),
+    OpenReview,
+    Monitor(Box<selfreg::MonitorCandidate>),
+}
+#[derive(Debug)]
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "reserved for selfreg IPC and tray replies")

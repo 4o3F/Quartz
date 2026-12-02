@@ -438,7 +438,9 @@ impl DatabaseLoop {
         activation: super::selfreg::toast::Activation,
     ) -> Result<(super::SelfregResponse, Option<super::SelfregPublication>), super::selfreg::Error>
     {
-        use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
+        use super::{
+            AdmittedSelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg,
+        };
         use crate::store::selfreg::Enablement;
         let Some(service) = &self.selfreg else {
             tracing::info!("ignored toast activation while selfreg is disabled");
@@ -464,7 +466,7 @@ impl DatabaseLoop {
                     .map_err(selfreg::Error::from)
                     .and_then(|id| activation.fail_request(id));
                 let result = request.and_then(|request| {
-                    self.execute_selfreg(SelfregAction::Execute(Box::new(request)))
+                    self.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(request)))
                 });
                 match result {
                     Ok((response, publication)) => {
@@ -532,13 +534,15 @@ impl DatabaseLoop {
 
     fn execute_selfreg(
         &mut self,
-        action: super::SelfregAction,
+        action: super::AdmittedSelfregAction,
     ) -> Result<(super::SelfregResponse, Option<super::SelfregPublication>), super::selfreg::Error>
     {
-        use super::{SelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg};
+        use super::{
+            AdmittedSelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg,
+        };
         use crate::store::selfreg::Enablement;
         match action {
-            SelfregAction::Tray(request) => {
+            AdmittedSelfregAction::Tray(request) => {
                 let snapshot = self
                     .selfreg
                     .as_ref()
@@ -546,9 +550,9 @@ impl DatabaseLoop {
                     .snapshot()?;
                 let context = self.selfreg_context()?;
                 let request = request.prepare(&snapshot, &context)?;
-                self.execute_selfreg(SelfregAction::Execute(Box::new(request)))
+                self.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(request)))
             }
-            SelfregAction::Toast(call) => {
+            AdmittedSelfregAction::Toast(call) => {
                 let result = self.activate_toast(call.activation);
                 if let Some(reply) = call.reply {
                     let body = result
@@ -563,7 +567,7 @@ impl DatabaseLoop {
                 }
                 result
             }
-            SelfregAction::Hotkey(request) => {
+            AdmittedSelfregAction::Hotkey(request) => {
                 let settings =
                     self.store
                         .selfreg_settings()
@@ -585,13 +589,13 @@ impl DatabaseLoop {
                         chain.status == quartz_protocols::ctdp::DefinitionStatus::Active
                     })
                 {
-                    return self.execute_selfreg(SelfregAction::HotkeyHint);
+                    return self.execute_selfreg(AdmittedSelfregAction::HotkeyHint);
                 }
                 let context = self.selfreg_context()?;
                 let command = request.prepare(&snapshot, &context)?;
-                self.execute_selfreg(SelfregAction::Execute(Box::new(command)))
+                self.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(command)))
             }
-            SelfregAction::HotkeyHint => {
+            AdmittedSelfregAction::HotkeyHint => {
                 let snapshot = self
                     .selfreg
                     .as_ref()
@@ -608,31 +612,7 @@ impl DatabaseLoop {
                     Some(publication),
                 ))
             }
-            SelfregAction::Focus(call) => {
-                let _ = call.reply.send(Err(crate::ipc::selfreg::error(
-                    quartz_protocol::ErrorKind::BadRequest,
-                )));
-                Err(selfreg::Error::Focus {
-                    kind: quartz_protocol::ErrorKind::BadRequest,
-                })
-            }
-            SelfregAction::Policy(call) => {
-                let _ = call.reply.send(Err(crate::ipc::selfreg::error(
-                    quartz_protocol::ErrorKind::BadRequest,
-                )));
-                Err(selfreg::Error::Focus {
-                    kind: quartz_protocol::ErrorKind::BadRequest,
-                })
-            }
-            SelfregAction::External(call) => {
-                let _ = call.reply.send(Err(crate::ipc::selfreg::error(
-                    quartz_protocol::ErrorKind::BadRequest,
-                )));
-                Err(selfreg::Error::Focus {
-                    kind: quartz_protocol::ErrorKind::BadRequest,
-                })
-            }
-            SelfregAction::FocusPreview(call) => {
+            AdmittedSelfregAction::FocusPreview(call) => {
                 let crate::ipc::selfreg::focus::PreviewCall { request, reply } = *call;
                 let result = self.selfreg_context().and_then(|context| {
                     self.selfreg
@@ -658,7 +638,7 @@ impl DatabaseLoop {
                     None,
                 ))
             }
-            SelfregAction::PolicyEvaluate(call) => {
+            AdmittedSelfregAction::PolicyEvaluate(call) => {
                 let crate::ipc::selfreg::policy::EvaluateCall { request, reply } = *call;
                 let result = self.selfreg_context().and_then(|context| {
                     let zone = crate::query::RunQueryError::system_time_zone(
@@ -694,7 +674,7 @@ impl DatabaseLoop {
                     None,
                 ))
             }
-            SelfregAction::Read(call) => {
+            AdmittedSelfregAction::Read(call) => {
                 let crate::ipc::selfreg::ReadCall { request, reply } = *call;
                 let result = self
                     .selfreg_context()
@@ -748,15 +728,15 @@ impl DatabaseLoop {
                     None,
                 ))
             }
-            SelfregAction::Monitor(candidate) => {
+            AdmittedSelfregAction::Monitor(candidate) => {
                 let request = selfreg::Request {
                     uuid: candidate.signal.request_uuid.clone(),
                     expected_version: candidate.expected_version,
                     command: selfreg::Command::Monitor(candidate),
                 };
-                self.execute_selfreg(SelfregAction::Execute(Box::new(request)))
+                self.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(request)))
             }
-            SelfregAction::SetEnabled(mode) => {
+            AdmittedSelfregAction::SetEnabled(mode) => {
                 let publication = match mode {
                     Enablement::Enabled => {
                         let loaded = if self.selfreg.is_none() {
@@ -801,7 +781,7 @@ impl DatabaseLoop {
                 };
                 Ok((SelfregResponse::State { mode, version }, publication))
             }
-            SelfregAction::Execute(request) => {
+            AdmittedSelfregAction::Execute(request) => {
                 if self.selfreg.is_none() {
                     return Err(selfreg::Error::Disabled);
                 }
@@ -826,7 +806,7 @@ impl DatabaseLoop {
                     .transpose()?;
                 Ok((SelfregResponse::Receipt(outcome.receipt), publication))
             }
-            SelfregAction::OpenReview => {
+            AdmittedSelfregAction::OpenReview => {
                 let snapshot = self
                     .selfreg
                     .as_ref()
@@ -953,29 +933,33 @@ impl DatabaseLoop {
                 return Ok(());
             }
         }
+        use super::{AdmittedSelfregAction, SelfregAction};
+        let mut focus = None;
+        let mut policy = None;
         let mut external_call = None;
-        if let super::SelfregAction::External(call) = request.action {
-            let result = self.prepare_external(&call.request);
-            match result {
-                Ok(ExternalAdmission::Execute(command)) => {
-                    request.action = super::SelfregAction::Execute(command);
-                    external_call = Some(call);
-                }
-                Ok(ExternalAdmission::Reply(body)) => {
-                    let _ = call.reply.send(Ok(body));
-                    return Ok(());
-                }
-                Err(error) => {
-                    let _ = call.reply.send(Err(error));
-                    return Ok(());
+        let action = match request.action {
+            SelfregAction::External(call) => {
+                let result = self.prepare_external(&call.request);
+                match result {
+                    Ok(ExternalAdmission::Execute(command)) => {
+                        external_call = Some(call);
+                        AdmittedSelfregAction::Execute(command)
+                    }
+                    Ok(ExternalAdmission::Reply(body)) => {
+                        let _ = call.reply.send(Ok(body));
+                        return Ok(());
+                    }
+                    Err(error) => {
+                        let _ = call.reply.send(Err(error));
+                        return Ok(());
+                    }
                 }
             }
-        }
-        let (focus, policy) = match request.action {
-            super::SelfregAction::Focus(call) => {
+            SelfregAction::Focus(call) => {
                 match super::selfreg::Selfreg::wire_request(call.request.clone()) {
                     Ok(command) => {
-                        request.action = super::SelfregAction::Execute(Box::new(command))
+                        focus = Some(call);
+                        AdmittedSelfregAction::Execute(Box::new(command))
                     }
                     Err(error) => {
                         let _ = call
@@ -984,12 +968,12 @@ impl DatabaseLoop {
                         return Ok(());
                     }
                 }
-                (Some(call), None)
             }
-            super::SelfregAction::Policy(call) => {
+            SelfregAction::Policy(call) => {
                 match super::selfreg::Selfreg::policy_request(call.request.clone()) {
                     Ok(command) => {
-                        request.action = super::SelfregAction::Execute(Box::new(command))
+                        policy = Some(call);
+                        AdmittedSelfregAction::Execute(Box::new(command))
                     }
                     Err(error) => {
                         let _ = call
@@ -998,15 +982,21 @@ impl DatabaseLoop {
                         return Ok(());
                     }
                 }
-                (None, Some(call))
             }
-            other => {
-                request.action = other;
-                (None, None)
-            }
+            SelfregAction::Tray(request) => AdmittedSelfregAction::Tray(request),
+            SelfregAction::Toast(call) => AdmittedSelfregAction::Toast(call),
+            SelfregAction::FocusPreview(call) => AdmittedSelfregAction::FocusPreview(call),
+            SelfregAction::PolicyEvaluate(call) => AdmittedSelfregAction::PolicyEvaluate(call),
+            SelfregAction::Hotkey(request) => AdmittedSelfregAction::Hotkey(request),
+            SelfregAction::HotkeyHint => AdmittedSelfregAction::HotkeyHint,
+            SelfregAction::Read(call) => AdmittedSelfregAction::Read(call),
+            SelfregAction::Execute(request) => AdmittedSelfregAction::Execute(request),
+            SelfregAction::SetEnabled(mode) => AdmittedSelfregAction::SetEnabled(mode),
+            SelfregAction::OpenReview => AdmittedSelfregAction::OpenReview,
+            SelfregAction::Monitor(candidate) => AdmittedSelfregAction::Monitor(candidate),
         };
         self.store.limit_write_wait(COMMIT_HEADROOM);
-        let result = self.execute_selfreg(request.action);
+        let result = self.execute_selfreg(action);
         self.store.limit_write_wait(Duration::MAX);
         match result {
             Ok((response, publication)) => {
@@ -1727,7 +1717,7 @@ impl DatabaseLoop {
 mod tests {
     use super::*;
     use crate::{
-        core::app::{CONTROL_CAPACITY, SHUTDOWN_TIMEOUT},
+        core::app::{AdmittedSelfregAction, CONTROL_CAPACITY, SHUTDOWN_TIMEOUT},
         data_directory::DataDirectory,
         store::capture::{RunMetadata, WindowsSessionId},
     };
@@ -1883,7 +1873,7 @@ mod tests {
             let uuid = format!("00000000-0000-0000-0000-{:012x}", index + 10)
                 .parse::<quartz_protocols::signal::RequestId>()
                 .expect("request");
-            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+            db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
                 uuid: uuid.clone(),
                 expected_version: index as i64,
                 command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
@@ -1957,7 +1947,7 @@ mod tests {
 
     #[test]
     fn selfreg_reservation_deadline_is_dropped_after_history_deletion() {
-        use super::super::{SelfregAction, selfreg};
+        use super::super::selfreg;
         use quartz_protocols::{
             ctdp,
             signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis},
@@ -2003,7 +1993,7 @@ mod tests {
             let uuid: RequestId = format!("00000000-0000-0000-0000-{:012x}", index + 10)
                 .parse()
                 .expect("request");
-            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+            db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
                 uuid: uuid.clone(),
                 expected_version: index as i64,
                 command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
@@ -2021,7 +2011,7 @@ mod tests {
         let uuid: RequestId = "00000000-0000-0000-0000-000000000020"
             .parse()
             .expect("request");
-        db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+        db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
             uuid: uuid.clone(),
             expected_version: 2,
             command: selfreg::Command::Ctdp(ctdp::Command::Signal(Signal {
@@ -2087,7 +2077,7 @@ mod tests {
                 .expect("receipt lookup")
                 .is_none()
         );
-        db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+        db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
             uuid: "00000000-0000-0000-0000-000000000030"
                 .parse()
                 .expect("request"),
@@ -2110,7 +2100,6 @@ mod tests {
     #[test]
     fn automatic_monitor_deadlines_use_the_barrier_and_reject_old_rule_plans() {
         use super::super::{
-            SelfregAction,
             deadlines::{DeadlineOccurrence, ProtocolDeadline},
             selfreg,
         };
@@ -2159,7 +2148,7 @@ mod tests {
                     .parse()
                     .expect("request")
             };
-            db.execute_selfreg(SelfregAction::Execute(Box::new(selfreg::Request {
+            db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
                 uuid: uuid.clone(),
                 expected_version: index as i64,
                 command: selfreg::Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
