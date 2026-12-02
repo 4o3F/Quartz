@@ -151,7 +151,7 @@ when = [
 | `classification` | `app.identity_key`、`app.exe_name`、`app.display_name`、`window.class`、`title.raw`、`title.normalized`、`doc.document`、`doc.project`、`doc.profile`、`web.domain` | 使用当前分类输入，按规则顺序选择首条命中 |
 | `privacy` | `app.*`、`window.class`、`title.raw`、`web.domain`、`web.tab_title`、`browser.profile_label` | 隐私规则在入库前求值，只能用采集时就有的字段 |
 
-先提取再分类，窗口类名取自已保留的窗口实例；标题隐藏时 `title.raw`、`title.normalized` 与 `doc.*` 缺失，已保留的域名仍可用于分类。分类字段 `web.domain` 使用调用方提供的关联网页域名，按 IDNA 规范化后求值；查询管线接入关联网页字段后，网站规则参与历史时长分类。`web.tab_title` 与 `browser.profile_label` 用于分类时返回 `E-RULE-FIELD`，诊断说明该字段尚不支持分类规则。
+先提取再分类，窗口类名取自已保留的窗口实例；标题隐藏时 `title.raw`、`title.normalized` 与 `doc.*` 缺失，已保留的域名仍可用于分类。查询管线按关联网页边界切分所属前台区间，将前台字段与按 IDNA 规范化的 `web.domain` 联合求值；网站规则参与历史汇总、时间轴、未分类队列、详情、规则预览与自律历史检查的分类。`web.tab_title` 与 `browser.profile_label` 用于分类时返回 `E-RULE-FIELD`，诊断说明该字段尚不支持分类规则。
 
 `web.*` 只在浏览器扩展已连接且关联到当前窗口时存在。字段不存在时，普通条件不成立，`negate = true` 的条件成立。
 
