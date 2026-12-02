@@ -13,7 +13,7 @@ use diesel::{
     ExpressionMethods, NullableExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl,
     SelectableHelper, SqliteConnection,
 };
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{ObjectId, RequestId, SignalSource, UtcMillis},
 };
@@ -31,9 +31,9 @@ pub(crate) fn availability_evidence(
     run: quartz_domain::capture::RunId,
     first: u64,
     last: u64,
-) -> Result<Option<quartz_protocols::signal::Evidence>, Error> {
+) -> Result<Option<quartz_domain::selfreg::signal::Evidence>, Error> {
     use super::schema::availability_intervals as rows;
-    use quartz_protocols::signal::{Evidence, FactId};
+    use quartz_domain::selfreg::signal::{Evidence, FactId};
     let run = i64::try_from(run.get()).map_err(|_| Error::InvalidRecord)?;
     let mut exists = |id: u64| -> Result<bool, Error> {
         let id = i64::try_from(id).map_err(|_| Error::InvalidRecord)?;
@@ -90,9 +90,9 @@ pub(crate) fn capture_evidence(
     run: quartz_domain::capture::RunId,
     first: quartz_domain::capture::RowId,
     last: quartz_domain::capture::RowId,
-) -> Result<Option<quartz_protocols::signal::Evidence>, Error> {
+) -> Result<Option<quartz_domain::selfreg::signal::Evidence>, Error> {
     use super::schema::intervals;
-    use quartz_protocols::signal::{Evidence, FactId};
+    use quartz_domain::selfreg::signal::{Evidence, FactId};
     let run = i64::try_from(run.get()).map_err(|_| Error::InvalidRecord)?;
     let mut resolve = |sequence: u64| -> Result<Option<u64>, Error> {
         let sequence = i64::try_from(sequence).map_err(|_| Error::InvalidRecord)?;

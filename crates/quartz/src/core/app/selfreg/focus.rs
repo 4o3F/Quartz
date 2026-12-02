@@ -4,11 +4,11 @@ use quartz_domain::rules::{
     self, Content, ParseContext, Rule, RuleBody, RuleKind, RuleOrigin, RuleSet, SetHeader,
     registry::RuleSnapshot,
 };
-use quartz_protocol as wire;
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp,
     signal::{Evidence, FactId, ObjectId, RequestId, Signal, SignalKind, SignalSource},
 };
+use quartz_protocol as wire;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,

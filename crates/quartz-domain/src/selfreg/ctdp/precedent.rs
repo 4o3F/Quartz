@@ -1,7 +1,7 @@
 //! 文字判例与不透明机器规则引用。
 
 use super::Error;
-use crate::signal::RequestId;
+use crate::selfreg::signal::RequestId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 

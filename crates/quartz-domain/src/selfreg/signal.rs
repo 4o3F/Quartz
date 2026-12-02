@@ -164,7 +164,7 @@ pub enum SignalKind {
 ///
 /// 信号不能转换成用户命令，外壳只在用户入口构造用户命令。
 /// ```compile_fail
-/// use quartz_protocols::{ctdp::UserCommand, signal::Signal};
+/// use quartz_domain::selfreg::{ctdp::UserCommand, signal::Signal};
 /// fn adjudicate_from_signal(signal: Signal) -> UserCommand {
 ///     signal.into()
 /// }

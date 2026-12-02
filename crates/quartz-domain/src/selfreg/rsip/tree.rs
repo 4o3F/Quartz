@@ -4,7 +4,7 @@ use super::{
     Context, Error, Event, LogicalDay, PolicyDefinition, SettlementRecord, Suggestion, UserAction,
     UserCommand, metadata, next,
 };
-use crate::signal::{ObjectId, RequestId, SignalSource, UtcMillis};
+use crate::selfreg::signal::{ObjectId, RequestId, SignalSource, UtcMillis};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -2,7 +2,7 @@ use super::*;
 use crate::{data_directory::DataDirectory, store::Store};
 use diesel::{QueryableByName, RunQueryDsl, connection::SimpleConnection, sql_types::BigInt};
 use quartz_domain::rules::{self, ParseContext, RuleOrigin, RuleSet};
-use quartz_protocols::signal::{Evidence, ObjectId, Signal, SignalKind, UtcMillis};
+use quartz_domain::selfreg::signal::{Evidence, ObjectId, Signal, SignalKind, UtcMillis};
 
 fn object(id: u64) -> ObjectId {
     format!("00000000-0000-0000-0000-{id:012x}")

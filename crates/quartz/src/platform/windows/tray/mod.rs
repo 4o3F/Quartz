@@ -134,7 +134,7 @@ impl Tray {
     pub(super) fn dispatch_hotkey(
         &self,
         message: super::hotkeys::Message,
-        uuid: quartz_protocols::signal::RequestId,
+        uuid: quartz_domain::selfreg::signal::RequestId,
         port: &crate::core::app::SelfregPort,
     ) -> Result<(), crate::core::app::SelfregAdmissionError> {
         self.hotkeys.dispatch(message, uuid, port)

@@ -1,10 +1,10 @@
 use super::{Error, Event, Request, Snapshot};
 use crate::selfreg_external::VerifiedSignal;
-use quartz_protocol as wire;
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{Evidence, Observation, Signal, SignalKind, UtcMillis},
 };
+use quartz_protocol as wire;
 use std::time::Duration;
 
 fn rejected() -> Error {
@@ -127,10 +127,10 @@ pub(super) fn events(
             SignalKind::PolicyEvidence {
                 suggestion: match suggestion {
                     wire::ExternalPolicySuggestion::Satisfied => {
-                        quartz_protocols::signal::PolicySuggestion::Satisfied
+                        quartz_domain::selfreg::signal::PolicySuggestion::Satisfied
                     }
                     wire::ExternalPolicySuggestion::Unsatisfied => {
-                        quartz_protocols::signal::PolicySuggestion::Unsatisfied
+                        quartz_domain::selfreg::signal::PolicySuggestion::Unsatisfied
                     }
                 },
             },

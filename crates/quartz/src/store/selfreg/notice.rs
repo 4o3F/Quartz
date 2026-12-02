@@ -6,7 +6,7 @@ use diesel::{
     ExpressionMethods, JoinOnDsl, NullableExpressionMethods, QueryDsl, RunQueryDsl,
     SqliteConnection,
 };
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp::PendingViolation,
     signal::{Evidence, Observation as ExternalObservation, SignalSource},
 };
@@ -208,7 +208,7 @@ fn foreground_summary(
 mod tests {
     use super::*;
     use diesel::{Connection as _, connection::SimpleConnection as _};
-    use quartz_protocols::{
+    use quartz_domain::selfreg::{
         ctdp,
         signal::{FactId, RequestId, UtcMillis},
     };

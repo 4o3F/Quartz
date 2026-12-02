@@ -11,11 +11,11 @@ use crate::{
     },
 };
 use diesel::connection::SimpleConnection;
-use quartz_protocol as wire;
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{ObjectId, RequestId, UtcMillis},
 };
+use quartz_protocol as wire;
 use serde_json::json;
 use std::{
     sync::{Arc, Mutex},
@@ -446,15 +446,15 @@ async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive
     let data = Arc::new(Mutex::new(Data::new()));
     {
         let mut data = data.lock().expect("data");
-        let signal = quartz_protocols::signal::Signal {
-            source: quartz_protocols::signal::SignalSource::User,
-            kind: quartz_protocols::signal::SignalKind::ReportSuspected,
+        let signal = quartz_domain::selfreg::signal::Signal {
+            source: quartz_domain::selfreg::signal::SignalSource::User,
+            kind: quartz_domain::selfreg::signal::SignalKind::ReportSuspected,
             object: Some(id(1)),
             at: context().at,
             request_uuid: request(data.next + 1),
-            evidence: quartz_protocols::signal::Evidence::FactRange {
-                first: quartz_protocols::signal::FactId::new(1),
-                last: quartz_protocols::signal::FactId::new(2),
+            evidence: quartz_domain::selfreg::signal::Evidence::FactRange {
+                first: quartz_domain::selfreg::signal::FactId::new(1),
+                last: quartz_domain::selfreg::signal::FactId::new(2),
             },
         };
         data.send(Command::Ctdp(ctdp::Command::Signal(signal)));
@@ -668,13 +668,13 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
             sequence += 1;
             apply(
                 &mut snapshot.ctdp,
-                ctdp::Command::Signal(quartz_protocols::signal::Signal {
-                    source: quartz_protocols::signal::SignalSource::User,
-                    kind: quartz_protocols::signal::SignalKind::ReportSuspected,
+                ctdp::Command::Signal(quartz_domain::selfreg::signal::Signal {
+                    source: quartz_domain::selfreg::signal::SignalSource::User,
+                    kind: quartz_domain::selfreg::signal::SignalKind::ReportSuspected,
                     object: Some(id(n)),
                     at: context().at,
                     request_uuid: request(sequence),
-                    evidence: quartz_protocols::signal::Evidence::None,
+                    evidence: quartz_domain::selfreg::signal::Evidence::None,
                 }),
             );
             let target = snapshot.ctdp.pending(&id(n)).expect("pending")[0].target();

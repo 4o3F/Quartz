@@ -1,5 +1,5 @@
 use super::{Command, Error, Request, Snapshot};
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp,
     signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource},
 };

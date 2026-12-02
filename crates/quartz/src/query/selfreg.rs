@@ -20,11 +20,11 @@ use quartz_domain::rules::{
     RuleProvenance, RuleTarget,
     registry::{ActiveEdge, PolicyPredicate, RuleSnapshot, TimeComparison},
 };
-use quartz_domain::text::NfcText;
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     rsip::{LogicalDay, PolicyCheckRef, SettlementResult},
     signal::{ObjectId, UtcMillis},
 };
+use quartz_domain::text::NfcText;
 use serde::Serialize;
 use std::{
     collections::{BTreeSet, VecDeque},

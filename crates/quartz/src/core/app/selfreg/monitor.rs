@@ -6,6 +6,10 @@ use crate::{
     },
     store::{Store, selfreg as storage},
 };
+use quartz_domain::selfreg::{
+    ctdp::{self, MonitorCondition},
+    signal::{ObjectId, RequestId, UtcMillis},
+};
 use quartz_domain::{
     capture::{
         AdvanceTimeError, AvailabilityReason, Deadline, MonitoringInput, MonoInstant, RowId,
@@ -17,10 +21,6 @@ use quartz_domain::{
         registry::{PrecedentBinding, RuleSnapshot},
     },
     text::NfcText,
-};
-use quartz_protocols::{
-    ctdp::{self, MonitorCondition},
-    signal::{ObjectId, RequestId, UtcMillis},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

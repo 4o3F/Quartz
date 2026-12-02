@@ -1,5 +1,5 @@
 use super::{Command, Request};
-use quartz_protocols::{ctdp, rsip};
+use quartz_domain::selfreg::{ctdp, rsip};
 use serde_json::{Value, json};
 
 pub(super) fn encode(request: &Request) -> Result<Vec<u8>, serde_json::Error> {

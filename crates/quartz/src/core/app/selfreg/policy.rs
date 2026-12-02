@@ -6,11 +6,11 @@ use crate::{
     store::Store,
 };
 use quartz_domain::rules::{self, RuleBody, RuleKind, RuleTarget};
-use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{ObjectId, RequestId, UtcMillis},
 };
+use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -479,7 +479,7 @@ mod tests {
             RuleSnapshot,
         },
     };
-    use quartz_protocols::rsip::{LogicalDay, SettlementResult};
+    use quartz_domain::selfreg::rsip::{LogicalDay, SettlementResult};
 
     const CATEGORY: &str = "00000000-0000-0000-0000-000000000099";
     fn object(n: u64) -> ObjectId {
@@ -568,7 +568,7 @@ mod tests {
     #[test]
     fn service_evaluates_automatic_modes_without_confirming_or_extinguishing() {
         use super::super::Request;
-        use quartz_protocols::{rsip, signal::RequestId};
+        use quartz_domain::selfreg::{rsip, signal::RequestId};
         let mut fixture = crate::store::query::test_support::QueryFixture::new(2);
         fixture.fill_policy_inactive_tail();
         fixture
@@ -621,9 +621,9 @@ mod tests {
                 .expect("end")
                 .timestamp()
                 .as_millisecond();
-            let context = quartz_protocols::ctdp::Context {
+            let context = quartz_domain::selfreg::ctdp::Context {
                 at: UtcMillis::new(start),
-                logical_day: quartz_protocols::ctdp::LogicalDay {
+                logical_day: quartz_domain::selfreg::ctdp::LogicalDay {
                     date: date.to_string(),
                     start: UtcMillis::new(start),
                     end: UtcMillis::new(end),

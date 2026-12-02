@@ -166,9 +166,9 @@ pub(crate) fn contains(connection: &mut SqliteConnection, at: UtcMillis) -> Resu
 
 pub(crate) fn evidence_exists(
     connection: &mut SqliteConnection,
-    evidence: &quartz_protocols::signal::Evidence,
+    evidence: &quartz_domain::selfreg::signal::Evidence,
 ) -> Result<bool, Error> {
-    use quartz_protocols::signal::Evidence;
+    use quartz_domain::selfreg::signal::Evidence;
     let (first, last, count) = match evidence {
         Evidence::FactRange { first, last } => (
             first.get(),
@@ -288,7 +288,7 @@ pub(crate) fn redact_evidence(
             _ => continue,
         };
         let overlaps = match evidence {
-            quartz_protocols::signal::Evidence::FactRange { first, last } => {
+            quartz_domain::selfreg::signal::Evidence::FactRange { first, last } => {
                 intervals::table
                     .filter(intervals::id.ge(first.get() as i64))
                     .filter(intervals::id.le(last.get() as i64))
@@ -302,7 +302,7 @@ pub(crate) fn redact_evidence(
                     .get_result::<i64>(connection)?
                     > 0
             }
-            quartz_protocols::signal::Evidence::AvailabilityRange { first, last } => {
+            quartz_domain::selfreg::signal::Evidence::AvailabilityRange { first, last } => {
                 availability_intervals::table
                     .filter(availability_intervals::id.ge(first.get() as i64))
                     .filter(availability_intervals::id.le(last.get() as i64))
@@ -332,7 +332,7 @@ pub(crate) fn redact_evidence(
 pub(crate) fn evidence_available(
     connection: &mut SqliteConnection,
     request: &RequestId,
-    evidence: &quartz_protocols::signal::Evidence,
+    evidence: &quartz_domain::selfreg::signal::Evidence,
 ) -> Result<bool, Error> {
     for payload in protocol_events::table
         .filter(protocol_events::request_uuid.eq(request.as_str()))
@@ -365,7 +365,7 @@ pub(crate) fn redact_subject_evidence(
             | Event::Rsip(rsip::Event::EvidenceRecorded { evidence, .. }) => evidence,
             _ => continue,
         };
-        let quartz_protocols::signal::Evidence::FactRange { first, last } = evidence else {
+        let quartz_domain::selfreg::signal::Evidence::FactRange { first, last } = evidence else {
             continue;
         };
         if !facts

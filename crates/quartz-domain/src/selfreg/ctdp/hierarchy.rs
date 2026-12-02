@@ -1,7 +1,7 @@
 //! 按配置推导层级坐标、组进度与有限的组级要求。
 
 use super::{Error, State};
-use crate::signal::ObjectId;
+use crate::selfreg::signal::ObjectId;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,

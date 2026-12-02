@@ -4,7 +4,7 @@ use super::{
     Error, TaskSpec,
     definition::{CONFIG_VERSION, validate_duration, validate_version},
 };
-use crate::signal::{ObjectId, UtcMillis};
+use crate::selfreg::signal::{ObjectId, UtcMillis};
 use serde::{Deserialize, Serialize};
 use std::{num::NonZeroU32, time::Duration};
 

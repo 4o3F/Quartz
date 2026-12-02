@@ -16,12 +16,12 @@ use crate::{
 };
 use diesel::{Connection, SqliteConnection};
 use quartz_domain::capture::{RowId, RunId};
-use quartz_domain::{capture::UtcInstant, rules::Rule};
-use quartz_protocols::signal::{Evidence, Signal, SignalKind};
-use quartz_protocols::{
+use quartz_domain::selfreg::signal::{Evidence, Signal, SignalKind};
+use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{RequestId, SignalSource},
 };
+use quartz_domain::{capture::UtcInstant, rules::Rule};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use snafu::Snafu;
@@ -178,11 +178,11 @@ pub(crate) struct Snapshot {
     pub rsip: rsip::State,
     pub last_event_id: i64,
     pub replay_version: u32,
-    pub incomplete: std::collections::BTreeSet<quartz_protocols::signal::ObjectId>,
-    pub confirmed: std::collections::BTreeSet<quartz_protocols::signal::ObjectId>,
+    pub incomplete: std::collections::BTreeSet<quartz_domain::selfreg::signal::ObjectId>,
+    pub confirmed: std::collections::BTreeSet<quartz_domain::selfreg::signal::ObjectId>,
 }
 impl Snapshot {
-    pub(crate) fn operable(&self, object: &quartz_protocols::signal::ObjectId) -> bool {
+    pub(crate) fn operable(&self, object: &quartz_domain::selfreg::signal::ObjectId) -> bool {
         !self.incomplete.contains(object) || self.confirmed.contains(object)
     }
     fn apply(&self, events: &[Event]) -> Result<Self, Error> {

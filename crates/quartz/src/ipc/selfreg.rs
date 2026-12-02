@@ -9,8 +9,8 @@ use crate::{
     core::app::{SelfregAction, SelfregPort, selfreg::Snapshot},
     store::{Store, selfreg as storage},
 };
+use quartz_domain::selfreg::ctdp;
 use quartz_protocol as wire;
-use quartz_protocols::ctdp;
 use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::oneshot;
@@ -158,7 +158,7 @@ impl ReadRequest {
                     .collect::<Result<_, wire::ProtocolError>>()?,
                 lit_today: snapshot
                     .rsip
-                    .lit_today(&quartz_protocols::rsip::Context {
+                    .lit_today(&quartz_domain::selfreg::rsip::Context {
                         at: context.at,
                         logical_day: view::rsip_day(&context.logical_day),
                     })

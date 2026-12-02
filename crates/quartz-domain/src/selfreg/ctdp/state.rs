@@ -7,7 +7,9 @@ use super::{
     adjudication::{self, Adjudications},
     hierarchy::{self, UnitHistory},
 };
-use crate::signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis};
+use crate::selfreg::signal::{
+    Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis,
+};
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::collections::BTreeMap;

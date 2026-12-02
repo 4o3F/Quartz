@@ -14,7 +14,7 @@ pub use settlement::{
 };
 pub use tree::{ExtinguishPreview, Placement, PolicyState, PolicyStatus, State, TreeEntry};
 
-use crate::signal::{Evidence, ObjectId, RequestId, Signal, SignalSource, UtcMillis};
+use crate::selfreg::signal::{Evidence, ObjectId, RequestId, Signal, SignalSource, UtcMillis};
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::borrow::Borrow;
@@ -185,7 +185,7 @@ pub enum UserAction {
 /// 用户命令独立于信号类型，不提供从信号的转换或反序列化。
 ///
 /// ```compile_fail
-/// use quartz_protocols::{rsip::UserCommand, signal::Signal};
+/// use quartz_domain::selfreg::{rsip::UserCommand, signal::Signal};
 /// fn extinguish_from_signal(signal: Signal) -> UserCommand {
 ///     signal.into()
 /// }

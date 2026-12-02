@@ -8,7 +8,7 @@
 use quartz_domain::capture::{
     AdvanceTimeError, Deadline, DeadlineScheduler, MonoInstant, Timestamp,
 };
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp,
     signal::{ObjectId, RequestId, UtcMillis},
 };

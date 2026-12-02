@@ -5,7 +5,7 @@ use super::{
     PrecedentRecord, ReservationPhase, State, UserAction, UserCommand,
     state::{metadata, next, user, version},
 };
-use crate::signal::{Evidence, ObjectId, RequestId, SignalSource, UtcMillis};
+use crate::selfreg::signal::{Evidence, ObjectId, RequestId, SignalSource, UtcMillis};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 

@@ -4,7 +4,9 @@ use super::{
     Context, Error, Event, EventMetadata, LogicalDay, PolicyState, State, UserAction, UserCommand,
     metadata, next, tree,
 };
-use crate::signal::{Evidence, ObjectId, PolicySuggestion, Signal, SignalKind, SignalSource};
+use crate::selfreg::signal::{
+    Evidence, ObjectId, PolicySuggestion, Signal, SignalKind, SignalSource,
+};
 use serde::{Deserialize, Serialize};
 
 /// 建议或每日结算使用的三态结果。

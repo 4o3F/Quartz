@@ -18,7 +18,7 @@ mod selfreg_wiring {
     };
     use crate::store::selfreg::Enablement;
     use diesel::{QueryableByName, RunQueryDsl, sql_types::BigInt};
-    use quartz_protocols::{
+    use quartz_domain::selfreg::{
         ctdp,
         signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis},
     };

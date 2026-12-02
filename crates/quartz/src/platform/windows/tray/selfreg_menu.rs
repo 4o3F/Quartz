@@ -9,9 +9,9 @@ use crate::{
     },
     tray_tooltip::SelfregIndicator,
 };
+use quartz_domain::selfreg::{ctdp, signal::ObjectId};
 use quartz_i18n::{Language, MessageKey};
 use quartz_protocol::SelfregEnabled;
-use quartz_protocols::{ctdp, signal::ObjectId};
 use std::num::NonZeroU32;
 use windows::Win32::UI::WindowsAndMessaging::{MF_CHECKED, MF_GRAYED, MF_POPUP, MF_STRING};
 

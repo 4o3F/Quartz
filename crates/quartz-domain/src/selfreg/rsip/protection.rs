@@ -41,7 +41,7 @@ impl PolicyState {
 impl State {
     /// 返回当前代次按逻辑日期排序的最近一次最终结算。
     #[must_use]
-    pub fn latest_satisfied(&self, object: &crate::signal::ObjectId) -> bool {
+    pub fn latest_satisfied(&self, object: &crate::selfreg::signal::ObjectId) -> bool {
         self.policy(object).is_ok_and(|policy| {
             self.settlements
                 .iter()
@@ -57,7 +57,7 @@ impl State {
     /// 返回本逻辑日允许强化的结果，供界面显示禁用原因。
     pub fn can_strengthen(
         &self,
-        object: &crate::signal::ObjectId,
+        object: &crate::selfreg::signal::ObjectId,
         context: &Context,
     ) -> Result<(), Error> {
         context.validate()?;
@@ -82,7 +82,7 @@ impl State {
     }
     /// 返回已记录结算是否包含强化归零。
     #[must_use]
-    pub fn strength_reset_on(&self, object: &crate::signal::ObjectId, date: &str) -> bool {
+    pub fn strength_reset_on(&self, object: &crate::selfreg::signal::ObjectId, date: &str) -> bool {
         self.settlements
             .get(&(object.clone(), date.to_owned()))
             .is_some_and(|record| record.strength_reset)

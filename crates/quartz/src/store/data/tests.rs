@@ -1271,7 +1271,7 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
         rules::registry::RegistryShell,
         store::selfreg as storage,
     };
-    use quartz_protocols::{
+    use quartz_domain::selfreg::{
         ctdp,
         signal::{
             Evidence, FactId, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis,

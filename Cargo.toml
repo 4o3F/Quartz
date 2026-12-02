@@ -5,7 +5,6 @@ members = [
     "crates/quartz-domain",
     "crates/quartz-types",
     "crates/quartz-protocol",
-    "crates/quartz-protocols",
     "crates/quartz-pipe",
     "crates/quartz-i18n",
     "crates/quartz-ui",

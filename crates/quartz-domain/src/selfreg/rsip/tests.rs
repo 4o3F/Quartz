@@ -1,5 +1,5 @@
 use super::*;
-use crate::signal::{Observation, PolicySuggestion, SignalKind, SourceId};
+use crate::selfreg::signal::{Observation, PolicySuggestion, SignalKind, SourceId};
 
 fn object(value: u64) -> ObjectId {
     format!("30000000-0000-0000-0000-{value:012x}")

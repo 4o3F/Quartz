@@ -3,7 +3,7 @@ use super::{
     Context, Error, Event, LogicalDay, Placement, PolicyStatus, SettlementResult, State,
     UserAction, UserCommand, metadata, next, settlement, tree,
 };
-use crate::signal::{ObjectId, SignalSource};
+use crate::selfreg::signal::{ObjectId, SignalSource};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

@@ -4,9 +4,9 @@ use super::uuid;
 use super::{Error, Registry, SecretProvider, storage};
 use hmac::{Hmac, KeyInit, Mac};
 use quartz_domain::capture::MonoInstant;
-use quartz_protocol as wire;
 #[cfg(test)]
-use quartz_protocols::signal::UtcMillis;
+use quartz_domain::selfreg::signal::UtcMillis;
+use quartz_protocol as wire;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -33,8 +33,8 @@ impl std::fmt::Debug for VerifiedSignal {
     }
 }
 impl VerifiedSignal {
-    pub(crate) fn source(&self) -> quartz_protocols::signal::SignalSource {
-        quartz_protocols::signal::SignalSource::External(
+    pub(crate) fn source(&self) -> quartz_domain::selfreg::signal::SignalSource {
+        quartz_domain::selfreg::signal::SignalSource::External(
             self.source_uuid
                 .to_string()
                 .parse()

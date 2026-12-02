@@ -2,11 +2,11 @@ use crate::core::app::{
     SelfregAction, SelfregAdmissionError, SelfregPort,
     selfreg::{Snapshot, hotkeys::HotkeyRequest},
 };
+use quartz_domain::selfreg::{ctdp::DefinitionStatus, signal::RequestId};
 use quartz_protocol::{
     HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult, ProtocolObjectId,
     SelfregEnabled, SelfregSettings,
 };
-use quartz_protocols::{ctdp::DefinitionStatus, signal::RequestId};
 use std::collections::BTreeMap;
 use windows::Win32::{
     Foundation::HWND,

@@ -5,8 +5,8 @@ use crate::{
 };
 use diesel::{QueryableByName, RunQueryDsl, connection::SimpleConnection, sql_types::BigInt};
 use quartz_domain::capture::{CaptureCore, CaptureEvent, CaptureInput, MonoInstant, Timestamp};
+use quartz_domain::selfreg::signal::{ObjectId, Signal, UtcMillis};
 use quartz_protocol as wire;
-use quartz_protocols::signal::{ObjectId, Signal, UtcMillis};
 use serde_json::json;
 use std::{num::NonZeroU32, sync::atomic::Ordering, time::Duration};
 

@@ -231,7 +231,7 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
         .store
         .with_selfreg_writer(storage::load_events)
         .expect("events");
-    let expected = quartz_protocols::signal::SignalSource::External(
+    let expected = quartz_domain::selfreg::signal::SignalSource::External(
         source["source"]["id"]
             .as_str()
             .expect("source")

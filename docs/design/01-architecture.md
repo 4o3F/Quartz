@@ -87,15 +87,14 @@ quartz-host.exe（console 子系统，M5，由浏览器启动，不链接 GPUI�
 crates/
 ├─ quartz          exe 入口；核心装配、平台层、存储、查询、托盘
 ├─ quartz-host     独立 Native Messaging 主机（M5），不链接 GPUI
-├─ quartz-domain   纯逻辑：计时状态机、区间运算、可用状态裁剪、规则匹配、提取、隐私求值
+├─ quartz-domain   纯逻辑：计时状态机、区间运算、可用状态裁剪、规则匹配、提取、隐私求值；selfreg 模块为 M7 自控协议（多链、预约、国策树、信号与事件回放）
 ├─ quartz-protocol 消息类型、分帧编解码、版本与错误码
-├─ quartz-protocols M7 纯逻辑：多链、预约阶段、层级与单元类型、国策树、信号作用域与事件回放
 ├─ quartz-pipe     共享命名管道客户端、对端进程身份校验、分帧与请求关联
 ├─ quartz-i18n     翻译资源、语言协商、复数、时长与日期格式化（10）
 └─ quartz-ui       GPUI 界面，工作区内仅依赖 quartz-protocol、quartz-pipe、quartz-i18n
 ```
 
-M7 的 `quartz-protocols` 接收外壳传入的时间、配置与信号，通过 `decide`、`apply`、`replay` 分离命令校验与事件回放，不依赖 Windows、SQLite 或 GPUI（见 12 第 4 节）。
+M7 的 `quartz-domain::selfreg` 模块接收外壳传入的时间、配置与信号，通过 `decide`、`apply`、`replay` 分离命令校验与事件回放，不依赖 Windows、SQLite 或 GPUI（见 12 第 4 节）。
 
 **架构边界与依赖规则：**
 

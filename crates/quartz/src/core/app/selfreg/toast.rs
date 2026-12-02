@@ -1,6 +1,6 @@
 use super::{Error, Request, Selfreg, Snapshot};
+use quartz_domain::selfreg::signal::{ObjectId, RequestId};
 use quartz_protocol as wire;
-use quartz_protocols::signal::{ObjectId, RequestId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, str::FromStr};
@@ -17,7 +17,7 @@ impl ResetNotice {
         events
             .iter()
             .filter_map(|event| {
-                let super::Event::Ctdp(quartz_protocols::ctdp::Event::ChainReset {
+                let super::Event::Ctdp(quartz_domain::selfreg::ctdp::Event::ChainReset {
                     metadata,
                     generation,
                     ..

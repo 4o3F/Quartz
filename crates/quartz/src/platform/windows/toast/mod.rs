@@ -6,12 +6,12 @@ mod xml;
 
 use crate::core::app::{SelfregIntent, SelfregPort, SelfregPublication};
 use activation::{Action, Activation};
-use quartz_i18n::Language;
-use quartz_protocol::SelfregEnabled;
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp,
     signal::{ObjectId, RequestId},
 };
+use quartz_i18n::Language;
+use quartz_protocol::SelfregEnabled;
 use registration::Registry;
 use std::{
     collections::{BTreeMap, BTreeSet},

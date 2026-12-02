@@ -67,7 +67,7 @@ Quartz 已持续记录前台应用、标题、网页、空闲与锁屏；协议�
 ## 4. 模块结构
 
 ```text
-quartz-protocols（纯逻辑 crate，无 Windows、SQLite、GPUI 依赖）
+quartz-domain::selfreg（纯逻辑模块，无 Windows、SQLite、GPUI 依赖）
   ├─ ctdp：多链、任务规格、预约阶段、文字判例、层级与单元类型
   ├─ rsip：国策树、递归熄灭、国策库、内化天数、每日结算
   └─ signal：信号、来源、种类与对象作用域校验

@@ -1,5 +1,5 @@
 use super::*;
-use crate::signal::{
+use crate::selfreg::signal::{
     Evidence, ObjectId, Observation, RequestId, Signal, SignalKind, SignalSource, SourceId,
     UtcMillis,
 };
@@ -769,8 +769,8 @@ fn reports_queue_in_arrival_order_until_all_are_judged() {
     let mut report = harness.signal(1, SignalKind::ReportSuspected, 30);
     report.source = SignalSource::Monitor;
     report.evidence = Evidence::FactRange {
-        first: crate::signal::FactId::new(10),
-        last: crate::signal::FactId::new(12),
+        first: crate::selfreg::signal::FactId::new(10),
+        last: crate::selfreg::signal::FactId::new(12),
     };
     harness.execute(report.into(), 30);
     let pending = harness.state.pending(&object(1)).expect("pending list");

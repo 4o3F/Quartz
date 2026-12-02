@@ -5052,7 +5052,6 @@ dependencies = [
  "quartz-i18n",
  "quartz-pipe",
  "quartz-protocol",
- "quartz-protocols",
  "quartz-ui",
  "serde",
  "serde_json",
@@ -5131,16 +5130,6 @@ dependencies = [
  "snafu",
  "strum",
  "tokio-util",
-]
-
-[[package]]
-name = "quartz-protocols"
-version = "0.2.0"
-dependencies = [
- "jiff",
- "serde",
- "serde_json",
- "snafu",
 ]
 
 [[package]]

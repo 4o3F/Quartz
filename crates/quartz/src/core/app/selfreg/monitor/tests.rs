@@ -496,13 +496,13 @@ fn plan_builder_ignores_off_computer_and_awaiting_judgment_tasks() {
             plan.is_active(),
             observability == ctdp::Observability::OnComputer
         );
-        let report = quartz_protocols::signal::Signal {
-            source: quartz_protocols::signal::SignalSource::User,
-            kind: quartz_protocols::signal::SignalKind::ReportSuspected,
+        let report = quartz_domain::selfreg::signal::Signal {
+            source: quartz_domain::selfreg::signal::SignalSource::User,
+            kind: quartz_domain::selfreg::signal::SignalKind::ReportSuspected,
             object: Some(object(1)),
             at: UtcMillis::new(1),
             request_uuid: request(12),
-            evidence: quartz_protocols::signal::Evidence::None,
+            evidence: quartz_domain::selfreg::signal::Evidence::None,
         };
         fixture
             .store
@@ -535,7 +535,7 @@ fn plan_builder_ignores_off_computer_and_awaiting_judgment_tasks() {
 fn availability_evidence_survives_close_and_is_stored_as_fact_ids() {
     use super::super::{Command, MonitorCandidate, Request};
     use quartz_domain::capture::{CaptureEvent, SessionStatus, StopChange};
-    use quartz_protocols::signal::{Evidence, Signal, SignalKind, SignalSource};
+    use quartz_domain::selfreg::signal::{Evidence, Signal, SignalKind, SignalSource};
     let (mut fixture, mut registry, mut service) = running_fixture(ctdp::Observability::OnComputer);
     fixture.shell.enable_monitor_evidence();
     fixture.persist(
@@ -616,8 +616,8 @@ fn availability_evidence_survives_close_and_is_stored_as_fact_ids() {
     assert_eq!(
         evidence,
         &Evidence::AvailabilityRange {
-            first: quartz_protocols::signal::FactId::new(ids.0),
-            last: quartz_protocols::signal::FactId::new(ids.1)
+            first: quartz_domain::selfreg::signal::FactId::new(ids.0),
+            last: quartz_domain::selfreg::signal::FactId::new(ids.1)
         }
     );
     let plan = Plan::build(&mut fixture.store, &snapshot, registry.snapshots().load())

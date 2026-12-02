@@ -173,7 +173,7 @@ impl DatabaseLoop {
                 continue;
             }
             if let super::deadlines::DeadlineOccurrence::Monitor(due) = &deadline.occurrence {
-                use quartz_protocols::signal::{Evidence, Signal, SignalKind, SignalSource};
+                use quartz_domain::selfreg::signal::{Evidence, Signal, SignalKind, SignalSource};
                 let (reply, _receiver) = crossbeam_channel::bounded(1);
                 self.selfreg_command(super::SelfregRequest {
                     action: super::SelfregAction::Monitor(Box::new(selfreg::MonitorCandidate {
@@ -234,8 +234,8 @@ impl DatabaseLoop {
                     | selfreg::Error::RequestDeleted
                     | selfreg::Error::Ctdp {
                         source:
-                            quartz_protocols::ctdp::Error::Archived
-                            | quartz_protocols::ctdp::Error::UnknownObject,
+                            quartz_domain::selfreg::ctdp::Error::Archived
+                            | quartz_domain::selfreg::ctdp::Error::UnknownObject,
                     },
                 ) => {
                     tracing::info!(object = %deadline.uuid, "discarded selfreg deadline for an unavailable object");
@@ -403,9 +403,9 @@ impl DatabaseLoop {
 
     fn selfreg_context(
         &mut self,
-    ) -> Result<quartz_protocols::ctdp::Context, super::selfreg::Error> {
+    ) -> Result<quartz_domain::selfreg::ctdp::Context, super::selfreg::Error> {
         use crate::query::{RunQueryError, calendar::DayCalendar};
-        use quartz_protocols::{ctdp, signal::UtcMillis};
+        use quartz_domain::selfreg::{ctdp, signal::UtcMillis};
         let at = self
             .now()
             .map_err(|source| super::selfreg::Error::ReadClock { source })?
@@ -586,7 +586,7 @@ impl DatabaseLoop {
                     .expect("canonical chain uuid");
                 if settings.hotkey_chain.as_ref() != Some(&request.chain)
                     || !snapshot.ctdp.chains().get(&object).is_some_and(|chain| {
-                        chain.status == quartz_protocols::ctdp::DefinitionStatus::Active
+                        chain.status == quartz_domain::selfreg::ctdp::DefinitionStatus::Active
                     })
                 {
                     return self.execute_selfreg(AdmittedSelfregAction::HotkeyHint);
@@ -875,7 +875,7 @@ impl DatabaseLoop {
                     })?;
                 let current = candidate.signal.object.as_ref().and_then(|id| snapshot.ctdp.chains().get(id))
                     .is_some_and(|chain| chain.generation == task.generation && matches!(&chain.phase,
-                        quartz_protocols::ctdp::ChainPhase::Running(session) if session.request_uuid == task.session));
+                        quartz_domain::selfreg::ctdp::ChainPhase::Running(session) if session.request_uuid == task.session));
                 let metadata_version = self.store.selfreg_metadata_version().map_err(|source| {
                     RunDatabaseLoopError::Selfreg {
                         source: Box::new(source.into()),
@@ -1841,7 +1841,7 @@ mod tests {
         use super::super::{SelfregAction, SelfregRequest, selfreg};
         use diesel::connection::SimpleConnection;
         use quartz_domain::capture::{RowId, RunId};
-        use quartz_protocols::{
+        use quartz_domain::selfreg::{
             ctdp,
             signal::{Evidence, FactId, Signal, SignalKind, SignalSource, UtcMillis},
         };
@@ -1851,9 +1851,10 @@ mod tests {
             .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
             .expect("enable");
         db.sync_selfreg().expect("load");
-        let object: quartz_protocols::signal::ObjectId = "00000000-0000-0000-0000-000000000001"
-            .parse()
-            .expect("object");
+        let object: quartz_domain::selfreg::signal::ObjectId =
+            "00000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("object");
         let actions = [
             ctdp::UserAction::CreateChain(ctdp::ChainDefinition {
                 version: 1,
@@ -1874,7 +1875,7 @@ mod tests {
         ];
         for (index, action) in actions.into_iter().enumerate() {
             let uuid = format!("00000000-0000-0000-0000-{:012x}", index + 10)
-                .parse::<quartz_protocols::signal::RequestId>()
+                .parse::<quartz_domain::selfreg::signal::RequestId>()
                 .expect("request");
             db.execute_selfreg(AdmittedSelfregAction::Execute(Box::new(selfreg::Request {
                 uuid: uuid.clone(),
@@ -1951,7 +1952,7 @@ mod tests {
     #[test]
     fn selfreg_reservation_deadline_is_dropped_after_history_deletion() {
         use super::super::selfreg;
-        use quartz_protocols::{
+        use quartz_domain::selfreg::{
             ctdp,
             signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis},
         };
@@ -2107,7 +2108,7 @@ mod tests {
             selfreg,
         };
         use diesel::connection::SimpleConnection;
-        use quartz_protocols::{
+        use quartz_domain::selfreg::{
             ctdp,
             signal::{Evidence, FactId, ObjectId, RequestId, UtcMillis},
         };
@@ -3277,7 +3278,7 @@ mod tests {
 
     #[test]
     fn selfreg_cache_and_publication_refresh_after_data_delete_commits() {
-        use quartz_protocols::{
+        use quartz_domain::selfreg::{
             ctdp,
             signal::{ObjectId, RequestId, UtcMillis},
         };

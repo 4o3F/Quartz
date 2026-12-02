@@ -1,7 +1,7 @@
 //! 链定义与配置校验。
 
 use super::{Error, Hierarchy};
-use crate::signal::ObjectId;
+use crate::selfreg::signal::ObjectId;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::core::app::selfreg::{self, Snapshot, tray::TrayRequest};
-use quartz_protocols::signal::{RequestId, SignalSource, UtcMillis};
+use quartz_domain::selfreg::signal::{RequestId, SignalSource, UtcMillis};
 use std::sync::Arc;
 
 fn object(n: u64) -> ObjectId {

@@ -1,7 +1,7 @@
 //! 国策定义与不透明检查引用。
 
 use super::Error;
-use crate::signal::ObjectId;
+use crate::selfreg::signal::ObjectId;
 use serde::{Deserialize, Serialize};
 
 /// 国策对应的行为类型。

@@ -3,11 +3,11 @@ use crate::{
     core::app::selfreg::Snapshot,
     store::{Store, selfreg as storage},
 };
-use quartz_protocol as wire;
-use quartz_protocols::{
+use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{Evidence, ObjectId, Observation, SignalSource},
 };
+use quartz_protocol as wire;
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     num::{NonZeroU32, NonZeroU64},
@@ -121,8 +121,8 @@ pub(super) fn parse_day(
 ) -> Result<rsip::LogicalDay, wire::ProtocolError> {
     let day = rsip::LogicalDay {
         date: value.date.to_string(),
-        start: quartz_protocols::signal::UtcMillis::new(value.start_utc_ms),
-        end: quartz_protocols::signal::UtcMillis::new(value.end_utc_ms),
+        start: quartz_domain::selfreg::signal::UtcMillis::new(value.start_utc_ms),
+        end: quartz_domain::selfreg::signal::UtcMillis::new(value.end_utc_ms),
     };
     if day.start >= day.end {
         return Err(error(wire::ErrorKind::BadRequest));
@@ -248,7 +248,7 @@ fn reservation(
 }
 fn evidence(
     store: &mut Store,
-    request: &quartz_protocols::signal::RequestId,
+    request: &quartz_domain::selfreg::signal::RequestId,
     value: &Evidence,
     source: &SignalSource,
 ) -> Result<wire::SelfregEvidenceView, wire::ProtocolError> {

@@ -1,5 +1,5 @@
 use super::*;
-use quartz_protocols::signal::{ObjectId, UtcMillis};
+use quartz_domain::selfreg::signal::{ObjectId, UtcMillis};
 use std::collections::BTreeSet;
 use storage::redaction::{Definition, StoredDefinition};
 

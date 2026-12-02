@@ -117,7 +117,7 @@ pub(crate) enum SelfregIntent {
 pub(crate) struct SelfregPublication {
     pub reset_notices: Vec<selfreg::toast::ResetNotice>,
     pub toast_observations: std::collections::BTreeMap<
-        quartz_protocols::signal::RequestId,
+        quartz_domain::selfreg::signal::RequestId,
         crate::store::selfreg::notice::Observation,
     >,
     pub review: Option<selfreg::toast::Activation>,
