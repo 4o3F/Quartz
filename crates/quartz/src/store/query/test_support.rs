@@ -15,6 +15,7 @@ use crate::{
     data_directory::DataDirectory,
     query::{QueryJob, QueryRequest, QueryResponse, RunQueryError},
 };
+use quartz_domain::calendar::DayStartOffset;
 use quartz_protocol::{
     MillisecondsPerPixel, QueryDayRequest, QueryTimelineRequest, TimelineDetail,
 };
@@ -41,7 +42,7 @@ impl QueryFixture {
             Store::open(&DataDirectory::new(directory.path())).expect("query fixture store");
         let calendar = DayCalendar::new(
             FIXTURE_DATE.parse().expect("fixture date"),
-            crate::query::calendar::DayStartOffset::MIDNIGHT,
+            DayStartOffset::MIDNIGHT,
         )
         .expect("fixture day");
         let start = calendar.range.start;

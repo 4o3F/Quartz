@@ -38,6 +38,7 @@ use day_walker::DayWalker;
 use details::{EntityCalendar, EntityDetailAccumulator, EntitySelection, SegmentDetailProjection};
 use input::QueryRange;
 use pipeline::{DayAccumulator, DerivedSegment, Pipeline, QUERY_BATCH_ROWS, TimelineProjection};
+use quartz_domain::time::MAX_QUERY_RANGE_MS;
 use quartz_protocol::{
     DAY_MAX_APPLICATIONS, DAY_MAX_DOCUMENTS, DAY_MAX_WEBSITES, ErrorKind, FACTS_DEFAULT_LIMIT,
     FACTS_MAX_LIMIT, PENDING_AWAY_MAX_RANGES, QueryDayRequest, QueryDayResponse,
@@ -55,8 +56,6 @@ use web::{WebPurpose, needs_web_rows};
 
 /// Increment whenever matching, slicing, duration, aggregation, or projection semantics change.
 pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 19;
-/// UTC timeline ranges are bounded to one leap year to limit one job's retained inputs.
-pub(crate) const MAX_QUERY_RANGE_MS: i64 = 366 * quartz_domain::capture::limits::UTC_DAY_MS;
 /// A 366-logical-day reference can include a backward UTC offset change of up to one day.
 const MAX_DOCUMENT_REFERENCE_MS: i64 =
     MAX_QUERY_RANGE_MS + quartz_domain::capture::limits::UTC_DAY_MS;
@@ -135,8 +134,8 @@ impl From<jiff::Error> for RunQueryError {
         Self::Calendar { source }
     }
 }
-impl From<calendar::ParseDayStartOffsetError> for RunQueryError {
-    fn from(_: calendar::ParseDayStartOffsetError) -> Self {
+impl From<quartz_domain::calendar::ParseDayStartOffsetError> for RunQueryError {
+    fn from(_: quartz_domain::calendar::ParseDayStartOffsetError) -> Self {
         Self::InvalidDayOffset
     }
 }

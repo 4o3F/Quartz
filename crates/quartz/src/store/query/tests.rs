@@ -1,5 +1,6 @@
 use super::*;
 use crate::query::{QueryJob, QueryRequest, QueryResponse, RunQueryError};
+use quartz_domain::calendar::DayStartOffset;
 use quartz_protocol::{Activity, ErrorKind, MAX_FRAME_LEN};
 use test_support::{FIXTURE_DATE, QueryFixture};
 
@@ -764,7 +765,7 @@ fn facts_pages_reassemble_dump_range_with_after_cursor_and_limit() {
     .expect("offline reader");
     let calendar = crate::query::calendar::DayCalendar::new(
         FIXTURE_DATE.parse().expect("date"),
-        crate::query::calendar::DayStartOffset::MIDNIGHT,
+        DayStartOffset::MIDNIGHT,
     )
     .expect("calendar");
     let expected: Vec<_> = reader
@@ -1388,13 +1389,10 @@ pattern='\A(?P<document>[^|]+)(?:\|(?P<project>[^|]*))?(?:\|(?P<profile>[^|]*))?
                 .days(i64::try_from(quartz_protocol::ENTITY_DETAIL_DAYS - 1).expect("days")),
         )
         .expect("first day");
-    let start = crate::query::calendar::DayCalendar::new(
-        first,
-        crate::query::calendar::DayStartOffset::MIDNIGHT,
-    )
-    .expect("first calendar")
-    .range
-    .start;
+    let start = crate::query::calendar::DayCalendar::new(first, DayStartOffset::MIDNIGHT)
+        .expect("first calendar")
+        .range
+        .start;
     assert_eq!(ranking.reference_range.start_utc_ms, start);
     assert_eq!(
         ranking.reference_range.end_utc_ms,
@@ -2116,7 +2114,7 @@ fn unclassified_returns_effective_day_offset_and_updates_versions_after_offset_c
     assert!(!after.time_zone.is_empty());
     let expected = crate::query::calendar::DayCalendar::new(
         FIXTURE_DATE.parse().expect("date"),
-        crate::query::calendar::DayStartOffset::try_from(240).expect("offset"),
+        DayStartOffset::try_from(240).expect("offset"),
     )
     .expect("offset calendar");
     let range = after.reference_range.expect("first range");
@@ -2574,7 +2572,7 @@ fn range_and_unclassified_document_refs_round_trip_across_a_366_day_dst_range() 
 
 #[test]
 fn range_dst_day_buckets_equal_day_queries_with_a_four_hour_start_offset() {
-    use crate::query::calendar::{DayCalendar, DayStartOffset};
+    use crate::query::calendar::DayCalendar;
     use quartz_protocol::{QueryDayRequest, RangeBucket};
     struct Case {
         start: &'static str,

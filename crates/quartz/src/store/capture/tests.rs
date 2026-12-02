@@ -15,6 +15,7 @@ use crate::store::{
 };
 use diesel::prelude::*;
 use domain::*;
+use quartz_domain::calendar::DayStartOffset;
 use quartz_domain::capture as domain;
 use quartz_domain::rules::registry::{RegistryState, RuleRegistry};
 use std::collections::BTreeSet;
@@ -2290,7 +2291,7 @@ impl LockBeforeSleep {
         loop {
             let calendar = crate::query::calendar::DayCalendar::in_zone(
                 date,
-                crate::query::calendar::DayStartOffset::MIDNIGHT,
+                DayStartOffset::MIDNIGHT,
                 jiff::tz::TimeZone::UTC,
             )
             .expect("calendar");

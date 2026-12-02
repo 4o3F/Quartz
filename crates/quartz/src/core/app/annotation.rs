@@ -1,15 +1,18 @@
 //! Quick annotation of the most recently completed idle availability range.
 
-use quartz_domain::capture::{AvailabilityEndReason, RowId, Timestamp};
+use quartz_domain::{
+    capture::{AvailabilityEndReason, RowId, Timestamp},
+    time::MINUTE_MS,
+};
 use quartz_protocol::{
     AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset, AnnotationValues,
     AnnotationsCreateRequest, BuiltinCategory, CreateAnnotation,
 };
 
 /// 07 §1.3 only prompts for idle periods of at least fifteen minutes.
-pub(crate) const MIN_ANNOTATION_IDLE_MS: i64 = 15 * crate::tray_summary::MINUTE_MS;
+pub(crate) const MIN_ANNOTATION_IDLE_MS: i64 = 15 * MINUTE_MS;
 /// 07 §1.3 keeps the completed idle prompt for ten minutes.
-const ANNOTATION_WINDOW_MS: i64 = 10 * crate::tray_summary::MINUTE_MS;
+const ANNOTATION_WINDOW_MS: i64 = 10 * MINUTE_MS;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum IdleAvailability {
@@ -74,7 +77,7 @@ pub(crate) struct IdlePeriod {
 }
 impl IdlePeriod {
     pub(crate) fn minutes(self) -> i64 {
-        (self.end_utc_ms - self.start_utc_ms) / crate::tray_summary::MINUTE_MS
+        (self.end_utc_ms - self.start_utc_ms) / MINUTE_MS
     }
 }
 #[derive(Debug)]

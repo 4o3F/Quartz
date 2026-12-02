@@ -9,7 +9,6 @@ use super::{
     schema::{annotations, categories},
     versions::BumpVersionError,
 };
-use crate::query::MAX_QUERY_RANGE_MS;
 use clipping::{Remainders, SplitIdentity};
 use diesel::{
     ExpressionMethods, JoinOnDsl, NullableExpressionMethods, OptionalExtension, QueryDsl,
@@ -18,6 +17,7 @@ use diesel::{
 use quartz_domain::{
     capture::{UtcInstant, limits::UTC_DAY_MS},
     facts::QueryRange,
+    time::MAX_QUERY_RANGE_MS,
 };
 use quartz_protocol::{
     Annotation, AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset,

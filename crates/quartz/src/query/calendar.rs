@@ -2,35 +2,8 @@
 
 use super::{RunQueryError, input::QueryRange};
 use jiff::{ToSpan, tz::TimeZone};
+pub(crate) use quartz_domain::calendar::DayStartOffset;
 use quartz_protocol::{CategoryDuration, CategoryRef, HourStack, LocalDate};
-
-/// Validated local-clock offset defining the start of a logical day (03 §1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct DayStartOffset(i64);
-impl DayStartOffset {
-    /// Missing settings use local midnight.
-    pub(crate) const MIDNIGHT: Self = Self(0);
-    /// 03 §1 limits the day start to local noon.
-    pub(crate) const MAX_MINUTES: i64 = 720;
-    pub(crate) const fn minutes(self) -> i64 {
-        self.0
-    }
-    fn span(self) -> jiff::Span {
-        self.0.minutes()
-    }
-}
-#[derive(Debug, snafu::Snafu)]
-#[snafu(display("day start offset must be between 0 and 720 minutes"))]
-pub(crate) struct ParseDayStartOffsetError;
-impl TryFrom<i64> for DayStartOffset {
-    type Error = ParseDayStartOffsetError;
-    fn try_from(minutes: i64) -> Result<Self, Self::Error> {
-        if !(Self::MIDNIGHT.minutes()..=Self::MAX_MINUTES).contains(&minutes) {
-            return Err(ParseDayStartOffsetError);
-        }
-        Ok(Self(minutes))
-    }
-}
 
 #[derive(Debug, Clone)]
 pub(crate) struct DayCalendar {
@@ -118,8 +91,13 @@ impl DayCalendar {
         offset: DayStartOffset,
         zone: TimeZone,
     ) -> Result<QueryRange, RunQueryError> {
-        let local_start = date.at(0, 0, 0, 0).checked_add(offset.span())?;
-        let local_end = date.tomorrow()?.at(0, 0, 0, 0).checked_add(offset.span())?;
+        let local_start = date
+            .at(0, 0, 0, 0)
+            .checked_add(offset.minutes().minutes())?;
+        let local_end = date
+            .tomorrow()?
+            .at(0, 0, 0, 0)
+            .checked_add(offset.minutes().minutes())?;
         Ok(QueryRange {
             start: local_start
                 .to_zoned_datetime(zone.clone())?
@@ -324,7 +302,6 @@ mod tests {
                 .expect("fall day"),
             end.as_millisecond()
         );
-        assert!(DayStartOffset::try_from(-1).is_err());
     }
     #[test]
     fn boundary_users_build_no_hour_stacks() {

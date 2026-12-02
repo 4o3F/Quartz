@@ -1,14 +1,13 @@
 //! Cached tray aggregates and localized presentation without database access.
 
 use crate::tray_tooltip::TOOLTIP_TEXT_UNITS;
+pub(crate) use quartz_domain::time::MINUTE_MS;
 use quartz_i18n::{Language, MessageArgument, MessageKey};
 use quartz_protocol::{
     ApplicationRank, BuiltinCategory, CategoryDuration, CategoryRef, DayMetrics, ForegroundState,
     QueryDayResponse,
 };
 
-/// Duration units shared by the tray's compact displays.
-pub(crate) const MINUTE_MS: i64 = 60 * 1000;
 const MINUTES_PER_HOUR: i64 = 60;
 /// 07 §1.3 keeps the four leading categories in the compact menu.
 const TOP_CATEGORY_COUNT: usize = 4;

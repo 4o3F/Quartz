@@ -1,8 +1,10 @@
 //! Typed JSON access to configuration and persisted scheduler deadlines.
 use super::{Store, schema::settings, versions::BumpVersionError};
-use crate::query::calendar::DayStartOffset;
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl, SqliteConnection};
-use quartz_domain::capture::{SchedulerKind, UtcInstant};
+use quartz_domain::{
+    calendar::DayStartOffset,
+    capture::{SchedulerKind, UtcInstant},
+};
 use quartz_protocol::{
     FirstDayOfWeekSetting, HourCycleSetting, PrewarmEnabled, PrewarmOnBattery, PrewarmSettings,
     ResidentEnabled, ResidentSettings, SettingsSetRequest, TitleRetention, UiLanguageSetting,

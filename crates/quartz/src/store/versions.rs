@@ -9,7 +9,10 @@ use super::{
     settings::Settings,
 };
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl, SelectableHelper};
-use quartz_domain::{capture::limits::UTC_DAY_MS, facts::QueryRange};
+use quartz_domain::{
+    calendar::DayStartOffset, capture::limits::UTC_DAY_MS, facts::QueryRange,
+    time::MAX_QUERY_RANGE_MS,
+};
 use std::{collections::BTreeMap, ops::RangeInclusive};
 
 #[cfg(test)]
@@ -99,7 +102,7 @@ pub(crate) struct StoredVersions {
 }
 #[derive(Debug, Clone)]
 pub(crate) struct QuerySettings {
-    pub day_start_offset: crate::query::calendar::DayStartOffset,
+    pub day_start_offset: DayStartOffset,
     pub metadata_version: i64,
     pub stats_policy_version: i64,
 }
@@ -204,7 +207,7 @@ impl TxEffects {
             if range
                 .end
                 .checked_sub(range.start)
-                .is_none_or(|duration| duration > crate::query::MAX_QUERY_RANGE_MS)
+                .is_none_or(|duration| duration > MAX_QUERY_RANGE_MS)
             {
                 return Err(BumpVersionError::InvalidRange);
             }
@@ -523,7 +526,7 @@ mod tests {
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
         let range = QueryRange {
             start: -1,
-            end: crate::query::MAX_QUERY_RANGE_MS + UTC_DAY_MS,
+            end: MAX_QUERY_RANGE_MS + UTC_DAY_MS,
         };
         let days = UtcDays::covering(range);
         for source in [
@@ -569,7 +572,7 @@ mod tests {
     fn annotation_work_across_day_bumps_rolls_back_the_transaction() {
         let directory = tempfile::tempdir().expect("isolated annotation work");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
-        let days_per_call = crate::query::MAX_QUERY_RANGE_MS / UTC_DAY_MS;
+        let days_per_call = MAX_QUERY_RANGE_MS / UTC_DAY_MS;
         let calls = super::super::annotations::MAX_ANNOTATION_DAY_WRITES / days_per_call + 1;
         let mut successful_calls = 0;
         let result = store.write::<_, BumpVersionError>(|tx| {
@@ -580,7 +583,7 @@ mod tests {
                     DataSource::Annotations,
                     QueryRange {
                         start: 0,
-                        end: crate::query::MAX_QUERY_RANGE_MS,
+                        end: MAX_QUERY_RANGE_MS,
                     },
                 )?;
                 successful_calls += 1;
