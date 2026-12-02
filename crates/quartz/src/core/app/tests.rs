@@ -2125,7 +2125,7 @@ fn io_write_replies_publish_committed_versions_and_rollback_keeps_versions() {
         versions: runtime.workers.versions.clone(),
         status: status.subscribe(),
         browser_streams: status.browser_streams(),
-        browser: crate::ipc::browser::BrowserCapturePort::noop(),
+        browser: crate::core::app::browser_input::BrowserCapturePort::noop(),
         browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
         ui: Arc::new(|_| Ok(())),
     };
@@ -2314,7 +2314,7 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
         versions: runtime.workers.versions.clone(),
         status: status.subscribe(),
         browser_streams: status.browser_streams(),
-        browser: crate::ipc::browser::BrowserCapturePort::noop(),
+        browser: crate::core::app::browser_input::BrowserCapturePort::noop(),
         browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
         ui: Arc::new(|_| Ok(())),
     };
@@ -2386,7 +2386,7 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         versions: runtime.workers.versions.clone(),
         status: status.subscribe(),
         browser_streams: status.browser_streams(),
-        browser: crate::ipc::browser::BrowserCapturePort::noop(),
+        browser: crate::core::app::browser_input::BrowserCapturePort::noop(),
         browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
         ui: Arc::new(|_| Ok(())),
     };
@@ -2629,7 +2629,7 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         versions: runtime.workers.versions.clone(),
         status: status.subscribe(),
         browser_streams: status.browser_streams(),
-        browser: crate::ipc::browser::BrowserCapturePort::noop(),
+        browser: crate::core::app::browser_input::BrowserCapturePort::noop(),
         browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
         ui: Arc::clone(&channel.port),
     };
@@ -2760,7 +2760,7 @@ fn timed_ipc_admits_typed_capture_events_and_reports_busy_and_invalid_deadlines(
         versions: runtime.workers.versions.clone(),
         status: status.subscribe(),
         browser_streams: status.browser_streams(),
-        browser: crate::ipc::browser::BrowserCapturePort::noop(),
+        browser: crate::core::app::browser_input::BrowserCapturePort::noop(),
         browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
         ui: Arc::new(|_| Ok(())),
     };
@@ -3217,7 +3217,7 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         versions: runtime.workers.versions.clone(),
         status: status.subscribe(),
         browser_streams: status.browser_streams(),
-        browser: crate::ipc::browser::BrowserCapturePort::noop(),
+        browser: crate::core::app::browser_input::BrowserCapturePort::noop(),
         browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
         ui: Arc::clone(&channel.port),
     };
@@ -3459,8 +3459,8 @@ impl BrowserTestClient {
 
 #[test]
 fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_enqueues_close() {
+    use crate::core::app::browser_input::{BrowserInput, BrowserStreamKey};
     use crate::core::app::{CaptureSender, MainCommand, Observation};
-    use crate::ipc::browser::{BrowserInput, BrowserStreamKey};
     use quartz_protocol::{
         Envelope, ErrorKind, Op, ProtocolError, ResponseOutcome, Role, Uuid,
         browser::BrowserKind,
@@ -3676,8 +3676,8 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
 
 #[test]
 fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
+    use crate::core::app::browser_input::{BrowserInput, BrowserStreamKey};
     use crate::core::app::{CaptureSender, MainCommand, Observation};
-    use crate::ipc::browser::{BrowserInput, BrowserStreamKey};
     use quartz_protocol::{
         Op, Role, Uuid,
         browser::BrowserKind,
@@ -3814,7 +3814,7 @@ fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
 
 #[test]
 fn browser_state_and_matching_foreground_persist_web_interval_end_to_end() {
-    use crate::ipc::browser::BrowserStreamKey as WireStreamKey;
+    use crate::core::app::browser_input::BrowserStreamKey as WireStreamKey;
     use quartz_protocol as wire;
 
     let directory = tempfile::tempdir().expect("isolated browser runtime");

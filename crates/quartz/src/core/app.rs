@@ -1,6 +1,7 @@
 //! Core assembly, worker loops, and ordered shutdown through injected platform ports.
 
 pub(crate) mod annotation;
+pub(crate) mod browser_input;
 mod capture_loop;
 mod database;
 mod database_loop;
@@ -16,6 +17,7 @@ mod timed;
 mod workers;
 use crate::persistence::PersistenceState;
 use crate::rules::registry::{RegistryResult, RunRegistryCommandError};
+use browser_input::{BrowserCapturePort, BrowserInput, BrowserStreamClosed};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use quartz_domain::{
     capture::{CaptureEffect, CaptureEvent, CaptureState, RunEndReason, Timestamp},
@@ -57,7 +59,7 @@ pub(crate) struct ObservedEvent {
 pub(crate) enum Observation {
     Event(ObservedEvent),
     Foreground(crate::core::foreground::Snapshot),
-    Browser(crate::ipc::browser::BrowserInput),
+    Browser(BrowserInput),
 }
 impl From<ObservedEvent> for Observation {
     fn from(event: ObservedEvent) -> Self {
@@ -650,10 +652,7 @@ impl CaptureSender {
                 })
             })
     }
-    fn admit_browser(
-        &self,
-        input: crate::ipc::browser::BrowserInput,
-    ) -> Result<(), quartz_protocol::ProtocolError> {
+    fn admit_browser(&self, input: BrowserInput) -> Result<(), quartz_protocol::ProtocolError> {
         if self.is_stopped() {
             return Err(quartz_protocol::ProtocolError::new(
                 quartz_protocol::ErrorKind::Busy,
@@ -671,17 +670,17 @@ impl CaptureSender {
     pub(crate) fn browser_port(
         &self,
         clock: Arc<dyn crate::core::sources::ClockReader>,
-    ) -> crate::ipc::browser::BrowserCapturePort {
+    ) -> BrowserCapturePort {
         let state_sender = self.clone();
         let state_clock = Arc::clone(&clock);
         let close_sender = self.clone();
-        crate::ipc::browser::BrowserCapturePort::new(
+        BrowserCapturePort::new(
             move |stream_id, key, state| {
                 let at = state_clock.read().map_err(|error| {
                     tracing::warn!(%error, "could not sample browser state clock");
                     quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)
                 })?;
-                state_sender.admit_browser(crate::ipc::browser::BrowserInput::State {
+                state_sender.admit_browser(BrowserInput::State {
                     stream_id,
                     key,
                     at,
@@ -697,9 +696,7 @@ impl CaptureSender {
                     }
                 };
                 if let Err(error) = close_sender.send(Observation::Browser(
-                    crate::ipc::browser::BrowserInput::StreamClosed(
-                        crate::ipc::browser::BrowserStreamClosed { stream_id, key, at },
-                    ),
+                    BrowserInput::StreamClosed(BrowserStreamClosed { stream_id, key, at }),
                 )) {
                     tracing::debug!(%error, "could not enqueue browser stream close");
                 }

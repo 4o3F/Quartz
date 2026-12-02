@@ -1,5 +1,6 @@
 //! Capture work units and nonblocking submission to the shared command budget.
 
+use super::browser_input::BrowserInput;
 use super::timed::PublishTimedPolicies;
 use super::{
     DatabaseCommand, Feedback, MainCommand, MainPort, Observation, ObservedEvent,
@@ -281,14 +282,12 @@ impl CaptureLoop {
                 {
                     self.pending_control = Some(event);
                 }
-                Observation::Browser(
-                    input @ crate::ipc::browser::BrowserInput::StreamClosed(_),
-                ) => {
+                Observation::Browser(input @ BrowserInput::StreamClosed(_)) => {
                     self.pending_control = Some(browser_observation(input));
                 }
                 Observation::Event(_)
                 | Observation::Foreground(_)
-                | Observation::Browser(crate::ipc::browser::BrowserInput::State { .. }) => {}
+                | Observation::Browser(BrowserInput::State { .. }) => {}
             }
             self.discard_observations();
             self.step(
@@ -371,9 +370,7 @@ impl CaptureLoop {
                 {
                     self.pending_control = Some(event);
                 }
-                Ok(Observation::Browser(
-                    input @ crate::ipc::browser::BrowserInput::StreamClosed(_),
-                )) => {
+                Ok(Observation::Browser(input @ BrowserInput::StreamClosed(_))) => {
                     self.pending_control = Some(browser_observation(input));
                 }
                 Ok(_) | Err(_) => {}
@@ -643,9 +640,9 @@ impl CaptureLoop {
     }
 }
 
-fn browser_observation(input: crate::ipc::browser::BrowserInput) -> ObservedEvent {
+fn browser_observation(input: BrowserInput) -> ObservedEvent {
     match input {
-        crate::ipc::browser::BrowserInput::State {
+        BrowserInput::State {
             stream_id,
             key,
             at,
@@ -657,7 +654,7 @@ fn browser_observation(input: crate::ipc::browser::BrowserInput) -> ObservedEven
                 snapshot: browser_snapshot(state),
             },
         },
-        crate::ipc::browser::BrowserInput::StreamClosed(closed) => ObservedEvent {
+        BrowserInput::StreamClosed(closed) => ObservedEvent {
             at: closed.at,
             event: CaptureEvent::BrowserStreamClosed {
                 stream: browser_stream_ref(closed.stream_id, closed.key.browser),
@@ -1342,7 +1339,7 @@ mod tests {
 
     #[test]
     fn browser_state_and_stream_closed_step_core_in_arrival_order() {
-        use crate::ipc::browser::{
+        use crate::core::app::browser_input::{
             BrowserInput, BrowserStreamClosed, BrowserStreamKey as WireStreamKey,
         };
         use crate::store::browser::BrowserStreamRowId;
