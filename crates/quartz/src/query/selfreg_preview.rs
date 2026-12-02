@@ -1,14 +1,10 @@
 use super::{
     RunQueryError,
     classification::{Classifier, QueryCategoryRef},
-    input::QueryRange,
+    input::{InputRow, QueryRange},
     pipeline::{Activity, DerivedSegments, Pipeline, QUERY_BATCH_ROWS},
 };
-use crate::store::{
-    ReadOnlyStore,
-    query::{ReadSnapshot, WebInterval},
-    selfreg::TaskWindow,
-};
+use crate::store::{ReadOnlyStore, query::ReadSnapshot, selfreg::TaskWindow};
 use quartz_domain::rules::registry::RuleSnapshot;
 use quartz_domain::{
     rules::{
@@ -39,7 +35,6 @@ pub(crate) struct Job {
     input: Input,
     compiled: Option<CompiledRules>,
     stage: Stage,
-    web: BTreeMap<i64, Vec<WebInterval>>,
     scan: QueryRange,
     applications: BTreeMap<String, wire::PrecedentEntitySummary>,
     domains: BTreeMap<String, wire::PrecedentEntitySummary>,
@@ -119,7 +114,6 @@ impl Job {
             input,
             compiled,
             stage,
-            web: BTreeMap::new(),
             scan,
             applications: Default::default(),
             domains: Default::default(),
@@ -152,10 +146,11 @@ impl Job {
                     self.stage = Stage::Web(pipeline);
                 }
             },
-            Stage::Web(pipeline) => match self.snapshot.read_web_batch(self.scan)? {
+            Stage::Web(mut pipeline) => match self.snapshot.read_web_batch(self.scan)? {
                 Some(rows) => {
-                    for row in rows {
-                        self.web.entry(row.interval_id.0).or_default().push(row);
+                    let rows = rows.into_iter().map(InputRow::Web).collect();
+                    for row in pipeline.classify_rows(rows) {
+                        pipeline.ingest_classified(row)?;
                     }
                     self.stage = Stage::Web(pipeline);
                 }
@@ -189,7 +184,6 @@ impl Job {
                         end: next_day(self.scan.end, self.input.range.end),
                     };
                     self.snapshot.restart_scan();
-                    self.web.clear();
                     self.stage = Stage::Read(Box::new(Pipeline::new(
                         self.scan,
                         derived.facts.into_classifier(),
@@ -250,16 +244,17 @@ impl Job {
                 .or_else(|| a.aumid.clone())
                 .unwrap_or_else(|| a.id.0.to_string())
         });
-        let rows: Vec<_> = segment
-            .interval_id
-            .and_then(|id| self.web.get(&id.0))
-            .into_iter()
-            .flatten()
-            .filter(|row| {
-                row.start_utc_ms < segment.span.end_utc_ms
-                    && row.end_utc_ms > segment.span.start_utc_ms
-            })
-            .collect();
+        let domain = facts
+            .domain(segment)
+            .map(quartz_domain::domain_name::DomainName::as_ascii);
+        let evaluation = compiled.evaluate(&base);
+        let Some(outcome) = evaluation.rules.first() else {
+            return Err(RunQueryError::InvalidRuleEntry);
+        };
+        let selected = match mode {
+            rules::MatchMode::All => outcome.conditions.iter().all(|c| c.present && c.matched),
+            rules::MatchMode::Any => outcome.conditions.iter().any(|c| c.present && c.matched),
+        };
         for window in &self.input.windows {
             let start = window.start.max(segment.span.start_utc_ms);
             let end = window.end.min(segment.span.end_utc_ms);
@@ -277,51 +272,25 @@ impl Job {
                 self.input.response.missing_facts += 1;
                 continue;
             }
-            let mut boundaries = BTreeSet::from([start, end]);
-            if start < self.input.range.start && self.input.range.start < end {
-                boundaries.insert(self.input.range.start);
-            }
-            for row in &rows {
-                let a = row.start_utc_ms.max(start);
-                let b = row.end_utc_ms.min(end);
-                if a < b {
-                    boundaries.insert(a);
-                    boundaries.insert(b);
+            if !selected {
+                if outcome.conditions.iter().any(|c| !c.present) {
+                    self.input.response.missing_facts += 1;
                 }
+                continue;
             }
-            let boundaries: Vec<_> = boundaries.into_iter().collect();
-            for pair in boundaries.windows(2) {
-                let range = QueryRange {
-                    start: pair[0],
-                    end: pair[1],
-                };
-                let mut fields = base.clone();
-                let domain = rows
-                    .iter()
-                    .find(|row| row.start_utc_ms <= range.start && row.end_utc_ms >= range.end)
-                    .map(|row| row.domain.as_str());
-                fields.domain = domain
-                    .map(quartz_domain::domain_name::DomainName::parse)
-                    .transpose()
-                    .map_err(|_| RunQueryError::InvalidRuleEntry)?;
-                let evaluation = compiled.evaluate(&fields);
-                let Some(outcome) = evaluation.rules.first() else {
-                    return Err(RunQueryError::InvalidRuleEntry);
-                };
-                let selected = match mode {
-                    rules::MatchMode::All => {
-                        outcome.conditions.iter().all(|c| c.present && c.matched)
-                    }
-                    rules::MatchMode::Any => {
-                        outcome.conditions.iter().any(|c| c.present && c.matched)
-                    }
-                };
-                if !selected {
-                    if outcome.conditions.iter().any(|c| !c.present) {
-                        self.input.response.missing_facts += 1;
-                    }
-                    continue;
-                }
+            for range in [
+                QueryRange {
+                    start,
+                    end: end.min(self.input.range.start),
+                },
+                QueryRange {
+                    start: start.max(self.input.range.start),
+                    end,
+                },
+            ]
+            .into_iter()
+            .filter(|range| range.start < range.end)
+            {
                 let duration_ms: u64 = segment
                     .duration_within(range)
                     .try_into()
@@ -350,7 +319,7 @@ impl Job {
                         duration_ms,
                         when,
                         EntityKind::Application,
-                        &fields,
+                        &base,
                     );
                 }
                 if let Some(domain) = domain {
@@ -360,7 +329,7 @@ impl Job {
                         duration_ms,
                         when,
                         EntityKind::Domain,
-                        &fields,
+                        &base,
                     );
                 }
                 if self.input.response.samples.len() < 50 {

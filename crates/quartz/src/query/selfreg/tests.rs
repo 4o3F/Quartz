@@ -176,7 +176,9 @@ fn evaluate(day: &Day, rows: Vec<InputRow>, rules: Arc<RuleSnapshot>) -> Suggest
             uncertainty(segment).map(|reason| (segment.span.start_utc_ms, reason))
         })
         .min_by_key(|(at, _)| *at);
-    let mut check = Accumulator::new(request(), day, &rules, first, unknown).expect("check");
+    let request = request();
+    let specification = compile(&request.check, &rules).expect("compile check");
+    let mut check = Accumulator::new(request, day, specification, first, unknown).expect("check");
     for segment in &derived.segments {
         check.push(segment, &derived.facts).expect("push");
     }
@@ -427,10 +429,16 @@ fn run_job(
     fixture: &mut crate::store::query::test_support::QueryFixture,
     rules: Arc<RuleSnapshot>,
 ) -> Vec<Suggestion> {
+    run_job_requests(fixture, rules, vec![request()])
+}
+fn run_job_requests(
+    fixture: &mut crate::store::query::test_support::QueryFixture,
+    rules: Arc<RuleSnapshot>,
+    requests: Vec<PolicyCheck>,
+) -> Vec<Suggestion> {
     let (day, zone) = fixture_day(fixture);
     let mut reader = fixture.store.take_query_reader();
-    let mut job =
-        PolicyCheckJob::start(&mut reader, day, zone, rules, vec![request()]).expect("start");
+    let mut job = PolicyCheckJob::start(&mut reader, day, zone, rules, requests).expect("start");
     let mut turns = 0;
     let results = loop {
         turns += 1;
@@ -661,7 +669,8 @@ fn missing_rule_revision_and_anchor_beyond_day_remain_unknown() {
     );
     let mut missing = request();
     missing.check.version = 99;
-    let result = Accumulator::new(missing, &day, &rules, None, None)
+    let specification = compile(&missing.check, &rules).expect("compile missing revision");
+    let result = Accumulator::new(missing, &day, specification, None, None)
         .expect("missing revision")
         .finish(&day);
     assert_eq!(result.result, SettlementResult::Pending);
@@ -673,4 +682,130 @@ fn missing_rule_revision_and_anchor_beyond_day_remain_unknown() {
     );
     assert_eq!(result.result, SettlementResult::Pending);
     assert!(result.unknown.contains(&UnknownReason::OutsideLogicalDay));
+}
+
+fn website_job_rules(
+    fixture: &mut crate::store::query::test_support::QueryFixture,
+    condition: &str,
+    classify_by_domain: bool,
+) -> Arc<RuleSnapshot> {
+    let now = quartz_domain::capture::UtcInstant::try_from(0).expect("UTC");
+    let mut registry =
+        crate::rules::registry::RegistryShell::open(&mut fixture.store, now).expect("registry");
+    let mut sources = vec![(
+        "user.check",
+        format!(
+            "format='quartz-rules/1'\n[set]\nkey='user.check'\nkind='policy_check'\nname='Check'\n[[rule]]\nid='one'\nlabel='Website check'\npredicate={{kind='duration_limit',start='00:00',end='23:59',max_duration_ms=0}}\nwhen=[{condition}]\n"
+        ),
+    )];
+    if classify_by_domain {
+        sources.push(("user.website", "format='quartz-rules/1'\n[set]\nkey='user.website'\nkind='classification'\nname='Website'\n[[rule]]\nid='github'\nlabel='GitHub'\ncategory='builtin:learning'\nwhen=[{field='web.domain',op='domain_suffix',value='github.com'}]\n".to_owned()));
+    }
+    for (key, text) in sources {
+        registry
+            .run(
+                &mut fixture.store,
+                now,
+                rules::registry::RegistryCommand::Apply {
+                    key: key.parse().expect("key"),
+                    file: "website.toml".into(),
+                    text,
+                    base_version: 0,
+                },
+            )
+            .expect("install rule");
+    }
+    registry.snapshots().load()
+}
+
+#[test]
+fn website_policy_category_and_tendency_use_final_annotation_classification() {
+    use crate::store::query::test_support::{QueryFixture, WebIntervalEnd};
+    for condition in [
+        "{field='category',op='equals',value='builtin:learning'}",
+        "{field='category.tendency',op='equals',value='focus'}",
+    ] {
+        let mut fixture = QueryFixture::new(1);
+        fixture.fill_policy_inactive_tail();
+        fixture.insert_web_interval(
+            1,
+            1,
+            0,
+            WebIntervalEnd::Closed(600),
+            Some("docs.github.com"),
+        );
+        fixture.insert_web_interval(
+            1,
+            1,
+            600,
+            WebIntervalEnd::Closed(1_000),
+            Some("other.example"),
+        );
+        let rules = website_job_rules(&mut fixture, condition, true);
+        let first = run_job(&mut fixture, rules.clone());
+        assert_eq!(first[0].result, SettlementResult::Unsatisfied);
+        assert_eq!(first[0].evidence.duration_ms, 600);
+        assert!(first[0].unknown.is_empty());
+        fixture.annotate(
+            1,
+            quartz_protocol::AnnotationKind::CategoryOverride,
+            100,
+            500,
+            Some(quartz_protocol::BuiltinCategory::Entertainment),
+        );
+        let after = run_job(&mut fixture, rules);
+        assert_eq!(after[0].result, SettlementResult::Unsatisfied);
+        assert_eq!(after[0].evidence.duration_ms, 200);
+        assert!(after[0].unknown.is_empty());
+    }
+}
+
+#[test]
+fn website_policy_conditions_read_web_without_classification_dependencies() {
+    use crate::store::query::test_support::{QueryFixture, WebIntervalEnd};
+    let mut fixture = QueryFixture::new(1);
+    fixture.fill_policy_inactive_tail();
+    fixture.insert_web_interval(1, 1, 0, WebIntervalEnd::Closed(600), Some("github.com"));
+    fixture.insert_web_interval(
+        1,
+        1,
+        600,
+        WebIntervalEnd::Closed(1_000),
+        Some("other.example"),
+    );
+    let rules = website_job_rules(
+        &mut fixture,
+        "{field='web.domain',op='domain_suffix',value='github.com'}",
+        false,
+    );
+    assert!(
+        !rules
+            .classification()
+            .fields()
+            .any(|field| field == Field::Domain)
+    );
+    let mut missing = request();
+    missing.check.version = 99;
+    let results = run_job_requests(&mut fixture, rules, vec![missing, request()]);
+    assert_eq!(results[0].result, SettlementResult::Pending);
+    assert_eq!(results[0].unknown, vec![UnknownReason::MissingRule]);
+    assert_eq!(results[1].result, SettlementResult::Unsatisfied);
+    assert_eq!(results[1].evidence.duration_ms, 600);
+    assert!(results[1].unknown.is_empty());
+}
+
+#[test]
+fn website_policy_missing_web_remains_unknown() {
+    use crate::store::query::test_support::QueryFixture;
+    let mut fixture = QueryFixture::new(1);
+    fixture.fill_policy_inactive_tail();
+    let rules = website_job_rules(
+        &mut fixture,
+        "{field='web.domain',op='domain_suffix',value='github.com'}",
+        false,
+    );
+    let results = run_job(&mut fixture, rules);
+    assert_eq!(results[0].result, SettlementResult::Pending);
+    assert_eq!(results[0].evidence.duration_ms, 0);
+    assert_eq!(results[0].unknown, vec![UnknownReason::HiddenFields]);
 }

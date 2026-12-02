@@ -73,6 +73,15 @@ fn condition(field: Field, op: Operator, value: &str) -> rules::Condition {
         negate: false,
     }
 }
+fn install_website_classification(fixture: &mut QueryFixture) {
+    let now = quartz_domain::capture::UtcInstant::try_from(0).expect("UTC");
+    let mut registry =
+        crate::rules::registry::RegistryShell::open(&mut fixture.store, now).expect("registry");
+    registry.run(&mut fixture.store, now, rules::registry::RegistryCommand::Apply {
+        key: "user.website".parse().expect("key"), file: "website.toml".into(), base_version: 0,
+        text: "format='quartz-rules/1'\n[set]\nkey='user.website'\nkind='classification'\nname='Website'\n[[rule]]\nid='allowed'\nlabel='Allowed site'\ncategory='builtin:learning'\nwhen=[{field='web.domain',op='domain_suffix',value='allowed.example'}]\n".into(),
+    }).expect("website classification");
+}
 #[test]
 fn preview_clips_to_task_windows_and_never_returns_titles() {
     let mut fixture = QueryFixture::new(8);
@@ -157,6 +166,44 @@ fn domain_conditions_use_linked_web_pieces_and_mark_unmentioned_applications() {
             .iter()
             .all(|e| !e.explicitly_mentioned)
     );
+    install_website_classification(&mut fixture);
+    let conditions = vec![condition(
+        Field::Category,
+        Operator::Equals,
+        &quartz_domain::categories::BuiltinCategory::Learning
+            .uuid()
+            .0,
+    )];
+    let prepared = input(
+        &mut fixture,
+        conditions.clone(),
+        vec![TaskWindow {
+            start: start + 100,
+            end: start + 900,
+            task: "task".into(),
+        }],
+    );
+    let response = run(&mut fixture, prepared);
+    assert_eq!(response.matched_duration_ms, 400);
+    assert_eq!(response.domains, vec!["allowed.example"]);
+    assert!(!response.domain_summaries[0].explicitly_mentioned);
+    fixture.annotate(
+        1,
+        wire::AnnotationKind::CategoryOverride,
+        200,
+        400,
+        Some(wire::BuiltinCategory::Entertainment),
+    );
+    let prepared = input(
+        &mut fixture,
+        conditions,
+        vec![TaskWindow {
+            start: start + 100,
+            end: start + 900,
+            task: "task".into(),
+        }],
+    );
+    assert_eq!(run(&mut fixture, prepared).matched_duration_ms, 200);
 }
 #[test]
 fn deleted_or_private_facts_are_counted_as_missing() {
@@ -293,4 +340,146 @@ fn preview_counts_session_usage_before_the_visible_preview_start() {
     let result = run(&mut fixture, prepared);
     assert_eq!(result.matched_duration_ms, 1000);
     assert_eq!(result.capped_duration_ms, 3000);
+}
+
+#[test]
+fn adjacent_web_pieces_preserve_caps_task_windows_and_visible_range() {
+    for (continuous, cumulative, visible, expected, capped) in [
+        (Some(500), None, 0, 500, 300),
+        (None, Some(700), 0, 700, 100),
+        (Some(500), Some(700), 0, 500, 300),
+        (None, Some(700), 600, 200, 100),
+        (Some(500), None, 600, 0, 300),
+    ] {
+        for split in [false, true] {
+            let mut fixture = QueryFixture::new(1);
+            let start = fixture.start;
+            let pieces = if split {
+                vec![(0, 400), (400, 800), (800, 1_000)]
+            } else {
+                vec![(0, 1_000)]
+            };
+            for (a, b) in pieces {
+                fixture.insert_web_interval(
+                    1,
+                    1,
+                    a,
+                    WebIntervalEnd::Closed(b),
+                    Some("allowed.example"),
+                );
+            }
+            let mut prepared = input(
+                &mut fixture,
+                vec![condition(
+                    Field::Domain,
+                    Operator::DomainSuffix,
+                    "allowed.example",
+                )],
+                vec![TaskWindow {
+                    start: start + 100,
+                    end: start + 900,
+                    task: "one".into(),
+                }],
+            );
+            prepared.range.start = start + visible;
+            if let RuleBody::Precedent { caps, .. } =
+                &mut prepared.rule.as_mut().expect("rule").body
+            {
+                *caps = Some(rules::PrecedentCaps {
+                    continuous_ms: continuous.and_then(std::num::NonZeroU64::new),
+                    cumulative_ms: cumulative.and_then(std::num::NonZeroU64::new),
+                });
+            }
+            let result = run(&mut fixture, prepared);
+            assert_eq!(result.matched_duration_ms, expected);
+            assert_eq!(result.capped_duration_ms, capped);
+            assert_eq!(
+                result
+                    .samples
+                    .iter()
+                    .map(|sample| sample.duration_ms)
+                    .sum::<u64>(),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
+fn conflicting_missing_and_special_web_pieces_have_no_domain_match() {
+    for kind in ["conflict", "gap", "special", "missing"] {
+        let mut fixture = QueryFixture::new(1);
+        let start = fixture.start;
+        match kind {
+            "conflict" => {
+                fixture.insert_web_interval(
+                    1,
+                    1,
+                    0,
+                    WebIntervalEnd::Closed(1_000),
+                    Some("allowed.example"),
+                );
+                fixture.insert_web_interval(
+                    1,
+                    1,
+                    400,
+                    WebIntervalEnd::Closed(600),
+                    Some("allowed.example"),
+                );
+            }
+            "gap" => {
+                fixture.insert_web_interval(
+                    1,
+                    1,
+                    0,
+                    WebIntervalEnd::Closed(400),
+                    Some("allowed.example"),
+                );
+                fixture.insert_web_interval(
+                    1,
+                    1,
+                    600,
+                    WebIntervalEnd::Closed(1_000),
+                    Some("allowed.example"),
+                );
+            }
+            "special" => fixture.insert_web_interval(
+                1,
+                1,
+                0,
+                WebIntervalEnd::Closed(1_000),
+                Some("(internal)"),
+            ),
+            _ => {}
+        }
+        let prepared = input(
+            &mut fixture,
+            vec![condition(
+                Field::Domain,
+                Operator::DomainSuffix,
+                "allowed.example",
+            )],
+            vec![TaskWindow {
+                start,
+                end: start + 1_000,
+                task: "one".into(),
+            }],
+        );
+        let response = run(&mut fixture, prepared);
+        assert_eq!(
+            response.matched_duration_ms,
+            if matches!(kind, "conflict" | "gap") {
+                800
+            } else {
+                0
+            }
+        );
+        assert!(response.missing_facts > 0);
+        assert!(
+            response
+                .domains
+                .iter()
+                .all(|domain| domain == "allowed.example")
+        );
+    }
 }

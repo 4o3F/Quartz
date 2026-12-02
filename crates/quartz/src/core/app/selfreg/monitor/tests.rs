@@ -145,6 +145,125 @@ fn recovery_within_grace_cancels_the_only_deadline() {
 }
 
 #[test]
+fn realtime_and_historical_domain_classification_agree_for_retained_fields() {
+    use crate::query::{
+        classification::Classifier,
+        input::{InputRow, QueryRange},
+        pipeline::{Pipeline, TimelineProjection},
+    };
+    use quartz_domain::{
+        categories::{Category, CategoryId, CategoryUuid},
+        facts,
+    };
+    let source = classification().replace(
+        "field='app.exe_name',op='equals',value='game.exe'",
+        "field='web.domain',op='domain_suffix',value='github.com'",
+    );
+    for domain in [Some("DOCS.GITHUB.COM."), Some("evilgithub.com"), None] {
+        for level in [facts::CaptureLevel::Full, facts::CaptureLevel::TitleHidden] {
+            let mut plan = plan();
+            plan.rules = rules(&[&source]);
+            let rules = plan.rules.clone();
+            let mut realtime = input("browser.exe");
+            let fields = realtime.fields.as_mut().expect("retained fields");
+            if level == facts::CaptureLevel::TitleHidden {
+                fields.text.remove(&Field::RawTitle);
+            }
+            fields.domain = domain
+                .map(|value| quartz_domain::domain_name::DomainName::parse(value).expect("domain"));
+            let realtime_category = rules
+                .classification()
+                .classify(fields)
+                .map(|result| result.category);
+            let mut pipeline = Pipeline::new(
+                QueryRange {
+                    start: 0,
+                    end: 1_000,
+                },
+                Classifier::new(
+                    rules,
+                    vec![Category {
+                        id: CategoryId(1),
+                        uuid: CategoryUuid(CATEGORY.into()),
+                        builtin_key: None,
+                        name: Some("Distraction".into()),
+                        color: "cat.1".parse().expect("color"),
+                        tendency: CategoryTendency::Distraction,
+                    }],
+                ),
+            );
+            let foreground = facts::Foreground::new(
+                facts::FactSpan {
+                    id: facts::FactId(7),
+                    segment: facts::ClockSegmentId(1),
+                    start_utc_ms: 0,
+                    end_utc_ms: 1_000,
+                    start_mono_ms: 0,
+                    end_mono_ms: 1_000,
+                },
+                facts::ForegroundKind::Window,
+                level,
+                facts::ForegroundContent {
+                    app: Some(Arc::new(facts::ApplicationRef {
+                        id: facts::ApplicationId(1),
+                        identity_key: "exe:browser.exe".into(),
+                        exe_name: Some("browser.exe".into()),
+                        display_name: "Browser".into(),
+                        aumid: None,
+                    })),
+                    title: Some("PRIVATE TITLE".into()),
+                    ..Default::default()
+                },
+            );
+            pipeline
+                .ingest(InputRow::Clock(facts::ClockSegment {
+                    id: facts::ClockSegmentId(1),
+                    start_utc_ms: 0,
+                    end_utc_ms: 1_000,
+                    start_mono_ms: 0,
+                    end_mono_ms: 1_000,
+                }))
+                .expect("clock");
+            pipeline
+                .ingest(InputRow::Foreground(foreground))
+                .expect("foreground");
+            if let Some(domain) = domain {
+                pipeline
+                    .ingest(InputRow::Web(crate::store::query::WebInterval {
+                        interval_id: facts::FactId(7),
+                        start_utc_ms: 0,
+                        end_utc_ms: 1_000,
+                        domain: domain.into(),
+                    }))
+                    .expect("web");
+            }
+            pipeline.finish_input();
+            while !pipeline.advance() {}
+            let historical = pipeline.into_segments();
+            let projected = TimelineProjection::project(
+                &historical.segments[0],
+                &historical.facts,
+                quartz_protocol::TimelineDetail::Raw,
+            );
+            let historical_category = match projected.category {
+                quartz_protocol::CategoryRef::Classified { category } => {
+                    Some(CategoryUuid(category.uuid.0.clone()))
+                }
+                quartz_protocol::CategoryRef::Unclassified => None,
+            };
+            assert_eq!(realtime_category, historical_category);
+            let mut deadlines = AppDeadlines::default();
+            let mut monitor = Monitor::new(plan, &mut deadlines);
+            observe(&mut monitor, realtime, 0, &mut deadlines);
+            assert_eq!(
+                deadlines.next(at(0)).expect("deadline").is_some(),
+                historical_category.is_some()
+            );
+        }
+    }
+}
+
+#[test]
 fn sustained_deviation_reports_once_with_only_fact_references() {
     let mut deadlines = AppDeadlines::default();
     let mut monitor = Monitor::new(plan(), &mut deadlines);

@@ -1,12 +1,16 @@
 use super::{
     RunQueryError,
     classification::{Classifier, QueryCategoryRef},
-    input::QueryRange,
+    input::{InputRow, QueryRange},
     pipeline::{
         Activity, DerivedSegment, DerivedSegments, Pipeline, QUERY_BATCH_ROWS, SegmentFacts,
     },
+    web::{WebPurpose, needs_web_rows},
 };
-use crate::store::{ReadOnlyStore, query::ReadSnapshot};
+use crate::store::{
+    ReadOnlyStore,
+    query::{ReadSnapshot, WebInterval},
+};
 use jiff::{
     civil::{Date, Time},
     tz::TimeZone,
@@ -157,6 +161,7 @@ impl Day {
 }
 
 type Specification = (PolicyPredicate, MatchMode, CompiledRules);
+type PreparedCheck = (PolicyCheck, Option<Specification>);
 
 fn compile(
     reference: &PolicyCheckRef,
@@ -325,11 +330,10 @@ impl Accumulator {
     fn new(
         request: PolicyCheck,
         day: &Day,
-        rules: &RuleSnapshot,
+        specification: Option<Specification>,
         first_active: Option<i64>,
         first_unknown: Option<(i64, UnknownReason)>,
     ) -> Result<Self, RunQueryError> {
-        let specification = compile(&request.check, rules)?;
         let mut value = Self {
             request,
             specification,
@@ -480,7 +484,7 @@ impl Accumulator {
 
 struct Analysis {
     derived: DerivedSegments,
-    requests: VecDeque<PolicyCheck>,
+    requests: VecDeque<PreparedCheck>,
     first_active: Option<i64>,
     first_unknown: Option<(i64, UnknownReason)>,
     cursor: usize,
@@ -489,6 +493,7 @@ struct Analysis {
 }
 enum Stage {
     Read(Box<Pipeline>),
+    ReadWeb(Box<Pipeline>),
     Sweep(Box<Pipeline>),
     Index(Box<Analysis>),
     Evaluate(Box<Analysis>),
@@ -497,8 +502,8 @@ enum Stage {
 pub(crate) struct PolicyCheckJob {
     snapshot: ReadSnapshot,
     day: Day,
-    rules: Arc<RuleSnapshot>,
-    requests: VecDeque<PolicyCheck>,
+    requests: VecDeque<PreparedCheck>,
+    read_web: bool,
     stage: Stage,
 }
 impl std::fmt::Debug for PolicyCheckJob {
@@ -518,6 +523,18 @@ impl PolicyCheckJob {
         requests: Vec<PolicyCheck>,
     ) -> Result<Self, RunQueryError> {
         let day = Day::new(day, zone)?;
+        let mut required_fields: BTreeSet<_> = rules.classification().fields().collect();
+        let requests: VecDeque<_> = requests
+            .into_iter()
+            .map(|request| {
+                let specification = compile(&request.check, &rules)?;
+                if let Some((_, _, compiled)) = &specification {
+                    required_fields.extend(compiled.fields());
+                }
+                Ok((request, specification))
+            })
+            .collect::<Result<_, RunQueryError>>()?;
+        let read_web = needs_web_rows(required_fields, WebPurpose::ClassificationOnly);
         let mut snapshot = reader
             .take()
             .ok_or(RunQueryError::ReaderUnavailable)?
@@ -534,8 +551,8 @@ impl PolicyCheckJob {
                     Classifier::new(rules.clone(), categories),
                 ))),
                 day,
-                rules,
-                requests: requests.into(),
+                requests,
+                read_web,
             }),
             Err(error) => {
                 *reader = Some(
@@ -558,11 +575,29 @@ impl PolicyCheckJob {
                     }
                     None => {
                         pipeline.finish_input();
-                        self.stage = Stage::Sweep(pipeline);
+                        self.stage = if self.read_web {
+                            Stage::ReadWeb(pipeline)
+                        } else {
+                            Stage::Sweep(pipeline)
+                        };
                         return Ok(None);
                     }
                 }
                 self.stage = Stage::Read(pipeline);
+            }
+            Stage::ReadWeb(mut pipeline) => {
+                let batch: Option<Vec<WebInterval>> =
+                    self.snapshot.read_web_batch(self.day.range)?;
+                match batch {
+                    Some(rows) => {
+                        let rows = rows.into_iter().map(InputRow::Web).collect();
+                        for row in pipeline.classify_rows(rows) {
+                            pipeline.ingest_classified(row)?;
+                        }
+                        self.stage = Stage::ReadWeb(pipeline);
+                    }
+                    None => self.stage = Stage::Sweep(pipeline),
+                }
             }
             Stage::Sweep(mut pipeline) => {
                 if pipeline.advance() {
@@ -608,13 +643,13 @@ impl PolicyCheckJob {
             }
             Stage::Evaluate(mut analysis) => {
                 if analysis.current.is_none() {
-                    let Some(request) = analysis.requests.pop_front() else {
+                    let Some((request, specification)) = analysis.requests.pop_front() else {
                         return Ok(Some(analysis.results));
                     };
                     analysis.current = Some(Accumulator::new(
                         request,
                         &self.day,
-                        &self.rules,
+                        specification,
                         analysis.first_active,
                         analysis.first_unknown,
                     )?);
