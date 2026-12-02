@@ -37,6 +37,7 @@ pub(crate) struct QueryAnnotation {
 pub(crate) enum InputRow {
     Clock(ClockSegment),
     Foreground(Foreground),
+    Web(WebInterval),
     Availability { span: FactSpan, state: Availability },
     Gap { span: FactSpan, reason: GapReason },
     Annotation(QueryAnnotation),
@@ -46,7 +47,7 @@ impl InputRow {
         match self {
             Self::Foreground(row) => Some(&row.span),
             Self::Availability { span, .. } | Self::Gap { span, .. } => Some(span),
-            Self::Clock(_) | Self::Annotation(_) => None,
+            Self::Clock(_) | Self::Annotation(_) | Self::Web(_) => None,
         }
     }
 }

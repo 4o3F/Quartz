@@ -56,7 +56,7 @@ use timing::{QueryStage, QueryTimer, QueryTimings};
 use unclassified::UnclassifiedAccumulator;
 
 /// Increment whenever matching, slicing, duration, aggregation, or projection semantics change.
-pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 15;
+pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 16;
 /// UTC timeline ranges are bounded to one leap year to limit one job's retained inputs.
 pub(crate) const MAX_QUERY_RANGE_MS: i64 = 366 * quartz_domain::capture::limits::UTC_DAY_MS;
 /// A 366-logical-day reference can include a backward UTC offset change of up to one day.
@@ -742,14 +742,24 @@ impl QueryJob {
                 }
                 Ok(None)
             }
-            Stage::ReadWeb(pipeline) => {
+            Stage::ReadWeb(mut pipeline) => {
                 match timer.measure(QueryStage::Read, || {
                     self.snapshot
                         .read_web_batch(self.scan_range)
                         .map_err(RunQueryError::from)
                 })? {
                     Some(rows) => {
-                        self.websites.extend(rows);
+                        self.websites.extend(rows.iter().cloned());
+                        let rows = timer.measure(QueryStage::Classify, || {
+                            pipeline
+                                .classify_rows(rows.into_iter().map(input::InputRow::Web).collect())
+                        });
+                        timer.measure(QueryStage::Slice, || {
+                            for row in rows {
+                                pipeline.ingest_classified(row)?;
+                            }
+                            Ok::<(), RunQueryError>(())
+                        })?;
                         self.stage = Stage::ReadWeb(pipeline);
                     }
                     None => {

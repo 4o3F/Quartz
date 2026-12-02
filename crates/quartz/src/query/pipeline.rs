@@ -13,13 +13,14 @@ use quartz_protocol::{
     ApplicationId, ApplicationRank, CategoryRef, DayMetrics, QueryStopReason, TimelineDetail,
     TimelineSegment, WebsiteRank,
 };
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 /// Bounds each compute turn independently of the size of the query range.
 pub(crate) use crate::store::query::READ_BATCH_ROWS as QUERY_BATCH_ROWS;
 use crate::store::query::WebInterval;
 use quartz_domain::{
     capture::{GapReason, StopReason},
+    domain_name::DomainName,
     facts::{ClockSegmentId, Foreground, SpanDuration},
 };
 const HOUR_MS: f64 = 3_600_000.0;
@@ -77,12 +78,15 @@ pub(crate) enum CategorySource {
 }
 #[derive(Debug, Clone, Copy)]
 struct ForegroundIndex(usize);
+#[derive(Debug, Clone, Copy)]
+struct WebIndex(usize);
 #[derive(Debug, Clone)]
 pub(crate) struct DerivedSegment {
     pub span: SpanDuration,
     pub clock_segment_id: Option<ClockSegmentId>,
     foreground: Option<ForegroundIndex>,
     retained_foreground: Option<ForegroundIndex>,
+    web: Option<WebIndex>,
     classification: ClassificationId,
     pub activity: Activity,
     pub(super) category_source: CategorySource,
@@ -158,11 +162,18 @@ impl SegmentFacts {
         let extraction = segment
             .retained_foreground
             .and_then(|index| self.rows[index.0].extraction.as_deref());
-        quartz_domain::rules::FieldSnapshot::from_foreground(
+        quartz_domain::rules::FieldSnapshot::from_foreground_with_domain(
             row,
             required,
             extraction.map(|value| &value.fields),
+            self.domain(segment),
         )
+    }
+    pub(super) fn domain(&self, segment: &DerivedSegment) -> Option<&DomainName> {
+        if !self.retained_foreground(segment)?.is_retained_window() {
+            return None;
+        }
+        self.rows[segment.web?.0].web.as_ref()?.domain.as_ref()
     }
     pub(super) fn retained_foreground(&self, segment: &DerivedSegment) -> Option<&Foreground> {
         segment
@@ -263,6 +274,21 @@ pub(super) struct ClassifiedInput {
     extraction: Option<std::sync::Arc<ExtractedTitle>>,
     classification: ClassificationId,
     source: CategorySource,
+    web: Option<WebContext>,
+}
+#[derive(Clone)]
+struct WebContext {
+    foreground: ForegroundIndex,
+    domain: Option<DomainName>,
+}
+impl std::fmt::Debug for WebContext {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WebContext")
+            .field("foreground", &self.foreground)
+            .field("domain", &self.domain.as_ref().map(|_| "[redacted]"))
+            .finish()
+    }
 }
 #[derive(Debug)]
 enum BoundaryEdge {
@@ -305,6 +331,7 @@ impl Sweep {
 pub(crate) struct Pipeline {
     range: QueryRange,
     rows: Vec<ClassifiedInput>,
+    foregrounds: HashMap<FactId, ForegroundIndex>,
     annotations: Vec<usize>,
     clocks: BTreeMap<ClockSegmentId, Sweep>,
     clock_order: BTreeSet<ClockOrder>,
@@ -319,6 +346,7 @@ impl Pipeline {
             range,
             classifier,
             rows: Vec::new(),
+            foregrounds: HashMap::new(),
             annotations: Vec::new(),
             clocks: BTreeMap::new(),
             clock_order: BTreeSet::new(),
@@ -333,8 +361,31 @@ impl Pipeline {
             .collect()
     }
     pub(super) fn classified(&mut self, input: InputRow) -> ClassifiedInput {
+        let web = match &input {
+            InputRow::Web(row) => {
+                self.foregrounds
+                    .get(&row.interval_id)
+                    .copied()
+                    .map(|foreground| {
+                        let domain = if matches!(
+                            row.domain.as_str(),
+                            quartz_protocol::INTERNAL_BROWSER_DOMAIN
+                                | quartz_protocol::LOCAL_FILE_BROWSER_DOMAIN
+                        ) {
+                            None
+                        } else {
+                            DomainName::parse(&row.domain).ok()
+                        };
+                        WebContext { foreground, domain }
+                    })
+            }
+            _ => None,
+        };
         let extraction = match &input {
             InputRow::Foreground(row) => self.classifier.extract(row),
+            InputRow::Web(_) => web
+                .as_ref()
+                .and_then(|web| self.rows[web.foreground.0].extraction.clone()),
             _ => None,
         };
         let mut staged = ClassifiedInput {
@@ -342,6 +393,7 @@ impl Pipeline {
             extraction,
             classification: ClassificationId::UNCLASSIFIED,
             source: CategorySource::Unclassified,
+            web,
         };
         staged.classification = match &staged.input {
             InputRow::Foreground(row) => {
@@ -349,6 +401,16 @@ impl Pipeline {
                     .classify(row, staged.extraction.as_deref(), None)
             }
             InputRow::Annotation(annotation) => self.classifier.annotation(annotation),
+            InputRow::Web(_) => staged
+                .web
+                .as_ref()
+                .map_or(ClassificationId::UNCLASSIFIED, |web| {
+                    let InputRow::Foreground(row) = &self.rows[web.foreground.0].input else {
+                        unreachable!("web context references a foreground fact")
+                    };
+                    self.classifier
+                        .classify(row, staged.extraction.as_deref(), web.domain.as_ref())
+                }),
             _ => ClassificationId::UNCLASSIFIED,
         };
         staged.source = self.classifier.result(staged.classification).source.clone();
@@ -421,6 +483,38 @@ impl Pipeline {
             self.rows.push(row);
             return Ok(());
         }
+        if let InputRow::Web(web) = &row.input {
+            let Some(context) = &row.web else {
+                return Ok(());
+            };
+            if web.end_utc_ms < web.start_utc_ms {
+                return Err(DeriveSegmentsError::InvalidSpan);
+            }
+            let InputRow::Foreground(foreground) = &self.rows[context.foreground.0].input else {
+                unreachable!("web context references a foreground fact")
+            };
+            let sweep = self
+                .clocks
+                .get_mut(&foreground.span.segment)
+                .ok_or(DeriveSegmentsError::MissingClock)?;
+            let start = web
+                .start_utc_ms
+                .max(foreground.span.start_utc_ms)
+                .max(self.range.start)
+                .max(sweep.clock.start_utc_ms);
+            let end = web
+                .end_utc_ms
+                .min(foreground.span.end_utc_ms)
+                .min(self.range.end)
+                .min(sweep.clock.end_utc_ms);
+            if start < end {
+                let index = self.rows.len();
+                sweep.insert(start, index, BoundaryEdge::Start);
+                sweep.insert(end, index, BoundaryEdge::End);
+                self.rows.push(row);
+            }
+            return Ok(());
+        }
         if let Some(span) = row.input.span() {
             if span.end_mono_ms < span.start_mono_ms || span.end_utc_ms < span.start_utc_ms {
                 return Err(DeriveSegmentsError::InvalidSpan);
@@ -465,6 +559,10 @@ impl Pipeline {
             let index = self.rows.len();
             sweep.insert(start, index, BoundaryEdge::Start);
             sweep.insert(end, index, BoundaryEdge::End);
+            if let InputRow::Foreground(foreground) = &row.input {
+                self.foregrounds
+                    .insert(foreground.span.id, ForegroundIndex(index));
+            }
             self.rows.push(row);
         }
         Ok(())
@@ -497,6 +595,7 @@ impl Pipeline {
             clock_segment_id: None,
             foreground: None,
             retained_foreground: None,
+            web: None,
             classification: ClassificationId::UNCLASSIFIED,
             activity: Activity::CoreOffline,
             category_source: CategorySource::Unclassified,
@@ -630,7 +729,18 @@ impl Pipeline {
                     }
                 }
                 InputRow::Clock(_) => unreachable!("clocks are not fact rows"),
+                InputRow::Web(_) => {}
             }
+        }
+        let web = foreground.and_then(|foreground| {
+            let mut matching = sweep.active.iter().copied().filter(|&index| {
+                matches!(&rows[index].input, InputRow::Web(row) if row.interval_id == foreground.span.id)
+            });
+            let first = matching.next()?;
+            matching.next().is_none().then_some(WebIndex(first))
+        });
+        if let Some(index) = web {
+            classification = rows[index.0].classification;
         }
         let activity = if let Some(reason) = gap {
             Activity::Gap { reason }
@@ -672,11 +782,15 @@ impl Pipeline {
             clock_segment_id: (!outside_clock).then_some(sweep.clock.id),
             foreground: foreground_index,
             retained_foreground: foreground_index,
+            web,
             classification,
             activity,
-            category_source: foreground_index.map_or(CategorySource::Unclassified, |index| {
-                rows[index.0].source.clone()
-            }),
+            category_source: web
+                .map(|index| index.0)
+                .or_else(|| foreground_index.map(|index| index.0))
+                .map_or(CategorySource::Unclassified, |index| {
+                    rows[index].source.clone()
+                }),
             interval_id: foreground.map(|row| row.span.id),
             pending_idle: (idle && stopped_span.is_none() && annotated_away.is_none())
                 .then_some(range),

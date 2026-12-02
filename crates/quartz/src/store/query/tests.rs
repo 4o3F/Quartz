@@ -2946,6 +2946,53 @@ fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
 }
 
 #[test]
+fn website_sweep_open_row_classifies_only_until_its_confirmed_end() {
+    use test_support::WebIntervalEnd;
+    let mut fixture = QueryFixture::new(1);
+    let now = quartz_domain::capture::UtcInstant::try_from(0).expect("UTC");
+    let mut registry =
+        crate::rules::registry::RegistryShell::open(&mut fixture.store, now).expect("registry");
+    registry.run(&mut fixture.store, now, quartz_domain::rules::registry::RegistryCommand::Apply {
+        key: "user.website".parse().expect("key"),
+        file: "website.toml".into(),
+        text: "format='quartz-rules/1'\n[set]\nkey='user.website'\nkind='classification'\nname='Website'\n[[rule]]\nid='github'\nlabel='GitHub'\ncategory='builtin:learning'\npriority=80\nwhen=[{field='web.domain',op='domain_suffix',value='github.com'}]".into(),
+        base_version: 0,
+    }).expect("website classification rule");
+    fixture.insert_web_interval(1, 1, 0, WebIntervalEnd::Open(400), Some("github.com"));
+    let start = fixture.start;
+    let active: Vec<_> = collect_timeline(
+        &mut fixture,
+        QueryRequest::Timeline(quartz_protocol::QueryTimelineRequest {
+            start_utc_ms: start,
+            end_utc_ms: start + 1_000,
+            detail: quartz_protocol::TimelineDetail::Raw,
+            ms_per_pixel: quartz_protocol::MillisecondsPerPixel(std::num::NonZeroU64::MIN),
+        }),
+    )
+    .into_iter()
+    .filter(|segment| matches!(segment.activity, Activity::Active))
+    .collect();
+    assert_eq!(active.len(), 2);
+    assert_eq!(active[0].end_utc_ms, fixture.start + 400);
+    assert_eq!(active[0].duration_ms, 400);
+    assert_eq!(active[0].domain.as_deref(), Some("github.com"));
+    assert!(
+        matches!(&active[0].category, quartz_protocol::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Learning))
+    );
+    assert_eq!(active[1].duration_ms, 600);
+    assert_eq!(
+        active[1].category,
+        quartz_protocol::CategoryRef::Unclassified
+    );
+    let QueryResponse::Day(day) = fixture.run(fixture.request_day()).expect("day") else {
+        panic!("day response")
+    };
+    assert_eq!(day.metrics.active_ms, 1_000);
+    assert_eq!(day.metrics.unclassified_ms, 600);
+    assert_eq!(day.websites[0].active_ms, 400);
+}
+
+#[test]
 fn websites_sum_across_foreground_pieces_exclude_idle_and_ignore_domainless_rows() {
     use test_support::WebIntervalEnd;
 

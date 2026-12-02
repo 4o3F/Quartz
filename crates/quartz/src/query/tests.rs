@@ -629,6 +629,414 @@ fn derive_classified(
     while !pipeline.advance() {}
     pipeline.into_segments()
 }
+
+const WEBSITE_SWEEP_RULE: &str = r"format='quartz-rules/1'
+[set]
+key='user.website'
+kind='classification'
+name='Website'
+[[rule]]
+id='github'
+label='GitHub'
+category='builtin:learning'
+priority=80
+when=[{field='app.exe_name',op='equals',value='code.exe'},{field='web.domain',op='domain_suffix',value='github.com'}]
+";
+
+fn website_row(interval: i64, start: i64, end: i64, domain: &str) -> InputRow {
+    InputRow::Web(crate::store::query::WebInterval {
+        interval_id: FactId(interval),
+        start_utc_ms: start,
+        end_utc_ms: end,
+        domain: domain.into(),
+    })
+}
+
+fn website_signature(derived: &pipeline::DerivedSegments) -> Vec<(i64, i64, bool, Option<&str>)> {
+    derived
+        .segments
+        .iter()
+        .map(|segment| {
+            (
+                segment.span.start_utc_ms,
+                segment.span.end_utc_ms,
+                derived
+                    .facts
+                    .provides_category(segment, "user.website/github@1"),
+                derived
+                    .facts
+                    .domain(segment)
+                    .map(quartz_domain::domain_name::DomainName::as_ascii),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn website_sweep_splits_site_switches_and_unlinked_gaps() {
+    let derived = derive_classified(
+        vec![
+            clock(1, 0, 0, 100),
+            classified_window(1, 0, 100, "code.exe"),
+            website_row(1, 20, 40, "github.com"),
+            website_row(1, 40, 60, "other.example"),
+            website_row(1, 80, 90, "DOCS.GITHUB.COM."),
+        ],
+        QueryRange { start: 0, end: 100 },
+        classifier(&[WEBSITE_SWEEP_RULE]),
+    );
+    assert_eq!(
+        website_signature(&derived),
+        vec![
+            (0, 20, false, None),
+            (20, 40, true, Some("github.com")),
+            (40, 60, false, Some("other.example")),
+            (60, 80, false, None),
+            (80, 90, true, Some("docs.github.com")),
+            (90, 100, false, None),
+        ]
+    );
+    assert_eq!(
+        derived
+            .segments
+            .iter()
+            .map(|segment| segment.span.duration_ms)
+            .sum::<i64>(),
+        100
+    );
+    assert!(
+        matches!(derived.display(1).category, quartz_protocol::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Learning))
+    );
+    assert!(
+        matches!(derived.display(2).category, quartz_protocol::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Development))
+    );
+}
+
+#[test]
+fn website_sweep_ignores_orphan_rows_and_web_for_unselected_foreground() {
+    let derived = derive_classified(
+        vec![
+            clock(1, 0, 0, 100),
+            classified_window(1, 0, 100, "code.exe"),
+            classified_window(2, 30, 70, "code.exe"),
+            website_row(99, -50, 150, "github.com"),
+            website_row(1, 20, 80, "github.com"),
+            website_row(2, 40, 60, "other.example"),
+        ],
+        QueryRange { start: 0, end: 100 },
+        classifier(&[WEBSITE_SWEEP_RULE]),
+    );
+    assert_eq!(
+        website_signature(&derived),
+        vec![
+            (0, 20, false, None),
+            (20, 30, true, Some("github.com")),
+            (30, 40, false, None),
+            (40, 60, false, Some("other.example")),
+            (60, 70, false, None),
+            (70, 80, true, Some("github.com")),
+            (80, 100, false, None),
+        ]
+    );
+}
+
+#[test]
+fn website_sweep_conflicts_fall_back_independently_of_input_order() {
+    for second_domain in ["github.com", "other.example"] {
+        for reverse in [false, true] {
+            let mut rows = vec![
+                clock(1, 0, 0, 100),
+                classified_window(1, 0, 100, "code.exe"),
+            ];
+            let mut web = vec![
+                website_row(1, 10, 70, "github.com"),
+                website_row(1, 30, 90, second_domain),
+            ];
+            if reverse {
+                web.reverse();
+            }
+            rows.extend(web);
+            let derived = derive_classified(
+                rows,
+                QueryRange { start: 0, end: 100 },
+                classifier(&[WEBSITE_SWEEP_RULE]),
+            );
+            assert_eq!(
+                website_signature(&derived),
+                vec![
+                    (0, 10, false, None),
+                    (10, 30, true, Some("github.com")),
+                    (30, 70, false, None),
+                    (70, 90, second_domain == "github.com", Some(second_domain)),
+                    (90, 100, false, None),
+                ]
+            );
+            assert!(
+                matches!(derived.display(2).category, quartz_protocol::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Development))
+            );
+        }
+    }
+}
+
+#[test]
+fn website_sweep_keeps_duplicate_utc_clocks_separate() {
+    let mut second = classified_window(2, 0, 100, "code.exe");
+    if let InputRow::Foreground(row) = &mut second {
+        row.span.segment = ClockSegmentId(2);
+        row.span.start_mono_ms = 100;
+        row.span.end_mono_ms = 200;
+    }
+    let derived = derive_classified(
+        vec![
+            clock(1, 0, 0, 100),
+            clock(2, 0, 100, 100),
+            classified_window(1, 0, 100, "code.exe"),
+            second,
+            website_row(1, 0, 100, "github.com"),
+            website_row(2, 0, 100, "other.example"),
+        ],
+        QueryRange { start: 0, end: 100 },
+        classifier(&[WEBSITE_SWEEP_RULE]),
+    );
+    assert_eq!(
+        website_signature(&derived),
+        vec![
+            (0, 100, true, Some("github.com")),
+            (0, 100, false, Some("other.example")),
+        ]
+    );
+    assert_eq!(
+        derived.segments[0].clock_segment_id,
+        Some(ClockSegmentId(1))
+    );
+    assert_eq!(
+        derived.segments[1].clock_segment_id,
+        Some(ClockSegmentId(2))
+    );
+    assert_eq!(
+        derived
+            .segments
+            .iter()
+            .map(|segment| segment.span.duration_ms)
+            .sum::<i64>(),
+        200
+    );
+}
+
+#[test]
+fn website_sweep_preserves_annotation_priority() {
+    use quartz_protocol::{AnnotationKind, BuiltinCategory, CategoryRef, CategorySource};
+    let derived = derive_classified(
+        vec![
+            clock(1, 0, 0, 100),
+            classified_window(1, 0, 100, "code.exe"),
+            InputRow::Availability {
+                span: span(2, 0, 100),
+                state: Availability::Idle,
+            },
+            annotation(1, AnnotationKind::ActiveOverride, 0, 40, None),
+            annotation(2, AnnotationKind::ActiveOverride, 40, 100, Some(3)),
+            annotation(3, AnnotationKind::CategoryOverride, 60, 80, Some(4)),
+            website_row(1, 0, 100, "github.com"),
+        ],
+        QueryRange { start: 0, end: 100 },
+        classifier(&[WEBSITE_SWEEP_RULE]),
+    );
+    for (index, expected) in [
+        BuiltinCategory::Learning,
+        BuiltinCategory::Communication,
+        BuiltinCategory::Entertainment,
+        BuiltinCategory::Communication,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(
+            matches!(derived.display(index).category, CategoryRef::Classified { category } if category.builtin_key == Some(expected))
+        );
+        assert!(matches!(
+            derived.display(index).activity,
+            Activity::ActiveOverride { .. }
+        ));
+        assert_eq!(
+            derived
+                .facts
+                .domain(&derived.segments[index])
+                .expect("retained domain")
+                .as_ascii(),
+            "github.com"
+        );
+    }
+    assert!(matches!(
+        derived.display(0).category_source,
+        CategorySource::Rule { .. }
+    ));
+    assert!(
+        matches!(derived.display(2).category_source, CategorySource::Annotation { annotation } if annotation.0.to_string().ends_with("000000000003"))
+    );
+}
+
+#[test]
+fn website_sweep_special_and_invalid_domains_keep_foreground_classification() {
+    let domains = ["(internal)", "(local-file)", "https://private.example/path"];
+    let mut rows = vec![clock(1, 0, 0, 30), classified_window(1, 0, 30, "code.exe")];
+    for (index, domain) in domains.iter().enumerate() {
+        let start = i64::try_from(index).expect("index") * 10;
+        rows.push(website_row(1, start, start + 10, domain));
+    }
+    let derived = derive_classified(
+        rows,
+        QueryRange { start: 0, end: 30 },
+        classifier(&[WEBSITE_SWEEP_RULE]),
+    );
+    assert_eq!(
+        website_signature(&derived),
+        vec![
+            (0, 10, false, None),
+            (10, 20, false, None),
+            (20, 30, false, None)
+        ]
+    );
+    let debug = format!("{derived:?}");
+    for domain in domains {
+        assert!(!debug.contains(domain));
+    }
+}
+
+#[test]
+fn website_sweep_clips_web_without_extending_coverage_and_conserves_duration() {
+    let mut foreground = classified_window(1, 10, 90, "code.exe");
+    if let InputRow::Foreground(row) = &mut foreground {
+        row.span.end_mono_ms = 13;
+        row.span.start_mono_ms = 10;
+    }
+    let derived = derive_classified(
+        vec![
+            clock(1, 0, 0, 100),
+            foreground,
+            website_row(1, -100, 20, "github.com"),
+            website_row(1, 20, 60, "other.example"),
+            website_row(1, 60, 200, "github.com"),
+            website_row(1, 70, 70, "github.com"),
+            website_row(1, 110, 120, "github.com"),
+        ],
+        QueryRange { start: 5, end: 95 },
+        classifier(&[WEBSITE_SWEEP_RULE]),
+    );
+    assert_eq!(
+        website_signature(&derived),
+        vec![
+            (5, 10, false, None),
+            (10, 20, true, Some("github.com")),
+            (20, 60, false, Some("other.example")),
+            (60, 90, true, Some("github.com")),
+            (90, 95, false, None),
+        ]
+    );
+    assert_eq!(
+        derived.segments[1..4]
+            .iter()
+            .map(|segment| segment.span.duration_ms)
+            .sum::<i64>(),
+        3
+    );
+    let offline = derive_classified(
+        vec![
+            clock(1, 20, 20, 60),
+            classified_window(1, 20, 80, "code.exe"),
+            website_row(1, -100, 200, "github.com"),
+        ],
+        QueryRange { start: 0, end: 100 },
+        classifier(&[WEBSITE_SWEEP_RULE]),
+    );
+    assert_eq!(
+        website_signature(&offline),
+        vec![
+            (0, 20, false, None),
+            (20, 80, true, Some("github.com")),
+            (80, 100, false, None)
+        ]
+    );
+    assert!(matches!(
+        offline.segments[0].activity,
+        pipeline::Activity::CoreOffline
+    ));
+    assert!(matches!(
+        offline.segments[2].activity,
+        pipeline::Activity::CoreOffline
+    ));
+}
+
+#[test]
+fn website_sweep_preview_fields_combine_foreground_extraction_and_domain() {
+    use quartz_domain::rules::{
+        Enablement, InstalledSet, ParseContext, ReferenceCatalog, Resolution, RuleKind, RuleOrigin,
+        RuleSet,
+    };
+    let source = WEBSITE_SWEEP_RULE.replace(
+        "value='github.com'}]",
+        "value='github.com'},{field='doc.document',op='equals',value='document'}]",
+    );
+    let mut references = ReferenceCatalog::default();
+    let learning = quartz_domain::categories::BuiltinCategory::Learning;
+    references.insert_category(&learning.uuid().0, Some(learning.key()), None);
+    let set = RuleSet::parse(
+        "website.toml",
+        &source,
+        ParseContext {
+            origin: RuleOrigin::User,
+            references: &references,
+        },
+    )
+    .expect("website rules");
+    let compiled = Resolution::resolve(
+        &[InstalledSet {
+            set,
+            version: 1,
+            enabled: Enablement::Enabled,
+            sibling_order: 0,
+        }],
+        RuleKind::Classification,
+    )
+    .effective
+    .compile()
+    .expect("compiled rules");
+    let derived = derive_classified(
+        vec![
+            clock(1, 0, 0, 100),
+            classified_window(1, 0, 100, "code.exe"),
+            website_row(1, 0, 100, "docs.github.com"),
+        ],
+        QueryRange { start: 0, end: 100 },
+        classifier(&[&source]),
+    );
+    let fields = derived
+        .facts
+        .preview_fields(&derived.segments[0], &compiled);
+    assert_eq!(
+        fields.domain.as_ref().expect("domain").as_ascii(),
+        "docs.github.com"
+    );
+    assert_eq!(
+        fields.text[&quartz_domain::rules::Field::ExeName].as_str(),
+        "code.exe"
+    );
+    assert_eq!(
+        fields.text[&quartz_domain::rules::Field::Document].as_str(),
+        "document"
+    );
+    assert_eq!(
+        compiled.evaluate(&fields).selected.as_deref(),
+        Some("user.website/github@1")
+    );
+    assert!(
+        derived
+            .facts
+            .provides_category(&derived.segments[0], "user.website/github@1")
+    );
+    assert!(!format!("{derived:?}").contains("docs.github.com"));
+}
+
 #[test]
 fn classification_uses_application_fields_and_respects_capture_levels_and_child_order() {
     use quartz_protocol::{BuiltinCategory, CategoryRef, CategorySource};
