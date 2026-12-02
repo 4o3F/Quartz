@@ -1012,7 +1012,7 @@ impl AppShell {
         if let Some(settings) = fixture_selfreg_settings(self.formatter) {
             self.settings_screen.selfreg_settings = settings;
         }
-        self.selfreg.snapshot = fixture_selfreg_snapshot().ok();
+        self.selfreg_screen.selfreg.snapshot = fixture_selfreg_snapshot().ok();
     }
 
     fn configure_settings_preview(

@@ -21,6 +21,7 @@ mod rule_import;
 mod rules;
 mod rules_screen;
 mod selfreg;
+mod selfreg_screen;
 mod settings;
 mod settings_screen;
 mod side_panel;
@@ -36,6 +37,7 @@ mod week_screen;
 use std::{fmt, rc::Rc};
 
 use rules_screen::RulesScreen;
+use selfreg_screen::SelfRegScreen;
 use settings_screen::SettingsScreen;
 use today_screen::TodayScreen;
 use week_screen::WeekScreen;
@@ -306,9 +308,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     rules_screen: RulesScreen,
     rules_focus: Focus,
     week_screen: WeekScreen,
-    selfreg: crate::model::selfreg::SelfRegPage,
-    selfreg_view: selfreg::View,
-    adjudication: adjudicate_panel::Adjudication,
+    selfreg_screen: SelfRegScreen,
 }
 
 impl AppShell {
@@ -357,9 +357,7 @@ impl AppShell {
             rules_screen: RulesScreen::new(),
             rules_focus: cx.focus_handle(),
             week_screen: WeekScreen::new(),
-            selfreg: Default::default(),
-            selfreg_view: Default::default(),
-            adjudication: Default::default(),
+            selfreg_screen: SelfRegScreen::new(),
         }
     }
 
@@ -426,14 +424,15 @@ impl AppShell {
         {
             return;
         }
-        if self.page == Page::SelfReg && self.selfreg_view.busy {
+        if self.page == Page::SelfReg && self.selfreg_screen.selfreg_view.busy {
             return;
         }
         if page == Page::SelfReg && !self.selfreg_visible() {
             return;
         }
-        if self.page == Page::SelfReg && page != self.page && self.selfreg_view.dirty {
-            self.selfreg_view.leave = Some(page);
+        if self.page == Page::SelfReg && page != self.page && self.selfreg_screen.selfreg_view.dirty
+        {
+            self.selfreg_screen.selfreg_view.leave = Some(page);
             cx.notify();
             return;
         }
@@ -472,8 +471,8 @@ impl AppShell {
                 self.rules_screen.close_rule_import_silently();
             }
             if self.page == Page::SelfReg && page != self.page {
-                self.close_policy_panel();
-                self.close_review_state();
+                self.selfreg_screen.close_policy_panel();
+                self.selfreg_screen.close_review_state();
             }
             if self.page == Page::Settings {
                 self.close_source_dialog(cx);
@@ -495,7 +494,10 @@ impl AppShell {
             }
             if page == Page::SelfReg {
                 self.open_selfreg_page(cx);
-                if matches!(self.selfreg_view.form, Some(selfreg::Form::Policy(_))) {
+                if matches!(
+                    self.selfreg_screen.selfreg_view.form,
+                    Some(selfreg::Form::Policy(_))
+                ) {
                     self.load_policy_rule_choices(cx);
                 }
             }
@@ -622,19 +624,25 @@ impl Render for AppShell {
                 .category_editor()
                 .map(|draft| self.render_category_editor_pane(&ui, draft, layout.panel, cx))
         } else if self.page == Page::SelfReg
-            && matches!(self.selfreg_view.form, Some(selfreg::Form::Chain(_)))
+            && matches!(
+                self.selfreg_screen.selfreg_view.form,
+                Some(selfreg::Form::Chain(_))
+            )
         {
             Some(self.render_chain_panel(&ui, layout.panel, cx))
         } else if self.page == Page::SelfReg
-            && matches!(self.selfreg_view.form, Some(selfreg::Form::Policy(_)))
+            && matches!(
+                self.selfreg_screen.selfreg_view.form,
+                Some(selfreg::Form::Policy(_))
+            )
         {
             Some(self.render_policy_form_panel(&ui, layout.panel, cx))
         } else if matches!(
-            self.selfreg_view.panel,
+            self.selfreg_screen.selfreg_view.panel,
             Some(selfreg::PolicyPanel::Settle(_))
         ) {
             self.render_policy_panel(&ui, layout.panel, cx)
-        } else if self.adjudication_open() {
+        } else if self.selfreg_screen.adjudication_open() {
             Some(self.render_adjudicate_panel(&ui, layout.panel, cx))
         } else if self.today_screen.annotation_editor.is_panel_open()
             && self.today_screen.annotation_editor.active_tab()
@@ -687,7 +695,9 @@ impl Render for AppShell {
                     cx.stop_propagation();
                     return;
                 }
-                if this.page == Page::SelfReg && this.selfreg_tree_key(&event.keystroke.key) {
+                if this.page == Page::SelfReg
+                    && this.selfreg_screen.selfreg_tree_key(&event.keystroke.key)
+                {
                     cx.notify();
                     cx.stop_propagation();
                     return;
@@ -696,11 +706,13 @@ impl Render for AppShell {
                     && event.keystroke.modifiers.control
                     && matches!(event.keystroke.key.as_str(), "pageup" | "pagedown")
                 {
-                    this.select_selfreg_tab(if this.selfreg_view.tab == selfreg::Tab::Focus {
-                        selfreg::Tab::Policies
-                    } else {
-                        selfreg::Tab::Focus
-                    });
+                    this.selfreg_screen.select_selfreg_tab(
+                        if this.selfreg_screen.selfreg_view.tab == selfreg::Tab::Focus {
+                            selfreg::Tab::Policies
+                        } else {
+                            selfreg::Tab::Focus
+                        },
+                    );
                     cx.notify();
                     cx.stop_propagation();
                     return;

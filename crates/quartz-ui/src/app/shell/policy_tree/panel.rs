@@ -16,65 +16,39 @@ use gpui_kit::{
 };
 
 impl AppShell {
-    pub(super) fn policy_early(&self) -> bool {
-        self.selfreg_view
-            .review_day
-            .as_ref()
-            .zip(self.selfreg.snapshot.as_ref())
-            .is_some_and(|(d, s)| d.date == s.logical_day.date)
-    }
     pub(super) fn open_policy_settlement(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg_view.busy || self.selfreg_view.form.is_some() {
+        if self.selfreg_screen.selfreg_view.busy || self.selfreg_screen.selfreg_view.form.is_some()
+        {
             return;
         }
         let object = self
+            .selfreg_screen
             .settlement_policies()
             .first()
             .map(|p| p.definition.id.clone());
         if let Some(object) = object {
-            self.close_policy_panel();
-            self.selfreg_view.settlement_results.clear();
-            self.selfreg_view.settlement_completed.clear();
-            self.selfreg_view.panel = Some(PolicyPanel::Settle(object));
+            self.selfreg_screen.close_policy_panel();
+            self.selfreg_screen.selfreg_view.settlement_results.clear();
+            self.selfreg_screen
+                .selfreg_view
+                .settlement_completed
+                .clear();
+            self.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Settle(object));
             self.evaluate_policies(cx);
             cx.notify();
         }
     }
-    fn settlement_policies(&self) -> Vec<&wire::selfreg::PolicyState> {
-        let roots: Vec<_> = if let Some(review) = &self.selfreg.review {
-            review
-                .policies
-                .iter()
-                .filter(|p| p.policy.member_of.is_none())
-                .map(|p| &p.policy)
-                .collect()
-        } else {
-            self.selfreg_view
-                .policies
-                .rows
-                .iter()
-                .map(|r| &r.policy)
-                .collect()
-        };
-        let mut policies = Vec::new();
-        for policy in roots {
-            policies.push(policy);
-            if let Some(group) = &policy.group {
-                policies.extend(group.members.iter());
-            }
-        }
-        policies
-    }
+
     fn confirm_policy_settlement(&mut self, cx: &mut Context<Self>) {
         if !self.selfreg_write_ready() {
             return;
         }
-        let policies = self.settlement_policies();
+        let policies = self.selfreg_screen.settlement_policies();
         let mut requests = Vec::new();
-        let Some(snapshot) = &self.selfreg.snapshot else {
+        let Some(snapshot) = &self.selfreg_screen.selfreg.snapshot else {
             return;
         };
-        let Some(day) = &self.selfreg_view.review_day else {
+        let Some(day) = &self.selfreg_screen.selfreg_view.review_day else {
             return;
         };
         let Some(results) = selected_policy_results(
@@ -86,8 +60,8 @@ impl AppShell {
                         && !policy.frozen_on(&day.date.to_string())
                 })
                 .map(|policy| &policy.definition.id),
-            &self.selfreg_view.settlement_results,
-            &self.selfreg_view.settlement_completed,
+            &self.selfreg_screen.selfreg_view.settlement_results,
+            &self.selfreg_screen.selfreg_view.settlement_completed,
         ) else {
             return;
         };
@@ -103,7 +77,7 @@ impl AppShell {
                 result,
                 confirmation: wire::selfreg::UserConfirmation::Confirmed,
                 history_choice: None,
-                timing: if self.policy_early() {
+                timing: if self.selfreg_screen.policy_early() {
                     wire::selfreg::PolicySettlementTiming::ManualEarly
                 } else {
                     wire::selfreg::PolicySettlementTiming::CompletedDay
@@ -114,6 +88,7 @@ impl AppShell {
         }
         for policy in policies.iter().filter(|p| p.group.is_some()) {
             if self
+                .selfreg_screen
                 .selfreg_view
                 .settlement_completed
                 .contains(&policy.definition.id)
@@ -131,7 +106,7 @@ impl AppShell {
                 result: wire::selfreg::PolicyCheckResult::Satisfied,
                 confirmation: wire::selfreg::UserConfirmation::Confirmed,
                 history_choice: None,
-                timing: if self.policy_early() {
+                timing: if self.selfreg_screen.policy_early() {
                     wire::selfreg::PolicySettlementTiming::ManualEarly
                 } else {
                     wire::selfreg::PolicySettlementTiming::CompletedDay
@@ -156,6 +131,7 @@ impl AppShell {
                         .filter(|member| {
                             member.failed
                                 || (self
+                                    .selfreg_screen
                                     .selfreg_view
                                     .settlement_results
                                     .get(&member.definition.id)
@@ -170,9 +146,9 @@ impl AppShell {
             })
             .map(|policy| policy.definition.id.clone());
         let mut version = snapshot.version;
-        let instance = self.selfreg_view.instance.clone();
-        self.selfreg_view.busy = true;
-        self.selfreg_view.error = None;
+        let instance = self.selfreg_screen.selfreg_view.instance.clone();
+        self.selfreg_screen.selfreg_view.busy = true;
+        self.selfreg_screen.selfreg_view.error = None;
         cx.spawn(async move |this, cx| {
             let mut failure = None;
             let mut completed = Vec::new();
@@ -191,24 +167,30 @@ impl AppShell {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                if this.selfreg_view.instance != instance {
+                if this.selfreg_screen.selfreg_view.instance != instance {
                     return;
                 }
-                this.selfreg_view.busy = false;
-                this.selfreg_view.settlement_completed.extend(completed);
-                if let Some(snapshot) = &mut this.selfreg.snapshot {
+                this.selfreg_screen.selfreg_view.busy = false;
+                this.selfreg_screen
+                    .selfreg_view
+                    .settlement_completed
+                    .extend(completed);
+                if let Some(snapshot) = &mut this.selfreg_screen.selfreg.snapshot {
                     snapshot.version = snapshot.version.max(version);
                 }
                 if failure.is_none() {
-                    this.selfreg_view.settlement_completed.clear();
-                    this.close_policy_panel();
-                    this.selfreg_view.settlement_results.clear();
+                    this.selfreg_screen
+                        .selfreg_view
+                        .settlement_completed
+                        .clear();
+                    this.selfreg_screen.close_policy_panel();
+                    this.selfreg_screen.selfreg_view.settlement_results.clear();
                 }
                 if failure.is_none() {
-                    this.selfreg_view.pending_group_extinguish = proposal;
+                    this.selfreg_screen.selfreg_view.pending_group_extinguish = proposal;
                 }
                 this.open_selfreg_page(cx);
-                this.selfreg_view.error = failure;
+                this.selfreg_screen.selfreg_view.error = failure;
                 cx.notify();
             });
         })
@@ -224,11 +206,11 @@ impl AppShell {
         if self.page != super::super::Page::SelfReg || !self.selfreg_visible() {
             return None;
         }
-        let PolicyPanel::Settle(object) = self.selfreg_view.panel.as_ref()? else {
+        let PolicyPanel::Settle(object) = self.selfreg_screen.selfreg_view.panel.as_ref()? else {
             return None;
         };
-        let early = self.policy_early();
-        let policies = self.settlement_policies();
+        let early = self.selfreg_screen.policy_early();
+        let policies = self.selfreg_screen.settlement_policies();
         if !policies
             .iter()
             .any(|policy| policy.definition.id == *object)
@@ -236,6 +218,7 @@ impl AppShell {
             return None;
         }
         let date = self
+            .selfreg_screen
             .selfreg_view
             .review_day
             .as_ref()
@@ -281,6 +264,7 @@ impl AppShell {
                 && !policy.failed
                 && !policy.frozen_on(
                     &self
+                        .selfreg_screen
                         .selfreg_view
                         .review_day
                         .as_ref()
@@ -288,6 +272,7 @@ impl AppShell {
                         .unwrap_or_default(),
                 )
                 && !self
+                    .selfreg_screen
                     .selfreg_view
                     .settlement_results
                     .contains_key(&policy.definition.id)
@@ -308,7 +293,7 @@ impl AppShell {
                     ),
             );
         }
-        if let Some(error) = &self.selfreg_view.error {
+        if let Some(error) = &self.selfreg_screen.selfreg_view.error {
             content = content.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Critical,
@@ -321,7 +306,7 @@ impl AppShell {
                 None,
             ));
         }
-        let enabled = !self.selfreg_view.busy;
+        let enabled = !self.selfreg_screen.selfreg_view.busy;
         let confirm = ui
             .button_in_state(
                 "policy-confirm-settle",
@@ -346,8 +331,8 @@ impl AppShell {
                     ButtonContent::Label(self.formatter.text(Msg::PolicyLater)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if !this.selfreg_view.busy {
-                        this.close_policy_panel();
+                    if !this.selfreg_screen.selfreg_view.busy {
+                        this.selfreg_screen.close_policy_panel();
                         cx.notify();
                     }
                 })),
@@ -442,6 +427,7 @@ impl AppShell {
                     ),
             );
         let date = self
+            .selfreg_screen
             .selfreg_view
             .review_day
             .as_ref()
@@ -456,12 +442,14 @@ impl AppShell {
             row = row.child(self.formatter.text(Msg::PolicyFreezeThaw));
         }
         let suggestion = self
+            .selfreg_screen
             .selfreg_view
             .policies
             .suggestions
             .iter()
             .chain(
-                self.selfreg
+                self.selfreg_screen
+                    .selfreg
                     .review
                     .iter()
                     .flat_map(|r| &r.policies)
@@ -492,7 +480,7 @@ impl AppShell {
                 self.formatter.text(Msg::PolicyEvidenceMissing)
             } else {
                 self.formatter.text_with(
-                    if self.selfreg_view.is_policy_preview() {
+                    if self.selfreg_screen.selfreg_view.is_policy_preview() {
                         Msg::PolicyEvidence
                     } else {
                         Msg::SelfregEvidenceDuration
@@ -512,7 +500,12 @@ impl AppShell {
             );
         }
         let id = policy.definition.id.clone();
-        let selected = self.selfreg_view.settlement_results.get(&id).copied();
+        let selected = self
+            .selfreg_screen
+            .selfreg_view
+            .settlement_results
+            .get(&id)
+            .copied();
         if selected == Some(wire::selfreg::PolicyCheckResult::Unsatisfied)
             && policy.strength > 0
             && !policy.thaw_on(&date)
@@ -537,8 +530,12 @@ impl AppShell {
             }),
             selected,
             SegmentOptions {
-                state: if self.selfreg_view.busy
-                    || self.selfreg_view.settlement_completed.contains(&id)
+                state: if self.selfreg_screen.selfreg_view.busy
+                    || self
+                        .selfreg_screen
+                        .selfreg_view
+                        .settlement_completed
+                        .contains(&id)
                 {
                     ControlState::Disabled
                 } else {
@@ -549,11 +546,16 @@ impl AppShell {
             |result| {
                 let id = id.clone();
                 cx.listener(move |this, _, _, cx| {
-                    if !this.selfreg_view.busy
-                        && !this.selfreg_view.settlement_completed.contains(&id)
+                    if !this.selfreg_screen.selfreg_view.busy
+                        && !this
+                            .selfreg_screen
+                            .selfreg_view
+                            .settlement_completed
+                            .contains(&id)
                         && let Some(result) = result
                     {
-                        this.selfreg_view
+                        this.selfreg_screen
+                            .selfreg_view
                             .settlement_results
                             .insert(id.clone(), result);
                         cx.notify();
@@ -575,7 +577,7 @@ impl AppShell {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.preview_extinguish(id.clone(), cx);
-                    this.selfreg_view.settlement_extinguish = true;
+                    this.selfreg_screen.selfreg_view.settlement_extinguish = true;
                 })),
             );
         }
@@ -594,11 +596,11 @@ impl AppShell {
             ControlState::Rest,
         )
         .on_click(cx.listener(|this, _, _, cx| {
-            if !this.selfreg_view.busy {
-                if this.selfreg_view.form.is_some() {
+            if !this.selfreg_screen.selfreg_view.busy {
+                if this.selfreg_screen.selfreg_view.form.is_some() {
                     this.cancel_chain_form(cx);
                 } else {
-                    this.close_policy_panel();
+                    this.selfreg_screen.close_policy_panel();
                     cx.notify();
                 }
             }
@@ -612,16 +614,24 @@ impl AppShell {
         if self.page != super::super::Page::SelfReg {
             return None;
         }
-        if matches!(self.selfreg_view.panel, Some(PolicyPanel::GroupCreate)) {
+        if matches!(
+            self.selfreg_screen.selfreg_view.panel,
+            Some(PolicyPanel::GroupCreate)
+        ) {
             return self.render_policy_group_dialog(ui, cx);
         }
-        if matches!(self.selfreg_view.panel, Some(PolicyPanel::Freeze(_))) {
+        if matches!(
+            self.selfreg_screen.selfreg_view.panel,
+            Some(PolicyPanel::Freeze(_))
+        ) {
             return self.render_policy_freeze_dialog(ui, cx);
         }
-        let PolicyPanel::Extinguish(object) = self.selfreg_view.panel.as_ref()? else {
+        let PolicyPanel::Extinguish(object) = self.selfreg_screen.selfreg_view.panel.as_ref()?
+        else {
             return None;
         };
         let valid = self
+            .selfreg_screen
             .selfreg_view
             .policies
             .can_extinguish(object, selfreg::now());
@@ -638,12 +648,14 @@ impl AppShell {
             .rounded(ui.metrics.radius.control)
             .bg(ui.palette.fill_subtle_hover);
         let ids = self
+            .selfreg_screen
             .selfreg_view
             .policies
             .preview_policies()
             .unwrap_or_default();
         for (index, id) in ids.iter().enumerate() {
             if let Some(policy) = self
+                .selfreg_screen
                 .selfreg_view
                 .policies
                 .rows
@@ -686,13 +698,14 @@ impl AppShell {
         body = body.child(affected);
         if valid {
             let time = self
+                .selfreg_screen
                 .selfreg_view
                 .policies
                 .preview_requested_at()
                 .map(|at| self.deadline_time(at))
                 .unwrap_or_default();
             #[cfg(feature = "preview")]
-            let time = if self.selfreg_view.is_policy_preview() {
+            let time = if self.selfreg_screen.selfreg_view.is_policy_preview() {
                 "21:14".to_owned()
             } else {
                 time
@@ -706,7 +719,7 @@ impl AppShell {
                             .text_with(Msg::PolicyPreviewTime, &[Arg::Value.with(&time)]),
                     ),
             );
-        } else if !self.selfreg_view.busy {
+        } else if !self.selfreg_screen.selfreg_view.busy {
             body = body.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
@@ -752,8 +765,8 @@ impl AppShell {
                 ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                if !this.selfreg_view.busy {
-                    this.close_policy_panel();
+                if !this.selfreg_screen.selfreg_view.busy {
+                    this.selfreg_screen.close_policy_panel();
                     cx.notify();
                 }
             })),

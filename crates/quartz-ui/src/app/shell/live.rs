@@ -399,7 +399,7 @@ impl AppShell {
     /// hiding the resident window so nothing polls or renders while hidden and re-showing reloads
     /// fresh data.
     pub(crate) fn prepare_hide(&mut self) {
-        self.close_policy_panel();
+        self.selfreg_screen.close_policy_panel();
         self.settings_screen.selfreg_settings.close_dialog();
         self.rules_screen.rule_editor_validate_task = None;
         self.rules_screen.rule_import_validate_task = None;

@@ -17,11 +17,7 @@ use gpui_kit::{
     component::input::{Input, Textarea},
     div, px,
 };
-impl<F> AppShell<F> {
-    pub(in crate::app::shell) fn adjudication_open(&self) -> bool {
-        !matches!(self.adjudication.panel, Panel::Closed)
-    }
-}
+
 impl AppShell {
     pub(in crate::app::shell) fn render_adjudicate_panel(
         &self,
@@ -40,7 +36,7 @@ impl AppShell {
             .gap(space.s);
         let mut title = self.formatter.text(Msg::AdjudicateRuling);
         let mut subtitle;
-        if let Panel::Ready(ready) = &self.adjudication.panel {
+        if let Panel::Ready(ready) = &self.selfreg_screen.adjudication.panel {
             let busy = ready.model.submission == Submission::Submitting;
             let name = match &ready.definition {
                 wire::selfreg::FocusDefinitionView::Chain { definition } => definition.name.clone(),
@@ -67,7 +63,8 @@ impl AppShell {
             };
             subtitle.push_str(&format!(
                 " · {} · {source}",
-                self.selfreg
+                self.selfreg_screen
+                    .selfreg
                     .chains
                     .iter()
                     .flat_map(|s| &s.pending)
@@ -75,7 +72,7 @@ impl AppShell {
                     .map(|p| self.deadline_time(p.at))
                     .unwrap_or_default()
             ));
-            if let Some(error) = &self.adjudication.error {
+            if let Some(error) = &self.selfreg_screen.adjudication.error {
                 body = body.child(
                     if error.code()
                         == crate::link::LoadDataErrorCode::Protocol(
@@ -167,7 +164,7 @@ impl AppShell {
                     (
                         self.formatter
                             .text(Msg::TodayAnnotationsEditorCategoryLabel),
-                        if self.selfreg_view.is_focus_preview() {
+                        if self.selfreg_screen.selfreg_view.is_focus_preview() {
                             self.formatter.text(Msg::CategoryEntertainment)
                         } else {
                             ready
@@ -201,7 +198,7 @@ impl AppShell {
                             .formatter
                             .text(Msg::TodayAnnotationsEditorCategoryLabel)
                     {
-                        let color = if self.selfreg_view.is_focus_preview() {
+                        let color = if self.selfreg_screen.selfreg_view.is_focus_preview() {
                             crate::model::BuiltinCategory::Entertainment.color()
                         } else {
                             ready
@@ -271,13 +268,13 @@ impl AppShell {
                             },
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Panel::Ready(ready) = &mut this.adjudication.panel
+                            if let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel
                                 && let Some(precedent) =
                                     ready.precedents.iter().find(|p| p.id == id)
                             {
                                 ready.model.reuse(precedent);
                                 ready.machine = false;
-                                this.adjudication.expiry = None;
+                                this.selfreg_screen.adjudication.expiry = None;
                                 cx.notify();
                             }
                         })),
@@ -299,17 +296,17 @@ impl AppShell {
                         },
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let Panel::Ready(ready) = &mut this.adjudication.panel {
+                        if let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel {
                             ready
                                 .model
                                 .write_new(ready.new_id.clone(), ready.new_text.clone());
                             ready.machine = false;
-                            this.adjudication.expiry = None;
+                            this.selfreg_screen.adjudication.expiry = None;
                             cx.notify();
                         }
                     })),
                 );
-                if let Some(input) = &self.adjudication.text {
+                if let Some(input) = &self.selfreg_screen.adjudication.text {
                     precedent_section = precedent_section.child(
                         ui.text_area(
                             "ruling-precedent-text",
@@ -405,11 +402,11 @@ impl AppShell {
                         for (label, input) in [
                             (
                                 Msg::AdjudicateContinuous,
-                                self.adjudication.continuous.as_ref(),
+                                self.selfreg_screen.adjudication.continuous.as_ref(),
                             ),
                             (
                                 Msg::AdjudicateCumulative,
-                                self.adjudication.cumulative.as_ref(),
+                                self.selfreg_screen.adjudication.cumulative.as_ref(),
                             ),
                         ] {
                             precedent_section = precedent_section.child(self.formatter.text(label));
@@ -480,7 +477,7 @@ impl AppShell {
                     },
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if let Panel::Ready(ready) = &this.adjudication.panel {
+                    if let Panel::Ready(ready) = &this.selfreg_screen.adjudication.panel {
                         if ready.outcome == Some(true) {
                             this.allow_review(cx);
                         } else if ready.outcome == Some(false) {
@@ -491,8 +488,9 @@ impl AppShell {
             };
             footer = footer.child(primary);
         } else {
-            let failed = matches!(self.adjudication.panel, Panel::Failed);
+            let failed = matches!(self.selfreg_screen.adjudication.panel, Panel::Failed);
             subtitle = self
+                .selfreg_screen
                 .selfreg
                 .chains
                 .iter()
@@ -503,7 +501,7 @@ impl AppShell {
                     _ => None,
                 })
                 .unwrap_or_default();
-            if matches!(self.adjudication.panel, Panel::Loading) {
+            if matches!(self.selfreg_screen.adjudication.panel, Panel::Loading) {
                 body = body
                     .child(
                         div()
@@ -550,7 +548,7 @@ impl AppShell {
                         ButtonContent::Label(self.formatter.text(Msg::SelfregRetry)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(target) = this.adjudication.target.clone() {
+                        if let Some(target) = this.selfreg_screen.adjudication.target.clone() {
                             this.load_adjudication(target, cx);
                         }
                     })),
@@ -643,7 +641,7 @@ impl AppShell {
                         .min_h(px(0.))
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Panel::Ready(ready) = &mut this.adjudication.panel
+                            if let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel
                                 && ready.model.submission == Submission::Editing
                             {
                                 ready.outcome = Some(allow);
@@ -751,7 +749,7 @@ impl AppShell {
                 ),
             );
             #[cfg(feature = "preview")]
-            if self.selfreg_view.is_focus_preview() {
+            if self.selfreg_screen.selfreg_view.is_focus_preview() {
                 for row in self
                     .formatter
                     .text(Msg::SampleAdjudicateActivityList)

@@ -135,6 +135,7 @@ impl AppShell {
             })
             .when(page == Page::SelfReg, |item| {
                 let count = self
+                    .selfreg_screen
                     .selfreg
                     .snapshot
                     .as_ref()

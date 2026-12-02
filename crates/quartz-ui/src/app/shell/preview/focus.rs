@@ -18,44 +18,48 @@ impl AppShell {
             PreviewState::Ruling(_) => Focus::Normal,
             _ => return,
         };
-        self.selfreg_view.preview = Some(focus);
-        self.selfreg_view.display_at = 75_780_000;
-        self.selfreg_view.preview_task_at = (focus == Focus::Cards).then_some(76_620_000);
-        self.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
-        self.selfreg_view.instance = Some(wire::InstanceId("preview".into()));
+        self.selfreg_screen.selfreg_view.preview = Some(focus);
+        self.selfreg_screen.selfreg_view.display_at = 75_780_000;
+        self.selfreg_screen.selfreg_view.preview_task_at =
+            (focus == Focus::Cards).then_some(76_620_000);
+        self.selfreg_screen.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
+        self.selfreg_screen.selfreg_view.instance = Some(wire::InstanceId("preview".into()));
         if let Ok(chains) = fixture_focus_chains(
             self.formatter,
-            self.selfreg_view.display_at,
+            self.selfreg_screen.selfreg_view.display_at,
             focus == Focus::Cards,
         ) {
-            self.selfreg.chains = chains;
+            self.selfreg_screen.selfreg.chains = chains;
         }
-        if let Some(snapshot) = &mut self.selfreg.snapshot {
-            snapshot.focus = self.selfreg.chains.iter().map(|s| serde_json::from_value(serde_json::json!({"object":selfreg::object_id(s),"generation":s.generation,"node_number":s.node_number,"deadline":null,"pending_count":s.pending.len()}))).filter_map(Result::ok).collect();
+        if let Some(snapshot) = &mut self.selfreg_screen.selfreg.snapshot {
+            snapshot.focus = self.selfreg_screen.selfreg.chains.iter().map(|s| serde_json::from_value(serde_json::json!({"object":selfreg::object_id(s),"generation":s.generation,"node_number":s.node_number,"deadline":null,"pending_count":s.pending.len()}))).filter_map(Result::ok).collect();
         }
         match focus {
-            Focus::Empty => self.selfreg.chains.clear(),
+            Focus::Empty => self.selfreg_screen.selfreg.chains.clear(),
             Focus::Loading => {
-                self.selfreg_view.loading = true;
-                self.selfreg_view.loaded_version = None;
+                self.selfreg_screen.selfreg_view.loading = true;
+                self.selfreg_screen.selfreg_view.loaded_version = None;
             }
-            Focus::LoadFailed => self.selfreg_view.error = Some(LoadDataError::InvalidData),
-            Focus::Conflict => self.selfreg.conflicted = true,
+            Focus::LoadFailed => {
+                self.selfreg_screen.selfreg_view.error = Some(LoadDataError::InvalidData)
+            }
+            Focus::Conflict => self.selfreg_screen.selfreg.conflicted = true,
             Focus::Missing => {
-                if let Some(s) = self.selfreg.chains.first_mut() {
+                if let Some(s) = self.selfreg_screen.selfreg.chains.first_mut() {
                     s.history_complete = false;
                 }
             }
             Focus::Start => {
                 if let Some(id) = self
+                    .selfreg_screen
                     .selfreg
                     .chains
                     .get(2)
                     .map(|s| selfreg::object_id(s).clone())
                 {
-                    self.selfreg_view.start_flyout = Some(id.clone());
+                    self.selfreg_screen.selfreg_view.start_flyout = Some(id.clone());
                     self.sync_selfreg_inputs(window, cx);
-                    if let Some(input) = self.selfreg_view.goals.get(&id) {
+                    if let Some(input) = self.selfreg_screen.selfreg_view.goals.get(&id) {
                         input.update(cx, |input, cx| {
                             input.set_value(
                                 self.formatter.text(Msg::SampleAdjudicateReviewGoal),
@@ -68,7 +72,7 @@ impl AppShell {
                 }
             }
             Focus::ChainForm | Focus::ChainFormError | Focus::Leave => {
-                if let Some(chain) = self.selfreg.chains.first()
+                if let Some(chain) = self.selfreg_screen.selfreg.chains.first()
                     && let wire::selfreg::FocusDefinitionView::Chain { definition } =
                         &chain.definition
                     && let (Ok(id), Ok(reservation_id)) = (
@@ -95,12 +99,13 @@ impl AppShell {
                     form.reservation = ReservationMode::Single;
                     self.show_selfreg_form(Form::Chain(Box::new(form)), window, cx);
                     if focus == Focus::ChainFormError {
-                        self.selfreg_view.validation = Some(Msg::SelfregFormDurationError);
+                        self.selfreg_screen.selfreg_view.validation =
+                            Some(Msg::SelfregFormDurationError);
                     }
                     if focus == Focus::Leave {
-                        self.selfreg_view.form = None;
-                        self.selfreg_view.leave = Some(crate::app::Page::SelfReg);
-                        self.selfreg_view.dirty = true;
+                        self.selfreg_screen.selfreg_view.form = None;
+                        self.selfreg_screen.selfreg_view.leave = Some(crate::app::Page::SelfReg);
+                        self.selfreg_screen.selfreg_view.dirty = true;
                     }
                 }
             }
@@ -116,7 +121,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(chain) = self.selfreg.chains.first().cloned() else {
+        let Some(chain) = self.selfreg_screen.selfreg.chains.first().cloned() else {
             return;
         };
         let Some(pending) = chain.pending.first().cloned() else {
@@ -192,22 +197,22 @@ impl AppShell {
         if state == Ruling::Submitting {
             ready.model.submission = Submission::Submitting;
         }
-        self.adjudication.panel = match state {
+        self.selfreg_screen.adjudication.panel = match state {
             Ruling::Handled => ruling::Panel::Handled,
             Ruling::LoadFailed => ruling::Panel::Failed,
             _ => ruling::Panel::Ready(Box::new(ready)),
         };
         if state == Ruling::Failed {
-            self.adjudication.error = Some(LoadDataError::InvalidData);
+            self.selfreg_screen.adjudication.error = Some(LoadDataError::InvalidData);
         }
         self.sync_adjudication(window, cx);
-        if let ruling::Panel::Ready(ready) = &self.adjudication.panel {
-            if let Some(input) = &self.adjudication.text {
+        if let ruling::Panel::Ready(ready) = &self.selfreg_screen.adjudication.panel {
+            if let Some(input) = &self.selfreg_screen.adjudication.text {
                 input.update(cx, |input, cx| {
                     input.set_value(ready.new_text.clone(), window, cx)
                 });
             }
-            if let Some(input) = &self.adjudication.continuous {
+            if let Some(input) = &self.selfreg_screen.adjudication.continuous {
                 input.update(cx, |input, cx| {
                     input.set_value(ready.continuous.clone(), window, cx)
                 });
@@ -216,8 +221,8 @@ impl AppShell {
         if state == Ruling::Brief {
             self.preview_review_copy(window, cx);
             let text = self.formatter.text(Msg::SampleAdjudicateBriefBody);
-            self.adjudication.copy_text = Some(text.clone());
-            if let Some(input) = &self.adjudication.copy {
+            self.selfreg_screen.adjudication.copy_text = Some(text.clone());
+            if let Some(input) = &self.selfreg_screen.adjudication.copy {
                 input.update(cx, |input, cx| {
                     let line = u32::try_from(text.bytes().filter(|byte| *byte == b'\n').count())
                         .unwrap_or(u32::MAX);
@@ -361,11 +366,11 @@ impl AppShell {
         let PreviewState::Policy(state) = state else {
             return;
         };
-        self.selfreg_view.tab = Tab::Policies;
-        self.selfreg_view.policy_preview_state = Some(state);
-        self.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
-        self.selfreg_view.instance = Some(wire::InstanceId("preview".into()));
-        self.selfreg.chains.clear();
+        self.selfreg_screen.selfreg_view.tab = Tab::Policies;
+        self.selfreg_screen.selfreg_view.policy_preview_state = Some(state);
+        self.selfreg_screen.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
+        self.selfreg_screen.selfreg_view.instance = Some(wire::InstanceId("preview".into()));
+        self.selfreg_screen.selfreg.chains.clear();
         let Ok(today) = serde_json::from_value::<wire::selfreg::SelfregLogicalDayView>(
             serde_json::json!({"date":"2026-11-16","start_utc_ms":86400000,"end_utc_ms":172800000}),
         ) else {
@@ -376,10 +381,10 @@ impl AppShell {
         ) else {
             return;
         };
-        if let Some(snapshot) = &mut self.selfreg.snapshot {
+        if let Some(snapshot) = &mut self.selfreg_screen.selfreg.snapshot {
             snapshot.logical_day = today.clone();
         }
-        self.selfreg_view.review_day = Some(if state == Policy::SettleEarly {
+        self.selfreg_screen.selfreg_view.review_day = Some(if state == Policy::SettleEarly {
             today.clone()
         } else {
             yesterday.clone()
@@ -419,20 +424,21 @@ impl AppShell {
             };
             policies = group_policies;
             if let Some(group) = policies.first() {
-                self.selfreg_view
+                self.selfreg_screen
+                    .selfreg_view
                     .group_expanded
                     .insert(group.definition.id.clone());
             }
         }
-        self.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
-        self.selfreg_view.policies.lit_today =
+        self.selfreg_screen.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
+        self.selfreg_screen.selfreg_view.policies.lit_today =
             !matches!(state, Policy::NotLit | Policy::Empty | Policy::GroupCreate);
-        self.selfreg_view.policies.library = policies.clone();
-        if let Some(policy) = self.selfreg_view.policies.library.last_mut() {
+        self.selfreg_screen.selfreg_view.policies.library = policies.clone();
+        if let Some(policy) = self.selfreg_screen.selfreg_view.policies.library.last_mut() {
             policy.definition.evaluation = wire::selfreg::PolicyEvaluationModeView::Manual;
         }
         if !matches!(state, Policy::Empty | Policy::GroupCreate) {
-            self.selfreg_view.policies.rows = policies
+            self.selfreg_screen.selfreg_view.policies.rows = policies
                 .iter()
                 .filter(|policy| policy.lit)
                 .take(3)
@@ -443,11 +449,12 @@ impl AppShell {
                 })
                 .collect();
         }
-        self.selfreg_view.parent = policies.first().map(|p| p.definition.id.clone());
-        self.selfreg_view.tree_selected = self.selfreg_view.parent.clone();
+        self.selfreg_screen.selfreg_view.parent = policies.first().map(|p| p.definition.id.clone());
+        self.selfreg_screen.selfreg_view.tree_selected =
+            self.selfreg_screen.selfreg_view.parent.clone();
         let suggestions: Vec<wire::selfreg::PolicySuggestion> = policies.iter().skip(2).filter_map(|p| serde_json::from_value(serde_json::json!({"policy":p.definition.id,"configuration_version":1,"check":null,"logical_day":today,"result":if p.internalized_days==7 {"satisfied"} else {"unknown"},"evidence":{"first_fact":null,"last_fact":null,"duration_ms":0,"active_time":null},"unknown":if p.internalized_days==3 {vec!["missing"]} else {vec![]}})).ok()).collect();
-        self.selfreg_view.policies.suggestions = suggestions;
-        self.selfreg.review = Some(wire::selfreg::PolicyReviewResponse {
+        self.selfreg_screen.selfreg_view.policies.suggestions = suggestions;
+        self.selfreg_screen.selfreg.review = Some(wire::selfreg::PolicyReviewResponse {
             logical_day: yesterday,
             policies: policies
                 .iter()
@@ -469,10 +476,11 @@ impl AppShell {
         match state {
             Policy::Settle | Policy::SettleEarly => {
                 if let Some(p) = policies.first() {
-                    self.selfreg_view.panel = Some(PolicyPanel::Settle(p.definition.id.clone()));
+                    self.selfreg_screen.selfreg_view.panel =
+                        Some(PolicyPanel::Settle(p.definition.id.clone()));
                 }
                 for p in policies.iter().skip(1) {
-                    self.selfreg_view.settlement_results.insert(
+                    self.selfreg_screen.selfreg_view.settlement_results.insert(
                         p.definition.id.clone(),
                         if p.internalized_days == 3 {
                             wire::selfreg::PolicyCheckResult::Unknown
@@ -483,27 +491,31 @@ impl AppShell {
                 }
             }
             Policy::GroupCreate => {
-                self.selfreg_view.parent = None;
+                self.selfreg_screen.selfreg_view.parent = None;
                 self.open_policy_group(window, cx);
-                self.selfreg_view.group_name =
+                self.selfreg_screen.selfreg_view.group_name =
                     self.formatter.text(Msg::SamplePolicyGroupEveningRoutine);
-                self.selfreg_view.group_members = policies
+                self.selfreg_screen.selfreg_view.group_members = policies
                     .iter()
                     .take(3)
                     .map(|p| p.definition.id.clone())
                     .collect();
-                self.selfreg_view.group_tolerance = 1;
-                if let Some(input) = self.selfreg_view.group_name_input.clone() {
+                self.selfreg_screen.selfreg_view.group_tolerance = 1;
+                if let Some(input) = self.selfreg_screen.selfreg_view.group_name_input.clone() {
                     input.update(cx, |input, cx| {
-                        input.set_value(self.selfreg_view.group_name.clone(), window, cx)
+                        input.set_value(
+                            self.selfreg_screen.selfreg_view.group_name.clone(),
+                            window,
+                            cx,
+                        )
                     });
                 }
             }
             Policy::GroupOver => {
                 if let Some(p) = policies.first() {
-                    self.selfreg_view.panel =
+                    self.selfreg_screen.selfreg_view.panel =
                         Some(PolicyPanel::Extinguish(p.definition.id.clone()));
-                    self.selfreg_view.policies.accept_preview(
+                    self.selfreg_screen.selfreg_view.policies.accept_preview(
                         p.definition.id.clone(),
                         wire::selfreg::PolicyPreviewExtinguishResponse {
                             token: wire::selfreg::SelfregPreviewToken("preview".into()),
@@ -520,9 +532,9 @@ impl AppShell {
             }
             Policy::Extinguish | Policy::ExtinguishExpired => {
                 if let Some(p) = policies.get(1) {
-                    self.selfreg_view.panel =
+                    self.selfreg_screen.selfreg_view.panel =
                         Some(PolicyPanel::Extinguish(p.definition.id.clone()));
-                    self.selfreg_view.policies.accept_preview(
+                    self.selfreg_screen.selfreg_view.policies.accept_preview(
                         p.definition.id.clone(),
                         wire::selfreg::PolicyPreviewExtinguishResponse {
                             token: wire::selfreg::SelfregPreviewToken("preview".into()),
@@ -553,7 +565,7 @@ impl AppShell {
                     form.evaluation = Evaluation::Suggestion;
                     form.rule_name = "user.study-sites/study-video-portals".into();
                     form.rule_version = "3".into();
-                    self.selfreg_view.rule_choices = vec![(
+                    self.selfreg_screen.selfreg_view.rule_choices = vec![(
                         "Study video portals · Study sites v3".into(),
                         form.rule_name.clone(),
                         3,

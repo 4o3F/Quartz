@@ -29,18 +29,18 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> AnyElement {
         let head = self.render_selfreg_head(ui, cx);
-        if self.selfreg_view.tab == Tab::Policies {
+        if self.selfreg_screen.selfreg_view.tab == Tab::Policies {
             return self.render_policy_page(ui, head, frame, cx);
         }
         #[cfg(not(feature = "preview"))]
         let show_pending_banner = true;
         #[cfg(feature = "preview")]
         let show_pending_banner = !matches!(
-            self.selfreg_view.preview,
+            self.selfreg_screen.selfreg_view.preview,
             Some(FocusPreviewState::Cards | FocusPreviewState::Loading | FocusPreviewState::Empty)
         );
         let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
-        if self.selfreg_view.error.is_some() {
+        if self.selfreg_screen.selfreg_view.error.is_some() {
             banners = banners.child(
                 ui.info_bar(
                     InfoBarOptions {
@@ -58,7 +58,7 @@ impl AppShell {
                     None,
                 ),
             );
-        } else if self.selfreg.conflicted {
+        } else if self.selfreg_screen.selfreg.conflicted {
             banners = banners.child(
                 ui.info_bar(
                     InfoBarOptions {
@@ -80,7 +80,13 @@ impl AppShell {
                     None,
                 ),
             );
-        } else if self.selfreg.chains.iter().any(|s| !s.history_complete) {
+        } else if self
+            .selfreg_screen
+            .selfreg
+            .chains
+            .iter()
+            .any(|s| !s.history_complete)
+        {
             banners = banners.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
@@ -94,6 +100,7 @@ impl AppShell {
             ));
         } else if show_pending_banner
             && let Some((state, pending)) = self
+                .selfreg_screen
                 .selfreg
                 .chains
                 .iter()
@@ -101,6 +108,7 @@ impl AppShell {
                 .max_by_key(|(_, pending)| pending.at)
         {
             let count = self
+                .selfreg_screen
                 .selfreg
                 .chains
                 .iter()
@@ -145,7 +153,7 @@ impl AppShell {
                             ButtonContent::Label(self.formatter.text(Msg::FocusOpenRuling)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.review_intent(target.clone());
+                            this.selfreg_screen.review_intent(target.clone());
                             cx.notify();
                         }))
                         .into_any_element(),
@@ -154,7 +162,7 @@ impl AppShell {
                 ),
             );
         }
-        if let Some(notice) = self.adjudication.notice {
+        if let Some(notice) = self.selfreg_screen.adjudication.notice {
             banners = banners.child(
                 ui.info_bar(
                     InfoBarOptions {
@@ -168,22 +176,35 @@ impl AppShell {
                     Some(
                         self.selfreg_button(ui, "dismiss-focus-notice", Msg::SelfregClose)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.adjudication.notice = None;
+                                this.selfreg_screen.adjudication.notice = None;
                                 cx.notify();
                             })),
                     ),
                 ),
             );
         }
-        let has_banners = self.selfreg_view.error.is_some()
-            || self.selfreg.conflicted
-            || self.adjudication.notice.is_some()
-            || self.selfreg.chains.iter().any(|s| !s.history_complete)
-            || (show_pending_banner && self.selfreg.chains.iter().any(|s| !s.pending.is_empty()));
+        let has_banners = self.selfreg_screen.selfreg_view.error.is_some()
+            || self.selfreg_screen.selfreg.conflicted
+            || self.selfreg_screen.adjudication.notice.is_some()
+            || self
+                .selfreg_screen
+                .selfreg
+                .chains
+                .iter()
+                .any(|s| !s.history_complete)
+            || (show_pending_banner
+                && self
+                    .selfreg_screen
+                    .selfreg
+                    .chains
+                    .iter()
+                    .any(|s| !s.pending.is_empty()));
         let mut content = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
         if !self.selfreg_visible() {
             content = content.child(self.formatter.text(Msg::SelfregPageDisabled));
-        } else if self.selfreg_view.loading && self.selfreg_view.loaded_version.is_none() {
+        } else if self.selfreg_screen.selfreg_view.loading
+            && self.selfreg_screen.selfreg_view.loaded_version.is_none()
+        {
             let mut cards = div()
                 .grid()
                 .grid_cols(if frame.focus_two_columns { 2 } else { 1 })
@@ -231,7 +252,7 @@ impl AppShell {
                     self.formatter.text(Msg::SelfregNewChain),
                 ),
                 ButtonStyle::Standard,
-                if matches!(self.selfreg_view.form, Some(Form::Chain(_))) {
+                if matches!(self.selfreg_screen.selfreg_view.form, Some(Form::Chain(_))) {
                     ControlState::Pressed
                 } else {
                     ControlState::Rest
@@ -252,10 +273,10 @@ impl AppShell {
                     count: None,
                 },
             ],
-            usize::from(self.selfreg_view.tab == Tab::Policies),
+            usize::from(self.selfreg_screen.selfreg_view.tab == Tab::Policies),
             |index| {
                 cx.listener(move |this, _, _, cx| {
-                    this.select_selfreg_tab(if index == 0 {
+                    this.selfreg_screen.select_selfreg_tab(if index == 0 {
                         Tab::Focus
                     } else {
                         Tab::Policies
@@ -270,7 +291,7 @@ impl AppShell {
                 description: Some(&self.formatter.text(Msg::FocusSubtitle)),
                 meta: None,
             },
-            if self.selfreg_view.tab == Tab::Policies {
+            if self.selfreg_screen.selfreg_view.tab == Tab::Policies {
                 self.render_policy_head_action(ui, cx)
             } else {
                 div().child(new_chain)
@@ -290,7 +311,7 @@ impl AppShell {
             .flex_col()
             .gap(ui.metrics.rhythm.section_gap)
             .min_w(px(0.));
-        if self.selfreg.chains.iter().all(|s| {
+        if self.selfreg_screen.selfreg.chains.iter().all(|s| {
             s.archived
                 || !matches!(
                     s.definition,
@@ -335,6 +356,7 @@ impl AppShell {
             .grid_cols(if frame.focus_two_columns { 2 } else { 1 })
             .gap(ui.metrics.rhythm.card_gap);
         for (index, state) in self
+            .selfreg_screen
             .selfreg
             .chains
             .iter()
@@ -353,7 +375,7 @@ impl AppShell {
             }
         }
         list = list.child(grid);
-        if self.selfreg_view.error.is_none() {
+        if self.selfreg_screen.selfreg_view.error.is_none() {
             list = list.child(self.render_daily_review(ui, cx));
         }
         list.into_any_element()
@@ -373,7 +395,7 @@ impl AppShell {
     fn render_daily_review(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
         let space = &ui.metrics.space;
         #[cfg(feature = "preview")]
-        if self.selfreg_view.is_focus_preview() {
+        if self.selfreg_screen.selfreg_view.is_focus_preview() {
             let mut card = ui
                 .card()
                 .flex()
@@ -406,7 +428,7 @@ impl AppShell {
                                 Msg::SelfregEarlySettleAction,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_selfreg_tab(Tab::Policies);
+                                this.selfreg_screen.select_selfreg_tab(Tab::Policies);
                                 cx.notify();
                             })),
                         ),
@@ -468,10 +490,10 @@ impl AppShell {
                     .ramp(ui, Ramp::Subtitle)
                     .child(self.formatter.text(Msg::SelfregDailyReview)),
             );
-        if let Some(day) = &self.selfreg_view.review_day {
+        if let Some(day) = &self.selfreg_screen.selfreg_view.review_day {
             card = card.child(day.date.to_string());
         }
-        if let Some(history) = &self.selfreg.history {
+        if let Some(history) = &self.selfreg_screen.selfreg.history {
             let mut dates = history
                 .events
                 .iter()
@@ -479,7 +501,7 @@ impl AppShell {
                 .collect::<Vec<_>>();
             dates.sort_by_key(|d| d.start_utc_ms);
             dates.dedup_by_key(|d| d.start_utc_ms);
-            if let Some(snapshot) = &self.selfreg.snapshot
+            if let Some(snapshot) = &self.selfreg_screen.selfreg.snapshot
                 && !dates
                     .iter()
                     .any(|d| d.start_utc_ms == snapshot.logical_day.start_utc_ms)
@@ -495,7 +517,7 @@ impl AppShell {
                         ButtonContent::Label(day.date.to_string()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selfreg_view.review_day = Some(day.clone());
+                        this.selfreg_screen.selfreg_view.review_day = Some(day.clone());
                         this.open_selfreg_page(cx);
                     })),
                 )
@@ -505,7 +527,8 @@ impl AppShell {
                 .events
                 .iter()
                 .filter(|e| {
-                    self.selfreg_view
+                    self.selfreg_screen
+                        .selfreg_view
                         .review_day
                         .as_ref()
                         .is_some_and(|d| e.logical_day == *d)
@@ -531,7 +554,7 @@ impl AppShell {
                 );
             }
         }
-        if let Some(review) = &self.selfreg.review {
+        if let Some(review) = &self.selfreg_screen.selfreg.review {
             let settled = review
                 .policies
                 .iter()
@@ -561,9 +584,9 @@ impl AppShell {
                                 self.selfreg_button(
                                     ui,
                                     ("selfreg-early-settle", index),
-                                    if self.selfreg.snapshot.as_ref().is_some_and(|s| {
-                                        s.logical_day.date == review.logical_day.date
-                                    }) {
+                                    if self.selfreg_screen.selfreg.snapshot.as_ref().is_some_and(
+                                        |s| s.logical_day.date == review.logical_day.date,
+                                    ) {
                                         Msg::SelfregEarlySettleAction
                                     } else {
                                         Msg::SelfregSettle
@@ -571,8 +594,8 @@ impl AppShell {
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
-                                        this.close_policy_panel();
-                                        this.selfreg_view.panel =
+                                        this.selfreg_screen.close_policy_panel();
+                                        this.selfreg_screen.selfreg_view.panel =
                                             Some(PolicyPanel::Settle(id.clone()));
                                         cx.notify();
                                     },
@@ -597,7 +620,7 @@ impl AppShell {
         } else {
             ButtonContent::Label(self.formatter.text(label))
         };
-        if self.selfreg_view.busy || !self.selfreg_visible() {
+        if self.selfreg_screen.selfreg_view.busy || !self.selfreg_visible() {
             ui.disabled_button(id, Density::Compact, label)
         } else {
             ui.button(id, Density::Compact, label)
@@ -629,7 +652,7 @@ impl AppShell {
     }
     pub(in crate::app::shell) fn deadline_time(&self, at: i64) -> String {
         #[cfg(feature = "preview")]
-        if self.selfreg_view.is_focus_preview() {
+        if self.selfreg_screen.selfreg_view.is_focus_preview() {
             let minutes = at.div_euclid(60_000).rem_euclid(24 * 60);
             return format!("{:02}:{:02}", minutes / 60, minutes % 60);
         }
@@ -642,9 +665,12 @@ impl AppShell {
             .unwrap_or_else(|| at.to_string())
     }
     pub(super) fn deadline_label(&self, at: i64) -> String {
-        let minutes = u64::try_from(at.saturating_sub(self.selfreg_view.display_at).max(0))
-            .unwrap_or(0)
-            .div_ceil(60_000);
+        let minutes = u64::try_from(
+            at.saturating_sub(self.selfreg_screen.selfreg_view.display_at)
+                .max(0),
+        )
+        .unwrap_or(0)
+        .div_ceil(60_000);
         self.formatter.text_with(
             Msg::SelfregDeadline,
             &[

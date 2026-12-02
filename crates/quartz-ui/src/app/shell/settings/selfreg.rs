@@ -218,8 +218,8 @@ impl AppShell {
                         this.accept_selfreg_settings(response.selfreg.unwrap_or_default(), cx)
                     }
                     Err(error) => {
-                        this.selfreg.loading = false;
-                        this.selfreg.error = Some(error.code());
+                        this.selfreg_screen.selfreg.loading = false;
+                        this.selfreg_screen.selfreg.error = Some(error.code());
                         this.selfreg_settings_write_error(error, cx);
                     }
                 }
@@ -243,7 +243,7 @@ impl AppShell {
             .wrapping_add(1);
         let generation = self.settings_screen.selfreg_inputs.data_generation;
         self.settings_screen.selfreg_settings.sources_loading = true;
-        self.selfreg.loading = true;
+        self.selfreg_screen.selfreg.loading = true;
         cx.spawn(async move |this, cx| {
             let result = load_catalogs(&link).await;
             let _ = this.update(cx, |this, cx| {
@@ -261,11 +261,11 @@ impl AppShell {
                             sources,
                             this.formatter,
                         );
-                        this.selfreg.apply_chains(chains);
+                        this.selfreg_screen.selfreg.apply_chains(chains);
                     }
                     Err(error) => {
-                        this.selfreg.loading = false;
-                        this.selfreg.error = Some(error.code());
+                        this.selfreg_screen.selfreg.loading = false;
+                        this.selfreg_screen.selfreg.error = Some(error.code());
                         this.settings_screen.selfreg_settings.error = Some(error);
                     }
                 }
@@ -279,20 +279,27 @@ impl AppShell {
         snapshot: wire::selfreg::SelfregSnapshot,
         cx: &mut Context<Self>,
     ) {
-        if self.selfreg.snapshot.as_ref().is_some_and(|old| {
-            old.instance_id == snapshot.instance_id && old.version > snapshot.version
-        }) {
+        if self
+            .selfreg_screen
+            .selfreg
+            .snapshot
+            .as_ref()
+            .is_some_and(|old| {
+                old.instance_id == snapshot.instance_id && old.version > snapshot.version
+            })
+        {
             return;
         }
         self.settings_screen.observe_selfreg_snapshot(&snapshot);
-        self.observe_toast_feedback(snapshot.toast_feedback);
-        self.selfreg.apply_snapshot(snapshot);
+        self.selfreg_screen
+            .observe_toast_feedback(snapshot.toast_feedback);
+        self.selfreg_screen.selfreg.apply_snapshot(snapshot);
         self.on_selfreg_snapshot(cx);
         cx.notify();
     }
     pub(crate) fn selfreg_conflict(&mut self, cx: &mut Context<Self>) {
         if self.page == super::super::Page::SelfReg {
-            self.selfreg.version_conflict();
+            self.selfreg_screen.selfreg.version_conflict();
         }
         self.load_selfreg_data(cx);
         if self.page == super::super::Page::SelfReg {

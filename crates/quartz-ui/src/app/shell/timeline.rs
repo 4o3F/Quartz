@@ -2570,9 +2570,7 @@ pub(super) mod tests {
             rules_screen: super::super::RulesScreen::new(),
             rules_focus: (),
             week_screen: super::super::WeekScreen::new(),
-            selfreg: Default::default(),
-            selfreg_view: Default::default(),
-            adjudication: Default::default(),
+            selfreg_screen: super::super::SelfRegScreen::new(),
         }
     }
     fn down(x: f32) -> gpui_kit::MouseDownEvent {

@@ -5,7 +5,7 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use super::{AppShell, Page};
+use super::{AppShell, Page, SelfRegScreen};
 use crate::{
     format::Msg,
     link::{Link, LoadDataError, RequestCoreError},
@@ -180,99 +180,18 @@ impl<F> AppShell<F> {
     pub(super) fn selfreg_visible(&self) -> bool {
         self.settings_screen.selfreg_settings.enabled()
     }
+
     pub(super) fn selfreg_write_ready(&self) -> bool {
-        self.selfreg_visible()
-            && !self.selfreg_view.busy
-            && !self.selfreg_view.loading
-            && self
-                .selfreg
-                .snapshot
-                .as_ref()
-                .is_some_and(|snapshot| self.selfreg_view.loaded_version == Some(snapshot.version))
+        self.selfreg_visible() && self.selfreg_screen.selfreg_write_ready()
     }
     fn sync_selfreg_instance(&mut self) -> bool {
-        let Some(snapshot) = &self.selfreg.snapshot else {
-            return false;
-        };
-        let Some(previous) = &self.selfreg_view.instance else {
-            self.selfreg_view.instance = Some(snapshot.instance_id.clone());
-            return false;
-        };
-        if previous == &snapshot.instance_id {
+        if !self.selfreg_screen.sync_selfreg_instance() {
             return false;
         }
-        self.selfreg_view.instance = Some(snapshot.instance_id.clone());
-        self.selfreg_view.policies = PoliciesPage::default();
-        self.selfreg_view.pending_group_extinguish = None;
-        self.selfreg_view.loaded_version = None;
-        self.selfreg_view.loading = false;
-        self.selfreg_view.busy = false;
-        self.selfreg_view.reload_pending = false;
-        self.selfreg_view.generation = self.selfreg_view.generation.wrapping_add(1);
-        self.close_policy_panel();
-        self.selfreg_view.open_review = None;
-        self.close_review_state();
-        self.adjudication.intent = None;
-        self.selfreg.conflicted = false;
         self.settings_screen.selfreg_settings.source_version =
             wire::selfreg::SelfregVersion::default();
         self.settings_screen.selfreg_settings.conflicted = false;
         true
-    }
-    pub(super) fn close_policy_panel(&mut self) {
-        self.selfreg_view.panel = None;
-        self.selfreg_view.settlement_extinguish = false;
-        self.selfreg_view.policy_expiry = None;
-        if self.selfreg_view.policy_preview.take().is_some() {
-            self.selfreg_view.busy = false;
-        }
-    }
-    pub(super) fn select_selfreg_tab(&mut self, tab: Tab) {
-        self.selfreg_view.tab = tab;
-    }
-    pub(super) fn selfreg_tree_key(&mut self, key: &str) -> bool {
-        if self.selfreg_view.busy {
-            return false;
-        }
-        if key == "escape" && self.selfreg_view.panel.is_some() {
-            self.close_policy_panel();
-            return true;
-        }
-        if self.selfreg_view.tab != Tab::Policies
-            || self.selfreg_view.form.is_some()
-            || self.selfreg_view.panel.is_some()
-        {
-            return false;
-        }
-        let rows = &self.selfreg_view.policies.rows;
-        match key {
-            "up" | "down" if !rows.is_empty() => {
-                let current = rows.iter().position(|r| {
-                    Some(&r.policy.definition.id) == self.selfreg_view.tree_selected.as_ref()
-                });
-                let next = match (current, key) {
-                    (Some(index), "up") => index.checked_sub(1).unwrap_or(rows.len() - 1),
-                    (Some(index), _) => index
-                        .checked_add(1)
-                        .filter(|n| *n < rows.len())
-                        .unwrap_or(0),
-                    (None, _) => 0,
-                };
-                self.selfreg_view.tree_selected =
-                    rows.get(next).map(|r| r.policy.definition.id.clone());
-                true
-            }
-            "enter" => {
-                if let Some(object) = self.selfreg_view.tree_selected.clone() {
-                    self.close_policy_panel();
-                    self.selfreg_view.panel = Some(PolicyPanel::Settle(object));
-                    true
-                } else {
-                    false
-                }
-            }
-            _ => false,
-        }
     }
     pub(super) fn focus_write(
         &self,
@@ -280,194 +199,31 @@ impl<F> AppShell<F> {
         action: FocusAction,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Option<Write> {
-        if !self.selfreg_write_ready() {
+        if !self.selfreg_visible() {
             return None;
         }
-        let expected_version = self.selfreg.snapshot.as_ref()?.version;
-        let state = self
-            .selfreg
-            .chains
-            .iter()
-            .find(|s| object_id(s) == object && !s.archived)?;
-        if !focus_available(state, action, self.selfreg_view.display_at) {
-            return None;
-        }
-        match action {
-            FocusAction::Start => {
-                if !matches!(
-                    state.definition,
-                    wire::selfreg::FocusDefinitionView::Chain { .. }
-                ) || matches!(
-                    state.phase,
-                    wire::selfreg::FocusPhase::Running { .. }
-                        | wire::selfreg::FocusPhase::AwaitingJudgment {
-                            active: wire::selfreg::FocusActivity::Task { .. }
-                        }
-                ) {
-                    return None;
-                }
-                Some(Write::Start(wire::selfreg::FocusStartRequest {
-                    request_uuid,
-                    expected_version,
-                    object: object.clone(),
-                    goal: self
-                        .selfreg_view
-                        .goal_values
-                        .get(object)
-                        .filter(|s| !s.trim().is_empty())
-                        .cloned(),
-                    unit_type: None,
-                    history_choice: None,
-                }))
-            }
-            FocusAction::Reserve => {
-                if !matches!(
-                    state.definition,
-                    wire::selfreg::FocusDefinitionView::Reservation { .. }
-                ) || state.phase != wire::selfreg::FocusPhase::Ready
-                {
-                    return None;
-                }
-                let count = match self
-                    .selfreg_view
-                    .count_values
-                    .get(object)
-                    .filter(|s| !s.trim().is_empty())
-                {
-                    Some(value) => Some(value.parse().ok()?),
-                    None => None,
-                };
-                Some(Write::Reserve(wire::selfreg::FocusReserveRequest {
-                    request_uuid,
-                    expected_version,
-                    object: object.clone(),
-                    count,
-                    stage: None,
-                }))
-            }
-            FocusAction::Immediate => {
-                let reservation = reservation_activity(&state.phase)?;
-                Some(Write::Immediate(wire::selfreg::FocusImmediateRequest {
-                    request_uuid,
-                    expected_version,
-                    object: object.clone(),
-                    generation: state.generation,
-                    stage: reservation.stage,
-                }))
-            }
-            FocusAction::Complete | FocusAction::Abandon | FocusAction::Report => {
-                let target = activity(state)?;
-                if matches!(action, FocusAction::Complete | FocusAction::Abandon)
-                    && !matches!(target, wire::selfreg::FocusActivityRef::Task { .. })
-                {
-                    return None;
-                }
-                match action {
-                    FocusAction::Complete => {
-                        Some(Write::Complete(wire::selfreg::FocusCompleteRequest {
-                            request_uuid,
-                            expected_version,
-                            target,
-                        }))
-                    }
-                    FocusAction::Abandon => {
-                        Some(Write::Abandon(wire::selfreg::FocusAbandonRequest {
-                            request_uuid,
-                            expected_version,
-                            target,
-                        }))
-                    }
-                    FocusAction::Report => Some(Write::Report(wire::selfreg::FocusReportRequest {
-                        request_uuid,
-                        expected_version,
-                        target,
-                        explanation: None,
-                        evidence: None,
-                    })),
-                    _ => None,
-                }
-            }
-        }
-    }
-    pub(super) fn review_intent(&mut self, target: wire::selfreg::FocusSuspectRefView) {
-        self.adjudication.intent = None;
-        self.selfreg_view.open_review = Some(wire::selfreg::FocusSuspectRef {
-            object: target.object,
-            generation: target.generation,
-            event_id: target.event_id,
-        });
+        self.selfreg_screen
+            .focus_write(object, action, request_uuid)
     }
     pub(super) fn light_write(
         &self,
         object: wire::selfreg::ProtocolObjectId,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Option<Write> {
-        if !self.selfreg_write_ready() || !self.selfreg_view.policies.can_light() {
+        if !self.selfreg_visible() {
             return None;
         }
-        if self.selfreg.snapshot.as_ref()?.version != self.selfreg_view.policies.version {
-            return None;
-        }
-        let state = self
-            .selfreg_view
-            .policies
-            .library
-            .iter()
-            .find(|p| p.definition.id == object && !p.archived && !p.lit)?;
-        Some(Write::Light(wire::selfreg::PolicyLightRequest {
-            request_uuid,
-            expected_version: self.selfreg_view.policies.version,
-            object: state.definition.id.clone(),
-            parent: self.selfreg_view.parent.clone(),
-            explanation: None,
-        }))
+        self.selfreg_screen.light_write(object, request_uuid)
     }
     pub(super) fn extinguish_write(
         &self,
         request_uuid: wire::selfreg::SelfregRequestUuid,
         now: i64,
     ) -> Option<Write> {
-        if !self.selfreg_write_ready() {
+        if !self.selfreg_visible() {
             return None;
         }
-        if self.selfreg.snapshot.as_ref()?.version != self.selfreg_view.policies.version {
-            return None;
-        }
-        let PolicyPanel::Extinguish(object) = self.selfreg_view.panel.as_ref()? else {
-            return None;
-        };
-        self.selfreg_view
-            .policies
-            .extinguish_request(request_uuid, object, now)
-            .map(|request| {
-                if self.selfreg_view.settlement_extinguish
-                    && let Some(day) = &self.selfreg_view.review_day
-                {
-                    Write::Settle(wire::selfreg::PolicySettleRequest {
-                        request_uuid: request.request_uuid,
-                        expected_version: request.expected_version,
-                        object: request.object,
-                        logical_day: crate::app::shell::selfreg::day(day),
-                        result: wire::selfreg::PolicyCheckResult::Unsatisfied,
-                        confirmation: request.confirmation,
-                        history_choice: None,
-                        timing: if self
-                            .selfreg
-                            .snapshot
-                            .as_ref()
-                            .is_some_and(|snapshot| snapshot.logical_day.date == day.date)
-                        {
-                            wire::selfreg::PolicySettlementTiming::ManualEarly
-                        } else {
-                            wire::selfreg::PolicySettlementTiming::CompletedDay
-                        },
-                        unmet_action: wire::selfreg::PolicyUnmetAction::Extinguish,
-                        preview_token: Some(request.preview_token),
-                    })
-                } else {
-                    Write::Extinguish(request)
-                }
-            })
+        self.selfreg_screen.extinguish_write(request_uuid, now)
     }
 }
 impl AppShell {
@@ -475,20 +231,22 @@ impl AppShell {
         if !self.selfreg_visible() {
             return;
         }
-        if self.selfreg_view.loading {
-            self.selfreg_view.reload_pending = true;
+        if self.selfreg_screen.selfreg_view.loading {
+            self.selfreg_screen.selfreg_view.reload_pending = true;
             return;
         }
-        let Some(snapshot) = &self.selfreg.snapshot else {
+        let Some(snapshot) = &self.selfreg_screen.selfreg.snapshot else {
             return;
         };
         let after = self
+            .selfreg_screen
             .selfreg
             .history
             .as_ref()
             .and_then(|h| h.events.last())
             .map(|e| e.id);
         let policy_after = self
+            .selfreg_screen
             .selfreg_view
             .policies
             .history
@@ -496,6 +254,7 @@ impl AppShell {
             .and_then(|history| history.events.last())
             .map(|event| event.id);
         let day = self
+            .selfreg_screen
             .selfreg_view
             .review_day
             .clone()
@@ -503,67 +262,40 @@ impl AppShell {
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
-        self.selfreg_view.generation = self.selfreg_view.generation.wrapping_add(1);
-        let generation = self.selfreg_view.generation;
-        self.selfreg_view.loading = true;
-        self.selfreg_view.error = None;
+        self.selfreg_screen.selfreg_view.generation =
+            self.selfreg_screen.selfreg_view.generation.wrapping_add(1);
+        let generation = self.selfreg_screen.selfreg_view.generation;
+        self.selfreg_screen.selfreg_view.loading = true;
+        self.selfreg_screen.selfreg_view.error = None;
         cx.spawn(async move |this, cx| {
             let result = load_page(&link, day, after, policy_after).await;
             let _ = this.update(cx, |this, cx| {
-                if generation != this.selfreg_view.generation || !this.selfreg_visible() {
+                if generation != this.selfreg_screen.selfreg_view.generation
+                    || !this.selfreg_visible()
+                {
                     return;
                 }
-                this.selfreg_view.loading = false;
+                this.selfreg_screen.selfreg_view.loading = false;
                 match result {
-                    Ok(data) => {
-                        if this
-                            .selfreg
-                            .snapshot
-                            .as_ref()
-                            .is_some_and(|s| s.version > data.chains.version)
-                        {
-                            this.selfreg_view.reload_pending = true;
-                        } else {
-                            this.selfreg_view.loaded_version = Some(data.chains.version);
-                            this.selfreg.apply_chains(data.chains);
-                            if after.is_some()
-                                && let Some(history) = &mut this.selfreg.history
-                            {
-                                history.events.extend(data.history.events);
-                                history.version = data.history.version;
-                                history.history_complete &= data.history.history_complete;
-                            } else {
-                                this.selfreg.history = Some(data.history);
-                            }
-                            if policy_after.is_some()
-                                && let Some(history) = &mut this.selfreg_view.policies.history
-                            {
-                                history.events.extend(data.policy_history.events);
-                                history.version = data.policy_history.version;
-                                history.history_complete &= data.policy_history.history_complete;
-                            } else {
-                                this.selfreg_view.policies.history = Some(data.policy_history);
-                            }
-                            this.selfreg.review = Some(data.review);
-                            this.finish_review_target();
-                            this.selfreg_view.policies.apply_tree(data.tree);
-                            this.selfreg_view.policies.apply_library(data.library);
-                            this.selfreg_view.display_at = now();
-                            this.selfreg_view.review_day = Some(data.day);
-                        }
-                    }
-                    Err(error) => this.selfreg_view.error = Some(error),
+                    Ok(data) => this
+                        .selfreg_screen
+                        .apply_selfreg_page(data, after, policy_after),
+                    Err(error) => this.selfreg_screen.selfreg_view.error = Some(error),
                 }
-                if this.selfreg_view.reload_pending {
-                    this.selfreg_view.reload_pending = false;
+                if this.selfreg_screen.selfreg_view.reload_pending {
+                    this.selfreg_screen.selfreg_view.reload_pending = false;
                     if this.page == Page::SelfReg {
                         this.open_selfreg_page(cx);
                     }
                 }
                 if this.page == Page::SelfReg
                     && this.selfreg_write_ready()
-                    && this.selfreg_view.error.is_none()
-                    && let Some(group) = this.selfreg_view.pending_group_extinguish.take()
+                    && this.selfreg_screen.selfreg_view.error.is_none()
+                    && let Some(group) = this
+                        .selfreg_screen
+                        .selfreg_view
+                        .pending_group_extinguish
+                        .take()
                 {
                     this.preview_extinguish(group, cx);
                 }
@@ -576,12 +308,12 @@ impl AppShell {
     pub(super) fn on_selfreg_snapshot(&mut self, cx: &mut Context<Self>) {
         let instance_changed = self.sync_selfreg_instance();
         if !self.selfreg_visible() {
-            self.selfreg.conflicted = false;
-            self.selfreg_view = View {
-                instance: self.selfreg_view.instance.take(),
+            self.selfreg_screen.selfreg.conflicted = false;
+            self.selfreg_screen.selfreg_view = View {
+                instance: self.selfreg_screen.selfreg_view.instance.take(),
                 ..View::default()
             };
-            self.close_review_state();
+            self.selfreg_screen.close_review_state();
             if self.page == Page::SelfReg {
                 self.page = Page::Today;
             }
@@ -589,20 +321,26 @@ impl AppShell {
         }
         if instance_changed
             || (self.page == Page::Settings
-                && self.selfreg.snapshot.as_ref().is_some_and(|snapshot| {
-                    snapshot.version > self.settings_screen.selfreg_settings.source_version
-                }))
+                && self
+                    .selfreg_screen
+                    .selfreg
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| {
+                        snapshot.version > self.settings_screen.selfreg_settings.source_version
+                    }))
         {
             self.load_selfreg_data(cx);
         }
-        self.finish_review_target();
-        self.selfreg_view.display_at = now();
+        self.selfreg_screen.finish_review_target();
+        self.selfreg_screen.selfreg_view.display_at = now();
         if self.page == Page::SelfReg
             && self
+                .selfreg_screen
                 .selfreg
                 .snapshot
                 .as_ref()
-                .is_some_and(|s| Some(s.version) != self.selfreg_view.loaded_version)
+                .is_some_and(|s| Some(s.version) != self.selfreg_screen.selfreg_view.loaded_version)
         {
             self.open_selfreg_page(cx);
         }
@@ -617,27 +355,27 @@ impl AppShell {
         let chain_commit = matches!(write, Write::Save(_));
         let created = write.created_object();
         let policy_commit = matches!(write, Write::PolicyCreate(_) | Write::PolicyUpdate(_));
-        let instance = self.selfreg_view.instance.clone();
-        self.selfreg_view.busy = true;
-        self.selfreg.conflicted = false;
-        self.selfreg_view.error = None;
-        self.selfreg_view.validation = None;
+        let instance = self.selfreg_screen.selfreg_view.instance.clone();
+        self.selfreg_screen.selfreg_view.busy = true;
+        self.selfreg_screen.selfreg.conflicted = false;
+        self.selfreg_screen.selfreg_view.error = None;
+        self.selfreg_screen.selfreg_view.validation = None;
         cx.spawn(async move |this, cx| {
             let result = write.execute(&link).await;
             let _ = this.update(cx, |this, cx| {
-                if this.selfreg_view.instance != instance {
+                if this.selfreg_screen.selfreg_view.instance != instance {
                     return;
                 }
-                this.selfreg_view.busy = false;
+                this.selfreg_screen.selfreg_view.busy = false;
                 if !this.selfreg_visible() {
                     return;
                 }
                 match result {
                     Ok(receipt) => {
-                        if let Some(snapshot) = &mut this.selfreg.snapshot {
+                        if let Some(snapshot) = &mut this.selfreg_screen.selfreg.snapshot {
                             snapshot.version = snapshot.version.max(receipt.state_version);
                         }
-                        if let Some(form) = &mut this.selfreg_view.form {
+                        if let Some(form) = &mut this.selfreg_screen.selfreg_view.form {
                             match form {
                                 Form::Chain(form) => {
                                     if created.as_ref() == Some(&form.id) {
@@ -655,20 +393,20 @@ impl AppShell {
                             }
                         }
                         if policy_commit {
-                            this.selfreg_view.dirty = false;
-                            this.selfreg_view.form = None;
-                            this.selfreg_view.inputs.clear();
-                            this.selfreg_view.marker = None;
+                            this.selfreg_screen.selfreg_view.dirty = false;
+                            this.selfreg_screen.selfreg_view.form = None;
+                            this.selfreg_screen.selfreg_view.inputs.clear();
+                            this.selfreg_screen.selfreg_view.marker = None;
                         }
                         if chain_commit {
-                            this.selfreg_view.form = None;
-                            this.selfreg_view.inputs.clear();
-                            this.selfreg_view.dirty = false;
+                            this.selfreg_screen.selfreg_view.form = None;
+                            this.selfreg_screen.selfreg_view.inputs.clear();
+                            this.selfreg_screen.selfreg_view.dirty = false;
                         }
-                        this.close_policy_panel();
+                        this.selfreg_screen.close_policy_panel();
                         this.open_selfreg_page(cx);
                     }
-                    Err(error) => this.selfreg_view.error = Some(error),
+                    Err(error) => this.selfreg_screen.selfreg_view.error = Some(error),
                 }
                 cx.notify();
             });
@@ -692,40 +430,14 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selfreg_view.busy || !self.selfreg_visible() {
+        if self.selfreg_screen.selfreg_view.busy || !self.selfreg_visible() {
             return;
         }
         let Some(reservation_id) = object_uuid() else {
             return;
         };
-        let form = if let Some(id) = object {
-            let Some(state) = self.selfreg.chains.iter().find(|s| object_id(s) == id) else {
-                return;
-            };
-            let wire::selfreg::FocusDefinitionView::Chain { definition } = &state.definition else {
-                return;
-            };
-            let Ok(definition) = decode(definition) else {
-                return;
-            };
-            let reservation = self
-                .selfreg
-                .chains
-                .iter()
-                .find_map(|s| match &s.definition {
-                    wire::selfreg::FocusDefinitionView::Reservation { definition }
-                        if definition.target_chain == *id && !s.archived =>
-                    {
-                        decode(definition).ok()
-                    }
-                    _ => None,
-                });
-            ChainForm::edit(definition, reservation, reservation_id)
-        } else {
-            let Some(id) = object_uuid() else {
-                return;
-            };
-            ChainForm::new(id, reservation_id)
+        let Some(form) = self.selfreg_screen.chain_form(object, reservation_id) else {
+            return;
         };
         self.show_selfreg_form(Form::Chain(Box::new(form)), window, cx);
     }
@@ -735,8 +447,8 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.selfreg_view.inputs.clear();
-        self.selfreg_view.marker = None;
+        self.selfreg_screen.selfreg_view.inputs.clear();
+        self.selfreg_screen.selfreg_view.marker = None;
         {
             let textarea_field = if matches!(form, Form::Chain(_)) {
                 Field::Marker
@@ -749,19 +461,19 @@ impl AppShell {
             });
             cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change)
-                    && let Some(form) = &mut this.selfreg_view.form
+                    && let Some(form) = &mut this.selfreg_screen.selfreg_view.form
                 {
                     form.set_field(textarea_field, input.read(cx).value().to_string());
-                    this.selfreg_view.dirty = true;
-                    this.selfreg_view.validation = None;
+                    this.selfreg_screen.selfreg_view.dirty = true;
+                    this.selfreg_screen.selfreg_view.validation = None;
                     cx.notify();
                 }
             })
             .detach();
-            self.selfreg_view.marker = Some(input);
+            self.selfreg_screen.selfreg_view.marker = Some(input);
         }
-        self.selfreg_view.validation = None;
-        self.selfreg_view.dirty = false;
+        self.selfreg_screen.selfreg_view.validation = None;
+        self.selfreg_screen.selfreg_view.dirty = false;
         let fields = match &form {
             Form::Chain(_) => vec![
                 Field::Name,
@@ -788,28 +500,34 @@ impl AppShell {
             });
             cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    if let Some(form) = &mut this.selfreg_view.form {
+                    if let Some(form) = &mut this.selfreg_screen.selfreg_view.form {
                         form.set_field(field, input.read(cx).value().to_string());
-                        this.selfreg_view.dirty = true;
-                        this.selfreg_view.validation = None;
+                        this.selfreg_screen.selfreg_view.dirty = true;
+                        this.selfreg_screen.selfreg_view.validation = None;
                     }
                     cx.notify();
                 }
             })
             .detach();
-            self.selfreg_view.inputs.insert(field, input);
+            self.selfreg_screen.selfreg_view.inputs.insert(field, input);
         }
-        self.selfreg_view.form = Some(form);
+        self.selfreg_screen.selfreg_view.form = Some(form);
         cx.notify();
     }
     pub(super) fn save_chain_form(&mut self, cx: &mut Context<Self>) {
-        let Some(Form::Chain(form)) = &self.selfreg_view.form else {
+        let Some(Form::Chain(form)) = &self.selfreg_screen.selfreg_view.form else {
             return;
         };
         let Some(uuid) = request_uuid() else {
             return;
         };
-        let Some(version) = self.selfreg.snapshot.as_ref().map(|s| s.version) else {
+        let Some(version) = self
+            .selfreg_screen
+            .selfreg
+            .snapshot
+            .as_ref()
+            .map(|s| s.version)
+        else {
             return;
         };
         let definitions = form.definition().and_then(|chain| {
@@ -836,7 +554,7 @@ impl AppShell {
                 );
             }
             Err(message) => {
-                self.selfreg_view.validation = Some(message);
+                self.selfreg_screen.selfreg_view.validation = Some(message);
                 cx.notify();
             }
         }
@@ -845,46 +563,52 @@ impl AppShell {
         if self.page != Page::SelfReg || !self.selfreg_visible() {
             return;
         }
-        for state in &self.selfreg.chains {
+        for state in &self.selfreg_screen.selfreg.chains {
             let id = object_id(state).clone();
-            if !self.selfreg_view.goals.contains_key(&id) {
+            if !self.selfreg_screen.selfreg_view.goals.contains_key(&id) {
                 let input = cx.new(|cx| {
                     InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregGoal))
                 });
                 let object = id.clone();
                 cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
-                        this.selfreg_view
+                        this.selfreg_screen
+                            .selfreg_view
                             .goal_values
                             .insert(object.clone(), input.read(cx).value().to_string());
                     }
                 })
                 .detach();
-                self.selfreg_view.goals.insert(id.clone(), input);
+                self.selfreg_screen
+                    .selfreg_view
+                    .goals
+                    .insert(id.clone(), input);
             }
             if let wire::selfreg::FocusDefinitionView::Reservation { definition } =
                 &state.definition
                 && definition.per_count_ms.is_some()
-                && !self.selfreg_view.counts.contains_key(&id)
+                && !self.selfreg_screen.selfreg_view.counts.contains_key(&id)
             {
                 let input = cx.new(|cx| {
                     InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregCount))
                 });
                 input.update(cx, |state, cx| state.set_value("1", window, cx));
                 let object = id.clone();
-                self.selfreg_view
+                self.selfreg_screen
+                    .selfreg_view
                     .count_values
                     .insert(id.clone(), "1".into());
                 cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
-                        this.selfreg_view
+                        this.selfreg_screen
+                            .selfreg_view
                             .count_values
                             .insert(object.clone(), input.read(cx).value().to_string());
                         cx.notify();
                     }
                 })
                 .detach();
-                self.selfreg_view.counts.insert(id, input);
+                self.selfreg_screen.selfreg_view.counts.insert(id, input);
             }
         }
     }
@@ -958,7 +682,9 @@ pub(super) fn reservation_activity(
         _ => None,
     }
 }
-fn activity(state: &wire::selfreg::FocusObjectState) -> Option<wire::selfreg::FocusActivityRef> {
+pub(super) fn activity(
+    state: &wire::selfreg::FocusObjectState,
+) -> Option<wire::selfreg::FocusActivityRef> {
     match &state.phase {
         wire::selfreg::FocusPhase::Running { task }
         | wire::selfreg::FocusPhase::AwaitingJudgment {
@@ -1010,6 +736,50 @@ struct Data {
     review: wire::selfreg::PolicyReviewResponse,
     policy_history: wire::selfreg::SelfregHistoryResponse,
     day: wire::selfreg::SelfregLogicalDayView,
+}
+impl SelfRegScreen {
+    fn apply_selfreg_page(
+        &mut self,
+        data: Data,
+        after: Option<wire::selfreg::SelfregEventId>,
+        policy_after: Option<wire::selfreg::SelfregEventId>,
+    ) {
+        if self
+            .selfreg
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.version > data.chains.version)
+        {
+            self.selfreg_view.reload_pending = true;
+        } else {
+            self.selfreg_view.loaded_version = Some(data.chains.version);
+            self.selfreg.apply_chains(data.chains);
+            if after.is_some()
+                && let Some(history) = &mut self.selfreg.history
+            {
+                history.events.extend(data.history.events);
+                history.version = data.history.version;
+                history.history_complete &= data.history.history_complete;
+            } else {
+                self.selfreg.history = Some(data.history);
+            }
+            if policy_after.is_some()
+                && let Some(history) = &mut self.selfreg_view.policies.history
+            {
+                history.events.extend(data.policy_history.events);
+                history.version = data.policy_history.version;
+                history.history_complete &= data.policy_history.history_complete;
+            } else {
+                self.selfreg_view.policies.history = Some(data.policy_history);
+            }
+            self.selfreg.review = Some(data.review);
+            self.finish_review_target();
+            self.selfreg_view.policies.apply_tree(data.tree);
+            self.selfreg_view.policies.apply_library(data.library);
+            self.selfreg_view.display_at = now();
+            self.selfreg_view.review_day = Some(data.day);
+        }
+    }
 }
 async fn load_page(
     link: &Link,

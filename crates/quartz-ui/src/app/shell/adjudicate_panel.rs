@@ -3,7 +3,7 @@ mod render;
 #[cfg(test)]
 mod tests;
 use super::{
-    AppShell, Page,
+    AppShell, Page, SelfRegScreen,
     selfreg::{self, Tab},
 };
 use crate::{
@@ -199,7 +199,7 @@ pub(super) struct Adjudication {
     pub focus_pending: bool,
     pub expiry: Option<Task<()>>,
 }
-impl<F> AppShell<F> {
+impl SelfRegScreen {
     pub(super) fn observe_toast_feedback(
         &mut self,
         feedback: Option<wire::selfreg::ToastFeedback>,
@@ -265,39 +265,41 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.selfreg_view.open_review = None;
-        self.adjudication.intent = Some(intent);
+        self.selfreg_screen.selfreg_view.open_review = None;
+        self.selfreg_screen.adjudication.intent = Some(intent);
         self.sync_adjudication(window, cx);
         cx.notify();
     }
     pub(super) fn sync_adjudication(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_screen.selfreg_settings.values.is_some() && !self.selfreg_visible() {
-            self.adjudication = Adjudication::default();
+            self.selfreg_screen.adjudication = Adjudication::default();
             return;
         }
         if !self.selfreg_visible() {
             return;
         }
-        if !self.selfreg_view.busy {
-            if let Some(intent) = self.adjudication.intent.take() {
+        if !self.selfreg_screen.selfreg_view.busy {
+            if let Some(intent) = self.selfreg_screen.adjudication.intent.take() {
                 self.load_adjudication(Target::Link(intent), cx);
             }
-            if let Some(target) = self.selfreg_view.open_review.take() {
+            if let Some(target) = self.selfreg_screen.selfreg_view.open_review.take() {
                 self.load_adjudication(Target::Local(target), cx);
             }
         }
-        if self.adjudication.focus_pending {
+        if self.selfreg_screen.adjudication.focus_pending {
             window.focus(&self.panel_focus, cx);
-            self.adjudication.focus_pending = false;
+            self.selfreg_screen.adjudication.focus_pending = false;
         }
-        if matches!(self.adjudication.panel, Panel::Ready(_)) && self.adjudication.text.is_none() {
+        if matches!(self.selfreg_screen.adjudication.panel, Panel::Ready(_))
+            && self.selfreg_screen.adjudication.text.is_none()
+        {
             let input = cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .placeholder(self.formatter.text(Msg::AdjudicateTextPlaceholder))
             });
             cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change)
-                    && let Panel::Ready(ready) = &mut this.adjudication.panel
+                    && let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel
                 {
                     let value = input.read(cx).value().to_string();
                     if ready.new_text == value {
@@ -305,17 +307,17 @@ impl AppShell {
                     }
                     ready.new_text = value;
                     ready.model.set_text(&ready.new_text);
-                    this.adjudication.expiry = None;
+                    this.selfreg_screen.adjudication.expiry = None;
                     cx.notify();
                 }
             })
             .detach();
-            self.adjudication.text = Some(input);
+            self.selfreg_screen.adjudication.text = Some(input);
             for continuous in [true, false] {
                 let input = cx.new(|cx| InputState::new(window, cx));
                 cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change)
-                        && let Panel::Ready(ready) = &mut this.adjudication.panel
+                        && let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel
                     {
                         let value = input.read(cx).value().to_string();
                         let current = if continuous {
@@ -328,44 +330,46 @@ impl AppShell {
                         }
                         *current = value;
                         ready.update_caps();
-                        this.adjudication.expiry = None;
+                        this.selfreg_screen.adjudication.expiry = None;
                         cx.notify();
                     }
                 })
                 .detach();
                 if continuous {
-                    self.adjudication.continuous = Some(input);
+                    self.selfreg_screen.adjudication.continuous = Some(input);
                 } else {
-                    self.adjudication.cumulative = Some(input);
+                    self.selfreg_screen.adjudication.cumulative = Some(input);
                 }
             }
         }
     }
     fn load_adjudication(&mut self, target: Target, cx: &mut Context<Self>) {
-        if self.selfreg_view.busy {
+        if self.selfreg_screen.selfreg_view.busy {
             return;
         }
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
-        self.close_review_state();
+        self.selfreg_screen.close_review_state();
         if self.page == Page::Settings {
             self.close_source_dialog(cx);
         }
         self.page = Page::SelfReg;
-        self.select_selfreg_tab(Tab::Focus);
+        self.selfreg_screen.select_selfreg_tab(Tab::Focus);
         self.cancel_details(cx);
         self.today_screen.annotation_editor.close_panel();
-        self.close_policy_panel();
+        self.selfreg_screen.close_policy_panel();
         self.open_selfreg_page(cx);
-        self.adjudication.panel = Panel::Loading;
-        self.adjudication.target = Some(target.clone());
-        self.adjudication.focus_pending = true;
-        let generation = self.adjudication.generation;
+        self.selfreg_screen.adjudication.panel = Panel::Loading;
+        self.selfreg_screen.adjudication.target = Some(target.clone());
+        self.selfreg_screen.adjudication.focus_pending = true;
+        let generation = self.selfreg_screen.adjudication.generation;
         cx.spawn(async move |this, cx| {
             let result = evidence::load(&link, &target).await;
             let _ = this.update(cx, |this, cx| {
-                if this.adjudication.generation != generation || !this.selfreg_visible() {
+                if this.selfreg_screen.adjudication.generation != generation
+                    || !this.selfreg_visible()
+                {
                     return;
                 }
                 match result {
@@ -373,15 +377,15 @@ impl AppShell {
                         if let Some(uuid) = selfreg::object_uuid() {
                             let mut ready = Ready::new(loaded, wire::selfreg::PrecedentId(uuid.0));
                             ready.preselect(&target);
-                            this.adjudication.panel = Panel::Ready(Box::new(ready));
+                            this.selfreg_screen.adjudication.panel = Panel::Ready(Box::new(ready));
                         } else {
-                            this.adjudication.panel = Panel::Failed;
+                            this.selfreg_screen.adjudication.panel = Panel::Failed;
                         }
                     }
-                    Ok(None) => this.adjudication.panel = Panel::Handled,
+                    Ok(None) => this.selfreg_screen.adjudication.panel = Panel::Handled,
                     Err(error) => {
-                        this.adjudication.error = Some(error);
-                        this.adjudication.panel = Panel::Failed;
+                        this.selfreg_screen.adjudication.error = Some(error);
+                        this.selfreg_screen.adjudication.panel = Panel::Failed;
                     }
                 }
                 cx.notify();
@@ -390,7 +394,7 @@ impl AppShell {
         .detach();
     }
     fn request_review_preview(&mut self, cx: &mut Context<Self>) {
-        let Panel::Ready(ready) = &mut self.adjudication.panel else {
+        let Panel::Ready(ready) = &mut self.selfreg_screen.adjudication.panel else {
             return;
         };
         if ready.previewing || ready.invalid_caps() {
@@ -403,16 +407,16 @@ impl AppShell {
             return;
         };
         ready.previewing = true;
-        self.adjudication.error = None;
-        let generation = self.adjudication.generation;
+        self.selfreg_screen.adjudication.error = None;
+        let generation = self.selfreg_screen.adjudication.generation;
         let at = selfreg::now();
         cx.spawn(async move |this, cx| {
             let result = link.focus_preview_allow(request.clone()).await;
             let _ = this.update(cx, |this, cx| {
-                if this.adjudication.generation != generation {
+                if this.selfreg_screen.adjudication.generation != generation {
                     return;
                 }
-                let Panel::Ready(ready) = &mut this.adjudication.panel else {
+                let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel else {
                     return;
                 };
                 ready.previewing = false;
@@ -429,13 +433,14 @@ impl AppShell {
                                         )
                                         .unwrap_or(0),
                                     ));
-                            this.adjudication.expiry = Some(cx.spawn(async move |this, cx| {
-                                delay.await;
-                                let _ = this.update(cx, |_, cx| cx.notify());
-                            }));
+                            this.selfreg_screen.adjudication.expiry =
+                                Some(cx.spawn(async move |this, cx| {
+                                    delay.await;
+                                    let _ = this.update(cx, |_, cx| cx.notify());
+                                }));
                         }
                     }
-                    Err(error) => this.adjudication.error = Some(error),
+                    Err(error) => this.selfreg_screen.adjudication.error = Some(error),
                 }
                 cx.notify();
             });
@@ -448,17 +453,17 @@ impl AppShell {
         scope: wire::selfreg::PrecedentScope,
         cx: &mut Context<Self>,
     ) {
-        if let Panel::Ready(ready) = &mut self.adjudication.panel
+        if let Panel::Ready(ready) = &mut self.selfreg_screen.adjudication.panel
             && ready.model.submission == Submission::Editing
         {
             ready.model.set_machine_scope(scope);
-            self.adjudication.expiry = None;
+            self.selfreg_screen.adjudication.expiry = None;
             self.request_review_preview(cx);
         }
         cx.notify();
     }
     fn toggle_review_machine(&mut self, cx: &mut Context<Self>) {
-        if let Panel::Ready(ready) = &mut self.adjudication.panel
+        if let Panel::Ready(ready) = &mut self.selfreg_screen.adjudication.panel
             && ready.model.submission == Submission::Editing
         {
             ready.machine = !ready.machine;
@@ -467,7 +472,7 @@ impl AppShell {
             } else {
                 ready.model.text_only();
             }
-            self.adjudication.expiry = None;
+            self.selfreg_screen.adjudication.expiry = None;
             self.request_review_preview(cx);
         }
         cx.notify();
@@ -479,7 +484,7 @@ impl AppShell {
         let Some(uuid) = selfreg::request_uuid() else {
             return;
         };
-        let request = if let Panel::Ready(ready) = &mut self.adjudication.panel {
+        let request = if let Panel::Ready(ready) = &mut self.selfreg_screen.adjudication.panel {
             ready.allow(uuid, selfreg::now())
         } else {
             None
@@ -495,8 +500,13 @@ impl AppShell {
         let Some(uuid) = selfreg::request_uuid() else {
             return;
         };
-        let version = self.selfreg.snapshot.as_ref().map(|s| s.version);
-        let request = if let Panel::Ready(ready) = &mut self.adjudication.panel {
+        let version = self
+            .selfreg_screen
+            .selfreg
+            .snapshot
+            .as_ref()
+            .map(|s| s.version);
+        let request = if let Panel::Ready(ready) = &mut self.selfreg_screen.adjudication.panel {
             let version = version
                 .unwrap_or(ready.model.version())
                 .max(ready.model.version());
@@ -512,35 +522,35 @@ impl AppShell {
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
-        let generation = self.adjudication.generation;
-        self.selfreg_view.busy = true;
-        self.selfreg.conflicted = false;
-        self.adjudication.error = None;
+        let generation = self.selfreg_screen.adjudication.generation;
+        self.selfreg_screen.selfreg_view.busy = true;
+        self.selfreg_screen.selfreg.conflicted = false;
+        self.selfreg_screen.adjudication.error = None;
         cx.spawn(async move |this, cx| {
             let result = match write {
                 ReviewWrite::Allow(r) => link.focus_judge_allow(r).await,
                 ReviewWrite::Fail(r) => link.focus_judge_fail(r).await,
             };
             let _ = this.update(cx, |this, cx| {
-                if generation != this.adjudication.generation {
+                if generation != this.selfreg_screen.adjudication.generation {
                     return;
                 }
-                this.selfreg_view.busy = false;
+                this.selfreg_screen.selfreg_view.busy = false;
                 match result {
                     Ok(receipt) => {
-                        if let Some(snapshot) = &mut this.selfreg.snapshot {
+                        if let Some(snapshot) = &mut this.selfreg_screen.selfreg.snapshot {
                             snapshot.version = snapshot.version.max(receipt.state_version);
                         }
-                        this.adjudication.panel = Panel::Handled;
-                        this.adjudication.expiry = None;
+                        this.selfreg_screen.adjudication.panel = Panel::Handled;
+                        this.selfreg_screen.adjudication.expiry = None;
                         this.open_selfreg_page(cx);
                     }
                     Err(error) => {
-                        if let Panel::Ready(ready) = &mut this.adjudication.panel {
+                        if let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel {
                             ready.model.finish_save();
                             ready.model.invalidate_preview();
                         }
-                        this.adjudication.error = Some(error);
+                        this.selfreg_screen.adjudication.error = Some(error);
                         this.open_selfreg_page(cx);
                     }
                 }
@@ -555,7 +565,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Panel::Ready(ready) = &self.adjudication.panel else {
+        let Panel::Ready(ready) = &self.selfreg_screen.adjudication.panel else {
             return;
         };
         let text = format!(
@@ -572,13 +582,14 @@ impl AppShell {
         });
         cx.subscribe(&editor, |this, editor, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                this.adjudication.copy_text = Some(editor.read(cx).value().to_string());
+                this.selfreg_screen.adjudication.copy_text =
+                    Some(editor.read(cx).value().to_string());
                 cx.notify();
             }
         })
         .detach();
-        self.adjudication.copy_text = Some(text);
-        self.adjudication.copy = Some(editor);
+        self.selfreg_screen.adjudication.copy_text = Some(text);
+        self.selfreg_screen.adjudication.copy = Some(editor);
         cx.notify();
     }
 }

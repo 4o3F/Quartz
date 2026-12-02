@@ -17,8 +17,8 @@ fn enabled() -> AppShell<()> {
             enabled: wire::settings::SelfregEnabled::Enabled,
             ..Default::default()
         });
-    shell.selfreg.snapshot=Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));
-    shell.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
+    shell.selfreg_screen.selfreg.snapshot=Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));
+    shell.selfreg_screen.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
     shell
 }
 fn chain() -> wire::selfreg::FocusObjectState {
@@ -46,10 +46,10 @@ fn chain() -> wire::selfreg::FocusObjectState {
 fn navigation_and_tabs_follow_enabled_state() {
     let mut shell = enabled();
     assert!(shell.nav_pages().any(|page| page == Page::SelfReg));
-    shell.select_selfreg_tab(Tab::Policies);
-    assert_eq!(shell.selfreg_view.tab, Tab::Policies);
-    shell.select_selfreg_tab(Tab::Focus);
-    assert_eq!(shell.selfreg_view.tab, Tab::Focus);
+    shell.selfreg_screen.select_selfreg_tab(Tab::Policies);
+    assert_eq!(shell.selfreg_screen.selfreg_view.tab, Tab::Policies);
+    shell.selfreg_screen.select_selfreg_tab(Tab::Focus);
+    assert_eq!(shell.selfreg_screen.selfreg_view.tab, Tab::Focus);
     shell
         .settings_screen
         .selfreg_settings
@@ -67,8 +67,9 @@ fn navigation_and_tabs_follow_enabled_state() {
 #[test]
 fn chain_actions_use_current_version_goal_and_exact_session() {
     let mut shell = enabled();
-    shell.selfreg.chains.push(chain());
+    shell.selfreg_screen.selfreg.chains.push(chain());
     shell
+        .selfreg_screen
         .selfreg_view
         .goal_values
         .insert(id(1), "Finish replay tests".into());
@@ -77,7 +78,13 @@ fn chain_actions_use_current_version_goal_and_exact_session() {
     };
     assert_eq!(request.goal.as_deref(), Some("Finish replay tests"));
     assert_eq!(request.expected_version, wire::selfreg::SelfregVersion(1));
-    shell.selfreg.chains.first_mut().expect("chain").phase = wire::selfreg::FocusPhase::Running {
+    shell
+        .selfreg_screen
+        .selfreg
+        .chains
+        .first_mut()
+        .expect("chain")
+        .phase = wire::selfreg::FocusPhase::Running {
         task: wire::selfreg::FocusTaskState {
             session_uuid: uuid(),
             started_at: 0,
@@ -115,31 +122,37 @@ fn chain_actions_use_current_version_goal_and_exact_session() {
 #[test]
 fn writes_wait_for_page_reload_and_matching_snapshot_version() {
     let mut shell = enabled();
-    shell.selfreg.chains.push(chain());
+    shell.selfreg_screen.selfreg.chains.push(chain());
     assert!(shell.selfreg_write_ready());
-    shell.selfreg_view.loading = true;
+    shell.selfreg_screen.selfreg_view.loading = true;
     assert!(!shell.selfreg_write_ready());
     assert!(
         shell
             .focus_write(&id(1), FocusAction::Start, uuid())
             .is_none()
     );
-    shell.selfreg_view.loading = false;
-    shell.selfreg.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
+    shell.selfreg_screen.selfreg_view.loading = false;
+    shell
+        .selfreg_screen
+        .selfreg
+        .snapshot
+        .as_mut()
+        .expect("snapshot")
+        .version = wire::selfreg::SelfregVersion(2);
     assert!(!shell.selfreg_write_ready());
     assert!(
         shell
             .focus_write(&id(1), FocusAction::Start, uuid())
             .is_none()
     );
-    shell.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(2));
+    shell.selfreg_screen.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(2));
     assert!(shell.selfreg_write_ready());
     assert!(
         shell
             .focus_write(&id(1), FocusAction::Start, uuid())
             .is_some()
     );
-    shell.selfreg_view.loaded_version = None;
+    shell.selfreg_screen.selfreg_view.loaded_version = None;
     assert!(!shell.selfreg_write_ready());
 }
 #[test]
@@ -152,68 +165,73 @@ fn cold_start_review_deep_link_survives_the_first_snapshot() {
         event_uuid: uuid(),
         version: wire::selfreg::SelfregVersion(1),
     };
-    shell.adjudication.intent = Some(intent.clone());
-    shell.selfreg_view.open_review = Some(wire::selfreg::FocusSuspectRef {
+    shell.selfreg_screen.adjudication.intent = Some(intent.clone());
+    shell.selfreg_screen.selfreg_view.open_review = Some(wire::selfreg::FocusSuspectRef {
         object: id(1),
         generation: wire::selfreg::ChainGeneration(2),
         event_id: wire::selfreg::SelfregEventId(1),
     });
-    shell.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
-    shell.selfreg_view.panel = Some(PolicyPanel::Settle(id(3)));
-    shell.selfreg_view.loading = true;
+    shell.selfreg_screen.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
+    shell.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Settle(id(3)));
+    shell.selfreg_screen.selfreg_view.loading = true;
     assert!(!shell.sync_selfreg_instance());
     assert_eq!(
-        shell.selfreg_view.instance,
+        shell.selfreg_screen.selfreg_view.instance,
         Some(wire::InstanceId("test".into()))
     );
-    assert_eq!(shell.adjudication.intent, Some(intent));
-    assert!(shell.selfreg_view.open_review.is_some());
+    assert_eq!(shell.selfreg_screen.adjudication.intent, Some(intent));
+    assert!(shell.selfreg_screen.selfreg_view.open_review.is_some());
     assert!(matches!(
-        shell.adjudication.panel,
+        shell.selfreg_screen.adjudication.panel,
         super::super::adjudicate_panel::Panel::Loading
     ));
     assert!(matches!(
-        shell.selfreg_view.panel,
+        shell.selfreg_screen.selfreg_view.panel,
         Some(PolicyPanel::Settle(_))
     ));
-    assert!(shell.selfreg_view.loading);
+    assert!(shell.selfreg_screen.selfreg_view.loading);
     assert_eq!(
-        shell.selfreg_view.loaded_version,
+        shell.selfreg_screen.selfreg_view.loaded_version,
         Some(wire::selfreg::SelfregVersion(1))
     );
 }
 #[test]
 fn closing_policy_panel_cancels_its_preview_and_expiry_without_releasing_a_write() {
     let mut shell = enabled();
-    shell.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
-    shell.selfreg_view.policy_preview = Some(Task::ready(()));
-    shell.selfreg_view.policy_expiry = Some(Task::ready(()));
-    shell.selfreg_view.busy = true;
-    shell.close_policy_panel();
-    assert!(shell.selfreg_view.panel.is_none());
-    assert!(shell.selfreg_view.policy_preview.is_none());
-    assert!(shell.selfreg_view.policy_expiry.is_none());
-    assert!(!shell.selfreg_view.busy);
-    shell.selfreg_view.busy = true;
-    shell.close_policy_panel();
-    assert!(shell.selfreg_view.busy);
+    shell.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
+    shell.selfreg_screen.selfreg_view.policy_preview = Some(Task::ready(()));
+    shell.selfreg_screen.selfreg_view.policy_expiry = Some(Task::ready(()));
+    shell.selfreg_screen.selfreg_view.busy = true;
+    shell.selfreg_screen.close_policy_panel();
+    assert!(shell.selfreg_screen.selfreg_view.panel.is_none());
+    assert!(shell.selfreg_screen.selfreg_view.policy_preview.is_none());
+    assert!(shell.selfreg_screen.selfreg_view.policy_expiry.is_none());
+    assert!(!shell.selfreg_screen.selfreg_view.busy);
+    shell.selfreg_screen.selfreg_view.busy = true;
+    shell.selfreg_screen.close_policy_panel();
+    assert!(shell.selfreg_screen.selfreg_view.busy);
 }
 #[test]
 fn core_restart_closes_review_and_resets_page_and_source_versions() {
     let mut shell = enabled();
-    shell.selfreg_view.instance = Some(wire::InstanceId("test".into()));
-    shell.selfreg_view.loading = true;
-    shell.selfreg_view.busy = true;
-    shell.selfreg_view.policies.version = wire::selfreg::SelfregVersion(9);
+    shell.selfreg_screen.selfreg_view.instance = Some(wire::InstanceId("test".into()));
+    shell.selfreg_screen.selfreg_view.loading = true;
+    shell.selfreg_screen.selfreg_view.busy = true;
+    shell.selfreg_screen.selfreg_view.policies.version = wire::selfreg::SelfregVersion(9);
     shell.settings_screen.selfreg_settings.source_version = wire::selfreg::SelfregVersion(9);
     shell.settings_screen.selfreg_settings.conflicted = true;
-    shell.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
-    let snapshot = shell.selfreg.snapshot.as_mut().expect("snapshot");
+    shell.selfreg_screen.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
+    let snapshot = shell
+        .selfreg_screen
+        .selfreg
+        .snapshot
+        .as_mut()
+        .expect("snapshot");
     snapshot.instance_id = wire::InstanceId("restarted".into());
     snapshot.version = wire::selfreg::SelfregVersion(0);
     assert!(shell.sync_selfreg_instance());
     assert!(matches!(
-        shell.adjudication.panel,
+        shell.selfreg_screen.adjudication.panel,
         super::super::adjudicate_panel::Panel::Closed
     ));
     assert_eq!(
@@ -221,12 +239,12 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
         wire::selfreg::SelfregVersion::default()
     );
     assert_eq!(
-        shell.selfreg_view.policies.version,
+        shell.selfreg_screen.selfreg_view.policies.version,
         wire::selfreg::SelfregVersion::default()
     );
-    assert_eq!(shell.selfreg_view.loaded_version, None);
-    assert!(!shell.selfreg_view.loading);
-    assert!(!shell.selfreg_view.busy);
+    assert_eq!(shell.selfreg_screen.selfreg_view.loaded_version, None);
+    assert!(!shell.selfreg_screen.selfreg_view.loading);
+    assert!(!shell.selfreg_screen.selfreg_view.busy);
     assert!(!shell.settings_screen.selfreg_settings.conflicted);
     assert!(!shell.sync_selfreg_instance());
 }
@@ -261,33 +279,49 @@ fn reservation_actions_preserve_count_stage_and_generation() {
         definition: reservation,
     })
     .expect("view");
-    shell.selfreg.chains.push(state);
-    shell.selfreg_view.count_values.insert(id(2), "3".into());
+    shell.selfreg_screen.selfreg.chains.push(state);
+    shell
+        .selfreg_screen
+        .selfreg_view
+        .count_values
+        .insert(id(2), "3".into());
     let Some(Write::Reserve(request)) = shell.focus_write(&id(2), FocusAction::Reserve, uuid())
     else {
         panic!("reserve")
     };
     assert_eq!(request.count.expect("count").get(), 3);
-    shell.selfreg.chains.first_mut().expect("reservation").phase =
-        wire::selfreg::FocusPhase::Waiting {
-            reservation: wire::selfreg::FocusReservationState {
-                issued_by: uuid(),
-                generation: wire::selfreg::ChainGeneration(2),
-                stage: 0,
-                deadline: Some(870000),
-                count: None,
-            },
-        };
+    shell
+        .selfreg_screen
+        .selfreg
+        .chains
+        .first_mut()
+        .expect("reservation")
+        .phase = wire::selfreg::FocusPhase::Waiting {
+        reservation: wire::selfreg::FocusReservationState {
+            issued_by: uuid(),
+            generation: wire::selfreg::ChainGeneration(2),
+            stage: 0,
+            deadline: Some(870000),
+            count: None,
+        },
+    };
     let Some(Write::Immediate(request)) = shell.focus_write(&id(2), FocusAction::Immediate, uuid())
     else {
         panic!("immediate")
     };
     assert_eq!(request.stage, 0);
     assert_eq!(request.generation, wire::selfreg::ChainGeneration(2));
-    let reservation =
-        reservation_activity(&shell.selfreg.chains.first().expect("reservation").phase)
-            .expect("activity")
-            .clone();
+    let reservation = reservation_activity(
+        &shell
+            .selfreg_screen
+            .selfreg
+            .chains
+            .first()
+            .expect("reservation")
+            .phase,
+    )
+    .expect("activity")
+    .clone();
     for phase in [
         wire::selfreg::FocusPhase::Waiting {
             reservation: reservation.clone(),
@@ -296,10 +330,21 @@ fn reservation_actions_preserve_count_stage_and_generation() {
             active: wire::selfreg::FocusActivity::Reservation { reservation },
         },
     ] {
-        shell.selfreg.chains.first_mut().expect("reservation").phase = phase;
+        shell
+            .selfreg_screen
+            .selfreg
+            .chains
+            .first_mut()
+            .expect("reservation")
+            .phase = phase;
         for action in [FocusAction::Complete, FocusAction::Abandon] {
             assert!(!focus_available(
-                shell.selfreg.chains.first().expect("reservation"),
+                shell
+                    .selfreg_screen
+                    .selfreg
+                    .chains
+                    .first()
+                    .expect("reservation"),
                 action,
                 0
             ));
@@ -349,10 +394,10 @@ fn definitions_reject_empty_names_and_invalid_durations() {
 #[test]
 fn daily_limit_and_extinguish_confirmation_use_the_preview_ticket() {
     let mut shell = enabled();
-    shell.selfreg_view.policies.lit_today = true;
+    shell.selfreg_screen.selfreg_view.policies.lit_today = true;
     assert!(shell.light_write(id(3), uuid()).is_none());
-    shell.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
-    assert!(shell.selfreg_view.policies.accept_preview(
+    shell.selfreg_screen.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
+    assert!(shell.selfreg_screen.selfreg_view.policies.accept_preview(
         id(3),
         wire::selfreg::PolicyPreviewExtinguishResponse {
             token: wire::selfreg::SelfregPreviewToken("preview".into()),
@@ -361,7 +406,7 @@ fn daily_limit_and_extinguish_confirmation_use_the_preview_ticket() {
         },
         100
     ));
-    shell.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
+    shell.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
     let Some(Write::Extinguish(request)) = shell.extinguish_write(uuid(), 101) else {
         panic!("extinguish")
     };
@@ -419,8 +464,8 @@ fn editing_preserves_subsecond_durations() {
 #[test]
 fn stale_preview_version_cannot_extinguish_a_new_snapshot() {
     let mut shell = enabled();
-    shell.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
-    assert!(shell.selfreg_view.policies.accept_preview(
+    shell.selfreg_screen.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
+    assert!(shell.selfreg_screen.selfreg_view.policies.accept_preview(
         id(3),
         wire::selfreg::PolicyPreviewExtinguishResponse {
             token: wire::selfreg::SelfregPreviewToken("ticket".into()),
@@ -429,27 +474,33 @@ fn stale_preview_version_cannot_extinguish_a_new_snapshot() {
         },
         100
     ));
-    shell.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
-    shell.selfreg.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
+    shell.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
+    shell
+        .selfreg_screen
+        .selfreg
+        .snapshot
+        .as_mut()
+        .expect("snapshot")
+        .version = wire::selfreg::SelfregVersion(2);
     assert!(shell.extinguish_write(uuid(), 101).is_none());
 }
 
 #[test]
 fn policy_tree_keyboard_navigation_opens_and_closes_the_selected_review() {
     let mut shell = enabled();
-    shell.select_selfreg_tab(Tab::Policies);
+    shell.selfreg_screen.select_selfreg_tab(Tab::Policies);
     let row:wire::selfreg::PolicyTreeRow=serde_json::from_value(serde_json::json!({"policy":{"definition":{"version":1,"id":"00000000-0000-4000-8000-000000000003","name":"Walk","description":"Walk daily","kind":"active","evaluation":{"kind":"manual"}},"configuration_version":1,"generation":1,"parent":null,"lit":true,"archived":false,"internalized_days":4},"depth":0})).expect("row");
-    shell.selfreg_view.policies.rows.push(row);
-    assert!(shell.selfreg_tree_key("down"));
-    assert_eq!(shell.selfreg_view.tree_selected, Some(id(3)));
-    assert!(shell.selfreg_tree_key("enter"));
+    shell.selfreg_screen.selfreg_view.policies.rows.push(row);
+    assert!(shell.selfreg_screen.selfreg_tree_key("down"));
+    assert_eq!(shell.selfreg_screen.selfreg_view.tree_selected, Some(id(3)));
+    assert!(shell.selfreg_screen.selfreg_tree_key("enter"));
     assert!(matches!(
-        shell.selfreg_view.panel,
+        shell.selfreg_screen.selfreg_view.panel,
         Some(PolicyPanel::Settle(_))
     ));
-    assert!(shell.selfreg_tree_key("escape"));
-    assert!(shell.selfreg_view.panel.is_none());
-    assert!(shell.selfreg_view.parent.is_none());
+    assert!(shell.selfreg_screen.selfreg_tree_key("escape"));
+    assert!(shell.selfreg_screen.selfreg_view.panel.is_none());
+    assert!(shell.selfreg_screen.selfreg_view.parent.is_none());
 }
 
 #[test]

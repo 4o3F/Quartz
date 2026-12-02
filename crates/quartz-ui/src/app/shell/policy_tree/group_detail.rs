@@ -18,7 +18,11 @@ impl AppShell {
         let policy = &row.policy;
         if policy.group.is_some() {
             let id = policy.definition.id.clone();
-            let expanded = self.selfreg_view.group_expanded.contains(&id);
+            let expanded = self
+                .selfreg_screen
+                .selfreg_view
+                .group_expanded
+                .contains(&id);
             return ui
                 .icon_button(
                     format!("group-toggle-{id}"),
@@ -36,8 +40,11 @@ impl AppShell {
                     ControlState::Rest,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.selfreg_view.group_expanded.remove(&id) {
-                        this.selfreg_view.group_expanded.insert(id.clone());
+                    if !this.selfreg_screen.selfreg_view.group_expanded.remove(&id) {
+                        this.selfreg_screen
+                            .selfreg_view
+                            .group_expanded
+                            .insert(id.clone());
                     }
                     cx.stop_propagation();
                     cx.notify();
@@ -52,7 +59,8 @@ impl AppShell {
             .h(px(24.))
             .flex_shrink_0()
             .when(
-                self.selfreg_view
+                self.selfreg_screen
+                    .selfreg_view
                     .policies
                     .rows
                     .iter()
@@ -122,7 +130,9 @@ impl AppShell {
             .child(head)
             .child(self.render_policy_stats(ui, policy))
             .child(self.render_group_detail_members(ui, policy, cx));
-        if self.selfreg_view.is_policy_preview() || self.selfreg_view.policies.history.is_some() {
+        if self.selfreg_screen.selfreg_view.is_policy_preview()
+            || self.selfreg_screen.selfreg_view.policies.history.is_some()
+        {
             card = card.child(self.render_policy_history(ui, policy));
         }
         card.into_any_element()
@@ -149,7 +159,8 @@ impl AppShell {
                 cx,
             ));
         }
-        if self.selfreg_view.policies.lit_today && group.members.iter().any(|member| member.failed)
+        if self.selfreg_screen.selfreg_view.policies.lit_today
+            && group.members.iter().any(|member| member.failed)
         {
             section = section.child(
                 div()
@@ -196,7 +207,8 @@ impl AppShell {
         if member.failed {
             let group = group.clone();
             let member = member.definition.id.clone();
-            let enabled = !self.selfreg_view.policies.lit_today && !self.selfreg_view.busy;
+            let enabled = !self.selfreg_screen.selfreg_view.policies.lit_today
+                && !self.selfreg_screen.selfreg_view.busy;
             row = row.child(
                 ui.button_in_state(
                     format!("group-relight-{member}"),

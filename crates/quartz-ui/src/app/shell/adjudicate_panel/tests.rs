@@ -252,15 +252,27 @@ fn deleted_evidence_keeps_text_judgment_and_copy_is_editable_safe_text() {
 #[test]
 fn feedback_is_shown_once_and_narrow_panel_uses_existing_overlay_rules() {
     let mut shell = shell();
-    shell.observe_toast_feedback(Some(wire::selfreg::ToastFeedback::Handled));
-    assert_eq!(shell.adjudication.notice, Some(Msg::AdjudicateHandled));
-    shell.adjudication.notice = None;
-    shell.observe_toast_feedback(Some(wire::selfreg::ToastFeedback::Handled));
-    assert!(shell.adjudication.notice.is_none());
-    shell.observe_toast_feedback(Some(wire::selfreg::ToastFeedback::Expired));
-    assert_eq!(shell.adjudication.notice, Some(Msg::AdjudicateExpired));
-    shell.adjudication.panel = Panel::Ready(Box::new(ready()));
-    assert!(shell.adjudication_open());
+    shell
+        .selfreg_screen
+        .observe_toast_feedback(Some(wire::selfreg::ToastFeedback::Handled));
+    assert_eq!(
+        shell.selfreg_screen.adjudication.notice,
+        Some(Msg::AdjudicateHandled)
+    );
+    shell.selfreg_screen.adjudication.notice = None;
+    shell
+        .selfreg_screen
+        .observe_toast_feedback(Some(wire::selfreg::ToastFeedback::Handled));
+    assert!(shell.selfreg_screen.adjudication.notice.is_none());
+    shell
+        .selfreg_screen
+        .observe_toast_feedback(Some(wire::selfreg::ToastFeedback::Expired));
+    assert_eq!(
+        shell.selfreg_screen.adjudication.notice,
+        Some(Msg::AdjudicateExpired)
+    );
+    shell.selfreg_screen.adjudication.panel = Panel::Ready(Box::new(ready()));
+    assert!(shell.selfreg_screen.adjudication_open());
     let sizes = shell.tokens.metrics().shell_sizes();
     use crate::layout::{NavLayout, PanelPlacement, PanelState, ShellLayout};
     assert_eq!(
@@ -271,8 +283,8 @@ fn feedback_is_shown_once_and_narrow_panel_uses_existing_overlay_rules() {
         ShellLayout::resolve(640., NavLayout::Rail, PanelState::Open, &sizes).panel,
         PanelPlacement::Overlay
     );
-    shell.close_review_state();
-    assert!(!shell.adjudication_open());
+    shell.selfreg_screen.close_review_state();
+    assert!(!shell.selfreg_screen.adjudication_open());
 }
 #[test]
 fn local_target_uses_numeric_event_and_exact_chain() {

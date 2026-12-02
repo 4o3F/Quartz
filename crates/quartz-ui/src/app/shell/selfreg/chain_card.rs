@@ -25,7 +25,7 @@ impl AppShell {
         let wire::selfreg::FocusDefinitionView::Chain { definition } = &state.definition else {
             return div().into_any_element();
         };
-        let reservation = self.selfreg.chains.iter().find(|state| !state.archived && matches!(&state.definition, wire::selfreg::FocusDefinitionView::Reservation { definition: reservation } if reservation.target_chain == definition.id));
+        let reservation = self.selfreg_screen.selfreg.chains.iter().find(|state| !state.archived && matches!(&state.definition, wire::selfreg::FocusDefinitionView::Reservation { definition: reservation } if reservation.target_chain == definition.id));
         let (well, actions) = if let Some(pending) = state.pending.first() {
             self.render_pending_chain_activity(ui, index, state, pending, cx)
         } else if let wire::selfreg::FocusPhase::Running { task } = &state.phase {
@@ -50,11 +50,11 @@ impl AppShell {
             .child(self.render_focus_chain_metadata(ui, definition, reservation))
             .child(well)
             .child(actions);
-        if self.selfreg_view.start_flyout.as_ref() == Some(&definition.id) {
+        if self.selfreg_screen.selfreg_view.start_flyout.as_ref() == Some(&definition.id) {
             card =
                 card.child(self.render_focus_start_flyout(ui, definition, state.node_number, cx));
         }
-        if self.selfreg_view.menu.as_ref() == Some(&definition.id) {
+        if self.selfreg_screen.selfreg_view.menu.as_ref() == Some(&definition.id) {
             card = card.child(self.render_focus_chain_menu(ui, index, state, reservation, cx));
         }
         card.into_any_element()
@@ -110,11 +110,12 @@ impl AppShell {
                     crate::app::widgets::ControlState::Rest,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selfreg_view.menu = if this.selfreg_view.menu.as_ref() == Some(&menu_id) {
-                        None
-                    } else {
-                        Some(menu_id.clone())
-                    };
+                    this.selfreg_screen.selfreg_view.menu =
+                        if this.selfreg_screen.selfreg_view.menu.as_ref() == Some(&menu_id) {
+                            None
+                        } else {
+                            Some(menu_id.clone())
+                        };
                     cx.notify();
                 })),
             )
@@ -284,7 +285,7 @@ impl AppShell {
             .child(format!(
                 "{} · {}",
                 self.deadline_time(pending.at),
-                if self.selfreg_view.is_focus_preview() {
+                if self.selfreg_screen.selfreg_view.is_focus_preview() {
                     if index == 0 {
                         self.formatter.text(Msg::FocusMonitorActivity)
                     } else {
@@ -305,7 +306,7 @@ impl AppShell {
                 ),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.review_intent(target.clone());
+                this.selfreg_screen.review_intent(target.clone());
                 cx.notify();
             })),
         );
@@ -323,12 +324,13 @@ impl AppShell {
     ) -> (AnyElement, AnyElement) {
         let id = object_id(state);
         #[cfg(not(feature = "preview"))]
-        let display_at = self.selfreg_view.display_at;
+        let display_at = self.selfreg_screen.selfreg_view.display_at;
         #[cfg(feature = "preview")]
         let display_at = self
+            .selfreg_screen
             .selfreg_view
             .preview_task_at
-            .unwrap_or(self.selfreg_view.display_at);
+            .unwrap_or(self.selfreg_screen.selfreg_view.display_at);
         let mut well = self.focus_well(ui);
         let mut actions = div().flex().flex_wrap().gap(ui.metrics.space.s);
 
@@ -437,7 +439,7 @@ impl AppShell {
         let immediate = focus_available(
             reserved,
             FocusAction::Immediate,
-            self.selfreg_view.display_at,
+            self.selfreg_screen.selfreg_view.display_at,
         );
         let object = if immediate {
             object_id(reserved).clone()
@@ -517,8 +519,8 @@ impl AppShell {
                 ),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.selfreg_view.start_flyout = Some(object.clone());
-                if let Some(input) = this.selfreg_view.goals.get(&object) {
+                this.selfreg_screen.selfreg_view.start_flyout = Some(object.clone());
+                if let Some(input) = this.selfreg_screen.selfreg_view.goals.get(&object) {
                     input.update(cx, |input, cx| input.focus(window, cx));
                 }
                 cx.notify();
@@ -529,11 +531,11 @@ impl AppShell {
             if let wire::selfreg::FocusDefinitionView::Reservation { definition } =
                 &reservation.definition
                 && definition.per_count_ms.is_some()
-                && let Some(input) = self.selfreg_view.counts.get(&object)
+                && let Some(input) = self.selfreg_screen.selfreg_view.counts.get(&object)
             {
                 well = well.child(self.formatter.text(Msg::SelfregCount)).child(
                     Input::new(input)
-                        .disabled(self.selfreg_view.busy)
+                        .disabled(self.selfreg_screen.selfreg_view.busy)
                         .w(px(120.)),
                 );
             }
@@ -579,7 +581,7 @@ impl AppShell {
                 node_number
             )))
             .child(self.formatter.text(Msg::SelfregGoal));
-        if let Some(input) = self.selfreg_view.goals.get(id) {
+        if let Some(input) = self.selfreg_screen.selfreg_view.goals.get(id) {
             flyout = flyout.child(
                 ui.input(
                     "focus-start-goal",
@@ -608,7 +610,7 @@ impl AppShell {
                         ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.selfreg_view.start_flyout = None;
+                        this.selfreg_screen.selfreg_view.start_flyout = None;
                         cx.notify();
                     })),
                 )
@@ -620,7 +622,7 @@ impl AppShell {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.perform_focus(&object, FocusAction::Start, cx);
-                        this.selfreg_view.start_flyout = None;
+                        this.selfreg_screen.selfreg_view.start_flyout = None;
                     })),
                 ),
         );
@@ -642,7 +644,7 @@ impl AppShell {
         let mut menu = self.focus_well(ui).child(
             self.selfreg_button(ui, ("edit-chain", index), Msg::SelfregEdit)
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.selfreg_view.menu = None;
+                    this.selfreg_screen.selfreg_view.menu = None;
                     this.edit_chain(Some(&object), window, cx);
                 })),
         );
@@ -651,7 +653,7 @@ impl AppShell {
                 (FocusAction::Report, Msg::SelfregReport),
                 (FocusAction::Abandon, Msg::SelfregAbandon),
             ] {
-                if focus_available(target, action, self.selfreg_view.display_at) {
+                if focus_available(target, action, self.selfreg_screen.selfreg_view.display_at) {
                     let object = object_id(target).clone();
                     menu = menu.child(self.selfreg_write_button(
                         ui,

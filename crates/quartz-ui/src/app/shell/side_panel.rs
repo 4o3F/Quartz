@@ -34,11 +34,14 @@ impl AppShell {
             Some(ActiveSidePanel::Details)
         } else if self.today_screen.annotation_editor.is_panel_open() {
             Some(ActiveSidePanel::Annotation)
-        } else if self.page == Page::SelfReg && self.selfreg_view.form.is_some() {
+        } else if self.page == Page::SelfReg && self.selfreg_screen.selfreg_view.form.is_some() {
             Some(ActiveSidePanel::SelfregForm)
-        } else if self.adjudication_open() {
+        } else if self.selfreg_screen.adjudication_open() {
             Some(ActiveSidePanel::Adjudication)
-        } else if matches!(self.selfreg_view.panel, Some(PolicyPanel::Settle(_))) {
+        } else if matches!(
+            self.selfreg_screen.selfreg_view.panel,
+            Some(PolicyPanel::Settle(_))
+        ) {
             Some(ActiveSidePanel::PolicySettle)
         } else if self.page == Page::Settings
             && matches!(
@@ -95,10 +98,10 @@ impl AppShell {
                 self.today_screen.annotation_editor.close_panel();
             }
             ActiveSidePanel::Adjudication => {
-                if self.selfreg_view.busy {
+                if self.selfreg_screen.selfreg_view.busy {
                     return;
                 }
-                self.close_review_state();
+                self.selfreg_screen.close_review_state();
             }
             ActiveSidePanel::SelfregForm => {
                 // Form callers apply their own busy guard.
@@ -204,8 +207,8 @@ impl AppShell {
     }
 
     fn dismiss_policy_panel(&mut self, cx: &mut Context<Self>) {
-        if !self.selfreg_view.busy {
-            self.close_policy_panel();
+        if !self.selfreg_screen.selfreg_view.busy {
+            self.selfreg_screen.close_policy_panel();
             cx.notify();
         }
     }
@@ -220,31 +223,31 @@ impl AppShell {
         if event.keystroke.key != "escape" {
             return false;
         }
-        if self.selfreg_view.panel.is_some() {
+        if self.selfreg_screen.selfreg_view.panel.is_some() {
             self.dismiss_open_policy_panel(window, cx);
             return true;
         }
-        if self.adjudication.copy.is_some() {
-            self.adjudication.copy = None;
-            self.adjudication.copy_text = None;
+        if self.selfreg_screen.adjudication.copy.is_some() {
+            self.selfreg_screen.adjudication.copy = None;
+            self.selfreg_screen.adjudication.copy_text = None;
             cx.notify();
             return true;
         }
-        if self.selfreg_view.start_flyout.is_some()
-            || self.selfreg_view.menu.is_some()
-            || self.selfreg_view.leave.is_some()
+        if self.selfreg_screen.selfreg_view.start_flyout.is_some()
+            || self.selfreg_screen.selfreg_view.menu.is_some()
+            || self.selfreg_screen.selfreg_view.leave.is_some()
         {
-            self.selfreg_view.start_flyout = None;
-            self.selfreg_view.menu = None;
-            self.selfreg_view.leave = None;
+            self.selfreg_screen.selfreg_view.start_flyout = None;
+            self.selfreg_screen.selfreg_view.menu = None;
+            self.selfreg_screen.selfreg_view.leave = None;
             cx.notify();
             return true;
         }
-        if self.page == Page::SelfReg && self.selfreg_view.form.is_some() {
+        if self.page == Page::SelfReg && self.selfreg_screen.selfreg_view.form.is_some() {
             self.handle_side_panel_escape(ActiveSidePanel::SelfregForm, window, cx);
             return true;
         }
-        if self.adjudication_open() {
+        if self.selfreg_screen.adjudication_open() {
             self.handle_side_panel_escape(ActiveSidePanel::Adjudication, window, cx);
             return true;
         }
@@ -252,7 +255,10 @@ impl AppShell {
     }
 
     fn dismiss_open_policy_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.selfreg_view.panel, Some(PolicyPanel::Settle(_))) {
+        if matches!(
+            self.selfreg_screen.selfreg_view.panel,
+            Some(PolicyPanel::Settle(_))
+        ) {
             self.close_side_panel(ActiveSidePanel::PolicySettle, window, cx);
         } else {
             self.dismiss_policy_panel(cx);
@@ -271,13 +277,13 @@ impl AppShell {
             )
         {
             self.close_side_panel(ActiveSidePanel::SignalSourceCreate, window, cx);
-        } else if self.selfreg_view.panel.is_some() {
+        } else if self.selfreg_screen.selfreg_view.panel.is_some() {
             self.dismiss_open_policy_panel(window, cx);
-        } else if self.page == Page::SelfReg && self.selfreg_view.form.is_some() {
-            if !self.selfreg_view.busy {
+        } else if self.page == Page::SelfReg && self.selfreg_screen.selfreg_view.form.is_some() {
+            if !self.selfreg_screen.selfreg_view.busy {
                 self.close_side_panel(ActiveSidePanel::SelfregForm, window, cx);
             }
-        } else if self.adjudication_open() {
+        } else if self.selfreg_screen.adjudication_open() {
             self.close_review(window, cx);
         } else {
             self.close_details(window, cx);
