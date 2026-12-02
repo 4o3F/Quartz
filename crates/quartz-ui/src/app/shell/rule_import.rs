@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use quartz_protocol::{ErrorKind, rules::RuleSetIdentityField};
 
-use super::{AppShell, InputSyncState, rule_editor::EDITOR_TEXTAREA_HEIGHT};
+use super::{AppShell, rule_editor::EDITOR_TEXTAREA_HEIGHT};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -37,10 +37,9 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.rule_import_text_sync != InputSyncState::NeedsSync {
+        if !self.rule_import_text_input.take_dirty() {
             return;
         }
-        self.rule_import_text_sync = InputSyncState::Synced;
         let Some(session) = self.rule_import.session() else {
             return;
         };
@@ -56,7 +55,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(editor) = self.rule_import_text_input.clone() {
+        if let Some(editor) = self.rule_import_text_input.state.clone() {
             editor.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 state.set_value(initial.to_owned(), window, cx);
@@ -82,7 +81,7 @@ impl AppShell {
             }
         })
         .detach();
-        self.rule_import_text_input = Some(editor);
+        self.rule_import_text_input.state = Some(editor);
     }
 
     /// Opens the paste-import pane, prompting inline unsaved-change confirmation if the H4 rule
@@ -103,7 +102,7 @@ impl AppShell {
         self.rule_import_validate_task = None;
         self.pending_leave_page = None;
         self.rule_import.open();
-        self.rule_import_text_sync = InputSyncState::NeedsSync;
+        self.rule_import_text_input.mark_dirty();
         cx.notify();
     }
 
@@ -158,7 +157,7 @@ impl AppShell {
     }
 
     fn submit_rule_import(&mut self, cx: &mut Context<Self>) {
-        if let Some(text_input) = self.rule_import_text_input.as_ref() {
+        if let Some(text_input) = self.rule_import_text_input.state.as_ref() {
             let value = text_input.read(cx).value().to_string();
             let _ = self.rule_import.set_text(value, self.rules.tree());
         }
@@ -317,7 +316,7 @@ impl AppShell {
         let notices = self.render_import_notices(ui, session, cx);
         let target_banner = self.render_import_target_banner(ui, &session.target);
 
-        let text_control = match &self.rule_import_text_input {
+        let text_control = match &self.rule_import_text_input.state {
             Some(editor_state) => Editor::new(editor_state)
                 .px(px(0.))
                 .py(space.xs)

@@ -22,12 +22,15 @@ mod rules;
 mod selfreg;
 mod settings;
 mod stat_grid;
+mod synced_input;
 mod timeline;
 mod today;
 mod unclassified;
 mod week;
 
 use std::{fmt, rc::Rc};
+
+use synced_input::SyncedInput;
 
 use gpui_kit::{
     AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, InteractiveElement as _,
@@ -268,14 +271,6 @@ impl OpenDetails {
     }
 }
 
-/// Whether a GPUI text input entity needs to be updated from its view model during render.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum InputSyncState {
-    #[default]
-    Synced,
-    NeedsSync,
-}
-
 /// Root view of the main window; headless controller tests supply unit focus handles.
 #[derive(Debug)]
 pub(crate) struct AppShell<Focus = FocusHandle> {
@@ -318,22 +313,18 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     category_name_input: Option<Entity<gpui_kit::component::input::InputState>>,
     category_name_focused: bool,
     rule_editor: crate::model::RuleEditor,
-    rule_editor_key_input: Option<Entity<gpui_kit::component::input::InputState>>,
-    rule_editor_text_input: Option<Entity<gpui_kit::component::input::EditorState>>,
-    rule_editor_key_sync: InputSyncState,
-    rule_editor_text_sync: InputSyncState,
+    rule_editor_key_input: SyncedInput<Option<Entity<gpui_kit::component::input::InputState>>>,
+    rule_editor_text_input: SyncedInput<Option<Entity<gpui_kit::component::input::EditorState>>>,
     rule_editor_diagnostics: Vec<quartz_protocol::rules::RuleDiagnostic>,
     rule_editor_diagnostic_palette: Option<(gpui_kit::Hsla, gpui_kit::Hsla)>,
     rule_editor_gutter: Option<gpui_kit::base::input::GutterDecorationCollection>,
     rule_editor_error_background: Option<gpui_kit::base::input::RangeDecorationCollection>,
     rule_editor_validate_task: Option<gpui_kit::Task<()>>,
     rule_import: crate::model::RuleImport,
-    rule_import_text_input: Option<Entity<gpui_kit::component::input::EditorState>>,
-    rule_import_text_sync: InputSyncState,
+    rule_import_text_input: SyncedInput<Option<Entity<gpui_kit::component::input::EditorState>>>,
     rule_import_validate_task: Option<gpui_kit::Task<()>>,
     unclassified: crate::model::UnclassifiedQueue,
-    unclassified_search_input: Option<Entity<gpui_kit::component::input::InputState>>,
-    unclassified_search_sync: InputSyncState,
+    unclassified_search_input: SyncedInput<Option<Entity<gpui_kit::component::input::InputState>>>,
     unclassified_query_task: Option<gpui_kit::Task<()>>,
     week: crate::model::WeekPage,
     settings: crate::model::SettingsPage,
@@ -342,42 +333,10 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     adjudication: adjudicate_panel::Adjudication,
     selfreg_settings: crate::model::selfreg::settings::SelfregSettingsCard,
     selfreg_inputs: settings::selfreg::SelfregInputs,
-    settings_language_select: Option<
-        Entity<
-            gpui_kit::component::select::SelectState<
-                Vec<settings::SelectOption<quartz_protocol::settings::UiLanguageSetting>>,
-            >,
-        >,
-    >,
-    settings_hour_cycle_select: Option<
-        Entity<
-            gpui_kit::component::select::SelectState<
-                Vec<settings::SelectOption<quartz_protocol::settings::HourCycleSetting>>,
-            >,
-        >,
-    >,
-    settings_first_weekday_select: Option<
-        Entity<
-            gpui_kit::component::select::SelectState<
-                Vec<settings::SelectOption<quartz_protocol::settings::FirstDayOfWeekSetting>>,
-            >,
-        >,
-    >,
-    settings_retention_select: Option<
-        Entity<
-            gpui_kit::component::select::SelectState<
-                Vec<settings::SelectOption<quartz_protocol::settings::TitleRetention>>,
-            >,
-        >,
-    >,
-    settings_selects_sync: InputSyncState,
+    settings_selects: SyncedInput<settings::SettingsSelects>,
     settings_calendar: Option<settings::SettingsCalendar>,
     annotation_editor: crate::model::AnnotationEditor,
-    annotation_start_input: Option<Entity<gpui_kit::component::input::InputState>>,
-    annotation_end_input: Option<Entity<gpui_kit::component::input::InputState>>,
-    annotation_label_input: Option<Entity<gpui_kit::component::input::InputState>>,
-    annotation_note_input: Option<Entity<gpui_kit::component::input::TextareaState>>,
-    annotation_inputs_sync: InputSyncState,
+    annotation_inputs: SyncedInput<annotation_editor::AnnotationInputs>,
     pending_leave_page: Option<Page>,
     ranking: RankingKind,
     lanes: LaneMode,
@@ -459,22 +418,18 @@ impl AppShell {
             category_name_input: None,
             category_name_focused: false,
             rule_editor: crate::model::RuleEditor::new(),
-            rule_editor_key_input: None,
-            rule_editor_text_input: None,
-            rule_editor_key_sync: InputSyncState::Synced,
-            rule_editor_text_sync: InputSyncState::Synced,
+            rule_editor_key_input: Default::default(),
+            rule_editor_text_input: Default::default(),
             rule_editor_diagnostics: Vec::new(),
             rule_editor_diagnostic_palette: None,
             rule_editor_gutter: None,
             rule_editor_error_background: None,
             rule_editor_validate_task: None,
             rule_import: crate::model::RuleImport::new(),
-            rule_import_text_input: None,
-            rule_import_text_sync: InputSyncState::Synced,
+            rule_import_text_input: Default::default(),
             rule_import_validate_task: None,
             unclassified: crate::model::UnclassifiedQueue::new(),
-            unclassified_search_input: None,
-            unclassified_search_sync: InputSyncState::Synced,
+            unclassified_search_input: Default::default(),
             unclassified_query_task: None,
             week: crate::model::WeekPage::new(),
             settings: crate::model::SettingsPage::new(),
@@ -483,18 +438,10 @@ impl AppShell {
             adjudication: Default::default(),
             selfreg_settings: Default::default(),
             selfreg_inputs: Default::default(),
-            settings_language_select: None,
-            settings_hour_cycle_select: None,
-            settings_first_weekday_select: None,
-            settings_retention_select: None,
-            settings_selects_sync: InputSyncState::Synced,
+            settings_selects: Default::default(),
             settings_calendar: None,
             annotation_editor: crate::model::AnnotationEditor::new(),
-            annotation_start_input: None,
-            annotation_end_input: None,
-            annotation_label_input: None,
-            annotation_note_input: None,
-            annotation_inputs_sync: InputSyncState::Synced,
+            annotation_inputs: Default::default(),
             pending_leave_page: None,
             ranking: RankingKind::default(),
             lanes: LaneMode::Swimlanes,

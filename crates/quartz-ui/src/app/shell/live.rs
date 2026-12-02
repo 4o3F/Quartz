@@ -330,7 +330,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         if self.formatter != formatter {
-            self.settings_selects_sync = super::InputSyncState::NeedsSync;
+            self.settings_selects.mark_dirty();
         }
         self.formatter = formatter;
         let previous_today = self.current_logical_today();

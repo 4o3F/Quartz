@@ -1,8 +1,9 @@
 //! Today saved-annotations side panel and general create/edit/delete annotation editor (M4-H13).
 
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    AnyElement, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window,
     assets::IconName,
     component::input::{Input, InputEvent, InputState, Textarea, TextareaState},
     div,
@@ -11,7 +12,7 @@ use gpui_kit::{
 };
 use quartz_protocol::{self as wire, topic::LocalDate};
 
-use super::{AppShell, InputSyncState};
+use super::AppShell;
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -43,6 +44,15 @@ const BADGE_PADDING_X: f32 = 6.;
 /// Vertical padding inside compact kind/status badges.
 const BADGE_PADDING_Y: f32 = 2.;
 
+/// Input entities sharing the annotation draft's synchronization request.
+#[derive(Debug, Default)]
+pub(super) struct AnnotationInputs {
+    pub(super) start: Option<Entity<InputState>>,
+    pub(super) end: Option<Entity<InputState>>,
+    pub(super) label: Option<Entity<InputState>>,
+    pub(super) note: Option<Entity<TextareaState>>,
+}
+
 impl AppShell {
     /// Synchronizes GPUI text/editor input entities with programmatic draft transitions during
     /// render where `Window` is live.
@@ -51,10 +61,9 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.annotation_inputs_sync != InputSyncState::NeedsSync {
+        if !self.annotation_inputs.take_dirty() {
             return;
         }
-        self.annotation_inputs_sync = InputSyncState::Synced;
         let Some(draft) = self.annotation_editor.draft() else {
             return;
         };
@@ -86,7 +95,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(input) = self.annotation_start_input.clone() {
+        if let Some(input) = self.annotation_inputs.state.start.clone() {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 if state.value() != initial {
@@ -107,7 +116,7 @@ impl AppShell {
             }
         })
         .detach();
-        self.annotation_start_input = Some(input);
+        self.annotation_inputs.state.start = Some(input);
     }
 
     fn sync_annotation_end_input(
@@ -117,7 +126,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(input) = self.annotation_end_input.clone() {
+        if let Some(input) = self.annotation_inputs.state.end.clone() {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 if state.value() != initial {
@@ -138,7 +147,7 @@ impl AppShell {
             }
         })
         .detach();
-        self.annotation_end_input = Some(input);
+        self.annotation_inputs.state.end = Some(input);
     }
 
     fn sync_annotation_label_input(
@@ -148,7 +157,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(input) = self.annotation_label_input.clone() {
+        if let Some(input) = self.annotation_inputs.state.label.clone() {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 if state.value() != initial {
@@ -169,7 +178,7 @@ impl AppShell {
             }
         })
         .detach();
-        self.annotation_label_input = Some(input);
+        self.annotation_inputs.state.label = Some(input);
     }
 
     fn sync_annotation_note_input(
@@ -179,7 +188,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(editor) = self.annotation_note_input.clone() {
+        if let Some(editor) = self.annotation_inputs.state.note.clone() {
             editor.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 if state.value() != initial {
@@ -200,7 +209,7 @@ impl AppShell {
             }
         })
         .detach();
-        self.annotation_note_input = Some(editor);
+        self.annotation_inputs.state.note = Some(editor);
     }
 
     /// Toggles or opens the Today saved-annotations side panel from Today's date bar.
@@ -308,7 +317,7 @@ impl AppShell {
             let _ = self.annotation_editor.set_day_context(context);
         }
         self.annotation_editor.open_create(range, category);
-        self.annotation_inputs_sync = InputSyncState::NeedsSync;
+        self.annotation_inputs.mark_dirty();
         self.ensure_categories_loaded_for_annotations(cx);
         self.hover = None;
         self.segment_menu = None;
@@ -344,7 +353,7 @@ impl AppShell {
             let _ = self.annotation_editor.set_day_context(context);
         }
         self.annotation_editor.open_create_default();
-        self.annotation_inputs_sync = InputSyncState::NeedsSync;
+        self.annotation_inputs.mark_dirty();
         self.ensure_categories_loaded_for_annotations(cx);
         cx.notify();
     }
@@ -356,7 +365,7 @@ impl AppShell {
     ) {
         self.annotation_editor
             .open_edit(&uuid, self.rules.categories());
-        self.annotation_inputs_sync = InputSyncState::NeedsSync;
+        self.annotation_inputs.mark_dirty();
         self.ensure_categories_loaded_for_annotations(cx);
         cx.notify();
     }
@@ -1226,14 +1235,14 @@ impl AppShell {
         };
         let start_control = endpoint(
             "annotation-start",
-            self.annotation_start_input.as_ref(),
+            self.annotation_inputs.state.start.as_ref(),
             &draft.start_input,
             draft.start_boundary,
             EndpointRole::Start,
         );
         let end_control = endpoint(
             "annotation-end",
-            self.annotation_end_input.as_ref(),
+            self.annotation_inputs.state.end.as_ref(),
             &draft.end_input,
             draft.end_boundary,
             EndpointRole::End,
@@ -1556,7 +1565,7 @@ impl AppShell {
                 },
                 annotation_input_content(
                     ui,
-                    self.annotation_label_input.as_ref(),
+                    self.annotation_inputs.state.label.as_ref(),
                     &draft.label_input,
                     busy,
                     false,
@@ -1581,7 +1590,7 @@ impl AppShell {
                 Arg::Value.with(&wire::annotations::ANNOTATION_MAX_NOTE_SCALARS.to_string()),
             ],
         );
-        let content = match &self.annotation_note_input {
+        let content = match &self.annotation_inputs.state.note {
             Some(state) => Textarea::new(state)
                 .appearance(false)
                 .bordered(false)

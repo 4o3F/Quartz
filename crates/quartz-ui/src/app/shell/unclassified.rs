@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use quartz_protocol::{query::UnclassifiedGroupBy, topic::LocalDate};
 
-use super::{AppShell, InputSyncState, Page, rule_editor::ms_to_duration};
+use super::{AppShell, Page, rule_editor::ms_to_duration};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -53,15 +53,15 @@ impl AppShell {
         if self.page != Page::Rules || self.rules.active_tab() != RulesTab::Unclassified {
             return;
         }
-        if self.unclassified_search_input.is_some()
-            && self.unclassified_search_sync != InputSyncState::NeedsSync
+        if self.unclassified_search_input.state.is_some()
+            && !self.unclassified_search_input.is_dirty()
         {
             return;
         }
-        self.unclassified_search_sync = InputSyncState::Synced;
+        self.unclassified_search_input.mark_synced();
         let initial = self.unclassified.search_text().to_owned();
         let placeholder = self.formatter.text(Msg::RulesUnclassifiedSearchPlaceholder);
-        if let Some(input) = self.unclassified_search_input.clone() {
+        if let Some(input) = self.unclassified_search_input.state.clone() {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 if state.value() != initial {
@@ -83,13 +83,13 @@ impl AppShell {
             }
         })
         .detach();
-        self.unclassified_search_input = Some(input);
+        self.unclassified_search_input.state = Some(input);
     }
 
     /// Refreshes the unclassified queue when opening or switching to the Unclassified tab.
     pub(super) fn open_unclassified_tab(&mut self, cx: &mut Context<Self>) {
         self.unclassified_query_task = None;
-        self.unclassified_search_sync = InputSyncState::NeedsSync;
+        self.unclassified_search_input.mark_dirty();
         let today = self.current_logical_today();
         let effect = self.unclassified.open(today);
         self.run_unclassified_effect(effect, cx);
@@ -266,7 +266,7 @@ impl AppShell {
             density: Density::Compact,
             ..Default::default()
         };
-        let search_content = match &self.unclassified_search_input {
+        let search_content = match &self.unclassified_search_input.state {
             Some(input) => Input::new(input)
                 .small()
                 .appearance(false)

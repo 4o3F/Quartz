@@ -21,7 +21,7 @@ use gpui_kit::{
 use quartz_protocol as wire;
 
 use super::{
-    AppShell, InputSyncState, Page,
+    AppShell, Page,
     calendar::{CalendarMonth, CalendarPopover, CalendarTarget, MonthDirection},
     live::stop_reason_msg,
 };
@@ -67,6 +67,19 @@ const SKELETON_CONTROL_WIDTH: f32 = 80.;
 const SKELETON_LABEL_HEIGHT: f32 = 14.;
 const SKELETON_DESC_HEIGHT: f32 = 10.;
 const SKELETON_CONTROL_HEIGHT: f32 = 20.;
+
+/// Dropdown entities sharing the Settings page's synchronization request.
+#[derive(Debug, Default)]
+pub(super) struct SettingsSelects {
+    pub(super) language:
+        Option<Entity<SelectState<Vec<SelectOption<wire::settings::UiLanguageSetting>>>>>,
+    pub(super) hour_cycle:
+        Option<Entity<SelectState<Vec<SelectOption<wire::settings::HourCycleSetting>>>>>,
+    pub(super) first_weekday:
+        Option<Entity<SelectState<Vec<SelectOption<wire::settings::FirstDayOfWeekSetting>>>>>,
+    pub(super) retention:
+        Option<Entity<SelectState<Vec<SelectOption<wire::settings::TitleRetention>>>>>,
+}
 
 /// Typed option item for gpui-component [`Select`] controls on the Settings page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -300,7 +313,7 @@ impl AppShell {
 
     fn change_general_setting(&mut self, change: GeneralSettingChange, cx: &mut Context<Self>) {
         let effect = self.settings.change_general(change);
-        self.settings_selects_sync = InputSyncState::NeedsSync;
+        self.settings_selects.mark_dirty();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
@@ -311,21 +324,21 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let effect = self.settings.select_title_retention(target);
-        self.settings_selects_sync = InputSyncState::NeedsSync;
+        self.settings_selects.mark_dirty();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     fn confirm_title_retention(&mut self, cx: &mut Context<Self>) {
         let effect = self.settings.confirm_title_retention();
-        self.settings_selects_sync = InputSyncState::NeedsSync;
+        self.settings_selects.mark_dirty();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     pub(super) fn cancel_title_retention(&mut self, cx: &mut Context<Self>) {
         self.settings.cancel_title_retention();
-        self.settings_selects_sync = InputSyncState::NeedsSync;
+        self.settings_selects.mark_dirty();
         cx.notify();
     }
 
@@ -439,14 +452,14 @@ impl AppShell {
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
-                    self.settings_selects_sync = InputSyncState::NeedsSync;
+                    self.settings_selects.mark_dirty();
                     return;
                 };
                 cx.spawn(async move |this, cx| {
                     let result = link.get_settings().await;
                     let _ = this.update(cx, |this, cx| {
                         this.settings.apply_loaded(generation, result);
-                        this.settings_selects_sync = InputSyncState::NeedsSync;
+                        this.settings_selects.mark_dirty();
                         cx.notify();
                     });
                 })
@@ -461,14 +474,14 @@ impl AppShell {
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
-                    self.settings_selects_sync = InputSyncState::NeedsSync;
+                    self.settings_selects.mark_dirty();
                     return;
                 };
                 cx.spawn(async move |this, cx| {
                     let result = link.set_settings(request).await;
                     let _ = this.update(cx, |this, cx| {
                         this.settings.apply_saved(generation, result);
-                        this.settings_selects_sync = InputSyncState::NeedsSync;
+                        this.settings_selects.mark_dirty();
                         cx.notify();
                     });
                 })
@@ -601,10 +614,10 @@ impl AppShell {
         let Some(values) = self.settings.values().copied() else {
             return;
         };
-        let needs_sync = self.settings_selects_sync == InputSyncState::NeedsSync;
+        let needs_sync = self.settings_selects.is_dirty();
 
         let language_items = language_options(self.formatter);
-        match &self.settings_language_select {
+        match &self.settings_selects.state.language {
             None => {
                 let selected = option_index(&language_items, &values.ui.language);
                 let state = cx.new(|cx| SelectState::new(language_items, selected, window, cx));
@@ -620,7 +633,7 @@ impl AppShell {
                     },
                 )
                 .detach();
-                self.settings_language_select = Some(state);
+                self.settings_selects.state.language = Some(state);
             }
             Some(state) if needs_sync => {
                 let selected = values.ui.language;
@@ -633,7 +646,7 @@ impl AppShell {
         }
 
         let hour_cycle_items = hour_cycle_options(self.formatter);
-        match &self.settings_hour_cycle_select {
+        match &self.settings_selects.state.hour_cycle {
             None => {
                 let selected = option_index(&hour_cycle_items, &values.ui.hour_cycle);
                 let state = cx.new(|cx| SelectState::new(hour_cycle_items, selected, window, cx));
@@ -652,7 +665,7 @@ impl AppShell {
                     },
                 )
                 .detach();
-                self.settings_hour_cycle_select = Some(state);
+                self.settings_selects.state.hour_cycle = Some(state);
             }
             Some(state) if needs_sync => {
                 let selected = values.ui.hour_cycle;
@@ -665,7 +678,7 @@ impl AppShell {
         }
 
         let first_weekday_items = first_weekday_options(self.formatter);
-        match &self.settings_first_weekday_select {
+        match &self.settings_selects.state.first_weekday {
             None => {
                 let selected = option_index(&first_weekday_items, &values.ui.first_day_of_week);
                 let state =
@@ -687,7 +700,7 @@ impl AppShell {
                     },
                 )
                 .detach();
-                self.settings_first_weekday_select = Some(state);
+                self.settings_selects.state.first_weekday = Some(state);
             }
             Some(state) if needs_sync => {
                 let selected = values.ui.first_day_of_week;
@@ -704,7 +717,7 @@ impl AppShell {
             .displayed_title_retention()
             .unwrap_or(values.title_retention);
         let retention_items = title_retention_options(self.formatter);
-        match &self.settings_retention_select {
+        match &self.settings_selects.state.retention {
             None => {
                 let selected = option_index(&retention_items, &displayed_retention);
                 let state = cx.new(|cx| SelectState::new(retention_items, selected, window, cx));
@@ -720,7 +733,7 @@ impl AppShell {
                     },
                 )
                 .detach();
-                self.settings_retention_select = Some(state);
+                self.settings_selects.state.retention = Some(state);
             }
             Some(state) if needs_sync => {
                 state.update(cx, |state, cx| {
@@ -731,7 +744,7 @@ impl AppShell {
             Some(_) => {}
         }
 
-        self.settings_selects_sync = InputSyncState::Synced;
+        self.settings_selects.mark_synced();
     }
 
     fn backup_time_zone(&self) -> Option<jiff::tz::TimeZone> {
@@ -1065,7 +1078,7 @@ impl AppShell {
                     ui,
                     "settings-language-select",
                     self.formatter.text(Msg::SettingsLanguageLabel),
-                    self.settings_language_select.as_ref(),
+                    self.settings_selects.state.language.as_ref(),
                     self.settings.save_activity(),
                 ),
             ),
@@ -1075,7 +1088,7 @@ impl AppShell {
                     ui,
                     "settings-hour-cycle-select",
                     self.formatter.text(Msg::SettingsHourCycleLabel),
-                    self.settings_hour_cycle_select.as_ref(),
+                    self.settings_selects.state.hour_cycle.as_ref(),
                     self.settings.save_activity(),
                 ),
             ),
@@ -1085,7 +1098,7 @@ impl AppShell {
                     ui,
                     "settings-first-weekday-select",
                     self.formatter.text(Msg::SettingsFirstWeekdayLabel),
-                    self.settings_first_weekday_select.as_ref(),
+                    self.settings_selects.state.first_weekday.as_ref(),
                     self.settings.save_activity(),
                 ),
             ),
@@ -1115,7 +1128,7 @@ impl AppShell {
                     ui,
                     "settings-title-retention-select",
                     label,
-                    self.settings_retention_select.as_ref(),
+                    self.settings_selects.state.retention.as_ref(),
                     self.settings.save_activity(),
                 ),
                 RowIndent::TopLevel,

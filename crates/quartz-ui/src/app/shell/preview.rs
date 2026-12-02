@@ -10,7 +10,7 @@ use quartz_protocol::{
 };
 
 use super::{
-    AppShell, InputSyncState, OpenDetails, PanelContent,
+    AppShell, OpenDetails, PanelContent,
     calendar::CalendarMonth,
     live::LoadPhase,
     live_details::{DetailPhase, LivePanel, PanelHeading},
@@ -784,7 +784,7 @@ impl AppShell {
                 }),
             );
         }
-        self.rule_editor_text_sync = InputSyncState::NeedsSync;
+        self.rule_editor_text_input.mark_dirty();
     }
 
     fn configure_rule_import_preview(&mut self) {
@@ -810,7 +810,7 @@ impl AppShell {
                 truncated: false,
             }),
         );
-        self.rule_import_text_sync = InputSyncState::NeedsSync;
+        self.rule_import_text_input.mark_dirty();
     }
 
     fn configure_unclassified_preview(&mut self, today: wire::topic::LocalDate) {
@@ -830,7 +830,7 @@ impl AppShell {
             range,
             Ok(fixture_unclassified_website_response()),
         );
-        self.unclassified_search_sync = InputSyncState::NeedsSync;
+        self.unclassified_search_input.mark_dirty();
     }
 
     fn configure_progress_preview(&mut self, today: wire::topic::LocalDate) {
@@ -848,7 +848,7 @@ impl AppShell {
                 unclassified: Some(Box::new(fixture_unclassified_response())),
             },
         );
-        self.unclassified_search_sync = InputSyncState::NeedsSync;
+        self.unclassified_search_input.mark_dirty();
     }
 
     fn configure_week_preview(
@@ -1068,7 +1068,7 @@ impl AppShell {
         };
         self.settings
             .apply_browser_hosts_loaded(browser_gen, Ok(fixture_browser_hosts_response()));
-        self.settings_selects_sync = InputSyncState::NeedsSync;
+        self.settings_selects.mark_dirty();
     }
 
     fn configure_today_annotations_preview(&mut self, open_create_error: bool) {
@@ -1136,7 +1136,7 @@ impl AppShell {
                 .set_label_input(self.formatter.text(Msg::PreviewAnnotationReading));
             self.annotation_editor.set_end_input("15:05".to_owned());
             let _ = self.annotation_editor.submit(|| None);
-            self.annotation_inputs_sync = InputSyncState::NeedsSync;
+            self.annotation_inputs.mark_dirty();
         }
     }
 

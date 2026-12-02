@@ -22,7 +22,7 @@ use quartz_protocol::{
     topic::LocalDate,
 };
 
-use super::{AppShell, InputSyncState};
+use super::AppShell;
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -74,24 +74,21 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let text_was_synced = self.rule_editor_text_sync == InputSyncState::NeedsSync;
-        if self.rule_editor_key_sync == InputSyncState::NeedsSync {
-            self.rule_editor_key_sync = InputSyncState::Synced;
-            if let Some(session) = self.rule_editor.session()
-                && let RuleEditorMode::CreateNew { key, .. } = &session.mode
-            {
-                let initial = key.clone();
-                let placeholder = self.formatter.text(Msg::RulesEditorKeyPlaceholder);
-                self.sync_rule_editor_key_input(&initial, placeholder, window, cx);
-            }
+        let text_was_synced = self.rule_editor_text_input.is_dirty();
+        if self.rule_editor_key_input.take_dirty()
+            && let Some(session) = self.rule_editor.session()
+            && let RuleEditorMode::CreateNew { key, .. } = &session.mode
+        {
+            let initial = key.clone();
+            let placeholder = self.formatter.text(Msg::RulesEditorKeyPlaceholder);
+            self.sync_rule_editor_key_input(&initial, placeholder, window, cx);
         }
-        if self.rule_editor_text_sync == InputSyncState::NeedsSync {
-            self.rule_editor_text_sync = InputSyncState::Synced;
-            if let Some(session) = self.rule_editor.session() {
-                let initial = session.text().to_owned();
-                let placeholder = self.formatter.text(Msg::RulesEditorTextPlaceholder);
-                self.sync_rule_editor_text_input(&initial, placeholder, window, cx);
-            }
+        if self.rule_editor_text_input.take_dirty()
+            && let Some(session) = self.rule_editor.session()
+        {
+            let initial = session.text().to_owned();
+            let placeholder = self.formatter.text(Msg::RulesEditorTextPlaceholder);
+            self.sync_rule_editor_text_input(&initial, placeholder, window, cx);
         }
         self.sync_rule_editor_diagnostics(text_was_synced, cx);
     }
@@ -115,13 +112,17 @@ impl AppShell {
         let palette = tokens.palette(cx.theme().mode);
         let critical = palette.status_critical;
         let background = palette.status_critical_bg;
-        let geometry_ready = self.rule_editor_text_input.as_ref().is_some_and(|editor| {
-            let state = editor.read(cx);
-            state.line_height().is_some()
-                && state
-                    .text_bounds()
-                    .is_some_and(|bounds| bounds.size.height > px(0.))
-        });
+        let geometry_ready = self
+            .rule_editor_text_input
+            .state
+            .as_ref()
+            .is_some_and(|editor| {
+                let state = editor.read(cx);
+                state.line_height().is_some()
+                    && state
+                        .text_bounds()
+                        .is_some_and(|bounds| bounds.size.height > px(0.))
+            });
         if !force
             && geometry_ready
             && diagnostics == self.rule_editor_diagnostics
@@ -140,7 +141,7 @@ impl AppShell {
             // Recompute after the first layout supplies the actual line height and viewport.
             cx.notify();
         }
-        let Some(editor) = self.rule_editor_text_input.clone() else {
+        let Some(editor) = self.rule_editor_text_input.state.clone() else {
             return;
         };
         let formatter = self.formatter;
@@ -236,7 +237,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(input) = self.rule_editor_key_input.clone() {
+        if let Some(input) = self.rule_editor_key_input.state.clone() {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 state.set_value(initial.to_owned(), window, cx);
@@ -260,14 +261,14 @@ impl AppShell {
                     .session()
                     .map(|session| session.text().to_owned());
                 if before_text != after_text {
-                    this.rule_editor_text_sync = InputSyncState::NeedsSync;
+                    this.rule_editor_text_input.mark_dirty();
                 }
                 this.run_rule_editor_effect(effect, cx);
                 cx.notify();
             }
         })
         .detach();
-        self.rule_editor_key_input = Some(input);
+        self.rule_editor_key_input.state = Some(input);
     }
 
     fn sync_rule_editor_text_input(
@@ -277,7 +278,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(editor) = self.rule_editor_text_input.clone() {
+        if let Some(editor) = self.rule_editor_text_input.state.clone() {
             editor.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 state.set_value(initial.to_owned(), window, cx);
@@ -306,7 +307,7 @@ impl AppShell {
             }
         })
         .detach();
-        self.rule_editor_text_input = Some(editor);
+        self.rule_editor_text_input.state = Some(editor);
     }
 
     /// Opens the text editor for an existing user rule set and loads its canonical text.
@@ -321,7 +322,7 @@ impl AppShell {
         self.rule_editor_validate_task = None;
         self.pending_leave_page = None;
         let effect = self.rule_editor.open_edit(key, kind, base_version);
-        self.rule_editor_text_sync = InputSyncState::NeedsSync;
+        self.rule_editor_text_input.mark_dirty();
         self.run_rule_editor_effect(effect, cx);
         cx.notify();
     }
@@ -347,8 +348,8 @@ impl AppShell {
             .selected_node()
             .map_or(RuleKind::Classification, |node| node.kind);
         self.rule_editor.open_new(default_kind, self.rules.tree());
-        self.rule_editor_key_sync = InputSyncState::NeedsSync;
-        self.rule_editor_text_sync = InputSyncState::NeedsSync;
+        self.rule_editor_key_input.mark_dirty();
+        self.rule_editor_text_input.mark_dirty();
         cx.notify();
     }
 
@@ -367,8 +368,8 @@ impl AppShell {
         let effect =
             self.rule_editor
                 .open_override_child(parent, kind, &rule_id, target, self.rules.tree());
-        self.rule_editor_key_sync = InputSyncState::NeedsSync;
-        self.rule_editor_text_sync = InputSyncState::NeedsSync;
+        self.rule_editor_key_input.mark_dirty();
+        self.rule_editor_text_input.mark_dirty();
         self.run_rule_editor_effect(effect, cx);
         cx.notify();
     }
@@ -387,8 +388,8 @@ impl AppShell {
         let effect = self
             .rule_editor
             .open_prefilled_classification(prefill, self.rules.tree());
-        self.rule_editor_key_sync = InputSyncState::NeedsSync;
-        self.rule_editor_text_sync = InputSyncState::NeedsSync;
+        self.rule_editor_key_input.mark_dirty();
+        self.rule_editor_text_input.mark_dirty();
         self.run_rule_editor_effect(effect, cx);
         cx.notify();
     }
@@ -406,8 +407,8 @@ impl AppShell {
         let effect =
             self.rule_editor
                 .open_prefilled_privacy(condition, &comment, self.rules.tree());
-        self.rule_editor_key_sync = InputSyncState::NeedsSync;
-        self.rule_editor_text_sync = InputSyncState::NeedsSync;
+        self.rule_editor_key_input.mark_dirty();
+        self.rule_editor_text_input.mark_dirty();
         self.run_rule_editor_effect(effect, cx);
         cx.notify();
     }
@@ -496,7 +497,7 @@ impl AppShell {
             .session()
             .map(|session| session.text().to_owned());
         if before_text != after_text {
-            self.rule_editor_text_sync = InputSyncState::NeedsSync;
+            self.rule_editor_text_input.mark_dirty();
         }
         self.run_rule_editor_effect(effect, cx);
         cx.notify();
@@ -513,7 +514,7 @@ impl AppShell {
             .session()
             .map(|session| session.text().to_owned());
         if before_text != after_text {
-            self.rule_editor_text_sync = InputSyncState::NeedsSync;
+            self.rule_editor_text_input.mark_dirty();
         }
         self.run_rule_editor_effect(effect, cx);
         cx.notify();
@@ -550,7 +551,7 @@ impl AppShell {
     }
 
     fn save_rule_editor(&mut self, cx: &mut Context<Self>) {
-        if let Some(key_input) = self.rule_editor_key_input.as_ref()
+        if let Some(key_input) = self.rule_editor_key_input.state.as_ref()
             && matches!(
                 self.rule_editor.session().map(|session| &session.mode),
                 Some(RuleEditorMode::CreateNew { .. })
@@ -559,7 +560,7 @@ impl AppShell {
             let value = key_input.read(cx).value().to_string();
             let _ = self.rule_editor.set_new_key(value, self.rules.tree());
         }
-        if let Some(text_input) = self.rule_editor_text_input.as_ref()
+        if let Some(text_input) = self.rule_editor_text_input.state.as_ref()
             && matches!(
                 self.rule_editor
                     .session()
@@ -593,7 +594,7 @@ impl AppShell {
                         let loaded_ok = result.is_ok();
                         let next = this.rule_editor.apply_export_loaded(generation, result);
                         if loaded_ok {
-                            this.rule_editor_text_sync = InputSyncState::NeedsSync;
+                            this.rule_editor_text_input.mark_dirty();
                         }
                         this.run_rule_editor_effect(next, cx);
                         cx.notify();
@@ -624,7 +625,7 @@ impl AppShell {
                         let loaded_ok = result.is_ok();
                         let next = this.rule_editor.apply_stale_reloaded(generation, result);
                         if loaded_ok {
-                            this.rule_editor_text_sync = InputSyncState::NeedsSync;
+                            this.rule_editor_text_input.mark_dirty();
                         }
                         this.run_rule_editor_effect(next, cx);
                         cx.notify();
@@ -1072,7 +1073,7 @@ impl AppShell {
             RuleEditorMode::EditExisting { .. } => None,
         };
 
-        let text_control = match &self.rule_editor_text_input {
+        let text_control = match &self.rule_editor_text_input.state {
             Some(editor_state) => Editor::new(editor_state)
                 .px(px(0.))
                 .py(space.xs)
@@ -1178,7 +1179,7 @@ impl AppShell {
             },
         );
 
-        let key_control = match (&self.rule_editor_key_input, busy) {
+        let key_control = match (&self.rule_editor_key_input.state, busy) {
             (Some(input_state), false) => Input::new(input_state)
                 .ramp(ui, Ramp::Body)
                 .into_any_element(),
