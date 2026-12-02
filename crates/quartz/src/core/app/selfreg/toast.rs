@@ -108,14 +108,10 @@ impl Activation {
     pub(crate) fn fail_request(&self, event_id: i64) -> Result<Request, Error> {
         Selfreg::wire_request(crate::ipc::selfreg::focus::WriteRequest::JudgeFail(
             wire::selfreg::FocusJudgeFailRequest {
-                request_uuid: self
-                    .request_uuid()
-                    .as_str()
-                    .parse()
-                    .expect("canonical request uuid"),
+                request_uuid: wire::selfreg::SelfregRequestUuid(self.request_uuid().into()),
                 expected_version: wire::selfreg::SelfregVersion(self.version as u64),
                 suspect: wire::selfreg::FocusSuspectRef {
-                    object: self.chain.as_str().parse().expect("canonical chain uuid"),
+                    object: wire::selfreg::ProtocolObjectId(self.chain.clone().into()),
                     generation: wire::selfreg::ChainGeneration(self.generation),
                     event_id: wire::selfreg::SelfregEventId(event_id as u64),
                 },

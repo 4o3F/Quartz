@@ -429,7 +429,7 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
         wire::ErrorKind::SelfregDisabled,
     );
     let mut unknown = valid.clone();
-    unknown.source_id = id(99).to_string().parse().expect("source");
+    unknown.source_id = wire::selfreg::ExternalSourceId(id(99).into());
     rejected(
         send(&mut client, 3210, wire::Op::SignalHeartbeat, &unknown).await,
         wire::ErrorKind::SignalRejected,

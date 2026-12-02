@@ -327,7 +327,7 @@ impl Harness {
         self.at += 1;
         let uuid = self.next();
         let allow = wire::selfreg::FocusJudgeAllowRequest {
-            request_uuid: uuid.as_str().parse().expect("uuid"),
+            request_uuid: wire::selfreg::SelfregRequestUuid(uuid.clone().into()),
             expected_version: request.expected_version,
             suspect: request.suspect,
             precedent: request.precedent,
@@ -558,12 +558,12 @@ impl External {
         let mut registry = crate::selfreg_external::Registry::new(Secrets).expect("registry");
         let uuid = h.next();
         let create = wire::selfreg::SignalSourcesCreateRequest {
-            request_uuid: uuid.as_str().parse().expect("uuid"),
+            request_uuid: wire::selfreg::SelfregRequestUuid(uuid.into()),
             expected_version: wire::selfreg::SELFREG_CREATE_VERSION,
             name: "Acceptance detector".into(),
             scopes: wire::selfreg::ExternalSourceScope {
                 kinds: vec![wire::selfreg::ExternalSignalKind::Report],
-                objects: vec![object(1).as_str().parse().expect("object")],
+                objects: vec![wire::selfreg::ProtocolObjectId(object(1).into())],
             },
             rate: wire::selfreg::ExternalSourceRate {
                 max_requests: NonZeroU32::new(100).expect("rate"),
@@ -593,7 +593,7 @@ impl External {
         mac.update(frame.as_bytes());
         wire::selfreg::SignedSignal {
             source_id: self.source.clone(),
-            request_uuid: uuid.as_str().parse().expect("uuid"),
+            request_uuid: wire::selfreg::SelfregRequestUuid(uuid.clone().into()),
             timestamp: wire::selfreg::SignalTimestamp::try_from(timestamp).expect("timestamp"),
             body,
             signature: wire::selfreg::SignalSignature::try_from(quartz_domain::text::encode_hex(
@@ -894,13 +894,13 @@ fn deleting_or_clipping_evidence_keeps_judgments_and_marks_ipc_evidence_deleted(
         assert!(after.incomplete.is_empty());
         assert!(count(&mut h.data.store, "protocol_events") >= events);
         let view = h.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
-            object: object(1).as_str().parse().expect("object"),
+            object: wire::selfreg::ProtocolObjectId(object(1).into()),
         }));
         assert_eq!(view["state"]["pending"][0]["evidence"]["kind"], "deleted");
         assert_eq!(view["state"]["precedents"][0]["text"], "一次允许");
         let history = h.read(ReadRequest::FocusHistory(
             wire::selfreg::FocusHistoryRequest {
-                object: Some(object(1).as_str().parse().expect("object")),
+                object: Some(wire::selfreg::ProtocolObjectId(object(1).into())),
                 after: None,
                 limit: None,
             },
@@ -964,7 +964,7 @@ fn protocol_event_deletion_keeps_definitions_tombstones_receipts_and_rebuilds_pa
     assert_eq!(count(&mut h.data.store, "protocol_objects"), 1);
     assert!(matches!(h.handle(start), Err(Error::RequestDeleted)));
     let view = h.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
-        object: object(1).as_str().parse().expect("object"),
+        object: wire::selfreg::ProtocolObjectId(object(1).into()),
     }));
     assert_eq!(view["state"]["history_complete"], false);
     assert_eq!(view["state"]["node_number"], 0);
@@ -1391,7 +1391,7 @@ fn deleting_a_reset_keeps_the_generation_floor_and_does_not_reuse_old_precedents
     .expect("explicit definition edit");
     let history = h.read(ReadRequest::FocusHistory(
         wire::selfreg::FocusHistoryRequest {
-            object: Some(object(1).as_str().parse().expect("id")),
+            object: Some(wire::selfreg::ProtocolObjectId(object(1).into())),
             after: None,
             limit: None,
         },

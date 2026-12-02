@@ -17,6 +17,7 @@ use crossbeam_channel::{Receiver, Sender};
 use quartz_domain::{
     capture::{AdvanceTimeError, MonoInstant, Timestamp},
     rules::registry::RegistryCommand,
+    selfreg::signal::ObjectId,
 };
 use std::{
     sync::Arc,
@@ -580,11 +581,7 @@ impl DatabaseLoop {
                     .as_ref()
                     .ok_or(selfreg::Error::Disabled)?
                     .snapshot()?;
-                let object = request
-                    .chain
-                    .to_string()
-                    .parse()
-                    .expect("canonical chain uuid");
+                let object = ObjectId::from(request.chain.0.clone());
                 if settings.hotkey_chain.as_ref() != Some(&request.chain)
                     || !snapshot.ctdp.chains().get(&object).is_some_and(|chain| {
                         chain.status == quartz_domain::selfreg::ctdp::DefinitionStatus::Active

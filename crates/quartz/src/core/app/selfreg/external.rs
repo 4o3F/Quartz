@@ -2,7 +2,7 @@ use super::{Error, Event, Request, Snapshot};
 use crate::selfreg_external::VerifiedSignal;
 use quartz_domain::selfreg::{
     ctdp, rsip,
-    signal::{Evidence, Observation, Signal, SignalKind, UtcMillis},
+    signal::{Evidence, ObjectId, Observation, Signal, SignalKind, UtcMillis},
 };
 use quartz_protocol as wire;
 use std::time::Duration;
@@ -14,11 +14,7 @@ fn rejected() -> Error {
 }
 pub(crate) fn request(verified: VerifiedSignal) -> Result<Request, Error> {
     Ok(Request {
-        uuid: verified
-            .request_uuid()
-            .to_string()
-            .parse()
-            .expect("canonical request uuid"),
+        uuid: verified.request_uuid().0.clone().into(),
         expected_version: verified
             .expected_version()
             .0
@@ -94,7 +90,7 @@ pub(super) fn events(
             let reservation = current
                 .ctdp
                 .reservations()
-                .get(&object.to_string().parse().expect("canonical object uuid"))
+                .get(&ObjectId::from(object.0.clone()))
                 .ok_or_else(rejected)?;
             let ctdp::ReservationPhase::Waiting(active) = &reservation.phase else {
                 return Err(rejected());
@@ -140,13 +136,9 @@ pub(super) fn events(
     let signal = Signal {
         source: verified.source(),
         kind,
-        object: Some(object.to_string().parse().expect("canonical object uuid")),
+        object: Some(object.0.clone().into()),
         at: UtcMillis::new(*at),
-        request_uuid: verified
-            .request_uuid()
-            .to_string()
-            .parse()
-            .expect("canonical request uuid"),
+        request_uuid: verified.request_uuid().0.clone().into(),
         evidence: evidence(observation),
     };
     if let wire::selfreg::ExternalSignal::PolicyEvidence {

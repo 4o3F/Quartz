@@ -447,11 +447,15 @@ impl CoreProcess {
                                 Some(quartz_protocol::selfreg::SelfregOpenReview::Pending {
                                     preselect_allow: r.action
                                         == crate::core::app::selfreg::toast::Action::OpenAllow,
-                                    object: r.chain.as_str().parse().ok()?,
+                                    object: quartz_protocol::selfreg::ProtocolObjectId(
+                                        r.chain.clone().into(),
+                                    ),
                                     generation: quartz_protocol::selfreg::ChainGeneration(
                                         r.generation,
                                     ),
-                                    event_uuid: r.event.as_str().parse().ok()?,
+                                    event_uuid: quartz_protocol::selfreg::SelfregRequestUuid(
+                                        r.event.clone().into(),
+                                    ),
                                     version: quartz_protocol::selfreg::SelfregVersion(
                                         u64::try_from(r.version).ok()?,
                                     ),

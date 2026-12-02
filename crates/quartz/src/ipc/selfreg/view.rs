@@ -76,7 +76,7 @@ fn convert<T: DeserializeOwned>(value: &impl Serialize) -> Result<T, wire::Proto
 pub(super) fn object(
     value: &ObjectId,
 ) -> Result<wire::selfreg::ProtocolObjectId, wire::ProtocolError> {
-    value.as_str().parse().map_err(internal)
+    Ok(wire::selfreg::ProtocolObjectId(value.clone().into()))
 }
 pub(super) fn version(
     snapshot: &Snapshot,
@@ -231,7 +231,7 @@ pub(super) fn definition_id(
 }
 fn session(value: &ctdp::Session) -> Result<wire::selfreg::FocusTaskState, wire::ProtocolError> {
     Ok(wire::selfreg::FocusTaskState {
-        session_uuid: value.request_uuid.to_string().parse().map_err(internal)?,
+        session_uuid: wire::selfreg::SelfregRequestUuid(value.request_uuid.clone().into()),
         started_at: value.started_at.get(),
         deadline: value.deadline.map(|v| v.get()),
         goal: value.goal.clone(),
@@ -278,7 +278,7 @@ fn evidence(
         },
         Evidence::External { observation } => match source {
             SignalSource::External(id) => wire::selfreg::SelfregEvidenceView::External {
-                source_id: id.to_string().parse().map_err(internal)?,
+                source_id: wire::selfreg::ExternalSourceId(id.clone().into()),
                 observation: match observation {
                     Observation::Present => wire::selfreg::ExternalObservationView::Present,
                     Observation::Absent => wire::selfreg::ExternalObservationView::Absent,

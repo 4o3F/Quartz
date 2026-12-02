@@ -1,5 +1,6 @@
 use super::*;
-use quartz_domain::selfreg::signal::{ObjectId, UtcMillis};
+use quartz_domain::selfreg::signal::UtcMillis;
+use quartz_protocol::Uuid;
 use std::collections::BTreeSet;
 use storage::redaction::{Definition, StoredDefinition};
 
@@ -23,12 +24,7 @@ fn context(at: i64) -> Result<ctdp::Context, Error> {
 }
 fn bootstrap(snapshot: &mut Snapshot, row: &StoredDefinition) -> Result<(), Error> {
     let ctx = context(row.created)?;
-    let request: RequestId = row
-        .definition
-        .object()
-        .as_str()
-        .parse()
-        .map_err(|_| storage::Error::InvalidRecord)?;
+    let request = RequestId::from(Uuid::from(row.definition.object().clone()));
     match &row.definition {
         Definition::Reservation(definition) => snapshot
             .ctdp
@@ -112,12 +108,7 @@ pub(super) fn replay(
         Vec::new()
     };
     for row in rows.iter().filter(|r| !r.definition.is_reservation()) {
-        let object: ObjectId = row
-            .definition
-            .object()
-            .as_str()
-            .parse()
-            .map_err(|_| storage::Error::InvalidRecord)?;
+        let object = row.definition.object().clone();
         if !created.contains(&object) {
             bootstrap(&mut snapshot, row)?;
             snapshot.incomplete.insert(object);
@@ -157,12 +148,7 @@ pub(super) fn replay(
         snapshot.last_event_id = stored.id;
     }
     for row in rows.iter().filter(|r| r.definition.is_reservation()) {
-        let object: ObjectId = row
-            .definition
-            .object()
-            .as_str()
-            .parse()
-            .map_err(|_| storage::Error::InvalidRecord)?;
+        let object = row.definition.object().clone();
         if !created.contains(&object) && !reservations.contains(&object) {
             bootstrap(&mut snapshot, row)?;
             snapshot.incomplete.insert(object);

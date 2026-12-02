@@ -28,7 +28,7 @@ fn id(n: u64) -> ObjectId {
         .expect("id")
 }
 fn request(n: u64) -> RequestId {
-    id(n).to_string().parse().expect("request")
+    wire::Uuid::from(id(n)).into()
 }
 fn context() -> ctdp::Context {
     ctdp::Context {
@@ -739,7 +739,7 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
     assert_eq!(
         seen,
         (1..=4)
-            .map(|n| id(n).to_string().parse().expect("wire id"))
+            .map(|n| wire::selfreg::ProtocolObjectId(id(n).into()))
             .collect::<Vec<wire::selfreg::ProtocolObjectId>>()
     );
 }
@@ -751,7 +751,7 @@ fn pending_reads_supply_task_minute_and_grace_without_writing_storage() {
     data.forbid_writes();
     let response: wire::selfreg::FocusGetResponse = serde_json::from_value(
         data.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
-            object: id(1).to_string().parse().expect("object"),
+            object: wire::selfreg::ProtocolObjectId(id(1).into()),
         }))
         .expect("pending read"),
     )

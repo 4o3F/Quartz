@@ -34,12 +34,7 @@ impl std::fmt::Debug for VerifiedSignal {
 }
 impl VerifiedSignal {
     pub(crate) fn source(&self) -> quartz_domain::selfreg::signal::SignalSource {
-        quartz_domain::selfreg::signal::SignalSource::External(
-            self.source_uuid
-                .to_string()
-                .parse()
-                .expect("canonical source uuid"),
-        )
+        quartz_domain::selfreg::signal::SignalSource::External(self.source_uuid.0.clone().into())
     }
     pub(crate) fn request_uuid(&self) -> &wire::selfreg::SelfregRequestUuid {
         &self.request_uuid

@@ -268,7 +268,7 @@ fn unset_or_archived_chain_produces_only_a_hint() {
     keys.dispatch(message(HotkeyAction::Start), uuid(1), &sink)
         .expect("hint");
     settings.hotkey_chain = Some(object());
-    let id = object().to_string().parse().expect("id");
+    let id = ObjectId::from(object().0);
     let context = ctdp::Context {
         at: UtcMillis::new(1),
         logical_day: ctdp::LogicalDay {

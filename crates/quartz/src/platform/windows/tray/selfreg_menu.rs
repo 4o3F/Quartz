@@ -11,7 +11,7 @@ use crate::{
 };
 use quartz_domain::selfreg::{ctdp, signal::ObjectId};
 use quartz_i18n::{Language, MessageKey};
-use quartz_protocol::settings::SelfregEnabled;
+use quartz_protocol::{selfreg::ProtocolObjectId, settings::SelfregEnabled};
 use std::num::NonZeroU32;
 use windows::Win32::UI::WindowsAndMessaging::{MF_CHECKED, MF_GRAYED, MF_POPUP, MF_STRING};
 
@@ -130,13 +130,13 @@ impl Model {
                 label: text("tray.selfreg.switch_chain"),
                 entries: chains
                     .iter()
-                    .filter_map(|(id, chain)| {
-                        let object = id.as_str().parse().ok()?;
-                        Some(Entry::Item {
+                    .map(|(id, chain)| {
+                        let object = ProtocolObjectId((*id).clone().into());
+                        Entry::Item {
                             label: safe_name(&chain.definition.name),
                             checked: publication.settings.hotkey_chain.as_ref() == Some(&object),
                             command: Command::SwitchChain(object),
-                        })
+                        }
                     })
                     .collect(),
                 checked: false,

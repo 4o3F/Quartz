@@ -1,7 +1,7 @@
 use super::{Command, Error, Request, Snapshot};
 use quartz_domain::selfreg::{
     ctdp,
-    signal::{Evidence, RequestId, Signal, SignalKind, SignalSource},
+    signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource},
 };
 use quartz_protocol::{selfreg::ProtocolObjectId, settings::HotkeyAction};
 #[derive(Debug, Clone)]
@@ -16,11 +16,7 @@ impl HotkeyRequest {
         snapshot: &Snapshot,
         context: &ctdp::Context,
     ) -> Result<Request, Error> {
-        let chain = self
-            .chain
-            .to_string()
-            .parse()
-            .expect("canonical chain uuid");
+        let chain = ObjectId::from(self.chain.0);
         let target = snapshot.ctdp.chains().get(&chain).ok_or(Error::Focus {
             kind: quartz_protocol::ErrorKind::BadRequest,
         })?;

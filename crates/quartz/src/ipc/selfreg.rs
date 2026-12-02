@@ -9,7 +9,7 @@ use crate::{
     core::app::{SelfregAction, SelfregPort, selfreg::Snapshot},
     store::{Store, selfreg as storage},
 };
-use quartz_domain::selfreg::ctdp;
+use quartz_domain::selfreg::{ctdp, signal::ObjectId};
 use quartz_protocol as wire;
 use serde_json::Value;
 use std::sync::Arc;
@@ -95,11 +95,7 @@ impl ReadRequest {
         match self {
             Self::Chains(request) => json(view::chains(store, &snapshot, request)?),
             Self::Get(request) => json(wire::selfreg::FocusGetResponse {
-                state: view::focus(
-                    store,
-                    &snapshot,
-                    &request.object.to_string().parse().map_err(bad)?,
-                )?,
+                state: view::focus(store, &snapshot, &ObjectId::from(request.object.0))?,
                 version,
             }),
             Self::FocusHistory(request) => view::history(

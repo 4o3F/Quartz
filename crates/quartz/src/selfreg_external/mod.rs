@@ -103,7 +103,7 @@ impl<C: SecretProvider> std::fmt::Debug for Registry<C> {
     }
 }
 fn uuid(value: &wire::selfreg::SelfregRequestUuid) -> RequestId {
-    value.to_string().parse().expect("wire uuid is canonical")
+    value.0.clone().into()
 }
 fn hash(op: wire::Op, body: &impl Serialize) -> Result<String, Error> {
     let bytes = serde_json::to_vec(&serde_json::json!({"op":op,"body":body}))

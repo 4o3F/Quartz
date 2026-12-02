@@ -2,7 +2,10 @@ use crate::core::app::{
     SelfregAction, SelfregAdmissionError, SelfregPort,
     selfreg::{Snapshot, hotkeys::HotkeyRequest},
 };
-use quartz_domain::selfreg::{ctdp::DefinitionStatus, signal::RequestId};
+use quartz_domain::selfreg::{
+    ctdp::DefinitionStatus,
+    signal::{ObjectId, RequestId},
+};
 use quartz_protocol::{
     selfreg::ProtocolObjectId,
     settings::{
@@ -123,7 +126,7 @@ impl<P: RegistrationPort> Hotkeys<P> {
                 snapshot.is_some_and(|s| {
                     s.ctdp
                         .chains()
-                        .get(&id.to_string().parse().expect("canonical chain uuid"))
+                        .get(&ObjectId::from(id.0.clone()))
                         .is_some_and(|chain| chain.status == DefinitionStatus::Active)
                 })
             })

@@ -741,7 +741,9 @@ mod selfreg_wiring {
     #[test]
     fn hotkey_requests_use_the_configured_chain_and_preserve_the_hotkey_source() {
         use quartz_protocol as wire;
-        let runtime = hotkey_runtime(Some(object(1).to_string().parse().expect("id")));
+        let runtime = hotkey_runtime(Some(quartz_protocol::selfreg::ProtocolObjectId(
+            object(1).into(),
+        )));
         send(
             &runtime,
             command(8000, 0, ctdp::UserAction::CreateChain(definition(1))),
@@ -769,7 +771,7 @@ mod selfreg_wiring {
                 &runtime,
                 SelfregAction::Hotkey(Box::new(selfreg::hotkeys::HotkeyRequest {
                     action,
-                    chain: object(1).to_string().parse().expect("id"),
+                    chain: quartz_protocol::selfreg::ProtocolObjectId(object(1).into()),
                     uuid: uuid(n),
                 })),
             )
@@ -833,7 +835,9 @@ mod selfreg_wiring {
         for table in ["protocol_objects", "protocol_events", "protocol_requests"] {
             assert_eq!(count(&directory, table), 0);
         }
-        let runtime = hotkey_runtime(Some(object(1).to_string().parse().expect("id")));
+        let runtime = hotkey_runtime(Some(quartz_protocol::selfreg::ProtocolObjectId(
+            object(1).into(),
+        )));
         send(
             &runtime,
             command(8100, 0, ctdp::UserAction::CreateChain(definition(1))),
@@ -848,7 +852,7 @@ mod selfreg_wiring {
             &runtime,
             SelfregAction::Hotkey(Box::new(selfreg::hotkeys::HotkeyRequest {
                 action: quartz_protocol::settings::HotkeyAction::Start,
-                chain: object(1).to_string().parse().expect("id"),
+                chain: quartz_protocol::selfreg::ProtocolObjectId(object(1).into()),
                 uuid: uuid(8102),
             })),
         )

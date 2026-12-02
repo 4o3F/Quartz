@@ -171,7 +171,7 @@ fn multiple_chains_keep_only_the_hotkey_chain_inline_and_check_its_submenu() {
         fixture.chain(n, ctdp::TaskSpec::Open);
     }
     let mut publication = fixture.publication();
-    publication.settings.hotkey_chain = Some(object(3).as_str().parse().expect("hotkey chain"));
+    publication.settings.hotkey_chain = Some(ProtocolObjectId(object(3).into()));
     let model = Model::build(Some(&publication), 0, Language::English);
     assert!(matches!(&model.entries[0], Entry::Label(label) if label.starts_with("Chain 3")));
     let Entry::Submenu { label, entries, .. } = model.entries.last().expect("more") else {

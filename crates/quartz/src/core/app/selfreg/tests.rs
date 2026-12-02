@@ -1259,7 +1259,7 @@ fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
     let mut fixture = Fixture::new();
     fixture.enable();
     let request = wire::selfreg::FocusSaveChainRequest {
-        request_uuid: uuid(800).to_string().parse().expect("uuid"),
+        request_uuid: wire::selfreg::SelfregRequestUuid(uuid(800).into()),
         expected_version: wire::selfreg::SelfregVersion(0),
         chain: serde_json::from_value(serde_json::json!({
             "version":1,"id":object(1),"name":"Chain","marker":"Desk",
@@ -1267,8 +1267,8 @@ fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
             "monitor":{"version":1,"grace_ms":1000,"conditions":[]}
         })).expect("chain"),
         booking: Some(wire::selfreg::FocusReservationDefinition {
-            version: 1, id: object(2).to_string().parse().expect("id"),
-            target_chain: object(1).to_string().parse().expect("target"),
+            version: 1, id: wire::selfreg::ProtocolObjectId(object(2).into()),
+            target_chain: wire::selfreg::ProtocolObjectId(object(1).into()),
             stages: Vec::new(), per_count_ms: None,
         }),
         archive_booking: None,
