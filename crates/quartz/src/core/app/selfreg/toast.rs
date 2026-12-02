@@ -1,4 +1,4 @@
-use super::{Error, Request, Selfreg, Snapshot};
+use super::{Error, Request, Selfreg, Snapshot, calls};
 use quartz_domain::selfreg::signal::{ObjectId, RequestId};
 use quartz_protocol as wire;
 use serde::{Deserialize, Serialize};
@@ -73,7 +73,7 @@ impl crate::core::app::SelfregPort {
     pub(crate) fn toast(
         &self,
         activation: Activation,
-    ) -> Result<crate::ipc::selfreg::Reply, wire::ProtocolError> {
+    ) -> Result<calls::Reply, wire::ProtocolError> {
         let (reply, receiver) = tokio::sync::oneshot::channel();
         self.submit(crate::core::app::SelfregAction::Toast(Box::new(Call {
             activation,
@@ -106,7 +106,7 @@ pub(crate) struct ParseActivationError;
 
 impl Activation {
     pub(crate) fn fail_request(&self, event_id: i64) -> Result<Request, Error> {
-        Selfreg::wire_request(crate::ipc::selfreg::focus::WriteRequest::JudgeFail(
+        Selfreg::wire_request(calls::focus::WriteRequest::JudgeFail(
             wire::selfreg::FocusJudgeFailRequest {
                 request_uuid: wire::selfreg::SelfregRequestUuid(self.request_uuid().into()),
                 expected_version: wire::selfreg::SelfregVersion(self.version as u64),

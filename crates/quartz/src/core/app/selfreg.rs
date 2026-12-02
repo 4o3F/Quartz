@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 #[cfg(test)]
 mod acceptance;
+pub(crate) mod calls;
 pub(crate) mod external;
 mod fingerprint;
 pub(crate) mod focus;
@@ -43,8 +44,8 @@ pub(crate) const REPLAY_VERSION: u32 = 2;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Command {
-    Focus(Box<crate::ipc::selfreg::focus::WriteRequest>),
-    Policy(Box<crate::ipc::selfreg::policy::WriteRequest>),
+    Focus(Box<calls::focus::WriteRequest>),
+    Policy(Box<calls::policy::WriteRequest>),
     External(Box<crate::selfreg_external::VerifiedSignal>),
     Deadline(ProtocolDeadline),
     Monitor(Box<MonitorCandidate>),
@@ -449,8 +450,8 @@ impl Selfreg {
                 });
             }
             let creation = match &request.command {
-                Command::Focus(request) => matches!(request.as_ref(), crate::ipc::selfreg::focus::WriteRequest::Create(_)),
-                Command::Policy(request) => matches!(request.as_ref(), crate::ipc::selfreg::policy::WriteRequest::Create(_)),
+                Command::Focus(request) => matches!(request.as_ref(), calls::focus::WriteRequest::Create(_)),
+                Command::Policy(request) => matches!(request.as_ref(), calls::policy::WriteRequest::Create(_)),
                 _ => false,
             };
             if creation && request.expected_version != 0 {
@@ -465,14 +466,14 @@ impl Selfreg {
             if storage::redaction::contains(connection, context.at)? { return Err(Error::RequestDeleted); }
             let explanation = match &request.command {
                 Command::Focus(request) => match request.as_ref() {
-                    crate::ipc::selfreg::focus::WriteRequest::Report(report) => report.explanation.clone(),
+                    calls::focus::WriteRequest::Report(report) => report.explanation.clone(),
                     _ => None,
                 },
                 _ => None,
             };
             let light_explanation = match &request.command {
                 Command::Policy(request) => match request.as_ref() {
-                    crate::ipc::selfreg::policy::WriteRequest::Light(light) => light.explanation.clone(),
+                    calls::policy::WriteRequest::Light(light) => light.explanation.clone(),
                     _ => None,
                 },
                 _ => None,

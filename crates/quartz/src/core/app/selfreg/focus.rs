@@ -1,5 +1,5 @@
+use super::calls::{self, focus::WriteRequest};
 use super::{Command, Error, Selfreg, Snapshot, storage};
-use crate::ipc::selfreg::focus::WriteRequest;
 use quartz_domain::rules::{
     self, Content, ParseContext, Rule, RuleBody, RuleKind, RuleOrigin, RuleSet, SetHeader,
     registry::RuleSnapshot,
@@ -661,15 +661,12 @@ pub(crate) fn response(
             .iter()
             .map(|id| {
                 Ok(wire::selfreg::SelfregEventId(
-                    (*id).try_into().map_err(crate::ipc::selfreg::internal)?,
+                    (*id).try_into().map_err(calls::internal)?,
                 ))
             })
             .collect::<Result<_, wire::ProtocolError>>()?,
         state_version: wire::selfreg::SelfregVersion(
-            receipt
-                .state_version
-                .try_into()
-                .map_err(crate::ipc::selfreg::internal)?,
+            receipt.state_version.try_into().map_err(calls::internal)?,
         ),
     };
     if let WriteRequest::Report(r) = request {
@@ -679,19 +676,19 @@ pub(crate) fn response(
         | wire::selfreg::FocusActivityRef::Reservation {
             object, generation, ..
         }) = &r.target;
-        return crate::ipc::selfreg::json(wire::selfreg::FocusReportResponse {
+        return calls::json(wire::selfreg::FocusReportResponse {
             suspect: wire::selfreg::FocusSuspectRefView {
                 object: object.clone(),
                 generation: *generation,
                 event_id: *wire
                     .event_ids
                     .first()
-                    .ok_or_else(|| crate::ipc::selfreg::error(wire::ErrorKind::Internal))?,
+                    .ok_or_else(|| calls::error(wire::ErrorKind::Internal))?,
             },
             receipt: wire,
         });
     }
-    crate::ipc::selfreg::json(wire)
+    calls::json(wire)
 }
 
 /// Decides both definitions against a temporary state before persistence.

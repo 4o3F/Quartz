@@ -221,7 +221,7 @@ fn reservation_definition(
         },
     })
 }
-pub(super) fn definition_id(
+pub(crate) fn definition_id(
     value: &wire::selfreg::FocusDefinitionView,
 ) -> &wire::selfreg::ProtocolObjectId {
     match value {
@@ -490,7 +490,7 @@ pub(super) fn focus(
         history_complete: !snapshot.incomplete.contains(id),
     })
 }
-pub(super) fn policy(
+pub(crate) fn policy(
     state: &rsip::State,
     value: &rsip::PolicyState,
 ) -> Result<wire::selfreg::PolicyState, wire::ProtocolError> {
@@ -570,7 +570,7 @@ pub(super) fn suggestion(
         unknown: vec![],
     })
 }
-pub(super) fn summary(
+pub(crate) fn summary(
     snapshot: Option<&Snapshot>,
     context: &ctdp::Context,
     instance_id: wire::InstanceId,

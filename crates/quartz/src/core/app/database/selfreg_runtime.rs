@@ -1,7 +1,7 @@
 use crate::core::app;
 use crate::core::app::database_loop::{DatabaseContext, RunDatabaseLoopError};
 use crate::persistence::PersistenceState;
-use app::{COMMIT_HEADROOM, MainCommand};
+use app::{COMMIT_HEADROOM, MainCommand, selfreg::calls};
 use quartz_domain::selfreg::signal::ObjectId;
 use std::time::Duration;
 
@@ -527,7 +527,7 @@ impl SelfregRuntime {
                 ))
             }
             AdmittedSelfregAction::FocusPreview(call) => {
-                let crate::ipc::selfreg::focus::PreviewCall { request, reply } = *call;
+                let calls::focus::PreviewCall { request, reply } = *call;
                 let result = self.selfreg_context(database).and_then(|context| {
                     self.selfreg
                         .as_mut()
@@ -542,7 +542,7 @@ impl SelfregRuntime {
                             .map_err(|source| selfreg::Error::PolicyQuery { source })?;
                     }
                     Err(error) => {
-                        let _ = reply.send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                        let _ = reply.send(Err(calls::focus::protocol_error(error)));
                     }
                 }
                 Ok((
@@ -554,7 +554,7 @@ impl SelfregRuntime {
                 ))
             }
             AdmittedSelfregAction::PolicyEvaluate(call) => {
-                let crate::ipc::selfreg::policy::EvaluateCall { request, reply } = *call;
+                let calls::policy::EvaluateCall { request, reply } = *call;
                 let result = self.selfreg_context(database).and_then(|context| {
                     let zone = crate::query::RunQueryError::system_time_zone(
                         jiff::tz::TimeZone::try_system,
@@ -579,7 +579,7 @@ impl SelfregRuntime {
                             .map_err(|source| selfreg::Error::PolicyQuery { source })?;
                     }
                     Err(error) => {
-                        let _ = reply.send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                        let _ = reply.send(Err(calls::focus::protocol_error(error)));
                     }
                 }
                 Ok((
@@ -591,32 +591,30 @@ impl SelfregRuntime {
                 ))
             }
             AdmittedSelfregAction::Read(call) => {
-                let crate::ipc::selfreg::ReadCall { request, reply } = *call;
+                let calls::ReadCall { request, reply } = *call;
                 let result = self
                     .selfreg_context(database)
-                    .map_err(crate::ipc::selfreg::internal)
+                    .map_err(calls::internal)
                     .and_then(|context| {
-                        if let crate::ipc::selfreg::ReadRequest::Preview(request) = request {
+                        if let calls::ReadRequest::Preview(request) = request {
                             return self
                                 .selfreg
                                 .as_mut()
                                 .ok_or_else(|| {
-                                    crate::ipc::selfreg::error(
-                                        quartz_protocol::ErrorKind::SelfregDisabled,
-                                    )
+                                    calls::error(quartz_protocol::ErrorKind::SelfregDisabled)
                                 })?
                                 .preview_policy(request, &context)
-                                .map_err(crate::ipc::selfreg::focus::protocol_error)
-                                .and_then(crate::ipc::selfreg::json);
+                                .map_err(calls::focus::protocol_error)
+                                .and_then(calls::json);
                         }
                         let snapshot = self
                             .selfreg
                             .as_ref()
                             .map(selfreg::Selfreg::snapshot)
                             .transpose()
-                            .map_err(crate::ipc::selfreg::internal)?;
-                        if let crate::ipc::selfreg::ReadRequest::Snapshot(instance_id) = request {
-                            let mut response = crate::ipc::selfreg::read_snapshot(
+                            .map_err(calls::internal)?;
+                        if let calls::ReadRequest::Snapshot(instance_id) = request {
+                            let mut response = calls::read_snapshot(
                                 database.store,
                                 snapshot.as_deref(),
                                 &context,
@@ -628,7 +626,7 @@ impl SelfregRuntime {
                                 .expect("bounded hotkey status lock")
                                 .clone();
                             response.toast_feedback = self.toast_feedback;
-                            return crate::ipc::selfreg::json(response);
+                            return calls::json(response);
                         }
                         request.execute(database.store, snapshot, &context)
                     });
@@ -883,9 +881,7 @@ impl SelfregRuntime {
                         AdmittedSelfregAction::Execute(Box::new(command))
                     }
                     Err(error) => {
-                        let _ = call
-                            .reply
-                            .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                        let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
                         return Ok(());
                     }
                 }
@@ -897,9 +893,7 @@ impl SelfregRuntime {
                         AdmittedSelfregAction::Execute(Box::new(command))
                     }
                     Err(error) => {
-                        let _ = call
-                            .reply
-                            .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                        let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
                         return Ok(());
                     }
                 }
@@ -932,9 +926,7 @@ impl SelfregRuntime {
                         app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
                             app::selfreg::focus::response(&call.request, receipt)
                         }
-                        _ => Err(crate::ipc::selfreg::error(
-                            quartz_protocol::ErrorKind::Internal,
-                        )),
+                        _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
                     };
                     let _ = call.reply.send(value);
                 }
@@ -943,20 +935,16 @@ impl SelfregRuntime {
                         app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
                             app::selfreg::policy::response(receipt)
                         }
-                        _ => Err(crate::ipc::selfreg::error(
-                            quartz_protocol::ErrorKind::Internal,
-                        )),
+                        _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
                     };
                     let _ = call.reply.send(value);
                 }
                 if let Some(call) = external_call {
                     let value = match &response {
                         app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
-                            crate::ipc::selfreg::signal::response(&call.request, receipt)
+                            calls::signal::response(&call.request, receipt)
                         }
-                        _ => Err(crate::ipc::selfreg::error(
-                            quartz_protocol::ErrorKind::Internal,
-                        )),
+                        _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
                     };
                     let _ = call.reply.send(value);
                 }
@@ -967,17 +955,11 @@ impl SelfregRuntime {
                 let committed_failure =
                     matches!(error, app::selfreg::Error::PublishCommitted { .. });
                 if let Some(call) = focus {
-                    let _ = call
-                        .reply
-                        .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                    let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
                 } else if let Some(call) = policy {
-                    let _ = call
-                        .reply
-                        .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                    let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
                 } else if let Some(call) = external_call {
-                    let _ = call
-                        .reply
-                        .send(Err(crate::ipc::selfreg::focus::protocol_error(error)));
+                    let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
                 } else {
                     let _ = request.reply.try_send(Err(error));
                 }
@@ -991,10 +973,10 @@ impl SelfregRuntime {
 
     fn prepare_external(
         &mut self,
-        request: &crate::ipc::selfreg::signal::Request,
+        request: &calls::signal::Request,
         database: &mut DatabaseContext<'_>,
     ) -> Result<ExternalAdmission, quartz_protocol::ProtocolError> {
-        use crate::ipc::selfreg::{error, internal};
+        use calls::{error, internal};
         let now = database.now().map_err(internal)?;
         if self.external.is_none() {
             self.external = Some(
@@ -1009,7 +991,7 @@ impl SelfregRuntime {
             .as_mut()
             .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?;
         match request {
-            crate::ipc::selfreg::signal::Request::Signal { op, envelope } => {
+            calls::signal::Request::Signal { op, envelope } => {
                 let verified = database
                     .store
                     .with_selfreg_writer(|conn| {
@@ -1029,9 +1011,9 @@ impl SelfregRuntime {
                 }
                 app::selfreg::external::request(verified)
                     .map(|request| ExternalAdmission::Execute(Box::new(request)))
-                    .map_err(crate::ipc::selfreg::focus::protocol_error)
+                    .map_err(calls::focus::protocol_error)
             }
-            crate::ipc::selfreg::signal::Request::Sources(request) => {
+            calls::signal::Request::Sources(request) => {
                 if self.selfreg.is_none() {
                     return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
                 }
@@ -1121,14 +1103,12 @@ impl SelfregRuntime {
             database
                 .store
                 .with_selfreg_writer(|conn| service.rebuild(conn))
-                .map_err(crate::ipc::selfreg::focus::protocol_error)?;
+                .map_err(calls::focus::protocol_error)?;
             let publication = app::SelfregPublication::enabled(
-                service
-                    .snapshot()
-                    .map_err(crate::ipc::selfreg::focus::protocol_error)?,
+                service.snapshot().map_err(calls::focus::protocol_error)?,
                 app::SelfregIntent::Snapshot,
             )
-            .map_err(crate::ipc::selfreg::focus::protocol_error)?;
+            .map_err(calls::focus::protocol_error)?;
             self.publish_selfreg(publication, database).map_err(|_| {
                 quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)
             })?;
@@ -1185,7 +1165,7 @@ mod tests {
 
     #[test]
     fn selfreg_wire_snapshots_pin_patched_read_response() {
-        use crate::ipc::selfreg::{ReadCall, ReadRequest};
+        use calls::{ReadCall, ReadRequest};
         use quartz_protocol::{
             selfreg::ToastFeedback,
             settings::{HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult},

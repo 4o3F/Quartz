@@ -264,14 +264,14 @@ impl MonitorPublisher {
 pub(crate) enum SelfregAction {
     Tray(Box<selfreg::tray::TrayRequest>),
     Toast(Box<selfreg::toast::Call>),
-    Focus(Box<crate::ipc::selfreg::focus::WriteCall>),
-    FocusPreview(Box<crate::ipc::selfreg::focus::PreviewCall>),
-    Policy(Box<crate::ipc::selfreg::policy::WriteCall>),
-    PolicyEvaluate(Box<crate::ipc::selfreg::policy::EvaluateCall>),
-    External(Box<crate::ipc::selfreg::signal::Call>),
+    Focus(Box<selfreg::calls::focus::WriteCall>),
+    FocusPreview(Box<selfreg::calls::focus::PreviewCall>),
+    Policy(Box<selfreg::calls::policy::WriteCall>),
+    PolicyEvaluate(Box<selfreg::calls::policy::EvaluateCall>),
+    External(Box<selfreg::calls::signal::Call>),
     Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
     HotkeyHint,
-    Read(Box<crate::ipc::selfreg::ReadCall>),
+    Read(Box<selfreg::calls::ReadCall>),
     Execute(Box<selfreg::Request>),
     SetEnabled(crate::store::selfreg::Enablement),
     OpenReview,
@@ -281,11 +281,11 @@ pub(crate) enum SelfregAction {
 enum AdmittedSelfregAction {
     Tray(Box<selfreg::tray::TrayRequest>),
     Toast(Box<selfreg::toast::Call>),
-    FocusPreview(Box<crate::ipc::selfreg::focus::PreviewCall>),
-    PolicyEvaluate(Box<crate::ipc::selfreg::policy::EvaluateCall>),
+    FocusPreview(Box<selfreg::calls::focus::PreviewCall>),
+    PolicyEvaluate(Box<selfreg::calls::policy::EvaluateCall>),
     Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
     HotkeyHint,
-    Read(Box<crate::ipc::selfreg::ReadCall>),
+    Read(Box<selfreg::calls::ReadCall>),
     Execute(Box<selfreg::Request>),
     SetEnabled(crate::store::selfreg::Enablement),
     OpenReview,
@@ -356,12 +356,12 @@ impl SelfregPort {
     #[cfg(test)]
     pub(crate) fn test_focus(
         mut read: impl FnMut(
-            crate::ipc::selfreg::ReadRequest,
+            selfreg::calls::ReadRequest,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,
         mut write: impl FnMut(
-            crate::ipc::selfreg::focus::WriteRequest,
+            selfreg::calls::focus::WriteRequest,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,
@@ -400,12 +400,12 @@ impl SelfregPort {
     #[cfg(test)]
     pub(crate) fn test_policy(
         mut read: impl FnMut(
-            crate::ipc::selfreg::ReadRequest,
+            selfreg::calls::ReadRequest,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,
         mut write: impl FnMut(
-            crate::ipc::selfreg::policy::WriteRequest,
+            selfreg::calls::policy::WriteRequest,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,
@@ -444,17 +444,17 @@ impl SelfregPort {
     #[cfg(test)]
     pub(crate) fn test_external(
         mut read: impl FnMut(
-            crate::ipc::selfreg::ReadRequest,
+            selfreg::calls::ReadRequest,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,
         mut signal: impl FnMut(
-            crate::ipc::selfreg::signal::Request,
+            selfreg::calls::signal::Request,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,
         mut focus: impl FnMut(
-            crate::ipc::selfreg::focus::WriteRequest,
+            selfreg::calls::focus::WriteRequest,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,
@@ -488,7 +488,7 @@ impl SelfregPort {
     #[cfg(test)]
     pub(crate) fn test_reader(
         mut read: impl FnMut(
-            crate::ipc::selfreg::ReadRequest,
+            selfreg::calls::ReadRequest,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,

@@ -1,6 +1,8 @@
-use super::{Command, Error, Selfreg, Snapshot};
+use super::{
+    Command, Error, Selfreg, Snapshot,
+    calls::{self, policy::WriteRequest},
+};
 use crate::{
-    ipc::selfreg::policy::WriteRequest,
     query::{RunQueryError, runner::QueryRunner},
     rules::registry::RegistryShell,
     store::Store,
@@ -348,13 +350,13 @@ impl Selfreg {
     }
 }
 pub(crate) fn response(receipt: &super::Receipt) -> Result<serde_json::Value, wire::ProtocolError> {
-    crate::ipc::selfreg::json(receipt)
+    calls::json(receipt)
 }
 pub(crate) fn evaluation_response(
     input: &EvaluationInput,
     suggestions: Vec<crate::query::selfreg::Suggestion>,
 ) -> Result<serde_json::Value, wire::ProtocolError> {
-    use crate::ipc::selfreg::{bad, internal, json};
+    use calls::{bad, internal, json};
     let limit = input.request.limit.map_or(100, |n| n.get().min(1000)) as usize;
     let after = input.request.after.as_ref().map(ToString::to_string);
     let mut suggestions = suggestions.into_iter().filter(|s| {
@@ -427,7 +429,7 @@ pub(crate) fn evaluation_response(
     })?;
     if serde_json::to_vec(&result).map_err(internal)?.len() > crate::query::QUERY_MAX_RESPONSE_BYTES
     {
-        return Err(crate::ipc::selfreg::error(wire::ErrorKind::PageTooLarge));
+        return Err(calls::error(wire::ErrorKind::PageTooLarge));
     }
     Ok(result)
 }
