@@ -68,7 +68,7 @@ pub(crate) enum DetailSource {
     Unclassified,
     Mixed,
 }
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct DetailInterval {
     pub range: UtcRange,
     pub duration: Duration,
@@ -77,6 +77,20 @@ pub(crate) struct DetailInterval {
     pub title: Option<String>,
     pub category: CategoryDisplay,
     pub source: DetailSource,
+}
+impl std::fmt::Debug for DetailInterval {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DetailInterval")
+            .field("range", &self.range)
+            .field("duration", &self.duration)
+            .field("app", &self.app)
+            .field("domain", &"[redacted]")
+            .field("title", &self.title)
+            .field("category", &self.category)
+            .field("source", &self.source)
+            .finish()
+    }
 }
 
 pub(crate) fn domain_label(domain: &str) -> RankLabel {
@@ -463,6 +477,40 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn live_details_debug_redacts_interval_domains_and_preserves_other_fields() {
+        let domain = "private.example";
+        let mut input = Fixture::data();
+        input.intervals.first_mut().expect("interval").domain = Some(domain.into());
+        let details = LiveDetails::from_protocol(input).expect("mapped details");
+        let interval = details.intervals.first().expect("interval");
+        assert_eq!(
+            format!("{interval:?}"),
+            format!(
+                "DetailInterval {{ range: {:?}, duration: {:?}, app: {:?}, domain: \"[redacted]\", title: {:?}, category: {:?}, source: {:?} }}",
+                interval.range,
+                interval.duration,
+                interval.app,
+                interval.title,
+                interval.category,
+                interval.source,
+            )
+        );
+        for debug in [
+            format!("{interval:#?}"),
+            format!("{details:?}"),
+            format!("{details:#?}"),
+        ] {
+            assert!(!debug.contains(domain));
+            assert!(debug.contains("[redacted]"));
+            assert!(debug.contains("Editor"));
+            assert!(debug.contains("retained Full title"));
+            assert!(debug.contains("Chosen rule"));
+        }
+        let label = RankLabel::Visible("visible document".into());
+        assert_eq!(format!("{label:?}"), "Visible(\"visible document\")");
+    }
+
     #[test]
     fn interval_domains_are_preserved_and_sentinels_localize_in_both_languages() {
         for (domain, label, zh, en) in [

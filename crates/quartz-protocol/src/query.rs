@@ -186,7 +186,7 @@ pub struct QueryUnclassifiedRequest {
     pub search: Option<String>,
 }
 /// Visible work identity, shared with range aggregation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WorkEntity {
     App {
@@ -204,6 +204,40 @@ pub enum WorkEntity {
     Website {
         domain: String,
     },
+}
+impl std::fmt::Debug for WorkEntity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::App {
+                id,
+                exe_name,
+                display_name,
+            } => formatter
+                .debug_struct("App")
+                .field("id", id)
+                .field("exe_name", exe_name)
+                .field("display_name", display_name)
+                .finish(),
+            Self::Document {
+                document_ref,
+                app,
+                document,
+                project,
+                profile,
+            } => formatter
+                .debug_struct("Document")
+                .field("document_ref", document_ref)
+                .field("app", app)
+                .field("document", document)
+                .field("project", project)
+                .field("profile", profile)
+                .finish(),
+            Self::Website { .. } => formatter
+                .debug_struct("Website")
+                .field("domain", &"[redacted]")
+                .finish(),
+        }
+    }
 }
 /// One active slice that can preselect a logical day and classification range.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -674,6 +708,42 @@ pub struct DayChanged {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn website_work_entity_debug_redacts_domains_in_unclassified_responses() {
+        let domain = "private.example";
+        let entity = WorkEntity::Website {
+            domain: domain.into(),
+        };
+        assert_eq!(format!("{entity:?}"), "Website { domain: \"[redacted]\" }");
+        let response = QueryUnclassifiedResponse {
+            time_zone: "UTC".into(),
+            day_start_offset_min: 0,
+            reference_range: None,
+            items: vec![UnclassifiedItem {
+                entity,
+                active_ms: 123,
+                sample_ranges: Vec::new(),
+            }],
+            versions: QueryVersions("test".into()),
+            truncated: false,
+        };
+        for debug in [format!("{response:?}"), format!("{response:#?}")] {
+            assert!(!debug.contains(domain));
+            assert!(debug.contains("[redacted]"));
+            assert!(debug.contains("active_ms: 123"));
+            assert!(debug.contains("UTC"));
+        }
+        let app = WorkEntity::App {
+            id: ApplicationId(7),
+            exe_name: Some("editor.exe".into()),
+            display_name: "Editor".into(),
+        };
+        assert_eq!(
+            format!("{app:?}"),
+            "App { id: ApplicationId(7), exe_name: Some(\"editor.exe\"), display_name: \"Editor\" }"
+        );
+    }
+
     #[test]
     fn facts_request_response_and_after_cursor_preserve_raw_wire_fields() {
         let request: QueryFactsRequest =

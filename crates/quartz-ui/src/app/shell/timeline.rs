@@ -112,11 +112,21 @@ const DRAG_MODES: [DragModeOption; 2] = [
 ];
 
 /// Anchored "Classify as…" context menu state for a timeline segment or active block (H15).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct SegmentContextMenu {
     pub(super) range: UtcRange,
     pub(super) position: Point<Pixels>,
     pub(super) domain: Option<String>,
+}
+impl std::fmt::Debug for SegmentContextMenu {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SegmentContextMenu")
+            .field("range", &self.range)
+            .field("position", &self.position)
+            .field("domain", &"[redacted]")
+            .finish()
+    }
 }
 
 impl SegmentContextMenu {
@@ -2397,6 +2407,29 @@ pub(super) mod tests {
         },
         text_scale::TextScale,
     };
+
+    #[test]
+    fn segment_menu_debug_redacts_domain_and_preserves_range_and_position() {
+        let domain = "private.example";
+        let range = UtcRange {
+            start: 100,
+            end: 200,
+        };
+        let position = point(px(20.), px(30.));
+        let menu = SegmentContextMenu::new(range, position, Some(domain));
+        assert_eq!(
+            format!("{menu:?}"),
+            format!(
+                "SegmentContextMenu {{ range: {range:?}, position: {position:?}, domain: \"[redacted]\" }}"
+            )
+        );
+        for debug in [format!("{menu:#?}"), format!("{:?}", Some(menu))] {
+            assert!(!debug.contains(domain));
+            assert!(debug.contains("[redacted]"));
+            assert!(debug.contains("range"));
+            assert!(debug.contains("position"));
+        }
+    }
 
     #[test]
     fn timeline_classify_menu_keeps_only_real_domains_and_prefills_domain_suffix_rules() {

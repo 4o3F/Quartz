@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// Menus anchored to Today controls, in window coordinates.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(super) enum TodayMenu {
     View(gpui_kit::Point<Pixels>),
     Details(gpui_kit::Point<Pixels>),
@@ -33,6 +33,24 @@ pub(super) enum TodayMenu {
         range: crate::model::PendingAwaySpan,
         position: gpui_kit::Point<Pixels>,
     },
+}
+impl std::fmt::Debug for TodayMenu {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::View(position) => formatter.debug_tuple("View").field(position).finish(),
+            Self::Details(position) => formatter.debug_tuple("Details").field(position).finish(),
+            Self::Website { position, .. } => formatter
+                .debug_struct("Website")
+                .field("domain", &"[redacted]")
+                .field("position", position)
+                .finish(),
+            Self::Away { range, position } => formatter
+                .debug_struct("Away")
+                .field("range", range)
+                .field("position", position)
+                .finish(),
+        }
+    }
 }
 
 /// Number of cells in the status card (07 section 3).
@@ -636,6 +654,33 @@ struct StatCellView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn website_menu_debug_redacts_domain_and_preserves_position() {
+        let domain = "private.example";
+        let position = gpui_kit::point(px(20.), px(30.));
+        let menu = TodayMenu::Website {
+            domain: domain.into(),
+            position,
+        };
+        assert_eq!(
+            format!("{menu:?}"),
+            format!("Website {{ domain: \"[redacted]\", position: {position:?} }}")
+        );
+        for debug in [format!("{menu:#?}"), format!("{:?}", Some(menu))] {
+            assert!(!debug.contains(domain));
+            assert!(debug.contains("[redacted]"));
+            assert!(debug.contains("position"));
+        }
+        assert_eq!(
+            format!("{:?}", TodayMenu::View(position)),
+            format!("View({position:?})")
+        );
+        assert_eq!(
+            format!("{:?}", TodayMenu::Details(position)),
+            format!("Details({position:?})")
+        );
+    }
 
     #[test]
     fn only_the_unclassified_cell_opens_a_list() {
