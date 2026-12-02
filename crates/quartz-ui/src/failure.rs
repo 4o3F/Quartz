@@ -317,27 +317,10 @@ impl Failure {
         Self::new(kind)
     }
     #[cfg(windows)]
-    pub(crate) fn from_request(error: &crate::link::RequestCoreError) -> Self {
-        match error {
-            crate::link::RequestCoreError::Closed => Self::new(FailureKind::InterfaceUnavailable),
-            crate::link::RequestCoreError::Disconnected => Self::new(FailureKind::CoreNotRunning),
-            crate::link::RequestCoreError::Timeout => Self::new(FailureKind::ConnectTimeout),
-            crate::link::RequestCoreError::Busy => Self::new(FailureKind::PipeBusy),
-            crate::link::RequestCoreError::Call { source } => Self::from_connection(source),
-        }
-    }
-    #[cfg(windows)]
-    pub(crate) fn from_start(error: &crate::link::StartCoreError) -> Self {
-        match error {
-            crate::link::StartCoreError::Closed => Self::new(FailureKind::InterfaceUnavailable),
-            crate::link::StartCoreError::Launch { .. } => Self::new(FailureKind::CoreStartFailed),
-            crate::link::StartCoreError::Exited { code } => {
-                let mut failure = Self::new(FailureKind::CoreStartFailed);
-                failure.diagnostics.exit_code = *code;
-                failure
-            }
-            crate::link::StartCoreError::Connect { source } => Self::from_connection(source),
-        }
+    pub(crate) fn from_core_exit(code: Option<i32>) -> Self {
+        let mut failure = Self::new(FailureKind::CoreStartFailed);
+        failure.diagnostics.exit_code = code;
+        failure
     }
 }
 

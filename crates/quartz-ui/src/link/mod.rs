@@ -6,6 +6,8 @@ mod worker;
 mod annotation;
 mod day;
 mod details;
+mod failure;
+mod progress;
 #[cfg(windows)]
 mod rules;
 #[cfg(windows)]
@@ -15,7 +17,6 @@ mod settings;
 #[cfg(windows)]
 mod week;
 use crate::failure::Failure;
-pub(crate) use crate::model::QueryProgress;
 #[cfg(windows)]
 pub(crate) use annotation::AwayAction;
 #[cfg(windows)]
@@ -27,6 +28,7 @@ pub use day::{
 pub use details::{
     DetailData, DetailGeneration, DetailRequest, DetailTarget, EntityData, EntityKey,
 };
+pub use progress::QueryProgress;
 use quartz_pipe::CallCoreError;
 use quartz_protocol::{ControlOp, CoreVersion, DayChanged, InstanceId, StateSnapshot};
 #[cfg(windows)]
