@@ -140,7 +140,7 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 | `query.range` | 按天/周分桶及 `category`/`app`/`document` 维度返回日期范围聚合 |
 | `query.segment_detail` | 返回选定 UTC 范围（≤48 h）裁剪后未像素合并的明细区间（可按应用/窗口实例过滤） |
 | `query.entity_detail` | 返回 `app` 或 `document` 截至指定逻辑日的 7 日趋势、Top 标题、生效分类规则与提取来源 |
-| `query.unclassified` | 按 `app` 或 `document` 汇总日期范围内未分类活跃时长与最多 5 个样本范围（支持搜索） |
+| `query.unclassified` | 按 `app`、`website` 或 `document` 汇总日期范围内未分类活跃时长与最多 5 个样本范围（支持搜索）；`website` 只列真实域名，跨浏览器合并 |
 | `query.annotations` | 返回与 UTC 范围相交的已保存标注完整实体（不裁剪、含重叠 `note` 与 `dismissed_away`） |
 | `query.pending_away` | 返回单逻辑日内未标注且 ≥15 分钟的连续 `idle` 片段 |
 
