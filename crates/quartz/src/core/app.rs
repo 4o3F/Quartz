@@ -2,6 +2,7 @@
 
 pub(crate) mod annotation;
 mod capture_loop;
+mod database;
 mod database_loop;
 mod deadlines;
 mod main_queue;

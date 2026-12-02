@@ -4,7 +4,10 @@ use super::{
     CONTROL_CAPACITY, CaptureSender, DatabaseCommand, Feedback, MainPort, Observation,
     RunWorkerError, SHUTDOWN_TIMEOUT, Shutdown, ShutdownPort, WORKER_COUNT, Worker, WorkerGuard,
 };
-use super::{capture_loop::CaptureLoop, database_loop::DatabaseLoop};
+use super::{
+    capture_loop::CaptureLoop, database::selfreg_runtime::SelfregRuntime,
+    database_loop::DatabaseLoop,
+};
 use crate::{
     core::{
         foreground::CreateForeground,
@@ -274,19 +277,17 @@ impl Workers {
         let selfreg_updates = tokio::sync::watch::channel(()).0;
         let hotkey_status: super::HotkeyStatus = Default::default();
         let database = DatabaseLoop {
-            selfreg_updates: selfreg_updates.clone(),
-            hotkey_status: hotkey_status.clone(),
-            toast_feedback: None,
+            selfreg: SelfregRuntime::new(
+                super::selfreg::CaptureBarrier {
+                    run: startup.next_run,
+                    sequence: 0,
+                },
+                selfreg_updates.clone(),
+                hotkey_status.clone(),
+                monitor,
+            ),
             deadline_requests,
-            capture_committed: super::selfreg::CaptureBarrier {
-                run: startup.next_run,
-                sequence: 0,
-            },
-            deferred_monitors: Default::default(),
-            selfreg: None,
-            external: None,
             selfreg_requests: channels.selfreg.receiver.clone(),
-            monitor,
             store,
             runner: Default::default(),
             persistence,
