@@ -9,7 +9,7 @@ use super::{
         QueryAnnotation, QueryRange,
     },
 };
-use quartz_protocol::{
+use quartz_protocol::query::{
     ApplicationId, ApplicationRank, CategoryRef, DayMetrics, QueryStopReason, TimelineDetail,
     TimelineSegment, WebsiteRank,
 };
@@ -41,12 +41,12 @@ struct ClockOrder {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Activity {
     Active,
-    ActiveOverride(quartz_protocol::AnnotationId),
+    ActiveOverride(quartz_protocol::annotations::AnnotationId),
     #[expect(
         clippy::enum_variant_names,
         reason = "03 section 5.1 names this activity OfflineActivity"
     )]
-    OfflineActivity(quartz_protocol::AnnotationId),
+    OfflineActivity(quartz_protocol::annotations::AnnotationId),
     Idle,
     NoForeground,
     Excluded,
@@ -71,7 +71,7 @@ impl Activity {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum CategorySource {
-    Annotation(quartz_protocol::AnnotationId),
+    Annotation(quartz_protocol::annotations::AnnotationId),
     Rule(std::sync::Arc<quartz_domain::rules::ExplanationId>),
     Unclassified,
 }
@@ -131,7 +131,7 @@ impl SegmentFacts {
     pub(super) fn rule_details(
         &self,
         segment: &DerivedSegment,
-    ) -> Option<quartz_protocol::EntityClassificationRule> {
+    ) -> Option<quartz_protocol::query::EntityClassificationRule> {
         match &segment.category_source {
             CategorySource::Rule(id) => Some(
                 self.classifier
@@ -203,7 +203,10 @@ impl SegmentFacts {
     pub(super) fn category(&self, segment: &DerivedSegment) -> &CategoryRef {
         &self.classifier.result(segment.classification).category
     }
-    pub(super) fn extraction(&self, segment: &DerivedSegment) -> quartz_protocol::TitleExtraction {
+    pub(super) fn extraction(
+        &self,
+        segment: &DerivedSegment,
+    ) -> quartz_protocol::query::TitleExtraction {
         let Some(index) = segment.foreground else {
             return Default::default();
         };
@@ -212,7 +215,7 @@ impl SegmentFacts {
         };
         use quartz_domain::rules::ExtractionStatus;
         let fields = &extracted.fields;
-        quartz_protocol::TitleExtraction {
+        quartz_protocol::query::TitleExtraction {
             document: fields.document.clone(),
             project: fields.project.clone(),
             profile: fields.profile.clone(),
@@ -220,10 +223,10 @@ impl SegmentFacts {
             normalized_title: fields.normalized_title.clone(),
             extractor_rule: extracted.extractor_rule.clone(),
             status: Some(match fields.status {
-                ExtractionStatus::Extracted => quartz_protocol::ExtractionStatus::Extracted,
-                ExtractionStatus::Fallback => quartz_protocol::ExtractionStatus::Fallback,
-                ExtractionStatus::Empty => quartz_protocol::ExtractionStatus::Empty,
-                ExtractionStatus::Unknown => quartz_protocol::ExtractionStatus::Unknown,
+                ExtractionStatus::Extracted => quartz_protocol::query::ExtractionStatus::Extracted,
+                ExtractionStatus::Fallback => quartz_protocol::query::ExtractionStatus::Fallback,
+                ExtractionStatus::Empty => quartz_protocol::query::ExtractionStatus::Empty,
+                ExtractionStatus::Unknown => quartz_protocol::query::ExtractionStatus::Unknown,
             }),
         }
     }
@@ -261,8 +264,10 @@ impl SegmentFacts {
             &self.extraction(segment),
         )
     }
-    fn project_app(app: &quartz_domain::facts::ApplicationRef) -> quartz_protocol::ApplicationRef {
-        quartz_protocol::ApplicationRef {
+    fn project_app(
+        app: &quartz_domain::facts::ApplicationRef,
+    ) -> quartz_protocol::query::ApplicationRef {
+        quartz_protocol::query::ApplicationRef {
             id: ApplicationId(app.id.0),
             exe_name: app.exe_name.clone(),
             display_name: app.display_name.clone(),
@@ -378,8 +383,8 @@ impl Pipeline {
                     .map(|foreground| {
                         let domain = if matches!(
                             row.domain.as_str(),
-                            quartz_protocol::INTERNAL_BROWSER_DOMAIN
-                                | quartz_protocol::LOCAL_FILE_BROWSER_DOMAIN
+                            quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN
+                                | quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN
                         ) {
                             None
                         } else {
@@ -614,7 +619,7 @@ impl Pipeline {
         for &index in &self.annotations {
             let row = &self.rows[index];
             if let InputRow::Annotation(annotation) = &row.input
-                && annotation.kind == quartz_protocol::AnnotationKind::OfflineActivity
+                && annotation.kind == quartz_protocol::annotations::AnnotationKind::OfflineActivity
                 && annotation.range.start <= range.start
                 && annotation.range.end >= range.end
             {
@@ -634,14 +639,16 @@ impl Pipeline {
                 let boundary = self
                     .annotations
                     .iter()
-                    .filter_map(|&index| match &self.rows[index].input {
+                    .filter_map(|&index| {
+                        match &self.rows[index].input {
                         InputRow::Annotation(annotation)
                             if annotation.kind
-                                == quartz_protocol::AnnotationKind::OfflineActivity =>
+                                == quartz_protocol::annotations::AnnotationKind::OfflineActivity =>
                         {
                             Some(annotation)
                         }
                         _ => None,
+                    }
                     })
                     .flat_map(|annotation| [annotation.range.start, annotation.range.end])
                     .filter(|at| *at > range.start && *at < range.end)
@@ -726,7 +733,7 @@ impl Pipeline {
                     gap_span = Some(span);
                 }
                 InputRow::Annotation(annotation) => {
-                    use quartz_protocol::AnnotationKind;
+                    use quartz_protocol::annotations::AnnotationKind;
                     match annotation.kind {
                         AnnotationKind::CategoryOverride => category_override = Some(&rows[index]),
                         AnnotationKind::ActiveOverride => active_override = Some(&rows[index]),
@@ -872,7 +879,7 @@ impl DayAggregation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ActiveApplication {
     Captured(Option<ApplicationId>),
-    Offline(quartz_protocol::AnnotationId),
+    Offline(quartz_protocol::annotations::AnnotationId),
 }
 #[derive(Debug)]
 struct PreviousActive {
@@ -1029,10 +1036,12 @@ impl DayAccumulator {
                     .find(|bucket| bucket.category == *category)
                 {
                     Some(bucket) => bucket.duration_ms += duration_ms,
-                    None => hour.categories.push(quartz_protocol::CategoryDuration {
-                        category: category.clone(),
-                        duration_ms,
-                    }),
+                    None => hour
+                        .categories
+                        .push(quartz_protocol::query::CategoryDuration {
+                            category: category.clone(),
+                            duration_ms,
+                        }),
                 }
             }
         }
@@ -1127,24 +1136,26 @@ impl TimelineProjection {
             duration_ms: segment.span.duration_ms,
             clock_segment_id: segment
                 .clock_segment_id
-                .map(|id| quartz_protocol::ClockSegmentId(id.0)),
+                .map(|id| quartz_protocol::query::ClockSegmentId(id.0)),
             activity: match &segment.activity {
-                Activity::Active => quartz_protocol::Activity::Active,
-                Activity::ActiveOverride(annotation) => quartz_protocol::Activity::ActiveOverride {
-                    annotation: annotation.clone(),
-                },
-                Activity::OfflineActivity(annotation) => {
-                    quartz_protocol::Activity::OfflineActivity {
+                Activity::Active => quartz_protocol::query::Activity::Active,
+                Activity::ActiveOverride(annotation) => {
+                    quartz_protocol::query::Activity::ActiveOverride {
                         annotation: annotation.clone(),
                     }
                 }
-                Activity::Idle => quartz_protocol::Activity::Idle,
-                Activity::NoForeground => quartz_protocol::Activity::NoForeground,
-                Activity::Excluded => quartz_protocol::Activity::Excluded,
-                Activity::CoreOffline => quartz_protocol::Activity::Stopped {
+                Activity::OfflineActivity(annotation) => {
+                    quartz_protocol::query::Activity::OfflineActivity {
+                        annotation: annotation.clone(),
+                    }
+                }
+                Activity::Idle => quartz_protocol::query::Activity::Idle,
+                Activity::NoForeground => quartz_protocol::query::Activity::NoForeground,
+                Activity::Excluded => quartz_protocol::query::Activity::Excluded,
+                Activity::CoreOffline => quartz_protocol::query::Activity::Stopped {
                     reasons: vec![QueryStopReason::CoreOffline],
                 },
-                Activity::Stopped { reasons } => quartz_protocol::Activity::Stopped {
+                Activity::Stopped { reasons } => quartz_protocol::query::Activity::Stopped {
                     reasons: reasons
                         .iter()
                         .map(|reason| match reason {
@@ -1155,25 +1166,31 @@ impl TimelineProjection {
                         })
                         .collect(),
                 },
-                Activity::Gap { reason } => quartz_protocol::Activity::Gap {
+                Activity::Gap { reason } => quartz_protocol::query::Activity::Gap {
                     reason: match reason {
-                        GapReason::EventOverload => quartz_protocol::QueryGapReason::EventOverload,
-                        GapReason::WriteQueueOverload => {
-                            quartz_protocol::QueryGapReason::WriteQueueOverload
+                        GapReason::EventOverload => {
+                            quartz_protocol::query::QueryGapReason::EventOverload
                         }
-                        GapReason::DatabaseError => quartz_protocol::QueryGapReason::DatabaseError,
+                        GapReason::WriteQueueOverload => {
+                            quartz_protocol::query::QueryGapReason::WriteQueueOverload
+                        }
+                        GapReason::DatabaseError => {
+                            quartz_protocol::query::QueryGapReason::DatabaseError
+                        }
                     },
                 },
             },
             category: facts.category(segment).clone(),
             category_source: match &segment.category_source {
-                CategorySource::Unclassified => quartz_protocol::CategorySource::Unclassified,
+                CategorySource::Unclassified => {
+                    quartz_protocol::query::CategorySource::Unclassified
+                }
                 CategorySource::Annotation(annotation) => {
-                    quartz_protocol::CategorySource::Annotation {
+                    quartz_protocol::query::CategorySource::Annotation {
                         annotation: annotation.clone(),
                     }
                 }
-                CategorySource::Rule(rule) => quartz_protocol::CategorySource::Rule {
+                CategorySource::Rule(rule) => quartz_protocol::query::CategorySource::Rule {
                     rule: rule
                         .as_str()
                         .parse()
@@ -1194,7 +1211,7 @@ impl TimelineProjection {
                     .foreground(segment)
                     .and_then(Foreground::visible_window_instance)
                     .map(|id| {
-                        quartz_protocol::WindowInstanceRef::from_stored_id(
+                        quartz_protocol::query::WindowInstanceRef::from_stored_id(
                             quartz_protocol::facts::WindowInstanceId(id.0),
                         )
                     })
@@ -1251,11 +1268,11 @@ impl TimelineProjection {
                 || (detail == TimelineDetail::Category
                     && !matches!(
                         last.category_source,
-                        quartz_protocol::CategorySource::Annotation { .. }
+                        quartz_protocol::query::CategorySource::Annotation { .. }
                     )
                     && !matches!(
                         current.category_source,
-                        quartz_protocol::CategorySource::Annotation { .. }
+                        quartz_protocol::query::CategorySource::Annotation { .. }
                     )))
             && last.domain == current.domain
             && last.app == current.app
@@ -1271,7 +1288,7 @@ impl TimelineProjection {
                     .is_ok_and(|width| width < pixel_ms))
         {
             if last.category_source != current.category_source {
-                last.category_source = quartz_protocol::CategorySource::Mixed;
+                last.category_source = quartz_protocol::query::CategorySource::Mixed;
             }
             last.extraction = current.extraction;
             last.end_utc_ms = current.end_utc_ms;

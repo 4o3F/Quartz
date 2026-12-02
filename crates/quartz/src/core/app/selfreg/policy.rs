@@ -24,14 +24,14 @@ fn stale() -> Error {
         kind: wire::ErrorKind::SelfregPreviewStale,
     }
 }
-fn object(value: &wire::ProtocolObjectId) -> ObjectId {
+fn object(value: &wire::selfreg::ProtocolObjectId) -> ObjectId {
     value.0.clone().into()
 }
-fn uuid(value: &wire::SelfregRequestUuid) -> RequestId {
+fn uuid(value: &wire::selfreg::SelfregRequestUuid) -> RequestId {
     value.0.clone().into()
 }
 fn definition(
-    value: wire::PolicyDefinition,
+    value: wire::selfreg::PolicyDefinition,
     registry: &RegistryShell,
 ) -> Result<rsip::PolicyDefinition, Error> {
     let definition: rsip::PolicyDefinition =
@@ -67,7 +67,7 @@ fn definition(
     }
     Ok(definition)
 }
-fn day(value: &wire::SelfregLogicalDay) -> rsip::LogicalDay {
+fn day(value: &wire::selfreg::SelfregLogicalDay) -> rsip::LogicalDay {
     rsip::LogicalDay {
         date: value.date.to_string(),
         start: UtcMillis::new(value.start_utc_ms),
@@ -86,9 +86,9 @@ pub(crate) struct Tickets {
     sequence: u64,
 }
 pub(crate) struct EvaluationInput {
-    pub request: wire::PolicyEvaluateRequest,
+    pub request: wire::selfreg::PolicyEvaluateRequest,
     pub day: rsip::LogicalDay,
-    pub version: wire::SelfregVersion,
+    pub version: wire::selfreg::SelfregVersion,
     pub zone: jiff::tz::TimeZone,
 }
 impl Selfreg {
@@ -136,9 +136,9 @@ impl Selfreg {
     }
     pub(crate) fn preview_policy(
         &mut self,
-        request: wire::PolicyPreviewExtinguishRequest,
+        request: wire::selfreg::PolicyPreviewExtinguishRequest,
         context: &ctdp::Context,
-    ) -> Result<wire::PolicyPreviewExtinguishResponse, Error> {
+    ) -> Result<wire::selfreg::PolicyPreviewExtinguishResponse, Error> {
         let current = self.snapshot()?;
         if request.expected_version.0 != current.last_event_id as u64 {
             return Err(Error::VersionConflict {
@@ -168,7 +168,7 @@ impl Selfreg {
         let policies = preview
             .policies
             .iter()
-            .map(|id| wire::ProtocolObjectId(id.clone().into()))
+            .map(|id| wire::selfreg::ProtocolObjectId(id.clone().into()))
             .collect();
         if self.policy_previews.entries.len() >= 128
             && let Some(old) = self
@@ -188,15 +188,15 @@ impl Selfreg {
                 issued: context.at.get(),
             },
         );
-        Ok(wire::PolicyPreviewExtinguishResponse {
-            token: wire::SelfregPreviewToken(token),
+        Ok(wire::selfreg::PolicyPreviewExtinguishResponse {
+            token: wire::selfreg::SelfregPreviewToken(token),
             policies,
             version: request.expected_version,
         })
     }
     fn policy_ticket(
         &self,
-        token: &wire::SelfregPreviewToken,
+        token: &wire::selfreg::SelfregPreviewToken,
         root: &ObjectId,
         current: &Snapshot,
         context: &ctdp::Context,
@@ -274,7 +274,7 @@ impl Selfreg {
                     return Err(reject());
                 }
                 if day.date == context.logical_day.date {
-                    if r.timing != wire::PolicySettlementTiming::ManualEarly
+                    if r.timing != wire::selfreg::PolicySettlementTiming::ManualEarly
                         || day.start != context.logical_day.start
                         || day.end != context.logical_day.end
                     {
@@ -284,8 +284,8 @@ impl Selfreg {
                     return Err(reject());
                 }
                 let policy = object(&r.object);
-                if r.unmet_action == wire::PolicyUnmetAction::Extinguish {
-                    if r.result != wire::PolicyCheckResult::Unsatisfied {
+                if r.unmet_action == wire::selfreg::PolicyUnmetAction::Extinguish {
+                    if r.result != wire::selfreg::PolicyCheckResult::Unsatisfied {
                         return Err(reject());
                     }
                     self.policy_ticket(
@@ -296,14 +296,20 @@ impl Selfreg {
                     )?;
                 }
                 let decision = match r.result {
-                    wire::PolicyCheckResult::Satisfied => rsip::SettlementDecision::Satisfied,
-                    wire::PolicyCheckResult::Unknown => rsip::SettlementDecision::Pending,
-                    wire::PolicyCheckResult::Unsatisfied => rsip::SettlementDecision::Unsatisfied {
-                        action: match r.unmet_action {
-                            wire::PolicyUnmetAction::Keep => rsip::UnmetAction::Keep,
-                            wire::PolicyUnmetAction::Extinguish => rsip::UnmetAction::Extinguish,
-                        },
-                    },
+                    wire::selfreg::PolicyCheckResult::Satisfied => {
+                        rsip::SettlementDecision::Satisfied
+                    }
+                    wire::selfreg::PolicyCheckResult::Unknown => rsip::SettlementDecision::Pending,
+                    wire::selfreg::PolicyCheckResult::Unsatisfied => {
+                        rsip::SettlementDecision::Unsatisfied {
+                            action: match r.unmet_action {
+                                wire::selfreg::PolicyUnmetAction::Keep => rsip::UnmetAction::Keep,
+                                wire::selfreg::PolicyUnmetAction::Extinguish => {
+                                    rsip::UnmetAction::Extinguish
+                                }
+                            },
+                        }
+                    }
                 };
                 rsip::UserAction::Settle {
                     policy,
@@ -320,7 +326,7 @@ impl Selfreg {
     }
     pub(crate) fn policy_evaluation(
         &self,
-        request: wire::PolicyEvaluateRequest,
+        request: wire::selfreg::PolicyEvaluateRequest,
         context: &ctdp::Context,
         zone: jiff::tz::TimeZone,
     ) -> Result<EvaluationInput, Error> {
@@ -336,7 +342,7 @@ impl Selfreg {
         Ok(EvaluationInput {
             request,
             day,
-            version: wire::SelfregVersion(current.last_event_id as u64),
+            version: wire::selfreg::SelfregVersion(current.last_event_id as u64),
             zone,
         })
     }
@@ -358,25 +364,27 @@ pub(crate) fn evaluation_response(
     });
     let mut entries = Vec::new();
     for suggestion in suggestions.by_ref().take(limit) {
-        entries.push(wire::PolicySuggestion {
-            policy: wire::ProtocolObjectId(suggestion.policy.into()),
+        entries.push(wire::selfreg::PolicySuggestion {
+            policy: wire::selfreg::ProtocolObjectId(suggestion.policy.into()),
             configuration_version: suggestion.configuration_version,
-            check: Some(wire::SelfregRuleReferenceView {
+            check: Some(wire::selfreg::SelfregRuleReferenceView {
                 full_name: suggestion.check.full_name,
                 version: std::num::NonZeroU32::new(suggestion.check.version)
                     .ok_or_else(|| internal("zero rule version"))?,
             }),
-            logical_day: wire::SelfregLogicalDayView {
+            logical_day: wire::selfreg::SelfregLogicalDayView {
                 date: suggestion.day.date.parse().map_err(bad)?,
                 start_utc_ms: suggestion.day.start.get(),
                 end_utc_ms: suggestion.day.end.get(),
             },
             result: match suggestion.result {
-                rsip::SettlementResult::Satisfied => wire::PolicyCheckResult::Satisfied,
-                rsip::SettlementResult::Unsatisfied => wire::PolicyCheckResult::Unsatisfied,
-                rsip::SettlementResult::Pending => wire::PolicyCheckResult::Unknown,
+                rsip::SettlementResult::Satisfied => wire::selfreg::PolicyCheckResult::Satisfied,
+                rsip::SettlementResult::Unsatisfied => {
+                    wire::selfreg::PolicyCheckResult::Unsatisfied
+                }
+                rsip::SettlementResult::Pending => wire::selfreg::PolicyCheckResult::Unknown,
             },
-            evidence: wire::PolicyCheckEvidence {
+            evidence: wire::selfreg::PolicyCheckEvidence {
                 first_fact: suggestion
                     .evidence
                     .first_fact
@@ -412,7 +420,7 @@ pub(crate) fn evaluation_response(
     } else {
         None
     };
-    let result = json(wire::PolicyEvaluateResponse {
+    let result = json(wire::selfreg::PolicyEvaluateResponse {
         suggestions: entries,
         next,
         version: input.version,

@@ -17,10 +17,10 @@ pub(crate) struct AuthTime {
 }
 #[derive(Clone)]
 pub(crate) struct VerifiedSignal {
-    payload: wire::ExternalSignal,
-    pub(super) request_uuid: wire::SelfregRequestUuid,
+    payload: wire::selfreg::ExternalSignal,
+    pub(super) request_uuid: wire::selfreg::SelfregRequestUuid,
     hash: String,
-    source_uuid: wire::ExternalSourceId,
+    source_uuid: wire::selfreg::ExternalSourceId,
     source_id: i64,
     generation: i64,
     accepted_at: i64,
@@ -41,7 +41,7 @@ impl VerifiedSignal {
                 .expect("canonical source uuid"),
         )
     }
-    pub(crate) fn request_uuid(&self) -> &wire::SelfregRequestUuid {
+    pub(crate) fn request_uuid(&self) -> &wire::selfreg::SelfregRequestUuid {
         &self.request_uuid
     }
     pub(crate) fn hash(&self) -> &str {
@@ -57,7 +57,7 @@ impl VerifiedSignal {
                 source.enabled && source.deleted.is_none() && source.generation == self.generation
             })
             .ok_or(Error::Rejected)?;
-        let scopes: wire::ExternalSourceScope =
+        let scopes: wire::selfreg::ExternalSourceScope =
             storage::decode(&source.scopes).map_err(|_| Error::Rejected)?;
         if !scopes.kinds.contains(&self.payload.signal_kind())
             || scope(&self.payload).is_some_and(|object| !scopes.objects.contains(object))
@@ -66,43 +66,43 @@ impl VerifiedSignal {
         }
         Ok(())
     }
-    pub(crate) fn expected_version(&self) -> wire::SelfregVersion {
+    pub(crate) fn expected_version(&self) -> wire::selfreg::SelfregVersion {
         match &self.payload {
-            wire::ExternalSignal::Start {
+            wire::selfreg::ExternalSignal::Start {
                 expected_version, ..
             }
-            | wire::ExternalSignal::Reserve {
+            | wire::selfreg::ExternalSignal::Reserve {
                 expected_version, ..
             }
-            | wire::ExternalSignal::Immediate {
+            | wire::selfreg::ExternalSignal::Immediate {
                 expected_version, ..
             }
-            | wire::ExternalSignal::Report {
+            | wire::selfreg::ExternalSignal::Report {
                 expected_version, ..
             }
-            | wire::ExternalSignal::PolicyEvidence {
+            | wire::selfreg::ExternalSignal::PolicyEvidence {
                 expected_version, ..
             }
-            | wire::ExternalSignal::Heartbeat {
+            | wire::selfreg::ExternalSignal::Heartbeat {
                 expected_version, ..
             } => *expected_version,
         }
     }
-    pub(crate) fn payload(&self) -> &wire::ExternalSignal {
+    pub(crate) fn payload(&self) -> &wire::selfreg::ExternalSignal {
         &self.payload
     }
     #[cfg(test)]
     pub(crate) fn previous_receipt(
         &self,
         connection: &mut diesel::SqliteConnection,
-    ) -> Result<Option<wire::SelfregReceipt>, Error> {
+    ) -> Result<Option<wire::selfreg::SelfregReceipt>, Error> {
         super::previous(connection, &self.request_uuid, &self.hash)
     }
     #[cfg(test)]
     pub(crate) fn record(
         &self,
         connection: &mut diesel::SqliteConnection,
-        receipt: &wire::SelfregReceipt,
+        receipt: &wire::selfreg::SelfregReceipt,
     ) -> Result<(), Error> {
         if receipt.request_uuid != self.request_uuid {
             return Err(Error::InvalidRequest);
@@ -112,7 +112,7 @@ impl VerifiedSignal {
                 source.enabled && source.deleted.is_none() && source.generation == self.generation
             })
             .ok_or(Error::Rejected)?;
-        let scopes: wire::ExternalSourceScope =
+        let scopes: wire::selfreg::ExternalSourceScope =
             storage::decode(&source.scopes).map_err(|_| Error::Rejected)?;
         if !scopes.kinds.contains(&self.payload.signal_kind())
             || scope(&self.payload).is_some_and(|object| !scopes.objects.contains(object))
@@ -150,7 +150,7 @@ pub(crate) fn mac(key: &SecretKey, path: &str, timestamp: &str, body: &str) -> H
     }
     mac
 }
-fn signature(value: &wire::SignalSignature) -> [u8; 32] {
+fn signature(value: &wire::selfreg::SignalSignature) -> [u8; 32] {
     fn nibble(value: u8) -> u8 {
         if value.is_ascii_digit() {
             value - b'0'
@@ -167,37 +167,38 @@ fn signature(value: &wire::SignalSignature) -> [u8; 32] {
     }
     result
 }
-fn scope(payload: &wire::ExternalSignal) -> Option<&wire::ProtocolObjectId> {
+fn scope(payload: &wire::selfreg::ExternalSignal) -> Option<&wire::selfreg::ProtocolObjectId> {
     match payload {
-        wire::ExternalSignal::Start { object, .. }
-        | wire::ExternalSignal::Reserve { object, .. }
-        | wire::ExternalSignal::Immediate { object, .. }
-        | wire::ExternalSignal::Report { object, .. }
-        | wire::ExternalSignal::PolicyEvidence { object, .. } => Some(object),
-        wire::ExternalSignal::Heartbeat { .. } => None,
+        wire::selfreg::ExternalSignal::Start { object, .. }
+        | wire::selfreg::ExternalSignal::Reserve { object, .. }
+        | wire::selfreg::ExternalSignal::Immediate { object, .. }
+        | wire::selfreg::ExternalSignal::Report { object, .. }
+        | wire::selfreg::ExternalSignal::PolicyEvidence { object, .. } => Some(object),
+        wire::selfreg::ExternalSignal::Heartbeat { .. } => None,
     }
 }
-fn matches_op(payload: &wire::ExternalSignal, op: wire::Op) -> bool {
+fn matches_op(payload: &wire::selfreg::ExternalSignal, op: wire::Op) -> bool {
     matches!(
         (payload, op),
-        (wire::ExternalSignal::Start { .. }, wire::Op::SignalStart)
-            | (
-                wire::ExternalSignal::Reserve { .. },
-                wire::Op::SignalReserve
-            )
-            | (
-                wire::ExternalSignal::Immediate { .. },
-                wire::Op::SignalImmediate
-            )
-            | (wire::ExternalSignal::Report { .. }, wire::Op::SignalReport)
-            | (
-                wire::ExternalSignal::PolicyEvidence { .. },
-                wire::Op::SignalPolicyEvidence
-            )
-            | (
-                wire::ExternalSignal::Heartbeat { .. },
-                wire::Op::SignalHeartbeat
-            )
+        (
+            wire::selfreg::ExternalSignal::Start { .. },
+            wire::Op::SignalStart
+        ) | (
+            wire::selfreg::ExternalSignal::Reserve { .. },
+            wire::Op::SignalReserve
+        ) | (
+            wire::selfreg::ExternalSignal::Immediate { .. },
+            wire::Op::SignalImmediate
+        ) | (
+            wire::selfreg::ExternalSignal::Report { .. },
+            wire::Op::SignalReport
+        ) | (
+            wire::selfreg::ExternalSignal::PolicyEvidence { .. },
+            wire::Op::SignalPolicyEvidence
+        ) | (
+            wire::selfreg::ExternalSignal::Heartbeat { .. },
+            wire::Op::SignalHeartbeat
+        )
     )
 }
 struct FrameBudget(usize);
@@ -218,7 +219,7 @@ impl<C: SecretProvider> Registry<C> {
         &mut self,
         connection: &mut diesel::SqliteConnection,
         op: wire::Op,
-        envelope: &wire::SignedSignal,
+        envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,
     ) -> Result<VerifiedSignal, Error> {
         if envelope.body.len() > wire::MAX_FRAME_LEN
@@ -254,26 +255,26 @@ impl<C: SecretProvider> Registry<C> {
         {
             return Err(Error::Rejected);
         }
-        let payload: wire::ExternalSignal =
+        let payload: wire::selfreg::ExternalSignal =
             serde_json::from_str(&envelope.body).map_err(|_| Error::Rejected)?;
         if !matches_op(&payload, op) {
             return Err(Error::Rejected);
         }
-        if let wire::ExternalSignal::Report { object, target, .. } = &payload {
-            let (wire::FocusActivityRef::Task { object: target, .. }
-            | wire::FocusActivityRef::Reservation { object: target, .. }) = target;
+        if let wire::selfreg::ExternalSignal::Report { object, target, .. } = &payload {
+            let (wire::selfreg::FocusActivityRef::Task { object: target, .. }
+            | wire::selfreg::FocusActivityRef::Reservation { object: target, .. }) = target;
             if object != target {
                 return Err(Error::Rejected);
             }
         }
-        let scopes: wire::ExternalSourceScope =
+        let scopes: wire::selfreg::ExternalSourceScope =
             storage::decode(&source.scopes).map_err(|_| Error::Rejected)?;
         if !scopes.kinds.contains(&payload.signal_kind())
             || scope(&payload).is_some_and(|object| !scopes.objects.contains(object))
         {
             return Err(Error::Rejected);
         }
-        let rate: wire::ExternalSourceRate =
+        let rate: wire::selfreg::ExternalSourceRate =
             storage::decode(&source.rate).map_err(|_| Error::Rejected)?;
         if !self
             .buckets

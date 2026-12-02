@@ -3,7 +3,11 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::{Context, Window, point, px};
-use quartz_protocol::{self as wire, LocaleSettings, StateSnapshot, StopReason};
+use quartz_protocol::{
+    self as wire,
+    state::{LocaleSettings, StateSnapshot},
+    status::StopReason,
+};
 
 use super::{
     AppShell, InputSyncState, OpenDetails, PanelContent,
@@ -272,9 +276,9 @@ impl AppShell {
         ) || self.formatter.language()
             == quartz_i18n::Language::SimplifiedChinese
         {
-            wire::Weekday::Monday
+            wire::state::Weekday::Monday
         } else {
-            wire::Weekday::Sunday
+            wire::state::Weekday::Sunday
         };
         let first_weekday = weekday_from_protocol(first_day_of_week);
         let selected = if scenario == Some(TodayPreviewState::EmptyPast) {
@@ -409,14 +413,14 @@ impl AppShell {
             }
             PreviewState::SettingsSaving | PreviewState::SettingsItemFailed => {
                 self.configure_settings_preview(
-                    wire::ResidentEnabled::Disabled,
+                    wire::settings::ResidentEnabled::Disabled,
                     first_day_of_week,
-                    wire::AutostartEnabled::Disabled,
+                    wire::settings::AutostartEnabled::Disabled,
                 );
                 let effect =
                     self.settings
                         .change_general(crate::model::GeneralSettingChange::Autostart(
-                            wire::AutostartEnabled::Enabled,
+                            wire::settings::AutostartEnabled::Enabled,
                         ));
                 if state == PreviewState::SettingsItemFailed
                     && let crate::model::SettingsEffect::SaveSettings { generation, .. } = effect
@@ -433,13 +437,13 @@ impl AppShell {
             }
             PreviewState::SettingsShortenConfirm => {
                 self.configure_settings_preview(
-                    wire::ResidentEnabled::Disabled,
+                    wire::settings::ResidentEnabled::Disabled,
                     first_day_of_week,
-                    wire::AutostartEnabled::Enabled,
+                    wire::settings::AutostartEnabled::Enabled,
                 );
                 let _ = self
                     .settings
-                    .select_title_retention(wire::TitleRetention::Days90);
+                    .select_title_retention(wire::settings::TitleRetention::Days90);
                 settings_section = SettingsPreviewSection::Recording;
             }
             PreviewState::SettingsSelfreg
@@ -448,23 +452,25 @@ impl AppShell {
             | PreviewState::SettingsAddSource
             | PreviewState::SettingsSourceSecret => {
                 self.configure_settings_preview(
-                    wire::ResidentEnabled::Disabled,
+                    wire::settings::ResidentEnabled::Disabled,
                     first_day_of_week,
-                    wire::AutostartEnabled::Enabled,
+                    wire::settings::AutostartEnabled::Enabled,
                 );
                 settings_section = SettingsPreviewSection::Selfreg;
                 if state == PreviewState::SettingsHotkeyRecording {
-                    self.selfreg_settings.capture = Some(wire::HotkeyAction::Start);
+                    self.selfreg_settings.capture = Some(wire::settings::HotkeyAction::Start);
                 }
                 if state == PreviewState::SettingsHotkeyFailed
                     && let Some(values) = &mut self.selfreg_settings.values
                     && let Some(binding) = values.hotkeys.immediate
                 {
-                    values.hotkey_status.push(wire::HotkeyRegistration {
-                        action: wire::HotkeyAction::Immediate,
-                        binding,
-                        result: wire::HotkeyRegistrationResult::Failed { code: 1409 },
-                    });
+                    values
+                        .hotkey_status
+                        .push(wire::settings::HotkeyRegistration {
+                            action: wire::settings::HotkeyAction::Immediate,
+                            binding,
+                            result: wire::settings::HotkeyRegistrationResult::Failed { code: 1409 },
+                        });
                 }
                 if state == PreviewState::SettingsAddSource {
                     self.open_source_dialog(window, cx);
@@ -476,7 +482,7 @@ impl AppShell {
                     self.selfreg_settings.dialog =
                         crate::model::selfreg::settings::SourceDialog::Secret {
                             source: source.id.clone(),
-                            secret: wire::OneTimeSourceSecret(
+                            secret: wire::selfreg::OneTimeSourceSecret(
                                 "qz_sk_2_7f3a9c1e5b8d4f20a6e1c9b3d7f5a2e8".into(),
                             ),
                         };
@@ -487,23 +493,23 @@ impl AppShell {
             }
             PreviewState::Settings => {
                 self.configure_settings_preview(
-                    wire::ResidentEnabled::Disabled,
+                    wire::settings::ResidentEnabled::Disabled,
                     first_day_of_week,
-                    wire::AutostartEnabled::Enabled,
+                    wire::settings::AutostartEnabled::Enabled,
                 );
             }
             PreviewState::SettingsResidentOff => {
                 self.configure_settings_preview(
-                    wire::ResidentEnabled::Disabled,
+                    wire::settings::ResidentEnabled::Disabled,
                     first_day_of_week,
-                    wire::AutostartEnabled::Enabled,
+                    wire::settings::AutostartEnabled::Enabled,
                 );
             }
             PreviewState::SettingsData => {
                 self.configure_settings_preview(
-                    wire::ResidentEnabled::Disabled,
+                    wire::settings::ResidentEnabled::Disabled,
                     first_day_of_week,
-                    wire::AutostartEnabled::Enabled,
+                    wire::settings::AutostartEnabled::Enabled,
                 );
                 self.settings
                     .set_delete_start(jiff::civil::date(2026, 11, 10), today);
@@ -513,9 +519,9 @@ impl AppShell {
             }
             PreviewState::SettingsDeleteConfirm => {
                 self.configure_settings_preview(
-                    wire::ResidentEnabled::Disabled,
+                    wire::settings::ResidentEnabled::Disabled,
                     first_day_of_week,
-                    wire::AutostartEnabled::Enabled,
+                    wire::settings::AutostartEnabled::Enabled,
                 );
                 let delete_start = jiff::civil::date(2026, 11, 10);
                 let delete_end = jiff::civil::date(2026, 11, 14);
@@ -526,17 +532,17 @@ impl AppShell {
             }
             PreviewState::SettingsBrowser => {
                 self.configure_settings_preview(
-                    wire::ResidentEnabled::Disabled,
+                    wire::settings::ResidentEnabled::Disabled,
                     first_day_of_week,
-                    wire::AutostartEnabled::Enabled,
+                    wire::settings::AutostartEnabled::Enabled,
                 );
                 settings_section = SettingsPreviewSection::Browser;
             }
             PreviewState::SettingsAbout => {
                 self.configure_settings_preview(
-                    wire::ResidentEnabled::Disabled,
+                    wire::settings::ResidentEnabled::Disabled,
                     first_day_of_week,
-                    wire::AutostartEnabled::Enabled,
+                    wire::settings::AutostartEnabled::Enabled,
                 );
                 settings_section = SettingsPreviewSection::About;
             }
@@ -574,7 +580,7 @@ impl AppShell {
             settings_item_failed: state == PreviewState::SettingsItemFailed,
             overview: today_overview(&self.day),
             snapshot: StateSnapshot {
-                ui_resident: wire::ResidentEnabled::Disabled,
+                ui_resident: wire::settings::ResidentEnabled::Disabled,
                 logical_date: today,
                 timed_policies: Default::default(),
                 foreground: None,
@@ -584,12 +590,12 @@ impl AppShell {
                 ui_language: if self.formatter.language()
                     == quartz_i18n::Language::SimplifiedChinese
                 {
-                    wire::UiLanguage::SimplifiedChinese
+                    wire::state::UiLanguage::SimplifiedChinese
                 } else {
-                    wire::UiLanguage::English
+                    wire::state::UiLanguage::English
                 },
                 locale: Some(LocaleSettings {
-                    hour_cycle: wire::HourCycle::H24,
+                    hour_cycle: wire::state::HourCycle::H24,
                     first_day_of_week,
                 }),
             },
@@ -705,7 +711,7 @@ impl AppShell {
     fn configure_rule_editor_preview(
         &mut self,
         with_preview_results: bool,
-        today: wire::LocalDate,
+        today: wire::topic::LocalDate,
     ) {
         self.load_fixture_rules_and_categories();
         self.rules.set_active_tab(RulesTab::RuleSets);
@@ -714,7 +720,7 @@ impl AppShell {
             ..
         } = self.rule_editor.open_edit(
             PREVIEW_USER_SET_KEY.to_owned(),
-            wire::RuleKind::Classification,
+            wire::rules::RuleKind::Classification,
             PREVIEW_USER_SET_VERSION,
         )
         else {
@@ -730,9 +736,9 @@ impl AppShell {
             ..
         } = self.rule_editor.apply_export_loaded(
             load_gen,
-            Ok(wire::RulesTextExportResponse {
+            Ok(wire::rules::RulesTextExportResponse {
                 text,
-                versions: wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
+                versions: wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
             }),
         )
         else {
@@ -741,7 +747,7 @@ impl AppShell {
         if with_preview_results {
             self.rule_editor.apply_validation_finished(
                 val_gen,
-                Ok(wire::RulesTextValidateResponse {
+                Ok(wire::rules::RulesTextValidateResponse {
                     valid: true,
                     diagnostics: Vec::new(),
                     truncated: false,
@@ -763,12 +769,12 @@ impl AppShell {
         } else {
             self.rule_editor.apply_validation_finished(
                 val_gen,
-                Ok(wire::RulesTextValidateResponse {
+                Ok(wire::rules::RulesTextValidateResponse {
                     valid: false,
-                    diagnostics: vec![wire::RuleDiagnostic {
+                    diagnostics: vec![wire::rules::RuleDiagnostic {
                         code: "E-RULE-FIELD".to_owned(),
                         path: "rule[0].when[0].field".to_owned(),
-                        location: Some(wire::RuleDiagnosticLocation {
+                        location: Some(wire::rules::RuleDiagnosticLocation {
                             line: 16,
                             column: 13,
                         }),
@@ -798,7 +804,7 @@ impl AppShell {
         };
         self.rule_import.apply_validation_finished(
             generation,
-            Ok(wire::RulesTextValidateResponse {
+            Ok(wire::rules::RulesTextValidateResponse {
                 valid: true,
                 diagnostics: Vec::new(),
                 truncated: false,
@@ -807,12 +813,12 @@ impl AppShell {
         self.rule_import_text_sync = InputSyncState::NeedsSync;
     }
 
-    fn configure_unclassified_preview(&mut self, today: wire::LocalDate) {
+    fn configure_unclassified_preview(&mut self, today: wire::topic::LocalDate) {
         self.load_fixture_rules_and_categories();
         self.rules.set_active_tab(RulesTab::Unclassified);
         let _ = self
             .unclassified
-            .set_group_by(wire::UnclassifiedGroupBy::Website, today);
+            .set_group_by(wire::query::UnclassifiedGroupBy::Website, today);
         let UnclassifiedEffect::Query {
             range, generation, ..
         } = self.unclassified.open(today)
@@ -827,7 +833,7 @@ impl AppShell {
         self.unclassified_search_sync = InputSyncState::NeedsSync;
     }
 
-    fn configure_progress_preview(&mut self, today: wire::LocalDate) {
+    fn configure_progress_preview(&mut self, today: wire::topic::LocalDate) {
         self.load_fixture_rules_and_categories();
         self.rules.set_active_tab(RulesTab::Unclassified);
         let UnclassifiedEffect::Query { generation, .. } = self.unclassified.open(today) else {
@@ -847,7 +853,7 @@ impl AppShell {
 
     fn configure_week_preview(
         &mut self,
-        today: wire::LocalDate,
+        today: wire::topic::LocalDate,
         first_weekday: jiff::civil::Weekday,
     ) {
         self.load_fixture_rules_and_categories();
@@ -937,7 +943,7 @@ impl AppShell {
 
     fn configure_week_unavailable_preview(
         &mut self,
-        today: wire::LocalDate,
+        today: wire::topic::LocalDate,
         first_weekday: jiff::civil::Weekday,
         empty: bool,
     ) {
@@ -973,7 +979,7 @@ impl AppShell {
 
     fn configure_week_loading_preview(
         &mut self,
-        today: wire::LocalDate,
+        today: wire::topic::LocalDate,
         first_weekday: jiff::civil::Weekday,
     ) {
         let WeekEffect::Query { generation, .. } = self.week.open(today, first_weekday) else {
@@ -997,45 +1003,45 @@ impl AppShell {
 
     fn configure_settings_preview(
         &mut self,
-        resident: wire::ResidentEnabled,
-        first_day_of_week: wire::Weekday,
-        autostart: wire::AutostartEnabled,
+        resident: wire::settings::ResidentEnabled,
+        first_day_of_week: wire::state::Weekday,
+        autostart: wire::settings::AutostartEnabled,
     ) {
         let crate::model::SettingsEffect::LoadSettings { generation } = self.settings.open() else {
             unreachable!("opening SettingsPage emits LoadSettings");
         };
         let ui_language = if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
-            wire::UiLanguage::SimplifiedChinese
+            wire::state::UiLanguage::SimplifiedChinese
         } else {
-            wire::UiLanguage::English
+            wire::state::UiLanguage::English
         };
-        let ui = wire::UiSettings {
-            resident: wire::ResidentSettings { enabled: resident },
-            prewarm: wire::PrewarmSettings {
-                enabled: wire::PrewarmEnabled::Enabled,
-                on_battery: wire::PrewarmOnBattery::Blocked,
+        let ui = wire::settings::UiSettings {
+            resident: wire::settings::ResidentSettings { enabled: resident },
+            prewarm: wire::settings::PrewarmSettings {
+                enabled: wire::settings::PrewarmEnabled::Enabled,
+                on_battery: wire::settings::PrewarmOnBattery::Blocked,
             },
-            language: wire::UiLanguageSetting::Auto,
-            hour_cycle: wire::HourCycleSetting::H24,
-            first_day_of_week: wire::FirstDayOfWeekSetting::Monday,
+            language: wire::settings::UiLanguageSetting::Auto,
+            hour_cycle: wire::settings::HourCycleSetting::H24,
+            first_day_of_week: wire::settings::FirstDayOfWeekSetting::Monday,
         };
-        let system = wire::EffectiveUiSettings {
-            resident: wire::ResidentSettings::default(),
-            prewarm: wire::PrewarmSettings::default(),
+        let system = wire::settings::EffectiveUiSettings {
+            resident: wire::settings::ResidentSettings::default(),
+            prewarm: wire::settings::PrewarmSettings::default(),
             ui_language,
             locale: Some(LocaleSettings {
-                hour_cycle: wire::HourCycle::H24,
+                hour_cycle: wire::state::HourCycle::H24,
                 first_day_of_week,
             }),
         };
         self.settings.apply_loaded(
             generation,
-            Ok(wire::SettingsResponse {
+            Ok(wire::settings::SettingsResponse {
                 selfreg: None,
                 ui,
                 effective: ui.resolve(system),
                 autostart,
-                title_retention: wire::TitleRetention::Forever,
+                title_retention: wire::settings::TitleRetention::Forever,
             }),
         );
         let crate::model::SettingsEffect::LoadDataInfo {
@@ -1125,7 +1131,7 @@ impl AppShell {
                 Some(parse_uuid(CAT_LEARN_UUID)),
             );
             self.annotation_editor
-                .set_kind(wire::AnnotationKind::OfflineActivity);
+                .set_kind(wire::annotations::AnnotationKind::OfflineActivity);
             self.annotation_editor
                 .set_label_input(self.formatter.text(Msg::PreviewAnnotationReading));
             self.annotation_editor.set_end_input("15:05".to_owned());
@@ -1176,7 +1182,7 @@ fn parse_uuid(text: &str) -> wire::Uuid {
     text.parse().expect("preview fixture UUID is valid")
 }
 
-fn sample_day_date() -> wire::LocalDate {
+fn sample_day_date() -> wire::topic::LocalDate {
     jiff::civil::date(2026, 11, 16)
 }
 
@@ -1202,28 +1208,28 @@ fn fixture_selfreg_settings(
 ) -> Option<crate::model::selfreg::settings::SelfregSettingsCard> {
     let mut card = crate::model::selfreg::settings::SelfregSettingsCard::default();
     let chain = "00000000-0000-4000-8000-000000000001"
-        .parse::<wire::ProtocolObjectId>()
+        .parse::<wire::selfreg::ProtocolObjectId>()
         .ok()?;
     let run = "00000000-0000-4000-8000-000000000002"
-        .parse::<wire::ProtocolObjectId>()
+        .parse::<wire::selfreg::ProtocolObjectId>()
         .ok()?;
-    card.apply_settings(wire::SelfregSettings {
-        enabled: wire::SelfregEnabled::Enabled,
+    card.apply_settings(wire::settings::SelfregSettings {
+        enabled: wire::settings::SelfregEnabled::Enabled,
         hotkey_chain: Some(chain.clone()),
-        hotkeys: wire::HotkeyBindings {
-            reserve: Some(wire::HotkeyBinding {
+        hotkeys: wire::settings::HotkeyBindings {
+            reserve: Some(wire::settings::HotkeyBinding {
                 modifiers: 7,
                 key: b'R',
             }),
-            start: Some(wire::HotkeyBinding {
+            start: Some(wire::settings::HotkeyBinding {
                 modifiers: 7,
                 key: b'S',
             }),
-            immediate: Some(wire::HotkeyBinding {
+            immediate: Some(wire::settings::HotkeyBinding {
                 modifiers: 7,
                 key: b'I',
             }),
-            report: Some(wire::HotkeyBinding {
+            report: Some(wire::settings::HotkeyBinding {
                 modifiers: 7,
                 key: b'P',
             }),
@@ -1244,79 +1250,79 @@ fn fixture_selfreg_settings(
     Some(card)
 }
 
-fn fixture_selfreg_snapshot() -> Result<wire::SelfregSnapshot, serde_json::Error> {
+fn fixture_selfreg_snapshot() -> Result<wire::selfreg::SelfregSnapshot, serde_json::Error> {
     serde_json::from_value(
         serde_json::json!({ "instance_id": "preview", "version": 1, "enabled": true, "focus": [], "policies": [], "pending_count": 2, "logical_day": { "date": "2026-11-30", "start_utc_ms": 0, "end_utc_ms": 86400000 } }),
     )
 }
 
-fn fixture_data_info_response() -> wire::DataInfoResponse {
-    wire::DataInfoResponse {
+fn fixture_data_info_response() -> wire::data::DataInfoResponse {
+    wire::data::DataInfoResponse {
         database_path: r"%LOCALAPPDATA%\Quartz\quartz.db".to_owned(),
         database_bytes: 184 * 1024 * 1024,
         logs_path: r"%LOCALAPPDATA%\Quartz\logs".to_owned(),
         backups_path: r"%LOCALAPPDATA%\Quartz\backups".to_owned(),
         backups: vec![
-            wire::BackupEntry {
+            wire::data::BackupEntry {
                 file_name: "quartz-2026-11-29.db".to_owned(),
                 bytes: 182 * 1024 * 1024,
                 created_utc_ms: 1795942800000,
-                kind: wire::BackupKind::Manual,
+                kind: wire::data::BackupKind::Manual,
             },
-            wire::BackupEntry {
+            wire::data::BackupEntry {
                 file_name: "quartz-2026-11-02-pre-v14.db".to_owned(),
                 bytes: 160 * 1024 * 1024,
                 created_utc_ms: 1793654040000,
-                kind: wire::BackupKind::Migration,
+                kind: wire::data::BackupKind::Migration,
             },
-            wire::BackupEntry {
+            wire::data::BackupEntry {
                 file_name: "quartz-2026-10-25.db".to_owned(),
                 bytes: 118_400_000,
                 created_utc_ms: 1792918800000,
-                kind: wire::BackupKind::Manual,
+                kind: wire::data::BackupKind::Manual,
             },
         ],
     }
 }
 
-fn fixture_core_status_response() -> wire::CoreStatusResponse {
-    wire::CoreStatusResponse {
+fn fixture_core_status_response() -> wire::status::CoreStatusResponse {
+    wire::status::CoreStatusResponse {
         recording: true,
         stop_reason: None,
-        database: wire::DatabaseState::Ok,
+        database: wire::status::DatabaseState::Ok,
         browser_streams: Vec::new(),
         instance_id: wire::InstanceId("preview-core-instance".to_owned()),
         core_version: wire::CoreVersion(env!("CARGO_PKG_VERSION").to_owned()),
     }
 }
 
-fn fixture_browser_hosts_response() -> wire::BrowserHostsStatusResponse {
-    wire::BrowserHostsStatusResponse {
+fn fixture_browser_hosts_response() -> wire::browser_hosts::BrowserHostsStatusResponse {
+    wire::browser_hosts::BrowserHostsStatusResponse {
         hosts: vec![
-            wire::BrowserHostEntry {
-                browser: wire::BrowserKind::Chrome,
-                registration: wire::BrowserHostRegistration::Registered,
-                connected: wire::BrowserHostConnection::Connected,
+            wire::browser_hosts::BrowserHostEntry {
+                browser: wire::browser::BrowserKind::Chrome,
+                registration: wire::browser_hosts::BrowserHostRegistration::Registered,
+                connected: wire::browser_hosts::BrowserHostConnection::Connected,
             },
-            wire::BrowserHostEntry {
-                browser: wire::BrowserKind::Edge,
-                registration: wire::BrowserHostRegistration::Registered,
-                connected: wire::BrowserHostConnection::Disconnected,
+            wire::browser_hosts::BrowserHostEntry {
+                browser: wire::browser::BrowserKind::Edge,
+                registration: wire::browser_hosts::BrowserHostRegistration::Registered,
+                connected: wire::browser_hosts::BrowserHostConnection::Disconnected,
             },
-            wire::BrowserHostEntry {
-                browser: wire::BrowserKind::Firefox,
-                registration: wire::BrowserHostRegistration::NeedsRepair,
-                connected: wire::BrowserHostConnection::Disconnected,
+            wire::browser_hosts::BrowserHostEntry {
+                browser: wire::browser::BrowserKind::Firefox,
+                registration: wire::browser_hosts::BrowserHostRegistration::NeedsRepair,
+                connected: wire::browser_hosts::BrowserHostConnection::Disconnected,
             },
         ],
     }
 }
 
-fn category_ref_dev() -> wire::CategoryRef {
-    wire::CategoryRef::Classified {
-        category: wire::Category {
-            id: wire::CategoryId(1),
-            uuid: wire::CategoryUuid(CAT_DEV_UUID.to_owned()),
+fn category_ref_dev() -> wire::query::CategoryRef {
+    wire::query::CategoryRef::Classified {
+        category: wire::query::Category {
+            id: wire::query::CategoryId(1),
+            uuid: wire::query::CategoryUuid(CAT_DEV_UUID.to_owned()),
             builtin_key: Some(wire::BuiltinCategory::Development),
             name: None,
             color: "cat.8".parse().expect("valid category color"),
@@ -1326,11 +1332,11 @@ fn category_ref_dev() -> wire::CategoryRef {
     }
 }
 
-fn category_ref_learning() -> wire::CategoryRef {
-    wire::CategoryRef::Classified {
-        category: wire::Category {
-            id: wire::CategoryId(2),
-            uuid: wire::CategoryUuid(CAT_LEARN_UUID.to_owned()),
+fn category_ref_learning() -> wire::query::CategoryRef {
+    wire::query::CategoryRef::Classified {
+        category: wire::query::Category {
+            id: wire::query::CategoryId(2),
+            uuid: wire::query::CategoryUuid(CAT_LEARN_UUID.to_owned()),
             builtin_key: Some(wire::BuiltinCategory::Learning),
             name: None,
             color: "cat.1".parse().expect("valid category color"),
@@ -1340,11 +1346,11 @@ fn category_ref_learning() -> wire::CategoryRef {
     }
 }
 
-fn category_ref_entertainment() -> wire::CategoryRef {
-    wire::CategoryRef::Classified {
-        category: wire::Category {
-            id: wire::CategoryId(4),
-            uuid: wire::CategoryUuid(CAT_ENTERTAIN_UUID.into()),
+fn category_ref_entertainment() -> wire::query::CategoryRef {
+    wire::query::CategoryRef::Classified {
+        category: wire::query::Category {
+            id: wire::query::CategoryId(4),
+            uuid: wire::query::CategoryUuid(CAT_ENTERTAIN_UUID.into()),
             builtin_key: Some(wire::BuiltinCategory::Entertainment),
             name: None,
             color: "cat.13".parse().expect("valid category color"),
@@ -1354,10 +1360,10 @@ fn category_ref_entertainment() -> wire::CategoryRef {
     }
 }
 
-fn fixture_categories_response() -> wire::CategoriesListResponse {
-    wire::CategoriesListResponse {
+fn fixture_categories_response() -> wire::categories::CategoriesListResponse {
+    wire::categories::CategoriesListResponse {
         entities: vec![
-            wire::EditableCategory {
+            wire::categories::EditableCategory {
                 uuid: parse_uuid(CAT_DEV_UUID),
                 builtin_key: Some(wire::BuiltinCategory::Development),
                 parent_uuid: None,
@@ -1367,7 +1373,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 sort_order: 0,
                 archived: false,
             },
-            wire::EditableCategory {
+            wire::categories::EditableCategory {
                 uuid: parse_uuid(CAT_LEARN_UUID),
                 builtin_key: Some(wire::BuiltinCategory::Learning),
                 parent_uuid: None,
@@ -1377,7 +1383,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 sort_order: 1,
                 archived: false,
             },
-            wire::EditableCategory {
+            wire::categories::EditableCategory {
                 uuid: parse_uuid(CAT_COMM_UUID),
                 builtin_key: Some(wire::BuiltinCategory::Communication),
                 parent_uuid: None,
@@ -1387,7 +1393,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 sort_order: 2,
                 archived: false,
             },
-            wire::EditableCategory {
+            wire::categories::EditableCategory {
                 uuid: parse_uuid(CAT_ENTERTAIN_UUID),
                 builtin_key: Some(wire::BuiltinCategory::Entertainment),
                 parent_uuid: None,
@@ -1397,7 +1403,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 sort_order: 3,
                 archived: false,
             },
-            wire::EditableCategory {
+            wire::categories::EditableCategory {
                 uuid: parse_uuid(CAT_SYSTEM_UUID),
                 builtin_key: Some(wire::BuiltinCategory::System),
                 parent_uuid: None,
@@ -1407,7 +1413,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 sort_order: 4,
                 archived: false,
             },
-            wire::EditableCategory {
+            wire::categories::EditableCategory {
                 uuid: parse_uuid(CAT_BROWSE_UUID),
                 builtin_key: None,
                 parent_uuid: None,
@@ -1417,7 +1423,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 sort_order: 5,
                 archived: false,
             },
-            wire::EditableCategory {
+            wire::categories::EditableCategory {
                 uuid: parse_uuid(CAT_RESEARCH_UUID),
                 builtin_key: None,
                 parent_uuid: None,
@@ -1427,7 +1433,7 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 sort_order: 6,
                 archived: false,
             },
-            wire::EditableCategory {
+            wire::categories::EditableCategory {
                 uuid: parse_uuid(CAT_ARCHIVED_UUID),
                 builtin_key: None,
                 parent_uuid: None,
@@ -1438,57 +1444,57 @@ fn fixture_categories_response() -> wire::CategoriesListResponse {
                 archived: true,
             },
         ],
-        versions: wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
+        versions: wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
         truncated: false,
     }
 }
 
-fn fixture_rule_tree_responses() -> Vec<wire::RuleSetsTreeResponse> {
-    let versions = wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned());
+fn fixture_rule_tree_responses() -> Vec<wire::rules::RuleSetsTreeResponse> {
+    let versions = wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned());
     vec![
-        wire::RuleSetsTreeResponse {
-            kind: wire::RuleKind::Classification,
+        wire::rules::RuleSetsTreeResponse {
+            kind: wire::rules::RuleKind::Classification,
             effective_version: "cls-eff-1".to_owned(),
             nodes: vec![
-                wire::RuleSetNode {
+                wire::rules::RuleSetNode {
                     key: "builtin.classification".to_owned(),
                     name: "Built-in classification".to_owned(),
                     parent: None,
                     version: 1,
                     enabled: true,
                     sibling_order: 0,
-                    source: wire::RuleSetSource::Builtin,
-                    counts: wire::RuleSetCounts {
+                    source: wire::rules::RuleSetSource::Builtin,
+                    counts: wire::rules::RuleSetCounts {
                         added: 12,
                         overridden: 0,
                         disabled: 0,
                     },
                     warnings: Vec::new(),
                 },
-                wire::RuleSetNode {
+                wire::rules::RuleSetNode {
                     key: PREVIEW_USER_SET_KEY.to_owned(),
                     name: "Study sites".to_owned(),
                     parent: Some("builtin.classification".to_owned()),
                     version: PREVIEW_USER_SET_VERSION,
                     enabled: true,
                     sibling_order: 0,
-                    source: wire::RuleSetSource::User,
-                    counts: wire::RuleSetCounts {
+                    source: wire::rules::RuleSetSource::User,
+                    counts: wire::rules::RuleSetCounts {
                         added: 2,
                         overridden: 1,
                         disabled: 1,
                     },
                     warnings: Vec::new(),
                 },
-                wire::RuleSetNode {
+                wire::rules::RuleSetNode {
                     key: "user.weekend-mode".to_owned(),
                     name: "Weekend mode".to_owned(),
                     parent: Some("builtin.classification".to_owned()),
                     version: 1,
                     enabled: false,
                     sibling_order: 1,
-                    source: wire::RuleSetSource::User,
-                    counts: wire::RuleSetCounts {
+                    source: wire::rules::RuleSetSource::User,
+                    counts: wire::rules::RuleSetCounts {
                         added: 1,
                         overridden: 0,
                         disabled: 1,
@@ -1499,18 +1505,18 @@ fn fixture_rule_tree_responses() -> Vec<wire::RuleSetsTreeResponse> {
             versions: versions.clone(),
             truncated: false,
         },
-        wire::RuleSetsTreeResponse {
-            kind: wire::RuleKind::Extraction,
+        wire::rules::RuleSetsTreeResponse {
+            kind: wire::rules::RuleKind::Extraction,
             effective_version: "ext-eff-1".to_owned(),
-            nodes: vec![wire::RuleSetNode {
+            nodes: vec![wire::rules::RuleSetNode {
                 key: "builtin.extraction".to_owned(),
                 name: "Built-in extraction".to_owned(),
                 parent: None,
                 version: 1,
                 enabled: true,
                 sibling_order: 0,
-                source: wire::RuleSetSource::Builtin,
-                counts: wire::RuleSetCounts {
+                source: wire::rules::RuleSetSource::Builtin,
+                counts: wire::rules::RuleSetCounts {
                     added: 6,
                     overridden: 0,
                     disabled: 0,
@@ -1520,18 +1526,18 @@ fn fixture_rule_tree_responses() -> Vec<wire::RuleSetsTreeResponse> {
             versions: versions.clone(),
             truncated: false,
         },
-        wire::RuleSetsTreeResponse {
-            kind: wire::RuleKind::Privacy,
+        wire::rules::RuleSetsTreeResponse {
+            kind: wire::rules::RuleKind::Privacy,
             effective_version: "prv-eff-1".to_owned(),
-            nodes: vec![wire::RuleSetNode {
+            nodes: vec![wire::rules::RuleSetNode {
                 key: "builtin.privacy".to_owned(),
                 name: "Built-in privacy".to_owned(),
                 parent: None,
                 version: 1,
                 enabled: true,
                 sibling_order: 0,
-                source: wire::RuleSetSource::Builtin,
-                counts: wire::RuleSetCounts {
+                source: wire::rules::RuleSetSource::Builtin,
+                counts: wire::rules::RuleSetCounts {
                     added: 4,
                     overridden: 0,
                     disabled: 0,
@@ -1544,16 +1550,16 @@ fn fixture_rule_tree_responses() -> Vec<wire::RuleSetsTreeResponse> {
     ]
 }
 
-fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
-    let mut response = wire::RuleSetsGetResponse {
+fn fixture_user_set_detail_response() -> wire::rules::RuleSetsGetResponse {
+    let mut response = wire::rules::RuleSetsGetResponse {
         key: PREVIEW_USER_SET_KEY.to_owned(),
         name: "Study sites".to_owned(),
         version: PREVIEW_USER_SET_VERSION,
         parent_version: Some(1),
         entries: vec![
-            wire::RuleSetEntry {
-                entry_kind: wire::RuleEntryKind::Rule,
-                content: wire::RuleEntryContent {
+            wire::rules::RuleSetEntry {
+                entry_kind: wire::rules::RuleEntryKind::Rule,
+                content: wire::rules::RuleEntryContent {
                     id: Some("docs-site".to_owned()),
                     target: None,
                     reason: None,
@@ -1564,8 +1570,8 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                     verified: None,
                     label_key: None,
                     category: Some(parse_uuid(CAT_LEARN_UUID)),
-                    r#match: Some(wire::RuleMatch::All),
-                    when: Some(vec![wire::RuleCondition {
+                    r#match: Some(wire::rules::RuleMatch::All),
+                    when: Some(vec![wire::rules::RuleCondition {
                         field: wire::RuleField::Domain,
                         op: wire::RuleOperator::DomainSuffix,
                         value: "docs.example".to_owned(),
@@ -1577,16 +1583,16 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                     window_title: None,
                     web: None,
                 },
-                provenance: vec![wire::RuleProvenance {
+                provenance: vec![wire::rules::RuleProvenance {
                     key: PREVIEW_USER_SET_KEY.to_owned(),
                     version: PREVIEW_USER_SET_VERSION,
                     id: "docs-site".to_owned(),
                 }],
-                state: wire::RuleEntryState::Effective,
+                state: wire::rules::RuleEntryState::Effective,
             },
-            wire::RuleSetEntry {
-                entry_kind: wire::RuleEntryKind::Override,
-                content: wire::RuleEntryContent {
+            wire::rules::RuleSetEntry {
+                entry_kind: wire::rules::RuleEntryKind::Override,
+                content: wire::rules::RuleEntryContent {
                     id: Some("notes-app".to_owned()),
                     target: Some("builtin.classification/notes-app".into()),
                     reason: None,
@@ -1597,8 +1603,8 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                     verified: None,
                     label_key: None,
                     category: Some(parse_uuid(CAT_LEARN_UUID)),
-                    r#match: Some(wire::RuleMatch::All),
-                    when: Some(vec![wire::RuleCondition {
+                    r#match: Some(wire::rules::RuleMatch::All),
+                    when: Some(vec![wire::rules::RuleCondition {
                         field: wire::RuleField::ExeName,
                         op: wire::RuleOperator::Equals,
                         value: "obsidian.exe".to_owned(),
@@ -1610,16 +1616,16 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                     window_title: None,
                     web: None,
                 },
-                provenance: vec![wire::RuleProvenance {
+                provenance: vec![wire::rules::RuleProvenance {
                     key: PREVIEW_USER_SET_KEY.to_owned(),
                     version: PREVIEW_USER_SET_VERSION,
                     id: "notes-app".to_owned(),
                 }],
-                state: wire::RuleEntryState::Effective,
+                state: wire::rules::RuleEntryState::Effective,
             },
-            wire::RuleSetEntry {
-                entry_kind: wire::RuleEntryKind::Rule,
-                content: wire::RuleEntryContent {
+            wire::rules::RuleSetEntry {
+                entry_kind: wire::rules::RuleEntryKind::Rule,
+                content: wire::rules::RuleEntryContent {
                     id: Some("study-video".into()),
                     target: None,
                     reason: None,
@@ -1630,16 +1636,16 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                     verified: None,
                     label_key: None,
                     category: Some(parse_uuid(CAT_LEARN_UUID)),
-                    r#match: Some(wire::RuleMatch::Any),
+                    r#match: Some(wire::rules::RuleMatch::Any),
                     when: Some(vec![
-                        wire::RuleCondition {
+                        wire::rules::RuleCondition {
                             field: wire::RuleField::Domain,
                             op: wire::RuleOperator::DomainSuffix,
                             value: "coursera.org".to_owned(),
                             case_sensitive: false,
                             negate: false,
                         },
-                        wire::RuleCondition {
+                        wire::rules::RuleCondition {
                             field: wire::RuleField::Domain,
                             op: wire::RuleOperator::DomainSuffix,
                             value: "edx.org".into(),
@@ -1652,33 +1658,33 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                     window_title: None,
                     web: None,
                 },
-                provenance: vec![wire::RuleProvenance {
+                provenance: vec![wire::rules::RuleProvenance {
                     key: PREVIEW_USER_SET_KEY.into(),
                     version: PREVIEW_USER_SET_VERSION,
                     id: "study-video".into(),
                 }],
-                state: wire::RuleEntryState::Effective,
+                state: wire::rules::RuleEntryState::Effective,
             },
         ],
-        versions: wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
+        versions: wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
         truncated: false,
     };
     if let Some(mut disabled) = response.entries.first().cloned() {
-        disabled.entry_kind = wire::RuleEntryKind::Disable;
-        disabled.state = wire::RuleEntryState::Disabled;
+        disabled.entry_kind = wire::rules::RuleEntryKind::Disable;
+        disabled.state = wire::rules::RuleEntryState::Disabled;
         disabled.content.id = None;
         disabled.content.target = Some("builtin.classification/browser-video".into());
         disabled.content.label = Some("Video sites".into());
         disabled.content.priority = Some(40);
         disabled.content.when = Some(vec![
-            wire::RuleCondition {
+            wire::rules::RuleCondition {
                 field: wire::RuleField::Domain,
                 op: wire::RuleOperator::Equals,
                 value: "bilibili.com".into(),
                 case_sensitive: false,
                 negate: false,
             },
-            wire::RuleCondition {
+            wire::rules::RuleCondition {
                 field: wire::RuleField::Domain,
                 op: wire::RuleOperator::Equals,
                 value: "youtube.com".into(),
@@ -1686,9 +1692,9 @@ fn fixture_user_set_detail_response() -> wire::RuleSetsGetResponse {
                 negate: false,
             },
         ]);
-        disabled.content.r#match = Some(wire::RuleMatch::Any);
+        disabled.content.r#match = Some(wire::rules::RuleMatch::Any);
         disabled.content.category = Some(parse_uuid(CAT_ENTERTAIN_UUID));
-        disabled.provenance = vec![wire::RuleProvenance {
+        disabled.provenance = vec![wire::rules::RuleProvenance {
             key: "builtin.classification".into(),
             version: 1,
             id: "browser-video".into(),
@@ -1752,50 +1758,50 @@ when = [
     .to_owned()
 }
 
-fn fixture_rule_preview_response(day_start: i64) -> wire::RulesPreviewResponse {
-    wire::RulesPreviewResponse {
+fn fixture_rule_preview_response(day_start: i64) -> wire::rules::RulesPreviewResponse {
+    wire::rules::RulesPreviewResponse {
         rules: vec![
-            wire::RulePreviewStatistics {
+            wire::rules::RulePreviewStatistics {
                 rule: "user.study-sites/docs-site".to_owned(),
                 matched_count: 41,
                 matched_ms: 30 * MINUTE_MS,
                 effective_ms: 30 * MINUTE_MS,
             },
-            wire::RulePreviewStatistics {
+            wire::rules::RulePreviewStatistics {
                 rule: "user.study-sites/notes-app".to_owned(),
                 matched_count: 12,
                 matched_ms: 20 * MINUTE_MS,
                 effective_ms: 20 * MINUTE_MS,
             },
-            wire::RulePreviewStatistics {
+            wire::rules::RulePreviewStatistics {
                 rule: "user.study-sites/study-video".into(),
                 matched_count: 3,
                 matched_ms: 5 * MINUTE_MS,
                 effective_ms: 5 * MINUTE_MS,
             },
         ],
-        totals: wire::RulePreviewTotals {
-            before: wire::RulePreviewSideTotals {
+        totals: wire::rules::RulePreviewTotals {
+            before: wire::rules::RulePreviewSideTotals {
                 active_ms: 41 * HOUR_MS + 12 * MINUTE_MS,
                 categories: vec![
-                    wire::PreviewCategoryRank {
+                    wire::rules::PreviewCategoryRank {
                         category: category_ref_learning(),
                         active_ms: HOUR_MS,
                     },
-                    wire::PreviewCategoryRank {
+                    wire::rules::PreviewCategoryRank {
                         category: category_ref_entertainment(),
                         active_ms: 3 * HOUR_MS + 10 * MINUTE_MS,
                     },
                 ],
             },
-            after: wire::RulePreviewSideTotals {
+            after: wire::rules::RulePreviewSideTotals {
                 active_ms: 41 * HOUR_MS + 12 * MINUTE_MS,
                 categories: vec![
-                    wire::PreviewCategoryRank {
+                    wire::rules::PreviewCategoryRank {
                         category: category_ref_learning(),
                         active_ms: HOUR_MS + 30 * MINUTE_MS,
                     },
-                    wire::PreviewCategoryRank {
+                    wire::rules::PreviewCategoryRank {
                         category: category_ref_entertainment(),
                         active_ms: 2 * HOUR_MS + 40 * MINUTE_MS,
                     },
@@ -1805,40 +1811,40 @@ fn fixture_rule_preview_response(day_start: i64) -> wire::RulesPreviewResponse {
         document_change_count: 23,
         further_hidden_count: 0,
         samples: vec![
-            wire::RulePreviewSample {
+            wire::rules::RulePreviewSample {
                 start_utc_ms: day_start + 9 * HOUR_MS + 15 * MINUTE_MS,
                 end_utc_ms: day_start + 9 * HOUR_MS + 45 * MINUTE_MS,
-                clock_segment_id: wire::ClockSegmentId(101),
+                clock_segment_id: wire::query::ClockSegmentId(101),
                 rule: "user.study-sites/docs-site".to_owned(),
-                before: wire::RulePreviewOutput::Classification {
-                    category: wire::CategoryRef::Unclassified,
+                before: wire::rules::RulePreviewOutput::Classification {
+                    category: wire::query::CategoryRef::Unclassified,
                 },
-                after: wire::RulePreviewOutput::Classification {
+                after: wire::rules::RulePreviewOutput::Classification {
                     category: category_ref_learning(),
                 },
             },
-            wire::RulePreviewSample {
+            wire::rules::RulePreviewSample {
                 start_utc_ms: day_start + 10 * HOUR_MS + 30 * MINUTE_MS,
                 end_utc_ms: day_start + 10 * HOUR_MS + 50 * MINUTE_MS,
-                clock_segment_id: wire::ClockSegmentId(102),
+                clock_segment_id: wire::query::ClockSegmentId(102),
                 rule: "user.study-sites/notes-app".to_owned(),
-                before: wire::RulePreviewOutput::Classification {
-                    category: wire::CategoryRef::Unclassified,
+                before: wire::rules::RulePreviewOutput::Classification {
+                    category: wire::query::CategoryRef::Unclassified,
                 },
-                after: wire::RulePreviewOutput::Classification {
+                after: wire::rules::RulePreviewOutput::Classification {
                     category: category_ref_dev(),
                 },
             },
-            wire::RulePreviewSample {
+            wire::rules::RulePreviewSample {
                 start_utc_ms: day_start + 14 * HOUR_MS,
                 end_utc_ms: day_start + 14 * HOUR_MS + 15 * MINUTE_MS,
-                clock_segment_id: wire::ClockSegmentId(103),
+                clock_segment_id: wire::query::ClockSegmentId(103),
                 rule: "user.study-sites/private-docs".to_owned(),
-                before: wire::RulePreviewOutput::Extraction {
-                    extraction: wire::TitleExtraction::default(),
+                before: wire::rules::RulePreviewOutput::Extraction {
+                    extraction: wire::query::TitleExtraction::default(),
                 },
-                after: wire::RulePreviewOutput::Extraction {
-                    extraction: wire::TitleExtraction::default(),
+                after: wire::rules::RulePreviewOutput::Extraction {
+                    extraction: wire::query::TitleExtraction::default(),
                 },
             },
         ],
@@ -1846,8 +1852,8 @@ fn fixture_rule_preview_response(day_start: i64) -> wire::RulesPreviewResponse {
     }
 }
 
-fn fixture_unclassified_website_response() -> wire::QueryUnclassifiedResponse {
-    wire::QueryUnclassifiedResponse {
+fn fixture_unclassified_website_response() -> wire::query::QueryUnclassifiedResponse {
+    wire::query::QueryUnclassifiedResponse {
         time_zone: "UTC".to_owned(),
         day_start_offset_min: 0,
         reference_range: None,
@@ -1857,82 +1863,82 @@ fn fixture_unclassified_website_response() -> wire::QueryUnclassifiedResponse {
             ("xn--mnchen-3ya.de", 5),
         ]
         .into_iter()
-        .map(|(domain, minutes)| wire::UnclassifiedItem {
-            entity: wire::WorkEntity::Website {
+        .map(|(domain, minutes)| wire::query::UnclassifiedItem {
+            entity: wire::query::WorkEntity::Website {
                 domain: domain.to_owned(),
             },
             active_ms: minutes * MINUTE_MS,
             sample_ranges: Vec::new(),
         })
         .collect(),
-        versions: wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
+        versions: wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
         truncated: false,
     }
 }
 
-fn fixture_unclassified_response() -> wire::QueryUnclassifiedResponse {
-    wire::QueryUnclassifiedResponse {
+fn fixture_unclassified_response() -> wire::query::QueryUnclassifiedResponse {
+    wire::query::QueryUnclassifiedResponse {
         time_zone: "UTC".to_owned(),
         day_start_offset_min: 0,
         reference_range: None,
         items: vec![
-            wire::UnclassifiedItem {
-                entity: wire::WorkEntity::App {
-                    id: wire::ApplicationId(21),
+            wire::query::UnclassifiedItem {
+                entity: wire::query::WorkEntity::App {
+                    id: wire::query::ApplicationId(21),
                     exe_name: Some("notion.exe".to_owned()),
                     display_name: "Notion".to_owned(),
                 },
                 active_ms: 80 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
-            wire::UnclassifiedItem {
-                entity: wire::WorkEntity::App {
-                    id: wire::ApplicationId(22),
+            wire::query::UnclassifiedItem {
+                entity: wire::query::WorkEntity::App {
+                    id: wire::query::ApplicationId(22),
                     exe_name: Some("figma.exe".to_owned()),
                     display_name: "Figma".to_owned(),
                 },
                 active_ms: 55 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
-            wire::UnclassifiedItem {
-                entity: wire::WorkEntity::App {
-                    id: wire::ApplicationId(23),
+            wire::query::UnclassifiedItem {
+                entity: wire::query::WorkEntity::App {
+                    id: wire::query::ApplicationId(23),
                     exe_name: Some("PotPlayerMini64.exe".to_owned()),
                     display_name: "PotPlayer".to_owned(),
                 },
                 active_ms: 40 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
-            wire::UnclassifiedItem {
-                entity: wire::WorkEntity::App {
-                    id: wire::ApplicationId(24),
+            wire::query::UnclassifiedItem {
+                entity: wire::query::WorkEntity::App {
+                    id: wire::query::ApplicationId(24),
                     exe_name: None,
                     display_name: String::new(),
                 },
                 active_ms: 5 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
-            wire::UnclassifiedItem {
-                entity: wire::WorkEntity::App {
-                    id: wire::ApplicationId(25),
+            wire::query::UnclassifiedItem {
+                entity: wire::query::WorkEntity::App {
+                    id: wire::query::ApplicationId(25),
                     exe_name: Some("7zFM.exe".to_owned()),
                     display_name: "7-Zip".to_owned(),
                 },
                 active_ms: 6 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
-            wire::UnclassifiedItem {
-                entity: wire::WorkEntity::App {
-                    id: wire::ApplicationId(26),
+            wire::query::UnclassifiedItem {
+                entity: wire::query::WorkEntity::App {
+                    id: wire::query::ApplicationId(26),
                     exe_name: None,
                     display_name: String::new(),
                 },
                 active_ms: 4 * MINUTE_MS,
                 sample_ranges: Vec::new(),
             },
-            wire::UnclassifiedItem {
-                entity: wire::WorkEntity::App {
-                    id: wire::ApplicationId(27),
+            wire::query::UnclassifiedItem {
+                entity: wire::query::WorkEntity::App {
+                    id: wire::query::ApplicationId(27),
                     exe_name: None,
                     display_name: String::new(),
                 },
@@ -1940,16 +1946,16 @@ fn fixture_unclassified_response() -> wire::QueryUnclassifiedResponse {
                 sample_ranges: Vec::new(),
             },
         ],
-        versions: wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
+        versions: wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
         truncated: false,
     }
 }
 
-fn fixture_annotations_response(day_start: i64) -> wire::QueryAnnotationsResponse {
+fn fixture_annotations_response(day_start: i64) -> wire::annotations::QueryAnnotationsResponse {
     let items = [
         (
             ANNO_1_UUID,
-            wire::AnnotationKind::OfflineActivity,
+            wire::annotations::AnnotationKind::OfflineActivity,
             12 * 60 + 8,
             12 * 60 + 52,
             Some(CAT_COMM_UUID),
@@ -1958,7 +1964,7 @@ fn fixture_annotations_response(day_start: i64) -> wire::QueryAnnotationsRespons
         ),
         (
             ANNO_2_UUID,
-            wire::AnnotationKind::CategoryOverride,
+            wire::annotations::AnnotationKind::CategoryOverride,
             12 * 60 + 52,
             13 * 60 + 20,
             Some(CAT_LEARN_UUID),
@@ -1967,7 +1973,7 @@ fn fixture_annotations_response(day_start: i64) -> wire::QueryAnnotationsRespons
         ),
         (
             ANNO_3_UUID,
-            wire::AnnotationKind::Note,
+            wire::annotations::AnnotationKind::Note,
             16 * 60 + 27,
             16 * 60 + 37,
             None,
@@ -1975,16 +1981,16 @@ fn fixture_annotations_response(day_start: i64) -> wire::QueryAnnotationsRespons
             None,
         ),
     ];
-    wire::QueryAnnotationsResponse {
+    wire::annotations::QueryAnnotationsResponse {
         entities: items
             .into_iter()
-            .map(
-                |(uuid, kind, start, end, category, label, note)| wire::SavedAnnotation {
-                    uuid: wire::AnnotationId(parse_uuid(uuid)),
+            .map(|(uuid, kind, start, end, category, label, note)| {
+                wire::annotations::SavedAnnotation {
+                    uuid: wire::annotations::AnnotationId(parse_uuid(uuid)),
                     kind,
                     start_utc_ms: day_start + start * MINUTE_MS,
                     end_utc_ms: day_start + end * MINUTE_MS,
-                    category: category.map(|uuid| wire::AnnotationCategory::Uuid {
+                    category: category.map(|uuid| wire::annotations::AnnotationCategory::Uuid {
                         uuid: parse_uuid(uuid),
                     }),
                     label_preset: None,
@@ -1992,36 +1998,36 @@ fn fixture_annotations_response(day_start: i64) -> wire::QueryAnnotationsRespons
                     note: note.map(str::to_owned),
                     created_utc_ms: day_start + end * MINUTE_MS,
                     updated_utc_ms: day_start + end * MINUTE_MS,
-                },
-            )
+                }
+            })
             .collect(),
-        versions: wire::QueryVersions("preview-annotations-v1".into()),
+        versions: wire::query::QueryVersions("preview-annotations-v1".into()),
         truncated: false,
     }
 }
 
-fn sample_live_apps() -> [wire::ApplicationRef; 4] {
+fn sample_live_apps() -> [wire::query::ApplicationRef; 4] {
     [
-        wire::ApplicationRef {
-            id: wire::ApplicationId(1),
+        wire::query::ApplicationRef {
+            id: wire::query::ApplicationId(1),
             exe_name: Some("code.exe".to_owned()),
             display_name: "Visual Studio Code".to_owned(),
             aumid: None,
         },
-        wire::ApplicationRef {
-            id: wire::ApplicationId(2),
+        wire::query::ApplicationRef {
+            id: wire::query::ApplicationId(2),
             exe_name: Some("msedge.exe".to_owned()),
             display_name: "Microsoft Edge".to_owned(),
             aumid: None,
         },
-        wire::ApplicationRef {
-            id: wire::ApplicationId(3),
+        wire::query::ApplicationRef {
+            id: wire::query::ApplicationId(3),
             exe_name: Some("Feishu.exe".to_owned()),
             display_name: "飞书".to_owned(),
             aumid: None,
         },
-        wire::ApplicationRef {
-            id: wire::ApplicationId(4),
+        wire::query::ApplicationRef {
+            id: wire::query::ApplicationId(4),
             exe_name: Some("WindowsTerminal.exe".to_owned()),
             display_name: "Windows Terminal".to_owned(),
             aumid: None,
@@ -2033,7 +2039,7 @@ fn sample_live_day() -> Day {
     sample_live_day_with_websites(Vec::new())
 }
 
-fn sample_live_day_with_websites(websites: Vec<wire::WebsiteRank>) -> Day {
+fn sample_live_day_with_websites(websites: Vec<wire::query::WebsiteRank>) -> Day {
     use crate::model::RankingKind;
     let day = crate::sample::SampleDay::new().day;
     let apps = today_rankings(&day, RankingKind::Apps).expect("Today app ranks");
@@ -2058,30 +2064,30 @@ fn sample_live_day_with_websites(websites: Vec<wire::WebsiteRank>) -> Day {
 }
 
 #[cfg(test)]
-fn fixture_preview_websites() -> Vec<wire::WebsiteRank> {
+fn fixture_preview_websites() -> Vec<wire::query::WebsiteRank> {
     vec![
-        wire::WebsiteRank {
+        wire::query::WebsiteRank {
             domain: "github.com".to_owned(),
             active_ms: 48 * MINUTE_MS,
         },
-        wire::WebsiteRank {
+        wire::query::WebsiteRank {
             domain: "docs.rs".to_owned(),
             active_ms: 32 * MINUTE_MS,
         },
-        wire::WebsiteRank {
+        wire::query::WebsiteRank {
             domain: "developer.mozilla.org".to_owned(),
             active_ms: 18 * MINUTE_MS,
         },
-        wire::WebsiteRank {
+        wire::query::WebsiteRank {
             domain: "xn--mnchen-3ya.de".to_owned(),
             active_ms: 11 * MINUTE_MS,
         },
-        wire::WebsiteRank {
-            domain: wire::INTERNAL_BROWSER_DOMAIN.to_owned(),
+        wire::query::WebsiteRank {
+            domain: wire::browser::INTERNAL_BROWSER_DOMAIN.to_owned(),
             active_ms: 4 * MINUTE_MS,
         },
-        wire::WebsiteRank {
-            domain: wire::LOCAL_FILE_BROWSER_DOMAIN.to_owned(),
+        wire::query::WebsiteRank {
+            domain: wire::browser::LOCAL_FILE_BROWSER_DOMAIN.to_owned(),
             active_ms: 2 * MINUTE_MS,
         },
     ]
@@ -2107,9 +2113,9 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
         .into_iter()
         .enumerate()
         .map(|(index, minutes)| {
-            let days_ago = i64::try_from(wire::ENTITY_DETAIL_DAYS - 1 - index)
+            let days_ago = i64::try_from(wire::query::ENTITY_DETAIL_DAYS - 1 - index)
                 .expect("entity detail day offset fits");
-            wire::EntityDailyDuration {
+            wire::query::EntityDailyDuration {
                 local_date: date
                     .checked_sub(jiff::Span::new().days(days_ago))
                     .expect("sample date minus days fits"),
@@ -2119,17 +2125,17 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
         .collect();
     let detail_data = DetailData {
         request: request.clone(),
-        intervals: vec![wire::TimelineSegment {
+        intervals: vec![wire::query::TimelineSegment {
             domain: segment.domain.clone(),
             extraction: None,
             document_ref: None,
             start_utc_ms: range.start,
             end_utc_ms: range.end,
             duration_ms: range.end - range.start,
-            clock_segment_id: Some(wire::ClockSegmentId(7)),
-            activity: wire::Activity::Active,
+            clock_segment_id: Some(wire::query::ClockSegmentId(7)),
+            activity: wire::query::Activity::Active,
             category: category_ref_dev(),
-            category_source: wire::CategorySource::Rule {
+            category_source: wire::query::CategorySource::Rule {
                 rule: "builtin.classification/github@1"
                     .parse()
                     .expect("preview rule identity"),
@@ -2142,11 +2148,11 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
             entity: EntityKey::App(app_id),
             daily,
             titles: vec![
-                wire::EntityTitleDuration {
+                wire::query::EntityTitleDuration {
                     title: segment.title.clone(),
                     duration_ms: range.end - range.start,
                 },
-                wire::EntityTitleDuration {
+                wire::query::EntityTitleDuration {
                     title: "docs.rs".to_owned(),
                     duration_ms: 12 * MINUTE_MS,
                 },
@@ -2168,23 +2174,26 @@ fn fixture_selected_segment_details(day: &Day) -> OpenDetails {
     }
 }
 
-fn fixture_week_range_response(week_start: wire::LocalDate) -> wire::QueryRangeResponse {
-    let cat = |id: i64,
-               uuid: &str,
-               builtin_key: Option<wire::BuiltinCategory>,
-               name: Option<&str>,
-               color: &str,
-               tendency: wire::CategoryTendency| wire::CategoryRef::Classified {
-        category: wire::Category {
-            id: wire::CategoryId(id),
-            uuid: wire::CategoryUuid(uuid.to_owned()),
-            builtin_key,
-            name: name.map(str::to_owned),
-            color: color.parse().expect("valid category color"),
-            tendency,
-        }
-        .into(),
-    };
+fn fixture_week_range_response(
+    week_start: wire::topic::LocalDate,
+) -> wire::query::QueryRangeResponse {
+    let cat =
+        |id: i64,
+         uuid: &str,
+         builtin_key: Option<wire::BuiltinCategory>,
+         name: Option<&str>,
+         color: &str,
+         tendency: wire::CategoryTendency| wire::query::CategoryRef::Classified {
+            category: wire::query::Category {
+                id: wire::query::CategoryId(id),
+                uuid: wire::query::CategoryUuid(uuid.to_owned()),
+                builtin_key,
+                name: name.map(str::to_owned),
+                color: color.parse().expect("valid category color"),
+                tendency,
+            }
+            .into(),
+        };
     let dev = cat(
         1,
         CAT_DEV_UUID,
@@ -2226,7 +2235,7 @@ fn fixture_week_range_response(week_start: wire::LocalDate) -> wire::QueryRangeR
         wire::CategoryTendency::Neutral,
     );
 
-    let bucket = |offset_days: i64, entries: Vec<(wire::CategoryRef, i64)>| {
+    let bucket = |offset_days: i64, entries: Vec<(wire::query::CategoryRef, i64)>| {
         let start_date = week_start
             .checked_add(jiff::ToSpan::days(offset_days))
             .expect("fixture week day");
@@ -2234,13 +2243,15 @@ fn fixture_week_range_response(week_start: wire::LocalDate) -> wire::QueryRangeR
         let active_ms: i64 = entries.iter().map(|(_, ms)| *ms).sum();
         let groups = entries
             .into_iter()
-            .map(|(category, ms)| wire::RangeGroup {
-                dimension: wire::RangeDimension::Category,
-                entity: wire::RangeEntity::Category(wire::CategoryEntity::Category { category }),
+            .map(|(category, ms)| wire::query::RangeGroup {
+                dimension: wire::query::RangeDimension::Category,
+                entity: wire::query::RangeEntity::Category(wire::query::CategoryEntity::Category {
+                    category,
+                }),
                 active_ms: ms,
             })
             .collect();
-        wire::RangeSummaryBucket {
+        wire::query::RangeSummaryBucket {
             start_date,
             end_date,
             active_ms,
@@ -2254,7 +2265,7 @@ fn fixture_week_range_response(week_start: wire::LocalDate) -> wire::QueryRangeR
         comm,
         entertain,
         browse,
-        wire::CategoryRef::Unclassified,
+        wire::query::CategoryRef::Unclassified,
     ];
     let hours = [
         [442, 0, 162, 67, 50, 24],
@@ -2281,12 +2292,12 @@ fn fixture_week_range_response(week_start: wire::LocalDate) -> wire::QueryRangeR
         })
         .collect();
 
-    wire::QueryRangeResponse {
+    wire::query::QueryRangeResponse {
         time_zone: "Asia/Shanghai".to_owned(),
         day_start_offset_min: 240,
         reference_range: None,
         buckets,
-        versions: wire::QueryVersions("preview-week-v1".to_owned()),
+        versions: wire::query::QueryVersions("preview-week-v1".to_owned()),
         truncated: false,
     }
 }
@@ -2309,11 +2320,11 @@ mod tests {
             request,
             range,
             generation,
-        } = queue.set_group_by(wire::UnclassifiedGroupBy::Website, sample_day_date())
+        } = queue.set_group_by(wire::query::UnclassifiedGroupBy::Website, sample_day_date())
         else {
             panic!("website grouping queries");
         };
-        assert_eq!(request.group_by, wire::UnclassifiedGroupBy::Website);
+        assert_eq!(request.group_by, wire::query::UnclassifiedGroupBy::Website);
         queue.apply_loaded(
             generation,
             range,
@@ -2331,7 +2342,7 @@ mod tests {
             };
             assert!(!matches!(
                 domain.as_str(),
-                wire::INTERNAL_BROWSER_DOMAIN | wire::LOCAL_FILE_BROWSER_DOMAIN
+                wire::browser::INTERNAL_BROWSER_DOMAIN | wire::browser::LOCAL_FILE_BROWSER_DOMAIN
             ));
             let prefill = row.prefill.as_ref().expect("website rule prefill");
             assert_eq!(prefill.conditions.len(), 1);
@@ -2382,13 +2393,13 @@ mod tests {
             detail
                 .entries
                 .iter()
-                .any(|entry| entry.entry_kind == wire::RuleEntryKind::Override)
+                .any(|entry| entry.entry_kind == wire::rules::RuleEntryKind::Override)
         );
         assert!(
             detail
                 .entries
                 .iter()
-                .any(|entry| entry.state == wire::RuleEntryState::Disabled)
+                .any(|entry| entry.state == wire::rules::RuleEntryState::Disabled)
         );
 
         let catalog = page.categories().expect("categories loaded");
@@ -2414,7 +2425,7 @@ mod tests {
         let mut invalid_editor = RuleEditor::new();
         let RuleEditorEffect::ExportText { generation, .. } = invalid_editor.open_edit(
             PREVIEW_USER_SET_KEY.to_owned(),
-            wire::RuleKind::Classification,
+            wire::rules::RuleKind::Classification,
             PREVIEW_USER_SET_VERSION,
         ) else {
             panic!("open_edit");
@@ -2424,9 +2435,9 @@ mod tests {
             ..
         } = invalid_editor.apply_export_loaded(
             generation,
-            Ok(wire::RulesTextExportResponse {
+            Ok(wire::rules::RulesTextExportResponse {
                 text: fixture_rule_editor_invalid_text(),
-                versions: wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
+                versions: wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
             }),
         )
         else {
@@ -2434,12 +2445,12 @@ mod tests {
         };
         invalid_editor.apply_validation_finished(
             val_gen,
-            Ok(wire::RulesTextValidateResponse {
+            Ok(wire::rules::RulesTextValidateResponse {
                 valid: false,
-                diagnostics: vec![wire::RuleDiagnostic {
+                diagnostics: vec![wire::rules::RuleDiagnostic {
                     code: "E-RULE-FIELD".to_owned(),
                     path: "rule[0].when[0].field".to_owned(),
-                    location: Some(wire::RuleDiagnosticLocation {
+                    location: Some(wire::rules::RuleDiagnosticLocation {
                         line: 14,
                         column: 13,
                     }),
@@ -2459,7 +2470,7 @@ mod tests {
         let mut preview_editor = RuleEditor::new();
         let RuleEditorEffect::ExportText { generation, .. } = preview_editor.open_edit(
             PREVIEW_USER_SET_KEY.to_owned(),
-            wire::RuleKind::Classification,
+            wire::rules::RuleKind::Classification,
             PREVIEW_USER_SET_VERSION,
         ) else {
             panic!("open_edit");
@@ -2469,9 +2480,9 @@ mod tests {
             ..
         } = preview_editor.apply_export_loaded(
             generation,
-            Ok(wire::RulesTextExportResponse {
+            Ok(wire::rules::RulesTextExportResponse {
                 text: fixture_rule_editor_valid_text(),
-                versions: wire::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
+                versions: wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
             }),
         )
         else {
@@ -2479,7 +2490,7 @@ mod tests {
         };
         preview_editor.apply_validation_finished(
             val_gen,
-            Ok(wire::RulesTextValidateResponse {
+            Ok(wire::rules::RulesTextValidateResponse {
                 valid: true,
                 diagnostics: Vec::new(),
                 truncated: false,
@@ -2507,8 +2518,8 @@ mod tests {
         assert!(!preview.totals.after.categories.is_empty());
         assert!(preview.samples.iter().any(|sample| matches!(
             &sample.after,
-            wire::RulePreviewOutput::Extraction { extraction }
-                if extraction == &wire::TitleExtraction::default()
+            wire::rules::RulePreviewOutput::Extraction { extraction }
+                if extraction == &wire::query::TitleExtraction::default()
         )));
 
         // Paste import targeting replace existing.
@@ -2534,7 +2545,7 @@ mod tests {
             panic!("open unclassified");
         };
         queue.apply_loaded(generation, range, Ok(fixture_unclassified_response()));
-        assert_eq!(queue.group_by(), wire::UnclassifiedGroupBy::App);
+        assert_eq!(queue.group_by(), wire::query::UnclassifiedGroupBy::App);
         let LoadState::Ready(list) = queue.state() else {
             panic!("unclassified ready");
         };
@@ -2631,7 +2642,7 @@ mod tests {
         let lunch = list
             .items
             .iter()
-            .find(|item| item.kind == wire::AnnotationKind::OfflineActivity)
+            .find(|item| item.kind == wire::annotations::AnnotationKind::OfflineActivity)
             .expect("offline activity");
         assert_eq!(
             ctx.format_endpoint_hm(lunch.range.start, crate::model::EndpointRole::Start),
@@ -2780,7 +2791,7 @@ mod tests {
             );
             let values = card.values.expect("settings");
             assert!(
-                wire::HotkeyAction::ALL
+                wire::settings::HotkeyAction::ALL
                     .into_iter()
                     .all(|action| values.hotkeys.binding(action).is_some())
             );
@@ -2838,9 +2849,9 @@ mod tests {
         assert_eq!(
             browsers,
             [
-                wire::BrowserKind::Chrome,
-                wire::BrowserKind::Edge,
-                wire::BrowserKind::Firefox
+                wire::browser::BrowserKind::Chrome,
+                wire::browser::BrowserKind::Edge,
+                wire::browser::BrowserKind::Firefox
             ]
         );
     }

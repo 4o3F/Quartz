@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ErrorKind, Hello, HelloRole, Role, Topic};
+use crate::{ErrorKind, Hello, HelloRole, Role, topic::Topic};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use strum::VariantArray;
@@ -417,15 +417,15 @@ fn new_error_codes_round_trip_without_disclosing_source_state() {
         serde_json::to_value(ErrorKind::SignalRejected).expect("rejected"),
         json!({"code":"signal_rejected"})
     );
-    let update = round_trip::<crate::SettingsSetRequest>(
+    let update = round_trip::<crate::settings::SettingsSetRequest>(
         json!({"selfreg":{"enabled":true},"future_setting":1}),
     );
     assert_eq!(
         update.selfreg.expect("update").enabled,
-        Some(crate::SelfregEnabled::Enabled)
+        Some(crate::settings::SelfregEnabled::Enabled)
     );
     for value in [json!({"selfreg":null}), json!({"selfreg":{"enabled":null}})] {
-        assert!(serde_json::from_value::<crate::SettingsSetRequest>(value).is_err());
+        assert!(serde_json::from_value::<crate::settings::SettingsSetRequest>(value).is_err());
     }
 }
 

@@ -5,7 +5,7 @@ use quartz_domain::{
     calendar::DayStartOffset,
     capture::{SchedulerKind, UtcInstant},
 };
-use quartz_protocol::{
+use quartz_protocol::settings::{
     FirstDayOfWeekSetting, HourCycleSetting, PrewarmEnabled, PrewarmOnBattery, PrewarmSettings,
     ResidentEnabled, ResidentSettings, SettingsSetRequest, TitleRetention, UiLanguageSetting,
     UiSettings,
@@ -136,11 +136,15 @@ impl Settings<'_> {
         Ok(self.get(SettingKey::SelfregEnabled)?.unwrap_or(true))
     }
 
-    fn selfreg(&mut self) -> Result<quartz_protocol::SelfregSettings, AccessSettingError> {
-        Ok(quartz_protocol::SelfregSettings {
+    fn selfreg(
+        &mut self,
+    ) -> Result<quartz_protocol::settings::SelfregSettings, AccessSettingError> {
+        Ok(quartz_protocol::settings::SelfregSettings {
             enabled: self.selfreg_enabled()?.into(),
             hotkey_chain: self
-                .get::<Option<quartz_protocol::ProtocolObjectId>>(SettingKey::SelfregHotkeyChain)?
+                .get::<Option<quartz_protocol::selfreg::ProtocolObjectId>>(
+                    SettingKey::SelfregHotkeyChain,
+                )?
                 .flatten(),
             hotkeys: self.get(SettingKey::SelfregHotkeys)?.unwrap_or_default(),
             hotkey_status: Vec::new(),
@@ -148,7 +152,7 @@ impl Settings<'_> {
     }
     fn update_selfreg(
         &mut self,
-        update: &quartz_protocol::SelfregUpdate,
+        update: &quartz_protocol::settings::SelfregUpdate,
     ) -> Result<(), AccessSettingError> {
         if let Some(value) = update.enabled {
             self.put(SettingKey::SelfregEnabled, &bool::from(value))?;
@@ -418,7 +422,7 @@ impl Store {
     }
     pub(crate) fn selfreg_settings(
         &mut self,
-    ) -> Result<quartz_protocol::SelfregSettings, AccessSettingError> {
+    ) -> Result<quartz_protocol::settings::SelfregSettings, AccessSettingError> {
         Settings::new(&mut self.writer).selfreg()
     }
     pub(crate) fn update_settings(
@@ -694,7 +698,7 @@ mod tests {
     }
     #[test]
     fn prewarm_settings_persist_defaults_partial_updates_and_metadata_versions() {
-        use quartz_protocol::PrewarmUpdate;
+        use quartz_protocol::settings::PrewarmUpdate;
         let directory = tempfile::tempdir().expect("isolated prewarm settings");
         let data = DataDirectory::new(directory.path());
         let mut store = Store::open(&data).expect("store");
@@ -775,7 +779,7 @@ mod tests {
             .put_metadata_version(i64::MAX)
             .expect("exhaust metadata version");
         let result = store.update_ui_settings(SettingsSetRequest {
-            prewarm: Some(quartz_protocol::PrewarmUpdate {
+            prewarm: Some(quartz_protocol::settings::PrewarmUpdate {
                 enabled: Some(PrewarmEnabled::Disabled),
                 ..Default::default()
             }),
@@ -800,7 +804,7 @@ mod tests {
             .metadata_version()
             .expect("version");
         let request = SettingsSetRequest {
-            resident: Some(quartz_protocol::ResidentUpdate {
+            resident: Some(quartz_protocol::settings::ResidentUpdate {
                 enabled: Some(ResidentEnabled::Disabled),
             }),
             ..Default::default()
@@ -892,7 +896,7 @@ mod tests {
         let id = "10000000-0000-0000-0000-000000000001";
         assert_eq!(
             store.selfreg_settings().expect("defaults"),
-            quartz_protocol::SelfregSettings::default()
+            quartz_protocol::settings::SelfregSettings::default()
         );
         let request = serde_json::from_value(serde_json::json!({
             "selfreg": {
@@ -913,7 +917,10 @@ mod tests {
         assert_eq!(settings.hotkey_chain.expect("chain").to_string(), id);
         assert!(settings.hotkeys.reserve.is_none());
         assert_eq!(settings.hotkeys.start.expect("start").key, 112);
-        assert_eq!(settings.enabled, quartz_protocol::SelfregEnabled::Enabled);
+        assert_eq!(
+            settings.enabled,
+            quartz_protocol::settings::SelfregEnabled::Enabled
+        );
         store
             .update_settings(
                 serde_json::from_value(

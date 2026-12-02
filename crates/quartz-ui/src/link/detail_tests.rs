@@ -5,18 +5,13 @@ use crate::{
     model::live_details::LiveDetails,
 };
 use quartz_i18n::Language;
-use quartz_protocol::{
-    self as wire, ApplicationId, ApplicationRef, CategoryRef, CategorySource, DetailEntity,
-    EntityClassificationRule, EntityDailyDuration, QueryEntityDetailRequest,
-    QueryEntityDetailResponse, QuerySegmentDetailRequest, QuerySegmentDetailResponse,
-    QueryVersions, TimelineSegment,
-};
+use quartz_protocol::{self as wire, query::{ApplicationId, ApplicationRef, CategoryRef, CategorySource, DetailEntity, EntityClassificationRule, EntityDailyDuration, QueryEntityDetailRequest, QueryEntityDetailResponse, QuerySegmentDetailRequest, QuerySegmentDetailResponse, QueryVersions, TimelineSegment}};
 
 const QUIET_PERIOD: Duration = Duration::from_millis(25);
 struct DetailHarness {
     ui: Harness,
     core: Core,
-    date: wire::LocalDate,
+    date: wire::topic::LocalDate,
 }
 impl DetailHarness {
     async fn start() -> Self {
@@ -47,9 +42,9 @@ impl DetailHarness {
     }
     fn category() -> CategoryRef {
         CategoryRef::Classified {
-            category: wire::Category {
-                id: wire::CategoryId(7),
-                uuid: wire::CategoryUuid("builtin-development".into()),
+            category: wire::query::Category {
+                id: wire::query::CategoryId(7),
+                uuid: wire::query::CategoryUuid("builtin-development".into()),
                 builtin_key: Some(wire::BuiltinCategory::Development),
                 name: None,
                 color: "cat.8".parse().expect("valid category color"),
@@ -76,8 +71,8 @@ impl DetailHarness {
             start_utc_ms: start,
             end_utc_ms: start + 100,
             duration_ms: 75,
-            clock_segment_id: Some(wire::ClockSegmentId(1)),
-            activity: wire::Activity::Active,
+            clock_segment_id: Some(wire::query::ClockSegmentId(1)),
+            activity: wire::query::Activity::Active,
             category: Self::category(),
             category_source: source,
             app: Some(ApplicationRef {
@@ -86,7 +81,7 @@ impl DetailHarness {
                 display_name: "Editor".into(),
                 aumid: None,
             }),
-            window_instance: Some(wire::WindowInstanceRef::from_stored_id(
+            window_instance: Some(wire::query::WindowInstanceRef::from_stored_id(
                 wire::facts::WindowInstanceId(33),
             )),
             title: Some("retained title".into()),
@@ -96,12 +91,12 @@ impl DetailHarness {
         let query: QueryEntityDetailRequest =
             serde_json::from_value(request.body.clone()).expect("entity parameters");
         assert_eq!(query.local_date, self.date);
-        let daily = (0..wire::ENTITY_DETAIL_DAYS)
+        let daily = (0..wire::query::ENTITY_DETAIL_DAYS)
             .map(|index| EntityDailyDuration {
                 local_date: self
                     .date
                     .checked_sub(jiff::Span::new().days(
-                        i64::try_from(wire::ENTITY_DETAIL_DAYS - index - 1).expect("seven days"),
+                        i64::try_from(wire::query::ENTITY_DETAIL_DAYS - index - 1).expect("seven days"),
                     ))
                     .expect("history date"),
                 active_ms: 1000,
@@ -149,7 +144,7 @@ impl DetailHarness {
 async fn single_response_intervals_and_entity_rules_map_labels_and_absent_titles() {
     let mut harness = DetailHarness::start().await;
     let generation = DetailGeneration::default().next();
-    let instance = wire::WindowInstanceRef::from_stored_id(wire::facts::WindowInstanceId(33));
+    let instance = wire::query::WindowInstanceRef::from_stored_id(wire::facts::WindowInstanceId(33));
     harness
         .select(
             DetailTarget::Segment {
@@ -165,7 +160,7 @@ async fn single_response_intervals_and_entity_rules_map_labels_and_absent_titles
         serde_json::from_value(query.body.clone()).expect("segment parameters");
     assert_eq!(parameters.app, Some(ApplicationId(3)));
     assert_eq!(parameters.window_instance, Some(instance));
-    let annotation = wire::AnnotationId(
+    let annotation = wire::annotations::AnnotationId(
         "abcdef00-0000-4000-8000-000000000001"
             .parse()
             .expect("annotation UUID"),
@@ -219,7 +214,7 @@ async fn single_response_intervals_and_entity_rules_map_labels_and_absent_titles
     assert_eq!(formatter.detail_source(&last.source), "未分类");
     assert_eq!(formatter.category_name(&last.category.name), "未分类");
     let entity = mapped.entity.expect("app detail");
-    assert_eq!(entity.daily.len(), wire::ENTITY_DETAIL_DAYS);
+    assert_eq!(entity.daily.len(), wire::query::ENTITY_DETAIL_DAYS);
     assert!(entity.titles.is_empty());
     assert_eq!(entity.rules.len(), 2);
     assert_eq!(
@@ -295,7 +290,7 @@ async fn day_events_refresh_the_open_panel_once_while_a_load_is_in_flight() {
             .core
             .event(
                 Topic::Day(date),
-                serde_json::to_value(wire::DayChanged {
+                serde_json::to_value(wire::query::DayChanged {
                     date,
                     versions: QueryVersions("changed".into()),
                 })
@@ -408,7 +403,7 @@ async fn closing_cancels_loading_and_older_intents_cannot_replace_a_newer_select
         .core
         .event(
             Topic::Day(harness.date),
-            serde_json::to_value(wire::DayChanged {
+            serde_json::to_value(wire::query::DayChanged {
                 date: harness.date,
                 versions: QueryVersions("after-close".into()),
             })
@@ -464,12 +459,12 @@ async fn busy_detail_is_a_typed_failure_until_an_explicit_retry() {
 #[tokio::test]
 async fn document_selection_requests_document_entity_detail_and_drops_late_previous_response() {
     let mut harness = DetailHarness::start().await;
-    let reference_range = wire::ReferenceRange {
+    let reference_range = wire::query::ReferenceRange {
         start_utc_ms: 0,
         end_utc_ms: 86_400_000,
     };
-    let doc_old = wire::DocumentRef::from_encoded("doc:old".into());
-    let doc_new = wire::DocumentRef::from_encoded("doc:new".into());
+    let doc_old = wire::query::DocumentRef::from_encoded("doc:old".into());
+    let doc_new = wire::query::DocumentRef::from_encoded("doc:new".into());
     let old = DetailGeneration::default().next();
     harness
         .select(

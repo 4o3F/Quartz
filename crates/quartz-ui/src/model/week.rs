@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use jiff::{ToSpan as _, civil::Weekday};
-use quartz_protocol::{self as wire, LocalDate};
+use quartz_protocol::{self as wire, topic::LocalDate};
 use snafu::Snafu;
 
 use crate::{
@@ -30,17 +30,17 @@ const CHART_SCALE_STEPS_HOURS: [u64; 8] = [1, 2, 4, 6, 8, 10, 12, 16];
 /// Default y-axis ceiling when the week has no recorded activity.
 const DEFAULT_EMPTY_SCALE_HOURS: u64 = 2;
 
-/// Converts a protocol [`wire::Weekday`] into a `jiff` [`Weekday`].
+/// Converts a protocol [`wire::state::Weekday`] into a `jiff` [`Weekday`].
 #[must_use]
-pub(crate) const fn weekday_from_protocol(weekday: wire::Weekday) -> Weekday {
+pub(crate) const fn weekday_from_protocol(weekday: wire::state::Weekday) -> Weekday {
     match weekday {
-        wire::Weekday::Monday => Weekday::Monday,
-        wire::Weekday::Tuesday => Weekday::Tuesday,
-        wire::Weekday::Wednesday => Weekday::Wednesday,
-        wire::Weekday::Thursday => Weekday::Thursday,
-        wire::Weekday::Friday => Weekday::Friday,
-        wire::Weekday::Saturday => Weekday::Saturday,
-        wire::Weekday::Sunday => Weekday::Sunday,
+        wire::state::Weekday::Monday => Weekday::Monday,
+        wire::state::Weekday::Tuesday => Weekday::Tuesday,
+        wire::state::Weekday::Wednesday => Weekday::Wednesday,
+        wire::state::Weekday::Thursday => Weekday::Thursday,
+        wire::state::Weekday::Friday => Weekday::Friday,
+        wire::state::Weekday::Saturday => Weekday::Saturday,
+        wire::state::Weekday::Sunday => Weekday::Sunday,
     }
 }
 
@@ -89,13 +89,13 @@ pub(crate) fn week_query_range(
 pub(crate) fn build_week_range_request(
     week_start: LocalDate,
     today: LocalDate,
-) -> Option<wire::QueryRangeRequest> {
+) -> Option<wire::query::QueryRangeRequest> {
     let (start_date, end_date) = week_query_range(week_start, today)?;
-    Some(wire::QueryRangeRequest {
+    Some(wire::query::QueryRangeRequest {
         start_date,
         end_date,
-        bucket: wire::RangeBucket::Day,
-        dimensions: vec![wire::RangeDimension::Category],
+        bucket: wire::query::RangeBucket::Day,
+        dimensions: vec![wire::query::RangeDimension::Category],
     })
 }
 
@@ -137,7 +137,7 @@ pub(crate) enum BuildWeekError {
 /// Stable ordering key for categories observed across the week.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum WeekCategoryKey {
-    Classified(wire::CategoryId),
+    Classified(wire::query::CategoryId),
     Unclassified,
 }
 
@@ -234,7 +234,7 @@ impl WeekData {
     pub(crate) fn from_protocol(
         week_start: LocalDate,
         today: LocalDate,
-        response: wire::QueryRangeResponse,
+        response: wire::query::QueryRangeResponse,
         catalog: Option<&CategoryCatalog>,
     ) -> Result<Self, BuildWeekError> {
         let week_end_exclusive = week_start
@@ -289,13 +289,14 @@ impl WeekData {
             let mut per_cat: BTreeMap<WeekCategoryKey, Duration> = BTreeMap::new();
 
             for group in bucket.groups {
-                if group.dimension != wire::RangeDimension::Category {
+                if group.dimension != wire::query::RangeDimension::Category {
                     continue;
                 }
                 let group_ms = u64::try_from(group.active_ms)
                     .map_err(|_| BuildWeekError::NegativeGroupDuration)?;
-                let wire::RangeEntity::Category(wire::CategoryEntity::Category { category }) =
-                    group.entity
+                let wire::query::RangeEntity::Category(wire::query::CategoryEntity::Category {
+                    category,
+                }) = group.entity
                 else {
                     continue;
                 };
@@ -457,12 +458,12 @@ struct ResolvedCategoryInfo {
 }
 
 fn resolve_category(
-    category_ref: &wire::CategoryRef,
+    category_ref: &wire::query::CategoryRef,
     catalog: Option<&CategoryCatalog>,
     catalog_positions: &BTreeMap<wire::Uuid, usize>,
 ) -> Result<(WeekCategoryKey, ResolvedCategoryInfo), BuildWeekError> {
     match category_ref {
-        wire::CategoryRef::Unclassified => Ok((
+        wire::query::CategoryRef::Unclassified => Ok((
             WeekCategoryKey::Unclassified,
             ResolvedCategoryInfo {
                 name: CategoryName::Uncategorized,
@@ -471,7 +472,7 @@ fn resolve_category(
                 catalog_order: None,
             },
         )),
-        wire::CategoryRef::Classified { category } => {
+        wire::query::CategoryRef::Classified { category } => {
             let key = WeekCategoryKey::Classified(category.id);
             if let Ok(uuid) = category.uuid.0.parse::<wire::Uuid>()
                 && let Some(item) = catalog.and_then(|catalog| catalog.find(&uuid))
@@ -556,7 +557,7 @@ pub(crate) enum WeekLoadState {
 pub(crate) enum WeekEffect {
     None,
     Query {
-        request: wire::QueryRangeRequest,
+        request: wire::query::QueryRangeRequest,
         week_start: LocalDate,
         today: LocalDate,
         generation: WeekGeneration,
@@ -860,7 +861,7 @@ impl WeekPage {
         generation: WeekGeneration,
         week_start: LocalDate,
         today: LocalDate,
-        result: Result<wire::QueryRangeResponse, LoadDataError>,
+        result: Result<wire::query::QueryRangeResponse, LoadDataError>,
         catalog: Option<&CategoryCatalog>,
     ) -> WeekEffect {
         if !self.generation.accepts(generation) {
@@ -958,11 +959,11 @@ mod tests {
         name: Option<&str>,
         color: &str,
         tendency: wire::CategoryTendency,
-    ) -> wire::CategoryRef {
-        wire::CategoryRef::Classified {
-            category: wire::Category {
-                id: wire::CategoryId(id),
-                uuid: wire::CategoryUuid(uuid.to_owned()),
+    ) -> wire::query::CategoryRef {
+        wire::query::CategoryRef::Classified {
+            category: wire::query::Category {
+                id: wire::query::CategoryId(id),
+                uuid: wire::query::CategoryUuid(uuid.to_owned()),
                 builtin_key: builtin,
                 name: name.map(str::to_owned),
                 color: color.parse().expect("valid category color"),
@@ -972,10 +973,12 @@ mod tests {
         }
     }
 
-    fn cat_group(category: wire::CategoryRef, active_ms: i64) -> wire::RangeGroup {
-        wire::RangeGroup {
-            dimension: wire::RangeDimension::Category,
-            entity: wire::RangeEntity::Category(wire::CategoryEntity::Category { category }),
+    fn cat_group(category: wire::query::CategoryRef, active_ms: i64) -> wire::query::RangeGroup {
+        wire::query::RangeGroup {
+            dimension: wire::query::RangeDimension::Category,
+            entity: wire::query::RangeEntity::Category(wire::query::CategoryEntity::Category {
+                category,
+            }),
             active_ms,
         }
     }
@@ -983,9 +986,9 @@ mod tests {
     fn day_bucket(
         start: LocalDate,
         active_ms: i64,
-        groups: Vec<wire::RangeGroup>,
-    ) -> wire::RangeSummaryBucket {
-        wire::RangeSummaryBucket {
+        groups: Vec<wire::query::RangeGroup>,
+    ) -> wire::query::RangeSummaryBucket {
+        wire::query::RangeSummaryBucket {
             start_date: start,
             end_date: start.tomorrow().expect("next day"),
             active_ms,
@@ -993,13 +996,15 @@ mod tests {
         }
     }
 
-    fn range_response(buckets: Vec<wire::RangeSummaryBucket>) -> wire::QueryRangeResponse {
-        wire::QueryRangeResponse {
+    fn range_response(
+        buckets: Vec<wire::query::RangeSummaryBucket>,
+    ) -> wire::query::QueryRangeResponse {
+        wire::query::QueryRangeResponse {
             time_zone: "Asia/Shanghai".to_owned(),
             day_start_offset_min: 240,
             reference_range: None,
             buckets,
-            versions: wire::QueryVersions("v1".to_owned()),
+            versions: wire::query::QueryVersions("v1".to_owned()),
             truncated: false,
         }
     }
@@ -1011,7 +1016,7 @@ mod tests {
                       color: &str,
                       tendency: wire::CategoryTendency,
                       archived: bool,
-                      sort_order: i64| wire::EditableCategory {
+                      sort_order: i64| wire::categories::EditableCategory {
             uuid: uuid.parse().expect("uuid"),
             parent_uuid: None,
             builtin_key: builtin,
@@ -1021,7 +1026,7 @@ mod tests {
             archived,
             sort_order,
         };
-        CategoryCatalog::from_protocol(wire::CategoriesListResponse {
+        CategoryCatalog::from_protocol(wire::categories::CategoriesListResponse {
             entities: vec![
                 entity(
                     LEARN_UUID,
@@ -1060,7 +1065,7 @@ mod tests {
                     4,
                 ),
             ],
-            versions: wire::QueryVersions("cats-v1".to_owned()),
+            versions: wire::query::QueryVersions("cats-v1".to_owned()),
             truncated: false,
         })
         .expect("sample catalog")
@@ -1123,7 +1128,7 @@ mod tests {
                 4_200_000,
                 vec![
                     cat_group(learn.clone(), 3_600_000),
-                    cat_group(wire::CategoryRef::Unclassified, 600_000),
+                    cat_group(wire::query::CategoryRef::Unclassified, 600_000),
                 ],
             ),
         ]);
@@ -1191,7 +1196,7 @@ mod tests {
                 vec![
                     cat_group(dev, 6_000_000),
                     cat_group(entertain, 2_500_000),
-                    cat_group(wire::CategoryRef::Unclassified, 1_500_000),
+                    cat_group(wire::query::CategoryRef::Unclassified, 1_500_000),
                 ],
             ),
             // Zero-activity day must have NO points (None), not 0%.
@@ -1200,7 +1205,7 @@ mod tests {
             day_bucket(
                 date("2026-11-18"),
                 1_800_000,
-                vec![cat_group(wire::CategoryRef::Unclassified, 1_800_000)],
+                vec![cat_group(wire::query::CategoryRef::Unclassified, 1_800_000)],
             ),
         ]);
 
@@ -1248,7 +1253,7 @@ mod tests {
             Some(date("2026-11-21"))
         );
         assert_eq!(
-            weekday_from_protocol(wire::Weekday::Sunday),
+            weekday_from_protocol(wire::state::Weekday::Sunday),
             Weekday::Sunday
         );
 
@@ -1256,8 +1261,11 @@ mod tests {
         let clamped = build_week_range_request(date("2026-11-22"), thursday).expect("clamped");
         assert_eq!(clamped.start_date, date("2026-11-22"));
         assert_eq!(clamped.end_date, date("2026-11-27"));
-        assert_eq!(clamped.bucket, wire::RangeBucket::Day);
-        assert_eq!(clamped.dimensions, vec![wire::RangeDimension::Category]);
+        assert_eq!(clamped.bucket, wire::query::RangeBucket::Day);
+        assert_eq!(
+            clamped.dimensions,
+            vec![wire::query::RangeDimension::Category]
+        );
 
         // Past week (Nov 15..Nov 21) is unclamped -> full 7-day half-open [Nov 15, Nov 22).
         let past = build_week_range_request(date("2026-11-15"), thursday).expect("past");

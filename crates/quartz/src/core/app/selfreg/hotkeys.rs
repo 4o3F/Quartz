@@ -3,7 +3,7 @@ use quartz_domain::selfreg::{
     ctdp,
     signal::{Evidence, RequestId, Signal, SignalKind, SignalSource},
 };
-use quartz_protocol::{HotkeyAction, ProtocolObjectId};
+use quartz_protocol::{selfreg::ProtocolObjectId, settings::HotkeyAction};
 #[derive(Debug, Clone)]
 pub(crate) struct HotkeyRequest {
     pub action: HotkeyAction,

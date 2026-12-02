@@ -103,7 +103,7 @@ impl QueryRunner {
         store: &mut Store,
         command: QueryCommand,
         registry: &crate::rules::registry::RegistryShell,
-        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::Weekday, ()>,
+        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
     ) -> Result<(), RunQueryError> {
         if command.reply_is_closed() {
             return Ok(());

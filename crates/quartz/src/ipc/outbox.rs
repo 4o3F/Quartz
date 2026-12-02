@@ -2,8 +2,8 @@
 
 use futures_util::SinkExt;
 use quartz_protocol::{
-    ControlBody, Envelope, Event, EventSeq, Progress, Response, StateSnapshot, Topic, encode_json,
-    frame_codec,
+    ControlBody, Envelope, Event, EventSeq, Progress, Response, encode_json, frame_codec,
+    state::StateSnapshot, topic::Topic,
 };
 use std::{
     collections::BTreeMap,
@@ -100,11 +100,11 @@ enum OutboxLife {
 
 #[derive(Debug, Clone, Default)]
 struct LatestEvents {
-    selfreg: Option<Arc<quartz_protocol::SelfregSnapshot>>,
+    selfreg: Option<Arc<quartz_protocol::selfreg::SelfregSnapshot>>,
     selfreg_next: Option<tokio::time::Instant>,
     state: Option<StateSnapshot>,
-    days: BTreeMap<quartz_protocol::LocalDate, quartz_protocol::DayChanged>,
-    day_clocks: BTreeMap<quartz_protocol::LocalDate, Option<tokio::time::Instant>>,
+    days: BTreeMap<quartz_protocol::topic::LocalDate, quartz_protocol::query::DayChanged>,
+    day_clocks: BTreeMap<quartz_protocol::topic::LocalDate, Option<tokio::time::Instant>>,
 }
 
 /// FIFO mailbox entries own their byte reservations before enqueueing.
@@ -240,7 +240,7 @@ impl OutboxHandle {
             Topic::Control => {}
         });
     }
-    pub(crate) fn selfreg(&self, snapshot: Arc<quartz_protocol::SelfregSnapshot>) {
+    pub(crate) fn selfreg(&self, snapshot: Arc<quartz_protocol::selfreg::SelfregSnapshot>) {
         self.latest
             .send_modify(|latest| latest.selfreg = Some(snapshot));
     }
@@ -248,7 +248,7 @@ impl OutboxHandle {
         self.latest
             .send_modify(|latest| latest.state = Some(snapshot));
     }
-    pub(crate) fn day(&self, changed: quartz_protocol::DayChanged) {
+    pub(crate) fn day(&self, changed: quartz_protocol::query::DayChanged) {
         self.latest.send_modify(|latest| {
             latest.day_clocks.entry(changed.date).or_default();
             latest.days.insert(changed.date, changed);
@@ -555,9 +555,9 @@ mod tests {
         let (write, read) = tokio::io::duplex(4096);
         let writer = OutboxTask::spawn(write);
         let date = "2025-01-02".parse().expect("date");
-        let changed = quartz_protocol::DayChanged {
+        let changed = quartz_protocol::query::DayChanged {
             date,
-            versions: quartz_protocol::QueryVersions("initial".into()),
+            versions: quartz_protocol::query::QueryVersions("initial".into()),
         };
         let mut reader = tokio_util::codec::FramedRead::new(read, frame_codec());
         writer.handle.day(changed.clone());
@@ -740,9 +740,9 @@ mod tests {
             };
             let completed = tokio::time::Instant::now();
             let mut latest = snapshot;
-            latest.stop_reason = Some(quartz_protocol::StopReason::Locked);
+            latest.stop_reason = Some(quartz_protocol::status::StopReason::Locked);
             writer.handle.state(latest.clone());
-            latest.stop_reason = Some(quartz_protocol::StopReason::Paused);
+            latest.stop_reason = Some(quartz_protocol::status::StopReason::Paused);
             writer.handle.state(latest.clone());
             assert!(
                 tokio::time::timeout(STATE_PUSH_INTERVAL / 2, reader.next())
@@ -772,7 +772,7 @@ mod tests {
     #[test]
     fn delayed_day_writes_keep_latest_versions_and_throttle_each_date_independently() {
         use futures_util::StreamExt;
-        use quartz_protocol::{DayChanged, QueryVersions};
+        use quartz_protocol::query::{DayChanged, QueryVersions};
         use tokio_util::codec::FramedRead;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()

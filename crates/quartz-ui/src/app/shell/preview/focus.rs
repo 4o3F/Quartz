@@ -21,7 +21,7 @@ impl AppShell {
         self.selfreg_view.preview = Some(focus);
         self.selfreg_view.display_at = 75_780_000;
         self.selfreg_view.preview_task_at = (focus == Focus::Cards).then_some(76_620_000);
-        self.selfreg_view.loaded_version = Some(wire::SelfregVersion(1));
+        self.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
         self.selfreg_view.instance = Some(wire::InstanceId("preview".into()));
         if let Ok(chains) = fixture_focus_chains(
             self.formatter,
@@ -69,7 +69,8 @@ impl AppShell {
             }
             Focus::ChainForm | Focus::ChainFormError | Focus::Leave => {
                 if let Some(chain) = self.selfreg.chains.first()
-                    && let wire::FocusDefinitionView::Chain { definition } = &chain.definition
+                    && let wire::selfreg::FocusDefinitionView::Chain { definition } =
+                        &chain.definition
                     && let (Ok(id), Ok(reservation_id)) = (
                         "00000000-0000-4000-8000-000000000090".parse(),
                         "00000000-0000-4000-8000-000000000091".parse(),
@@ -128,7 +129,7 @@ impl AppShell {
             evidence::Loaded {
                 state: chain,
                 pending,
-                version: wire::SelfregVersion(1),
+                version: wire::selfreg::SelfregVersion(1),
                 evidence: evidence::Evidence {
                     application: Some("Microsoft Edge".into()),
                     domain: Some("bilibili.com".into()),
@@ -148,9 +149,9 @@ impl AppShell {
             },
             id,
         );
-        ready.summary = Some(wire::FocusEventSummary {
+        ready.summary = Some(wire::selfreg::FocusEventSummary {
             task_elapsed_minute: Some(31),
-            trigger: Some(wire::FocusEventTrigger::Domain {
+            trigger: Some(wire::selfreg::FocusEventTrigger::Domain {
                 host: "bilibili.com".into(),
             }),
             observed_ms: Some(135_000),
@@ -169,8 +170,10 @@ impl AppShell {
         if matches!(state, Ruling::Preview | Ruling::Expired) {
             ready.machine = true;
             ready.continuous = "20".into();
-            ready.model.set_machine_scope(wire::PrecedentScope::Title);
-            ready.model.set_caps(Some(wire::PrecedentCaps {
+            ready
+                .model
+                .set_machine_scope(wire::selfreg::PrecedentScope::Title);
+            ready.model.set_caps(Some(wire::selfreg::PrecedentCaps {
                 continuous_ms: std::num::NonZeroU64::new(1_200_000),
                 cumulative_ms: None,
             }));
@@ -233,7 +236,7 @@ fn fixture_focus_chains(
     formatter: Formatter,
     at: i64,
     cards: bool,
-) -> Result<Vec<wire::FocusObjectState>, serde_json::Error> {
+) -> Result<Vec<wire::selfreg::FocusObjectState>, serde_json::Error> {
     let mut chains = Vec::new();
     for (index, name, marker, node, generation, duration) in [
         (
@@ -275,12 +278,12 @@ fn fixture_focus_chains(
         form.arities = if index == 1 { "3,3" } else { "" }.into();
         if index == 2 {
             form.task = TaskMode::Open;
-            form.observability = wire::FocusObservability::OffComputer;
+            form.observability = wire::selfreg::FocusObservability::OffComputer;
         }
         let definition = form.definition().map_err(|_| {
             <serde_json::Error as serde::de::Error>::custom("focus fixture definition")
         })?;
-        let mut state: wire::FocusObjectState = serde_json::from_value(
+        let mut state: wire::selfreg::FocusObjectState = serde_json::from_value(
             serde_json::json!({ "definition":{"kind":"chain","definition":definition},"generation":generation,"node_number":node,"phase":{"kind":"ready"},"archived":false,"pending":[],"precedents":[],"hierarchy":[],"history_complete":true }),
         )?;
         if index == 1 {
@@ -334,8 +337,8 @@ fn fixture_focus_chains(
         }
     }
     chains.sort_by_key(|s| match &s.definition {
-        wire::FocusDefinitionView::Chain { definition } => definition.id.to_string(),
-        wire::FocusDefinitionView::Reservation { .. } => "z".into(),
+        wire::selfreg::FocusDefinitionView::Chain { definition } => definition.id.to_string(),
+        wire::selfreg::FocusDefinitionView::Reservation { .. } => "z".into(),
     });
     if cards && let Some(mut pending) = chains.get(1).cloned() {
         pending.pending = serde_json::from_value(
@@ -360,15 +363,15 @@ impl AppShell {
         };
         self.selfreg_view.tab = Tab::Policies;
         self.selfreg_view.policy_preview_state = Some(state);
-        self.selfreg_view.loaded_version = Some(wire::SelfregVersion(1));
+        self.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
         self.selfreg_view.instance = Some(wire::InstanceId("preview".into()));
         self.selfreg.chains.clear();
-        let Ok(today) = serde_json::from_value::<wire::SelfregLogicalDayView>(
+        let Ok(today) = serde_json::from_value::<wire::selfreg::SelfregLogicalDayView>(
             serde_json::json!({"date":"2026-11-16","start_utc_ms":86400000,"end_utc_ms":172800000}),
         ) else {
             return;
         };
-        let Ok(yesterday) = serde_json::from_value::<wire::SelfregLogicalDayView>(
+        let Ok(yesterday) = serde_json::from_value::<wire::selfreg::SelfregLogicalDayView>(
             serde_json::json!({"date":"2026-11-15","start_utc_ms":0,"end_utc_ms":86400000}),
         ) else {
             return;
@@ -398,7 +401,7 @@ impl AppShell {
             p.strength = 2;
             p.latest_satisfied = true;
             if state == Policy::Frozen {
-                p.frozen_ranges.push(wire::PolicyFrozenRange {
+                p.frozen_ranges.push(wire::selfreg::PolicyFrozenRange {
                     generation: p.generation,
                     from: "2026-11-16".into(),
                     until: "2026-11-20".into(),
@@ -421,12 +424,12 @@ impl AppShell {
                     .insert(group.definition.id.clone());
             }
         }
-        self.selfreg_view.policies.version = wire::SelfregVersion(1);
+        self.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
         self.selfreg_view.policies.lit_today =
             !matches!(state, Policy::NotLit | Policy::Empty | Policy::GroupCreate);
         self.selfreg_view.policies.library = policies.clone();
         if let Some(policy) = self.selfreg_view.policies.library.last_mut() {
-            policy.definition.evaluation = wire::PolicyEvaluationModeView::Manual;
+            policy.definition.evaluation = wire::selfreg::PolicyEvaluationModeView::Manual;
         }
         if !matches!(state, Policy::Empty | Policy::GroupCreate) {
             self.selfreg_view.policies.rows = policies
@@ -434,7 +437,7 @@ impl AppShell {
                 .filter(|policy| policy.lit)
                 .take(3)
                 .enumerate()
-                .map(|(index, p)| wire::PolicyTreeRow {
+                .map(|(index, p)| wire::selfreg::PolicyTreeRow {
                     policy: p.clone(),
                     depth: u32::try_from(index).unwrap_or(0),
                 })
@@ -442,25 +445,25 @@ impl AppShell {
         }
         self.selfreg_view.parent = policies.first().map(|p| p.definition.id.clone());
         self.selfreg_view.tree_selected = self.selfreg_view.parent.clone();
-        let suggestions: Vec<wire::PolicySuggestion> = policies.iter().skip(2).filter_map(|p| serde_json::from_value(serde_json::json!({"policy":p.definition.id,"configuration_version":1,"check":null,"logical_day":today,"result":if p.internalized_days==7 {"satisfied"} else {"unknown"},"evidence":{"first_fact":null,"last_fact":null,"duration_ms":0,"active_time":null},"unknown":if p.internalized_days==3 {vec!["missing"]} else {vec![]}})).ok()).collect();
+        let suggestions: Vec<wire::selfreg::PolicySuggestion> = policies.iter().skip(2).filter_map(|p| serde_json::from_value(serde_json::json!({"policy":p.definition.id,"configuration_version":1,"check":null,"logical_day":today,"result":if p.internalized_days==7 {"satisfied"} else {"unknown"},"evidence":{"first_fact":null,"last_fact":null,"duration_ms":0,"active_time":null},"unknown":if p.internalized_days==3 {vec!["missing"]} else {vec![]}})).ok()).collect();
         self.selfreg_view.policies.suggestions = suggestions;
-        self.selfreg.review = Some(wire::PolicyReviewResponse {
+        self.selfreg.review = Some(wire::selfreg::PolicyReviewResponse {
             logical_day: yesterday,
             policies: policies
                 .iter()
                 .enumerate()
-                .map(|(index, p)| wire::PolicyReviewEntry {
+                .map(|(index, p)| wire::selfreg::PolicyReviewEntry {
                     strength_reset: false,
                     policy: p.clone(),
                     result: if index == 1 {
-                        wire::PolicyCheckResult::Satisfied
+                        wire::selfreg::PolicyCheckResult::Satisfied
                     } else {
-                        wire::PolicyCheckResult::Unknown
+                        wire::selfreg::PolicyCheckResult::Unknown
                     },
                     suggestions: vec![],
                 })
                 .collect(),
-            version: wire::SelfregVersion(1),
+            version: wire::selfreg::SelfregVersion(1),
             history_complete: true,
         });
         match state {
@@ -472,9 +475,9 @@ impl AppShell {
                     self.selfreg_view.settlement_results.insert(
                         p.definition.id.clone(),
                         if p.internalized_days == 3 {
-                            wire::PolicyCheckResult::Unknown
+                            wire::selfreg::PolicyCheckResult::Unknown
                         } else {
-                            wire::PolicyCheckResult::Satisfied
+                            wire::selfreg::PolicyCheckResult::Satisfied
                         },
                     );
                 }
@@ -502,14 +505,14 @@ impl AppShell {
                         Some(PolicyPanel::Extinguish(p.definition.id.clone()));
                     self.selfreg_view.policies.accept_preview(
                         p.definition.id.clone(),
-                        wire::PolicyPreviewExtinguishResponse {
-                            token: wire::SelfregPreviewToken("preview".into()),
+                        wire::selfreg::PolicyPreviewExtinguishResponse {
+                            token: wire::selfreg::SelfregPreviewToken("preview".into()),
                             policies: policies
                                 .iter()
                                 .take(3)
                                 .map(|p| p.definition.id.clone())
                                 .collect(),
-                            version: wire::SelfregVersion(1),
+                            version: wire::selfreg::SelfregVersion(1),
                         },
                         selfreg::now(),
                     );
@@ -521,15 +524,15 @@ impl AppShell {
                         Some(PolicyPanel::Extinguish(p.definition.id.clone()));
                     self.selfreg_view.policies.accept_preview(
                         p.definition.id.clone(),
-                        wire::PolicyPreviewExtinguishResponse {
-                            token: wire::SelfregPreviewToken("preview".into()),
+                        wire::selfreg::PolicyPreviewExtinguishResponse {
+                            token: wire::selfreg::SelfregPreviewToken("preview".into()),
                             policies: policies
                                 .iter()
                                 .skip(1)
                                 .take(2)
                                 .map(|p| p.definition.id.clone())
                                 .collect(),
-                            version: wire::SelfregVersion(1),
+                            version: wire::selfreg::SelfregVersion(1),
                         },
                         selfreg::now()
                             - if state == Policy::ExtinguishExpired {
@@ -565,7 +568,7 @@ impl AppShell {
 
 fn fixture_policy_states(
     formatter: Formatter,
-) -> Result<Vec<wire::PolicyState>, serde_json::Error> {
+) -> Result<Vec<wire::selfreg::PolicyState>, serde_json::Error> {
     let fixtures = [
         (
             Msg::SamplePolicyBedtime,
@@ -600,7 +603,7 @@ fn fixture_policy_states(
         } else {
             serde_json::json!({"kind":"manual"})
         };
-        let policy = serde_json::from_value::<wire::PolicyState>(
+        let policy = serde_json::from_value::<wire::selfreg::PolicyState>(
             serde_json::json!({"definition":{"version":1,"id":id,"name":formatter.text(name),"description":formatter.text(description),"kind":kind,"evaluation":evaluation},"configuration_version":1,"generation":1,"parent":if index > 0 && index < 3 { Some(format!("00000000-0000-4000-8000-{:012}",index+100)) } else {None},"lit":index<3,"archived":false,"internalized_days":days}),
         );
         let policy = policy?;
@@ -612,7 +615,7 @@ fn fixture_policy_states(
 fn fixture_group_policies(
     formatter: Formatter,
     state: crate::app::preview::PolicyPreviewState,
-) -> Result<Vec<wire::PolicyState>, serde_json::Error> {
+) -> Result<Vec<wire::selfreg::PolicyState>, serde_json::Error> {
     use crate::app::preview::PolicyPreviewState as Policy;
     let mut policies = fixture_policy_states(formatter)?;
     let mut members: Vec<_> = policies.drain(..3).collect();
@@ -627,7 +630,7 @@ fn fixture_group_policies(
     {
         member.definition.name = formatter.text(name);
         member.definition.description.clear();
-        member.definition.evaluation = wire::PolicyEvaluationModeView::Manual;
+        member.definition.evaluation = wire::selfreg::PolicyEvaluationModeView::Manual;
         member.parent = None;
         member.lit = state != Policy::GroupCreate;
         member.failed = state != Policy::GroupCreate
@@ -638,7 +641,7 @@ fn fixture_group_policies(
         members.extend(policies);
         return Ok(members);
     }
-    let mut group: wire::PolicyState = serde_json::from_value(serde_json::json!({
+    let mut group: wire::selfreg::PolicyState = serde_json::from_value(serde_json::json!({
         "definition": { "version":1, "id":"00000000-0000-4000-8000-000000000105", "name":formatter.text(Msg::SamplePolicyGroupEveningRoutine), "description":"", "kind":"active", "evaluation":{"kind":"manual"}},
         "configuration_version":1, "generation":1, "parent":null, "lit":true, "archived":false, "internalized_days":41
     }))?;
@@ -649,7 +652,7 @@ fn fixture_group_policies(
         child.parent = Some(group.definition.id.clone());
         child.lit = true;
     }
-    group.group = Some(wire::PolicyGroupView {
+    group.group = Some(wire::selfreg::PolicyGroupView {
         tolerance: 1,
         members,
     });
@@ -733,7 +736,7 @@ mod tests {
             assert_eq!(shower.parent.as_ref(), Some(&root.definition.id));
             assert_eq!(video.parent.as_ref(), Some(&shower.definition.id));
             assert!(!reading.lit);
-            let wire::PolicyEvaluationModeView::AutomaticSuggestion { check } =
+            let wire::selfreg::PolicyEvaluationModeView::AutomaticSuggestion { check } =
                 &video.definition.evaluation
             else {
                 panic!("automatic suggestion fixture");
@@ -773,7 +776,7 @@ mod tests {
             let names = chains
                 .iter()
                 .filter_map(|s| match &s.definition {
-                    wire::FocusDefinitionView::Chain { definition } => {
+                    wire::selfreg::FocusDefinitionView::Chain { definition } => {
                         Some((definition.name.as_str(), s.node_number))
                     }
                     _ => None,
@@ -788,7 +791,9 @@ mod tests {
                     assert_eq!(&pending.target.object, selfreg::object_id(state));
                     assert_eq!(pending.target.generation, state.generation);
                 }
-                if let wire::FocusDefinitionView::Reservation { definition } = &state.definition {
+                if let wire::selfreg::FocusDefinitionView::Reservation { definition } =
+                    &state.definition
+                {
                     assert!(
                         chains
                             .iter()
@@ -809,17 +814,17 @@ mod tests {
         assert!(
             chains
                 .iter()
-                .any(|s| matches!(s.phase, wire::FocusPhase::Running { .. }))
+                .any(|s| matches!(s.phase, wire::selfreg::FocusPhase::Running { .. }))
         );
         assert!(
             chains
                 .iter()
-                .any(|s| matches!(s.phase, wire::FocusPhase::Waiting { .. }))
+                .any(|s| matches!(s.phase, wire::selfreg::FocusPhase::Waiting { .. }))
         );
         assert!(chains.iter().any(|s| matches!(
             s.definition,
-            wire::FocusDefinitionView::Chain { .. }
-        ) && matches!(s.phase, wire::FocusPhase::Ready)
+            wire::selfreg::FocusDefinitionView::Chain { .. }
+        ) && matches!(s.phase, wire::selfreg::FocusPhase::Ready)
             && s.pending.is_empty()));
         assert_eq!(chains.iter().map(|s| s.pending.len()).sum::<usize>(), 1);
     }

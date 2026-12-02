@@ -3,7 +3,10 @@
 use super::{RunQueryError, details::EntityCalendar, input::QueryRange};
 use crate::store::versions::{QuerySettings, StoredVersions, UtcDays, VersionKey, VersionSource};
 use quartz_domain::rules::registry::SnapshotHashes;
-use quartz_protocol::{DayChanged, LocalDate, QueryVersions};
+use quartz_protocol::{
+    query::{DayChanged, QueryVersions},
+    topic::LocalDate,
+};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 

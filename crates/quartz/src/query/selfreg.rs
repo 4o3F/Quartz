@@ -250,7 +250,7 @@ fn matches(
     facts: &SegmentFacts,
 ) -> Match {
     let mut fields = facts.preview_fields(segment, rules);
-    if let quartz_protocol::CategoryRef::Classified { category } = facts.category(segment) {
+    if let quartz_protocol::query::CategoryRef::Classified { category } = facts.category(segment) {
         fields
             .text
             .insert(Field::Category, NfcText::new(&category.uuid.0));

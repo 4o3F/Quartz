@@ -40,7 +40,7 @@ impl AppShell {
             cx.notify();
         }
     }
-    fn settlement_policies(&self) -> Vec<&wire::PolicyState> {
+    fn settlement_policies(&self) -> Vec<&wire::selfreg::PolicyState> {
         let roots: Vec<_> = if let Some(review) = &self.selfreg.review {
             review
                 .policies
@@ -95,20 +95,20 @@ impl AppShell {
             let Some(uuid) = selfreg::request_uuid() else {
                 return;
             };
-            requests.push(wire::PolicySettleRequest {
+            requests.push(wire::selfreg::PolicySettleRequest {
                 request_uuid: uuid,
                 expected_version: snapshot.version,
                 object,
                 logical_day: selfreg::day(day),
                 result,
-                confirmation: wire::UserConfirmation::Confirmed,
+                confirmation: wire::selfreg::UserConfirmation::Confirmed,
                 history_choice: None,
                 timing: if self.policy_early() {
-                    wire::PolicySettlementTiming::ManualEarly
+                    wire::selfreg::PolicySettlementTiming::ManualEarly
                 } else {
-                    wire::PolicySettlementTiming::CompletedDay
+                    wire::selfreg::PolicySettlementTiming::CompletedDay
                 },
-                unmet_action: wire::PolicyUnmetAction::Keep,
+                unmet_action: wire::selfreg::PolicyUnmetAction::Keep,
                 preview_token: None,
             });
         }
@@ -123,20 +123,20 @@ impl AppShell {
             let Some(uuid) = selfreg::request_uuid() else {
                 return;
             };
-            requests.push(wire::PolicySettleRequest {
+            requests.push(wire::selfreg::PolicySettleRequest {
                 request_uuid: uuid,
                 expected_version: snapshot.version,
                 object: policy.definition.id.clone(),
                 logical_day: selfreg::day(day),
-                result: wire::PolicyCheckResult::Satisfied,
-                confirmation: wire::UserConfirmation::Confirmed,
+                result: wire::selfreg::PolicyCheckResult::Satisfied,
+                confirmation: wire::selfreg::UserConfirmation::Confirmed,
                 history_choice: None,
                 timing: if self.policy_early() {
-                    wire::PolicySettlementTiming::ManualEarly
+                    wire::selfreg::PolicySettlementTiming::ManualEarly
                 } else {
-                    wire::PolicySettlementTiming::CompletedDay
+                    wire::selfreg::PolicySettlementTiming::CompletedDay
                 },
-                unmet_action: wire::PolicyUnmetAction::Keep,
+                unmet_action: wire::selfreg::PolicyUnmetAction::Keep,
                 preview_token: None,
             });
         }
@@ -159,7 +159,7 @@ impl AppShell {
                                     .selfreg_view
                                     .settlement_results
                                     .get(&member.definition.id)
-                                    == Some(&wire::PolicyCheckResult::Unsatisfied)
+                                    == Some(&wire::selfreg::PolicyCheckResult::Unsatisfied)
                                     && (member.strength == 0
                                         || member.thaw_on(&day.date.to_string()))
                                     && !member.frozen_on(&day.date.to_string()))
@@ -380,7 +380,7 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         index: usize,
-        policy: &wire::PolicyState,
+        policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> AnyElement {
         if policy.group.is_some() {
@@ -469,7 +469,7 @@ impl AppShell {
             )
             .find(|s| s.policy == policy.definition.id);
         if let Some(s) = suggestion {
-            let unknown = s.result == wire::PolicyCheckResult::Unknown;
+            let unknown = s.result == wire::selfreg::PolicyCheckResult::Unknown;
             row = row.child(div().flex().child(self.policy_chip(
                 ui,
                 if unknown {
@@ -513,7 +513,7 @@ impl AppShell {
         }
         let id = policy.definition.id.clone();
         let selected = self.selfreg_view.settlement_results.get(&id).copied();
-        if selected == Some(wire::PolicyCheckResult::Unsatisfied)
+        if selected == Some(wire::selfreg::PolicyCheckResult::Unsatisfied)
             && policy.strength > 0
             && !policy.thaw_on(&date)
         {
@@ -522,15 +522,15 @@ impl AppShell {
         let control = ui.segmented_in_state(
             "policy-results",
             [
-                wire::PolicyCheckResult::Satisfied,
-                wire::PolicyCheckResult::Unsatisfied,
-                wire::PolicyCheckResult::Unknown,
+                wire::selfreg::PolicyCheckResult::Satisfied,
+                wire::selfreg::PolicyCheckResult::Unsatisfied,
+                wire::selfreg::PolicyCheckResult::Unknown,
             ]
             .map(|result| Segment {
                 id: match result {
-                    wire::PolicyCheckResult::Satisfied => "policy-result-met",
-                    wire::PolicyCheckResult::Unsatisfied => "policy-result-unmet",
-                    wire::PolicyCheckResult::Unknown => "policy-result-unknown",
+                    wire::selfreg::PolicyCheckResult::Satisfied => "policy-result-met",
+                    wire::selfreg::PolicyCheckResult::Unsatisfied => "policy-result-unmet",
+                    wire::selfreg::PolicyCheckResult::Unknown => "policy-result-unknown",
                 },
                 value: Some(result),
                 label: self.formatter.text(result_msg(result)),
@@ -563,7 +563,7 @@ impl AppShell {
         );
         row = row.child(control);
         if policy.member_of.is_none()
-            && selected == Some(wire::PolicyCheckResult::Unsatisfied)
+            && selected == Some(wire::selfreg::PolicyCheckResult::Unsatisfied)
             && (policy.strength == 0 || policy.thaw_on(&date))
         {
             let id = policy.definition.id.clone();
@@ -771,10 +771,18 @@ impl AppShell {
 }
 
 fn selected_policy_results<'a>(
-    policies: impl IntoIterator<Item = &'a wire::ProtocolObjectId>,
-    results: &std::collections::BTreeMap<wire::ProtocolObjectId, wire::PolicyCheckResult>,
-    completed: &std::collections::BTreeSet<wire::ProtocolObjectId>,
-) -> Option<Vec<(wire::ProtocolObjectId, wire::PolicyCheckResult)>> {
+    policies: impl IntoIterator<Item = &'a wire::selfreg::ProtocolObjectId>,
+    results: &std::collections::BTreeMap<
+        wire::selfreg::ProtocolObjectId,
+        wire::selfreg::PolicyCheckResult,
+    >,
+    completed: &std::collections::BTreeSet<wire::selfreg::ProtocolObjectId>,
+) -> Option<
+    Vec<(
+        wire::selfreg::ProtocolObjectId,
+        wire::selfreg::PolicyCheckResult,
+    )>,
+> {
     policies
         .into_iter()
         .filter(|id| !completed.contains(*id))
@@ -788,27 +796,27 @@ mod tests {
     #[test]
     fn settlement_requires_every_choice_and_skips_completed_writes_on_retry() {
         let first = "00000000-0000-4000-8000-000000000001"
-            .parse::<wire::ProtocolObjectId>()
+            .parse::<wire::selfreg::ProtocolObjectId>()
             .expect("first id");
         let second = "00000000-0000-4000-8000-000000000002"
-            .parse::<wire::ProtocolObjectId>()
+            .parse::<wire::selfreg::ProtocolObjectId>()
             .expect("second id");
         let mut choices = std::collections::BTreeMap::new();
         let mut completed = std::collections::BTreeSet::new();
-        choices.insert(first.clone(), wire::PolicyCheckResult::Satisfied);
+        choices.insert(first.clone(), wire::selfreg::PolicyCheckResult::Satisfied);
         assert!(selected_policy_results([&first, &second], &choices, &completed).is_none());
-        choices.insert(second.clone(), wire::PolicyCheckResult::Unknown);
+        choices.insert(second.clone(), wire::selfreg::PolicyCheckResult::Unknown);
         assert_eq!(
             selected_policy_results([&first, &second], &choices, &completed),
             Some(vec![
-                (first.clone(), wire::PolicyCheckResult::Satisfied),
-                (second.clone(), wire::PolicyCheckResult::Unknown)
+                (first.clone(), wire::selfreg::PolicyCheckResult::Satisfied),
+                (second.clone(), wire::selfreg::PolicyCheckResult::Unknown)
             ])
         );
         completed.insert(first.clone());
         assert_eq!(
             selected_policy_results([&first, &second], &choices, &completed),
-            Some(vec![(second, wire::PolicyCheckResult::Unknown)])
+            Some(vec![(second, wire::selfreg::PolicyCheckResult::Unknown)])
         );
     }
 }

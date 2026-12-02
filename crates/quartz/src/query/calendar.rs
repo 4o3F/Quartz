@@ -3,7 +3,10 @@
 use super::{RunQueryError, input::QueryRange};
 use jiff::{ToSpan, tz::TimeZone};
 pub(crate) use quartz_domain::calendar::DayStartOffset;
-use quartz_protocol::{CategoryDuration, CategoryRef, HourStack, LocalDate};
+use quartz_protocol::{
+    query::{CategoryDuration, CategoryRef, HourStack},
+    topic::LocalDate,
+};
 
 #[derive(Debug, Clone)]
 pub(crate) struct DayCalendar {
@@ -73,7 +76,7 @@ impl DayCalendar {
     #[cfg(any(windows, test))]
     pub(crate) fn retention_cutoff_in_zone(
         now: jiff::Timestamp,
-        retention: quartz_protocol::TitleRetention,
+        retention: quartz_protocol::settings::TitleRetention,
         offset: DayStartOffset,
         zone: TimeZone,
     ) -> Result<Option<i64>, RunQueryError> {
@@ -340,7 +343,7 @@ mod tests {
 
     #[test]
     fn retention_cutoff_uses_logical_day_offset_dst_and_returns_none_for_forever() {
-        use quartz_protocol::TitleRetention;
+        use quartz_protocol::settings::TitleRetention;
         let utc = TimeZone::UTC;
         let now: jiff::Timestamp = "2026-11-27T12:00:00Z".parse().expect("timestamp");
         assert_eq!(

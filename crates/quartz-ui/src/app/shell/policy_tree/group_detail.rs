@@ -12,7 +12,7 @@ impl AppShell {
     pub(super) fn render_policy_node_chevron(
         &self,
         ui: &Widgets<'_>,
-        row: &wire::PolicyTreeRow,
+        row: &wire::selfreg::PolicyTreeRow,
         cx: &Context<Self>,
     ) -> AnyElement {
         let policy = &row.policy;
@@ -70,7 +70,7 @@ impl AppShell {
     pub(super) fn render_policy_group_detail(
         &self,
         ui: &Widgets<'_>,
-        policy: &wire::PolicyState,
+        policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> AnyElement {
         let object = policy.definition.id.clone();
@@ -130,7 +130,7 @@ impl AppShell {
     fn render_group_detail_members(
         &self,
         ui: &Widgets<'_>,
-        policy: &wire::PolicyState,
+        policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> AnyElement {
         let Some(group) = &policy.group else {
@@ -163,8 +163,8 @@ impl AppShell {
     fn render_group_detail_member(
         &self,
         ui: &Widgets<'_>,
-        group: &wire::ProtocolObjectId,
-        member: &wire::PolicyState,
+        group: &wire::selfreg::ProtocolObjectId,
+        member: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> AnyElement {
         let mut row = div().flex().items_center().gap(ui.metrics.space.m).child(
@@ -221,7 +221,7 @@ impl AppShell {
     pub(super) fn render_group_return_member(
         &self,
         ui: &Widgets<'_>,
-        member: &wire::PolicyState,
+        member: &wire::selfreg::PolicyState,
     ) -> AnyElement {
         div()
             .flex()

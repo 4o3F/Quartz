@@ -105,7 +105,7 @@ pub(super) struct DatabaseLoop {
     pub selfreg_requests: Receiver<super::SelfregRequest>,
     pub selfreg_updates: tokio::sync::watch::Sender<()>,
     pub hotkey_status: super::HotkeyStatus,
-    pub toast_feedback: Option<quartz_protocol::ToastFeedback>,
+    pub toast_feedback: Option<quartz_protocol::selfreg::ToastFeedback>,
     pub monitor: super::MonitorPublisher,
     // Release any active read snapshot before closing the writer connection.
     pub runner: crate::query::runner::QueryRunner,
@@ -470,7 +470,8 @@ impl DatabaseLoop {
                 });
                 match result {
                     Ok((response, publication)) => {
-                        self.toast_feedback = Some(quartz_protocol::ToastFeedback::Handled);
+                        self.toast_feedback =
+                            Some(quartz_protocol::selfreg::ToastFeedback::Handled);
                         let publication = match publication {
                             Some(publication) => publication,
                             None => SelfregPublication::enabled(
@@ -514,7 +515,7 @@ impl DatabaseLoop {
             selfreg::toast::Action::OpenReview | selfreg::toast::Action::OpenAllow => {}
         }
         tracing::info!("ignored handled or expired toast activation");
-        self.toast_feedback = Some(quartz_protocol::ToastFeedback::Expired);
+        self.toast_feedback = Some(quartz_protocol::selfreg::ToastFeedback::Expired);
         let version = snapshot.last_event_id;
         let mut publication = SelfregPublication::enabled(snapshot, SelfregIntent::ToastExpired)?;
         if matches!(
@@ -1744,8 +1745,8 @@ mod tests {
     fn selfreg_wire_snapshots_pin_patched_read_response() {
         use crate::ipc::selfreg::{ReadCall, ReadRequest};
         use quartz_protocol::{
-            HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult,
-            ToastFeedback,
+            selfreg::ToastFeedback,
+            settings::{HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult},
         };
 
         let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
@@ -2553,8 +2554,8 @@ mod tests {
         let reply = queries
             .port
             .submit_rule_read(crate::rules::read::ReadRequest::Tree(
-                quartz_protocol::RuleSetsTreeRequest {
-                    kind: quartz_protocol::RuleKind::Privacy,
+                quartz_protocol::rules::RuleSetsTreeRequest {
+                    kind: quartz_protocol::rules::RuleKind::Privacy,
                 },
             ))
             .expect("admit read");
@@ -2572,7 +2573,7 @@ mod tests {
                 &mut fixture.database.store,
                 command,
                 &fixture.database.registry,
-                || Ok(quartz_protocol::Weekday::Monday),
+                || Ok(quartz_protocol::state::Weekday::Monday),
             )
             .expect("service read");
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -2639,7 +2640,7 @@ mod tests {
     }
 
     impl Fixture {
-        fn rule_digest(&mut self) -> quartz_protocol::QueryVersions {
+        fn rule_digest(&mut self) -> quartz_protocol::query::QueryVersions {
             crate::rules::read::ReadInputs {
                 snapshot: self.database.registry.snapshots().load(),
                 metadata_version: self.database.store.rule_read_metadata().expect("metadata"),
@@ -2803,7 +2804,7 @@ mod tests {
     #[test]
     fn invalid_rule_text_returns_bounded_structured_diagnostics_without_publishing() {
         use crate::rules::MAX_RULE_RESPONSE_BYTES;
-        use quartz_protocol::{ErrorKind, MAX_RULE_DIAGNOSTICS, Op};
+        use quartz_protocol::{ErrorKind, Op, rules::MAX_RULE_DIAGNOSTICS};
         let mut fixture = Fixture::new();
         let snapshot = fixture.database.registry.snapshots().load();
         let mut text =
@@ -3356,8 +3357,11 @@ mod tests {
     fn data_ops_execute_over_ipc_and_delete_publishes_version_updates() {
         use quartz_domain::capture::limits::UTC_DAY_MS;
         use quartz_protocol::{
-            BackupEntry, BackupKind, DataCompactResponse, DataDeleteRangeResponse,
-            DataInfoResponse, ErrorKind, Op,
+            ErrorKind, Op,
+            data::{
+                BackupEntry, BackupKind, DataCompactResponse, DataDeleteRangeResponse,
+                DataInfoResponse,
+            },
         };
         let mut fixture = Fixture::new();
         // 1970-01-04T12:00:00Z ensures 1970-01-01..1970-01-03 is fully finished in any time zone.

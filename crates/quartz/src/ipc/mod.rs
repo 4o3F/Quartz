@@ -72,7 +72,7 @@ pub(crate) struct QueueUiError;
 /// Main-thread UI queue with one coalesced, committed settings notification.
 pub(crate) struct UiCommands {
     commands: crossbeam_channel::Receiver<UiCommand>,
-    settings: tokio::sync::watch::Receiver<Option<quartz_protocol::EffectiveUiSettings>>,
+    settings: tokio::sync::watch::Receiver<Option<quartz_protocol::settings::EffectiveUiSettings>>,
 }
 impl UiCommands {
     pub(crate) fn channel(wake: UiPort) -> UiCommandChannel {
@@ -102,7 +102,9 @@ impl UiCommands {
     pub(crate) fn try_recv(&self) -> Result<UiCommand, crossbeam_channel::TryRecvError> {
         self.commands.try_recv()
     }
-    pub(crate) fn take_settings_change(&mut self) -> Option<quartz_protocol::EffectiveUiSettings> {
+    pub(crate) fn take_settings_change(
+        &mut self,
+    ) -> Option<quartz_protocol::settings::EffectiveUiSettings> {
         if self
             .settings
             .has_changed()
@@ -128,14 +130,14 @@ mod tests {
         for _ in 0..MAIN_COMMAND_CAPACITY {
             (channel.port)(UiCommand::Open).expect("fill UI queue");
         }
-        let english = quartz_protocol::EffectiveUiSettings {
+        let english = quartz_protocol::settings::EffectiveUiSettings {
             resident: Default::default(),
             prewarm: Default::default(),
-            ui_language: quartz_protocol::UiLanguage::English,
+            ui_language: quartz_protocol::state::UiLanguage::English,
             locale: None,
         };
-        let chinese = quartz_protocol::EffectiveUiSettings {
-            ui_language: quartz_protocol::UiLanguage::SimplifiedChinese,
+        let chinese = quartz_protocol::settings::EffectiveUiSettings {
+            ui_language: quartz_protocol::state::UiLanguage::SimplifiedChinese,
             ..english
         };
         (channel.port)(UiCommand::SettingsChanged(english))

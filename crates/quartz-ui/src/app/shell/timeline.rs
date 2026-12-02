@@ -2451,8 +2451,8 @@ pub(super) mod tests {
             None,
             Some(""),
             Some(" "),
-            Some(quartz_protocol::INTERNAL_BROWSER_DOMAIN),
-            Some(quartz_protocol::LOCAL_FILE_BROWSER_DOMAIN),
+            Some(quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN),
+            Some(quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN),
         ] {
             let menu = SegmentContextMenu::new(range, position, domain);
             assert!(menu.domain.is_none());
@@ -2593,11 +2593,11 @@ pub(super) mod tests {
                 start: day_start,
                 end: day_end,
             },
-            reference_range: Some(quartz_protocol::ReferenceRange {
+            reference_range: Some(quartz_protocol::query::ReferenceRange {
                 start_utc_ms: day_start,
                 end_utc_ms: day_end,
             }),
-            metrics: quartz_protocol::DayMetrics {
+            metrics: quartz_protocol::query::DayMetrics {
                 active_ms: 3_600_000,
                 focus_ratio: 1.0,
                 distract_ratio: 0.0,
@@ -2605,7 +2605,7 @@ pub(super) mod tests {
                 longest_focus_ms: 3_600_000,
                 switches_per_hour: 0.0,
             },
-            hours: vec![quartz_protocol::HourStack {
+            hours: vec![quartz_protocol::query::HourStack {
                 start_utc_ms: day_start,
                 end_utc_ms: day_end,
                 local_start: "2026-11-21T00:00:00+00:00[UTC]".into(),

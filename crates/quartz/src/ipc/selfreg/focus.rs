@@ -6,18 +6,18 @@ use serde::Serialize;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "op", content = "body")]
 pub(crate) enum WriteRequest {
-    Save(wire::FocusSaveChainRequest),
-    Create(wire::FocusCreateRequest),
-    Update(wire::FocusUpdateRequest),
-    Archive(wire::FocusArchiveRequest),
-    Start(wire::FocusStartRequest),
-    Reserve(wire::FocusReserveRequest),
-    Immediate(wire::FocusImmediateRequest),
-    Complete(wire::FocusCompleteRequest),
-    Abandon(wire::FocusAbandonRequest),
-    Report(wire::FocusReportRequest),
-    JudgeFail(wire::FocusJudgeFailRequest),
-    JudgeAllow(wire::FocusJudgeAllowRequest),
+    Save(wire::selfreg::FocusSaveChainRequest),
+    Create(wire::selfreg::FocusCreateRequest),
+    Update(wire::selfreg::FocusUpdateRequest),
+    Archive(wire::selfreg::FocusArchiveRequest),
+    Start(wire::selfreg::FocusStartRequest),
+    Reserve(wire::selfreg::FocusReserveRequest),
+    Immediate(wire::selfreg::FocusImmediateRequest),
+    Complete(wire::selfreg::FocusCompleteRequest),
+    Abandon(wire::selfreg::FocusAbandonRequest),
+    Report(wire::selfreg::FocusReportRequest),
+    JudgeFail(wire::selfreg::FocusJudgeFailRequest),
+    JudgeAllow(wire::selfreg::FocusJudgeAllowRequest),
 }
 impl WriteRequest {
     pub(crate) fn decode(
@@ -41,7 +41,12 @@ impl WriteRequest {
         }
         .map_err(bad)
     }
-    pub(crate) fn identity(&self) -> (&wire::SelfregRequestUuid, wire::SelfregVersion) {
+    pub(crate) fn identity(
+        &self,
+    ) -> (
+        &wire::selfreg::SelfregRequestUuid,
+        wire::selfreg::SelfregVersion,
+    ) {
         match self {
             Self::Save(r) => (&r.request_uuid, r.expected_version),
             Self::Create(r) => (&r.request_uuid, r.expected_version),
@@ -65,7 +70,7 @@ pub(crate) struct WriteCall {
 }
 #[derive(Debug)]
 pub(crate) struct PreviewCall {
-    pub request: wire::FocusPreviewAllowRequest,
+    pub request: wire::selfreg::FocusPreviewAllowRequest,
     pub reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>,
 }
 impl SelfregPort {
@@ -77,7 +82,7 @@ impl SelfregPort {
     }
     pub(crate) fn preview_focus(
         &self,
-        request: wire::FocusPreviewAllowRequest,
+        request: wire::selfreg::FocusPreviewAllowRequest,
     ) -> Result<Reply, wire::ProtocolError> {
         let (reply, received) = tokio::sync::oneshot::channel();
         self.submit(SelfregAction::FocusPreview(Box::new(PreviewCall {
@@ -98,8 +103,8 @@ pub(crate) fn protocol_error(error: crate::core::app::selfreg::Error) -> wire::P
         E::Busy => wire::ErrorKind::Busy,
         E::RequestConflict => wire::ErrorKind::RequestConflict,
         E::VersionConflict { expected, actual } => wire::ErrorKind::VersionConflict {
-            expected_version: wire::SelfregVersion(expected as u64),
-            current_version: wire::SelfregVersion(actual as u64),
+            expected_version: wire::selfreg::SelfregVersion(expected as u64),
+            current_version: wire::selfreg::SelfregVersion(actual as u64),
         },
         E::Focus { kind } => kind,
         E::Ctdp { .. }

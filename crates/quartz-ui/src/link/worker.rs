@@ -7,8 +7,10 @@ use super::{
 use crate::failure::Failure;
 use quartz_pipe::{AsyncCoreClient, CallCoreError, IncomingFrame, PipeClient, RESPONSE_TIMEOUT};
 use quartz_protocol::{
-    ControlBody, CoreRequest, HelloRole, JsonValue, Op, RequestId, Response, ResponseOutcome,
-    Subscribe, Topic, UiFirstFrameRequest, UiHello, UiHiddenRequest, UiState, Unsubscribe,
+    ControlBody, HelloRole, JsonValue, Op, RequestId, Response, ResponseOutcome, UiHello, UiState,
+    client_request::CoreRequest,
+    status::{UiFirstFrameRequest, UiHiddenRequest},
+    topic::{Subscribe, Topic, Unsubscribe},
 };
 use std::collections::BTreeMap;
 use tokio::{

@@ -101,7 +101,7 @@ impl Menu {
     }
     pub(super) fn append_timed(
         &self,
-        timed: quartz_protocol::TimedPolicies,
+        timed: quartz_protocol::timed::TimedPolicies,
         language: Language,
     ) -> Result<(), ShowTrayMenuError> {
         use TrayMenuItem::*;
@@ -137,7 +137,7 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::{PrivacyMode, TimedPolicies, TimedPrivacyMode};
+    use quartz_protocol::timed::{PrivacyMode, TimedPolicies, TimedPrivacyMode};
     #[test]
     fn native_submenus_follow_active_snapshot_and_selected_language() {
         for language in [Language::English, Language::SimplifiedChinese] {

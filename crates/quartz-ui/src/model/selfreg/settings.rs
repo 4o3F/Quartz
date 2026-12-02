@@ -12,38 +12,38 @@ pub(crate) enum SourceDialog {
     Closed,
     Create(SourceDraft),
     Confirm {
-        source: wire::ExternalSourceId,
+        source: wire::selfreg::ExternalSourceId,
         action: SourceAction,
     },
     Secret {
-        source: wire::ExternalSourceId,
-        secret: wire::OneTimeSourceSecret,
+        source: wire::selfreg::ExternalSourceId,
+        secret: wire::selfreg::OneTimeSourceSecret,
     },
 }
 #[derive(Debug, Default)]
 pub(crate) struct SourceDraft {
     pub name: String,
-    pub kinds: Vec<wire::ExternalSignalKind>,
-    pub objects: Vec<wire::ProtocolObjectId>,
+    pub kinds: Vec<wire::selfreg::ExternalSignalKind>,
+    pub objects: Vec<wire::selfreg::ProtocolObjectId>,
     pub rate: String,
 }
 #[derive(Debug)]
 pub(crate) struct SelfregSettingsCard {
-    pub values: Option<wire::SelfregSettings>,
+    pub values: Option<wire::settings::SelfregSettings>,
     pub loading: bool,
     pub saving: bool,
     pub error: Option<crate::link::LoadDataError>,
     pub conflicted: bool,
-    pub capture: Option<wire::HotkeyAction>,
-    pub sources: Vec<wire::ExternalSource>,
-    pub source_version: wire::SelfregVersion,
-    pub objects: Vec<(wire::ProtocolObjectId, String)>,
-    pub chains: Vec<(wire::ProtocolObjectId, String)>,
+    pub capture: Option<wire::settings::HotkeyAction>,
+    pub sources: Vec<wire::selfreg::ExternalSource>,
+    pub source_version: wire::selfreg::SelfregVersion,
+    pub objects: Vec<(wire::selfreg::ProtocolObjectId, String)>,
+    pub chains: Vec<(wire::selfreg::ProtocolObjectId, String)>,
     pub dialog: SourceDialog,
     pub sources_loading: bool,
     pub secret_saved: bool,
     epoch: u64,
-    shown_secrets: Vec<wire::SelfregRequestUuid>,
+    shown_secrets: Vec<wire::selfreg::SelfregRequestUuid>,
 }
 impl Default for SelfregSettingsCard {
     fn default() -> Self {
@@ -55,7 +55,7 @@ impl Default for SelfregSettingsCard {
             conflicted: false,
             capture: None,
             sources: vec![],
-            source_version: wire::SelfregVersion::default(),
+            source_version: wire::selfreg::SelfregVersion::default(),
             objects: vec![],
             chains: vec![],
             dialog: SourceDialog::Closed,
@@ -70,12 +70,12 @@ impl SelfregSettingsCard {
     pub fn enabled(&self) -> bool {
         self.values.as_ref().is_some_and(|v| bool::from(v.enabled))
     }
-    pub fn apply_settings(&mut self, values: wire::SelfregSettings) {
+    pub fn apply_settings(&mut self, values: wire::settings::SelfregSettings) {
         self.loading = false;
         self.saving = false;
         self.error = None;
-        if values.enabled == wire::SelfregEnabled::Disabled {
-            self.source_version = wire::SelfregVersion::default();
+        if values.enabled == wire::settings::SelfregEnabled::Disabled {
+            self.source_version = wire::selfreg::SelfregVersion::default();
             self.conflicted = false;
             self.sources.clear();
             self.force_close_dialog();
@@ -83,9 +83,11 @@ impl SelfregSettingsCard {
         }
         self.values = Some(values);
     }
-    pub fn enabled_update(enabled: wire::SelfregEnabled) -> wire::SettingsSetRequest {
-        wire::SettingsSetRequest {
-            selfreg: Some(wire::SelfregUpdate {
+    pub fn enabled_update(
+        enabled: wire::settings::SelfregEnabled,
+    ) -> wire::settings::SettingsSetRequest {
+        wire::settings::SettingsSetRequest {
+            selfreg: Some(wire::settings::SelfregUpdate {
                 enabled: Some(enabled),
                 ..Default::default()
             }),
@@ -93,38 +95,45 @@ impl SelfregSettingsCard {
         }
     }
     pub fn binding_update(
-        action: wire::HotkeyAction,
-        binding: Option<wire::HotkeyBinding>,
-    ) -> wire::SettingsSetRequest {
-        let mut hotkeys = wire::HotkeyBindingsUpdate::default();
+        action: wire::settings::HotkeyAction,
+        binding: Option<wire::settings::HotkeyBinding>,
+    ) -> wire::settings::SettingsSetRequest {
+        let mut hotkeys = wire::settings::HotkeyBindingsUpdate::default();
         match action {
-            wire::HotkeyAction::Reserve => hotkeys.reserve = Some(binding),
-            wire::HotkeyAction::Start => hotkeys.start = Some(binding),
-            wire::HotkeyAction::Immediate => hotkeys.immediate = Some(binding),
-            wire::HotkeyAction::Report => hotkeys.report = Some(binding),
+            wire::settings::HotkeyAction::Reserve => hotkeys.reserve = Some(binding),
+            wire::settings::HotkeyAction::Start => hotkeys.start = Some(binding),
+            wire::settings::HotkeyAction::Immediate => hotkeys.immediate = Some(binding),
+            wire::settings::HotkeyAction::Report => hotkeys.report = Some(binding),
         }
-        wire::SettingsSetRequest {
-            selfreg: Some(wire::SelfregUpdate {
+        wire::settings::SettingsSetRequest {
+            selfreg: Some(wire::settings::SelfregUpdate {
                 hotkeys: Some(hotkeys),
                 ..Default::default()
             }),
             ..Default::default()
         }
     }
-    pub fn chain_update(chain: Option<wire::ProtocolObjectId>) -> wire::SettingsSetRequest {
-        wire::SettingsSetRequest {
-            selfreg: Some(wire::SelfregUpdate {
+    pub fn chain_update(
+        chain: Option<wire::selfreg::ProtocolObjectId>,
+    ) -> wire::settings::SettingsSetRequest {
+        wire::settings::SettingsSetRequest {
+            selfreg: Some(wire::settings::SelfregUpdate {
                 hotkey_chain: Some(chain),
                 ..Default::default()
             }),
             ..Default::default()
         }
     }
-    pub fn conflicts(&self) -> impl Iterator<Item = &wire::HotkeyRegistration> {
+    pub fn conflicts(&self) -> impl Iterator<Item = &wire::settings::HotkeyRegistration> {
         self.values
             .iter()
             .flat_map(|v| &v.hotkey_status)
-            .filter(|r| matches!(r.result, wire::HotkeyRegistrationResult::Failed { .. }))
+            .filter(|r| {
+                matches!(
+                    r.result,
+                    wire::settings::HotkeyRegistrationResult::Failed { .. }
+                )
+            })
     }
     pub fn can_close_dialog(&self) -> bool {
         !self.saving && (!matches!(self.dialog, SourceDialog::Secret { .. }) || self.secret_saved)
@@ -163,13 +172,13 @@ impl SelfregSettingsCard {
             && (draft
                 .kinds
                 .iter()
-                .all(|k| *k == wire::ExternalSignalKind::Heartbeat)
+                .all(|k| *k == wire::selfreg::ExternalSignalKind::Heartbeat)
                 || !draft.objects.is_empty())
     }
     pub fn create_request(
         &self,
-        request_uuid: wire::SelfregRequestUuid,
-    ) -> Option<wire::SignalSourcesCreateRequest> {
+        request_uuid: wire::selfreg::SelfregRequestUuid,
+    ) -> Option<wire::selfreg::SignalSourcesCreateRequest> {
         let SourceDialog::Create(draft) = &self.dialog else {
             return None;
         };
@@ -179,26 +188,30 @@ impl SelfregSettingsCard {
             || (draft
                 .kinds
                 .iter()
-                .any(|k| *k != wire::ExternalSignalKind::Heartbeat)
+                .any(|k| *k != wire::selfreg::ExternalSignalKind::Heartbeat)
                 && draft.objects.is_empty())
         {
             return None;
         }
-        Some(wire::SignalSourcesCreateRequest {
+        Some(wire::selfreg::SignalSourcesCreateRequest {
             request_uuid,
-            expected_version: wire::SELFREG_CREATE_VERSION,
+            expected_version: wire::selfreg::SELFREG_CREATE_VERSION,
             name: draft.name.trim().into(),
-            scopes: wire::ExternalSourceScope {
+            scopes: wire::selfreg::ExternalSourceScope {
                 kinds: draft.kinds.clone(),
                 objects: draft.objects.clone(),
             },
-            rate: wire::ExternalSourceRate {
+            rate: wire::selfreg::ExternalSourceRate {
                 max_requests,
                 window_seconds: NonZeroU32::new(60)?,
             },
         })
     }
-    pub fn apply_secret(&mut self, response: wire::SignalSourcesSecretResponse, epoch: u64) {
+    pub fn apply_secret(
+        &mut self,
+        response: wire::selfreg::SignalSourcesSecretResponse,
+        epoch: u64,
+    ) {
         if response.receipt.state_version < self.source_version {
             self.saving = false;
             return;
@@ -221,7 +234,7 @@ impl SelfregSettingsCard {
             };
         }
     }
-    pub fn upsert(&mut self, source: wire::ExternalSource) {
+    pub fn upsert(&mut self, source: wire::selfreg::ExternalSource) {
         if let Some(old) = self.sources.iter_mut().find(|s| s.id == source.id) {
             *old = source;
         } else {
@@ -230,7 +243,7 @@ impl SelfregSettingsCard {
     }
 }
 
-pub(crate) fn capture_binding(key: &str, modifiers: u8) -> Option<wire::HotkeyBinding> {
+pub(crate) fn capture_binding(key: &str, modifiers: u8) -> Option<wire::settings::HotkeyBinding> {
     let key = if key.len() == 1 {
         let key = key.as_bytes().first()?.to_ascii_uppercase();
         (key.is_ascii_alphanumeric()).then_some(key)?
@@ -260,9 +273,9 @@ pub(crate) fn capture_binding(key: &str, modifiers: u8) -> Option<wire::HotkeyBi
         }
     };
     (modifiers & !15 == 0 && (modifiers != 0 || (0x70..=0x87).contains(&key)))
-        .then_some(wire::HotkeyBinding { modifiers, key })
+        .then_some(wire::settings::HotkeyBinding { modifiers, key })
 }
-pub(crate) fn binding_label(binding: wire::HotkeyBinding) -> String {
+pub(crate) fn binding_label(binding: wire::settings::HotkeyBinding) -> String {
     let mut parts = vec![];
     for (mask, name) in [(2, "Ctrl"), (1, "Alt"), (4, "Shift"), (8, "Win")] {
         if binding.modifiers & mask != 0 {
@@ -294,7 +307,7 @@ pub(crate) fn binding_label(binding: wire::HotkeyBinding) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn response() -> wire::SignalSourcesSecretResponse {
+    fn response() -> wire::selfreg::SignalSourcesSecretResponse {
         serde_json::from_value(serde_json::json!({
             "source": {
                 "id": "00000000-0000-4000-8000-000000000001",
@@ -327,8 +340,8 @@ mod tests {
     #[test]
     fn secret_close_requires_acknowledgment_and_resets_for_next_secret() {
         let mut model = SelfregSettingsCard::default();
-        model.apply_settings(wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Enabled,
+        model.apply_settings(wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Enabled,
             ..Default::default()
         });
         model.open_create();
@@ -355,15 +368,17 @@ mod tests {
     #[test]
     fn hotkey_changes_and_conflicts() {
         let mut model = SelfregSettingsCard::default();
-        let mut values = wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Enabled,
+        let mut values = wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Enabled,
             ..Default::default()
         };
-        values.hotkey_status.push(wire::HotkeyRegistration {
-            action: wire::HotkeyAction::Reserve,
-            binding: capture_binding("r", 7).expect("binding"),
-            result: wire::HotkeyRegistrationResult::Failed { code: 1409 },
-        });
+        values
+            .hotkey_status
+            .push(wire::settings::HotkeyRegistration {
+                action: wire::settings::HotkeyAction::Reserve,
+                binding: capture_binding("r", 7).expect("binding"),
+                result: wire::settings::HotkeyRegistrationResult::Failed { code: 1409 },
+            });
         model.apply_settings(values);
         assert!(model.enabled());
         assert_eq!(model.conflicts().count(), 1);
@@ -372,13 +387,13 @@ mod tests {
             "Ctrl+Alt+Shift+S"
         );
         assert!(capture_binding("shift", 4).is_none());
-        let req = SelfregSettingsCard::binding_update(wire::HotkeyAction::Start, None);
+        let req = SelfregSettingsCard::binding_update(wire::settings::HotkeyAction::Start, None);
         assert_eq!(
             req.selfreg.expect("update").hotkeys.expect("keys").start,
             Some(None)
         );
-        model.apply_settings(wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Disabled,
+        model.apply_settings(wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Disabled,
             ..Default::default()
         });
         assert!(!model.enabled());
@@ -426,8 +441,8 @@ mod tests {
     #[test]
     fn secret_is_not_reopened_on_retry_or_after_dialog_close() {
         let mut model = SelfregSettingsCard::default();
-        model.apply_settings(wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Enabled,
+        model.apply_settings(wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Enabled,
             ..Default::default()
         });
         model.open_create();
@@ -449,8 +464,8 @@ mod tests {
     #[test]
     fn saving_preserves_dialog_epoch_and_the_returned_secret() {
         let mut model = SelfregSettingsCard::default();
-        model.apply_settings(wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Enabled,
+        model.apply_settings(wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Enabled,
             ..Default::default()
         });
         model.open_create();
@@ -471,8 +486,8 @@ mod tests {
     fn disabling_during_save_closes_the_dialog_and_invalidates_the_secret_response() {
         for apply_settings in [false, true] {
             let mut model = SelfregSettingsCard::default();
-            let enabled = wire::SelfregSettings {
-                enabled: wire::SelfregEnabled::Enabled,
+            let enabled = wire::settings::SelfregSettings {
+                enabled: wire::settings::SelfregEnabled::Enabled,
                 ..Default::default()
             };
             model.apply_settings(enabled.clone());
@@ -480,12 +495,13 @@ mod tests {
             let epoch = model.epoch();
             model.saving = true;
             if apply_settings {
-                model.apply_settings(wire::SelfregSettings {
-                    enabled: wire::SelfregEnabled::Disabled,
+                model.apply_settings(wire::settings::SelfregSettings {
+                    enabled: wire::settings::SelfregEnabled::Disabled,
                     ..Default::default()
                 });
             } else {
-                model.values.as_mut().expect("settings").enabled = wire::SelfregEnabled::Disabled;
+                model.values.as_mut().expect("settings").enabled =
+                    wire::settings::SelfregEnabled::Disabled;
                 model.force_close_dialog();
             }
             assert!(matches!(model.dialog, SourceDialog::Closed));
@@ -498,7 +514,7 @@ mod tests {
     #[test]
     fn sources_use_create_version_and_explicit_scopes() {
         let mut model = SelfregSettingsCard {
-            source_version: wire::SelfregVersion(9),
+            source_version: wire::selfreg::SelfregVersion(9),
             ..Default::default()
         };
         model.open_create();
@@ -506,7 +522,7 @@ mod tests {
             panic!("draft")
         };
         d.name = "AHK".into();
-        d.kinds.push(wire::ExternalSignalKind::Start);
+        d.kinds.push(wire::selfreg::ExternalSignalKind::Start);
         let id = "00000000-0000-4000-8000-000000000003".parse().expect("id");
         assert!(model.create_request(id).is_none());
         let SourceDialog::Create(d) = &mut model.dialog else {
@@ -516,24 +532,30 @@ mod tests {
             .push("00000000-0000-4000-8000-000000000001".parse().expect("id"));
         let id = "00000000-0000-4000-8000-000000000003".parse().expect("id");
         let request = model.create_request(id).expect("request");
-        assert_eq!(request.expected_version, wire::SELFREG_CREATE_VERSION);
-        assert_eq!(request.scopes.kinds, vec![wire::ExternalSignalKind::Start]);
+        assert_eq!(
+            request.expected_version,
+            wire::selfreg::SELFREG_CREATE_VERSION
+        );
+        assert_eq!(
+            request.scopes.kinds,
+            vec![wire::selfreg::ExternalSignalKind::Start]
+        );
         assert_eq!(request.scopes.objects.len(), 1);
-        assert_eq!(model.source_version, wire::SelfregVersion(9));
+        assert_eq!(model.source_version, wire::selfreg::SelfregVersion(9));
     }
     #[test]
     fn disabled_protocol_drops_secrets_and_old_receipts_cannot_restore_them() {
         let mut model = SelfregSettingsCard::default();
-        model.apply_settings(wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Enabled,
+        model.apply_settings(wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Enabled,
             ..Default::default()
         });
         model.open_create();
         let epoch = model.epoch();
         model.apply_secret(response(), epoch);
         assert!(matches!(model.dialog, SourceDialog::Secret { .. }));
-        model.apply_settings(wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Disabled,
+        model.apply_settings(wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Disabled,
             ..Default::default()
         });
         assert!(matches!(model.dialog, SourceDialog::Closed));
@@ -541,7 +563,7 @@ mod tests {
         assert!(matches!(model.dialog, SourceDialog::Closed));
         assert_eq!(
             serde_json::to_value(SelfregSettingsCard::enabled_update(
-                wire::SelfregEnabled::Enabled
+                wire::settings::SelfregEnabled::Enabled
             ))
             .expect("json")
             .get("selfreg")
@@ -554,21 +576,21 @@ mod tests {
     #[test]
     fn rotated_source_is_not_replaced_by_an_older_receipt() {
         let mut model = SelfregSettingsCard::default();
-        model.apply_settings(wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Enabled,
+        model.apply_settings(wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Enabled,
             ..Default::default()
         });
         model.open_create();
         let epoch = model.epoch();
         let mut newer = response();
-        newer.source.generation = wire::ExternalSourceGeneration(2);
-        newer.receipt.state_version = wire::SelfregVersion(8);
+        newer.source.generation = wire::selfreg::ExternalSourceGeneration(2);
+        newer.receipt.state_version = wire::selfreg::SelfregVersion(8);
         model.apply_secret(newer, epoch);
         model.close_dialog();
         model.apply_secret(response(), epoch);
         assert_eq!(
             model.sources.first().expect("source").generation,
-            wire::ExternalSourceGeneration(2)
+            wire::selfreg::ExternalSourceGeneration(2)
         );
         assert!(matches!(model.dialog, SourceDialog::Closed));
     }

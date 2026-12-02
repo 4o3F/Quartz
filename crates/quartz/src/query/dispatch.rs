@@ -150,38 +150,38 @@ mod tests {
             .build()
             .expect("runtime");
         runtime.block_on(async {
-            let response = database.port.call(QueryRequest::Annotations(quartz_protocol::QueryAnnotationsRequest {
+            let response = database.port.call(QueryRequest::Annotations(quartz_protocol::annotations::QueryAnnotationsRequest {
                 start_utc_ms: start, end_utc_ms: start + 4000,
             })).await.expect("annotation dispatcher response");
             assert!(matches!(response, QueryResponse::Annotations(page) if page.entities.is_empty() && !page.truncated));
-            let response = database.port.call(QueryRequest::Range(quartz_protocol::QueryRangeRequest {
+            let response = database.port.call(QueryRequest::Range(quartz_protocol::query::QueryRangeRequest {
                 start_date: crate::store::query::test_support::FIXTURE_DATE.parse().expect("date"), end_date: "2025-01-03".parse().expect("date"),
-                bucket: quartz_protocol::RangeBucket::Day, dimensions: vec![quartz_protocol::RangeDimension::Category],
+                bucket: quartz_protocol::query::RangeBucket::Day, dimensions: vec![quartz_protocol::query::RangeDimension::Category],
             })).await.expect("range dispatcher response");
             assert!(matches!(response, QueryResponse::Range(page) if page.buckets.len() == 1 && page.buckets[0].active_ms == 4000));
-            let response = database.port.call(QueryRequest::Unclassified(quartz_protocol::QueryUnclassifiedRequest {
+            let response = database.port.call(QueryRequest::Unclassified(quartz_protocol::query::QueryUnclassifiedRequest {
                 start_date: crate::store::query::test_support::FIXTURE_DATE.parse().expect("date"),
                 end_date: "2025-01-03".parse().expect("date"),
-                group_by: quartz_protocol::UnclassifiedGroupBy::App,
+                group_by: quartz_protocol::query::UnclassifiedGroupBy::App,
                 search: None,
             })).await.expect("unclassified dispatcher response");
             assert!(matches!(response, QueryResponse::Unclassified(page) if page.items.len() == 4));
-            let response = database.port.call(QueryRequest::SegmentDetail(quartz_protocol::QuerySegmentDetailRequest {
+            let response = database.port.call(QueryRequest::SegmentDetail(quartz_protocol::query::QuerySegmentDetailRequest {
                 start_utc_ms: start, end_utc_ms: start + 4000, app: None, window_instance: None,
             })).await.expect("segment dispatcher response");
             assert!(matches!(response, QueryResponse::SegmentDetail(page) if page.intervals.len() == 4));
-            let response = database.port.call(QueryRequest::EntityDetail(quartz_protocol::QueryEntityDetailRequest {
+            let response = database.port.call(QueryRequest::EntityDetail(quartz_protocol::query::QueryEntityDetailRequest {
                 reference_range: None,
-                entity: quartz_protocol::DetailEntity::App { id: quartz_protocol::ApplicationId(1) },
+                entity: quartz_protocol::query::DetailEntity::App { id: quartz_protocol::query::ApplicationId(1) },
                 local_date: crate::store::query::test_support::FIXTURE_DATE.parse().expect("date"),
             })).await.expect("entity dispatcher response");
-            assert!(matches!(response, QueryResponse::EntityDetail(page) if page.daily.len() == quartz_protocol::ENTITY_DETAIL_DAYS));
+            assert!(matches!(response, QueryResponse::EntityDetail(page) if page.daily.len() == quartz_protocol::query::ENTITY_DETAIL_DAYS));
         });
     }
     #[test]
     fn full_query_channel_reports_busy_without_waiting_for_database() {
         let channel = QueryChannel::new();
-        let request = QueryRequest::Day(quartz_protocol::QueryDayRequest {
+        let request = QueryRequest::Day(quartz_protocol::query::QueryDayRequest {
             local_date: "2025-01-02".parse().expect("date"),
         });
         channel.saturate(request.clone());

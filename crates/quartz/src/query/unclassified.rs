@@ -6,7 +6,7 @@ use super::{
     pipeline::{DerivedSegment, SegmentFacts},
 };
 use quartz_domain::{domain_name::DomainName, text::FoldedKey};
-use quartz_protocol::{
+use quartz_protocol::query::{
     ApplicationId, CategoryRef, QueryUnclassifiedRequest, QueryVersions, ReferenceRange,
     UNCLASSIFIED_MAX_SAMPLES, UnclassifiedGroupBy, UnclassifiedItem, UnclassifiedSampleRange,
     WorkEntity,
@@ -68,7 +68,7 @@ impl UnclassifiedGroup {
             end_utc_ms: segment.span.end_utc_ms,
             clock_segment_id: segment
                 .clock_segment_id
-                .map(|id| quartz_protocol::ClockSegmentId(id.0)),
+                .map(|id| quartz_protocol::query::ClockSegmentId(id.0)),
         };
         // Clock corrections can revisit earlier UTC times; keep the earliest five globally.
         let index = self.samples.partition_point(|existing| existing <= &sample);
@@ -225,10 +225,10 @@ impl UnclassifiedAccumulator {
                 .cmp(&left.active_ms)
                 .then_with(|| left.identity.cmp(&right.identity))
         };
-        let truncated = groups.len() > quartz_protocol::UNCLASSIFIED_MAX_ITEMS;
+        let truncated = groups.len() > quartz_protocol::query::UNCLASSIFIED_MAX_ITEMS;
         if truncated {
-            groups.select_nth_unstable_by(quartz_protocol::UNCLASSIFIED_MAX_ITEMS, compare);
-            groups.truncate(quartz_protocol::UNCLASSIFIED_MAX_ITEMS);
+            groups.select_nth_unstable_by(quartz_protocol::query::UNCLASSIFIED_MAX_ITEMS, compare);
+            groups.truncate(quartz_protocol::query::UNCLASSIFIED_MAX_ITEMS);
         }
         groups.sort_by(compare);
         let items = groups
@@ -419,7 +419,7 @@ mod tests {
     fn unclassified_websites_exclude_conflicts_special_pages_idle_and_offline_pieces() {
         let annotation = |id: u32, kind, start, end| {
             InputRow::Annotation(QueryAnnotation {
-                id: quartz_protocol::AnnotationId(
+                id: quartz_protocol::annotations::AnnotationId(
                     format!("abcdef00-0000-4000-8000-{id:012x}")
                         .parse()
                         .expect("annotation"),
@@ -449,10 +449,15 @@ mod tests {
                     },
                     state: facts::Availability::Idle,
                 },
-                annotation(1, quartz_protocol::AnnotationKind::ActiveOverride, 700, 800),
+                annotation(
+                    1,
+                    quartz_protocol::annotations::AnnotationKind::ActiveOverride,
+                    700,
+                    800,
+                ),
                 annotation(
                     2,
-                    quartz_protocol::AnnotationKind::OfflineActivity,
+                    quartz_protocol::annotations::AnnotationKind::OfflineActivity,
                     800,
                     900,
                 ),
@@ -516,7 +521,7 @@ mod tests {
 
     #[test]
     fn unclassified_website_top_page_preserves_sort_and_truncation() {
-        let count = quartz_protocol::UNCLASSIFIED_MAX_ITEMS + 2;
+        let count = quartz_protocol::query::UNCLASSIFIED_MAX_ITEMS + 2;
         let end = i64::try_from(count).expect("count") * 10;
         let mut rows = vec![foreground(1, Some("chrome.exe"), 0, end)];
         for index in 0..count {
@@ -533,7 +538,7 @@ mod tests {
         fold(&mut accumulator, &derived);
         let (items, truncated) = page(&accumulator);
         assert!(truncated);
-        assert_eq!(items.len(), quartz_protocol::UNCLASSIFIED_MAX_ITEMS);
+        assert_eq!(items.len(), quartz_protocol::query::UNCLASSIFIED_MAX_ITEMS);
         assert_eq!(domain(&items[0]), "site-0000.example");
         assert!(
             items

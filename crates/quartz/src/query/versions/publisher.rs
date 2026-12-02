@@ -4,7 +4,7 @@ use crate::query::RunQueryError;
 use crate::store::Store;
 use crossbeam_channel::{Receiver, Sender};
 use quartz_domain::rules::registry::SnapshotCell;
-use quartz_protocol::{DayChanged, ErrorKind, LocalDate, ProtocolError};
+use quartz_protocol::{ErrorKind, ProtocolError, query::DayChanged, topic::LocalDate};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -928,19 +928,21 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
         fixture
             .store
             .create_annotations(
-                quartz_protocol::AnnotationsCreateRequest {
-                    entities: vec![quartz_protocol::CreateAnnotation {
-                        uuid: quartz_protocol::AnnotationId(
+                quartz_protocol::annotations::AnnotationsCreateRequest {
+                    entities: vec![quartz_protocol::annotations::CreateAnnotation {
+                        uuid: quartz_protocol::annotations::AnnotationId(
                             "00000000-0000-4000-8000-000000000099"
                                 .parse()
                                 .expect("uuid"),
                         ),
-                        kind: quartz_protocol::AnnotationKind::Note,
-                        values: quartz_protocol::AnnotationValues {
+                        kind: quartz_protocol::annotations::AnnotationKind::Note,
+                        values: quartz_protocol::annotations::AnnotationValues {
                             start_utc_ms: midnight - 1000,
                             end_utc_ms: midnight + 1000,
                             category: None,
-                            label_preset: Some(quartz_protocol::AnnotationLabelPreset::Rest),
+                            label_preset: Some(
+                                quartz_protocol::annotations::AnnotationLabelPreset::Rest,
+                            ),
                             label: None,
                             note: None,
                         },

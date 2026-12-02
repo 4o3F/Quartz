@@ -1,10 +1,12 @@
 //! Protocol framing and correlated calls, independent of the pipe platform.
 
 use quartz_protocol::{
-    AcceptedBody, ClientVersion, CoreRequest, CoreStatusRequest, CoreStatusResponse, Envelope,
-    ErrorKind, Event, Hello, HelloResponse, HelloRole, JsonValue, Op, PROTOCOL_VERSION, Progress,
-    ProtoRange, ProtoVersion, Request, RequestId, Response, ResponseOutcome, UiOpenRequest,
+    ClientVersion, Envelope, ErrorKind, Event, Hello, HelloResponse, HelloRole, JsonValue, Op,
+    PROTOCOL_VERSION, Progress, ProtoRange, ProtoVersion, Request, RequestId, Response,
+    ResponseOutcome,
+    client_request::CoreRequest,
     decode_json, encode_json, frame_codec,
+    status::{AcceptedBody, CoreStatusRequest, CoreStatusResponse, UiOpenRequest},
 };
 use snafu::{ResultExt, Snafu};
 use std::{
@@ -424,8 +426,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncCoreClient<T> {
     /// Requests a page of stored facts.
     pub async fn facts(
         &mut self,
-        request: &quartz_protocol::QueryFactsRequest,
-    ) -> Result<quartz_protocol::QueryFactsResponse, CallCoreError> {
+        request: &quartz_protocol::query::QueryFactsRequest,
+    ) -> Result<quartz_protocol::query::QueryFactsResponse, CallCoreError> {
         self.call(request).await
     }
     /// Asks the core to open or activate the UI.
@@ -480,8 +482,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CoreClient<T> {
     /// Requests one facts page.
     pub fn facts(
         &mut self,
-        request: &quartz_protocol::QueryFactsRequest,
-    ) -> Result<quartz_protocol::QueryFactsResponse, CallCoreError> {
+        request: &quartz_protocol::query::QueryFactsRequest,
+    ) -> Result<quartz_protocol::query::QueryFactsResponse, CallCoreError> {
         self.runtime.block_on(self.client.facts(request))
     }
     /// Requests UI open/activation through the core.

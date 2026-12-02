@@ -23,7 +23,7 @@ impl AppShell {
     pub(super) fn policy_protection_chips(
         &self,
         ui: &Widgets<'_>,
-        policy: &wire::PolicyState,
+        policy: &wire::selfreg::PolicyState,
     ) -> AnyElement {
         let mut chips = div().flex().flex_wrap().gap(ui.metrics.space.xs);
         if policy.definition.strengthenable.is_some() {
@@ -47,7 +47,7 @@ impl AppShell {
         {
             let until = range
                 .until
-                .parse::<wire::LocalDate>()
+                .parse::<wire::topic::LocalDate>()
                 .ok()
                 .map(|date| self.formatter.month_day(date))
                 .unwrap_or_else(|| range.until.clone());
@@ -67,7 +67,7 @@ impl AppShell {
     }
     pub(super) fn policy_strength_disabled_reason(
         &self,
-        policy: &wire::PolicyState,
+        policy: &wire::selfreg::PolicyState,
     ) -> Option<Msg> {
         let date = self.policy_date();
         if policy.frozen_on(&date) {
@@ -83,7 +83,7 @@ impl AppShell {
     pub(super) fn policy_protection_actions(
         &self,
         ui: &Widgets<'_>,
-        policy: &wire::PolicyState,
+        policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> Vec<crate::app::widgets::Button> {
         let mut actions = Vec::new();
@@ -118,7 +118,7 @@ impl AppShell {
     fn policy_freeze_button(
         &self,
         ui: &Widgets<'_>,
-        policy: &wire::PolicyState,
+        policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> crate::app::widgets::Button {
         let date = self.policy_date();
@@ -156,12 +156,16 @@ impl AppShell {
             }
         }))
     }
-    fn strengthen_policy(&mut self, object: wire::ProtocolObjectId, cx: &mut Context<Self>) {
+    fn strengthen_policy(
+        &mut self,
+        object: wire::selfreg::ProtocolObjectId,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(request_uuid) = selfreg::request_uuid()
             && let Some(expected_version) = self.selfreg.snapshot.as_ref().map(|s| s.version)
         {
             self.run_selfreg_write(
-                Write::Strengthen(wire::PolicyStrengthenRequest {
+                Write::Strengthen(wire::selfreg::PolicyStrengthenRequest {
                     request_uuid,
                     expected_version,
                     object,
@@ -170,12 +174,12 @@ impl AppShell {
             );
         }
     }
-    fn unfreeze_policy(&mut self, object: wire::ProtocolObjectId, cx: &mut Context<Self>) {
+    fn unfreeze_policy(&mut self, object: wire::selfreg::ProtocolObjectId, cx: &mut Context<Self>) {
         if let Some(request_uuid) = selfreg::request_uuid()
             && let Some(expected_version) = self.selfreg.snapshot.as_ref().map(|s| s.version)
         {
             self.run_selfreg_write(
-                Write::Unfreeze(wire::PolicyUnfreezeRequest {
+                Write::Unfreeze(wire::selfreg::PolicyUnfreezeRequest {
                     request_uuid,
                     expected_version,
                     object,
@@ -186,7 +190,7 @@ impl AppShell {
     }
     fn open_policy_freeze(
         &mut self,
-        object: wire::ProtocolObjectId,
+        object: wire::selfreg::ProtocolObjectId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -236,7 +240,7 @@ impl AppShell {
         let valid = self
             .selfreg_view
             .freeze_until
-            .parse::<wire::LocalDate>()
+            .parse::<wire::topic::LocalDate>()
             .is_ok()
             && self.selfreg_view.freeze_until >= from
             && !self.selfreg_view.freeze_reason.trim().is_empty()
@@ -302,7 +306,7 @@ impl AppShell {
     fn policy_freeze_actions(
         &self,
         ui: &Widgets<'_>,
-        object: wire::ProtocolObjectId,
+        object: wire::selfreg::ProtocolObjectId,
         valid: bool,
         cx: &Context<Self>,
     ) -> Vec<crate::app::widgets::Button> {
@@ -338,7 +342,7 @@ impl AppShell {
                     && let Ok(until) = this.selfreg_view.freeze_until.parse()
                 {
                     this.run_selfreg_write(
-                        Write::Freeze(wire::PolicyFreezeRequest {
+                        Write::Freeze(wire::selfreg::PolicyFreezeRequest {
                             request_uuid,
                             expected_version: snapshot.version,
                             object: object.clone(),

@@ -7,7 +7,7 @@ use super::{application::AppId, category::CategoryId, rule::RuleId, time::TimeSp
 /// Why a segment has its category (07 section 4.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ClassificationSource {
-    ProtocolRule(quartz_protocol::ClassificationRuleId),
+    ProtocolRule(quartz_protocol::query::ClassificationRuleId),
     Mixed,
     /// A matched rule and the value its field had.
     #[cfg_attr(
@@ -47,7 +47,7 @@ impl SegmentId {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Segment {
     pub(crate) id: SegmentId,
-    pub(crate) window_instance: Option<quartz_protocol::WindowInstanceRef>,
+    pub(crate) window_instance: Option<quartz_protocol::query::WindowInstanceRef>,
     pub(crate) span: TimeSpan,
     pub(crate) elapsed: Duration,
     pub(crate) app: AppId,

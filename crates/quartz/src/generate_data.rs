@@ -227,7 +227,7 @@ impl<'path> GenerateData<'path> {
         .context(OutputSnafu)?;
         let stream = store
             .upsert_browser_stream(
-                quartz_protocol::BrowserKind::Chrome,
+                quartz_protocol::browser::BrowserKind::Chrome,
                 &"00000000-0000-4000-8000-000000000001"
                     .parse()
                     .expect("simulation profile"),

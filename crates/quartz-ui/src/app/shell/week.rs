@@ -11,7 +11,7 @@ use gpui_kit::{
     Window, assets::IconName, canvas, div, point, px,
 };
 use jiff::civil::Weekday;
-use quartz_protocol::LocalDate;
+use quartz_protocol::topic::LocalDate;
 
 use super::{
     AppShell, Frame, Page,

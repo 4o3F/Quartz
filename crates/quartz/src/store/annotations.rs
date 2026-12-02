@@ -19,7 +19,7 @@ use quartz_domain::{
     facts::QueryRange,
     time::MAX_QUERY_RANGE_MS,
 };
-use quartz_protocol::{
+use quartz_protocol::annotations::{
     Annotation, AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset,
     AnnotationValues, AnnotationsCreateRequest, AnnotationsDeleteRequest, AnnotationsResponse,
     AnnotationsUpdateRequest,
@@ -249,12 +249,10 @@ impl WriteTx<'_> {
             return Err(ExecuteAnnotationWritesError::InvalidFields);
         }
         if values.label.as_ref().is_some_and(|text| {
-            text.chars().count() > quartz_protocol::ANNOTATION_MAX_LABEL_SCALARS
-        }) || values
-            .note
-            .as_ref()
-            .is_some_and(|text| text.chars().count() > quartz_protocol::ANNOTATION_MAX_NOTE_SCALARS)
-        {
+            text.chars().count() > quartz_protocol::annotations::ANNOTATION_MAX_LABEL_SCALARS
+        }) || values.note.as_ref().is_some_and(|text| {
+            text.chars().count() > quartz_protocol::annotations::ANNOTATION_MAX_NOTE_SCALARS
+        }) {
             return Err(ExecuteAnnotationWritesError::InvalidFields);
         }
         let fields_valid = match kind {

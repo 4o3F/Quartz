@@ -114,10 +114,10 @@ pub(super) struct SettingsCalendar {
 struct DeleteDateFieldSpec {
     field: DeleteDateField,
     label: String,
-    selected: Option<wire::LocalDate>,
+    selected: Option<wire::topic::LocalDate>,
     enabled: bool,
-    today: wire::LocalDate,
-    yesterday: Option<wire::LocalDate>,
+    today: wire::topic::LocalDate,
+    yesterday: Option<wire::topic::LocalDate>,
     first_weekday: Option<jiff::civil::Weekday>,
 }
 
@@ -133,92 +133,99 @@ enum RowDivider {
     Top,
 }
 
-fn language_options(formatter: Formatter) -> Vec<SelectOption<wire::UiLanguageSetting>> {
+fn language_options(formatter: Formatter) -> Vec<SelectOption<wire::settings::UiLanguageSetting>> {
     vec![
         SelectOption {
-            value: wire::UiLanguageSetting::Auto,
+            value: wire::settings::UiLanguageSetting::Auto,
             label: formatter.text(Msg::SettingsLanguageAuto).into(),
         },
         SelectOption {
-            value: wire::UiLanguageSetting::ZhCn,
+            value: wire::settings::UiLanguageSetting::ZhCn,
             label: formatter.text(Msg::SettingsLanguageZhCn).into(),
         },
         SelectOption {
-            value: wire::UiLanguageSetting::En,
+            value: wire::settings::UiLanguageSetting::En,
             label: formatter.text(Msg::SettingsLanguageEn).into(),
         },
     ]
 }
 
-fn hour_cycle_options(formatter: Formatter) -> Vec<SelectOption<wire::HourCycleSetting>> {
+fn hour_cycle_options(formatter: Formatter) -> Vec<SelectOption<wire::settings::HourCycleSetting>> {
     vec![
         SelectOption {
-            value: wire::HourCycleSetting::Auto,
+            value: wire::settings::HourCycleSetting::Auto,
             label: formatter.text(Msg::SettingsHourCycleAuto).into(),
         },
         SelectOption {
-            value: wire::HourCycleSetting::H12,
+            value: wire::settings::HourCycleSetting::H12,
             label: formatter.text(Msg::SettingsHourCycleH12).into(),
         },
         SelectOption {
-            value: wire::HourCycleSetting::H24,
+            value: wire::settings::HourCycleSetting::H24,
             label: formatter.text(Msg::SettingsHourCycleH24).into(),
         },
     ]
 }
 
-fn first_weekday_options(formatter: Formatter) -> Vec<SelectOption<wire::FirstDayOfWeekSetting>> {
+fn first_weekday_options(
+    formatter: Formatter,
+) -> Vec<SelectOption<wire::settings::FirstDayOfWeekSetting>> {
     vec![
         SelectOption {
-            value: wire::FirstDayOfWeekSetting::Auto,
+            value: wire::settings::FirstDayOfWeekSetting::Auto,
             label: formatter.text(Msg::SettingsFirstWeekdayAuto).into(),
         },
         SelectOption {
-            value: wire::FirstDayOfWeekSetting::Monday,
+            value: wire::settings::FirstDayOfWeekSetting::Monday,
             label: formatter.text(Msg::SettingsFirstWeekdayMonday).into(),
         },
         SelectOption {
-            value: wire::FirstDayOfWeekSetting::Tuesday,
+            value: wire::settings::FirstDayOfWeekSetting::Tuesday,
             label: formatter.text(Msg::SettingsFirstWeekdayTuesday).into(),
         },
         SelectOption {
-            value: wire::FirstDayOfWeekSetting::Wednesday,
+            value: wire::settings::FirstDayOfWeekSetting::Wednesday,
             label: formatter.text(Msg::SettingsFirstWeekdayWednesday).into(),
         },
         SelectOption {
-            value: wire::FirstDayOfWeekSetting::Thursday,
+            value: wire::settings::FirstDayOfWeekSetting::Thursday,
             label: formatter.text(Msg::SettingsFirstWeekdayThursday).into(),
         },
         SelectOption {
-            value: wire::FirstDayOfWeekSetting::Friday,
+            value: wire::settings::FirstDayOfWeekSetting::Friday,
             label: formatter.text(Msg::SettingsFirstWeekdayFriday).into(),
         },
         SelectOption {
-            value: wire::FirstDayOfWeekSetting::Saturday,
+            value: wire::settings::FirstDayOfWeekSetting::Saturday,
             label: formatter.text(Msg::SettingsFirstWeekdaySaturday).into(),
         },
         SelectOption {
-            value: wire::FirstDayOfWeekSetting::Sunday,
+            value: wire::settings::FirstDayOfWeekSetting::Sunday,
             label: formatter.text(Msg::SettingsFirstWeekdaySunday).into(),
         },
     ]
 }
 
-fn title_retention_label(formatter: Formatter, retention: wire::TitleRetention) -> String {
+fn title_retention_label(
+    formatter: Formatter,
+    retention: wire::settings::TitleRetention,
+) -> String {
     formatter.text(match retention {
-        wire::TitleRetention::Forever => Msg::SettingsTitleRetentionForever,
-        wire::TitleRetention::Days30 => Msg::SettingsTitleRetention30d,
-        wire::TitleRetention::Days90 => Msg::SettingsTitleRetention90d,
-        wire::TitleRetention::Days365 => Msg::SettingsTitleRetention365d,
+        wire::settings::TitleRetention::Forever => Msg::SettingsTitleRetentionForever,
+        wire::settings::TitleRetention::Days30 => Msg::SettingsTitleRetention30d,
+        wire::settings::TitleRetention::Days90 => Msg::SettingsTitleRetention90d,
+        wire::settings::TitleRetention::Days365 => Msg::SettingsTitleRetention365d,
     })
 }
 
-fn title_retention_options(formatter: Formatter) -> Vec<SelectOption<wire::TitleRetention>> {
+fn title_retention_options(
+    formatter: Formatter,
+) -> Vec<SelectOption<wire::settings::TitleRetention>> {
     [
-        wire::TitleRetention::Forever,
-        wire::TitleRetention::Days30,
-        wire::TitleRetention::Days90,
-        wire::TitleRetention::Days365,
+        wire::settings::TitleRetention::Forever,
+        wire::settings::TitleRetention::Days30,
+        wire::settings::TitleRetention::Days90,
+        wire::settings::TitleRetention::Days365,
     ]
     .into_iter()
     .map(|value| SelectOption {
@@ -235,11 +242,11 @@ fn option_index<V: PartialEq>(options: &[SelectOption<V>], value: &V) -> Option<
         .map(|row| IndexPath::default().row(row))
 }
 
-const fn browser_name_msg(browser: wire::BrowserKind) -> Msg {
+const fn browser_name_msg(browser: wire::browser::BrowserKind) -> Msg {
     match browser {
-        wire::BrowserKind::Chrome => Msg::SettingsBrowserNameChrome,
-        wire::BrowserKind::Edge => Msg::SettingsBrowserNameEdge,
-        wire::BrowserKind::Firefox => Msg::SettingsBrowserNameFirefox,
+        wire::browser::BrowserKind::Chrome => Msg::SettingsBrowserNameChrome,
+        wire::browser::BrowserKind::Edge => Msg::SettingsBrowserNameEdge,
+        wire::browser::BrowserKind::Firefox => Msg::SettingsBrowserNameFirefox,
     }
 }
 
@@ -298,7 +305,11 @@ impl AppShell {
         cx.notify();
     }
 
-    fn select_title_retention(&mut self, target: wire::TitleRetention, cx: &mut Context<Self>) {
+    fn select_title_retention(
+        &mut self,
+        target: wire::settings::TitleRetention,
+        cx: &mut Context<Self>,
+    ) {
         let effect = self.settings.select_title_retention(target);
         self.settings_selects_sync = InputSyncState::NeedsSync;
         self.run_settings_effect(effect, cx);
@@ -601,7 +612,7 @@ impl AppShell {
                     &state,
                     |this,
                      _,
-                     event: &SelectEvent<Vec<SelectOption<wire::UiLanguageSetting>>>,
+                     event: &SelectEvent<Vec<SelectOption<wire::settings::UiLanguageSetting>>>,
                      cx| {
                         if let SelectEvent::Confirm(Some(value)) = event {
                             this.change_general_setting(GeneralSettingChange::Language(*value), cx);
@@ -630,7 +641,7 @@ impl AppShell {
                     &state,
                     |this,
                      _,
-                     event: &SelectEvent<Vec<SelectOption<wire::HourCycleSetting>>>,
+                     event: &SelectEvent<Vec<SelectOption<wire::settings::HourCycleSetting>>>,
                      cx| {
                         if let SelectEvent::Confirm(Some(value)) = event {
                             this.change_general_setting(
@@ -663,7 +674,9 @@ impl AppShell {
                     &state,
                     |this,
                      _,
-                     event: &SelectEvent<Vec<SelectOption<wire::FirstDayOfWeekSetting>>>,
+                     event: &SelectEvent<
+                        Vec<SelectOption<wire::settings::FirstDayOfWeekSetting>>,
+                    >,
                      cx| {
                         if let SelectEvent::Confirm(Some(value)) = event {
                             this.change_general_setting(
@@ -697,7 +710,10 @@ impl AppShell {
                 let state = cx.new(|cx| SelectState::new(retention_items, selected, window, cx));
                 cx.subscribe(
                     &state,
-                    |this, _, event: &SelectEvent<Vec<SelectOption<wire::TitleRetention>>>, cx| {
+                    |this,
+                     _,
+                     event: &SelectEvent<Vec<SelectOption<wire::settings::TitleRetention>>>,
+                     cx| {
                         if let SelectEvent::Confirm(Some(value)) = event {
                             this.select_title_retention(*value, cx);
                         }
@@ -940,9 +956,9 @@ impl AppShell {
                 "settings-autostart",
                 Msg::SettingsAutostartLabel,
                 Some(Msg::SettingsAutostartDescription),
-                values.autostart == wire::AutostartEnabled::Enabled,
-                GeneralSettingChange::Autostart(wire::AutostartEnabled::from(
-                    values.autostart != wire::AutostartEnabled::Enabled,
+                values.autostart == wire::settings::AutostartEnabled::Enabled,
+                GeneralSettingChange::Autostart(wire::settings::AutostartEnabled::from(
+                    values.autostart != wire::settings::AutostartEnabled::Enabled,
                 )),
                 false,
             ),
@@ -950,9 +966,9 @@ impl AppShell {
                 "settings-resident",
                 Msg::SettingsResidentLabel,
                 Some(Msg::SettingsResidentDescription),
-                values.ui.resident.enabled == wire::ResidentEnabled::Enabled,
-                GeneralSettingChange::Resident(wire::ResidentEnabled::from(
-                    values.ui.resident.enabled != wire::ResidentEnabled::Enabled,
+                values.ui.resident.enabled == wire::settings::ResidentEnabled::Enabled,
+                GeneralSettingChange::Resident(wire::settings::ResidentEnabled::from(
+                    values.ui.resident.enabled != wire::settings::ResidentEnabled::Enabled,
                 )),
                 false,
             ),
@@ -960,9 +976,9 @@ impl AppShell {
                 "settings-prewarm",
                 Msg::SettingsPrewarmLabel,
                 Some(Msg::SettingsPrewarmDescription),
-                values.ui.prewarm.enabled == wire::PrewarmEnabled::Enabled,
-                GeneralSettingChange::PrewarmEnabled(wire::PrewarmEnabled::from(
-                    values.ui.prewarm.enabled != wire::PrewarmEnabled::Enabled,
+                values.ui.prewarm.enabled == wire::settings::PrewarmEnabled::Enabled,
+                GeneralSettingChange::PrewarmEnabled(wire::settings::PrewarmEnabled::from(
+                    values.ui.prewarm.enabled != wire::settings::PrewarmEnabled::Enabled,
                 )),
                 true,
             ),
@@ -970,9 +986,9 @@ impl AppShell {
                 "settings-prewarm-battery",
                 Msg::SettingsPrewarmBatteryLabel,
                 None,
-                values.ui.prewarm.on_battery == wire::PrewarmOnBattery::Allowed,
-                GeneralSettingChange::PrewarmOnBattery(wire::PrewarmOnBattery::from(
-                    values.ui.prewarm.on_battery != wire::PrewarmOnBattery::Allowed,
+                values.ui.prewarm.on_battery == wire::settings::PrewarmOnBattery::Allowed,
+                GeneralSettingChange::PrewarmOnBattery(wire::settings::PrewarmOnBattery::from(
+                    values.ui.prewarm.on_battery != wire::settings::PrewarmOnBattery::Allowed,
                 )),
                 true,
             ),
@@ -1126,84 +1142,82 @@ impl AppShell {
                 this.cancel_title_retention(cx);
                 this.cancel_delete_range(cx);
             }));
-        let (title, content, confirm) = match (
-            self.settings.retention_confirm(),
-            self.settings.delete_confirm(),
-        ) {
-            (RetentionConfirm::Pending { target }, _) => (
-                Msg::SettingsRetentionDialogTitle,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(ui.metrics.space.m)
-                    .child(
-                        self.formatter.text_with(
+        let (title, content, confirm) =
+            match (
+                self.settings.retention_confirm(),
+                self.settings.delete_confirm(),
+            ) {
+                (RetentionConfirm::Pending { target }, _) => (
+                    Msg::SettingsRetentionDialogTitle,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(ui.metrics.space.m)
+                        .child(self.formatter.text_with(
                             Msg::SettingsRetentionDialogChange,
                             &[
                                 Arg::Start.with(&title_retention_label(
                                     self.formatter,
-                                    self.settings
-                                        .values()
-                                        .map_or(wire::TitleRetention::Forever, |values| {
-                                            values.title_retention
-                                        }),
+                                    self.settings.values().map_or(
+                                        wire::settings::TitleRetention::Forever,
+                                        |values| values.title_retention,
+                                    ),
                                 )),
                                 Arg::End.with(&title_retention_label(self.formatter, target)),
                             ],
+                        ))
+                        .child(
+                            div()
+                                .text_color(ui.palette.text_secondary)
+                                .child(self.formatter.text(Msg::SettingsRetentionDialogHelp)),
                         ),
+                    self.destructive_button(
+                        ui,
+                        "settings-retention-confirm",
+                        Density::Standard,
+                        self.formatter
+                            .text(Msg::SettingsTitleRetentionConfirmAction),
                     )
-                    .child(
-                        div()
-                            .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::SettingsRetentionDialogHelp)),
-                    ),
-                self.destructive_button(
-                    ui,
-                    "settings-retention-confirm",
-                    Density::Standard,
-                    self.formatter
-                        .text(Msg::SettingsTitleRetentionConfirmAction),
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.confirm_title_retention(cx))),
-            ),
-            (_, DeleteRangeConfirm::Pending(range)) => (
-                Msg::SettingsDeleteDialogTitle,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(ui.metrics.space.m)
-                    .child(self.formatter.text_with(
-                        Msg::SettingsDataDeleteConfirmPrompt,
-                        &[
-                            Arg::Range.with(&format!(
-                                "{} – {}",
-                                range.start_inclusive, range.end_inclusive
-                            )),
-                            Arg::Count.with(&range.days.to_string()),
-                        ],
-                    ))
-                    .child(
-                        div()
-                            .text_color(ui.palette.text_secondary)
-                            .child(self.formatter.text(Msg::SettingsDeleteDialogHelp)),
-                    ),
-                ui.button_in_state(
-                    "settings-delete-confirm",
-                    Density::Standard,
-                    ButtonContent::IconLabel(
-                        IconName::Trash,
-                        self.formatter.text_with(
-                            Msg::SettingsDeleteDialogAction,
-                            &[Arg::Count.with(&range.days.to_string())],
+                    .on_click(cx.listener(|this, _, _, cx| this.confirm_title_retention(cx))),
+                ),
+                (_, DeleteRangeConfirm::Pending(range)) => (
+                    Msg::SettingsDeleteDialogTitle,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(ui.metrics.space.m)
+                        .child(self.formatter.text_with(
+                            Msg::SettingsDataDeleteConfirmPrompt,
+                            &[
+                                Arg::Range.with(&format!(
+                                    "{} – {}",
+                                    range.start_inclusive, range.end_inclusive
+                                )),
+                                Arg::Count.with(&range.days.to_string()),
+                            ],
+                        ))
+                        .child(
+                            div()
+                                .text_color(ui.palette.text_secondary)
+                                .child(self.formatter.text(Msg::SettingsDeleteDialogHelp)),
                         ),
-                    ),
-                    crate::app::widgets::ButtonStyle::Danger,
-                    ControlState::Rest,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_range(cx))),
-            ),
-            _ => return None,
-        };
+                    ui.button_in_state(
+                        "settings-delete-confirm",
+                        Density::Standard,
+                        ButtonContent::IconLabel(
+                            IconName::Trash,
+                            self.formatter.text_with(
+                                Msg::SettingsDeleteDialogAction,
+                                &[Arg::Count.with(&range.days.to_string())],
+                            ),
+                        ),
+                        crate::app::widgets::ButtonStyle::Danger,
+                        ControlState::Rest,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.confirm_delete_range(cx))),
+                ),
+                _ => return None,
+            };
         Some(
             ui.dialog_smoke(ui.dialog(&self.formatter.text(title), content, [cancel, confirm]))
                 .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
@@ -1361,7 +1375,7 @@ impl AppShell {
     fn render_backups_section(
         &self,
         ui: &Widgets<'_>,
-        backups: &[wire::BackupEntry],
+        backups: &[wire::data::BackupEntry],
         cx: &Context<Self>,
     ) -> Div {
         let space = &ui.metrics.space;
@@ -1458,8 +1472,10 @@ impl AppShell {
                     .children(backups.iter().take(visible_count).enumerate().map(
                         |(index, entry)| {
                             let kind_text = self.formatter.text(match entry.kind {
-                                wire::BackupKind::Manual => Msg::SettingsDataBackupKindManual,
-                                wire::BackupKind::Migration => Msg::SettingsDataBackupKindMigration,
+                                wire::data::BackupKind::Manual => Msg::SettingsDataBackupKindManual,
+                                wire::data::BackupKind::Migration => {
+                                    Msg::SettingsDataBackupKindMigration
+                                }
                             });
                             let timestamp = zone.as_ref().and_then(|zone| {
                                 self.formatter
@@ -1930,7 +1946,7 @@ impl AppShell {
     fn render_browser_ready_card(
         &self,
         ui: &Widgets<'_>,
-        hosts: &[wire::BrowserHostEntry],
+        hosts: &[wire::browser_hosts::BrowserHostEntry],
         cx: &Context<Self>,
     ) -> AnyElement {
         ui.card()
@@ -2046,7 +2062,7 @@ impl AppShell {
                     (ChipTone::Success, self.formatter.text(Msg::LinkRecording))
                 } else if let Some(reason) = status.stop_reason {
                     (
-                        if reason == wire::StopReason::PersistenceFailed {
+                        if reason == wire::status::StopReason::PersistenceFailed {
                             ChipTone::Critical
                         } else {
                             ChipTone::Neutral

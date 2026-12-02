@@ -27,19 +27,19 @@ pub(crate) fn request(verified: VerifiedSignal) -> Result<Request, Error> {
         command: super::Command::External(Box::new(verified)),
     })
 }
-fn evidence(value: &wire::ExternalObservation) -> Evidence {
+fn evidence(value: &wire::selfreg::ExternalObservation) -> Evidence {
     match value {
-        wire::ExternalObservation::None {} => Evidence::None,
-        wire::ExternalObservation::Present {} => Evidence::External {
+        wire::selfreg::ExternalObservation::None {} => Evidence::None,
+        wire::selfreg::ExternalObservation::Present {} => Evidence::External {
             observation: Observation::Present,
         },
-        wire::ExternalObservation::Absent {} => Evidence::External {
+        wire::selfreg::ExternalObservation::Absent {} => Evidence::External {
             observation: Observation::Absent,
         },
-        wire::ExternalObservation::Count { value } => Evidence::External {
+        wire::selfreg::ExternalObservation::Count { value } => Evidence::External {
             observation: Observation::Count(*value),
         },
-        wire::ExternalObservation::Duration { duration_ms } => Evidence::External {
+        wire::selfreg::ExternalObservation::Duration { duration_ms } => Evidence::External {
             observation: Observation::Duration(Duration::from_millis(*duration_ms)),
         },
     }
@@ -51,7 +51,7 @@ pub(super) fn events(
 ) -> Result<Vec<Event>, Error> {
     let mut unit_type = None;
     let (object, at, observation, kind) = match verified.payload() {
-        wire::ExternalSignal::Start {
+        wire::selfreg::ExternalSignal::Start {
             object,
             at,
             evidence,
@@ -70,7 +70,7 @@ pub(super) fn events(
                 SignalKind::Start { goal: goal.clone() },
             )
         }
-        wire::ExternalSignal::Reserve {
+        wire::selfreg::ExternalSignal::Reserve {
             object,
             at,
             evidence,
@@ -83,7 +83,7 @@ pub(super) fn events(
             }
             (object, at, evidence, SignalKind::Reserve { count: *count })
         }
-        wire::ExternalSignal::Immediate {
+        wire::selfreg::ExternalSignal::Immediate {
             object,
             at,
             evidence,
@@ -104,7 +104,7 @@ pub(super) fn events(
             }
             (object, at, evidence, SignalKind::Immediate)
         }
-        wire::ExternalSignal::Report {
+        wire::selfreg::ExternalSignal::Report {
             object,
             at,
             evidence,
@@ -114,7 +114,7 @@ pub(super) fn events(
             super::focus::active(current, target).map_err(|_| rejected())?;
             (object, at, evidence, SignalKind::ReportSuspected)
         }
-        wire::ExternalSignal::PolicyEvidence {
+        wire::selfreg::ExternalSignal::PolicyEvidence {
             object,
             at,
             evidence,
@@ -126,16 +126,16 @@ pub(super) fn events(
             evidence,
             SignalKind::PolicyEvidence {
                 suggestion: match suggestion {
-                    wire::ExternalPolicySuggestion::Satisfied => {
+                    wire::selfreg::ExternalPolicySuggestion::Satisfied => {
                         quartz_domain::selfreg::signal::PolicySuggestion::Satisfied
                     }
-                    wire::ExternalPolicySuggestion::Unsatisfied => {
+                    wire::selfreg::ExternalPolicySuggestion::Unsatisfied => {
                         quartz_domain::selfreg::signal::PolicySuggestion::Unsatisfied
                     }
                 },
             },
         ),
-        wire::ExternalSignal::Heartbeat { .. } => return Ok(Vec::new()),
+        wire::selfreg::ExternalSignal::Heartbeat { .. } => return Ok(Vec::new()),
     };
     let signal = Signal {
         source: verified.source(),
@@ -149,7 +149,7 @@ pub(super) fn events(
             .expect("canonical request uuid"),
         evidence: evidence(observation),
     };
-    if let wire::ExternalSignal::PolicyEvidence {
+    if let wire::selfreg::ExternalSignal::PolicyEvidence {
         logical_day,
         anchor,
         ..

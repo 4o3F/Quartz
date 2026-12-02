@@ -20,13 +20,13 @@ use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
 #[serde(tag = "op", content = "body")]
 pub(crate) enum RuleMutation {
     #[serde(rename = "rule_sets.edit")]
-    Edit(wire::RuleSetsEditRequest),
+    Edit(wire::rules::RuleSetsEditRequest),
     #[serde(rename = "rules_text.import")]
-    Import(wire::RuleSetsEditRequest),
+    Import(wire::rules::RuleSetsEditRequest),
     #[serde(rename = "rule_sets.set_enabled")]
-    SetEnabled(wire::RuleSetsSetEnabledRequest),
+    SetEnabled(wire::rules::RuleSetsSetEnabledRequest),
     #[serde(rename = "rule_sets.delete")]
-    Delete(wire::RuleSetsDeleteRequest),
+    Delete(wire::rules::RuleSetsDeleteRequest),
 }
 impl std::fmt::Debug for RuleMutation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -52,13 +52,13 @@ struct PreparedMutation {
 struct MutationTargets {
     keys: Vec<domain::RuleSetKey>,
 }
-impl From<wire::RulePreviewMutation> for RuleMutation {
-    fn from(mutation: wire::RulePreviewMutation) -> Self {
+impl From<wire::rules::RulePreviewMutation> for RuleMutation {
+    fn from(mutation: wire::rules::RulePreviewMutation) -> Self {
         match mutation {
-            wire::RulePreviewMutation::Edit(request) => Self::Edit(request),
-            wire::RulePreviewMutation::Import(request) => Self::Import(request),
-            wire::RulePreviewMutation::SetEnabled(request) => Self::SetEnabled(request),
-            wire::RulePreviewMutation::Delete(request) => Self::Delete(request),
+            wire::rules::RulePreviewMutation::Edit(request) => Self::Edit(request),
+            wire::rules::RulePreviewMutation::Import(request) => Self::Import(request),
+            wire::rules::RulePreviewMutation::SetEnabled(request) => Self::SetEnabled(request),
+            wire::rules::RulePreviewMutation::Delete(request) => Self::Delete(request),
         }
     }
 }
@@ -76,7 +76,7 @@ impl RuleMutation {
         registry: &mut RegistryShell,
         store: &mut Store,
         now: UtcInstant,
-    ) -> Result<wire::RuleSetsWriteResponse, ProtocolError> {
+    ) -> Result<wire::rules::RuleSetsWriteResponse, ProtocolError> {
         let prepared = self.prepare(TargetAccess::Write)?;
         prepared.targets.check_response_budget()?;
         // Read fallible response dependencies before committing.
@@ -104,7 +104,7 @@ impl RuleMutation {
             .iter()
             .map(|key| {
                 let entry = &snapshot.state().sets[key];
-                wire::MutatedRuleSet {
+                wire::rules::MutatedRuleSet {
                     key: key.to_string(),
                     version: entry.current.version,
                     deleted: entry.deletion == RuleSetDeletion::Deleted,
@@ -116,14 +116,14 @@ impl RuleMutation {
             metadata_version,
         }
         .versions();
-        Ok(wire::RuleSetsWriteResponse { sets, versions })
+        Ok(wire::rules::RuleSetsWriteResponse { sets, versions })
     }
     pub(crate) fn validate(
-        request: wire::RulesTextValidateRequest,
+        request: wire::rules::RulesTextValidateRequest,
         registry: &RegistryShell,
-    ) -> Result<wire::RulesTextValidateResponse, ProtocolError> {
+    ) -> Result<wire::rules::RulesTextValidateResponse, ProtocolError> {
         let builtin = request.key.starts_with("builtin.");
-        let mutation = Self::Edit(wire::RuleSetsEditRequest {
+        let mutation = Self::Edit(wire::rules::RuleSetsEditRequest {
             key: request.key,
             base_version: request.base_version,
             text: request.text,
@@ -137,7 +137,7 @@ impl RuleMutation {
             mutation.draft(registry).map(|_| ())
         };
         match result {
-            Ok(()) => Ok(wire::RulesTextValidateResponse {
+            Ok(()) => Ok(wire::rules::RulesTextValidateResponse {
                 valid: true,
                 diagnostics: Vec::new(),
                 truncated: false,
@@ -149,7 +149,7 @@ impl RuleMutation {
                         truncated,
                     },
                 ..
-            }) => Ok(wire::RulesTextValidateResponse {
+            }) => Ok(wire::rules::RulesTextValidateResponse {
                 valid: false,
                 diagnostics,
                 truncated,
@@ -214,7 +214,7 @@ impl RuleMutation {
             }));
         }
         if let RegistryCommand::Apply { text, .. } = &command
-            && text.len() > wire::MAX_RULE_TEXT_BYTES
+            && text.len() > wire::rules::MAX_RULE_TEXT_BYTES
         {
             return Err(ProtocolError::new(ErrorKind::BadRequest));
         }
@@ -233,17 +233,17 @@ impl RuleMutation {
 impl MutationTargets {
     fn check_response_budget(&self) -> Result<(), ProtocolError> {
         // Reserve the largest u32 revisions and the longer deletion flag before any write.
-        let response = wire::RuleSetsWriteResponse {
+        let response = wire::rules::RuleSetsWriteResponse {
             sets: self
                 .keys
                 .iter()
-                .map(|key| wire::MutatedRuleSet {
+                .map(|key| wire::rules::MutatedRuleSet {
                     key: key.to_string(),
                     version: u32::MAX,
                     deleted: false,
                 })
                 .collect(),
-            versions: wire::QueryVersions(domain::ContentHash::of("").to_string()),
+            versions: wire::query::QueryVersions(domain::ContentHash::of("").to_string()),
         };
         if serde_json::to_vec(&response)
             .expect("mutation response contains JSON values")
@@ -283,11 +283,11 @@ impl MutationTargets {
                 DecideRegistryCommandError::HasChildren => ErrorKind::RuleSetHasChildren { key },
                 DecideRegistryCommandError::ChangeRuleKind => ErrorKind::RuleSetIdentity {
                     key,
-                    field: wire::RuleSetIdentityField::Kind,
+                    field: wire::rules::RuleSetIdentityField::Kind,
                 },
                 DecideRegistryCommandError::ReparentSet => ErrorKind::RuleSetIdentity {
                     key,
-                    field: wire::RuleSetIdentityField::Parent,
+                    field: wire::rules::RuleSetIdentityField::Parent,
                 },
                 DecideRegistryCommandError::MissingSet
                 | DecideRegistryCommandError::MissingRevision => ErrorKind::RuleSetNotFound { key },
@@ -313,7 +313,7 @@ impl MutationTargets {
                         domain::CompileRulesError::KindMismatch => domain::DiagnosticCode::Set,
                     };
                     ErrorKind::RuleValidationFailed {
-                        diagnostics: vec![wire::RuleDiagnostic {
+                        diagnostics: vec![wire::rules::RuleDiagnostic {
                             code: code.as_str().into(),
                             path: String::new(),
                             location: None,
@@ -458,9 +458,9 @@ mod tests {
             key: &str,
             base_version: u32,
             text: &str,
-        ) -> Result<wire::RulesTextValidateResponse, ProtocolError> {
+        ) -> Result<wire::rules::RulesTextValidateResponse, ProtocolError> {
             RuleMutation::validate(
-                wire::RulesTextValidateRequest {
+                wire::rules::RulesTextValidateRequest {
                     key: key.into(),
                     base_version,
                     text: text.into(),
@@ -469,7 +469,7 @@ mod tests {
             )
         }
         fn edit(&mut self, key: &str, base_version: u32, text: &str) {
-            RuleMutation::Edit(wire::RuleSetsEditRequest {
+            RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
                 key: key.into(),
                 base_version,
                 text: text.into(),
@@ -574,7 +574,7 @@ mod tests {
                 .expect_err("kind identity")
                 .kind,
             ErrorKind::RuleSetIdentity {
-                field: wire::RuleSetIdentityField::Kind,
+                field: wire::rules::RuleSetIdentityField::Kind,
                 ..
             }
         ));
@@ -588,7 +588,7 @@ mod tests {
                 .expect_err("parent identity")
                 .kind,
             ErrorKind::RuleSetIdentity {
-                field: wire::RuleSetIdentityField::Parent,
+                field: wire::rules::RuleSetIdentityField::Parent,
                 ..
             }
         ));
@@ -601,7 +601,11 @@ mod tests {
         );
         assert_eq!(
             fixture
-                .validate("user.large", 0, &"x".repeat(wire::MAX_RULE_TEXT_BYTES + 1))
+                .validate(
+                    "user.large",
+                    0,
+                    &"x".repeat(wire::rules::MAX_RULE_TEXT_BYTES + 1)
+                )
                 .expect_err("oversize")
                 .kind,
             ErrorKind::BadRequest
@@ -639,7 +643,7 @@ mod tests {
                 ErrorKind::RuleSetStale { .. }
             ));
             assert!(matches!(
-                RuleMutation::Edit(wire::RuleSetsEditRequest {
+                RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
                     key: key.clone(),
                     base_version: entry.current.version,
                     text,
@@ -725,7 +729,7 @@ mod tests {
     }
     impl ValidationFixture {
         fn draft_mutation(body: serde_json::Value) -> RuleMutation {
-            let mutation: wire::RulePreviewMutation =
+            let mutation: wire::rules::RulePreviewMutation =
                 serde_json::from_value(body).expect("typed draft mutation");
             mutation.into()
         }
@@ -865,7 +869,7 @@ mod tests {
             .expect("identity draft");
         let mut reader = fixture.store.take_query_reader();
         let completed = QueryJob::start(&mut reader, request, draft, || {
-            Ok(quartz_protocol::Weekday::Monday)
+            Ok(quartz_protocol::state::Weekday::Monday)
         })
         .expect("draft day")
         .run_measured()
@@ -881,7 +885,7 @@ mod tests {
         assert_eq!(before.hours, after.hours);
         assert_eq!(before.applications, after.applications);
         // Document references bind the rule versions, so only the visible ranking must match.
-        let visible = |documents: &[quartz_protocol::DocumentRank]| {
+        let visible = |documents: &[quartz_protocol::query::DocumentRank]| {
             documents
                 .iter()
                 .map(|rank| (rank.app, rank.document.clone(), rank.active_ms))

@@ -14,8 +14,8 @@ use gpui_kit::{
     px,
 };
 use quartz_protocol::{
-    ErrorKind, RuleEntryKind, RuleEntryState, RuleKind, RuleSetSource, RuleView, RuleWarningCode,
-    Uuid,
+    ErrorKind, Uuid,
+    rules::{RuleEntryKind, RuleEntryState, RuleKind, RuleSetSource, RuleView, RuleWarningCode},
 };
 
 use super::{AppShell, Frame};
@@ -2011,7 +2011,7 @@ impl AppShell {
             );
         };
         if let Some(first) = items.first()
-            && *combinator == quartz_protocol::RuleMatch::Any
+            && *combinator == quartz_protocol::rules::RuleMatch::Any
             && items.len() > 1
             && matches!(
                 first.op,
@@ -2082,7 +2082,7 @@ impl AppShell {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_tertiary)
                     .child(self.formatter.text(
-                        if *combinator == quartz_protocol::RuleMatch::All {
+                        if *combinator == quartz_protocol::rules::RuleMatch::All {
                             Msg::RulesMatchAll
                         } else {
                             Msg::RulesMatchAny

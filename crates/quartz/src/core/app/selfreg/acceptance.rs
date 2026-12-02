@@ -166,13 +166,13 @@ impl Harness {
     }
     fn views(&mut self) -> Vec<serde_json::Value> {
         vec![
-            self.read(ReadRequest::Chains(wire::FocusChainsRequest {
-                archived: Some(wire::FocusArchiveFilter::All),
+            self.read(ReadRequest::Chains(wire::selfreg::FocusChainsRequest {
+                archived: Some(wire::selfreg::FocusArchiveFilter::All),
                 after: None,
                 limit: None,
             })),
-            self.read(ReadRequest::Tree(wire::PolicyTreeRequest {})),
-            self.read(ReadRequest::Library(wire::PolicyLibraryRequest {
+            self.read(ReadRequest::Tree(wire::selfreg::PolicyTreeRequest {})),
+            self.read(ReadRequest::Library(wire::selfreg::PolicyLibraryRequest {
                 archived: None,
                 after: None,
                 limit: None,
@@ -200,12 +200,16 @@ impl Harness {
         assert_eq!(incremental.ctdp, ctdp);
         assert_eq!(incremental.rsip, rsip);
         let views = self.views();
-        let chains: wire::FocusChainsResponse =
+        let chains: wire::selfreg::FocusChainsResponse =
             serde_json::from_value(views[0].clone()).expect("chains");
         for row in chains.chains {
             let id: ObjectId = match row.definition {
-                wire::FocusDefinitionView::Chain { definition } => definition.id.to_string(),
-                wire::FocusDefinitionView::Reservation { definition } => definition.id.to_string(),
+                wire::selfreg::FocusDefinitionView::Chain { definition } => {
+                    definition.id.to_string()
+                }
+                wire::selfreg::FocusDefinitionView::Reservation { definition } => {
+                    definition.id.to_string()
+                }
             }
             .parse()
             .expect("object");
@@ -223,7 +227,7 @@ impl Harness {
                 incremental.ctdp.precedents(&id).expect("precedents").len()
             );
         }
-        let tree: wire::PolicyTreeResponse =
+        let tree: wire::selfreg::PolicyTreeResponse =
             serde_json::from_value(views[1].clone()).expect("tree");
         assert_eq!(
             tree.nodes
@@ -297,7 +301,7 @@ impl Harness {
                 storage::suspect_event_id(conn, &suspect.object, suspect.suspect.as_str())
             })
             .expect("event id");
-        let request: wire::FocusPreviewAllowRequest = serde_json::from_value(json!({"expected_version":self.version(),"suspect":{"object":object(n),"generation":suspect.generation,"event_id":id},"scope":"application","precedent":{"kind":"new","id":object(901),"text":"资料核对","machine_condition":{"id":"lookup","label":"Lookup","mode":"all","when":[{"field":"app.exe_name","op":"equals","value":"app-1.exe"}],"caps":{"continuous_ms":60000,"cumulative_ms":120000}}}})).expect("preview request");
+        let request: wire::selfreg::FocusPreviewAllowRequest = serde_json::from_value(json!({"expected_version":self.version(),"suspect":{"object":object(n),"generation":suspect.generation,"event_id":id},"scope":"application","precedent":{"kind":"new","id":object(901),"text":"资料核对","machine_condition":{"id":"lookup","label":"Lookup","mode":"all","when":[{"field":"app.exe_name","op":"equals","value":"app-1.exe"}],"caps":{"continuous_ms":60000,"cumulative_ms":120000}}}})).expect("preview request");
         let input = self
             .service
             .preview_focus(
@@ -322,7 +326,7 @@ impl Harness {
         ready.store(true, Ordering::Release);
         self.at += 1;
         let uuid = self.next();
-        let allow = wire::FocusJudgeAllowRequest {
+        let allow = wire::selfreg::FocusJudgeAllowRequest {
             request_uuid: uuid.as_str().parse().expect("uuid"),
             expected_version: request.expected_version,
             suspect: request.suspect,
@@ -547,21 +551,21 @@ impl crate::selfreg_external::crypto::SecretProvider for Secrets {
 }
 struct External {
     registry: crate::selfreg_external::Registry<Secrets>,
-    source: wire::ExternalSourceId,
+    source: wire::selfreg::ExternalSourceId,
 }
 impl External {
     fn new(h: &mut Harness) -> Self {
         let mut registry = crate::selfreg_external::Registry::new(Secrets).expect("registry");
         let uuid = h.next();
-        let create = wire::SignalSourcesCreateRequest {
+        let create = wire::selfreg::SignalSourcesCreateRequest {
             request_uuid: uuid.as_str().parse().expect("uuid"),
-            expected_version: wire::SELFREG_CREATE_VERSION,
+            expected_version: wire::selfreg::SELFREG_CREATE_VERSION,
             name: "Acceptance detector".into(),
-            scopes: wire::ExternalSourceScope {
-                kinds: vec![wire::ExternalSignalKind::Report],
+            scopes: wire::selfreg::ExternalSourceScope {
+                kinds: vec![wire::selfreg::ExternalSignalKind::Report],
                 objects: vec![object(1).as_str().parse().expect("object")],
             },
-            rate: wire::ExternalSourceRate {
+            rate: wire::selfreg::ExternalSourceRate {
                 max_requests: NonZeroU32::new(100).expect("rate"),
                 window_seconds: NonZeroU32::new(60).expect("window"),
             },
@@ -575,7 +579,7 @@ impl External {
             .source_id;
         Self { registry, source }
     }
-    fn signed(&self, h: &Harness, uuid: &RequestId, kind: &str) -> wire::SignedSignal {
+    fn signed(&self, h: &Harness, uuid: &RequestId, kind: &str) -> wire::selfreg::SignedSignal {
         use hmac::{KeyInit, Mac};
         let snapshot = h.service.snapshot().expect("snapshot");
         let session = match &snapshot.ctdp.chains()[&object(1)].phase {
@@ -587,12 +591,12 @@ impl External {
         let frame = format!("POST\n/signal/report\n{timestamp}\n{body}");
         let mut mac = hmac::Hmac::<Sha256>::new_from_slice(&[0x42; 32]).expect("key");
         mac.update(frame.as_bytes());
-        wire::SignedSignal {
+        wire::selfreg::SignedSignal {
             source_id: self.source.clone(),
             request_uuid: uuid.as_str().parse().expect("uuid"),
-            timestamp: wire::SignalTimestamp::try_from(timestamp).expect("timestamp"),
+            timestamp: wire::selfreg::SignalTimestamp::try_from(timestamp).expect("timestamp"),
             body,
-            signature: wire::SignalSignature::try_from(quartz_domain::text::encode_hex(
+            signature: wire::selfreg::SignalSignature::try_from(quartz_domain::text::encode_hex(
                 &mac.finalize().into_bytes(),
             ))
             .expect("signature"),
@@ -601,7 +605,7 @@ impl External {
     fn verify(
         &mut self,
         h: &mut Harness,
-        signed: &wire::SignedSignal,
+        signed: &wire::selfreg::SignedSignal,
     ) -> Result<crate::selfreg_external::VerifiedSignal, crate::selfreg_external::Error> {
         h.data.store.with_selfreg_writer(|conn| {
             self.registry.verify(
@@ -615,7 +619,7 @@ impl External {
             )
         })
     }
-    fn report(&mut self, h: &mut Harness) -> (wire::SignedSignal, Receipt) {
+    fn report(&mut self, h: &mut Harness) -> (wire::selfreg::SignedSignal, Receipt) {
         h.at += 1;
         let uuid = h.next();
         let signed = self.signed(h, &uuid, "report");
@@ -692,7 +696,10 @@ fn disabled_simulated_capture_has_no_protocol_data_deadlines_or_notification_int
     deadlines.replace_protocol(Vec::new()).expect("deadlines");
     assert_eq!(deadlines.next(at(60000)).expect("empty"), None);
     let publication = crate::core::app::SelfregPublication::disabled(0);
-    assert_eq!(publication.settings.enabled, wire::SelfregEnabled::Disabled);
+    assert_eq!(
+        publication.settings.enabled,
+        wire::settings::SelfregEnabled::Disabled
+    );
     assert!(publication.snapshot.is_none());
     assert_eq!(
         publication.intent,
@@ -886,16 +893,18 @@ fn deleting_or_clipping_evidence_keeps_judgments_and_marks_ipc_evidence_deleted(
         assert_eq!(before.rsip, after.rsip);
         assert!(after.incomplete.is_empty());
         assert!(count(&mut h.data.store, "protocol_events") >= events);
-        let view = h.read(ReadRequest::Get(wire::FocusGetRequest {
+        let view = h.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
             object: object(1).as_str().parse().expect("object"),
         }));
         assert_eq!(view["state"]["pending"][0]["evidence"]["kind"], "deleted");
         assert_eq!(view["state"]["precedents"][0]["text"], "一次允许");
-        let history = h.read(ReadRequest::FocusHistory(wire::FocusHistoryRequest {
-            object: Some(object(1).as_str().parse().expect("object")),
-            after: None,
-            limit: None,
-        }));
+        let history = h.read(ReadRequest::FocusHistory(
+            wire::selfreg::FocusHistoryRequest {
+                object: Some(object(1).as_str().parse().expect("object")),
+                after: None,
+                limit: None,
+            },
+        ));
         assert!(
             history["events"]
                 .as_array()
@@ -954,7 +963,7 @@ fn protocol_event_deletion_keeps_definitions_tombstones_receipts_and_rebuilds_pa
     assert!(snapshot.incomplete.contains(&object(1)));
     assert_eq!(count(&mut h.data.store, "protocol_objects"), 1);
     assert!(matches!(h.handle(start), Err(Error::RequestDeleted)));
-    let view = h.read(ReadRequest::Get(wire::FocusGetRequest {
+    let view = h.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
         object: object(1).as_str().parse().expect("object"),
     }));
     assert_eq!(view["state"]["history_complete"], false);
@@ -1208,8 +1217,8 @@ fn deleted_policy_activation_is_unknown_while_other_policy_definitions_survive()
     let snapshot = h.service.snapshot().expect("snapshot");
     assert_eq!(snapshot.rsip.policies().len(), 2);
     assert!(snapshot.incomplete.contains(&object(10)));
-    let day: wire::SelfregLogicalDay = serde_json::from_value(json!({"date":ctx(h.at).logical_day.date,"start_utc_ms":ctx(h.at).logical_day.start.get(),"end_utc_ms":ctx(h.at).logical_day.end.get()})).expect("day");
-    let review = h.read(ReadRequest::Review(wire::PolicyReviewRequest {
+    let day: wire::selfreg::SelfregLogicalDay = serde_json::from_value(json!({"date":ctx(h.at).logical_day.date,"start_utc_ms":ctx(h.at).logical_day.start.get(),"end_utc_ms":ctx(h.at).logical_day.end.get()})).expect("day");
+    let review = h.read(ReadRequest::Review(wire::selfreg::PolicyReviewRequest {
         logical_day: day,
     }));
     assert_eq!(review["history_complete"], false);
@@ -1380,11 +1389,13 @@ fn deleting_a_reset_keeps_the_generation_floor_and_does_not_reuse_old_precedents
         })),
     })
     .expect("explicit definition edit");
-    let history = h.read(ReadRequest::FocusHistory(wire::FocusHistoryRequest {
-        object: Some(object(1).as_str().parse().expect("id")),
-        after: None,
-        limit: None,
-    }));
+    let history = h.read(ReadRequest::FocusHistory(
+        wire::selfreg::FocusHistoryRequest {
+            object: Some(object(1).as_str().parse().expect("id")),
+            after: None,
+            limit: None,
+        },
+    ));
     assert_eq!(
         history["events"]
             .as_array()

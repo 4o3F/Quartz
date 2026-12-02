@@ -7,8 +7,8 @@ use crate::link::LoadDataError;
 /// Maximum number of recent backups listed in the Data group.
 pub(crate) const MAX_VISIBLE_BACKUPS: usize = 5;
 /// Maximum number of logical days accepted by a single `data.delete_range` request (03 section 6).
-pub(crate) const MAX_DELETE_RANGE_DAYS: usize = wire::RANGE_MAX_DAYS;
-/// Sort rank for [`wire::TitleRetention::Forever`] so finite periods always compare shorter.
+pub(crate) const MAX_DELETE_RANGE_DAYS: usize = wire::query::RANGE_MAX_DAYS;
+/// Sort rank for [`wire::settings::TitleRetention::Forever`] so finite periods always compare shorter.
 const RETENTION_RANK_FOREVER: u32 = u32::MAX;
 
 /// Monotonic generation counter for dropping late Settings page responses.
@@ -36,7 +36,7 @@ pub(crate) enum RowVisibility {
     Hidden,
 }
 
-/// Direction of a requested change to [`wire::TitleRetention`].
+/// Direction of a requested change to [`wire::settings::TitleRetention`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RetentionTransition {
     Unchanged,
@@ -47,8 +47,8 @@ pub(crate) enum RetentionTransition {
 /// Classifies whether moving from `current` to `target` keeps, lengthens, or shortens title retention.
 #[must_use]
 pub(crate) const fn classify_retention_change(
-    current: wire::TitleRetention,
-    target: wire::TitleRetention,
+    current: wire::settings::TitleRetention,
+    target: wire::settings::TitleRetention,
 ) -> RetentionTransition {
     let current_rank = match current.days() {
         Some(days) => days,
@@ -67,27 +67,27 @@ pub(crate) const fn classify_retention_change(
     }
 }
 
-/// Inline confirmation state when shortening [`wire::TitleRetention`].
+/// Inline confirmation state when shortening [`wire::settings::TitleRetention`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum RetentionConfirm {
     #[default]
     None,
     Pending {
-        target: wire::TitleRetention,
+        target: wire::settings::TitleRetention,
     },
 }
 
 /// Current settings snapshot displayed by the General and Recording controls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SettingsValues {
-    pub(crate) autostart: wire::AutostartEnabled,
-    pub(crate) title_retention: wire::TitleRetention,
-    pub(crate) ui: wire::UiSettings,
-    pub(crate) effective: wire::EffectiveUiSettings,
+    pub(crate) autostart: wire::settings::AutostartEnabled,
+    pub(crate) title_retention: wire::settings::TitleRetention,
+    pub(crate) ui: wire::settings::UiSettings,
+    pub(crate) effective: wire::settings::EffectiveUiSettings,
 }
 
-impl From<wire::SettingsResponse> for SettingsValues {
-    fn from(response: wire::SettingsResponse) -> Self {
+impl From<wire::settings::SettingsResponse> for SettingsValues {
+    fn from(response: wire::settings::SettingsResponse) -> Self {
         Self {
             autostart: response.autostart,
             title_retention: response.title_retention,
@@ -102,8 +102,8 @@ impl SettingsValues {
     #[must_use]
     pub(crate) const fn prewarm_visibility(&self) -> RowVisibility {
         match self.ui.resident.enabled {
-            wire::ResidentEnabled::Disabled => RowVisibility::Visible,
-            wire::ResidentEnabled::Enabled => RowVisibility::Hidden,
+            wire::settings::ResidentEnabled::Disabled => RowVisibility::Visible,
+            wire::settings::ResidentEnabled::Enabled => RowVisibility::Hidden,
         }
     }
 
@@ -111,9 +111,13 @@ impl SettingsValues {
     #[must_use]
     pub(crate) const fn prewarm_on_battery_visibility(&self) -> RowVisibility {
         match (self.prewarm_visibility(), self.ui.prewarm.enabled) {
-            (RowVisibility::Visible, wire::PrewarmEnabled::Enabled) => RowVisibility::Visible,
+            (RowVisibility::Visible, wire::settings::PrewarmEnabled::Enabled) => {
+                RowVisibility::Visible
+            }
             (RowVisibility::Hidden, _)
-            | (RowVisibility::Visible, wire::PrewarmEnabled::Disabled) => RowVisibility::Hidden,
+            | (RowVisibility::Visible, wire::settings::PrewarmEnabled::Disabled) => {
+                RowVisibility::Hidden
+            }
         }
     }
 
@@ -147,53 +151,53 @@ impl SettingsValues {
 /// One single-field update issued from the General settings card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GeneralSettingChange {
-    Autostart(wire::AutostartEnabled),
-    Resident(wire::ResidentEnabled),
-    PrewarmEnabled(wire::PrewarmEnabled),
-    PrewarmOnBattery(wire::PrewarmOnBattery),
-    Language(wire::UiLanguageSetting),
-    HourCycle(wire::HourCycleSetting),
-    FirstDayOfWeek(wire::FirstDayOfWeekSetting),
+    Autostart(wire::settings::AutostartEnabled),
+    Resident(wire::settings::ResidentEnabled),
+    PrewarmEnabled(wire::settings::PrewarmEnabled),
+    PrewarmOnBattery(wire::settings::PrewarmOnBattery),
+    Language(wire::settings::UiLanguageSetting),
+    HourCycle(wire::settings::HourCycleSetting),
+    FirstDayOfWeek(wire::settings::FirstDayOfWeekSetting),
 }
 
 impl GeneralSettingChange {
     /// Converts this change into a minimal one-field `settings.set` wire payload.
     #[must_use]
-    pub(crate) fn into_request(self) -> wire::SettingsSetRequest {
+    pub(crate) fn into_request(self) -> wire::settings::SettingsSetRequest {
         match self {
-            Self::Autostart(value) => wire::SettingsSetRequest {
+            Self::Autostart(value) => wire::settings::SettingsSetRequest {
                 autostart: Some(value),
                 ..Default::default()
             },
-            Self::Resident(value) => wire::SettingsSetRequest {
-                resident: Some(wire::ResidentUpdate {
+            Self::Resident(value) => wire::settings::SettingsSetRequest {
+                resident: Some(wire::settings::ResidentUpdate {
                     enabled: Some(value),
                 }),
                 ..Default::default()
             },
-            Self::PrewarmEnabled(value) => wire::SettingsSetRequest {
-                prewarm: Some(wire::PrewarmUpdate {
+            Self::PrewarmEnabled(value) => wire::settings::SettingsSetRequest {
+                prewarm: Some(wire::settings::PrewarmUpdate {
                     enabled: Some(value),
                     on_battery: None,
                 }),
                 ..Default::default()
             },
-            Self::PrewarmOnBattery(value) => wire::SettingsSetRequest {
-                prewarm: Some(wire::PrewarmUpdate {
+            Self::PrewarmOnBattery(value) => wire::settings::SettingsSetRequest {
+                prewarm: Some(wire::settings::PrewarmUpdate {
                     enabled: None,
                     on_battery: Some(value),
                 }),
                 ..Default::default()
             },
-            Self::Language(value) => wire::SettingsSetRequest {
+            Self::Language(value) => wire::settings::SettingsSetRequest {
                 language: Some(value),
                 ..Default::default()
             },
-            Self::HourCycle(value) => wire::SettingsSetRequest {
+            Self::HourCycle(value) => wire::settings::SettingsSetRequest {
                 hour_cycle: Some(value),
                 ..Default::default()
             },
-            Self::FirstDayOfWeek(value) => wire::SettingsSetRequest {
+            Self::FirstDayOfWeek(value) => wire::settings::SettingsSetRequest {
                 first_day_of_week: Some(value),
                 ..Default::default()
             },
@@ -235,7 +239,7 @@ enum PendingSave {
 /// Sorts backup entries newest-first (breaking ties by descending file name) and keeps at most
 /// [`MAX_VISIBLE_BACKUPS`] entries.
 #[must_use]
-pub(crate) fn visible_backups(entries: &[wire::BackupEntry]) -> Vec<wire::BackupEntry> {
+pub(crate) fn visible_backups(entries: &[wire::data::BackupEntry]) -> Vec<wire::data::BackupEntry> {
     let mut sorted = entries.to_vec();
     sorted.sort_by(|left, right| {
         right
@@ -253,11 +257,11 @@ pub(crate) struct DataInfoView {
     pub(crate) database_path: String,
     pub(crate) database_bytes: u64,
     pub(crate) logs_path: String,
-    pub(crate) backups: Vec<wire::BackupEntry>,
+    pub(crate) backups: Vec<wire::data::BackupEntry>,
 }
 
-impl From<wire::DataInfoResponse> for DataInfoView {
-    fn from(response: wire::DataInfoResponse) -> Self {
+impl From<wire::data::DataInfoResponse> for DataInfoView {
+    fn from(response: wire::data::DataInfoResponse) -> Self {
         Self {
             database_path: response.database_path,
             database_bytes: response.database_bytes,
@@ -279,7 +283,7 @@ pub(crate) enum DataInfoLoadState {
 #[derive(Debug)]
 pub(crate) enum CoreStatusLoadState {
     Loading,
-    Ready(wire::CoreStatusResponse),
+    Ready(wire::status::CoreStatusResponse),
     Failed(LoadDataError),
 }
 
@@ -287,7 +291,7 @@ pub(crate) enum CoreStatusLoadState {
 #[derive(Debug)]
 pub(crate) enum BrowserHostsLoadState {
     Loading,
-    Ready(Vec<wire::BrowserHostEntry>),
+    Ready(Vec<wire::browser_hosts::BrowserHostEntry>),
     Failed(LoadDataError),
 }
 
@@ -303,24 +307,30 @@ pub(crate) enum BrowserHostDisplayStatus {
 /// Derived read-only UI status for one browser host row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BrowserHostPresentation {
-    pub(crate) browser: wire::BrowserKind,
+    pub(crate) browser: wire::browser::BrowserKind,
     pub(crate) status: BrowserHostDisplayStatus,
 }
 
-/// Maps a wire [`wire::BrowserHostEntry`] to its displayed status.
+/// Maps a wire [`wire::browser_hosts::BrowserHostEntry`] to its displayed status.
 #[must_use]
 pub(crate) const fn browser_host_presentation(
-    entry: wire::BrowserHostEntry,
+    entry: wire::browser_hosts::BrowserHostEntry,
 ) -> BrowserHostPresentation {
     let status = match (entry.registration, entry.connected) {
-        (wire::BrowserHostRegistration::HostMissing, _) => BrowserHostDisplayStatus::HostMissing,
-        (wire::BrowserHostRegistration::NeedsRepair, _) => BrowserHostDisplayStatus::NeedsRepair,
-        (wire::BrowserHostRegistration::Registered, wire::BrowserHostConnection::Connected) => {
-            BrowserHostDisplayStatus::Connected
+        (wire::browser_hosts::BrowserHostRegistration::HostMissing, _) => {
+            BrowserHostDisplayStatus::HostMissing
         }
-        (wire::BrowserHostRegistration::Registered, wire::BrowserHostConnection::Disconnected) => {
-            BrowserHostDisplayStatus::NotConnected
+        (wire::browser_hosts::BrowserHostRegistration::NeedsRepair, _) => {
+            BrowserHostDisplayStatus::NeedsRepair
         }
+        (
+            wire::browser_hosts::BrowserHostRegistration::Registered,
+            wire::browser_hosts::BrowserHostConnection::Connected,
+        ) => BrowserHostDisplayStatus::Connected,
+        (
+            wire::browser_hosts::BrowserHostRegistration::Registered,
+            wire::browser_hosts::BrowserHostConnection::Disconnected,
+        ) => BrowserHostDisplayStatus::NotConnected,
     };
     BrowserHostPresentation {
         browser: entry.browser,
@@ -351,7 +361,7 @@ impl DataOperation {
 pub(crate) enum CompactNotice {
     #[default]
     None,
-    Succeeded(wire::DataCompactResponse),
+    Succeeded(wire::data::DataCompactResponse),
     Failed(LoadDataError),
 }
 
@@ -378,15 +388,17 @@ pub(crate) enum ValidateDeleteRangeError {
 /// Validated inclusive UI date range paired with its half-open protocol request `[start, end)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ValidatedDeleteRange {
-    pub(crate) start_inclusive: wire::LocalDate,
-    pub(crate) end_inclusive: wire::LocalDate,
-    pub(crate) request: wire::DataDeleteRangeRequest,
+    pub(crate) start_inclusive: wire::topic::LocalDate,
+    pub(crate) end_inclusive: wire::topic::LocalDate,
+    pub(crate) request: wire::data::DataDeleteRangeRequest,
     pub(crate) days: usize,
 }
 
 /// Latest selectable inclusive logical date for deletion: yesterday relative to `logical_today`.
 #[must_use]
-pub(crate) fn max_deletable_date(logical_today: wire::LocalDate) -> Option<wire::LocalDate> {
+pub(crate) fn max_deletable_date(
+    logical_today: wire::topic::LocalDate,
+) -> Option<wire::topic::LocalDate> {
     logical_today.yesterday().ok()
 }
 
@@ -397,9 +409,9 @@ pub(crate) fn max_deletable_date(logical_today: wire::LocalDate) -> Option<wire:
 /// Rejects reversed ranges, dates on or after `logical_today`, or spans longer than
 /// [`MAX_DELETE_RANGE_DAYS`].
 pub(crate) fn build_delete_range_request(
-    start_inclusive: wire::LocalDate,
-    end_inclusive: wire::LocalDate,
-    logical_today: wire::LocalDate,
+    start_inclusive: wire::topic::LocalDate,
+    end_inclusive: wire::topic::LocalDate,
+    logical_today: wire::topic::LocalDate,
 ) -> Result<ValidatedDeleteRange, ValidateDeleteRangeError> {
     let Some(yesterday) = max_deletable_date(logical_today) else {
         return Err(ValidateDeleteRangeError::EndAfterYesterday);
@@ -431,7 +443,7 @@ pub(crate) fn build_delete_range_request(
     Ok(ValidatedDeleteRange {
         start_inclusive,
         end_inclusive,
-        request: wire::DataDeleteRangeRequest {
+        request: wire::data::DataDeleteRangeRequest {
             start_date: start_inclusive,
             end_date: end_exclusive,
         },
@@ -455,7 +467,7 @@ pub(crate) enum SettingsEffect {
         generation: SettingsGeneration,
     },
     SaveSettings {
-        request: wire::SettingsSetRequest,
+        request: wire::settings::SettingsSetRequest,
         generation: SettingsGeneration,
     },
     LoadDataInfo {
@@ -471,7 +483,7 @@ pub(crate) enum SettingsEffect {
         generation: SettingsGeneration,
     },
     DeleteRange {
-        request: wire::DataDeleteRangeRequest,
+        request: wire::data::DataDeleteRangeRequest,
         generation: SettingsGeneration,
     },
     LoadBrowserHosts {
@@ -498,8 +510,8 @@ pub(crate) struct SettingsPage {
     data_op_generation: SettingsGeneration,
     backup_error: Option<LoadDataError>,
     compact_notice: CompactNotice,
-    delete_start: Option<wire::LocalDate>,
-    delete_end: Option<wire::LocalDate>,
+    delete_start: Option<wire::topic::LocalDate>,
+    delete_end: Option<wire::topic::LocalDate>,
     delete_confirm: DeleteRangeConfirm,
     delete_notice: DeleteNotice,
     browser_hosts: BrowserHostsLoadState,
@@ -573,7 +585,7 @@ impl SettingsPage {
 
     /// Title retention value shown in the dropdown (reflects pending confirmation target if open).
     #[must_use]
-    pub(crate) const fn displayed_title_retention(&self) -> Option<wire::TitleRetention> {
+    pub(crate) const fn displayed_title_retention(&self) -> Option<wire::settings::TitleRetention> {
         match self.retention_confirm {
             RetentionConfirm::Pending { target } => Some(target),
             RetentionConfirm::None => match self.values() {
@@ -642,13 +654,13 @@ impl SettingsPage {
 
     /// Selected inclusive start date for deletion.
     #[must_use]
-    pub(crate) const fn delete_start(&self) -> Option<wire::LocalDate> {
+    pub(crate) const fn delete_start(&self) -> Option<wire::topic::LocalDate> {
         self.delete_start
     }
 
     /// Selected inclusive end date for deletion.
     #[must_use]
-    pub(crate) const fn delete_end(&self) -> Option<wire::LocalDate> {
+    pub(crate) const fn delete_end(&self) -> Option<wire::topic::LocalDate> {
         self.delete_end
     }
 
@@ -677,7 +689,7 @@ impl SettingsPage {
     /// the future, or exceed [`MAX_DELETE_RANGE_DAYS`].
     pub(crate) fn delete_range_validation(
         &self,
-        logical_today: wire::LocalDate,
+        logical_today: wire::topic::LocalDate,
     ) -> Result<ValidatedDeleteRange, ValidateDeleteRangeError> {
         let (Some(start), Some(end)) = (self.delete_start, self.delete_end) else {
             return Err(ValidateDeleteRangeError::MissingDates);
@@ -741,7 +753,7 @@ impl SettingsPage {
     pub(crate) fn apply_loaded(
         &mut self,
         generation: SettingsGeneration,
-        result: Result<wire::SettingsResponse, LoadDataError>,
+        result: Result<wire::settings::SettingsResponse, LoadDataError>,
     ) {
         if !self.load_generation.accepts(generation) {
             return;
@@ -769,7 +781,7 @@ impl SettingsPage {
     pub(crate) fn apply_data_info_loaded(
         &mut self,
         generation: SettingsGeneration,
-        result: Result<wire::DataInfoResponse, LoadDataError>,
+        result: Result<wire::data::DataInfoResponse, LoadDataError>,
     ) {
         if !self.data_info_generation.accepts(generation) {
             return;
@@ -790,7 +802,7 @@ impl SettingsPage {
     pub(crate) fn apply_core_status_loaded(
         &mut self,
         generation: SettingsGeneration,
-        result: Result<wire::CoreStatusResponse, LoadDataError>,
+        result: Result<wire::status::CoreStatusResponse, LoadDataError>,
     ) {
         if !self.core_status_generation.accepts(generation) {
             return;
@@ -811,7 +823,7 @@ impl SettingsPage {
     pub(crate) fn sync_recording_state(
         &mut self,
         recording: bool,
-        stop_reason: Option<wire::StopReason>,
+        stop_reason: Option<wire::status::StopReason>,
     ) {
         if let CoreStatusLoadState::Ready(status) = &mut self.core_status {
             status.recording = recording;
@@ -823,7 +835,7 @@ impl SettingsPage {
     pub(crate) fn apply_browser_hosts_loaded(
         &mut self,
         generation: SettingsGeneration,
-        result: Result<wire::BrowserHostsStatusResponse, LoadDataError>,
+        result: Result<wire::browser_hosts::BrowserHostsStatusResponse, LoadDataError>,
     ) {
         if !self.browser_hosts_generation.accepts(generation) {
             return;
@@ -841,20 +853,20 @@ impl SettingsPage {
     }
 
     /// Keeps per-browser live connection flags synchronized with `StateSnapshot` pushes.
-    pub(crate) fn sync_browser_streams(&mut self, streams: &[wire::BrowserStream]) {
+    pub(crate) fn sync_browser_streams(&mut self, streams: &[wire::status::BrowserStream]) {
         if let BrowserHostsLoadState::Ready(hosts) = &mut self.browser_hosts {
             for host in hosts {
                 host.connected = if streams.iter().any(|stream| stream.browser == host.browser) {
-                    wire::BrowserHostConnection::Connected
+                    wire::browser_hosts::BrowserHostConnection::Connected
                 } else {
-                    wire::BrowserHostConnection::Disconnected
+                    wire::browser_hosts::BrowserHostConnection::Disconnected
                 };
             }
         }
     }
 
     /// Revalidates open date-range confirmation if the logical day changes.
-    pub(crate) fn on_logical_date_changed(&mut self, logical_today: wire::LocalDate) {
+    pub(crate) fn on_logical_date_changed(&mut self, logical_today: wire::topic::LocalDate) {
         if let DeleteRangeConfirm::Pending(range) = self.delete_confirm
             && build_delete_range_request(range.start_inclusive, range.end_inclusive, logical_today)
                 .is_err()
@@ -897,7 +909,7 @@ impl SettingsPage {
     #[must_use]
     pub(crate) fn select_title_retention(
         &mut self,
-        target: wire::TitleRetention,
+        target: wire::settings::TitleRetention,
     ) -> SettingsEffect {
         if matches!(self.pending_save, PendingSave::InFlight { .. }) {
             return SettingsEffect::None;
@@ -940,7 +952,10 @@ impl SettingsPage {
         self.retention_confirm = RetentionConfirm::None;
     }
 
-    fn begin_title_retention_save(&mut self, target: wire::TitleRetention) -> SettingsEffect {
+    fn begin_title_retention_save(
+        &mut self,
+        target: wire::settings::TitleRetention,
+    ) -> SettingsEffect {
         let SettingsLoadState::Ready(current) = &mut self.state else {
             return SettingsEffect::None;
         };
@@ -957,7 +972,7 @@ impl SettingsPage {
             group: SaveGroup::Recording,
         };
         SettingsEffect::SaveSettings {
-            request: wire::SettingsSetRequest {
+            request: wire::settings::SettingsSetRequest {
                 title_retention: Some(target),
                 ..Default::default()
             },
@@ -970,7 +985,7 @@ impl SettingsPage {
     pub(crate) fn apply_saved(
         &mut self,
         generation: SettingsGeneration,
-        result: Result<wire::SettingsResponse, LoadDataError>,
+        result: Result<wire::settings::SettingsResponse, LoadDataError>,
     ) {
         let PendingSave::InFlight {
             generation: active,
@@ -1021,7 +1036,7 @@ impl SettingsPage {
     pub(crate) fn apply_backup_finished(
         &mut self,
         generation: SettingsGeneration,
-        result: Result<wire::BackupEntry, LoadDataError>,
+        result: Result<wire::data::BackupEntry, LoadDataError>,
     ) -> SettingsEffect {
         if self.data_op != DataOperation::BackingUp || !self.data_op_generation.accepts(generation)
         {
@@ -1059,7 +1074,7 @@ impl SettingsPage {
     pub(crate) fn apply_compact_finished(
         &mut self,
         generation: SettingsGeneration,
-        result: Result<wire::DataCompactResponse, LoadDataError>,
+        result: Result<wire::data::DataCompactResponse, LoadDataError>,
     ) -> SettingsEffect {
         if self.data_op != DataOperation::Compacting || !self.data_op_generation.accepts(generation)
         {
@@ -1081,8 +1096,8 @@ impl SettingsPage {
     /// Sets the inclusive deletion start date, capped at yesterday relative to `logical_today`.
     pub(crate) fn set_delete_start(
         &mut self,
-        date: wire::LocalDate,
-        logical_today: wire::LocalDate,
+        date: wire::topic::LocalDate,
+        logical_today: wire::topic::LocalDate,
     ) {
         let Some(yesterday) = max_deletable_date(logical_today) else {
             return;
@@ -1094,7 +1109,11 @@ impl SettingsPage {
     }
 
     /// Sets the inclusive deletion end date, capped at yesterday relative to `logical_today`.
-    pub(crate) fn set_delete_end(&mut self, date: wire::LocalDate, logical_today: wire::LocalDate) {
+    pub(crate) fn set_delete_end(
+        &mut self,
+        date: wire::topic::LocalDate,
+        logical_today: wire::topic::LocalDate,
+    ) {
         let Some(yesterday) = max_deletable_date(logical_today) else {
             return;
         };
@@ -1105,7 +1124,7 @@ impl SettingsPage {
     }
 
     /// Opens the inline confirmation block for the current valid range without issuing a request.
-    pub(crate) fn request_delete_range(&mut self, logical_today: wire::LocalDate) {
+    pub(crate) fn request_delete_range(&mut self, logical_today: wire::topic::LocalDate) {
         if self.data_op.is_busy() {
             return;
         }
@@ -1124,7 +1143,7 @@ impl SettingsPage {
     #[must_use]
     pub(crate) fn confirm_delete_range(
         &mut self,
-        logical_today: wire::LocalDate,
+        logical_today: wire::topic::LocalDate,
     ) -> SettingsEffect {
         if self.data_op.is_busy() {
             return SettingsEffect::None;
@@ -1155,7 +1174,7 @@ impl SettingsPage {
     pub(crate) fn apply_delete_finished(
         &mut self,
         generation: SettingsGeneration,
-        result: Result<wire::DataDeleteRangeResponse, LoadDataError>,
+        result: Result<wire::data::DataDeleteRangeResponse, LoadDataError>,
     ) -> SettingsEffect {
         if self.data_op != DataOperation::Deleting || !self.data_op_generation.accepts(generation) {
             return SettingsEffect::None;
@@ -1183,35 +1202,35 @@ mod tests {
     use jiff::civil::date;
 
     fn sample_response(
-        resident: wire::ResidentEnabled,
-        prewarm_enabled: wire::PrewarmEnabled,
-        prewarm_on_battery: wire::PrewarmOnBattery,
-    ) -> wire::SettingsResponse {
-        let ui = wire::UiSettings {
-            resident: wire::ResidentSettings { enabled: resident },
-            prewarm: wire::PrewarmSettings {
+        resident: wire::settings::ResidentEnabled,
+        prewarm_enabled: wire::settings::PrewarmEnabled,
+        prewarm_on_battery: wire::settings::PrewarmOnBattery,
+    ) -> wire::settings::SettingsResponse {
+        let ui = wire::settings::UiSettings {
+            resident: wire::settings::ResidentSettings { enabled: resident },
+            prewarm: wire::settings::PrewarmSettings {
                 enabled: prewarm_enabled,
                 on_battery: prewarm_on_battery,
             },
-            language: wire::UiLanguageSetting::Auto,
-            hour_cycle: wire::HourCycleSetting::Auto,
-            first_day_of_week: wire::FirstDayOfWeekSetting::Auto,
+            language: wire::settings::UiLanguageSetting::Auto,
+            hour_cycle: wire::settings::HourCycleSetting::Auto,
+            first_day_of_week: wire::settings::FirstDayOfWeekSetting::Auto,
         };
-        let system = wire::EffectiveUiSettings {
-            resident: wire::ResidentSettings::default(),
-            prewarm: wire::PrewarmSettings::default(),
-            ui_language: wire::UiLanguage::SimplifiedChinese,
-            locale: Some(wire::LocaleSettings {
-                hour_cycle: wire::HourCycle::H24,
-                first_day_of_week: wire::Weekday::Monday,
+        let system = wire::settings::EffectiveUiSettings {
+            resident: wire::settings::ResidentSettings::default(),
+            prewarm: wire::settings::PrewarmSettings::default(),
+            ui_language: wire::state::UiLanguage::SimplifiedChinese,
+            locale: Some(wire::state::LocaleSettings {
+                hour_cycle: wire::state::HourCycle::H24,
+                first_day_of_week: wire::state::Weekday::Monday,
             }),
         };
-        wire::SettingsResponse {
+        wire::settings::SettingsResponse {
             selfreg: None,
             ui,
             effective: ui.resolve(system),
-            autostart: wire::AutostartEnabled::Disabled,
-            title_retention: wire::TitleRetention::Forever,
+            autostart: wire::settings::AutostartEnabled::Disabled,
+            title_retention: wire::settings::TitleRetention::Forever,
         }
     }
 
@@ -1223,9 +1242,9 @@ mod tests {
         page.apply_loaded(
             generation,
             Ok(sample_response(
-                wire::ResidentEnabled::Enabled,
-                wire::PrewarmEnabled::Enabled,
-                wire::PrewarmOnBattery::Blocked,
+                wire::settings::ResidentEnabled::Enabled,
+                wire::settings::PrewarmEnabled::Enabled,
+                wire::settings::PrewarmOnBattery::Blocked,
             )),
         );
         page
@@ -1235,9 +1254,9 @@ mod tests {
     fn prewarm_rows_appear_only_when_resident_is_disabled_and_battery_only_when_prewarm_is_enabled()
     {
         let resident_on = SettingsValues::from(sample_response(
-            wire::ResidentEnabled::Enabled,
-            wire::PrewarmEnabled::Enabled,
-            wire::PrewarmOnBattery::Allowed,
+            wire::settings::ResidentEnabled::Enabled,
+            wire::settings::PrewarmEnabled::Enabled,
+            wire::settings::PrewarmOnBattery::Allowed,
         ));
         assert_eq!(resident_on.prewarm_visibility(), RowVisibility::Hidden);
         assert_eq!(
@@ -1246,9 +1265,9 @@ mod tests {
         );
 
         let resident_off_prewarm_on = SettingsValues::from(sample_response(
-            wire::ResidentEnabled::Disabled,
-            wire::PrewarmEnabled::Enabled,
-            wire::PrewarmOnBattery::Blocked,
+            wire::settings::ResidentEnabled::Disabled,
+            wire::settings::PrewarmEnabled::Enabled,
+            wire::settings::PrewarmOnBattery::Blocked,
         ));
         assert_eq!(
             resident_off_prewarm_on.prewarm_visibility(),
@@ -1260,9 +1279,9 @@ mod tests {
         );
 
         let resident_off_prewarm_off = SettingsValues::from(sample_response(
-            wire::ResidentEnabled::Disabled,
-            wire::PrewarmEnabled::Disabled,
-            wire::PrewarmOnBattery::Allowed,
+            wire::settings::ResidentEnabled::Disabled,
+            wire::settings::PrewarmEnabled::Disabled,
+            wire::settings::PrewarmOnBattery::Allowed,
         ));
         assert_eq!(
             resident_off_prewarm_off.prewarm_visibility(),
@@ -1281,27 +1300,27 @@ mod tests {
             request,
             generation: save_gen,
         } = page.change_general(GeneralSettingChange::Autostart(
-            wire::AutostartEnabled::Enabled,
+            wire::settings::AutostartEnabled::Enabled,
         ))
         else {
             panic!("toggling autostart emits SaveSettings");
         };
         assert_eq!(
             request,
-            wire::SettingsSetRequest {
-                autostart: Some(wire::AutostartEnabled::Enabled),
+            wire::settings::SettingsSetRequest {
+                autostart: Some(wire::settings::AutostartEnabled::Enabled),
                 ..Default::default()
             }
         );
         assert_eq!(
             page.values().expect("optimistic values").autostart,
-            wire::AutostartEnabled::Enabled
+            wire::settings::AutostartEnabled::Enabled
         );
         assert_eq!(page.save_activity(), SaveActivity::Saving);
         assert_eq!(
             page.general_change(),
             Some(GeneralSettingChange::Autostart(
-                wire::AutostartEnabled::Enabled
+                wire::settings::AutostartEnabled::Enabled
             ))
         );
         assert!(!page.saving_retention());
@@ -1313,7 +1332,7 @@ mod tests {
         assert_eq!(page.save_activity(), SaveActivity::Idle);
         assert_eq!(
             page.values().expect("reverted values").autostart,
-            wire::AutostartEnabled::Disabled
+            wire::settings::AutostartEnabled::Disabled
         );
         assert!(page.general_error().is_some());
     }
@@ -1336,16 +1355,16 @@ mod tests {
         };
         assert!(matches!(page.state(), SettingsLoadState::Loading));
         let initial = sample_response(
-            wire::ResidentEnabled::Enabled,
-            wire::PrewarmEnabled::Enabled,
-            wire::PrewarmOnBattery::Blocked,
+            wire::settings::ResidentEnabled::Enabled,
+            wire::settings::PrewarmEnabled::Enabled,
+            wire::settings::PrewarmOnBattery::Blocked,
         );
         page.apply_loaded(generation, Ok(initial.clone()));
         assert!(matches!(page.state(), SettingsLoadState::Ready(_)));
 
         assert_eq!(
             page.change_general(GeneralSettingChange::Resident(
-                wire::ResidentEnabled::Enabled,
+                wire::settings::ResidentEnabled::Enabled,
             )),
             SettingsEffect::None
         );
@@ -1353,28 +1372,30 @@ mod tests {
         let SettingsEffect::SaveSettings {
             request,
             generation: save_gen,
-        } = page.change_general(GeneralSettingChange::Language(wire::UiLanguageSetting::En))
+        } = page.change_general(GeneralSettingChange::Language(
+            wire::settings::UiLanguageSetting::En,
+        ))
         else {
             panic!("changing language emits SaveSettings");
         };
         assert_eq!(
             request,
-            wire::SettingsSetRequest {
-                language: Some(wire::UiLanguageSetting::En),
+            wire::settings::SettingsSetRequest {
+                language: Some(wire::settings::UiLanguageSetting::En),
                 ..Default::default()
             }
         );
 
         let mut committed = initial;
-        committed.ui.language = wire::UiLanguageSetting::En;
-        committed.effective.ui_language = wire::UiLanguage::English;
+        committed.ui.language = wire::settings::UiLanguageSetting::En;
+        committed.effective.ui_language = wire::state::UiLanguage::English;
         page.apply_saved(save_gen, Ok(committed));
 
         assert_eq!(page.save_activity(), SaveActivity::Idle);
         assert!(page.general_error().is_none());
         assert_eq!(
             page.values().expect("committed values").ui.language,
-            wire::UiLanguageSetting::En
+            wire::settings::UiLanguageSetting::En
         );
     }
 
@@ -1382,35 +1403,35 @@ mod tests {
     fn shortening_title_retention_requires_confirmation_and_failure_reverts_with_recording_error() {
         let mut page = ready_page();
         assert_eq!(
-            page.select_title_retention(wire::TitleRetention::Days90),
+            page.select_title_retention(wire::settings::TitleRetention::Days90),
             SettingsEffect::None
         );
         assert_eq!(
             page.retention_confirm(),
             RetentionConfirm::Pending {
-                target: wire::TitleRetention::Days90
+                target: wire::settings::TitleRetention::Days90
             }
         );
         assert_eq!(
             page.displayed_title_retention(),
-            Some(wire::TitleRetention::Days90)
+            Some(wire::settings::TitleRetention::Days90)
         );
         assert_eq!(
             page.values()
                 .expect("unchanged before confirm")
                 .title_retention,
-            wire::TitleRetention::Forever
+            wire::settings::TitleRetention::Forever
         );
 
         page.cancel_title_retention();
         assert_eq!(page.retention_confirm(), RetentionConfirm::None);
         assert_eq!(
             page.displayed_title_retention(),
-            Some(wire::TitleRetention::Forever)
+            Some(wire::settings::TitleRetention::Forever)
         );
 
         assert_eq!(
-            page.select_title_retention(wire::TitleRetention::Days30),
+            page.select_title_retention(wire::settings::TitleRetention::Days30),
             SettingsEffect::None
         );
         let SettingsEffect::SaveSettings {
@@ -1422,8 +1443,8 @@ mod tests {
         };
         assert_eq!(
             request,
-            wire::SettingsSetRequest {
-                title_retention: Some(wire::TitleRetention::Days30),
+            wire::settings::SettingsSetRequest {
+                title_retention: Some(wire::settings::TitleRetention::Days30),
                 ..Default::default()
             }
         );
@@ -1435,31 +1456,31 @@ mod tests {
         );
         assert_eq!(
             page.values().expect("reverted retention").title_retention,
-            wire::TitleRetention::Forever
+            wire::settings::TitleRetention::Forever
         );
         assert!(page.recording_error().is_some());
         assert!(page.general_error().is_none());
 
         // Lengthening from 30d to 365d sends immediately without confirmation.
         let mut committed = sample_response(
-            wire::ResidentEnabled::Enabled,
-            wire::PrewarmEnabled::Enabled,
-            wire::PrewarmOnBattery::Blocked,
+            wire::settings::ResidentEnabled::Enabled,
+            wire::settings::PrewarmEnabled::Enabled,
+            wire::settings::PrewarmOnBattery::Blocked,
         );
-        committed.title_retention = wire::TitleRetention::Days30;
+        committed.title_retention = wire::settings::TitleRetention::Days30;
         let SettingsEffect::LoadSettings { generation: load } = page.open() else {
             panic!("reload");
         };
         page.apply_loaded(load, Ok(committed));
         let SettingsEffect::SaveSettings { request, .. } =
-            page.select_title_retention(wire::TitleRetention::Days365)
+            page.select_title_retention(wire::settings::TitleRetention::Days365)
         else {
             panic!("lengthening retention sends immediately");
         };
         assert_eq!(
             request,
-            wire::SettingsSetRequest {
-                title_retention: Some(wire::TitleRetention::Days365),
+            wire::settings::SettingsSetRequest {
+                title_retention: Some(wire::settings::TitleRetention::Days365),
                 ..Default::default()
             }
         );
@@ -1476,7 +1497,7 @@ mod tests {
         assert_eq!(single_day.days, 1);
         assert_eq!(
             single_day.request,
-            wire::DataDeleteRangeRequest {
+            wire::data::DataDeleteRangeRequest {
                 start_date: yesterday,
                 end_date: today,
             }
@@ -1487,7 +1508,7 @@ mod tests {
         assert_eq!(multi_day.days, 7);
         assert_eq!(
             multi_day.request,
-            wire::DataDeleteRangeRequest {
+            wire::data::DataDeleteRangeRequest {
                 start_date: date(2026, 11, 20),
                 end_date: today,
             }
@@ -1542,7 +1563,7 @@ mod tests {
         };
         assert_eq!(
             request,
-            wire::DataDeleteRangeRequest {
+            wire::data::DataDeleteRangeRequest {
                 start_date: date(2026, 11, 20),
                 end_date: date(2026, 11, 23),
             }
@@ -1551,9 +1572,9 @@ mod tests {
 
         let follow_up = page.apply_delete_finished(
             generation,
-            Ok(wire::DataDeleteRangeResponse {
+            Ok(wire::data::DataDeleteRangeResponse {
                 deleted_ms: 5_400_000,
-                versions: wire::QueryVersions("v1".into()),
+                versions: wire::query::QueryVersions("v1".into()),
             }),
         );
         assert!(matches!(follow_up, SettingsEffect::LoadDataInfo { .. }));
@@ -1584,7 +1605,7 @@ mod tests {
 
         let follow_up = page.apply_compact_finished(
             generation,
-            Ok(wire::DataCompactResponse {
+            Ok(wire::data::DataCompactResponse {
                 before_bytes: 20_000_000,
                 after_bytes: 12_000_000,
             }),
@@ -1593,7 +1614,7 @@ mod tests {
         assert_eq!(page.data_operation(), DataOperation::Idle);
         assert!(matches!(
             page.compact_notice(),
-            CompactNotice::Succeeded(wire::DataCompactResponse {
+            CompactNotice::Succeeded(wire::data::DataCompactResponse {
                 before_bytes: 20_000_000,
                 after_bytes: 12_000_000,
             })
@@ -1619,13 +1640,13 @@ mod tests {
 
     #[test]
     fn backup_list_orders_newest_first_and_truncates_to_five_entries() {
-        let entries: Vec<wire::BackupEntry> = [300, 100, 600, 400, 700, 200, 500]
+        let entries: Vec<wire::data::BackupEntry> = [300, 100, 600, 400, 700, 200, 500]
             .into_iter()
-            .map(|ts| wire::BackupEntry {
+            .map(|ts| wire::data::BackupEntry {
                 file_name: format!("manual-{ts}.db"),
                 bytes: 1024,
                 created_utc_ms: ts,
-                kind: wire::BackupKind::Manual,
+                kind: wire::data::BackupKind::Manual,
             })
             .collect();
 
@@ -1635,7 +1656,7 @@ mod tests {
         };
         page.apply_data_info_loaded(
             generation,
-            Ok(wire::DataInfoResponse {
+            Ok(wire::data::DataInfoResponse {
                 database_path: r"C:\Quartz\quartz.db".into(),
                 database_bytes: 4096,
                 logs_path: r"C:\Quartz\logs".into(),
@@ -1659,21 +1680,21 @@ mod tests {
         };
         page.apply_core_status_loaded(
             generation,
-            Ok(wire::CoreStatusResponse {
+            Ok(wire::status::CoreStatusResponse {
                 recording: true,
                 stop_reason: None,
-                database: wire::DatabaseState::Ok,
+                database: wire::status::DatabaseState::Ok,
                 browser_streams: Vec::new(),
                 instance_id: wire::InstanceId("inst".into()),
                 core_version: wire::CoreVersion("0.2.0".into()),
             }),
         );
-        page.sync_recording_state(false, Some(wire::StopReason::Paused));
+        page.sync_recording_state(false, Some(wire::status::StopReason::Paused));
         let CoreStatusLoadState::Ready(status) = page.core_status() else {
             panic!("core status ready");
         };
         assert!(!status.recording);
-        assert_eq!(status.stop_reason, Some(wire::StopReason::Paused));
+        assert_eq!(status.stop_reason, Some(wire::status::StopReason::Paused));
         assert_eq!(status.core_version.0, "0.2.0");
 
         let today = date(2026, 11, 27);
@@ -1691,46 +1712,46 @@ mod tests {
     #[test]
     fn browser_host_presentation_maps_status_for_every_state() {
         assert_eq!(
-            browser_host_presentation(wire::BrowserHostEntry {
-                browser: wire::BrowserKind::Chrome,
-                registration: wire::BrowserHostRegistration::Registered,
-                connected: wire::BrowserHostConnection::Connected,
+            browser_host_presentation(wire::browser_hosts::BrowserHostEntry {
+                browser: wire::browser::BrowserKind::Chrome,
+                registration: wire::browser_hosts::BrowserHostRegistration::Registered,
+                connected: wire::browser_hosts::BrowserHostConnection::Connected,
             }),
             BrowserHostPresentation {
-                browser: wire::BrowserKind::Chrome,
+                browser: wire::browser::BrowserKind::Chrome,
                 status: BrowserHostDisplayStatus::Connected,
             }
         );
         assert_eq!(
-            browser_host_presentation(wire::BrowserHostEntry {
-                browser: wire::BrowserKind::Edge,
-                registration: wire::BrowserHostRegistration::Registered,
-                connected: wire::BrowserHostConnection::Disconnected,
+            browser_host_presentation(wire::browser_hosts::BrowserHostEntry {
+                browser: wire::browser::BrowserKind::Edge,
+                registration: wire::browser_hosts::BrowserHostRegistration::Registered,
+                connected: wire::browser_hosts::BrowserHostConnection::Disconnected,
             }),
             BrowserHostPresentation {
-                browser: wire::BrowserKind::Edge,
+                browser: wire::browser::BrowserKind::Edge,
                 status: BrowserHostDisplayStatus::NotConnected,
             }
         );
         assert_eq!(
-            browser_host_presentation(wire::BrowserHostEntry {
-                browser: wire::BrowserKind::Firefox,
-                registration: wire::BrowserHostRegistration::NeedsRepair,
-                connected: wire::BrowserHostConnection::Disconnected,
+            browser_host_presentation(wire::browser_hosts::BrowserHostEntry {
+                browser: wire::browser::BrowserKind::Firefox,
+                registration: wire::browser_hosts::BrowserHostRegistration::NeedsRepair,
+                connected: wire::browser_hosts::BrowserHostConnection::Disconnected,
             }),
             BrowserHostPresentation {
-                browser: wire::BrowserKind::Firefox,
+                browser: wire::browser::BrowserKind::Firefox,
                 status: BrowserHostDisplayStatus::NeedsRepair,
             }
         );
         assert_eq!(
-            browser_host_presentation(wire::BrowserHostEntry {
-                browser: wire::BrowserKind::Firefox,
-                registration: wire::BrowserHostRegistration::HostMissing,
-                connected: wire::BrowserHostConnection::Disconnected,
+            browser_host_presentation(wire::browser_hosts::BrowserHostEntry {
+                browser: wire::browser::BrowserKind::Firefox,
+                registration: wire::browser_hosts::BrowserHostRegistration::HostMissing,
+                connected: wire::browser_hosts::BrowserHostConnection::Disconnected,
             }),
             BrowserHostPresentation {
-                browser: wire::BrowserKind::Firefox,
+                browser: wire::browser::BrowserKind::Firefox,
                 status: BrowserHostDisplayStatus::HostMissing,
             }
         );
@@ -1768,7 +1789,7 @@ mod tests {
         // Stale reply from first_gen is ignored.
         page.apply_browser_hosts_loaded(
             first_gen,
-            Ok(wire::BrowserHostsStatusResponse { hosts: Vec::new() }),
+            Ok(wire::browser_hosts::BrowserHostsStatusResponse { hosts: Vec::new() }),
         );
         assert!(matches!(
             page.browser_hosts(),
@@ -1777,22 +1798,22 @@ mod tests {
 
         page.apply_browser_hosts_loaded(
             second_gen,
-            Ok(wire::BrowserHostsStatusResponse {
+            Ok(wire::browser_hosts::BrowserHostsStatusResponse {
                 hosts: vec![
-                    wire::BrowserHostEntry {
-                        browser: wire::BrowserKind::Chrome,
-                        registration: wire::BrowserHostRegistration::Registered,
-                        connected: wire::BrowserHostConnection::Connected,
+                    wire::browser_hosts::BrowserHostEntry {
+                        browser: wire::browser::BrowserKind::Chrome,
+                        registration: wire::browser_hosts::BrowserHostRegistration::Registered,
+                        connected: wire::browser_hosts::BrowserHostConnection::Connected,
                     },
-                    wire::BrowserHostEntry {
-                        browser: wire::BrowserKind::Edge,
-                        registration: wire::BrowserHostRegistration::Registered,
-                        connected: wire::BrowserHostConnection::Disconnected,
+                    wire::browser_hosts::BrowserHostEntry {
+                        browser: wire::browser::BrowserKind::Edge,
+                        registration: wire::browser_hosts::BrowserHostRegistration::Registered,
+                        connected: wire::browser_hosts::BrowserHostConnection::Disconnected,
                     },
-                    wire::BrowserHostEntry {
-                        browser: wire::BrowserKind::Firefox,
-                        registration: wire::BrowserHostRegistration::NeedsRepair,
-                        connected: wire::BrowserHostConnection::Disconnected,
+                    wire::browser_hosts::BrowserHostEntry {
+                        browser: wire::browser::BrowserKind::Firefox,
+                        registration: wire::browser_hosts::BrowserHostRegistration::NeedsRepair,
+                        connected: wire::browser_hosts::BrowserHostConnection::Disconnected,
                     },
                 ],
             }),
@@ -1800,9 +1821,9 @@ mod tests {
 
         // Live browser stream updates flip Edge to Connected and Chrome to NotConnected,
         // while keeping Firefox in NeedsRepair.
-        page.sync_browser_streams(&[wire::BrowserStream {
-            browser_stream: wire::BrowserStreamId("edge-profile-1".into()),
-            browser: wire::BrowserKind::Edge,
+        page.sync_browser_streams(&[wire::status::BrowserStream {
+            browser_stream: wire::status::BrowserStreamId("edge-profile-1".into()),
+            browser: wire::browser::BrowserKind::Edge,
         }]);
         let BrowserHostsLoadState::Ready(hosts) = page.browser_hosts() else {
             panic!("browser hosts ready");

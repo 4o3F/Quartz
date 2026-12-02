@@ -16,7 +16,7 @@ use crate::{
     query::{QueryJob, QueryRequest, QueryResponse, RunQueryError},
 };
 use quartz_domain::calendar::DayStartOffset;
-use quartz_protocol::{
+use quartz_protocol::query::{
     MillisecondsPerPixel, QueryDayRequest, QueryTimelineRequest, TimelineDetail,
 };
 
@@ -212,14 +212,14 @@ impl QueryFixture {
     pub(crate) fn start(&mut self, request: QueryRequest) -> QueryJob {
         let mut reader = self.store.take_query_reader();
         QueryJob::start(&mut reader, request, self.rules(), || {
-            Ok(quartz_protocol::Weekday::Monday)
+            Ok(quartz_protocol::state::Weekday::Monday)
         })
         .expect("start snapshot query")
     }
     pub(crate) fn run(&mut self, request: QueryRequest) -> Result<QueryResponse, RunQueryError> {
         let mut reader = self.store.take_query_reader();
         match QueryJob::start(&mut reader, request, self.rules(), || {
-            Ok(quartz_protocol::Weekday::Monday)
+            Ok(quartz_protocol::state::Weekday::Monday)
         }) {
             Ok(mut job) => {
                 let result = loop {
@@ -316,28 +316,29 @@ impl QueryFixture {
     pub(crate) fn annotate(
         &mut self,
         id: u32,
-        kind: quartz_protocol::AnnotationKind,
+        kind: quartz_protocol::annotations::AnnotationKind,
         start: i64,
         end: i64,
         category: Option<quartz_protocol::BuiltinCategory>,
     ) {
         self.store
             .create_annotations(
-                quartz_protocol::AnnotationsCreateRequest {
-                    entities: vec![quartz_protocol::CreateAnnotation {
-                        uuid: quartz_protocol::AnnotationId(
+                quartz_protocol::annotations::AnnotationsCreateRequest {
+                    entities: vec![quartz_protocol::annotations::CreateAnnotation {
+                        uuid: quartz_protocol::annotations::AnnotationId(
                             format!("abcdef00-0000-4000-8000-{id:012x}")
                                 .parse()
                                 .expect("annotation UUID"),
                         ),
                         kind,
-                        values: quartz_protocol::AnnotationValues {
+                        values: quartz_protocol::annotations::AnnotationValues {
                             start_utc_ms: self.start + start,
                             end_utc_ms: self.start + end,
-                            category: category
-                                .map(|key| quartz_protocol::AnnotationCategory::Builtin { key }),
+                            category: category.map(|key| {
+                                quartz_protocol::annotations::AnnotationCategory::Builtin { key }
+                            }),
                             label_preset: None,
-                            label: (kind == quartz_protocol::AnnotationKind::Note)
+                            label: (kind == quartz_protocol::annotations::AnnotationKind::Note)
                                 .then(|| "fixture".into()),
                             note: None,
                         },

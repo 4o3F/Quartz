@@ -43,8 +43,8 @@ impl AppShell {
         if let Panel::Ready(ready) = &self.adjudication.panel {
             let busy = ready.model.submission == Submission::Submitting;
             let name = match &ready.definition {
-                wire::FocusDefinitionView::Chain { definition } => definition.name.clone(),
-                wire::FocusDefinitionView::Reservation { .. } => {
+                wire::selfreg::FocusDefinitionView::Chain { definition } => definition.name.clone(),
+                wire::selfreg::FocusDefinitionView::Reservation { .. } => {
                     self.formatter.text(Msg::SelfregReservationConfig)
                 }
             };
@@ -363,23 +363,23 @@ impl AppShell {
                     if ready.machine {
                         for (index, scope) in ready.model.scopes().enumerate() {
                             let description = match scope {
-                                wire::PrecedentScope::Title => {
+                                wire::selfreg::PrecedentScope::Title => {
                                     ready.evidence.fields.title.as_deref().unwrap_or_default()
                                 }
-                                wire::PrecedentScope::Document => ready
+                                wire::selfreg::PrecedentScope::Document => ready
                                     .evidence
                                     .fields
                                     .document
                                     .as_deref()
                                     .unwrap_or_default(),
-                                wire::PrecedentScope::Website => {
+                                wire::selfreg::PrecedentScope::Website => {
                                     ready.evidence.domain.as_deref().unwrap_or_default()
                                 }
-                                wire::PrecedentScope::Application => {
+                                wire::selfreg::PrecedentScope::Application => {
                                     ready.evidence.application.as_deref().unwrap_or_default()
                                 }
-                                wire::PrecedentScope::Category => "",
-                                wire::PrecedentScope::TextOnly => "",
+                                wire::selfreg::PrecedentScope::Category => "",
+                                wire::selfreg::PrecedentScope::TextOnly => "",
                             };
                             precedent_section = precedent_section.child(
                                 ui.radio(
@@ -495,7 +495,7 @@ impl AppShell {
                 .chains
                 .iter()
                 .find_map(|s| match &s.definition {
-                    wire::FocusDefinitionView::Chain { definition } => {
+                    wire::selfreg::FocusDefinitionView::Chain { definition } => {
                         Some(definition.name.clone())
                     }
                     _ => None,
@@ -831,13 +831,13 @@ impl AppShell {
         view
     }
 }
-fn scope_msg(scope: wire::PrecedentScope) -> Msg {
+fn scope_msg(scope: wire::selfreg::PrecedentScope) -> Msg {
     match scope {
-        wire::PrecedentScope::Title => Msg::AdjudicateScopeTitle,
-        wire::PrecedentScope::Document => Msg::AdjudicateScopeDocument,
-        wire::PrecedentScope::Website => Msg::AdjudicateScopeWebsite,
-        wire::PrecedentScope::Application => Msg::AdjudicateScopeApplication,
-        wire::PrecedentScope::Category => Msg::AdjudicateScopeCategory,
-        wire::PrecedentScope::TextOnly => Msg::FocusNewOne,
+        wire::selfreg::PrecedentScope::Title => Msg::AdjudicateScopeTitle,
+        wire::selfreg::PrecedentScope::Document => Msg::AdjudicateScopeDocument,
+        wire::selfreg::PrecedentScope::Website => Msg::AdjudicateScopeWebsite,
+        wire::selfreg::PrecedentScope::Application => Msg::AdjudicateScopeApplication,
+        wire::selfreg::PrecedentScope::Category => Msg::AdjudicateScopeCategory,
+        wire::selfreg::PrecedentScope::TextOnly => Msg::FocusNewOne,
     }
 }

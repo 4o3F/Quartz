@@ -17,7 +17,11 @@ use crate::{
     },
 };
 use quartz_domain::capture::RunEndReason;
-use quartz_protocol::{CoreError, CoreErrorCode, InstanceId, LocaleSettings, UiLanguage};
+use quartz_protocol::{
+    InstanceId,
+    startup_error::{CoreError, CoreErrorCode},
+    state::{LocaleSettings, UiLanguage},
+};
 use std::{error::Error, sync::Arc, time::Duration};
 
 pub(crate) type CallPlatformPortError = Box<dyn Error + Send + Sync>;
@@ -186,7 +190,7 @@ impl CoreRuntime {
         &self,
         connection: crate::ipc::registry::ConnectionId,
         op: quartz_protocol::ControlOp,
-        review: quartz_protocol::SelfregOpenReview,
+        review: quartz_protocol::selfreg::SelfregOpenReview,
     ) {
         if let Some(pipe) = &self.pipe
             && let Ok(body) = quartz_protocol::ControlBody::with_selfreg_review(op, review)
@@ -222,7 +226,7 @@ impl CoreRuntime {
                 UiLanguage::English
             }
         };
-        let system = quartz_protocol::EffectiveUiSettings {
+        let system = quartz_protocol::settings::EffectiveUiSettings {
             resident: Default::default(),
             prewarm: Default::default(),
             ui_language: language,

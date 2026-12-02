@@ -1,6 +1,6 @@
 //! Rule-set reads and atomic mutation contracts.
 
-use crate::{QueryVersions, Uuid};
+use crate::{Uuid, query::QueryVersions};
 pub use quartz_types::{RuleField, RuleOperator};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;

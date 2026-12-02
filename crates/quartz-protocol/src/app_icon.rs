@@ -1,5 +1,5 @@
 //! Lazy application icon requests.
-use crate::ApplicationId;
+use crate::query::ApplicationId;
 use serde::{Deserialize, Serialize};
 
 /// Requests a 32-pixel icon for a persisted application.
@@ -19,7 +19,7 @@ pub struct AppIconResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CoreRequest as _, Op, Role};
+    use crate::{Op, Role, client_request::CoreRequest as _};
     #[test]
     fn app_icon_is_ui_only_and_rejects_extra_fields() {
         assert!(Role::Ui.authorize(Op::AppIcon).is_ok());

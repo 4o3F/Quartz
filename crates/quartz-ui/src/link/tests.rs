@@ -50,7 +50,7 @@ mod pipe {
     };
     use quartz_protocol::{
         Envelope, Event, EventSeq, Hello, HelloRole, Progress, ProtocolError, Request, RequestId,
-        Response, ResponseOutcome, Subscribe, UiState,
+        Response, ResponseOutcome, UiState, topic::Subscribe,
     };
     use std::time::Duration;
     use tokio::task::JoinHandle;
@@ -488,15 +488,19 @@ mod pipe {
         core.handshake().await;
         ui.connected().await;
         let link = ui.link.clone();
-        let first =
-            tokio::spawn(async move { link.request(quartz_protocol::UiOpenRequest {}).await });
+        let first = tokio::spawn(async move {
+            link.request(quartz_protocol::status::UiOpenRequest {})
+                .await
+        });
         let expired = core.request(Op::UiOpen).await;
         tokio::time::pause();
         tokio::time::advance(RESPONSE_TIMEOUT / 2).await;
         tokio::time::resume();
         let link = ui.link.clone();
-        let second =
-            tokio::spawn(async move { link.request(quartz_protocol::UiOpenRequest {}).await });
+        let second = tokio::spawn(async move {
+            link.request(quartz_protocol::status::UiOpenRequest {})
+                .await
+        });
         let pending = core.request(Op::UiOpen).await;
         tokio::time::pause();
         tokio::time::advance(RESPONSE_TIMEOUT / 2).await;
@@ -515,7 +519,7 @@ mod pipe {
         core.ok(pending, serde_json::json!({"accepted":true})).await;
         assert_eq!(
             second.await.expect("second task").expect("second response"),
-            quartz_protocol::AcceptedBody
+            quartz_protocol::status::AcceptedBody
         );
         let link = ui.link.clone();
         let subscribing = tokio::spawn(async move { link.subscribe(vec![Topic::Control]).await });
@@ -547,10 +551,10 @@ mod pipe {
         let link = ui.link.clone();
         let task = tokio::spawn(async move {
             link.query_unclassified(
-                quartz_protocol::QueryUnclassifiedRequest {
+                quartz_protocol::query::QueryUnclassifiedRequest {
                     start_date: "2025-01-02".parse().expect("start"),
                     end_date: "2025-01-09".parse().expect("end"),
-                    group_by: quartz_protocol::UnclassifiedGroupBy::Website,
+                    group_by: quartz_protocol::query::UnclassifiedGroupBy::Website,
                     search: Some("github".into()),
                 },
                 tx,
@@ -566,18 +570,18 @@ mod pipe {
             request.body.get("search"),
             Some(&serde_json::json!("github"))
         );
-        let page = quartz_protocol::QueryUnclassifiedResponse {
+        let page = quartz_protocol::query::QueryUnclassifiedResponse {
             time_zone: "UTC".into(),
             day_start_offset_min: 0,
             reference_range: None,
-            items: vec![quartz_protocol::UnclassifiedItem {
-                entity: quartz_protocol::WorkEntity::Website {
+            items: vec![quartz_protocol::query::UnclassifiedItem {
+                entity: quartz_protocol::query::WorkEntity::Website {
                     domain: "github.com".into(),
                 },
                 active_ms: 100,
                 sample_ranges: Vec::new(),
             }],
-            versions: quartz_protocol::QueryVersions("test".into()),
+            versions: quartz_protocol::query::QueryVersions("test".into()),
             truncated: false,
         };
         core.ok(request, serde_json::to_value(&page).expect("response body"))
@@ -601,10 +605,10 @@ mod pipe {
         let link = ui.link.clone();
         let task = tokio::spawn(async move {
             link.query_unclassified(
-                quartz_protocol::QueryUnclassifiedRequest {
+                quartz_protocol::query::QueryUnclassifiedRequest {
                     start_date: "2025-01-02".parse().expect("start"),
                     end_date: "2025-01-09".parse().expect("end"),
-                    group_by: quartz_protocol::UnclassifiedGroupBy::App,
+                    group_by: quartz_protocol::query::UnclassifiedGroupBy::App,
                     search: None,
                 },
                 tx,
@@ -612,20 +616,20 @@ mod pipe {
             .await
         });
         let request = core.request(Op::QueryUnclassified).await;
-        let page = quartz_protocol::QueryUnclassifiedResponse {
+        let page = quartz_protocol::query::QueryUnclassifiedResponse {
             time_zone: "UTC".into(),
             day_start_offset_min: 0,
             reference_range: None,
-            items: vec![quartz_protocol::UnclassifiedItem {
-                entity: quartz_protocol::WorkEntity::App {
-                    id: quartz_protocol::ApplicationId(1),
+            items: vec![quartz_protocol::query::UnclassifiedItem {
+                entity: quartz_protocol::query::WorkEntity::App {
+                    id: quartz_protocol::query::ApplicationId(1),
                     exe_name: None,
                     display_name: "Editor".into(),
                 },
                 active_ms: 100,
                 sample_ranges: Vec::new(),
             }],
-            versions: quartz_protocol::QueryVersions("test".into()),
+            versions: quartz_protocol::query::QueryVersions("test".into()),
             truncated: false,
         };
         let progress = Progress {
@@ -667,7 +671,7 @@ mod pipe {
         let link_a = ui.link.clone();
         let task_a = tokio::spawn(async move {
             link_a
-                .request_with_progress(quartz_protocol::UiOpenRequest {}, tx_a)
+                .request_with_progress(quartz_protocol::status::UiOpenRequest {}, tx_a)
                 .await
         });
         let req_a = core.request(Op::UiOpen).await;
@@ -677,7 +681,7 @@ mod pipe {
         let link_b = ui.link.clone();
         let task_b = tokio::spawn(async move {
             link_b
-                .request_with_progress(quartz_protocol::UiOpenRequest {}, tx_b)
+                .request_with_progress(quartz_protocol::status::UiOpenRequest {}, tx_b)
                 .await
         });
         let req_b = core.request(Op::UiOpen).await;
@@ -700,7 +704,7 @@ mod pipe {
         core.ok(req_a, serde_json::json!({"accepted":true})).await;
         assert_eq!(
             task_a.await.expect("task A").expect("response A"),
-            quartz_protocol::AcceptedBody
+            quartz_protocol::status::AcceptedBody
         );
         assert!(
             rx_a.changed().await.is_err(),
@@ -717,7 +721,7 @@ mod pipe {
         core.ok(req_b, serde_json::json!({"accepted":true})).await;
         assert_eq!(
             task_b.await.expect("task B").expect("response B"),
-            quartz_protocol::AcceptedBody
+            quartz_protocol::status::AcceptedBody
         );
         ui.stop().await;
     }

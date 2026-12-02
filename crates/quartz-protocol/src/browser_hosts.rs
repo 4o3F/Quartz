@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::BrowserKind;
+use crate::browser::BrowserKind;
 
 /// Native Messaging host registration state for a browser family (05 §2.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -68,7 +68,7 @@ pub struct BrowserHostsStatusResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CoreRequest, Op};
+    use crate::{Op, client_request::CoreRequest};
 
     fn snapshot<T: serde::de::DeserializeOwned + Serialize>(value: &serde_json::Value) {
         let decoded: T =

@@ -5,8 +5,11 @@ use quartz_domain::{
     time::MINUTE_MS,
 };
 use quartz_protocol::{
-    AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset, AnnotationValues,
-    AnnotationsCreateRequest, BuiltinCategory, CreateAnnotation,
+    BuiltinCategory,
+    annotations::{
+        AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset, AnnotationValues,
+        AnnotationsCreateRequest, CreateAnnotation,
+    },
 };
 
 /// 07 §1.3 only prompts for idle periods of at least fifteen minutes.

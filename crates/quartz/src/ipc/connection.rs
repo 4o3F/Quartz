@@ -56,7 +56,7 @@ impl Drop for PendingRegistration {
     }
 }
 enum PendingReply {
-    Icon(oneshot::Receiver<quartz_protocol::AppIconResponse>),
+    Icon(oneshot::Receiver<quartz_protocol::app_icon::AppIconResponse>),
     Selfreg(super::selfreg::Reply),
     Write(oneshot::Receiver<Result<crate::persistence::dispatch::WriteResponse, ProtocolError>>),
     Query(oneshot::Receiver<Result<crate::query::QueryResponse, ProtocolError>>),
@@ -74,7 +74,7 @@ impl PendingReply {
                 id,
                 received
                     .await
-                    .unwrap_or(quartz_protocol::AppIconResponse { png: None }),
+                    .unwrap_or(quartz_protocol::app_icon::AppIconResponse { png: None }),
             )),
             Self::Selfreg(received) => Some(
                 match received
@@ -120,7 +120,7 @@ impl PendingReply {
                 received.await.map_err(io::Error::other)?;
                 Some(Action::success_response(
                     id,
-                    quartz_protocol::SubscribeResponse {},
+                    quartz_protocol::topic::SubscribeResponse {},
                 ))
             }
         };
@@ -273,7 +273,9 @@ impl Connection {
                     let connection = registration.as_ref().expect("first frame follows hello").id;
                     Some(
                         match (self.services.ui)(super::UiCommand::FirstFrame { connection }) {
-                            Ok(()) => Action::success_response(id, quartz_protocol::AcceptedBody),
+                            Ok(()) => {
+                                Action::success_response(id, quartz_protocol::status::AcceptedBody)
+                            }
                             Err(error) => {
                                 tracing::warn!(%error, "could not queue UI first frame");
                                 Action::error_response(
@@ -292,7 +294,9 @@ impl Connection {
                         .id;
                     Some(
                         match (self.services.ui)(super::UiCommand::Hidden { connection }) {
-                            Ok(()) => Action::success_response(id, quartz_protocol::AcceptedBody),
+                            Ok(()) => {
+                                Action::success_response(id, quartz_protocol::status::AcceptedBody)
+                            }
                             Err(error) => {
                                 tracing::warn!(%error, "could not queue UI hidden notification");
                                 Action::error_response(
@@ -309,7 +313,7 @@ impl Connection {
                     Err(error) => Action::error_response(Some(id), error),
                 }),
                 Action::Ui { id, command } => Some(match (self.services.ui)(command) {
-                    Ok(()) => Action::success_response(id, quartz_protocol::AcceptedBody),
+                    Ok(()) => Action::success_response(id, quartz_protocol::status::AcceptedBody),
                     Err(error) => {
                         tracing::warn!(%error, "could not queue IPC UI command");
                         Action::error_response(Some(id), ProtocolError::new(ErrorKind::Internal))
@@ -433,7 +437,10 @@ impl Connection {
                             .submit_subscribe(
                                 connection,
                                 subscription,
-                                Action::success_response(id, quartz_protocol::SubscribeResponse {}),
+                                Action::success_response(
+                                    id,
+                                    quartz_protocol::topic::SubscribeResponse {},
+                                ),
                             )
                             .map(PendingReply::Subscribe)
                             .map_err(|_| ProtocolError::new(ErrorKind::Internal))
@@ -530,7 +537,9 @@ impl Connection {
                             peer.key.clone(),
                             state,
                         ) {
-                            Ok(()) => Action::success_response(id, quartz_protocol::AcceptedBody),
+                            Ok(()) => {
+                                Action::success_response(id, quartz_protocol::status::AcceptedBody)
+                            }
                             Err(error) => Action::error_response(Some(id), error),
                         },
                     )
@@ -760,7 +769,7 @@ pub(crate) mod tests {
         let ResponseOutcome::Ok { body } = response.outcome else {
             panic!("successful icon");
         };
-        let icon: quartz_protocol::AppIconResponse =
+        let icon: quartz_protocol::app_icon::AppIconResponse =
             serde_json::from_value(body).expect("icon body");
         assert_eq!(icon.png, Some(expected));
         client
@@ -777,7 +786,7 @@ pub(crate) mod tests {
             panic!("successful absence");
         };
         assert_eq!(
-            serde_json::from_value::<quartz_protocol::AppIconResponse>(body)
+            serde_json::from_value::<quartz_protocol::app_icon::AppIconResponse>(body)
                 .expect("none body")
                 .png,
             None
@@ -817,8 +826,8 @@ pub(crate) mod tests {
             .await;
         let mut admitted = Vec::new();
         for expected in [
-            quartz_protocol::ResidentEnabled::Disabled,
-            quartz_protocol::ResidentEnabled::Enabled,
+            quartz_protocol::settings::ResidentEnabled::Disabled,
+            quartz_protocol::settings::ResidentEnabled::Enabled,
         ] {
             let command = tokio::time::timeout(HELLO_TIMEOUT, async {
                 loop {
@@ -839,7 +848,7 @@ pub(crate) mod tests {
             command
                 .reply
                 .send(Ok(crate::persistence::dispatch::WriteResponse::Accepted(
-                    quartz_protocol::AcceptedBody,
+                    quartz_protocol::status::AcceptedBody,
                 )))
                 .expect("fake write reply");
         }
@@ -1022,7 +1031,7 @@ pub(crate) mod tests {
             .handle
             .response(Action::success_response(
                 RequestId(1),
-                quartz_protocol::AcceptedBody,
+                quartz_protocol::status::AcceptedBody,
             ))
             .expect("final response");
         let started = tokio::time::Instant::now();
@@ -1177,7 +1186,7 @@ pub(crate) mod tests {
             let Envelope::Event(event) = self.next().await else {
                 panic!("control event")
             };
-            assert_eq!(event.topic, quartz_protocol::Topic::Control);
+            assert_eq!(event.topic, quartz_protocol::topic::Topic::Control);
             let body: quartz_protocol::ControlBody =
                 serde_json::from_value(event.body).expect("control body");
             assert_eq!(body.op, expected);
@@ -1368,7 +1377,7 @@ pub(crate) mod tests {
         let ResponseOutcome::Ok { body } = response.outcome else {
             panic!("preview success")
         };
-        let preview: quartz_protocol::RulesPreviewResponse =
+        let preview: quartz_protocol::rules::RulesPreviewResponse =
             serde_json::from_value(body).expect("typed response");
         assert_eq!(preview.totals.after.active_ms, 4000);
         client.close().await;

@@ -28,7 +28,7 @@ pub(crate) struct Input {
     pub range: QueryRange,
     pub windows: Vec<TaskWindow>,
     pub ready: Arc<AtomicBool>,
-    pub response: wire::FocusPreviewAllowResponse,
+    pub response: wire::selfreg::FocusPreviewAllowResponse,
 }
 pub(crate) struct Job {
     snapshot: ReadSnapshot,
@@ -36,8 +36,8 @@ pub(crate) struct Job {
     compiled: Option<CompiledRules>,
     stage: Stage,
     scan: QueryRange,
-    applications: BTreeMap<String, wire::PrecedentEntitySummary>,
-    domains: BTreeMap<String, wire::PrecedentEntitySummary>,
+    applications: BTreeMap<String, wire::selfreg::PrecedentEntitySummary>,
+    domains: BTreeMap<String, wire::selfreg::PrecedentEntitySummary>,
     tasks: BTreeSet<String>,
     usage: BTreeMap<String, (rules::PrecedentUsage, i64)>,
 }
@@ -126,7 +126,7 @@ impl Job {
     }
     pub(crate) fn advance(
         &mut self,
-    ) -> Result<Option<wire::FocusPreviewAllowResponse>, RunQueryError> {
+    ) -> Result<Option<wire::selfreg::FocusPreviewAllowResponse>, RunQueryError> {
         if self.compiled.is_none() || self.input.windows.is_empty() {
             if self.compiled.is_some() {
                 self.input.response.missing_facts = 1;
@@ -218,7 +218,7 @@ impl Job {
         let mut base = facts.preview_fields(segment, compiled);
         let category = facts.category(segment);
         let name = match &category {
-            wire::CategoryRef::Classified { category } => category.uuid.0.as_str(),
+            wire::query::CategoryRef::Classified { category } => category.uuid.0.as_str(),
             _ => "unclassified",
         };
         base.text.insert(Field::Category, NfcText::new(name));
@@ -339,14 +339,17 @@ impl Job {
                         .0
                         .try_into()
                         .map_err(|_| RunQueryError::InvalidRuleEntry)?;
-                    self.input.response.samples.push(wire::FocusPreviewSample {
-                        duration_ms,
-                        evidence: wire::SelfregEvidenceView::Facts {
-                            fact_kind: wire::SelfregFactKind::Foreground,
-                            first: id,
-                            last: id,
-                        },
-                    });
+                    self.input
+                        .response
+                        .samples
+                        .push(wire::selfreg::FocusPreviewSample {
+                            duration_ms,
+                            evidence: wire::selfreg::SelfregEvidenceView::Facts {
+                                fact_kind: wire::selfreg::SelfregFactKind::Foreground,
+                                first: id,
+                                last: id,
+                            },
+                        });
                 } else {
                     self.input.response.truncated = true;
                 }
@@ -354,7 +357,7 @@ impl Job {
         }
         Ok(())
     }
-    fn finish_result(&mut self) -> wire::FocusPreviewAllowResponse {
+    fn finish_result(&mut self) -> wire::selfreg::FocusPreviewAllowResponse {
         self.input.response.matched_tasks = self.tasks.len() as u64;
         self.input.response.applications = self.applications.keys().take(100).cloned().collect();
         self.input.response.domains = self.domains.keys().take(100).cloned().collect();
@@ -364,7 +367,7 @@ impl Job {
         self.input.response.truncated |= self.applications.len() > 100 || self.domains.len() > 100;
         self.input.response.clone()
     }
-    fn checked_response(&self) -> Result<wire::FocusPreviewAllowResponse, RunQueryError> {
+    fn checked_response(&self) -> Result<wire::selfreg::FocusPreviewAllowResponse, RunQueryError> {
         if serde_json::to_vec(&self.input.response)
             .map_err(|source| RunQueryError::Encode { source })?
             .len()
@@ -385,7 +388,7 @@ enum EntityKind {
     Domain,
 }
 fn entity(
-    map: &mut BTreeMap<String, wire::PrecedentEntitySummary>,
+    map: &mut BTreeMap<String, wire::selfreg::PrecedentEntitySummary>,
     name: &str,
     duration_ms: u64,
     conditions: &[rules::Condition],
@@ -417,7 +420,7 @@ fn entity(
     });
     let row = map
         .entry(name.to_owned())
-        .or_insert_with(|| wire::PrecedentEntitySummary {
+        .or_insert_with(|| wire::selfreg::PrecedentEntitySummary {
             name: name.to_owned(),
             duration_ms: 0,
             segments: 0,

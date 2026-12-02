@@ -22,30 +22,30 @@ pub(in crate::app::shell) enum Source {
     External(Option<String>),
 }
 pub(in crate::app::shell) struct Loaded {
-    pub state: wire::FocusObjectState,
-    pub version: wire::SelfregVersion,
-    pub pending: wire::FocusPendingSuspect,
+    pub state: wire::selfreg::FocusObjectState,
+    pub version: wire::selfreg::SelfregVersion,
+    pub pending: wire::selfreg::FocusPendingSuspect,
     pub evidence: Evidence,
 }
 #[derive(Debug, Clone)]
 pub(super) enum Target {
-    Local(wire::FocusSuspectRef),
-    Link(wire::SelfregOpenReview),
+    Local(wire::selfreg::FocusSuspectRef),
+    Link(wire::selfreg::SelfregOpenReview),
 }
 impl Target {
-    pub fn object(&self) -> Option<&wire::ProtocolObjectId> {
+    pub fn object(&self) -> Option<&wire::selfreg::ProtocolObjectId> {
         match self {
             Self::Local(target) => Some(&target.object),
-            Self::Link(wire::SelfregOpenReview::Pending { object, .. }) => Some(object),
+            Self::Link(wire::selfreg::SelfregOpenReview::Pending { object, .. }) => Some(object),
             _ => None,
         }
     }
 }
 pub(super) fn locate(
     target: &Target,
-    state: &wire::FocusObjectState,
-    history: &wire::SelfregHistoryResponse,
-) -> Option<wire::FocusPendingSuspect> {
+    state: &wire::selfreg::FocusObjectState,
+    history: &wire::selfreg::SelfregHistoryResponse,
+) -> Option<wire::selfreg::FocusPendingSuspect> {
     match target {
         Target::Local(target) => state
             .pending
@@ -56,7 +56,7 @@ pub(super) fn locate(
                     && p.target.event_id == target.event_id
             })
             .cloned(),
-        Target::Link(wire::SelfregOpenReview::Pending {
+        Target::Link(wire::selfreg::SelfregOpenReview::Pending {
             object,
             generation,
             event_uuid,
@@ -82,19 +82,24 @@ pub(super) fn locate(
                 })
                 .cloned()
         }
-        Target::Link(wire::SelfregOpenReview::PendingList) => state.pending.first().cloned(),
-        Target::Link(wire::SelfregOpenReview::Handled) => None,
+        Target::Link(wire::selfreg::SelfregOpenReview::PendingList) => {
+            state.pending.first().cloned()
+        }
+        Target::Link(wire::selfreg::SelfregOpenReview::Handled) => None,
     }
 }
 pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>, LoadDataError> {
     let object = if let Some(object) = target.object() {
         object.clone()
-    } else if matches!(target, Target::Link(wire::SelfregOpenReview::PendingList)) {
+    } else if matches!(
+        target,
+        Target::Link(wire::selfreg::SelfregOpenReview::PendingList)
+    ) {
         let mut after = None;
         loop {
             let chains = link
-                .focus_chains(wire::FocusChainsRequest {
-                    archived: Some(wire::FocusArchiveFilter::All),
+                .focus_chains(wire::selfreg::FocusChainsRequest {
+                    archived: Some(wire::selfreg::FocusArchiveFilter::All),
                     after,
                     limit: None,
                 })
@@ -111,12 +116,12 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
         return Ok(None);
     };
     let response = link
-        .focus_get(wire::FocusGetRequest {
+        .focus_get(wire::selfreg::FocusGetRequest {
             object: object.clone(),
         })
         .await?;
     let mut history = link
-        .focus_history(wire::FocusHistoryRequest {
+        .focus_history(wire::selfreg::FocusHistoryRequest {
             object: Some(object.clone()),
             after: None,
             limit: None,
@@ -124,7 +129,7 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
         .await?;
     while let Some(after) = history.next.take() {
         let next = link
-            .focus_history(wire::FocusHistoryRequest {
+            .focus_history(wire::selfreg::FocusHistoryRequest {
                 object: Some(object.clone()),
                 after: Some(after),
                 limit: None,
@@ -148,14 +153,17 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
         .find(|event| event.id == pending.target.event_id);
     let source = event.map(|e| &e.source);
     let mut evidence = Evidence {
-        deleted: matches!(pending.evidence, wire::SelfregEvidenceView::Deleted),
+        deleted: matches!(
+            pending.evidence,
+            wire::selfreg::SelfregEvidenceView::Deleted
+        ),
         ..Default::default()
     };
     evidence.source = match source {
-        Some(wire::SelfregSignalSource::Monitor) => Source::Monitor,
-        Some(wire::SelfregSignalSource::External { source_id }) => {
+        Some(wire::selfreg::SelfregSignalSource::Monitor) => Source::Monitor,
+        Some(wire::selfreg::SelfregSignalSource::External { source_id }) => {
             let id = source_id.as_ref().or(match &pending.evidence {
-                wire::SelfregEvidenceView::External { source_id, .. } => Some(source_id),
+                wire::selfreg::SelfregEvidenceView::External { source_id, .. } => Some(source_id),
                 _ => None,
             });
             let mut name = None;
@@ -163,7 +171,10 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
             if let Some(id) = id {
                 loop {
                     let response = link
-                        .signal_sources_list(wire::SignalSourcesListRequest { after, limit: None })
+                        .signal_sources_list(wire::selfreg::SignalSourcesListRequest {
+                            after,
+                            limit: None,
+                        })
                         .await?;
                     if let Some(source) = response.sources.into_iter().find(|s| s.id == *id) {
                         name = Some(source.name);
@@ -180,7 +191,7 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
         _ => Source::User,
     };
     if let (
-        wire::SelfregEvidenceView::Facts {
+        wire::selfreg::SelfregEvidenceView::Facts {
             fact_kind,
             first,
             last,
@@ -192,7 +203,7 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
         let mut spans = Vec::new();
         loop {
             let response = link
-                .request(wire::QueryFactsRequest {
+                .request(wire::query::QueryFactsRequest {
                     local_date: event.logical_day.date,
                     after: cursor,
                     limit: Some(2000),
@@ -202,10 +213,10 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
                 let kind = match &fact.fields {
                     wire::facts::FactFields::Foreground { .. }
                     | wire::facts::FactFields::NoForeground { .. } => {
-                        wire::SelfregFactKind::Foreground
+                        wire::selfreg::SelfregFactKind::Foreground
                     }
                     wire::facts::FactFields::Availability { .. } => {
-                        wire::SelfregFactKind::Availability
+                        wire::selfreg::SelfregFactKind::Availability
                     }
                     _ => continue,
                 };
@@ -228,17 +239,17 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
             .iter()
             .map(|(start, end)| u64::try_from(end.saturating_sub(*start)).unwrap_or(0))
             .fold(0, u64::saturating_add);
-        if *fact_kind == wire::SelfregFactKind::Foreground
+        if *fact_kind == wire::selfreg::SelfregFactKind::Foreground
             && let (Some(start), Some(end)) = (
                 spans.iter().map(|s| s.0).min(),
                 spans.iter().map(|s| s.1).max(),
             )
         {
-            if end.saturating_sub(start) > wire::SEGMENT_DETAIL_MAX_SPAN_MS {
+            if end.saturating_sub(start) > wire::query::SEGMENT_DETAIL_MAX_SPAN_MS {
                 evidence.incomplete = true;
             } else {
                 let details = link
-                    .request(wire::QuerySegmentDetailRequest {
+                    .request(wire::query::QuerySegmentDetailRequest {
                         start_utc_ms: start,
                         end_utc_ms: end,
                         app: None,
@@ -263,8 +274,8 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
                 }
             }
         }
-    } else if let wire::SelfregEvidenceView::External {
-        observation: wire::ExternalObservationView::Duration { duration_ms },
+    } else if let wire::selfreg::SelfregEvidenceView::External {
+        observation: wire::selfreg::ExternalObservationView::Duration { duration_ms },
         ..
     } = &pending.evidence
     {
@@ -278,8 +289,8 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
     }))
 }
 pub(super) fn fields(
-    interval: &wire::TimelineSegment,
-    seed: &wire::SelfregEvidenceSegment,
+    interval: &wire::query::TimelineSegment,
+    seed: &wire::selfreg::SelfregEvidenceSegment,
 ) -> LadderEvidence {
     let application = interval.app.as_ref().and(seed.application_identity.clone());
     LadderEvidence {
@@ -293,8 +304,8 @@ pub(super) fn fields(
         domain: seed.domain.clone(),
         application,
         category: match &interval.category {
-            wire::CategoryRef::Classified { category } => category.uuid.0.parse().ok(),
-            wire::CategoryRef::Unclassified => None,
+            wire::query::CategoryRef::Classified { category } => category.uuid.0.parse().ok(),
+            wire::query::CategoryRef::Unclassified => None,
         },
     }
 }

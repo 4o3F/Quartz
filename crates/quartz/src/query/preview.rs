@@ -29,8 +29,8 @@ const PREVIEW_MAX_RESPONSE_BYTES: usize = wire::MAX_FRAME_LEN - PREVIEW_ENVELOPE
 
 pub(crate) struct PreviewRequest {
     mutation: RuleMutation,
-    start_date: wire::LocalDate,
-    end_date: wire::LocalDate,
+    start_date: wire::topic::LocalDate,
+    end_date: wire::topic::LocalDate,
 }
 impl std::fmt::Debug for PreviewRequest {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -43,7 +43,7 @@ impl std::fmt::Debug for PreviewRequest {
 }
 impl PreviewRequest {
     pub(crate) fn decode(body: serde_json::Value) -> Result<Self, ProtocolError> {
-        let request: wire::RulesPreviewRequest =
+        let request: wire::rules::RulesPreviewRequest =
             serde_json::from_value(body).map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
         request
             .validate_dates()
@@ -66,7 +66,7 @@ impl PreviewRequest {
         }
         match &self.mutation {
             RuleMutation::Edit(request) | RuleMutation::Import(request) => {
-                if request.text.len() <= wire::MAX_RULE_TEXT_BYTES
+                if request.text.len() <= wire::rules::MAX_RULE_TEXT_BYTES
                     && let Ok(set) = domain::RuleSet::parse(
                         "ipc-rule-set.toml",
                         &request.text,
@@ -112,7 +112,7 @@ impl From<ProtocolError> for RunQueryError {
 #[derive(Debug, Default)]
 struct CategoryTotals {
     active_ms: i64,
-    categories: BTreeMap<Option<wire::CategoryId>, wire::PreviewCategoryRank>,
+    categories: BTreeMap<Option<wire::query::CategoryId>, wire::rules::PreviewCategoryRank>,
 }
 impl CategoryTotals {
     fn push(&mut self, segment: &DerivedSegment, facts: &SegmentFacts) {
@@ -121,14 +121,14 @@ impl CategoryTotals {
             let category = facts.category(segment);
             self.categories
                 .entry(category.id())
-                .or_insert_with(|| wire::PreviewCategoryRank {
+                .or_insert_with(|| wire::rules::PreviewCategoryRank {
                     category: category.clone(),
                     active_ms: 0,
                 })
                 .active_ms += segment.span.duration_ms;
         }
     }
-    fn finish(self) -> wire::RulePreviewSideTotals {
+    fn finish(self) -> wire::rules::RulePreviewSideTotals {
         let mut categories: Vec<_> = self.categories.into_values().collect();
         categories.sort_by(|left, right| {
             right
@@ -136,7 +136,7 @@ impl CategoryTotals {
                 .cmp(&left.active_ms)
                 .then(left.category.id().cmp(&right.category.id()))
         });
-        wire::RulePreviewSideTotals {
+        wire::rules::RulePreviewSideTotals {
             active_ms: self.active_ms,
             categories,
         }
@@ -208,8 +208,8 @@ pub(crate) struct PreviewJob {
     after_totals: CategoryTotals,
     document_change_count: u64,
     further_hidden_count: u64,
-    statistics: BTreeMap<String, wire::RulePreviewStatistics>,
-    samples: BTreeMap<SampleOrder, wire::RulePreviewSample>,
+    statistics: BTreeMap<String, wire::rules::RulePreviewStatistics>,
+    samples: BTreeMap<SampleOrder, wire::rules::RulePreviewSample>,
     samples_truncated: bool,
     #[cfg(any(windows, test))]
     progress: super::progress::ProgressSink,
@@ -257,7 +257,7 @@ impl PreviewJob {
                         }
                         statistics.insert(
                             id.clone(),
-                            wire::RulePreviewStatistics {
+                            wire::rules::RulePreviewStatistics {
                                 rule: id,
                                 matched_count: 0,
                                 matched_ms: 0,
@@ -577,17 +577,17 @@ impl PreviewJob {
                     .samples
                     .insert(
                         order,
-                        wire::RulePreviewSample {
+                        wire::rules::RulePreviewSample {
                             start_utc_ms: range.start,
                             end_utc_ms: range.end,
-                            clock_segment_id: wire::ClockSegmentId(row.span.segment.0),
+                            clock_segment_id: wire::query::ClockSegmentId(row.span.segment.0),
                             rule: outcome.rule_id,
                             before: before_output,
                             after: after_output,
                         },
                     )
                     .is_none();
-                if inserted && self.samples.len() > wire::PREVIEW_MAX_SAMPLES {
+                if inserted && self.samples.len() > wire::rules::PREVIEW_MAX_SAMPLES {
                     self.samples.pop_last();
                     self.samples_truncated = true;
                 }
@@ -615,7 +615,7 @@ impl PreviewJob {
         SamplePrivacy::new(row, current, draft)
     }
     fn accepts_sample(&self, row: &Foreground, start: i64, rule: &str) -> bool {
-        if self.samples.len() < wire::PREVIEW_MAX_SAMPLES {
+        if self.samples.len() < wire::rules::PREVIEW_MAX_SAMPLES {
             return true;
         }
         self.samples.last_key_value().is_some_and(|(last, _)| {
@@ -655,16 +655,16 @@ impl PreviewJob {
         facts: &SegmentFacts,
         privacy: domain::PrivacyAction,
         mask: domain::PrivacyAction,
-    ) -> Result<wire::RulePreviewOutput, RunQueryError> {
+    ) -> Result<wire::rules::RulePreviewOutput, RunQueryError> {
         Ok(match self.kind {
-            domain::RuleKind::Classification => wire::RulePreviewOutput::Classification {
+            domain::RuleKind::Classification => wire::rules::RulePreviewOutput::Classification {
                 category: if mask.app == domain::Action::Drop {
-                    wire::CategoryRef::Unclassified
+                    wire::query::CategoryRef::Unclassified
                 } else {
                     facts.category(segment).clone()
                 },
             },
-            domain::RuleKind::Extraction => wire::RulePreviewOutput::Extraction {
+            domain::RuleKind::Extraction => wire::rules::RulePreviewOutput::Extraction {
                 extraction: if mask.app == domain::Action::Drop
                     || mask.window_title == domain::Action::Drop
                 {
@@ -673,19 +673,19 @@ impl PreviewJob {
                     facts.extraction(segment)
                 },
             },
-            domain::RuleKind::Privacy => wire::RulePreviewOutput::Privacy {
+            domain::RuleKind::Privacy => wire::rules::RulePreviewOutput::Privacy {
                 app: match privacy.app {
-                    domain::Action::Keep => wire::RuleAction::Keep,
-                    domain::Action::Drop => wire::RuleAction::Drop,
+                    domain::Action::Keep => wire::rules::RuleAction::Keep,
+                    domain::Action::Drop => wire::rules::RuleAction::Drop,
                 },
                 window_title: match privacy.window_title {
-                    domain::Action::Keep => wire::RuleAction::Keep,
-                    domain::Action::Drop => wire::RuleAction::Drop,
+                    domain::Action::Keep => wire::rules::RuleAction::Keep,
+                    domain::Action::Drop => wire::rules::RuleAction::Drop,
                 },
                 web: match privacy.web {
-                    domain::WebAction::Full => wire::RuleWebAction::Full,
-                    domain::WebAction::DomainOnly => wire::RuleWebAction::DomainOnly,
-                    domain::WebAction::None => wire::RuleWebAction::None,
+                    domain::WebAction::Full => wire::rules::RuleWebAction::Full,
+                    domain::WebAction::DomainOnly => wire::rules::RuleWebAction::DomainOnly,
+                    domain::WebAction::None => wire::rules::RuleWebAction::None,
                 },
             },
             domain::RuleKind::Precedent | domain::RuleKind::PolicyCheck => {
@@ -693,10 +693,10 @@ impl PreviewJob {
             }
         })
     }
-    fn build_response(&mut self) -> Result<wire::RulesPreviewResponse, RunQueryError> {
-        let response = wire::RulesPreviewResponse {
+    fn build_response(&mut self) -> Result<wire::rules::RulesPreviewResponse, RunQueryError> {
+        let response = wire::rules::RulesPreviewResponse {
             rules: std::mem::take(&mut self.statistics).into_values().collect(),
-            totals: wire::RulePreviewTotals {
+            totals: wire::rules::RulePreviewTotals {
                 before: std::mem::take(&mut self.before_totals).finish(),
                 after: std::mem::take(&mut self.after_totals).finish(),
             },
@@ -713,9 +713,9 @@ impl PreviewJob {
 }
 
 fn fit_to_frame(
-    mut response: wire::RulesPreviewResponse,
+    mut response: wire::rules::RulesPreviewResponse,
     max_bytes: usize,
-) -> Result<wire::RulesPreviewResponse, RunQueryError> {
+) -> Result<wire::rules::RulesPreviewResponse, RunQueryError> {
     if JsonBytes::measure(&response)? <= max_bytes {
         return Ok(response);
     }

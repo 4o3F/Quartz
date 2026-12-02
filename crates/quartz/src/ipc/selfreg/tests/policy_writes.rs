@@ -36,7 +36,7 @@ fn write(
 }
 fn evaluate(
     data: &mut Data,
-    request: wire::PolicyEvaluateRequest,
+    request: wire::selfreg::PolicyEvaluateRequest,
     at: i64,
 ) -> Result<serde_json::Value, wire::ProtocolError> {
     if !data.enabled {
@@ -341,7 +341,7 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
     rejected(
         rpc(&mut client, 2207, wire::Op::PolicySettle, duplicate).await,
         wire::ErrorKind::SelfregStale {
-            current_version: wire::SelfregVersion(version(&data)),
+            current_version: wire::selfreg::SelfregVersion(version(&data)),
         },
     );
     assert!(
@@ -421,7 +421,7 @@ async fn cli_reads_evaluation_but_cannot_write_any_policy_operation() {
 #[tokio::test]
 async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions() {
     let mut initial = Data::new();
-    crate::rules::write::RuleMutation::Edit(wire::RuleSetsEditRequest {
+    crate::rules::write::RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
         key: "user.policy".to_owned(), base_version: 0,
         text: "format='quartz-rules/1'\n[set]\nkey='user.policy'\nkind='policy_check'\nname='First activity'\n[[rule]]\nid='first'\nlabel='First activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:00'}\n".to_owned(),
     }).execute(&mut initial.rules, &mut initial.store, quartz_domain::capture::UtcInstant::try_from(0).expect("clock")).expect("check rule");
@@ -551,8 +551,8 @@ async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
         )
         .await,
         wire::ErrorKind::VersionConflict {
-            expected_version: wire::SelfregVersion(0),
-            current_version: wire::SelfregVersion(6),
+            expected_version: wire::selfreg::SelfregVersion(0),
+            current_version: wire::selfreg::SelfregVersion(6),
         },
     );
     let base = json!({"request_uuid":request(2501),"expected_version":version(&data),"definition":definition(11)});
@@ -615,7 +615,7 @@ async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
 #[test]
 fn evaluation_yields_to_writes_rejects_overlap_and_returns_its_reader_on_cancel() {
     let mut data = Data::new();
-    let request: wire::PolicyEvaluateRequest =
+    let request: wire::selfreg::PolicyEvaluateRequest =
         serde_json::from_value(json!({"logical_day":logical_day(0)})).expect("request");
     let input = data
         .service

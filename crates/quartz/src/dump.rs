@@ -167,8 +167,8 @@ impl<'date> DumpDay<'date> {
     fn write_pages(
         &self,
         page: impl FnMut(
-            &quartz_protocol::QueryFactsRequest,
-        ) -> Result<quartz_protocol::QueryFactsResponse, CallCoreError>,
+            &quartz_protocol::query::QueryFactsRequest,
+        ) -> Result<quartz_protocol::query::QueryFactsResponse, CallCoreError>,
         zone: &TimeZone,
         output: &mut impl Write,
     ) -> Result<(), DumpDayError> {
@@ -183,13 +183,14 @@ impl<'date> DumpDay<'date> {
     fn write_pages_to(
         &self,
         mut page: impl FnMut(
-            &quartz_protocol::QueryFactsRequest,
-        ) -> Result<quartz_protocol::QueryFactsResponse, CallCoreError>,
+            &quartz_protocol::query::QueryFactsRequest,
+        )
+            -> Result<quartz_protocol::query::QueryFactsResponse, CallCoreError>,
         zone: &TimeZone,
         output: &mut impl Write,
         spool: impl io::Read + io::Write + io::Seek,
     ) -> Result<(), DumpDayError> {
-        let mut request = quartz_protocol::QueryFactsRequest {
+        let mut request = quartz_protocol::query::QueryFactsRequest {
             local_date: self.local_date()?,
             after: None,
             limit: None,
@@ -352,7 +353,7 @@ mod tests {
             failure: None,
         };
         let mut output = Vec::new();
-        DumpDay::new("2025-01-02", DumpFormat::Json).write_pages_to(|_| Ok(quartz_protocol::QueryFactsResponse {
+        DumpDay::new("2025-01-02", DumpFormat::Json).write_pages_to(|_| Ok(quartz_protocol::query::QueryFactsResponse {
             facts: vec![serde_json::from_value(serde_json::json!({"kind":"clock_segment", "id":1, "start_utc_ms":0, "end_utc_ms":1})).expect("fact")],
             next_after: None,
         }), &TimeZone::UTC, &mut output, spool).expect("export");
@@ -367,7 +368,7 @@ mod tests {
             failure: Some(io::ErrorKind::PermissionDenied),
         };
         let mut output = Vec::new();
-        let error = DumpDay::new("2025-01-02", DumpFormat::Json).write_pages_to(|_| Ok(quartz_protocol::QueryFactsResponse {
+        let error = DumpDay::new("2025-01-02", DumpFormat::Json).write_pages_to(|_| Ok(quartz_protocol::query::QueryFactsResponse {
             facts: vec![serde_json::from_value(serde_json::json!({"kind":"clock_segment", "id":1, "start_utc_ms":0, "end_utc_ms":1})).expect("fact")],
             next_after: None,
         }), &TimeZone::UTC, &mut output, spool).expect_err("failed spool write");
@@ -395,7 +396,7 @@ mod tests {
                             kind: quartz_protocol::ErrorKind::Busy,
                         });
                     }
-                    Ok(quartz_protocol::QueryFactsResponse {
+                    Ok(quartz_protocol::query::QueryFactsResponse {
                         next_after: Some(fact.cursor()),
                         facts: vec![fact.clone()],
                     })

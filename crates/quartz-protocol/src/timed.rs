@@ -111,7 +111,7 @@ pub enum RequestedTimedState {
 pub struct TimedPolicyResponse {
     /// Always true for an admitted command.
     #[serde(flatten)]
-    pub accepted: crate::AcceptedBody,
+    pub accepted: crate::status::AcceptedBody,
     /// Domain-normalized requested state.
     pub requested: RequestedTimedState,
 }

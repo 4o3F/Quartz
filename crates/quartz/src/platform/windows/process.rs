@@ -143,10 +143,10 @@ pub(super) struct AdoptUiError {
 /// Borrows the startup failure passed to a standalone error UI process.
 #[derive(Debug)]
 pub(super) struct CoreErrorUi<'error> {
-    error: &'error quartz_protocol::CoreError,
+    error: &'error quartz_protocol::startup_error::CoreError,
 }
 impl<'error> CoreErrorUi<'error> {
-    pub(super) fn new(error: &'error quartz_protocol::CoreError) -> Self {
+    pub(super) fn new(error: &'error quartz_protocol::startup_error::CoreError) -> Self {
         Self { error }
     }
     pub(super) fn launch(&self) -> Result<(), LaunchCoreErrorUiError> {

@@ -160,7 +160,7 @@ impl AppShell {
             None,
         ))
     }
-    fn policy_parent(&self) -> Option<&wire::PolicyState> {
+    fn policy_parent(&self) -> Option<&wire::selfreg::PolicyState> {
         self.selfreg_view
             .policies
             .rows
@@ -209,7 +209,7 @@ impl AppShell {
             self.render_policy_detail(ui, cx),
         )
     }
-    fn policy_metadata(&self, policy: &wire::PolicyState) -> String {
+    fn policy_metadata(&self, policy: &wire::selfreg::PolicyState) -> String {
         if let Some(group) = &policy.group {
             return self.formatter.text_with(
                 Msg::PolicyGroupMeta,
@@ -226,7 +226,7 @@ impl AppShell {
                     "{} · {}",
                     self.formatter.text(kind_msg(policy.definition.kind)),
                     self.formatter.text(match policy.definition.evaluation {
-                        wire::PolicyEvaluationModeView::Manual => Msg::SelfregManual,
+                        wire::selfreg::PolicyEvaluationModeView::Manual => Msg::SelfregManual,
                         _ => Msg::SelfregAutomatic,
                     })
                 )),
@@ -276,7 +276,7 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         index: usize,
-        row: &wire::PolicyTreeRow,
+        row: &wire::selfreg::PolicyTreeRow,
         cx: &Context<Self>,
     ) -> AnyElement {
         let policy = &row.policy;
@@ -395,7 +395,7 @@ impl AppShell {
     fn render_policy_node_menu(
         &self,
         ui: &Widgets<'_>,
-        object: &wire::ProtocolObjectId,
+        object: &wire::selfreg::ProtocolObjectId,
         cx: &Context<Self>,
     ) -> AnyElement {
         let edit = object.clone();
@@ -438,7 +438,11 @@ impl AppShell {
             )
             .into_any_element()
     }
-    fn policy_today_chip(&self, ui: &Widgets<'_>, policy: &wire::PolicyState) -> AnyElement {
+    fn policy_today_chip(
+        &self,
+        ui: &Widgets<'_>,
+        policy: &wire::selfreg::PolicyState,
+    ) -> AnyElement {
         if let Some(day) = &self.selfreg_view.review_day {
             if policy.frozen_on(&day.date.to_string()) {
                 return ui
@@ -498,39 +502,40 @@ impl AppShell {
             .suggestions
             .iter()
             .find(|s| s.policy == policy.definition.id);
-        let (tone, label, icon) =
-            if suggestion.is_some_and(|s| s.result == wire::PolicyCheckResult::Satisfied) {
-                (
-                    ChipTone::Accent,
-                    Msg::PolicyTodaySuggest,
-                    DesignIcon::Lightbulb,
-                )
-            } else {
-                match result {
-                    Some(wire::PolicyCheckResult::Satisfied) => {
-                        (ChipTone::Neutral, Msg::PolicyTodayMet, DesignIcon::Circle)
-                    }
-                    Some(wire::PolicyCheckResult::Unknown)
-                        if suggestion.is_some() || !self.selfreg_view.is_policy_preview() =>
-                    {
-                        (
-                            ChipTone::Muted,
-                            Msg::SelfregUnknown,
-                            DesignIcon::QuestionCircle,
-                        )
-                    }
-                    Some(wire::PolicyCheckResult::Unsatisfied) => (
-                        ChipTone::Outline,
-                        Msg::SelfregUnsatisfied,
-                        DesignIcon::Circle,
-                    ),
-                    None | Some(wire::PolicyCheckResult::Unknown) => (
-                        ChipTone::Outline,
-                        Msg::PolicyTodayPending,
-                        DesignIcon::Circle,
-                    ),
+        let (tone, label, icon) = if suggestion
+            .is_some_and(|s| s.result == wire::selfreg::PolicyCheckResult::Satisfied)
+        {
+            (
+                ChipTone::Accent,
+                Msg::PolicyTodaySuggest,
+                DesignIcon::Lightbulb,
+            )
+        } else {
+            match result {
+                Some(wire::selfreg::PolicyCheckResult::Satisfied) => {
+                    (ChipTone::Neutral, Msg::PolicyTodayMet, DesignIcon::Circle)
                 }
-            };
+                Some(wire::selfreg::PolicyCheckResult::Unknown)
+                    if suggestion.is_some() || !self.selfreg_view.is_policy_preview() =>
+                {
+                    (
+                        ChipTone::Muted,
+                        Msg::SelfregUnknown,
+                        DesignIcon::QuestionCircle,
+                    )
+                }
+                Some(wire::selfreg::PolicyCheckResult::Unsatisfied) => (
+                    ChipTone::Outline,
+                    Msg::SelfregUnsatisfied,
+                    DesignIcon::Circle,
+                ),
+                None | Some(wire::selfreg::PolicyCheckResult::Unknown) => (
+                    ChipTone::Outline,
+                    Msg::PolicyTodayPending,
+                    DesignIcon::Circle,
+                ),
+            }
+        };
         if label == Msg::PolicyTodayMet {
             ui.chip(tone, "")
                 .child(
@@ -699,7 +704,7 @@ impl AppShell {
             .child(ui.chip(
                 ChipTone::Neutral,
                 self.formatter.text(match policy.definition.evaluation {
-                    wire::PolicyEvaluationModeView::Manual => Msg::PolicyManualCheck,
+                    wire::selfreg::PolicyEvaluationModeView::Manual => Msg::PolicyManualCheck,
                     _ => evaluation_msg(&policy.definition.evaluation),
                 }),
             ));
@@ -846,7 +851,7 @@ impl AppShell {
     pub(super) fn render_policy_stats(
         &self,
         ui: &Widgets<'_>,
-        policy: &wire::PolicyState,
+        policy: &wire::selfreg::PolicyState,
     ) -> AnyElement {
         let rows = &self.selfreg_view.policies.rows;
         let children = rows
@@ -966,7 +971,7 @@ impl AppShell {
     pub(super) fn render_policy_history(
         &self,
         ui: &Widgets<'_>,
-        policy: &wire::PolicyState,
+        policy: &wire::selfreg::PolicyState,
     ) -> AnyElement {
         let mut strip = div().flex().gap(px(2.));
         let states = self

@@ -1913,7 +1913,7 @@ impl Fixture {
             request,
             self.rules.clone(),
             jiff::tz::TimeZone::UTC,
-            || Ok(quartz_protocol::Weekday::Monday),
+            || Ok(quartz_protocol::state::Weekday::Monday),
         )
         .expect("start UTC query");
         let response = loop {
@@ -1925,9 +1925,9 @@ impl Fixture {
             .return_query_reader(job.finish().expect("finish query"));
         response
     }
-    fn query_day_utc(&mut self, date: &str) -> quartz_protocol::QueryDayResponse {
+    fn query_day_utc(&mut self, date: &str) -> quartz_protocol::query::QueryDayResponse {
         let response = self.query_utc(crate::query::QueryRequest::Day(
-            quartz_protocol::QueryDayRequest {
+            quartz_protocol::query::QueryDayRequest {
                 local_date: date.parse().expect("date"),
             },
         ));
@@ -2018,15 +2018,15 @@ fn suspended_intervening_day_loads_owning_clock_and_counts_offline_wall_time() {
     fixture
         .store
         .create_annotations(
-            quartz_protocol::AnnotationsCreateRequest {
-                entities: vec![quartz_protocol::CreateAnnotation {
-                    uuid: quartz_protocol::AnnotationId(
+            quartz_protocol::annotations::AnnotationsCreateRequest {
+                entities: vec![quartz_protocol::annotations::CreateAnnotation {
+                    uuid: quartz_protocol::annotations::AnnotationId(
                         "abcdef00-0000-4000-8000-000000000001"
                             .parse()
                             .expect("UUID"),
                     ),
-                    kind: quartz_protocol::AnnotationKind::OfflineActivity,
-                    values: quartz_protocol::AnnotationValues {
+                    kind: quartz_protocol::annotations::AnnotationKind::OfflineActivity,
+                    values: quartz_protocol::annotations::AnnotationValues {
                         start_utc_ms: sampled("2025-01-02T12:00:00Z", 0)
                             .utc
                             .get()
@@ -2051,7 +2051,7 @@ fn suspended_intervening_day_loads_owning_clock_and_counts_offline_wall_time() {
         i64::try_from(HOUR_MS * 2).expect("duration")
     );
     let response = fixture.query_utc(crate::query::QueryRequest::SegmentDetail(
-        quartz_protocol::QuerySegmentDetailRequest {
+        quartz_protocol::query::QuerySegmentDetailRequest {
             start_utc_ms: sampled("2025-01-01T22:00:00Z", 0)
                 .utc
                 .get()
@@ -2067,14 +2067,14 @@ fn suspended_intervening_day_loads_owning_clock_and_counts_offline_wall_time() {
     let crate::query::QueryResponse::SegmentDetail(detail) = response else {
         panic!("detail response")
     };
-    assert!(detail.intervals.iter().any(|segment| matches!(&segment.activity, quartz_protocol::Activity::Stopped { reasons } if reasons.contains(&quartz_protocol::QueryStopReason::Suspended) && reasons.contains(&quartz_protocol::QueryStopReason::Locked))));
+    assert!(detail.intervals.iter().any(|segment| matches!(&segment.activity, quartz_protocol::query::Activity::Stopped { reasons } if reasons.contains(&quartz_protocol::query::QueryStopReason::Suspended) && reasons.contains(&quartz_protocol::query::QueryStopReason::Locked))));
     assert_eq!(
         detail
             .intervals
             .iter()
             .filter(|segment| matches!(
                 segment.activity,
-                quartz_protocol::Activity::OfflineActivity { .. }
+                quartz_protocol::query::Activity::OfflineActivity { .. }
             ))
             .map(|segment| segment.duration_ms)
             .sum::<i64>(),
@@ -2104,7 +2104,7 @@ fn backward_jump_before_old_segment_start_remains_queryable() {
         i64::try_from(HOUR_MS + HOUR_MS / 2).expect("duration")
     );
     let response = fixture.query_utc(crate::query::QueryRequest::SegmentDetail(
-        quartz_protocol::QuerySegmentDetailRequest {
+        quartz_protocol::query::QuerySegmentDetailRequest {
             start_utc_ms: start.utc.get().as_millisecond(),
             end_utc_ms: sampled("2025-01-02T11:00:00Z", 0)
                 .utc
@@ -2120,13 +2120,13 @@ fn backward_jump_before_old_segment_start_remains_queryable() {
     let active: Vec<_> = detail
         .intervals
         .iter()
-        .filter(|segment| segment.activity == quartz_protocol::Activity::Active)
+        .filter(|segment| segment.activity == quartz_protocol::query::Activity::Active)
         .collect();
     assert_eq!(active.len(), 1);
     let old = active.first().expect("old segment");
     assert_eq!(
         old.clock_segment_id,
-        Some(quartz_protocol::ClockSegmentId(1))
+        Some(quartz_protocol::query::ClockSegmentId(1))
     );
     assert_eq!(old.duration_ms, i64::try_from(HOUR_MS).expect("hour"));
 }
@@ -2141,7 +2141,7 @@ struct LockBeforeSleep {
 impl LockBeforeSleep {
     const HALF_HOUR_MS: u64 = 30 * 60 * 1000;
     fn assert_exact_durations(self) {
-        use quartz_protocol::{Activity, QueryStopReason, TimelineSegment};
+        use quartz_protocol::query::{Activity, QueryStopReason, TimelineSegment};
         let start = sampled(self.start, 0);
         let locked = sampled(self.locked, Self::HALF_HOUR_MS);
         let suspended = sampled(self.suspended, Self::HALF_HOUR_MS * 2);
@@ -2168,13 +2168,14 @@ impl LockBeforeSleep {
         );
         fixture.persist(resumed, foreground(1, "resumed"));
         fixture.persist(shutdown, CaptureEvent::Shutdown);
-        let request =
-            crate::query::QueryRequest::SegmentDetail(quartz_protocol::QuerySegmentDetailRequest {
+        let request = crate::query::QueryRequest::SegmentDetail(
+            quartz_protocol::query::QuerySegmentDetailRequest {
                 start_utc_ms: start.utc.get().as_millisecond(),
                 end_utc_ms: shutdown.utc.get().as_millisecond(),
                 app: None,
                 window_instance: None,
-            });
+            },
+        );
         let crate::query::QueryResponse::SegmentDetail(stopped) =
             fixture.query_utc(request.clone())
         else {
@@ -2222,15 +2223,15 @@ impl LockBeforeSleep {
         fixture
             .store
             .create_annotations(
-                quartz_protocol::AnnotationsCreateRequest {
-                    entities: vec![quartz_protocol::CreateAnnotation {
-                        uuid: quartz_protocol::AnnotationId(
+                quartz_protocol::annotations::AnnotationsCreateRequest {
+                    entities: vec![quartz_protocol::annotations::CreateAnnotation {
+                        uuid: quartz_protocol::annotations::AnnotationId(
                             "abcdef00-0000-4000-8000-000000000002"
                                 .parse()
                                 .expect("UUID"),
                         ),
-                        kind: quartz_protocol::AnnotationKind::OfflineActivity,
-                        values: quartz_protocol::AnnotationValues {
+                        kind: quartz_protocol::annotations::AnnotationKind::OfflineActivity,
+                        values: quartz_protocol::annotations::AnnotationValues {
                             start_utc_ms: locked.utc.get().as_millisecond(),
                             end_utc_ms: resumed.utc.get().as_millisecond(),
                             category: None,
@@ -2588,7 +2589,11 @@ fn insert_chrome_stream(store: &mut crate::store::Store) -> BrowserStreamRef {
         .parse()
         .expect("profile uuid");
     let row_id = store
-        .upsert_browser_stream(quartz_protocol::BrowserKind::Chrome, &profile, at(0).utc)
+        .upsert_browser_stream(
+            quartz_protocol::browser::BrowserKind::Chrome,
+            &profile,
+            at(0).utc,
+        )
         .expect("upsert chrome stream");
     BrowserStreamRef {
         id: BrowserStreamKey::new(row_id.get()),

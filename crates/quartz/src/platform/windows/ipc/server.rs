@@ -813,8 +813,8 @@ mod tests {
                 database
                     .port
                     .read_rules(crate::rules::read::ReadRequest::Tree(
-                        quartz_protocol::RuleSetsTreeRequest {
-                            kind: quartz_protocol::RuleKind::Privacy,
+                        quartz_protocol::rules::RuleSetsTreeRequest {
+                            kind: quartz_protocol::rules::RuleKind::Privacy,
                         },
                     )),
             )

@@ -7,7 +7,10 @@ use super::{
 };
 use crate::store::browser::BrowserStreamRowId;
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use quartz_protocol::{ControlBody, ControlOp, Response, Role, Subscribe, Topic};
+use quartz_protocol::{
+    ControlBody, ControlOp, Response, Role,
+    topic::{Subscribe, Topic},
+};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{
@@ -84,7 +87,7 @@ enum RegistryMessage {
     },
     Unsubscribe {
         id: ConnectionId,
-        subscription: quartz_protocol::Unsubscribe,
+        subscription: quartz_protocol::topic::Unsubscribe,
         reply: oneshot::Sender<()>,
     },
     Control(ControlOp),
@@ -214,7 +217,7 @@ impl RegistryHandle {
     pub(crate) fn submit_unsubscribe(
         &self,
         id: ConnectionId,
-        subscription: quartz_protocol::Unsubscribe,
+        subscription: quartz_protocol::topic::Unsubscribe,
     ) -> Result<oneshot::Receiver<()>, QueueRegistryError> {
         let (reply, received) = oneshot::channel();
         self.send(RegistryMessage::Unsubscribe {
@@ -309,10 +312,10 @@ enum VersionPublisher {
     Stopped,
 }
 struct Connection {
-    selfreg: Option<Arc<quartz_protocol::SelfregSnapshot>>,
+    selfreg: Option<Arc<quartz_protocol::selfreg::SelfregSnapshot>>,
     role: Role,
     state: StateSubscription,
-    days: BTreeMap<quartz_protocol::LocalDate, quartz_protocol::DayChanged>,
+    days: BTreeMap<quartz_protocol::topic::LocalDate, quartz_protocol::query::DayChanged>,
     browser: Option<BrowserPeer>,
     outbox: OutboxHandle,
 }
@@ -337,7 +340,7 @@ struct ConnectionRegistry {
     selfreg_in_flight: FuturesUnordered<SelfregFlight>,
     selfreg_dirty: bool,
     selfreg_retry: ReconcileVersions,
-    selfreg_date: quartz_protocol::LocalDate,
+    selfreg_date: quartz_protocol::topic::LocalDate,
     ui: UiPort,
     receiver: mpsc::Receiver<RegistryMessage>,
     status: watch::Receiver<PublishedStatus>,
@@ -356,7 +359,7 @@ enum ReconcileVersions {
     RetryAt(tokio::time::Instant),
 }
 struct PendingSubscription {
-    selfreg_snapshot: Option<Arc<quartz_protocol::SelfregSnapshot>>,
+    selfreg_snapshot: Option<Arc<quartz_protocol::selfreg::SelfregSnapshot>>,
     id: ConnectionId,
     subscription: Subscribe,
     response: Response,
@@ -366,7 +369,7 @@ enum SubscriptionChange {
     Subscribe(PendingSubscription),
     Unsubscribe {
         id: ConnectionId,
-        subscription: quartz_protocol::Unsubscribe,
+        subscription: quartz_protocol::topic::Unsubscribe,
         reply: oneshot::Sender<()>,
     },
 }
@@ -385,7 +388,10 @@ type SelfregFlight = std::pin::Pin<
         dyn std::future::Future<
                 Output = (
                     Option<PendingSubscription>,
-                    Result<quartz_protocol::SelfregSnapshot, quartz_protocol::ProtocolError>,
+                    Result<
+                        quartz_protocol::selfreg::SelfregSnapshot,
+                        quartz_protocol::ProtocolError,
+                    >,
                 ),
             > + Send,
     >,
@@ -499,7 +505,7 @@ impl ConnectionRegistry {
     fn complete_selfreg(
         &mut self,
         pending: Option<PendingSubscription>,
-        result: Result<quartz_protocol::SelfregSnapshot, quartz_protocol::ProtocolError>,
+        result: Result<quartz_protocol::selfreg::SelfregSnapshot, quartz_protocol::ProtocolError>,
     ) {
         match (pending, result) {
             (Some(mut pending), Ok(snapshot)) => {
@@ -753,7 +759,7 @@ impl ConnectionRegistry {
             }
         }
     }
-    fn desired_dates(&self) -> BTreeSet<quartz_protocol::LocalDate> {
+    fn desired_dates(&self) -> BTreeSet<quartz_protocol::topic::LocalDate> {
         self.connections
             .values()
             .flat_map(|connection| connection.days.keys().copied())
@@ -761,7 +767,7 @@ impl ConnectionRegistry {
     }
     fn request_versions(
         &mut self,
-        dates: BTreeSet<quartz_protocol::LocalDate>,
+        dates: BTreeSet<quartz_protocol::topic::LocalDate>,
         action: VersionAction,
     ) {
         let submitted = self.versions.submit_days(dates);
@@ -965,7 +971,7 @@ impl ConnectionRegistry {
         }
         Ok(())
     }
-    fn prune_days(&mut self, removed_days: BTreeSet<quartz_protocol::LocalDate>) {
+    fn prune_days(&mut self, removed_days: BTreeSet<quartz_protocol::topic::LocalDate>) {
         if !removed_days.is_subset(&self.desired_dates()) {
             self.reconciliation = ReconcileVersions::Required;
         }
@@ -1172,9 +1178,9 @@ mod tests {
                     .expect("versions");
             let writer = super::super::outbox::OutboxTask::spawn(tokio::io::sink());
             let date = "2026-11-20".parse().expect("date");
-            let day = quartz_protocol::DayChanged {
+            let day = quartz_protocol::query::DayChanged {
                 date,
-                versions: quartz_protocol::QueryVersions("test".into()),
+                versions: quartz_protocol::query::QueryVersions("test".into()),
             };
             let (_sender, receiver) = mpsc::channel(REGISTRY_MAILBOX_CAPACITY);
             let mut registry = ConnectionRegistry {
@@ -1233,7 +1239,7 @@ mod tests {
         let status =
             crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("tray-rollover".into()));
         let database = crate::query::dispatch::test_support::TestDatabase::start();
-        let today: quartz_protocol::LocalDate = "2025-01-02".parse().expect("today");
+        let today: quartz_protocol::topic::LocalDate = "2025-01-02".parse().expect("today");
         let tomorrow = today.tomorrow().expect("tomorrow");
         database
             .versions
@@ -1402,8 +1408,9 @@ mod tests {
         let registration = registry
             .register(ConnectionPeer::Cli, writer.handle.clone())
             .expect("register");
-        let affected: quartz_protocol::LocalDate = "2025-01-02".parse().expect("affected");
-        let unaffected: quartz_protocol::LocalDate = "2025-01-20".parse().expect("unaffected");
+        let affected: quartz_protocol::topic::LocalDate = "2025-01-02".parse().expect("affected");
+        let unaffected: quartz_protocol::topic::LocalDate =
+            "2025-01-20".parse().expect("unaffected");
         let reply = registry
             .submit_subscribe(
                 registration.id,
@@ -1485,12 +1492,12 @@ mod tests {
             browser: None,
             outbox: writer.handle.clone(),
         };
-        let review = quartz_protocol::SelfregOpenReview::Pending {
+        let review = quartz_protocol::selfreg::SelfregOpenReview::Pending {
             preselect_allow: false,
             object: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
-            generation: quartz_protocol::ChainGeneration(2),
+            generation: quartz_protocol::selfreg::ChainGeneration(2),
             event_uuid: "00000000-0000-4000-8000-000000000002".parse().expect("id"),
-            version: quartz_protocol::SelfregVersion(4),
+            version: quartz_protocol::selfreg::SelfregVersion(4),
         };
         connection.deliver_control_body(
             ControlBody::with_selfreg_review(ControlOp::UiShow, review.clone())

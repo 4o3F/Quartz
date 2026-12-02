@@ -236,17 +236,17 @@ impl AppShell {
             [
                 (
                     "policy-passive",
-                    wire::PolicyKind::Passive,
+                    wire::selfreg::PolicyKind::Passive,
                     Msg::SelfregPassive,
                 ),
                 (
                     "policy-semi",
-                    wire::PolicyKind::SemiPassive,
+                    wire::selfreg::PolicyKind::SemiPassive,
                     Msg::SelfregSemiPassive,
                 ),
                 (
                     "policy-active",
-                    wire::PolicyKind::Active,
+                    wire::selfreg::PolicyKind::Active,
                     Msg::SelfregActive,
                 ),
             ]
@@ -472,7 +472,7 @@ impl AppShell {
                 this.selfreg_view.dirty = dirty;
                 if this.page == super::super::Page::Rules {
                     this.open_new_rule_set(cx);
-                    this.set_rule_editor_kind(wire::RuleKind::PolicyCheck, cx);
+                    this.set_rule_editor_kind(wire::rules::RuleKind::PolicyCheck, cx);
                 }
             }));
         div()
@@ -498,12 +498,12 @@ impl AppShell {
         self.selfreg_view.rule_choices_loading = true;
         cx.spawn(async move |this, cx| {
             let result = async {
-                let tree = link.request(wire::RuleSetsTreeRequest { kind: wire::RuleKind::PolicyCheck }).await?;
+                let tree = link.request(wire::rules::RuleSetsTreeRequest { kind: wire::rules::RuleKind::PolicyCheck }).await?;
                 let mut choices = Vec::new();
                 for node in tree.nodes.into_iter().filter(|node| node.enabled) {
-                    let response = link.get_rule_set(node.key, wire::RuleView::Own).await?;
+                    let response = link.get_rule_set(node.key, wire::rules::RuleView::Own).await?;
                     let detail = crate::model::RuleSetDetail::from_protocol(response);
-                    for entry in detail.entries.iter().filter(|entry| entry.entry_kind == wire::RuleEntryKind::Rule && entry.state == wire::RuleEntryState::Effective) {
+                    for entry in detail.entries.iter().filter(|entry| entry.entry_kind == wire::rules::RuleEntryKind::Rule && entry.state == wire::rules::RuleEntryState::Effective) {
                         if let Some(id) = &entry.rule_id {
                             choices.push((
                                 format!("{} · {} v{}", formatter.rule_entry_label(&entry.label), detail.name, detail.version),

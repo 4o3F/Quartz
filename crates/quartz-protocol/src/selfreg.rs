@@ -1,6 +1,6 @@
 use crate::{
-    CoreRequest, InstanceId, LocalDate, Op, ParseUuidError, RuleField, RuleMatch, RuleOperator,
-    Uuid,
+    InstanceId, Op, ParseUuidError, RuleField, RuleOperator, Uuid, client_request::CoreRequest,
+    rules::RuleMatch, topic::LocalDate,
 };
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
@@ -967,7 +967,7 @@ pub struct SelfregSnapshot {
     #[serde(default)]
     pub toast_feedback: Option<ToastFeedback>,
     #[serde(default)]
-    pub hotkey_status: Vec<crate::HotkeyRegistration>,
+    pub hotkey_status: Vec<crate::settings::HotkeyRegistration>,
     pub instance_id: InstanceId,
     pub version: SelfregVersion,
     pub enabled: bool,

@@ -21,30 +21,30 @@ pub(super) fn is_version_conflict(error: &RequestCoreError) -> bool {
 }
 macro_rules! requests {
     ($($method:ident: $request:ident),+ $(,)?) => {impl Link {$ (
-        pub(crate) async fn $method(&self, request:wire::$request) -> Result<<wire::$request as wire::CoreRequest>::Response, LoadDataError> {
+        pub(crate) async fn $method(&self, request:wire::selfreg::$request) -> Result<<wire::selfreg::$request as wire::client_request::CoreRequest>::Response, LoadDataError> {
             self.selfreg_request(request).await
         }
     )+}};
 }
 impl Link {
-    async fn selfreg_request<R: wire::CoreRequest>(
+    async fn selfreg_request<R: wire::client_request::CoreRequest>(
         &self,
         request: R,
     ) -> Result<R::Response, LoadDataError> {
         let result = self.request(request).await;
         if result.as_ref().is_err_and(is_version_conflict) {
-            let _ = self.unsubscribe(vec![wire::Topic::Selfreg]).await;
-            let _ = self.subscribe(vec![wire::Topic::Selfreg]).await;
+            let _ = self.unsubscribe(vec![wire::topic::Topic::Selfreg]).await;
+            let _ = self.subscribe(vec![wire::topic::Topic::Selfreg]).await;
         }
         result.map_err(LoadDataError::from)
     }
     pub(crate) async fn subscribe_selfreg(&self) -> Result<(), LoadDataError> {
-        self.subscribe(vec![wire::Topic::Selfreg])
+        self.subscribe(vec![wire::topic::Topic::Selfreg])
             .await
             .map_err(LoadDataError::from)
     }
     pub(crate) async fn unsubscribe_selfreg(&self) -> Result<(), LoadDataError> {
-        self.unsubscribe(vec![wire::Topic::Selfreg])
+        self.unsubscribe(vec![wire::topic::Topic::Selfreg])
             .await
             .map_err(LoadDataError::from)
     }
@@ -110,9 +110,9 @@ mod tests {
     async fn request_preserves_uuid_and_expected_version_without_a_pipe() {
         let (commands, mut receiver) = mpsc::channel(4);
         let link = Link { commands };
-        let request = wire::FocusArchiveRequest {
+        let request = wire::selfreg::FocusArchiveRequest {
             request_uuid: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
-            expected_version: wire::SelfregVersion(7),
+            expected_version: wire::selfreg::SelfregVersion(7),
             object: "00000000-0000-4000-8000-000000000002".parse().expect("id"),
         };
         let expected = serde_json::to_value(&request).expect("json");
@@ -128,24 +128,26 @@ mod tests {
         reply.send(Ok(serde_json::json!({"request_uuid":expected.get("request_uuid").expect("request_uuid"),"event_ids":[8],"state_version":8}))).expect("reply");
         assert_eq!(
             send.await.expect("task").expect("receipt").state_version,
-            wire::SelfregVersion(8)
+            wire::selfreg::SelfregVersion(8)
         );
     }
     #[tokio::test]
     async fn conflict_refreshes_subscription_and_returns_original_error() {
         for kind in [
             wire::ErrorKind::VersionConflict {
-                expected_version: wire::SelfregVersion(1),
-                current_version: wire::SelfregVersion(2),
+                expected_version: wire::selfreg::SelfregVersion(1),
+                current_version: wire::selfreg::SelfregVersion(2),
             },
             wire::ErrorKind::SelfregStale {
-                current_version: wire::SelfregVersion(2),
+                current_version: wire::selfreg::SelfregVersion(2),
             },
         ] {
             let (commands, mut receiver) = mpsc::channel(4);
             let link = Link { commands };
             let send =
-                tokio::spawn(async move { link.policy_tree(wire::PolicyTreeRequest {}).await });
+                tokio::spawn(
+                    async move { link.policy_tree(wire::selfreg::PolicyTreeRequest {}).await },
+                );
             let Some(Command::Request { reply, .. }) = receiver.recv().await else {
                 panic!("request")
             };
@@ -167,7 +169,7 @@ mod tests {
                     std::mem::discriminant(&change),
                     std::mem::discriminant(&expected)
                 );
-                assert_eq!(topics, vec![wire::Topic::Selfreg]);
+                assert_eq!(topics, vec![wire::topic::Topic::Selfreg]);
                 reply.send(Ok(wire::JsonValue::Null)).expect("reply");
             }
             assert_eq!(
@@ -179,12 +181,12 @@ mod tests {
 
     #[test]
     fn open_review_control_retains_targets_and_wakes_a_hidden_ui() {
-        let review = wire::SelfregOpenReview::Pending {
+        let review = wire::selfreg::SelfregOpenReview::Pending {
             preselect_allow: false,
             object: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
-            generation: wire::ChainGeneration(2),
+            generation: wire::selfreg::ChainGeneration(2),
             event_uuid: "00000000-0000-4000-8000-000000000002".parse().expect("id"),
-            version: wire::SelfregVersion(4),
+            version: wire::selfreg::SelfregVersion(4),
         };
         let event = decode_control(
             wire::ControlBody::with_selfreg_review(wire::ControlOp::UiShow, review.clone())
@@ -222,7 +224,7 @@ mod tests {
             panic!("snapshot event")
         };
         assert_eq!(snapshot.pending_count, 2);
-        assert_eq!(snapshot.version, wire::SelfregVersion(3));
+        assert_eq!(snapshot.version, wire::selfreg::SelfregVersion(3));
         assert!(decode_snapshot(wire::JsonValue::Null).is_err());
     }
 }

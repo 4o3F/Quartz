@@ -62,11 +62,11 @@ pub enum ErrorKind {
     /// An existing key cannot change its family or parent.
     RuleSetIdentity {
         key: String,
-        field: crate::RuleSetIdentityField,
+        field: crate::rules::RuleSetIdentityField,
     },
     /// Rule contents or the candidate tree failed validation.
     RuleValidationFailed {
-        diagnostics: Vec<crate::RuleDiagnostic>,
+        diagnostics: Vec<crate::rules::RuleDiagnostic>,
         truncated: bool,
     },
     /// The core could not complete the request because of an internal failure.
@@ -82,11 +82,11 @@ pub enum ErrorKind {
     RequestConflict,
     RequestDeleted,
     VersionConflict {
-        expected_version: crate::SelfregVersion,
-        current_version: crate::SelfregVersion,
+        expected_version: crate::selfreg::SelfregVersion,
+        current_version: crate::selfreg::SelfregVersion,
     },
     SelfregStale {
-        current_version: crate::SelfregVersion,
+        current_version: crate::selfreg::SelfregVersion,
     },
     SelfregDisabled,
     SelfregPreviewStale,

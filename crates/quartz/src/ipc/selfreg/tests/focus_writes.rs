@@ -18,7 +18,7 @@ fn write(
 }
 fn preview(
     data: &mut Data,
-    request: wire::FocusPreviewAllowRequest,
+    request: wire::selfreg::FocusPreviewAllowRequest,
     at: i64,
 ) -> Result<serde_json::Value, wire::ProtocolError> {
     let mut ctx = context();

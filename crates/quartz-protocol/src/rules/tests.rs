@@ -41,7 +41,7 @@ fn mutation_bodies_and_results_match_wire_snapshots() {
     WireSnapshot::round_trip::<RuleSetsEditRequest>(fixture["edit"].clone());
     WireSnapshot::round_trip::<RulesTextImportRequest>(fixture["edit"].clone());
     assert_eq!(
-        <RulesTextImportRequest as crate::CoreRequest>::OP,
+        <RulesTextImportRequest as crate::client_request::CoreRequest>::OP,
         crate::Op::RulesTextImport
     );
     WireSnapshot::round_trip::<RuleSetsSetEnabledRequest>(fixture["set_enabled"].clone());

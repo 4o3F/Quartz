@@ -6,10 +6,15 @@ use super::{
 };
 
 use quartz_protocol::{
-    BROWSER_MAX_FRAME_LEN, BrowserHello, BrowserHostsStatusRequest, BrowserStateRequest,
-    CoreStatusRequest, CoreStatusResponse, Envelope, ErrorKind, Hello, HelloResponse, HelloRole,
-    MAX_FRAME_LEN, Op, PROTOCOL_VERSION, ProtoRange, ProtocolError, RequestId, Response,
-    ResponseOutcome, Role, Subscribe, UiFirstFrameRequest, UiHiddenRequest, UiOpenRequest, UiState,
+    BROWSER_MAX_FRAME_LEN, Envelope, ErrorKind, Hello, HelloResponse, HelloRole, MAX_FRAME_LEN, Op,
+    PROTOCOL_VERSION, ProtoRange, ProtocolError, RequestId, Response, ResponseOutcome, Role,
+    UiState,
+    browser::{BrowserHello, BrowserStateRequest},
+    browser_hosts::BrowserHostsStatusRequest,
+    status::{
+        CoreStatusRequest, CoreStatusResponse, UiFirstFrameRequest, UiHiddenRequest, UiOpenRequest,
+    },
+    topic::Subscribe,
 };
 
 /// Roles permitted by the authenticated executable path.
@@ -44,7 +49,7 @@ pub(crate) enum UiCommand {
     Unregistered {
         connection: super::registry::ConnectionId,
     },
-    SettingsChanged(quartz_protocol::EffectiveUiSettings),
+    SettingsChanged(quartz_protocol::settings::EffectiveUiSettings),
 }
 #[derive(Debug, Clone)]
 enum ReadyRole {
@@ -96,7 +101,7 @@ pub(crate) struct ConnectionSession {
 pub(crate) enum Action {
     Icon {
         id: RequestId,
-        request: quartz_protocol::AppIconRequest,
+        request: quartz_protocol::app_icon::AppIconRequest,
     },
     Reply(Response),
     Hidden {
@@ -119,7 +124,7 @@ pub(crate) enum Action {
     },
     Unsubscribe {
         id: RequestId,
-        subscription: quartz_protocol::Unsubscribe,
+        subscription: quartz_protocol::topic::Unsubscribe,
     },
     Focus {
         id: RequestId,
@@ -139,11 +144,11 @@ pub(crate) enum Action {
     },
     PolicyEvaluate {
         id: RequestId,
-        request: quartz_protocol::PolicyEvaluateRequest,
+        request: quartz_protocol::selfreg::PolicyEvaluateRequest,
     },
     FocusPreview {
         id: RequestId,
-        request: quartz_protocol::FocusPreviewAllowRequest,
+        request: quartz_protocol::selfreg::FocusPreviewAllowRequest,
     },
     Selfreg {
         id: RequestId,
@@ -320,9 +325,10 @@ impl ConnectionSession {
                     return Action::error(Some(id), ErrorKind::Forbidden);
                 }
                 match request.op {
-                    Op::AppIcon => match serde_json::from_value::<quartz_protocol::AppIconRequest>(
-                        request.body,
-                    ) {
+                    Op::AppIcon => match serde_json::from_value::<
+                        quartz_protocol::app_icon::AppIconRequest,
+                    >(request.body)
+                    {
                         Ok(request) if request.app_id.0 > 0 => Action::Icon { id, request },
                         _ => Action::error(Some(id), ErrorKind::BadRequest),
                     },
@@ -380,7 +386,7 @@ impl ConnectionSession {
                         };
                         if subscription
                             .topics
-                            .contains(&quartz_protocol::Topic::Selfreg)
+                            .contains(&quartz_protocol::topic::Topic::Selfreg)
                             && role != Role::Ui
                         {
                             return Action::error(Some(id), ErrorKind::Forbidden);
@@ -388,14 +394,14 @@ impl ConnectionSession {
                         Action::Subscribe { id, subscription }
                     }
                     Op::Unsubscribe => {
-                        let Ok(subscription) =
-                            serde_json::from_value::<quartz_protocol::Unsubscribe>(request.body)
-                        else {
+                        let Ok(subscription) = serde_json::from_value::<
+                            quartz_protocol::topic::Unsubscribe,
+                        >(request.body) else {
                             return Action::error(Some(id), ErrorKind::BadRequest);
                         };
                         if subscription
                             .topics
-                            .contains(&quartz_protocol::Topic::Selfreg)
+                            .contains(&quartz_protocol::topic::Topic::Selfreg)
                             && role != Role::Ui
                         {
                             return Action::error(Some(id), ErrorKind::Forbidden);
@@ -553,7 +559,7 @@ impl ConnectionSession {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::Topic;
+    use quartz_protocol::topic::Topic;
     impl Action {
         fn reply(self) -> Response {
             let Self::Reply(response) = self else {

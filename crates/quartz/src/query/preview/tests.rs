@@ -84,7 +84,7 @@ impl Fixture {
     fn edit_body(&self, text: &str) -> Value {
         self.body("rule_sets.edit", "user.preview", text)
     }
-    fn run(&mut self, body: Value) -> Result<wire::RulesPreviewResponse, RunQueryError> {
+    fn run(&mut self, body: Value) -> Result<wire::rules::RulesPreviewResponse, RunQueryError> {
         let request = PreviewRequest::decode(body)?;
         let mut reader = self.facts.store.take_query_reader();
         let mut job = match PreviewJob::start(&mut reader, request, &self.registry) {
@@ -107,10 +107,10 @@ impl Fixture {
         self.facts.store.return_query_reader(job.finish()?);
         result
     }
-    fn day_with_rules(&mut self, rules: Arc<RuleSnapshot>) -> wire::QueryDayResponse {
+    fn day_with_rules(&mut self, rules: Arc<RuleSnapshot>) -> wire::query::QueryDayResponse {
         let mut reader = self.facts.store.take_query_reader();
         let completed = QueryJob::start(&mut reader, self.facts.request_day(), rules, || {
-            Ok(quartz_protocol::Weekday::Monday)
+            Ok(quartz_protocol::state::Weekday::Monday)
         })
         .expect("query day start")
         .run_measured()
@@ -121,15 +121,17 @@ impl Fixture {
         };
         day
     }
-    fn day_category_totals(day: &wire::QueryDayResponse) -> Vec<wire::PreviewCategoryRank> {
-        let mut by_id: BTreeMap<Option<wire::CategoryId>, wire::PreviewCategoryRank> =
+    fn day_category_totals(
+        day: &wire::query::QueryDayResponse,
+    ) -> Vec<wire::rules::PreviewCategoryRank> {
+        let mut by_id: BTreeMap<Option<wire::query::CategoryId>, wire::rules::PreviewCategoryRank> =
             BTreeMap::new();
         for hour in &day.hours {
             for bucket in &hour.categories {
                 if bucket.duration_ms > 0 {
                     by_id
                         .entry(bucket.category.id())
-                        .or_insert_with(|| wire::PreviewCategoryRank {
+                        .or_insert_with(|| wire::rules::PreviewCategoryRank {
                             category: bucket.category.clone(),
                             active_ms: 0,
                         })
@@ -154,14 +156,14 @@ fn production_and_draft_totals_equal_query_day() {
     fixture.facts.mask_idle(1000, 2000);
     fixture.facts.annotate(
         1,
-        wire::AnnotationKind::OfflineActivity,
+        wire::annotations::AnnotationKind::OfflineActivity,
         1000,
         2000,
         Some(wire::BuiltinCategory::Learning),
     );
     fixture.facts.annotate(
         2,
-        wire::AnnotationKind::CategoryOverride,
+        wire::annotations::AnnotationKind::CategoryOverride,
         2000,
         3000,
         Some(wire::BuiltinCategory::Development),
@@ -247,7 +249,7 @@ fn annotation_override_takes_precedence_over_rule_effective_time() {
     let mut fixture = Fixture::new(4);
     fixture.facts.annotate(
         1,
-        wire::AnnotationKind::CategoryOverride,
+        wire::annotations::AnnotationKind::CategoryOverride,
         1000,
         3000,
         Some(wire::BuiltinCategory::Development),
@@ -264,12 +266,12 @@ fn annotation_override_takes_precedence_over_rule_effective_time() {
     assert_eq!(first.effective_ms, 2000);
 }
 
-fn learning_ms(totals: &wire::RulePreviewSideTotals) -> i64 {
+fn learning_ms(totals: &wire::rules::RulePreviewSideTotals) -> i64 {
     totals
         .categories
         .iter()
         .filter(|row| {
-            matches!(&row.category, wire::CategoryRef::Classified { category } if category.builtin_key == Some(wire::BuiltinCategory::Learning))
+            matches!(&row.category, wire::query::CategoryRef::Classified { category } if category.builtin_key == Some(wire::BuiltinCategory::Learning))
         })
         .map(|row| row.active_ms)
         .sum()
@@ -335,12 +337,12 @@ fn website_rule_addition_shares_boundaries_with_a_domainless_before_snapshot() {
     for sample in &response.samples {
         assert!(matches!(
             sample.before,
-            wire::RulePreviewOutput::Classification {
-                category: wire::CategoryRef::Unclassified
+            wire::rules::RulePreviewOutput::Classification {
+                category: wire::query::CategoryRef::Unclassified
             }
         ));
         assert!(
-            matches!(&sample.after, wire::RulePreviewOutput::Classification { category: wire::CategoryRef::Classified { category } } if category.builtin_key == Some(wire::BuiltinCategory::Learning))
+            matches!(&sample.after, wire::rules::RulePreviewOutput::Classification { category: wire::query::CategoryRef::Classified { category } } if category.builtin_key == Some(wire::BuiltinCategory::Learning))
         );
     }
 }
@@ -428,7 +430,7 @@ fn website_rule_shadowing_and_category_override_preserve_match_time() {
 
     fixture.facts.annotate(
         1,
-        wire::AnnotationKind::CategoryOverride,
+        wire::annotations::AnnotationKind::CategoryOverride,
         200,
         800,
         Some(wire::BuiltinCategory::Development),
@@ -642,7 +644,7 @@ fn oversized_or_capped_samples_truncate_and_set_flag_without_error() {
     let capped = fixture
         .run(fixture.edit_body(&Fixture::text("classification", Fixture::classification())))
         .expect("capped preview");
-    assert_eq!(capped.samples.len(), wire::PREVIEW_MAX_SAMPLES);
+    assert_eq!(capped.samples.len(), wire::rules::PREVIEW_MAX_SAMPLES);
     assert!(capped.samples_truncated);
 
     let mut small = Fixture::new(4);
@@ -653,7 +655,7 @@ fn oversized_or_capped_samples_truncate_and_set_flag_without_error() {
     assert!(!response.samples_truncated);
     let huge = "x".repeat(wire::MAX_FRAME_LEN / 4);
     for sample in &mut response.samples {
-        if let wire::RulePreviewOutput::Extraction { extraction } = &mut sample.after {
+        if let wire::rules::RulePreviewOutput::Extraction { extraction } = &mut sample.after {
             extraction.document = Some(huge.clone());
         }
     }

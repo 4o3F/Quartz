@@ -61,7 +61,7 @@ impl AnnotationsGeneration {
 /// Logical-day time bounds and time zone copied from the loaded live `Day`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DayTimeContext {
-    pub(crate) date: wire::LocalDate,
+    pub(crate) date: wire::topic::LocalDate,
     pub(crate) bounds: UtcRange,
     pub(crate) zone: jiff::tz::TimeZone,
 }
@@ -527,22 +527,24 @@ pub(crate) enum AnnotationCategoryDisplay {
     Missing,
 }
 
-/// Resolves an annotation's [`wire::AnnotationCategory`] using the shared [`CategoryCatalog`].
+/// Resolves an annotation's [`wire::annotations::AnnotationCategory`] using the shared [`CategoryCatalog`].
 #[must_use]
 pub(crate) fn resolve_annotation_category(
-    category: &wire::AnnotationCategory,
+    category: &wire::annotations::AnnotationCategory,
     catalog: Option<&CategoryCatalog>,
 ) -> AnnotationCategoryDisplay {
     match category {
-        wire::AnnotationCategory::Uuid { uuid } => match catalog.and_then(|cat| cat.find(uuid)) {
-            Some(item) => AnnotationCategoryDisplay::Known {
-                name: item.display_name.clone(),
-                color: item.color,
-                archive_state: item.archive_state,
-            },
-            None => AnnotationCategoryDisplay::Missing,
-        },
-        wire::AnnotationCategory::Builtin { key } => {
+        wire::annotations::AnnotationCategory::Uuid { uuid } => {
+            match catalog.and_then(|cat| cat.find(uuid)) {
+                Some(item) => AnnotationCategoryDisplay::Known {
+                    name: item.display_name.clone(),
+                    color: item.color,
+                    archive_state: item.archive_state,
+                },
+                None => AnnotationCategoryDisplay::Missing,
+            }
+        }
+        wire::annotations::AnnotationCategory::Builtin { key } => {
             let builtin = *key;
             if let Some(item) = catalog.and_then(|cat| {
                 cat.items
@@ -593,11 +595,11 @@ pub(crate) fn format_note_excerpt(note: &str) -> Option<String> {
 /// One saved annotation row shown in the Today annotations list.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct SavedAnnotationRow {
-    pub(crate) uuid: wire::AnnotationId,
-    pub(crate) kind: wire::AnnotationKind,
+    pub(crate) uuid: wire::annotations::AnnotationId,
+    pub(crate) kind: wire::annotations::AnnotationKind,
     pub(crate) range: UtcRange,
-    pub(crate) category: Option<wire::AnnotationCategory>,
-    pub(crate) label_preset: Option<wire::AnnotationLabelPreset>,
+    pub(crate) category: Option<wire::annotations::AnnotationCategory>,
+    pub(crate) label_preset: Option<wire::annotations::AnnotationLabelPreset>,
     pub(crate) label: Option<String>,
     pub(crate) note: Option<String>,
 }
@@ -617,8 +619,8 @@ impl fmt::Debug for SavedAnnotationRow {
     }
 }
 
-impl From<wire::SavedAnnotation> for SavedAnnotationRow {
-    fn from(value: wire::SavedAnnotation) -> Self {
+impl From<wire::annotations::SavedAnnotation> for SavedAnnotationRow {
+    fn from(value: wire::annotations::SavedAnnotation) -> Self {
         let label = value.label.filter(|text| !text.trim().is_empty());
         let note = value.note.filter(|text| !text.trim().is_empty());
         Self {
@@ -639,7 +641,7 @@ impl From<wire::SavedAnnotation> for SavedAnnotationRow {
 /// Loaded annotations for one logical day, sorted by start UTC, end UTC, then UUID.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AnnotationList {
-    pub(crate) date: wire::LocalDate,
+    pub(crate) date: wire::topic::LocalDate,
     pub(crate) items: Vec<SavedAnnotationRow>,
     pub(crate) truncated: bool,
 }
@@ -657,14 +659,14 @@ pub(crate) enum DeleteConfirmState {
 pub(crate) enum AnnotationEditorMode {
     Create {
         /// Client-generated ID assigned once per editor session so retries are idempotent.
-        session_id: Option<wire::AnnotationId>,
-        kind: wire::AnnotationKind,
+        session_id: Option<wire::annotations::AnnotationId>,
+        kind: wire::annotations::AnnotationKind,
     },
     Edit {
-        uuid: wire::AnnotationId,
-        kind: wire::AnnotationKind,
+        uuid: wire::annotations::AnnotationId,
+        kind: wire::annotations::AnnotationKind,
         range: UtcRange,
-        label_preset: Option<wire::AnnotationLabelPreset>,
+        label_preset: Option<wire::annotations::AnnotationLabelPreset>,
         delete_confirm: DeleteConfirmState,
     },
 }
@@ -672,7 +674,7 @@ pub(crate) enum AnnotationEditorMode {
 impl AnnotationEditorMode {
     /// Returns the annotation kind for this editor session.
     #[must_use]
-    pub(crate) const fn kind(&self) -> wire::AnnotationKind {
+    pub(crate) const fn kind(&self) -> wire::annotations::AnnotationKind {
         match self {
             Self::Create { kind, .. } | Self::Edit { kind, .. } => *kind,
         }
@@ -737,21 +739,21 @@ pub(crate) enum PanelVisibility {
 pub(crate) enum AnnotationEditorEffect {
     None,
     Query {
-        date: wire::LocalDate,
+        date: wire::topic::LocalDate,
         range: UtcRange,
         generation: AnnotationsGeneration,
     },
     Create {
-        request: wire::AnnotationsCreateRequest,
-        date: wire::LocalDate,
+        request: wire::annotations::AnnotationsCreateRequest,
+        date: wire::topic::LocalDate,
     },
     Update {
-        request: wire::AnnotationsUpdateRequest,
-        date: wire::LocalDate,
+        request: wire::annotations::AnnotationsUpdateRequest,
+        date: wire::topic::LocalDate,
     },
     Delete {
-        request: wire::AnnotationsDeleteRequest,
-        date: wire::LocalDate,
+        request: wire::annotations::AnnotationsDeleteRequest,
+        date: wire::topic::LocalDate,
     },
 }
 
@@ -794,7 +796,7 @@ impl fmt::Debug for AnnotationEditorEffect {
 struct QuickClassifySession {
     range: UtcRange,
     category: wire::Uuid,
-    id: wire::AnnotationId,
+    id: wire::annotations::AnnotationId,
 }
 
 /// View model for the Today saved-annotations list and create/edit/delete editor.
@@ -973,7 +975,10 @@ impl AnnotationEditor {
     /// Handles a `day` topic notification from the core link. Refreshes when `date` matches the
     /// shown day and annotations are visible; otherwise marks the cached list stale.
     #[must_use]
-    pub(crate) fn on_day_changed(&mut self, date: wire::LocalDate) -> AnnotationEditorEffect {
+    pub(crate) fn on_day_changed(
+        &mut self,
+        date: wire::topic::LocalDate,
+    ) -> AnnotationEditorEffect {
         let Some(ctx) = &self.day_context else {
             return AnnotationEditorEffect::None;
         };
@@ -995,8 +1000,8 @@ impl AnnotationEditor {
     pub(crate) fn apply_loaded(
         &mut self,
         generation: AnnotationsGeneration,
-        date: wire::LocalDate,
-        result: Result<wire::QueryAnnotationsResponse, LoadDataError>,
+        date: wire::topic::LocalDate,
+        result: Result<wire::annotations::QueryAnnotationsResponse, LoadDataError>,
     ) {
         if !self.generation.accepts(generation) {
             return;
@@ -1042,9 +1047,9 @@ impl AnnotationEditor {
         self.active_tab = TodayPanelTab::Annotations;
         self.quick_notice = None;
         let kind = if category.is_some() {
-            wire::AnnotationKind::CategoryOverride
+            wire::annotations::AnnotationKind::CategoryOverride
         } else {
-            wire::AnnotationKind::Note
+            wire::annotations::AnnotationKind::Note
         };
         let (start_input, end_input, start_fold, end_fold) = match &self.day_context {
             Some(ctx) => (
@@ -1079,10 +1084,10 @@ impl AnnotationEditor {
         });
     }
 
-    /// Directly creates a [`wire::AnnotationKind::CategoryOverride`] annotation for an exact UTC
+    /// Directly creates a [`wire::annotations::AnnotationKind::CategoryOverride`] annotation for an exact UTC
     /// `range` and active `category` from the loaded [`CategoryCatalog`] (H15).
     ///
-    /// Reuses the same client-generated [`wire::AnnotationId`] if the exact `(range, category)`
+    /// Reuses the same client-generated [`wire::annotations::AnnotationId`] if the exact `(range, category)`
     /// attempt is retried after a failure. Never silently drops a missing or archived category.
     #[must_use]
     pub(crate) fn quick_classify(
@@ -1090,7 +1095,7 @@ impl AnnotationEditor {
         range: UtcRange,
         category: wire::Uuid,
         catalog: Option<&CategoryCatalog>,
-        generate_id: impl FnOnce() -> Option<wire::AnnotationId>,
+        generate_id: impl FnOnce() -> Option<wire::annotations::AnnotationId>,
     ) -> AnnotationEditorEffect {
         if self.mutating == MutationActivity::Busy {
             return AnnotationEditorEffect::None;
@@ -1141,14 +1146,16 @@ impl AnnotationEditor {
         self.quick_notice = None;
         self.mutating = MutationActivity::Busy;
         AnnotationEditorEffect::Create {
-            request: wire::AnnotationsCreateRequest {
-                entities: vec![wire::CreateAnnotation {
+            request: wire::annotations::AnnotationsCreateRequest {
+                entities: vec![wire::annotations::CreateAnnotation {
                     uuid,
-                    kind: wire::AnnotationKind::CategoryOverride,
-                    values: wire::AnnotationValues {
+                    kind: wire::annotations::AnnotationKind::CategoryOverride,
+                    values: wire::annotations::AnnotationValues {
                         start_utc_ms: range.start,
                         end_utc_ms: range.end,
-                        category: Some(wire::AnnotationCategory::Uuid { uuid: category }),
+                        category: Some(wire::annotations::AnnotationCategory::Uuid {
+                            uuid: category,
+                        }),
                         label_preset: None,
                         label: None,
                         note: None,
@@ -1173,7 +1180,7 @@ impl AnnotationEditor {
     /// Opens the annotation editor in edit mode for an existing saved annotation from the list.
     pub(crate) fn open_edit(
         &mut self,
-        uuid: &wire::AnnotationId,
+        uuid: &wire::annotations::AnnotationId,
         catalog: Option<&CategoryCatalog>,
     ) {
         if self.mutating == MutationActivity::Busy {
@@ -1208,8 +1215,8 @@ impl AnnotationEditor {
                 ),
             };
         let category = row.category.as_ref().and_then(|cat| match cat {
-            wire::AnnotationCategory::Uuid { uuid } => Some(uuid.clone()),
-            wire::AnnotationCategory::Builtin { key } => {
+            wire::annotations::AnnotationCategory::Uuid { uuid } => Some(uuid.clone()),
+            wire::annotations::AnnotationCategory::Builtin { key } => {
                 let builtin = *key;
                 catalog.and_then(|items| {
                     items
@@ -1251,7 +1258,7 @@ impl AnnotationEditor {
     }
 
     /// Changes the annotation kind while in create mode (kind is fixed after creation).
-    pub(crate) fn set_kind(&mut self, next_kind: wire::AnnotationKind) {
+    pub(crate) fn set_kind(&mut self, next_kind: wire::annotations::AnnotationKind) {
         if self.mutating == MutationActivity::Busy {
             return;
         }
@@ -1338,11 +1345,11 @@ impl AnnotationEditor {
 
     /// Validates the active draft and produces an `annotations.create` or `annotations.update`
     /// effect. In create mode, `generate_id` is invoked at most once per editor session so retries
-    /// reuse the same [`wire::AnnotationId`].
+    /// reuse the same [`wire::annotations::AnnotationId`].
     #[must_use]
     pub(crate) fn submit(
         &mut self,
-        generate_id: impl FnOnce() -> Option<wire::AnnotationId>,
+        generate_id: impl FnOnce() -> Option<wire::annotations::AnnotationId>,
     ) -> AnnotationEditorEffect {
         if self.mutating == MutationActivity::Busy {
             return AnnotationEditorEffect::None;
@@ -1365,11 +1372,11 @@ impl AnnotationEditor {
             }
         };
 
-        if draft.label_input.chars().count() > wire::ANNOTATION_MAX_LABEL_SCALARS {
+        if draft.label_input.chars().count() > wire::annotations::ANNOTATION_MAX_LABEL_SCALARS {
             draft.validation_error = Some(ValidateAnnotationDraftError::LabelTooLong);
             return AnnotationEditorEffect::None;
         }
-        if draft.note_input.chars().count() > wire::ANNOTATION_MAX_NOTE_SCALARS {
+        if draft.note_input.chars().count() > wire::annotations::ANNOTATION_MAX_NOTE_SCALARS {
             draft.validation_error = Some(ValidateAnnotationDraftError::NoteTooLong);
             return AnnotationEditorEffect::None;
         }
@@ -1382,24 +1389,26 @@ impl AnnotationEditor {
             AnnotationEditorMode::Edit {
                 label_preset: Some(preset),
                 ..
-            } if kind == wire::AnnotationKind::Note && label.is_none() => Some(*preset),
+            } if kind == wire::annotations::AnnotationKind::Note && label.is_none() => {
+                Some(*preset)
+            }
             _ => None,
         };
 
         let (category, final_label, final_note, label_preset) = match kind {
-            wire::AnnotationKind::CategoryOverride => {
+            wire::annotations::AnnotationKind::CategoryOverride => {
                 let Some(uuid) = draft.category.clone() else {
                     draft.validation_error = Some(ValidateAnnotationDraftError::CategoryRequired);
                     return AnnotationEditorEffect::None;
                 };
                 (
-                    Some(wire::AnnotationCategory::Uuid { uuid }),
+                    Some(wire::annotations::AnnotationCategory::Uuid { uuid }),
                     label,
                     note,
                     None,
                 )
             }
-            wire::AnnotationKind::Note => {
+            wire::annotations::AnnotationKind::Note => {
                 if preserved_preset.is_none() && label.is_none() && note.is_none() {
                     draft.validation_error =
                         Some(ValidateAnnotationDraftError::NoteContentRequired);
@@ -1409,25 +1418,26 @@ impl AnnotationEditor {
                     draft
                         .category
                         .clone()
-                        .map(|uuid| wire::AnnotationCategory::Uuid { uuid }),
+                        .map(|uuid| wire::annotations::AnnotationCategory::Uuid { uuid }),
                     label,
                     note,
                     preserved_preset,
                 )
             }
-            wire::AnnotationKind::OfflineActivity | wire::AnnotationKind::ActiveOverride => (
+            wire::annotations::AnnotationKind::OfflineActivity
+            | wire::annotations::AnnotationKind::ActiveOverride => (
                 draft
                     .category
                     .clone()
-                    .map(|uuid| wire::AnnotationCategory::Uuid { uuid }),
+                    .map(|uuid| wire::annotations::AnnotationCategory::Uuid { uuid }),
                 label,
                 note,
                 None,
             ),
-            wire::AnnotationKind::DismissedAway => (None, None, None, None),
+            wire::annotations::AnnotationKind::DismissedAway => (None, None, None, None),
         };
 
-        let values = wire::AnnotationValues {
+        let values = wire::annotations::AnnotationValues {
             start_utc_ms: range.start,
             end_utc_ms: range.end,
             category,
@@ -1458,8 +1468,8 @@ impl AnnotationEditor {
                 };
                 self.mutating = MutationActivity::Busy;
                 AnnotationEditorEffect::Create {
-                    request: wire::AnnotationsCreateRequest {
-                        entities: vec![wire::CreateAnnotation {
+                    request: wire::annotations::AnnotationsCreateRequest {
+                        entities: vec![wire::annotations::CreateAnnotation {
                             uuid,
                             kind: *kind,
                             values,
@@ -1479,8 +1489,8 @@ impl AnnotationEditor {
                 let kind = *kind;
                 self.mutating = MutationActivity::Busy;
                 AnnotationEditorEffect::Update {
-                    request: wire::AnnotationsUpdateRequest {
-                        entities: vec![wire::UpdateAnnotation {
+                    request: wire::annotations::AnnotationsUpdateRequest {
+                        entities: vec![wire::annotations::UpdateAnnotation {
                             uuid,
                             kind: Some(kind),
                             values,
@@ -1540,7 +1550,7 @@ impl AnnotationEditor {
         draft.mutation_error = None;
         self.mutating = MutationActivity::Busy;
         AnnotationEditorEffect::Delete {
-            request: wire::AnnotationsDeleteRequest { uuids: vec![uuid] },
+            request: wire::annotations::AnnotationsDeleteRequest { uuids: vec![uuid] },
             date,
         }
     }
@@ -1550,7 +1560,7 @@ impl AnnotationEditor {
     #[must_use]
     pub(crate) fn apply_write_finished(
         &mut self,
-        date: wire::LocalDate,
+        date: wire::topic::LocalDate,
         result: Result<(), LoadDataError>,
     ) -> AnnotationEditorEffect {
         self.mutating = MutationActivity::Idle;
@@ -1581,7 +1591,7 @@ impl AnnotationEditor {
         }
     }
 
-    fn refresh_after_write(&mut self, date: wire::LocalDate) -> AnnotationEditorEffect {
+    fn refresh_after_write(&mut self, date: wire::topic::LocalDate) -> AnnotationEditorEffect {
         if self
             .day_context
             .as_ref()
@@ -1684,7 +1694,7 @@ mod tests {
     const ANNO_ID_2: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
     fn utc_day_context(date_str: &str) -> DayTimeContext {
-        let date: wire::LocalDate = date_str.parse().expect("date");
+        let date: wire::topic::LocalDate = date_str.parse().expect("date");
         let start = date
             .at(0, 0, 0, 0)
             .to_zoned_datetime(jiff::tz::TimeZone::UTC)
@@ -1707,7 +1717,7 @@ mod tests {
     }
 
     fn zone_day_context(date_str: &str, tz_name: &str) -> DayTimeContext {
-        let date: wire::LocalDate = date_str.parse().expect("date");
+        let date: wire::topic::LocalDate = date_str.parse().expect("date");
         let zone = jiff::tz::TimeZone::get(tz_name).expect("IANA time zone");
         let start = date
             .at(0, 0, 0, 0)
@@ -1730,14 +1740,14 @@ mod tests {
         }
     }
 
-    fn sample_id(text: &str) -> wire::AnnotationId {
-        wire::AnnotationId(text.parse().expect("UUID"))
+    fn sample_id(text: &str) -> wire::annotations::AnnotationId {
+        wire::annotations::AnnotationId(text.parse().expect("UUID"))
     }
 
     fn sample_catalog() -> CategoryCatalog {
-        let response = wire::CategoriesListResponse {
+        let response = wire::categories::CategoriesListResponse {
             entities: vec![
-                wire::EditableCategory {
+                wire::categories::EditableCategory {
                     uuid: CAT_DEV_UUID.parse().expect("uuid"),
                     builtin_key: Some(wire::BuiltinCategory::Development),
                     parent_uuid: None,
@@ -1747,7 +1757,7 @@ mod tests {
                     sort_order: 0,
                     archived: false,
                 },
-                wire::EditableCategory {
+                wire::categories::EditableCategory {
                     uuid: CAT_LEARN_UUID.parse().expect("uuid"),
                     builtin_key: Some(wire::BuiltinCategory::Learning),
                     parent_uuid: None,
@@ -1758,7 +1768,7 @@ mod tests {
                     archived: true,
                 },
             ],
-            versions: wire::QueryVersions("v1".into()),
+            versions: wire::query::QueryVersions("v1".into()),
             truncated: false,
         };
         CategoryCatalog::from_protocol(response).expect("catalog")
@@ -1859,7 +1869,7 @@ mod tests {
         editor.open_create(range, None);
 
         // 256 multi-byte scalars (4 UTF-8 bytes each) must be accepted; 257 must fail.
-        let exact_label: String = "🦀".repeat(wire::ANNOTATION_MAX_LABEL_SCALARS);
+        let exact_label: String = "🦀".repeat(wire::annotations::ANNOTATION_MAX_LABEL_SCALARS);
         editor.set_label_input(exact_label);
         let mut next_id = Some(sample_id(ANNO_ID_1));
         assert!(matches!(
@@ -1869,7 +1879,7 @@ mod tests {
         let _ = editor.apply_write_finished(ctx.date, Ok(()));
 
         editor.open_create(range, None);
-        editor.set_label_input("🦀".repeat(wire::ANNOTATION_MAX_LABEL_SCALARS + 1));
+        editor.set_label_input("🦀".repeat(wire::annotations::ANNOTATION_MAX_LABEL_SCALARS + 1));
         assert_eq!(
             editor.submit(|| Some(sample_id(ANNO_ID_2))),
             AnnotationEditorEffect::None
@@ -1881,7 +1891,7 @@ mod tests {
 
         // 4096 multi-byte scalars in note must pass; 4097 must fail.
         editor.set_label_input(String::new());
-        editor.set_note_input("注".repeat(wire::ANNOTATION_MAX_NOTE_SCALARS + 1));
+        editor.set_note_input("注".repeat(wire::annotations::ANNOTATION_MAX_NOTE_SCALARS + 1));
         assert_eq!(
             editor.submit(|| Some(sample_id(ANNO_ID_2))),
             AnnotationEditorEffect::None
@@ -1891,7 +1901,7 @@ mod tests {
             Some(ValidateAnnotationDraftError::NoteTooLong)
         );
 
-        editor.set_note_input("注".repeat(wire::ANNOTATION_MAX_NOTE_SCALARS));
+        editor.set_note_input("注".repeat(wire::annotations::ANNOTATION_MAX_NOTE_SCALARS));
         assert!(matches!(
             editor.submit(|| Some(sample_id(ANNO_ID_2))),
             AnnotationEditorEffect::Create { .. }
@@ -1958,12 +1968,12 @@ mod tests {
         let AnnotationEditorEffect::Query { generation, .. } = editor.open_panel() else {
             panic!("expected initial query");
         };
-        let saved = wire::SavedAnnotation {
+        let saved = wire::annotations::SavedAnnotation {
             uuid: sample_id(ANNO_ID_1),
-            kind: wire::AnnotationKind::CategoryOverride,
+            kind: wire::annotations::AnnotationKind::CategoryOverride,
             start_utc_ms: ctx.bounds.start + 9 * 60 * MILLIS_PER_MINUTE,
             end_utc_ms: ctx.bounds.start + 10 * 60 * MILLIS_PER_MINUTE,
-            category: Some(wire::AnnotationCategory::Uuid {
+            category: Some(wire::annotations::AnnotationCategory::Uuid {
                 uuid: CAT_DEV_UUID.parse().expect("uuid"),
             }),
             label_preset: None,
@@ -1975,9 +1985,9 @@ mod tests {
         editor.apply_loaded(
             generation,
             ctx.date,
-            Ok(wire::QueryAnnotationsResponse {
+            Ok(wire::annotations::QueryAnnotationsResponse {
                 entities: vec![saved],
-                versions: wire::QueryVersions("v1".into()),
+                versions: wire::query::QueryVersions("v1".into()),
                 truncated: false,
             }),
         );
@@ -1987,7 +1997,7 @@ mod tests {
         let opened = editor.draft().expect("opened draft");
         assert_eq!(opened.start_boundary, EndpointBoundary::InDay);
         assert_eq!(opened.end_boundary, EndpointBoundary::InDay);
-        editor.set_kind(wire::AnnotationKind::Note); // Must be ignored in edit mode.
+        editor.set_kind(wire::annotations::AnnotationKind::Note); // Must be ignored in edit mode.
         editor.set_end_input("10:30".into());
         editor.set_label_input("Updated label".into());
 
@@ -1997,7 +2007,10 @@ mod tests {
         };
         let entity = request.entities.first().expect("update entity");
         assert_eq!(entity.uuid, sample_id(ANNO_ID_1));
-        assert_eq!(entity.kind, Some(wire::AnnotationKind::CategoryOverride));
+        assert_eq!(
+            entity.kind,
+            Some(wire::annotations::AnnotationKind::CategoryOverride)
+        );
         assert_eq!(
             entity.values.start_utc_ms,
             ctx.bounds.start + 9 * 60 * MILLIS_PER_MINUTE
@@ -2020,10 +2033,10 @@ mod tests {
         editor.apply_loaded(
             generation,
             ctx.date,
-            Ok(wire::QueryAnnotationsResponse {
-                entities: vec![wire::SavedAnnotation {
+            Ok(wire::annotations::QueryAnnotationsResponse {
+                entities: vec![wire::annotations::SavedAnnotation {
                     uuid: sample_id(ANNO_ID_1),
-                    kind: wire::AnnotationKind::Note,
+                    kind: wire::annotations::AnnotationKind::Note,
                     start_utc_ms: ctx.bounds.start + 60 * MILLIS_PER_MINUTE,
                     end_utc_ms: ctx.bounds.start + 90 * MILLIS_PER_MINUTE,
                     category: None,
@@ -2033,7 +2046,7 @@ mod tests {
                     created_utc_ms: 1,
                     updated_utc_ms: 2,
                 }],
-                versions: wire::QueryVersions("v1".into()),
+                versions: wire::query::QueryVersions("v1".into()),
                 truncated: false,
             }),
         );
@@ -2080,10 +2093,10 @@ mod tests {
         editor.apply_loaded(
             gen_day_one,
             day_one.date,
-            Ok(wire::QueryAnnotationsResponse {
-                entities: vec![wire::SavedAnnotation {
+            Ok(wire::annotations::QueryAnnotationsResponse {
+                entities: vec![wire::annotations::SavedAnnotation {
                     uuid: sample_id(ANNO_ID_1),
-                    kind: wire::AnnotationKind::Note,
+                    kind: wire::annotations::AnnotationKind::Note,
                     start_utc_ms: day_one.bounds.start,
                     end_utc_ms: day_one.bounds.start + 30 * MILLIS_PER_MINUTE,
                     category: None,
@@ -2093,7 +2106,7 @@ mod tests {
                     created_utc_ms: 1,
                     updated_utc_ms: 1,
                 }],
-                versions: wire::QueryVersions("v1".into()),
+                versions: wire::query::QueryVersions("v1".into()),
                 truncated: false,
             }),
         );
@@ -2106,9 +2119,9 @@ mod tests {
         editor.apply_loaded(
             gen_day_two,
             day_one.date,
-            Ok(wire::QueryAnnotationsResponse {
+            Ok(wire::annotations::QueryAnnotationsResponse {
                 entities: Vec::new(),
-                versions: wire::QueryVersions("v1".into()),
+                versions: wire::query::QueryVersions("v1".into()),
                 truncated: false,
             }),
         );
@@ -2117,9 +2130,9 @@ mod tests {
         editor.apply_loaded(
             gen_day_two,
             day_two.date,
-            Ok(wire::QueryAnnotationsResponse {
+            Ok(wire::annotations::QueryAnnotationsResponse {
                 entities: Vec::new(),
-                versions: wire::QueryVersions("v2".into()),
+                versions: wire::query::QueryVersions("v2".into()),
                 truncated: false,
             }),
         );
@@ -2156,7 +2169,7 @@ mod tests {
     fn category_resolution_and_note_excerpts_handle_missing_categories_and_scalars() {
         let catalog = sample_catalog();
         let active = resolve_annotation_category(
-            &wire::AnnotationCategory::Uuid {
+            &wire::annotations::AnnotationCategory::Uuid {
                 uuid: CAT_DEV_UUID.parse().expect("uuid"),
             },
             Some(&catalog),
@@ -2169,7 +2182,7 @@ mod tests {
             }
         ));
         let missing = resolve_annotation_category(
-            &wire::AnnotationCategory::Uuid {
+            &wire::annotations::AnnotationCategory::Uuid {
                 uuid: "99999999-9999-4999-8999-999999999999"
                     .parse()
                     .expect("uuid"),
@@ -2264,12 +2277,15 @@ mod tests {
         assert_eq!(request.entities.len(), 1);
         let entity = request.entities.first().expect("entity");
         assert_eq!(entity.uuid, sample_id(ANNO_ID_1));
-        assert_eq!(entity.kind, wire::AnnotationKind::CategoryOverride);
+        assert_eq!(
+            entity.kind,
+            wire::annotations::AnnotationKind::CategoryOverride
+        );
         assert_eq!(entity.values.start_utc_ms, segment_range.start);
         assert_eq!(entity.values.end_utc_ms, segment_range.end);
         assert_eq!(
             entity.values.category,
-            Some(wire::AnnotationCategory::Uuid {
+            Some(wire::annotations::AnnotationCategory::Uuid {
                 uuid: dev_uuid.clone()
             })
         );
@@ -2339,7 +2355,10 @@ mod tests {
         // open_create preserves a typed category UUID without fallback to Note.
         editor.open_create(range, Some(dev_uuid.clone()));
         let draft = editor.draft().expect("draft");
-        assert_eq!(draft.mode.kind(), wire::AnnotationKind::CategoryOverride);
+        assert_eq!(
+            draft.mode.kind(),
+            wire::annotations::AnnotationKind::CategoryOverride
+        );
         assert_eq!(draft.category, Some(dev_uuid));
         editor.close_draft();
 
@@ -2381,10 +2400,10 @@ mod tests {
         editor.apply_loaded(
             generation,
             ctx.date,
-            Ok(wire::QueryAnnotationsResponse {
-                entities: vec![wire::SavedAnnotation {
+            Ok(wire::annotations::QueryAnnotationsResponse {
+                entities: vec![wire::annotations::SavedAnnotation {
                     uuid: sample_id(ANNO_ID_1),
-                    kind: wire::AnnotationKind::Note,
+                    kind: wire::annotations::AnnotationKind::Note,
                     start_utc_ms: ctx.bounds.start + 60 * MILLIS_PER_MINUTE,
                     end_utc_ms: ctx.bounds.start + 120 * MILLIS_PER_MINUTE,
                     category: None,
@@ -2394,7 +2413,7 @@ mod tests {
                     created_utc_ms: 1,
                     updated_utc_ms: 2,
                 }],
-                versions: wire::QueryVersions("v1".into()),
+                versions: wire::query::QueryVersions("v1".into()),
                 truncated: false,
             }),
         );
@@ -2436,10 +2455,10 @@ mod tests {
         editor.apply_loaded(
             generation,
             ctx.date,
-            Ok(wire::QueryAnnotationsResponse {
-                entities: vec![wire::SavedAnnotation {
+            Ok(wire::annotations::QueryAnnotationsResponse {
+                entities: vec![wire::annotations::SavedAnnotation {
                     uuid: sample_id(ANNO_ID_1),
-                    kind: wire::AnnotationKind::Note,
+                    kind: wire::annotations::AnnotationKind::Note,
                     start_utc_ms: prev_day_start,
                     end_utc_ms: shown_day_end,
                     category: None,
@@ -2449,7 +2468,7 @@ mod tests {
                     created_utc_ms: 1,
                     updated_utc_ms: 2,
                 }],
-                versions: wire::QueryVersions("v1".into()),
+                versions: wire::query::QueryVersions("v1".into()),
                 truncated: false,
             }),
         );
@@ -2494,10 +2513,10 @@ mod tests {
         editor.apply_loaded(
             generation,
             ctx.date,
-            Ok(wire::QueryAnnotationsResponse {
-                entities: vec![wire::SavedAnnotation {
+            Ok(wire::annotations::QueryAnnotationsResponse {
+                entities: vec![wire::annotations::SavedAnnotation {
                     uuid: sample_id(ANNO_ID_1),
-                    kind: wire::AnnotationKind::Note,
+                    kind: wire::annotations::AnnotationKind::Note,
                     start_utc_ms: shown_day_start,
                     end_utc_ms: next_day_end,
                     category: None,
@@ -2507,7 +2526,7 @@ mod tests {
                     created_utc_ms: 1,
                     updated_utc_ms: 2,
                 }],
-                versions: wire::QueryVersions("v1".into()),
+                versions: wire::query::QueryVersions("v1".into()),
                 truncated: false,
             }),
         );

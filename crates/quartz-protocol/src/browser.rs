@@ -320,7 +320,7 @@ impl BrowserStateRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AcceptedBody, CoreRequest, Hello, Op};
+    use crate::{Hello, Op, client_request::CoreRequest, status::AcceptedBody};
 
     fn snapshot<T: serde::de::DeserializeOwned + Serialize>(value: &serde_json::Value) {
         let decoded: T = serde_json::from_value(value.clone()).expect("typed browser wire value");
@@ -340,7 +340,7 @@ mod tests {
         snapshot::<BrowserStateRequest>(&wire["state_internal"]);
         snapshot::<BrowserStateRequest>(&wire["state_local_file"]);
         snapshot::<AcceptedBody>(&wire["accepted"]);
-        snapshot::<crate::BrowserStream>(&wire["stream"]);
+        snapshot::<crate::status::BrowserStream>(&wire["stream"]);
         assert_eq!(BrowserStateRequest::OP, Op::BrowserState);
     }
 

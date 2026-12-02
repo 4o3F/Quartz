@@ -1258,15 +1258,15 @@ fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
     use quartz_protocol as wire;
     let mut fixture = Fixture::new();
     fixture.enable();
-    let request = wire::FocusSaveChainRequest {
+    let request = wire::selfreg::FocusSaveChainRequest {
         request_uuid: uuid(800).to_string().parse().expect("uuid"),
-        expected_version: wire::SelfregVersion(0),
+        expected_version: wire::selfreg::SelfregVersion(0),
         chain: serde_json::from_value(serde_json::json!({
             "version":1,"id":object(1),"name":"Chain","marker":"Desk",
             "task":{"kind":"open"},"observability":"on_computer","default_unit_type":null,"hierarchy":null,
             "monitor":{"version":1,"grace_ms":1000,"conditions":[]}
         })).expect("chain"),
-        booking: Some(wire::FocusReservationDefinition {
+        booking: Some(wire::selfreg::FocusReservationDefinition {
             version: 1, id: object(2).to_string().parse().expect("id"),
             target_chain: object(1).to_string().parse().expect("target"),
             stages: Vec::new(), per_count_ms: None,
@@ -1292,8 +1292,8 @@ fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
         .as_mut()
         .expect("booking")
         .stages
-        .push(wire::FocusReservationStage {
-            signal: wire::FocusStageSignal::StartTask,
+        .push(wire::selfreg::FocusReservationStage {
+            signal: wire::selfreg::FocusStageSignal::StartTask,
             within_ms: None,
         });
     let request = Selfreg::wire_request(WriteRequest::Save(request)).expect("wire");

@@ -1,6 +1,6 @@
 //! Category editing bodies and metadata-versioned list responses.
 
-use crate::{BuiltinCategory, CategoryColor, CategoryTendency, QueryVersions, Uuid};
+use crate::{BuiltinCategory, CategoryColor, CategoryTendency, Uuid, query::QueryVersions};
 use serde::{Deserialize, Serialize};
 
 /// Maximum categories returned in a single `categories.list` response.
@@ -105,7 +105,7 @@ pub struct CategoriesListResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AcceptedBody, CoreRequest, Op};
+    use crate::{Op, client_request::CoreRequest, status::AcceptedBody};
 
     fn snapshot<T: serde::de::DeserializeOwned + Serialize>(value: &serde_json::Value) {
         let decoded: T = serde_json::from_value(value.clone()).expect("typed category wire value");
@@ -137,7 +137,7 @@ mod tests {
             assert!(serde_json::from_value::<CategoryResponse>(response).is_err());
             let mut query = variants["query_categories"][0].clone();
             query["color"] = serde_json::json!(color);
-            assert!(serde_json::from_value::<crate::Category>(query).is_err());
+            assert!(serde_json::from_value::<crate::query::Category>(query).is_err());
         }
     }
 

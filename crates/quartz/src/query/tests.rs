@@ -8,7 +8,7 @@ use quartz_domain::{
     capture::StopReason,
     facts::{ApplicationId, ApplicationRef, ClockSegmentId},
 };
-use quartz_protocol::{Activity, QueryStopReason};
+use quartz_protocol::query::{Activity, QueryStopReason};
 
 fn span(id: i64, start: i64, end: i64) -> FactSpan {
     FactSpan {
@@ -209,13 +209,13 @@ fn timeline_merge_is_strictly_subpixel_and_respects_projection_and_activity() {
         category.push(
             segment,
             &segments.facts,
-            quartz_protocol::TimelineDetail::Category,
+            quartz_protocol::query::TimelineDetail::Category,
             30,
         );
         app.push(
             segment,
             &segments.facts,
-            quartz_protocol::TimelineDetail::App,
+            quartz_protocol::query::TimelineDetail::App,
             30,
         );
     }
@@ -234,7 +234,7 @@ fn timeline_merge_is_strictly_subpixel_and_respects_projection_and_activity() {
 #[test]
 fn timeline_merge_keeps_window_instances_and_raw_title_boundaries() {
     use quartz_domain::facts::WindowInstanceId;
-    use quartz_protocol::{TimelineDetail, WindowInstanceRef};
+    use quartz_protocol::query::{TimelineDetail, WindowInstanceRef};
     struct Case {
         second_window: WindowInstanceId,
         expected_app_segments: usize,
@@ -335,7 +335,7 @@ fn timeline_merge_keeps_window_instances_and_raw_title_boundaries() {
 
 #[test]
 fn window_identity_obeys_privacy_and_is_absent_from_non_foreground_states() {
-    use quartz_protocol::TimelineDetail;
+    use quartz_protocol::query::TimelineDetail;
     for level in [
         CaptureLevel::Full,
         CaptureLevel::TitleHidden,
@@ -481,7 +481,7 @@ fn timeline_merge_never_crosses_activity_gaps_or_clock_segments() {
         projection.push(
             segment,
             &segments.facts,
-            quartz_protocol::TimelineDetail::Category,
+            quartz_protocol::query::TimelineDetail::Category,
             100,
         );
     }
@@ -494,7 +494,7 @@ fn timeline_merge_never_crosses_activity_gaps_or_clock_segments() {
         projection.push(
             segment,
             &segments.facts,
-            quartz_protocol::TimelineDetail::Category,
+            quartz_protocol::query::TimelineDetail::Category,
             100,
         );
     }
@@ -709,10 +709,10 @@ fn website_sweep_splits_site_switches_and_unlinked_gaps() {
         100
     );
     assert!(
-        matches!(derived.display(1).category, quartz_protocol::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Learning))
+        matches!(derived.display(1).category, quartz_protocol::query::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Learning))
     );
     assert!(
-        matches!(derived.display(2).category, quartz_protocol::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Development))
+        matches!(derived.display(2).category, quartz_protocol::query::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Development))
     );
 }
 
@@ -776,7 +776,7 @@ fn website_sweep_conflicts_fall_back_independently_of_input_order() {
                 ]
             );
             assert!(
-                matches!(derived.display(2).category, quartz_protocol::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Development))
+                matches!(derived.display(2).category, quartz_protocol::query::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Development))
             );
         }
     }
@@ -829,7 +829,11 @@ fn website_sweep_keeps_duplicate_utc_clocks_separate() {
 
 #[test]
 fn website_sweep_preserves_annotation_priority() {
-    use quartz_protocol::{AnnotationKind, BuiltinCategory, CategoryRef, CategorySource};
+    use quartz_protocol::{
+        BuiltinCategory,
+        annotations::AnnotationKind,
+        query::{CategoryRef, CategorySource},
+    };
     let derived = derive_classified(
         vec![
             clock(1, 0, 0, 100),
@@ -1047,7 +1051,10 @@ fn website_sweep_preview_fields_combine_foreground_extraction_and_domain() {
 
 #[test]
 fn classification_uses_application_fields_and_respects_capture_levels_and_child_order() {
-    use quartz_protocol::{BuiltinCategory, CategoryRef, CategorySource};
+    use quartz_protocol::{
+        BuiltinCategory,
+        query::{CategoryRef, CategorySource},
+    };
     const TITLE_RULE: &str = r"format='quartz-rules/1'
 [set]
 key='user.titles'
@@ -1149,7 +1156,10 @@ when=[{field='app.exe_name',op='equals',value='code.exe'}]
 }
 #[test]
 fn classification_preserves_title_dependent_overlays_across_fact_slices() {
-    use quartz_protocol::{BuiltinCategory, CategoryRef, CategorySource};
+    use quartz_protocol::{
+        BuiltinCategory,
+        query::{CategoryRef, CategorySource},
+    };
     const TITLE_RULE: &str = r"format='quartz-rules/1'
 [set]
 key='user.titles'
@@ -1253,7 +1263,7 @@ fn day_tendencies_and_focus_continuity_and_category_projection_use_classificatio
         projection.push(
             segment,
             &split.facts,
-            quartz_protocol::TimelineDetail::Category,
+            quartz_protocol::query::TimelineDetail::Category,
             30,
         );
     }
@@ -1265,7 +1275,7 @@ fn day_tendencies_and_focus_continuity_and_category_projection_use_classificatio
     );
     assert_eq!(
         merged[0].category_source,
-        quartz_protocol::CategorySource::Mixed
+        quartz_protocol::query::CategorySource::Mixed
     );
     assert_eq!(merged[0].duration_ms, 20);
     let mut changed_metadata = split.clone();
@@ -1277,7 +1287,7 @@ fn day_tendencies_and_focus_continuity_and_category_projection_use_classificatio
         identity_projection.push(
             segment,
             &changed_metadata.facts,
-            quartz_protocol::TimelineDetail::Category,
+            quartz_protocol::query::TimelineDetail::Category,
             30,
         );
     }
@@ -1334,7 +1344,7 @@ fn read_errors_day_offsets_and_missing_readers_keep_internal_protocol_codes() {
         .snapshots()
         .load();
     let error = match QueryJob::start(&mut None, request, rules, || {
-        Ok(quartz_protocol::Weekday::Monday)
+        Ok(quartz_protocol::state::Weekday::Monday)
     }) {
         Err(error) => error,
         Ok(_) => panic!("a query requires a reader"),
@@ -1344,27 +1354,34 @@ fn read_errors_day_offsets_and_missing_readers_keep_internal_protocol_codes() {
 }
 
 impl pipeline::DerivedSegments {
-    fn project(&self, segment: &pipeline::DerivedSegment) -> quartz_protocol::TimelineSegment {
-        TimelineProjection::project(segment, &self.facts, quartz_protocol::TimelineDetail::Raw)
+    fn project(
+        &self,
+        segment: &pipeline::DerivedSegment,
+    ) -> quartz_protocol::query::TimelineSegment {
+        TimelineProjection::project(
+            segment,
+            &self.facts,
+            quartz_protocol::query::TimelineDetail::Raw,
+        )
     }
-    fn display(&self, index: usize) -> quartz_protocol::TimelineSegment {
+    fn display(&self, index: usize) -> quartz_protocol::query::TimelineSegment {
         TimelineProjection::project(
             &self.segments[index],
             &self.facts,
-            quartz_protocol::TimelineDetail::Raw,
+            quartz_protocol::query::TimelineDetail::Raw,
         )
     }
 }
 
 fn annotation(
     id: u32,
-    kind: quartz_protocol::AnnotationKind,
+    kind: quartz_protocol::annotations::AnnotationKind,
     start: i64,
     end: i64,
     category: Option<i64>,
 ) -> InputRow {
     InputRow::Annotation(input::QueryAnnotation {
-        id: quartz_protocol::AnnotationId(
+        id: quartz_protocol::annotations::AnnotationId(
             format!("abcdef00-0000-4000-8000-{id:012x}")
                 .parse()
                 .expect("annotation UUID"),
@@ -1377,7 +1394,11 @@ fn annotation(
 
 #[test]
 fn annotation_categories_restore_allowed_idle_and_preserve_ineligible_slices() {
-    use quartz_protocol::{AnnotationKind, BuiltinCategory, CategoryRef, CategorySource};
+    use quartz_protocol::{
+        BuiltinCategory,
+        annotations::AnnotationKind,
+        query::{CategoryRef, CategorySource},
+    };
     let mut excluded = classified_window(2, 60, 80, "code.exe");
     if let InputRow::Foreground(row) = &mut excluded {
         edit_foreground(row, CaptureLevel::Excluded, |_| {});
@@ -1448,7 +1469,7 @@ fn annotation_categories_restore_allowed_idle_and_preserve_ineligible_slices() {
 
 #[test]
 fn active_override_uses_optional_category_or_rule_and_only_restores_idle() {
-    use quartz_protocol::{AnnotationKind, BuiltinCategory, CategoryRef};
+    use quartz_protocol::{BuiltinCategory, annotations::AnnotationKind, query::CategoryRef};
     let segments = derive_classified(
         vec![
             clock(1, 0, 0, 80),
@@ -1491,7 +1512,7 @@ fn active_override_uses_optional_category_or_rule_and_only_restores_idle() {
 
 #[test]
 fn offline_activity_fills_idle_stopped_gap_no_foreground_and_core_offline_as_a_union() {
-    use quartz_protocol::{AnnotationKind, CategoryRef};
+    use quartz_protocol::{annotations::AnnotationKind, query::CategoryRef};
     let segments = derive_classified(
         vec![
             clock(1, 0, 0, 100),
@@ -1575,7 +1596,7 @@ fn offline_activity_fills_idle_stopped_gap_no_foreground_and_core_offline_as_a_u
 
 #[test]
 fn notes_and_dismissals_only_split_boundaries_and_annotation_sources_never_merge() {
-    use quartz_protocol::AnnotationKind;
+    use quartz_protocol::annotations::AnnotationKind;
     let rows = vec![
         clock(1, 0, 0, 100),
         classified_window(1, 0, 100, "code.exe"),
@@ -1624,7 +1645,7 @@ fn notes_and_dismissals_only_split_boundaries_and_annotation_sources_never_merge
         projection.push(
             segment,
             &segments.facts,
-            quartz_protocol::TimelineDetail::Category,
+            quartz_protocol::query::TimelineDetail::Category,
             1000,
         );
     }
@@ -1664,12 +1685,12 @@ fn pending_away_uses_idle_availability_even_without_a_window_and_subtracts_stops
     assert_eq!(
         pending.finish(),
         vec![
-            quartz_protocol::PendingAway {
+            quartz_protocol::query::PendingAway {
                 start_utc_ms: 0,
                 end_utc_ms: 30 * MINUTE_MS,
                 duration_ms: 30 * MINUTE_MS
             },
-            quartz_protocol::PendingAway {
+            quartz_protocol::query::PendingAway {
                 start_utc_ms: 60 * MINUTE_MS,
                 end_utc_ms: 90 * MINUTE_MS,
                 duration_ms: 30 * MINUTE_MS
@@ -1680,7 +1701,7 @@ fn pending_away_uses_idle_availability_even_without_a_window_and_subtracts_stops
 
 #[test]
 fn segment_details_keep_all_activity_states_without_display_merging() {
-    use quartz_protocol::AnnotationKind;
+    use quartz_protocol::annotations::AnnotationKind;
     let mut excluded = window(2, 70, 80);
     if let InputRow::Foreground(row) = &mut excluded {
         edit_foreground(row, CaptureLevel::Excluded, |_| {});
@@ -1729,7 +1750,7 @@ fn segment_details_keep_all_activity_states_without_display_merging() {
             &Activity::Active,
             &Activity::Idle,
             &Activity::ActiveOverride {
-                annotation: quartz_protocol::AnnotationId(
+                annotation: quartz_protocol::annotations::AnnotationId(
                     "abcdef00-0000-4000-8000-000000000001"
                         .parse()
                         .expect("UUID")
@@ -1740,7 +1761,7 @@ fn segment_details_keep_all_activity_states_without_display_merging() {
                 reasons: vec![QueryStopReason::Locked]
             },
             &Activity::OfflineActivity {
-                annotation: quartz_protocol::AnnotationId(
+                annotation: quartz_protocol::annotations::AnnotationId(
                     "abcdef00-0000-4000-8000-000000000002"
                         .parse()
                         .expect("UUID")
@@ -1754,17 +1775,17 @@ fn segment_details_keep_all_activity_states_without_display_merging() {
 }
 #[test]
 fn entity_details_use_seven_offset_days_across_dst_and_rank_titles() {
-    let date: quartz_protocol::LocalDate = "2026-03-10".parse().expect("ending date");
+    let date: quartz_protocol::topic::LocalDate = "2026-03-10".parse().expect("ending date");
     let offset = calendar::DayStartOffset::try_from(240).expect("04:00 offset");
     let zone = jiff::tz::TimeZone::get("America/Los_Angeles").expect("zone");
     let calendar =
         details::EntityCalendar::in_zone(date, offset, zone.clone()).expect("seven days");
     let range = calendar.range;
-    let first: quartz_protocol::LocalDate = "2026-03-04".parse().expect("first date");
+    let first: quartz_protocol::topic::LocalDate = "2026-03-04".parse().expect("first date");
     let mut rows = vec![clock(1, range.start, range.start, range.end - range.start)];
     let mut day = first;
     let mut expected = Vec::new();
-    for index in 0..quartz_protocol::ENTITY_DETAIL_DAYS {
+    for index in 0..quartz_protocol::query::ENTITY_DETAIL_DAYS {
         let boundary = DayCalendar::in_zone(day, offset, zone.clone()).expect("day");
         let mut row = window(1, boundary.range.start, boundary.range.end);
         if let InputRow::Foreground(foreground) = &mut row {
@@ -1776,7 +1797,7 @@ fn entity_details_use_seven_offset_days_across_dst_and_rank_titles() {
             });
         }
         rows.push(row);
-        expected.push(quartz_protocol::EntityDailyDuration {
+        expected.push(quartz_protocol::query::EntityDailyDuration {
             local_date: day,
             active_ms: boundary.range.end - boundary.range.start,
         });
@@ -1785,7 +1806,7 @@ fn entity_details_use_seven_offset_days_across_dst_and_rank_titles() {
     let derived = derive(rows, range);
     let mut accumulator = details::EntityDetailAccumulator::new(
         details::EntitySelection::App {
-            id: quartz_protocol::ApplicationId(1),
+            id: quartz_protocol::query::ApplicationId(1),
         },
         calendar,
     );
@@ -1797,7 +1818,10 @@ fn entity_details_use_seven_offset_days_across_dst_and_rank_titles() {
     let titles = response.titles;
     assert_eq!(daily, expected);
     assert_eq!(daily[3].active_ms, 23 * 60 * 60 * 1000);
-    assert_eq!(titles.len(), quartz_protocol::ENTITY_DETAIL_TOP_TITLES);
+    assert_eq!(
+        titles.len(),
+        quartz_protocol::query::ENTITY_DETAIL_TOP_TITLES
+    );
     assert_eq!(
         titles
             .iter()
@@ -1831,7 +1855,7 @@ fn entity_daily_duration_matches_day_queries_at_integer_clipping_boundaries() {
         foreground,
         annotation(
             1,
-            quartz_protocol::AnnotationKind::Note,
+            quartz_protocol::annotations::AnnotationKind::Note,
             boundary - 20,
             boundary + 60,
             None,
@@ -1840,7 +1864,7 @@ fn entity_daily_duration_matches_day_queries_at_integer_clipping_boundaries() {
     let derived = derive(rows.clone(), range);
     let mut accumulator = details::EntityDetailAccumulator::new(
         details::EntitySelection::App {
-            id: quartz_protocol::ApplicationId(1),
+            id: quartz_protocol::query::ApplicationId(1),
         },
         calendar,
     );
@@ -1912,7 +1936,7 @@ fn extraction_fields_classify_before_slicing_and_respect_missing_titles() {
         assert!(
             matches!(
                 segments.display(0).category,
-                quartz_protocol::CategoryRef::Classified { .. }
+                quartz_protocol::query::CategoryRef::Classified { .. }
             ),
             "{}",
             case.field
@@ -1920,7 +1944,7 @@ fn extraction_fields_classify_before_slicing_and_respect_missing_titles() {
         for index in 1..4 {
             assert_eq!(
                 segments.display(index).category,
-                quartz_protocol::CategoryRef::Unclassified,
+                quartz_protocol::query::CategoryRef::Unclassified,
                 "{}",
                 case.field
             );
@@ -1933,13 +1957,13 @@ fn extraction_fields_classify_before_slicing_and_respect_missing_titles() {
         );
         assert_eq!(
             segments.display(0).category,
-            quartz_protocol::CategoryRef::Unclassified
+            quartz_protocol::query::CategoryRef::Unclassified
         );
         for index in [1, 3] {
             assert!(
                 matches!(
                     segments.display(index).category,
-                    quartz_protocol::CategoryRef::Classified { .. }
+                    quartz_protocol::query::CategoryRef::Classified { .. }
                 ),
                 "{}",
                 case.field
@@ -1947,7 +1971,7 @@ fn extraction_fields_classify_before_slicing_and_respect_missing_titles() {
         }
         assert_eq!(
             segments.display(2).category,
-            quartz_protocol::CategoryRef::Unclassified
+            quartz_protocol::query::CategoryRef::Unclassified
         );
         assert_eq!(
             segments
@@ -2009,8 +2033,8 @@ fn builtin_manifest_rules_are_narrow_and_user_overrides_win() {
             classifier(&[]),
         );
         let category = match result.display(0).category {
-            quartz_protocol::CategoryRef::Unclassified => None,
-            quartz_protocol::CategoryRef::Classified { category } => category.builtin_key,
+            quartz_protocol::query::CategoryRef::Unclassified => None,
+            quartz_protocol::query::CategoryRef::Classified { category } => category.builtin_key,
         };
         assert_eq!(category, case.expected);
         if case.exe == "notepad.exe" && case.title.starts_with("Cargo.toml") {
@@ -2020,10 +2044,10 @@ fn builtin_manifest_rules_are_narrow_and_user_overrides_win() {
                 classifier(&[OVERRIDE]),
             );
             assert!(
-                matches!(&result.display(0).category_source, quartz_protocol::CategorySource::Rule {rule} if rule.as_str() == "user.manifest/notepad-cargo-manifest@1")
+                matches!(&result.display(0).category_source, quartz_protocol::query::CategorySource::Rule {rule} if rule.as_str() == "user.manifest/notepad-cargo-manifest@1")
             );
             assert!(
-                matches!(&result.display(0).category, quartz_protocol::CategoryRef::Classified {category} if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Learning))
+                matches!(&result.display(0).category, quartz_protocol::query::CategoryRef::Classified {category} if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Learning))
             );
         }
     }
@@ -2032,7 +2056,7 @@ fn builtin_manifest_rules_are_narrow_and_user_overrides_win() {
 #[test]
 fn document_app_merge_ignores_dirty_churn_and_preserves_raw_display_and_boundaries() {
     use quartz_domain::facts::{TitleId, WindowInstanceId};
-    use quartz_protocol::TimelineDetail;
+    use quartz_protocol::query::TimelineDetail;
     let mut first = classified_window(1, 0, 10, "code.exe");
     let mut second = classified_window(2, 10, 20, "code.exe");
     for input in [&mut first, &mut second] {
@@ -2112,7 +2136,7 @@ fn document_app_merge_ignores_dirty_churn_and_preserves_raw_display_and_boundari
 
 #[test]
 fn extraction_projection_hides_private_fields_and_preserves_missing_and_empty() {
-    use quartz_protocol::{ExtractionStatus, TimelineDetail, TitleExtraction};
+    use quartz_protocol::query::{ExtractionStatus, TimelineDetail, TitleExtraction};
     for level in [
         CaptureLevel::Full,
         CaptureLevel::TitleHidden,
@@ -2166,7 +2190,7 @@ fn extraction_projection_hides_private_fields_and_preserves_missing_and_empty() 
 #[test]
 fn app_merge_separates_documents_projects_profiles_case_and_unknown_titles() {
     use quartz_domain::facts::{TitleId, WindowInstanceId};
-    use quartz_protocol::TimelineDetail;
+    use quartz_protocol::query::TimelineDetail;
     struct Case {
         first: &'static str,
         second: &'static str,
@@ -2264,7 +2288,7 @@ fn app_merge_separates_documents_projects_profiles_case_and_unknown_titles() {
 
 #[test]
 fn document_merges_keep_category_source_idle_gap_and_utc_boundaries() {
-    use quartz_protocol::{AnnotationKind, TimelineDetail};
+    use quartz_protocol::{annotations::AnnotationKind, query::TimelineDetail};
     for boundary in [
         InputRow::Availability {
             span: span(2, 10, 20),
@@ -2323,9 +2347,9 @@ fn document_merges_keep_category_source_idle_gap_and_utc_boundaries() {
 }
 
 fn unclassified_request(
-    group_by: quartz_protocol::UnclassifiedGroupBy,
-) -> quartz_protocol::QueryUnclassifiedRequest {
-    quartz_protocol::QueryUnclassifiedRequest {
+    group_by: quartz_protocol::query::UnclassifiedGroupBy,
+) -> quartz_protocol::query::QueryUnclassifiedRequest {
+    quartz_protocol::query::QueryUnclassifiedRequest {
         start_date: "1970-01-01".parse().expect("date"),
         end_date: "1970-01-02".parse().expect("date"),
         group_by,
@@ -2334,8 +2358,8 @@ fn unclassified_request(
 }
 fn grouped_unclassified(
     derived: &pipeline::DerivedSegments,
-    request: &quartz_protocol::QueryUnclassifiedRequest,
-) -> Vec<quartz_protocol::UnclassifiedItem> {
+    request: &quartz_protocol::query::QueryUnclassifiedRequest,
+) -> Vec<quartz_protocol::query::UnclassifiedItem> {
     let mut accumulator = super::unclassified::UnclassifiedAccumulator::new(request);
     for segment in &derived.segments {
         accumulator.push(segment, &derived.facts);
@@ -2346,11 +2370,11 @@ fn grouped_unclassified(
         .map(|group| {
             group
                 .into_item(
-                    quartz_protocol::ReferenceRange {
+                    quartz_protocol::query::ReferenceRange {
                         start_utc_ms: 0,
                         end_utc_ms: 1000,
                     },
-                    &quartz_protocol::QueryVersions("test".into()),
+                    &quartz_protocol::query::QueryVersions("test".into()),
                 )
                 .expect("group projection")
         })
@@ -2358,7 +2382,7 @@ fn grouped_unclassified(
 }
 #[test]
 fn unclassified_orders_active_durations_and_identity_ties_and_caps_chronological_samples() {
-    use quartz_protocol::{UnclassifiedGroupBy, WorkEntity};
+    use quartz_protocol::query::{UnclassifiedGroupBy, WorkEntity};
     let mut rows = vec![clock(1, 0, 0, 1000)];
     for index in (0..8).rev() {
         let mut input = classified_window(index + 1, index * 10, index * 10 + 10, "msedge.exe");
@@ -2394,7 +2418,7 @@ fn unclassified_orders_active_durations_and_identity_ties_and_caps_chronological
     assert_eq!(ids, vec![2, 1, 3]);
     assert_eq!(
         items[0].sample_ranges.len(),
-        quartz_protocol::UNCLASSIFIED_MAX_SAMPLES
+        quartz_protocol::query::UNCLASSIFIED_MAX_SAMPLES
     );
     assert_eq!(
         items[0]
@@ -2415,7 +2439,7 @@ fn unclassified_orders_active_durations_and_identity_ties_and_caps_chronological
 }
 #[test]
 fn unclassified_search_folds_visible_names_documents_projects_and_profiles() {
-    use quartz_protocol::UnclassifiedGroupBy;
+    use quartz_protocol::query::UnclassifiedGroupBy;
     const EXTRACTOR: &str = "format='quartz-rules/1'\n[set]\nkey='user.search'\nkind='extraction'\nname='Search fields'\n[[rule]]\nid='parts'\nlabel='Parts'\napp=[{field='app.exe_name',op='equals',value='msedge.exe'}]\npattern='\\A(?P<document>[^|]+)\\|(?P<project>[^|]+)\\|(?P<profile>[^|]+)\\z'";
     let mut input = classified_window(1, 0, 100, "msedge.exe");
     if let InputRow::Foreground(row) = &mut input {
@@ -2447,7 +2471,7 @@ fn unclassified_search_folds_visible_names_documents_projects_and_profiles() {
 }
 #[test]
 fn unclassified_sample_selection_orders_utc_before_clock_identity() {
-    use quartz_protocol::UnclassifiedGroupBy;
+    use quartz_protocol::query::UnclassifiedGroupBy;
     let mut later = classified_window(2, 100, 120, "msedge.exe");
     if let InputRow::Foreground(row) = &mut later {
         row.span.segment = ClockSegmentId(2);
@@ -2479,7 +2503,7 @@ fn unclassified_sample_selection_orders_utc_before_clock_identity() {
     );
     assert_eq!(
         items[0].sample_ranges[0].clock_segment_id,
-        Some(quartz_protocol::ClockSegmentId(2))
+        Some(quartz_protocol::query::ClockSegmentId(2))
     );
 }
 
@@ -2511,7 +2535,7 @@ fn entity_detail_ignores_rounded_zero_duration_titles() {
     );
     let mut accumulator = details::EntityDetailAccumulator::new(
         details::EntitySelection::App {
-            id: quartz_protocol::ApplicationId(1),
+            id: quartz_protocol::query::ApplicationId(1),
         },
         calendar,
     );
@@ -2530,10 +2554,10 @@ fn rejected_search_identity_is_normalized_once() {
         vec![clock(1, 0, 0, 100), window(1, 0, 100)],
         QueryRange { start: 0, end: 100 },
     );
-    let request = quartz_protocol::QueryUnclassifiedRequest {
+    let request = quartz_protocol::query::QueryUnclassifiedRequest {
         start_date: "2025-01-02".parse().expect("start"),
         end_date: "2025-01-03".parse().expect("end"),
-        group_by: quartz_protocol::UnclassifiedGroupBy::App,
+        group_by: quartz_protocol::query::UnclassifiedGroupBy::App,
         search: Some("does not match".into()),
     };
     let mut accumulator = UnclassifiedAccumulator::new(&request);
@@ -2556,16 +2580,18 @@ fn rejected_search_identity_is_normalized_once() {
 fn range_completion_measures_aggregation_and_page_encoding() {
     use crate::store::query::test_support::{FIXTURE_DATE, QueryFixture};
     let mut fixture = QueryFixture::new(200);
-    let date: quartz_protocol::LocalDate = FIXTURE_DATE.parse().expect("date");
-    let mut job = fixture.start(QueryRequest::Range(quartz_protocol::QueryRangeRequest {
-        start_date: date,
-        end_date: date.checked_add(jiff::Span::new().days(2)).expect("end"),
-        bucket: quartz_protocol::RangeBucket::Day,
-        dimensions: vec![
-            quartz_protocol::RangeDimension::App,
-            quartz_protocol::RangeDimension::Document,
-        ],
-    }));
+    let date: quartz_protocol::topic::LocalDate = FIXTURE_DATE.parse().expect("date");
+    let mut job = fixture.start(QueryRequest::Range(
+        quartz_protocol::query::QueryRangeRequest {
+            start_date: date,
+            end_date: date.checked_add(jiff::Span::new().days(2)).expect("end"),
+            bucket: quartz_protocol::query::RangeBucket::Day,
+            dimensions: vec![
+                quartz_protocol::query::RangeDimension::App,
+                quartz_protocol::query::RangeDimension::Document,
+            ],
+        },
+    ));
     loop {
         timing::MEASURED_STAGES.with_borrow_mut(Vec::clear);
         if let Some(response) = job.advance().expect("advance") {
@@ -2631,7 +2657,7 @@ pattern='\A(?P<document>[^|]+)(?:\|(?P<project>[^|]+))?(?:\|(?P<profile>[^|]+))?
     );
     assert_eq!(derived.segments.len(), 3);
     let selected = DocumentIdentity {
-        app: quartz_protocol::ApplicationId(1),
+        app: quartz_protocol::query::ApplicationId(1),
         document: "Café".into(),
         project: Some("Répo".into()),
         profile: Some("Pérson".into()),
@@ -2656,7 +2682,7 @@ pattern='\A(?P<document>[^|]+)(?:\|(?P<project>[^|]+))?(?:\|(?P<profile>[^|]+))?
         },
         Case {
             identity: DocumentIdentity {
-                app: quartz_protocol::ApplicationId(2),
+                app: quartz_protocol::query::ApplicationId(2),
                 ..selected.clone()
             },
             expected_segments: 0,
@@ -2707,7 +2733,7 @@ pattern='\A(?P<document>[^|]+)(?:\|(?P<project>[^|]+))?(?:\|(?P<profile>[^|]+))?
                 let projected = TimelineProjection::project(
                     segment,
                     &derived.facts,
-                    quartz_protocol::TimelineDetail::Raw,
+                    quartz_protocol::query::TimelineDetail::Raw,
                 );
                 segment.activity.is_active()
                     && segment.span.duration_ms > 0
@@ -2793,23 +2819,25 @@ fn frame_fit_helpers_truncate_longest_list_and_set_truncated() {
     assert!(fitted.long.len() < 20);
     assert!(serde_json::to_vec(&fitted).expect("json").len() <= 180);
 
-    let bucket_date: quartz_protocol::LocalDate = "2025-01-02".parse().expect("date");
+    let bucket_date: quartz_protocol::topic::LocalDate = "2025-01-02".parse().expect("date");
     let range = QueryRangeResponse {
         time_zone: "UTC".into(),
         day_start_offset_min: 0,
         reference_range: None,
-        buckets: vec![quartz_protocol::RangeSummaryBucket {
+        buckets: vec![quartz_protocol::query::RangeSummaryBucket {
             start_date: bucket_date,
             end_date: bucket_date.tomorrow().expect("end"),
             active_ms: 10_000,
             groups: (0..20)
-                .map(|i| quartz_protocol::RangeGroup {
-                    dimension: quartz_protocol::RangeDimension::App,
-                    entity: quartz_protocol::RangeEntity::Work(quartz_protocol::WorkEntity::App {
-                        id: quartz_protocol::ApplicationId(i + 1),
-                        exe_name: Some(format!("app-{i}.exe")),
-                        display_name: format!("Application {i}"),
-                    }),
+                .map(|i| quartz_protocol::query::RangeGroup {
+                    dimension: quartz_protocol::query::RangeDimension::App,
+                    entity: quartz_protocol::query::RangeEntity::Work(
+                        quartz_protocol::query::WorkEntity::App {
+                            id: quartz_protocol::query::ApplicationId(i + 1),
+                            exe_name: Some(format!("app-{i}.exe")),
+                            display_name: format!("Application {i}"),
+                        },
+                    ),
                     active_ms: 500,
                 })
                 .collect(),
@@ -3190,8 +3218,9 @@ fn adjudication_evidence_preserves_fact_identity_and_filters_hidden_application_
 
 #[test]
 fn unclassified_partial_fold_retains_groups_outside_top_page_and_equals_final() {
-    use quartz_protocol::{ReferenceRange, UnclassifiedGroupBy, WorkEntity};
-    let count = i64::try_from(quartz_protocol::UNCLASSIFIED_MAX_ITEMS).expect("page size") + 2;
+    use quartz_protocol::query::{ReferenceRange, UnclassifiedGroupBy, WorkEntity};
+    let count =
+        i64::try_from(quartz_protocol::query::UNCLASSIFIED_MAX_ITEMS).expect("page size") + 2;
     let end = count * 10 + 200;
     let mut rows = vec![clock(1, 0, 0, end)];
     for id in 1..=count {
@@ -3231,7 +3260,7 @@ fn unclassified_partial_fold_retains_groups_outside_top_page_and_equals_final() 
         let (page, _) = accumulator
             .partial_items(range, &versions)
             .expect("partial page");
-        assert!(page.len() <= quartz_protocol::UNCLASSIFIED_MAX_ITEMS);
+        assert!(page.len() <= quartz_protocol::query::UNCLASSIFIED_MAX_ITEMS);
         previous_page = page;
     }
     assert!(
@@ -3241,7 +3270,7 @@ fn unclassified_partial_fold_retains_groups_outside_top_page_and_equals_final() 
     assert!(matches!(previous_page[0].entity, WorkEntity::App { id, .. } if id.0 == count));
     assert_eq!(previous_page[0].active_ms, 210);
     let mut expected = grouped_unclassified(&derived, &request);
-    expected.truncate(quartz_protocol::UNCLASSIFIED_MAX_ITEMS);
+    expected.truncate(quartz_protocol::query::UNCLASSIFIED_MAX_ITEMS);
     assert_eq!(previous_page, expected);
     let (snapshot, truncated) = accumulator
         .partial_items(range, &versions)
@@ -3251,7 +3280,7 @@ fn unclassified_partial_fold_retains_groups_outside_top_page_and_equals_final() 
     let final_items: Vec<_> = accumulator
         .finish()
         .into_iter()
-        .take(quartz_protocol::UNCLASSIFIED_MAX_ITEMS)
+        .take(quartz_protocol::query::UNCLASSIFIED_MAX_ITEMS)
         .map(|group| group.into_item(range, &versions).expect("final item"))
         .collect();
     assert_eq!(snapshot, final_items);
@@ -3273,7 +3302,7 @@ fn timeline_keeps_website_domains_separate_for_details_subject_actions() {
         projection.push(
             segment,
             &derived.facts,
-            quartz_protocol::TimelineDetail::Raw,
+            quartz_protocol::query::TimelineDetail::Raw,
             1000,
         );
     }
@@ -3296,7 +3325,7 @@ fn timeline_keeps_website_domains_separate_for_details_subject_actions() {
         category.push(
             segment,
             &derived.facts,
-            quartz_protocol::TimelineDetail::Category,
+            quartz_protocol::query::TimelineDetail::Category,
             1000,
         );
     }
@@ -3306,7 +3335,7 @@ fn timeline_keeps_website_domains_separate_for_details_subject_actions() {
 
 #[test]
 fn website_display_preserves_special_pages_and_hides_idle_and_offline_sites() {
-    use quartz_protocol::AnnotationKind;
+    use quartz_protocol::annotations::AnnotationKind;
     let derived = derive_classified(
         vec![
             clock(1, 0, 0, 100),

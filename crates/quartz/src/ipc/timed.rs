@@ -1,6 +1,6 @@
 //! Typed nonblocking port to capture; assembly supplies clock and queue ownership.
 
-use quartz_protocol::{ErrorKind, Op, ProtocolError, TimedPolicyResponse};
+use quartz_protocol::{ErrorKind, Op, ProtocolError, timed::TimedPolicyResponse};
 use std::{sync::Arc, time::Duration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub(crate) enum TimedCommand {
 }
 impl TimedCommand {
     pub(crate) fn decode(op: Op, body: serde_json::Value) -> Result<Self, ProtocolError> {
-        use quartz_protocol::{
+        use quartz_protocol::timed::{
             PrivacyModeSetRequest, TrackingKeepAliveRequest, TrackingPauseRequest,
             TrackingResumeRequest,
         };

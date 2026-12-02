@@ -131,7 +131,7 @@ mod tests {
         protocol::{BROWSER_HELLO_OP, parse_browser_hello},
     };
     use quartz_protocol::{
-        BrowserKind, Envelope, PROTOCOL_VERSION, RequestId, decode_json, encode_json,
+        Envelope, PROTOCOL_VERSION, RequestId, browser::BrowserKind, decode_json, encode_json,
     };
     use std::io::Cursor;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

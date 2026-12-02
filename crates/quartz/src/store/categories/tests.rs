@@ -567,7 +567,7 @@ fn archive_preserves_annotation_and_persisted_rule_references_on_reload() {
         facts::QueryRange,
         rules::{RuleBody, registry::RegistryCommand},
     };
-    use quartz_protocol::{
+    use quartz_protocol::annotations::{
         AnnotationCategory, AnnotationId, AnnotationKind, AnnotationValues,
         AnnotationsCreateRequest, CreateAnnotation,
     };

@@ -1,39 +1,39 @@
 use super::super::timeline::tests::shell;
 use super::*;
-fn id(number: u8) -> wire::ProtocolObjectId {
+fn id(number: u8) -> wire::selfreg::ProtocolObjectId {
     format!("00000000-0000-4000-8000-{number:012}")
         .parse()
         .expect("id")
 }
-fn uuid() -> wire::SelfregRequestUuid {
-    wire::SelfregRequestUuid(id(9).0)
+fn uuid() -> wire::selfreg::SelfregRequestUuid {
+    wire::selfreg::SelfregRequestUuid(id(9).0)
 }
 fn enabled() -> AppShell<()> {
     let mut shell = shell();
     shell
         .selfreg_settings
-        .apply_settings(wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Enabled,
+        .apply_settings(wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Enabled,
             ..Default::default()
         });
     shell.selfreg.snapshot=Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));
-    shell.selfreg_view.loaded_version = Some(wire::SelfregVersion(1));
+    shell.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
     shell
 }
-fn chain() -> wire::FocusObjectState {
+fn chain() -> wire::selfreg::FocusObjectState {
     let mut form = ChainForm::new(id(1), id(2));
     form.name = "Research".into();
     form.marker = "At desk".into();
     form.task = TaskMode::Open;
-    wire::FocusObjectState {
+    wire::selfreg::FocusObjectState {
         requires_confirmation: false,
-        definition: decode(&wire::FocusDefinition::Chain {
+        definition: decode(&wire::selfreg::FocusDefinition::Chain {
             definition: form.definition().expect("definition"),
         })
         .expect("view"),
-        generation: wire::ChainGeneration(2),
+        generation: wire::selfreg::ChainGeneration(2),
         node_number: 3,
-        phase: wire::FocusPhase::Ready,
+        phase: wire::selfreg::FocusPhase::Ready,
         archived: false,
         pending: vec![],
         precedents: vec![],
@@ -51,8 +51,8 @@ fn navigation_and_tabs_follow_enabled_state() {
     assert_eq!(shell.selfreg_view.tab, Tab::Focus);
     shell
         .selfreg_settings
-        .apply_settings(wire::SelfregSettings {
-            enabled: wire::SelfregEnabled::Disabled,
+        .apply_settings(wire::settings::SelfregSettings {
+            enabled: wire::settings::SelfregEnabled::Disabled,
             ..Default::default()
         });
     assert!(!shell.nav_pages().any(|page| page == Page::SelfReg));
@@ -74,15 +74,15 @@ fn chain_actions_use_current_version_goal_and_exact_session() {
         panic!("start")
     };
     assert_eq!(request.goal.as_deref(), Some("Finish replay tests"));
-    assert_eq!(request.expected_version, wire::SelfregVersion(1));
-    shell.selfreg.chains.first_mut().expect("chain").phase = wire::FocusPhase::Running {
-        task: wire::FocusTaskState {
+    assert_eq!(request.expected_version, wire::selfreg::SelfregVersion(1));
+    shell.selfreg.chains.first_mut().expect("chain").phase = wire::selfreg::FocusPhase::Running {
+        task: wire::selfreg::FocusTaskState {
             session_uuid: uuid(),
             started_at: 0,
             deadline: None,
             goal: None,
             unit_type: None,
-            task: wire::FocusTaskSpecView::Open,
+            task: wire::selfreg::FocusTaskSpecView::Open,
         },
     };
     let Some(Write::Complete(request)) = shell.focus_write(&id(1), FocusAction::Complete, uuid())
@@ -91,8 +91,8 @@ fn chain_actions_use_current_version_goal_and_exact_session() {
     };
     assert!(matches!(
         request.target,
-        wire::FocusActivityRef::Task {
-            generation: wire::ChainGeneration(2),
+        wire::selfreg::FocusActivityRef::Task {
+            generation: wire::selfreg::ChainGeneration(2),
             ..
         }
     ));
@@ -123,14 +123,14 @@ fn writes_wait_for_page_reload_and_matching_snapshot_version() {
             .is_none()
     );
     shell.selfreg_view.loading = false;
-    shell.selfreg.snapshot.as_mut().expect("snapshot").version = wire::SelfregVersion(2);
+    shell.selfreg.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
     assert!(!shell.selfreg_write_ready());
     assert!(
         shell
             .focus_write(&id(1), FocusAction::Start, uuid())
             .is_none()
     );
-    shell.selfreg_view.loaded_version = Some(wire::SelfregVersion(2));
+    shell.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(2));
     assert!(shell.selfreg_write_ready());
     assert!(
         shell
@@ -143,18 +143,18 @@ fn writes_wait_for_page_reload_and_matching_snapshot_version() {
 #[test]
 fn cold_start_review_deep_link_survives_the_first_snapshot() {
     let mut shell = enabled();
-    let intent = wire::SelfregOpenReview::Pending {
+    let intent = wire::selfreg::SelfregOpenReview::Pending {
         preselect_allow: false,
         object: id(1),
-        generation: wire::ChainGeneration(2),
+        generation: wire::selfreg::ChainGeneration(2),
         event_uuid: uuid(),
-        version: wire::SelfregVersion(1),
+        version: wire::selfreg::SelfregVersion(1),
     };
     shell.adjudication.intent = Some(intent.clone());
-    shell.selfreg_view.open_review = Some(wire::FocusSuspectRef {
+    shell.selfreg_view.open_review = Some(wire::selfreg::FocusSuspectRef {
         object: id(1),
-        generation: wire::ChainGeneration(2),
-        event_id: wire::SelfregEventId(1),
+        generation: wire::selfreg::ChainGeneration(2),
+        event_id: wire::selfreg::SelfregEventId(1),
     });
     shell.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
     shell.selfreg_view.panel = Some(PolicyPanel::Settle(id(3)));
@@ -177,7 +177,7 @@ fn cold_start_review_deep_link_survives_the_first_snapshot() {
     assert!(shell.selfreg_view.loading);
     assert_eq!(
         shell.selfreg_view.loaded_version,
-        Some(wire::SelfregVersion(1))
+        Some(wire::selfreg::SelfregVersion(1))
     );
 }
 #[test]
@@ -202,13 +202,13 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     shell.selfreg_view.instance = Some(wire::InstanceId("test".into()));
     shell.selfreg_view.loading = true;
     shell.selfreg_view.busy = true;
-    shell.selfreg_view.policies.version = wire::SelfregVersion(9);
-    shell.selfreg_settings.source_version = wire::SelfregVersion(9);
+    shell.selfreg_view.policies.version = wire::selfreg::SelfregVersion(9);
+    shell.selfreg_settings.source_version = wire::selfreg::SelfregVersion(9);
     shell.selfreg_settings.conflicted = true;
     shell.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
     let snapshot = shell.selfreg.snapshot.as_mut().expect("snapshot");
     snapshot.instance_id = wire::InstanceId("restarted".into());
-    snapshot.version = wire::SelfregVersion(0);
+    snapshot.version = wire::selfreg::SelfregVersion(0);
     assert!(shell.sync_selfreg_instance());
     assert!(matches!(
         shell.adjudication.panel,
@@ -216,11 +216,11 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     ));
     assert_eq!(
         shell.selfreg_settings.source_version,
-        wire::SelfregVersion::default()
+        wire::selfreg::SelfregVersion::default()
     );
     assert_eq!(
         shell.selfreg_view.policies.version,
-        wire::SelfregVersion::default()
+        wire::selfreg::SelfregVersion::default()
     );
     assert_eq!(shell.selfreg_view.loaded_version, None);
     assert!(!shell.selfreg_view.loading);
@@ -255,7 +255,7 @@ fn reservation_actions_preserve_count_stage_and_generation() {
             .is_none()
     );
     let mut state = chain();
-    state.definition = decode(&wire::FocusDefinition::Reservation {
+    state.definition = decode(&wire::selfreg::FocusDefinition::Reservation {
         definition: reservation,
     })
     .expect("view");
@@ -266,31 +266,32 @@ fn reservation_actions_preserve_count_stage_and_generation() {
         panic!("reserve")
     };
     assert_eq!(request.count.expect("count").get(), 3);
-    shell.selfreg.chains.first_mut().expect("reservation").phase = wire::FocusPhase::Waiting {
-        reservation: wire::FocusReservationState {
-            issued_by: uuid(),
-            generation: wire::ChainGeneration(2),
-            stage: 0,
-            deadline: Some(870000),
-            count: None,
-        },
-    };
+    shell.selfreg.chains.first_mut().expect("reservation").phase =
+        wire::selfreg::FocusPhase::Waiting {
+            reservation: wire::selfreg::FocusReservationState {
+                issued_by: uuid(),
+                generation: wire::selfreg::ChainGeneration(2),
+                stage: 0,
+                deadline: Some(870000),
+                count: None,
+            },
+        };
     let Some(Write::Immediate(request)) = shell.focus_write(&id(2), FocusAction::Immediate, uuid())
     else {
         panic!("immediate")
     };
     assert_eq!(request.stage, 0);
-    assert_eq!(request.generation, wire::ChainGeneration(2));
+    assert_eq!(request.generation, wire::selfreg::ChainGeneration(2));
     let reservation =
         reservation_activity(&shell.selfreg.chains.first().expect("reservation").phase)
             .expect("activity")
             .clone();
     for phase in [
-        wire::FocusPhase::Waiting {
+        wire::selfreg::FocusPhase::Waiting {
             reservation: reservation.clone(),
         },
-        wire::FocusPhase::AwaitingJudgment {
-            active: wire::FocusActivity::Reservation { reservation },
+        wire::selfreg::FocusPhase::AwaitingJudgment {
+            active: wire::selfreg::FocusActivity::Reservation { reservation },
         },
     ] {
         shell.selfreg.chains.first_mut().expect("reservation").phase = phase;
@@ -348,13 +349,13 @@ fn daily_limit_and_extinguish_confirmation_use_the_preview_ticket() {
     let mut shell = enabled();
     shell.selfreg_view.policies.lit_today = true;
     assert!(shell.light_write(id(3), uuid()).is_none());
-    shell.selfreg_view.policies.version = wire::SelfregVersion(1);
+    shell.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
     assert!(shell.selfreg_view.policies.accept_preview(
         id(3),
-        wire::PolicyPreviewExtinguishResponse {
-            token: wire::SelfregPreviewToken("preview".into()),
+        wire::selfreg::PolicyPreviewExtinguishResponse {
+            token: wire::selfreg::SelfregPreviewToken("preview".into()),
             policies: vec![id(3), id(4)],
-            version: wire::SelfregVersion(1)
+            version: wire::selfreg::SelfregVersion(1)
         },
         100
     ));
@@ -363,7 +364,10 @@ fn daily_limit_and_extinguish_confirmation_use_the_preview_ticket() {
         panic!("extinguish")
     };
     assert_eq!(request.preview_token.0, "preview");
-    assert_eq!(request.confirmation, wire::UserConfirmation::Confirmed);
+    assert_eq!(
+        request.confirmation,
+        wire::selfreg::UserConfirmation::Confirmed
+    );
     assert!(shell.extinguish_write(uuid(), 600100).is_none());
 }
 #[test]
@@ -403,7 +407,7 @@ fn editing_preserves_subsecond_durations() {
     form.name = "Research".into();
     form.marker = "Desk".into();
     let mut definition = form.definition().expect("chain");
-    definition.task = wire::FocusTaskSpec::Fixed {
+    definition.task = wire::selfreg::FocusTaskSpec::Fixed {
         duration_ms: std::num::NonZeroU64::new(90001).expect("duration"),
     };
     let edited = ChainForm::edit(definition.clone(), None, id(2));
@@ -413,18 +417,18 @@ fn editing_preserves_subsecond_durations() {
 #[test]
 fn stale_preview_version_cannot_extinguish_a_new_snapshot() {
     let mut shell = enabled();
-    shell.selfreg_view.policies.version = wire::SelfregVersion(1);
+    shell.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
     assert!(shell.selfreg_view.policies.accept_preview(
         id(3),
-        wire::PolicyPreviewExtinguishResponse {
-            token: wire::SelfregPreviewToken("ticket".into()),
+        wire::selfreg::PolicyPreviewExtinguishResponse {
+            token: wire::selfreg::SelfregPreviewToken("ticket".into()),
             policies: vec![id(3)],
-            version: wire::SelfregVersion(1)
+            version: wire::selfreg::SelfregVersion(1)
         },
         100
     ));
     shell.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
-    shell.selfreg.snapshot.as_mut().expect("snapshot").version = wire::SelfregVersion(2);
+    shell.selfreg.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
     assert!(shell.extinguish_write(uuid(), 101).is_none());
 }
 
@@ -432,7 +436,7 @@ fn stale_preview_version_cannot_extinguish_a_new_snapshot() {
 fn policy_tree_keyboard_navigation_opens_and_closes_the_selected_review() {
     let mut shell = enabled();
     shell.select_selfreg_tab(Tab::Policies);
-    let row:wire::PolicyTreeRow=serde_json::from_value(serde_json::json!({"policy":{"definition":{"version":1,"id":"00000000-0000-4000-8000-000000000003","name":"Walk","description":"Walk daily","kind":"active","evaluation":{"kind":"manual"}},"configuration_version":1,"generation":1,"parent":null,"lit":true,"archived":false,"internalized_days":4},"depth":0})).expect("row");
+    let row:wire::selfreg::PolicyTreeRow=serde_json::from_value(serde_json::json!({"policy":{"definition":{"version":1,"id":"00000000-0000-4000-8000-000000000003","name":"Walk","description":"Walk daily","kind":"active","evaluation":{"kind":"manual"}},"configuration_version":1,"generation":1,"parent":null,"lit":true,"archived":false,"internalized_days":4},"depth":0})).expect("row");
     shell.selfreg_view.policies.rows.push(row);
     assert!(shell.selfreg_tree_key("down"));
     assert_eq!(shell.selfreg_view.tree_selected, Some(id(3)));

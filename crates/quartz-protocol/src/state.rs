@@ -1,6 +1,6 @@
 //! Typed subscription snapshots (04 §7 and 10 §1).
 
-use crate::{BrowserStream, StopReason};
+use crate::status::{BrowserStream, StopReason};
 use serde::{Deserialize, Serialize};
 
 /// Supported production UI languages, independent of regional formatting.
@@ -81,11 +81,11 @@ pub struct ForegroundState {
 pub struct StateSnapshot {
     /// Effective last-window-close policy.
     #[serde(default)]
-    pub ui_resident: crate::ResidentEnabled,
+    pub ui_resident: crate::settings::ResidentEnabled,
     /// Current logical date in the core's system time zone and effective day offset.
-    pub logical_date: crate::LocalDate,
+    pub logical_date: crate::topic::LocalDate,
     /// Active capture-owned timed policies.
-    pub timed_policies: crate::TimedPolicies,
+    pub timed_policies: crate::timed::TimedPolicies,
     /// Absent whenever the core is not tracking a foreground interval.
     pub foreground: Option<ForegroundState>,
     /// Whether foreground recording is active.

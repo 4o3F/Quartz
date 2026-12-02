@@ -4,7 +4,8 @@ use super::{JsonBytes, QUERY_MAX_RESPONSE_BYTES, RunQueryError};
 use crate::store::query::{AnnotationScan, ReadSnapshot};
 use quartz_domain::facts::QueryRange;
 use quartz_protocol::{
-    ANNOTATIONS_MAX_ENTITIES, QueryAnnotationsResponse, QueryVersions, SavedAnnotation,
+    annotations::{ANNOTATIONS_MAX_ENTITIES, QueryAnnotationsResponse, SavedAnnotation},
+    query::QueryVersions,
 };
 
 #[derive(Debug)]

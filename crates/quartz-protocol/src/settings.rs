@@ -1,5 +1,5 @@
 //! Stored UI preferences and their effective presentation values.
-use crate::{HourCycle, LocaleSettings, UiLanguage, Weekday};
+use crate::state::{HourCycle, LocaleSettings, UiLanguage, Weekday};
 use serde::{Deserialize, Serialize};
 
 /// UI catalog preference; auto follows the preferred system languages.
@@ -437,7 +437,7 @@ pub struct SelfregSettings {
     #[serde(default)]
     pub enabled: SelfregEnabled,
     #[serde(default)]
-    pub hotkey_chain: Option<crate::ProtocolObjectId>,
+    pub hotkey_chain: Option<crate::selfreg::ProtocolObjectId>,
     #[serde(default)]
     pub hotkeys: HotkeyBindings,
     #[serde(default)]
@@ -450,7 +450,7 @@ pub struct SelfregUpdate {
         deserialize_with = "present_value",
         skip_serializing_if = "Option::is_none"
     )]
-    pub hotkey_chain: Option<Option<crate::ProtocolObjectId>>,
+    pub hotkey_chain: Option<Option<crate::selfreg::ProtocolObjectId>>,
     #[serde(
         default,
         deserialize_with = "present_value",

@@ -246,7 +246,7 @@ mod tests {
 }
 
 impl Role {
-    pub fn authorize_topic(self, topic: &crate::Topic) -> Result<(), AuthorizeTopicError> {
+    pub fn authorize_topic(self, topic: &crate::topic::Topic) -> Result<(), AuthorizeTopicError> {
         if self == Self::Ui {
             Ok(())
         } else {
@@ -261,5 +261,5 @@ impl Role {
 #[snafu(display("role {role:?} cannot subscribe to {topic}"))]
 pub struct AuthorizeTopicError {
     pub role: Role,
-    pub topic: crate::Topic,
+    pub topic: crate::topic::Topic,
 }

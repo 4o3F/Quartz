@@ -1,6 +1,6 @@
 //! Regional settings for state subscriptions, independent of the UI catalog.
 
-use quartz_protocol::{HourCycle, LocaleSettings, Weekday};
+use quartz_protocol::state::{HourCycle, LocaleSettings, Weekday};
 use windows::{Win32::Globalization, core::PCWSTR};
 
 #[derive(Debug, Clone, Copy)]

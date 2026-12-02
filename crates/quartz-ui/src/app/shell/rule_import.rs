@@ -11,7 +11,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use quartz_protocol::{ErrorKind, RuleSetIdentityField};
+use quartz_protocol::{ErrorKind, rules::RuleSetIdentityField};
 
 use super::{AppShell, InputSyncState, rule_editor::EDITOR_TEXTAREA_HEIGHT};
 use crate::{

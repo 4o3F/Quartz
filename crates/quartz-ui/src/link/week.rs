@@ -1,7 +1,7 @@
 //! Week range summary queries over the existing UI pipe link.
 
 use super::{Link, LoadDataError, QueryProgress};
-use quartz_protocol::{QueryRangeRequest, QueryRangeResponse};
+use quartz_protocol::query::{QueryRangeRequest, QueryRangeResponse};
 use tokio::sync::watch;
 
 impl Link {

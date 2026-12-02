@@ -86,12 +86,12 @@ impl AppShell {
                     Segment {
                         id: "chain-pc",
                         label: self.formatter.text(Msg::SelfregOnComputer),
-                        value: wire::FocusObservability::OnComputer,
+                        value: wire::selfreg::FocusObservability::OnComputer,
                     },
                     Segment {
                         id: "chain-away",
                         label: self.formatter.text(Msg::SelfregOffComputer),
-                        value: wire::FocusObservability::OffComputer,
+                        value: wire::selfreg::FocusObservability::OffComputer,
                     },
                 ],
                 form.observability,

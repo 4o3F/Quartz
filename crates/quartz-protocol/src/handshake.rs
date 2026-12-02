@@ -144,7 +144,7 @@ pub enum HelloRole {
     /// Browser host clients must declare their browser family and profile identity.
     Browser {
         /// Payload carried in the `browser` object.
-        browser: crate::BrowserHello,
+        browser: crate::browser::BrowserHello,
     },
 }
 
@@ -304,9 +304,9 @@ mod tests {
     fn browser_hello_is_required_for_browser_role_and_rejected_for_other_roles() {
         let profile_id = "a286737e-3855-43cb-98ee-c366344372d0";
         for (wire_browser, expected) in [
-            ("chrome", crate::BrowserKind::Chrome),
-            ("edge", crate::BrowserKind::Edge),
-            ("firefox", crate::BrowserKind::Firefox),
+            ("chrome", crate::browser::BrowserKind::Chrome),
+            ("edge", crate::browser::BrowserKind::Edge),
+            ("firefox", crate::browser::BrowserKind::Firefox),
         ] {
             let wire = serde_json::json!({
                 "proto": {"min": 1, "max": 1},
@@ -322,7 +322,7 @@ mod tests {
             assert_eq!(
                 hello.role,
                 HelloRole::Browser {
-                    browser: crate::BrowserHello {
+                    browser: crate::browser::BrowserHello {
                         browser: expected,
                         profile_instance_id: profile_id.parse().expect("uuid"),
                     }

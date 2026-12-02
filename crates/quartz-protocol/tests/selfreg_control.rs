@@ -1,4 +1,4 @@
-use quartz_protocol::{ControlBody, ControlOp, SelfregOpenReview};
+use quartz_protocol::{ControlBody, ControlOp, selfreg::SelfregOpenReview};
 use serde_json::{Value, json};
 
 #[test]

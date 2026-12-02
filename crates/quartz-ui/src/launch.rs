@@ -23,7 +23,7 @@ use gpui_kit::{
     Window, component::ActiveTheme as _, div, px, size,
 };
 use quartz_i18n::{Language, ParseLanguageError};
-use quartz_protocol::{ControlOp, CoreError, StateSnapshot};
+use quartz_protocol::{ControlOp, startup_error::CoreError, state::StateSnapshot};
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle};
 use snafu::{ResultExt as _, Snafu};
 use std::{
@@ -165,7 +165,7 @@ pub(crate) struct LaunchWindow {
     screen: Entity<FailureScreen>,
     activity: RecoveryActivity,
     query_generations: crate::app::QueryGenerations,
-    pending_review: Option<quartz_protocol::SelfregOpenReview>,
+    pending_review: Option<quartz_protocol::selfreg::SelfregOpenReview>,
 }
 impl Render for LaunchWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -311,8 +311,8 @@ impl LaunchWindow {
         cx: &mut Context<Self>,
     ) {
         let language = match snapshot.ui_language {
-            quartz_protocol::UiLanguage::English => Language::English,
-            quartz_protocol::UiLanguage::SimplifiedChinese => Language::SimplifiedChinese,
+            quartz_protocol::state::UiLanguage::English => Language::English,
+            quartz_protocol::state::UiLanguage::SimplifiedChinese => Language::SimplifiedChinese,
         };
         #[cfg(debug_assertions)]
         let language = if self.formatter.language() == Language::PseudoEnglish {
@@ -633,15 +633,14 @@ struct UiSession {
     query_generations: crate::app::QueryGenerations,
 }
 impl UiSession {
-    fn effective_resident(&self) -> quartz_protocol::ResidentEnabled {
+    fn effective_resident(&self) -> quartz_protocol::settings::ResidentEnabled {
         if self.policy == crate::instance::InstancePolicy::CoreError {
-            quartz_protocol::ResidentEnabled::Disabled
+            quartz_protocol::settings::ResidentEnabled::Disabled
         } else {
-            self.snapshot
-                .as_ref()
-                .map_or(quartz_protocol::ResidentEnabled::Enabled, |state| {
-                    state.ui_resident
-                })
+            self.snapshot.as_ref().map_or(
+                quartz_protocol::settings::ResidentEnabled::Enabled,
+                |state| state.ui_resident,
+            )
         }
     }
     fn close_decision(&self) -> WindowCloseDecision {
@@ -846,8 +845,10 @@ impl UiSession {
             LinkEvent::Connection(connection) => self.connection = connection.clone(),
             LinkEvent::State(snapshot) => {
                 let language = match snapshot.ui_language {
-                    quartz_protocol::UiLanguage::English => Language::English,
-                    quartz_protocol::UiLanguage::SimplifiedChinese => Language::SimplifiedChinese,
+                    quartz_protocol::state::UiLanguage::English => Language::English,
+                    quartz_protocol::state::UiLanguage::SimplifiedChinese => {
+                        Language::SimplifiedChinese
+                    }
                 };
                 #[cfg(debug_assertions)]
                 let language = if self.formatter.language() == Language::PseudoEnglish {
@@ -1047,7 +1048,10 @@ mod tests {
         assert_eq!(
             RunOptions::CoreError {
                 language: "en",
-                error: CoreError::new(quartz_protocol::CoreErrorCode::CoreStartFailed, vec![])
+                error: CoreError::new(
+                    quartz_protocol::startup_error::CoreErrorCode::CoreStartFailed,
+                    vec![]
+                )
             }
             .instance_policy(),
             InstancePolicy::CoreError

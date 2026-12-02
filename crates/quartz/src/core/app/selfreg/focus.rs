@@ -61,29 +61,29 @@ fn stale() -> Error {
 fn decode<T: serde::de::DeserializeOwned>(value: &impl serde::Serialize) -> Result<T, Error> {
     serde_json::from_value(serde_json::to_value(value)?).map_err(|_| reject())
 }
-fn object(value: &wire::ProtocolObjectId) -> ObjectId {
+fn object(value: &wire::selfreg::ProtocolObjectId) -> ObjectId {
     value.0.clone().into()
 }
-fn uuid(value: &wire::SelfregRequestUuid) -> RequestId {
+fn uuid(value: &wire::selfreg::SelfregRequestUuid) -> RequestId {
     value.0.clone().into()
 }
 fn duration(value: std::num::NonZeroU64) -> Duration {
     Duration::from_millis(value.get())
 }
-fn task(value: &wire::FocusTaskSpec) -> ctdp::TaskSpec {
+fn task(value: &wire::selfreg::FocusTaskSpec) -> ctdp::TaskSpec {
     match value {
-        wire::FocusTaskSpec::Fixed { duration_ms } => ctdp::TaskSpec::Fixed {
+        wire::selfreg::FocusTaskSpec::Fixed { duration_ms } => ctdp::TaskSpec::Fixed {
             duration: duration(*duration_ms),
         },
-        wire::FocusTaskSpec::Open {} => ctdp::TaskSpec::Open,
+        wire::selfreg::FocusTaskSpec::Open {} => ctdp::TaskSpec::Open,
     }
 }
 fn definition(
-    value: wire::FocusDefinition,
+    value: wire::selfreg::FocusDefinition,
     operation: DefinitionOperation,
 ) -> Result<ctdp::UserAction, Error> {
     Ok(match value {
-        wire::FocusDefinition::Chain { definition: d } => {
+        wire::selfreg::FocusDefinition::Chain { definition: d } => {
             let value = ctdp::ChainDefinition {
                 version: d.version,
                 id: object(&d.id),
@@ -109,15 +109,15 @@ fn definition(
                         .conditions
                         .into_iter()
                         .map(|c| match c {
-                            wire::FocusMonitorCondition::Distraction {} => {
+                            wire::selfreg::FocusMonitorCondition::Distraction {} => {
                                 ctdp::MonitorCondition::Distraction
                             }
-                            wire::FocusMonitorCondition::Locked { after_ms } => {
+                            wire::selfreg::FocusMonitorCondition::Locked { after_ms } => {
                                 ctdp::MonitorCondition::Locked {
                                     after: Duration::from_millis(after_ms),
                                 }
                             }
-                            wire::FocusMonitorCondition::Away { after_ms } => {
+                            wire::selfreg::FocusMonitorCondition::Away { after_ms } => {
                                 ctdp::MonitorCondition::Away {
                                     after: Duration::from_millis(after_ms),
                                 }
@@ -131,7 +131,7 @@ fn definition(
                 DefinitionOperation::Update => ctdp::UserAction::UpdateChain(value),
             }
         }
-        wire::FocusDefinition::Reservation { definition: d } => {
+        wire::selfreg::FocusDefinition::Reservation { definition: d } => {
             let value = ctdp::ReservationDefinition {
                 version: d.version,
                 id: object(&d.id),
@@ -161,10 +161,10 @@ enum DefinitionOperation {
 }
 pub(super) fn active(
     snapshot: &Snapshot,
-    target: &wire::FocusActivityRef,
+    target: &wire::selfreg::FocusActivityRef,
 ) -> Result<ObjectId, Error> {
     match target {
-        wire::FocusActivityRef::Task {
+        wire::selfreg::FocusActivityRef::Task {
             object: id,
             generation,
             session_uuid,
@@ -183,7 +183,7 @@ pub(super) fn active(
             }
             Ok(id)
         }
-        wire::FocusActivityRef::Reservation {
+        wire::selfreg::FocusActivityRef::Reservation {
             object: id,
             generation,
             stage,
@@ -204,7 +204,7 @@ pub(super) fn active(
 }
 fn target(
     connection: &mut diesel::SqliteConnection,
-    value: &wire::FocusSuspectRef,
+    value: &wire::selfreg::FocusSuspectRef,
 ) -> Result<ctdp::JudgmentTarget, Error> {
     let target = storage::suspect_target(
         connection,
@@ -217,7 +217,7 @@ fn target(
     Ok(target)
 }
 pub(crate) fn machine(
-    value: &wire::PrecedentMachineRule,
+    value: &wire::selfreg::PrecedentMachineRule,
     snapshot: &RuleSnapshot,
     generation: u64,
 ) -> Result<Rule, Error> {
@@ -339,7 +339,7 @@ impl Selfreg {
         &self,
         connection: &mut diesel::SqliteConnection,
         registry: &crate::rules::registry::RegistryShell,
-        request: &wire::FocusJudgeAllowRequest,
+        request: &wire::selfreg::FocusJudgeAllowRequest,
         context: &ctdp::Context,
     ) -> Result<(), Error> {
         let token = request.preview_token.as_ref().ok_or_else(reject)?;
@@ -419,21 +419,21 @@ impl Selfreg {
                 return Ok(signal(id, SignalKind::Immediate, Evidence::None));
             }
             WriteRequest::Complete(r) => {
-                if !matches!(r.target, wire::FocusActivityRef::Task { .. }) {
+                if !matches!(r.target, wire::selfreg::FocusActivityRef::Task { .. }) {
                     return Err(reject());
                 }
                 ctdp::UserAction::Complete(active(current, &r.target)?)
             }
             WriteRequest::Abandon(r) => {
-                if !matches!(r.target, wire::FocusActivityRef::Task { .. }) {
+                if !matches!(r.target, wire::selfreg::FocusActivityRef::Task { .. }) {
                     return Err(reject());
                 }
                 ctdp::UserAction::Abandon(active(current, &r.target)?)
             }
             WriteRequest::Report(r) => {
                 let evidence = match r.evidence {
-                    None | Some(wire::SelfregEvidence::None {}) => Evidence::None,
-                    Some(wire::SelfregEvidence::Facts {
+                    None | Some(wire::selfreg::SelfregEvidence::None {}) => Evidence::None,
+                    Some(wire::selfreg::SelfregEvidence::Facts {
                         fact_kind,
                         first,
                         last,
@@ -442,17 +442,19 @@ impl Selfreg {
                             return Err(reject());
                         }
                         match fact_kind {
-                            wire::SelfregFactKind::Foreground => Evidence::FactRange {
+                            wire::selfreg::SelfregFactKind::Foreground => Evidence::FactRange {
                                 first: FactId::new(first),
                                 last: FactId::new(last),
                             },
-                            wire::SelfregFactKind::Availability => Evidence::AvailabilityRange {
-                                first: FactId::new(first),
-                                last: FactId::new(last),
-                            },
+                            wire::selfreg::SelfregFactKind::Availability => {
+                                Evidence::AvailabilityRange {
+                                    first: FactId::new(first),
+                                    last: FactId::new(last),
+                                }
+                            }
                         }
                     }
-                    Some(wire::SelfregEvidence::External { .. }) => return Err(reject()),
+                    Some(wire::selfreg::SelfregEvidence::External { .. }) => return Err(reject()),
                 };
                 return Ok(signal(
                     active(current, &r.target)?,
@@ -466,10 +468,10 @@ impl Selfreg {
             WriteRequest::JudgeAllow(r) => {
                 let target = target(connection, &r.suspect)?;
                 let precedent = match &r.precedent {
-                    wire::PrecedentChoice::Existing { id } => {
+                    wire::selfreg::PrecedentChoice::Existing { id } => {
                         ctdp::PrecedentChoice::Existing(ctdp::PrecedentId::new(id.0.clone().into()))
                     }
-                    wire::PrecedentChoice::New {
+                    wire::selfreg::PrecedentChoice::New {
                         id,
                         text,
                         machine_condition,
@@ -509,7 +511,7 @@ impl Selfreg {
         &mut self,
         store: &mut crate::store::Store,
         registry: &crate::rules::registry::RegistryShell,
-        request: wire::FocusPreviewAllowRequest,
+        request: wire::selfreg::FocusPreviewAllowRequest,
         context: &ctdp::Context,
     ) -> Result<crate::query::selfreg_preview::Input, Error> {
         let current = self.snapshot()?;
@@ -535,7 +537,7 @@ impl Selfreg {
         }
         let rules = registry.snapshots().load();
         let (text, rule) = match &request.precedent {
-            wire::PrecedentChoice::New {
+            wire::selfreg::PrecedentChoice::New {
                 text,
                 machine_condition,
                 ..
@@ -549,7 +551,7 @@ impl Selfreg {
                         .transpose()?,
                 )
             }
-            wire::PrecedentChoice::Existing { id } => {
+            wire::selfreg::PrecedentChoice::Existing { id } => {
                 let records = current
                     .ctdp
                     .precedents(&target.object)
@@ -561,7 +563,7 @@ impl Selfreg {
                 (record.precedent.text.clone(), None)
             }
         };
-        if rule.is_some() && request.scope == wire::PrecedentScope::TextOnly {
+        if rule.is_some() && request.scope == wire::selfreg::PrecedentScope::TextOnly {
             return Err(reject());
         }
         let range = crate::query::input::QueryRange {
@@ -615,8 +617,8 @@ impl Selfreg {
             range,
             windows,
             ready,
-            response: wire::FocusPreviewAllowResponse {
-                token: wire::SelfregPreviewToken(token),
+            response: wire::selfreg::FocusPreviewAllowResponse {
+                token: wire::selfreg::SelfregPreviewToken(token),
                 version: request.expected_version,
                 generation: request.suspect.generation,
                 text,
@@ -638,10 +640,10 @@ impl Selfreg {
     }
 }
 fn binding(
-    version: wire::SelfregVersion,
-    target: &wire::FocusSuspectRef,
-    precedent: &wire::PrecedentChoice,
-    scope: wire::PrecedentScope,
+    version: wire::selfreg::SelfregVersion,
+    target: &wire::selfreg::FocusSuspectRef,
+    precedent: &wire::selfreg::PrecedentChoice,
+    scope: wire::selfreg::PrecedentScope,
 ) -> Result<String, Error> {
     Ok(quartz_domain::text::encode_hex(&Sha256::digest(
         serde_json::to_vec(&(version, target, precedent, scope))?,
@@ -652,18 +654,18 @@ pub(crate) fn response(
     request: &WriteRequest,
     receipt: &super::Receipt,
 ) -> Result<serde_json::Value, wire::ProtocolError> {
-    let wire = wire::SelfregReceipt {
-        request_uuid: wire::SelfregRequestUuid(receipt.request_uuid.clone().into()),
+    let wire = wire::selfreg::SelfregReceipt {
+        request_uuid: wire::selfreg::SelfregRequestUuid(receipt.request_uuid.clone().into()),
         event_ids: receipt
             .event_ids
             .iter()
             .map(|id| {
-                Ok(wire::SelfregEventId(
+                Ok(wire::selfreg::SelfregEventId(
                     (*id).try_into().map_err(crate::ipc::selfreg::internal)?,
                 ))
             })
             .collect::<Result<_, wire::ProtocolError>>()?,
-        state_version: wire::SelfregVersion(
+        state_version: wire::selfreg::SelfregVersion(
             receipt
                 .state_version
                 .try_into()
@@ -671,14 +673,14 @@ pub(crate) fn response(
         ),
     };
     if let WriteRequest::Report(r) = request {
-        let (wire::FocusActivityRef::Task {
+        let (wire::selfreg::FocusActivityRef::Task {
             object, generation, ..
         }
-        | wire::FocusActivityRef::Reservation {
+        | wire::selfreg::FocusActivityRef::Reservation {
             object, generation, ..
         }) = &r.target;
-        return crate::ipc::selfreg::json(wire::FocusReportResponse {
-            suspect: wire::FocusSuspectRefView {
+        return crate::ipc::selfreg::json(wire::selfreg::FocusReportResponse {
+            suspect: wire::selfreg::FocusSuspectRefView {
                 object: object.clone(),
                 generation: *generation,
                 event_id: *wire
@@ -711,7 +713,7 @@ pub(super) fn save_chain_events(
         DefinitionOperation::Create
     };
     let mut actions = vec![definition(
-        wire::FocusDefinition::Chain {
+        wire::selfreg::FocusDefinition::Chain {
             definition: request.chain,
         },
         operation,
@@ -735,7 +737,7 @@ pub(super) fn save_chain_events(
             return Err(reject());
         }
         actions.push(definition(
-            wire::FocusDefinition::Reservation {
+            wire::selfreg::FocusDefinition::Reservation {
                 definition: booking,
             },
             operation,

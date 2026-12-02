@@ -14,8 +14,12 @@ use gpui_kit::{
     px,
 };
 use quartz_protocol::{
-    ErrorKind, LocalDate, PREVIEW_MAX_SAMPLES, RuleKind, RulePreviewSample, RulePreviewStatistics,
-    RuleSetIdentityField, RuleSetSource, RuleView, RulesPreviewResponse,
+    ErrorKind,
+    rules::{
+        PREVIEW_MAX_SAMPLES, RuleKind, RulePreviewSample, RulePreviewStatistics,
+        RuleSetIdentityField, RuleSetSource, RuleView, RulesPreviewResponse,
+    },
+    topic::LocalDate,
 };
 
 use super::{AppShell, InputSyncState};

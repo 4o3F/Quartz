@@ -118,12 +118,12 @@ impl Data {
                         name: "Sensor".to_owned(),
                         protected: Some(vec![7; 32]),
                         generation: 1,
-                        scopes: storage::encode(&wire::ExternalSourceScope {
-                            kinds: vec![wire::ExternalSignalKind::Heartbeat],
+                        scopes: storage::encode(&wire::selfreg::ExternalSourceScope {
+                            kinds: vec![wire::selfreg::ExternalSignalKind::Heartbeat],
                             objects: vec![],
                         })
                         .expect("scopes"),
-                        rate: storage::encode(&wire::ExternalSourceRate {
+                        rate: storage::encode(&wire::selfreg::ExternalSourceRate {
                             max_requests: 10.try_into().expect("rate"),
                             window_seconds: 60.try_into().expect("window"),
                         })
@@ -300,16 +300,17 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
         assert_eq!(body["version"], version);
         bodies.push(body);
     }
-    let chains: wire::FocusChainsResponse =
+    let chains: wire::selfreg::FocusChainsResponse =
         serde_json::from_value(bodies[0].clone()).expect("chains");
     assert_eq!(chains.chains.len(), 1);
     assert!(chains.next.is_some());
-    let state: wire::FocusGetResponse = serde_json::from_value(bodies[1].clone()).expect("state");
+    let state: wire::selfreg::FocusGetResponse =
+        serde_json::from_value(bodies[1].clone()).expect("state");
     assert!(matches!(
         state.state.phase,
-        wire::FocusPhase::Running { .. }
+        wire::selfreg::FocusPhase::Running { .. }
     ));
-    let history: wire::SelfregHistoryResponse =
+    let history: wire::selfreg::SelfregHistoryResponse =
         serde_json::from_value(bodies[2].clone()).expect("history");
     assert_eq!(history.events.len(), 2);
     assert!(history.next.is_some());
@@ -320,7 +321,8 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
         json!({"after":history.next}),
     )
     .await);
-    let next: wire::SelfregHistoryResponse = serde_json::from_value(next).expect("next history");
+    let next: wire::selfreg::SelfregHistoryResponse =
+        serde_json::from_value(next).expect("next history");
     assert!(
         next.events
             .iter()
@@ -331,7 +333,7 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
     assert_eq!(bodies[5]["events"].as_array().expect("history").len(), 3);
     assert_eq!(bodies[6]["policies"][0]["result"], "unknown");
     assert_eq!(bodies[7]["policies"], json!([id(10)]));
-    let sources: wire::SignalSourcesListResponse =
+    let sources: wire::selfreg::SignalSourcesListResponse =
         serde_json::from_value(bodies[8].clone()).expect("sources");
     assert_eq!(sources.sources.len(), 1);
     assert!(!bodies[8].to_string().contains("secret"));
@@ -355,8 +357,8 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
         )
         .await,
         wire::ErrorKind::VersionConflict {
-            expected_version: wire::SelfregVersion(0),
-            current_version: wire::SelfregVersion(version as u64),
+            expected_version: wire::selfreg::SelfregVersion(0),
+            current_version: wire::selfreg::SelfregVersion(version as u64),
         },
     );
     rejected(
@@ -426,7 +428,8 @@ async fn disabled_reads_fail_and_subscription_returns_a_complete_disabled_snapsh
     let wire::Envelope::Event(event) = client.next().await else {
         panic!("snapshot")
     };
-    let snapshot: wire::SelfregSnapshot = serde_json::from_value(event.body).expect("snapshot");
+    let snapshot: wire::selfreg::SelfregSnapshot =
+        serde_json::from_value(event.body).expect("snapshot");
     assert!(!snapshot.enabled);
     assert!(snapshot.focus.is_empty());
     assert!(snapshot.policies.is_empty());
@@ -474,7 +477,7 @@ async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive
     let wire::Envelope::Event(event) = client.next().await else {
         panic!("first snapshot")
     };
-    assert_eq!(event.topic, wire::Topic::Selfreg);
+    assert_eq!(event.topic, wire::topic::Topic::Selfreg);
     let text = event.body.to_string();
     for text_field in [
         "private goal",
@@ -486,7 +489,8 @@ async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive
     ] {
         assert!(!text.contains(text_field));
     }
-    let first: wire::SelfregSnapshot = serde_json::from_value(event.body).expect("snapshot");
+    let first: wire::selfreg::SelfregSnapshot =
+        serde_json::from_value(event.body).expect("snapshot");
     assert_eq!(first.pending_count, 1);
     assert_eq!(first.focus.len(), 2);
     assert_eq!(first.policies.len(), 2);
@@ -497,7 +501,8 @@ async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive
     let wire::Envelope::Event(event) = client.next().await else {
         panic!("updated snapshot")
     };
-    let latest: wire::SelfregSnapshot = serde_json::from_value(event.body).expect("snapshot");
+    let latest: wire::selfreg::SelfregSnapshot =
+        serde_json::from_value(event.body).expect("snapshot");
     assert!(latest.version > first.version);
     assert_eq!(latest.focus.len(), 3);
     let mut reconnected = MemoryClient::connect(connection(port, &status, &database), ui()).await;
@@ -512,7 +517,7 @@ async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive
         panic!("reconnected snapshot")
     };
     assert_eq!(
-        serde_json::from_value::<wire::SelfregSnapshot>(event.body).expect("snapshot"),
+        serde_json::from_value::<wire::selfreg::SelfregSnapshot>(event.body).expect("snapshot"),
         latest
     );
 }
@@ -533,7 +538,7 @@ async fn outbox_coalesces_selfreg_after_250_ms_and_clears_unsubscriptions() {
     frames.next().await.expect("first").expect("frame");
     for version in 1..=20 {
         let mut snapshot = snapshot.clone();
-        snapshot.version = wire::SelfregVersion(version);
+        snapshot.version = wire::selfreg::SelfregVersion(version);
         outbox.handle.selfreg(Arc::new(snapshot));
     }
     tokio::time::advance(Duration::from_millis(249)).await;
@@ -549,7 +554,7 @@ async fn outbox_coalesces_selfreg_after_250_ms_and_clears_unsubscriptions() {
     };
     assert_eq!(event.body["version"], 20);
     outbox.handle.selfreg(Arc::new(snapshot));
-    outbox.handle.unsubscribe(wire::Topic::Selfreg);
+    outbox.handle.unsubscribe(wire::topic::Topic::Selfreg);
     tokio::time::advance(Duration::from_secs(1)).await;
     assert!(
         tokio::time::timeout(Duration::ZERO, frames.next())
@@ -633,7 +638,8 @@ async fn publication_busy_retries_the_latest_snapshot_without_disconnecting() {
     let wire::Envelope::Event(event) = client.next().await else {
         panic!("latest snapshot")
     };
-    let snapshot: wire::SelfregSnapshot = serde_json::from_value(event.body).expect("snapshot");
+    let snapshot: wire::selfreg::SelfregSnapshot =
+        serde_json::from_value(event.body).expect("snapshot");
     assert_eq!(snapshot.focus.len(), 3);
 }
 
@@ -701,7 +707,7 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
     let mut seen = Vec::new();
     let mut pages = 0;
     loop {
-        let body = ReadRequest::Chains(wire::FocusChainsRequest {
+        let body = ReadRequest::Chains(wire::selfreg::FocusChainsRequest {
             after: after.clone(),
             limit: None,
             archived: None,
@@ -709,12 +715,12 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
         .execute(&mut data.store, Some(snapshot.clone()), &context())
         .expect("page");
         assert!(serde_json::to_vec(&body).expect("encoded page").len() <= 768 * 1024);
-        let page: wire::FocusChainsResponse = serde_json::from_value(body).expect("page");
+        let page: wire::selfreg::FocusChainsResponse = serde_json::from_value(body).expect("page");
         assert!(!page.chains.is_empty());
         for chain in page.chains {
             assert_eq!(chain.precedents.len(), 131);
             let object = view::definition_id(&chain.definition).clone();
-            let body = ReadRequest::Get(wire::FocusGetRequest {
+            let body = ReadRequest::Get(wire::selfreg::FocusGetRequest {
                 object: object.clone(),
             })
             .execute(&mut data.store, Some(snapshot.clone()), &context())
@@ -734,7 +740,7 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
         seen,
         (1..=4)
             .map(|n| id(n).to_string().parse().expect("wire id"))
-            .collect::<Vec<wire::ProtocolObjectId>>()
+            .collect::<Vec<wire::selfreg::ProtocolObjectId>>()
     );
 }
 
@@ -743,8 +749,8 @@ fn pending_reads_supply_task_minute_and_grace_without_writing_storage() {
     let mut data = Data::new();
     data.ctdp(ctdp::UserAction::Abandon(id(1)));
     data.forbid_writes();
-    let response: wire::FocusGetResponse = serde_json::from_value(
-        data.read(ReadRequest::Get(wire::FocusGetRequest {
+    let response: wire::selfreg::FocusGetResponse = serde_json::from_value(
+        data.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
             object: id(1).to_string().parse().expect("object"),
         }))
         .expect("pending read"),

@@ -30,9 +30,11 @@ pub use details::{
 };
 pub use progress::QueryProgress;
 use quartz_pipe::CallCoreError;
-use quartz_protocol::{ControlOp, CoreVersion, DayChanged, InstanceId, StateSnapshot};
+use quartz_protocol::{
+    ControlOp, CoreVersion, InstanceId, query::DayChanged, state::StateSnapshot,
+};
 #[cfg(windows)]
-use quartz_protocol::{CoreRequest, JsonValue, Op, Topic};
+use quartz_protocol::{JsonValue, Op, client_request::CoreRequest, topic::Topic};
 #[cfg(windows)]
 use snafu::ResultExt;
 use snafu::Snafu;
@@ -71,9 +73,9 @@ pub enum LinkEvent {
         generation: DetailGeneration,
         result: Result<DetailData, LoadDataError>,
     },
-    Selfreg(quartz_protocol::SelfregSnapshot),
+    Selfreg(quartz_protocol::selfreg::SelfregSnapshot),
     SelfregConflict,
-    OpenReview(quartz_protocol::SelfregOpenReview),
+    OpenReview(quartz_protocol::selfreg::SelfregOpenReview),
     State(StateSnapshot),
     Day(DayChanged),
     Control(ControlOp),

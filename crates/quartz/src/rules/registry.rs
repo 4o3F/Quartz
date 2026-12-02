@@ -311,7 +311,7 @@ impl RegistryShell {
     fn check_text_budget(writes: &[RuleSetWrite]) -> Result<(), RunRegistryCommandError> {
         for write in writes {
             if let RuleSetWrite::CommitVersion(update) = write
-                && update.set.canonical_text().len() > quartz_protocol::MAX_RULE_TEXT_BYTES
+                && update.set.canonical_text().len() > quartz_protocol::rules::MAX_RULE_TEXT_BYTES
             {
                 return Err(RunRegistryCommandError::TextTooLarge);
             }

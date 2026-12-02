@@ -637,7 +637,10 @@ fn startup_failure_preserves_versions_and_backup_through_the_ui_report() {
         directory: directory.clone(),
     }
     .report();
-    assert_eq!(report.code, quartz_protocol::CoreErrorCode::MigrationFailed);
+    assert_eq!(
+        report.code,
+        quartz_protocol::startup_error::CoreErrorCode::MigrationFailed
+    );
     assert_eq!(report.diagnostics.migration_from.as_deref(), Some("14"));
     assert_eq!(report.diagnostics.migration_to.as_deref(), Some("15"));
     assert_eq!(report.backup_paths, vec![backup]);

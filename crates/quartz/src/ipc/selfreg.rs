@@ -17,15 +17,15 @@ use tokio::sync::oneshot;
 
 #[derive(Debug)]
 pub(crate) enum ReadRequest {
-    Chains(wire::FocusChainsRequest),
-    Get(wire::FocusGetRequest),
-    FocusHistory(wire::FocusHistoryRequest),
-    Library(wire::PolicyLibraryRequest),
-    Tree(wire::PolicyTreeRequest),
-    PolicyHistory(wire::PolicyHistoryRequest),
-    Review(wire::PolicyReviewRequest),
-    Preview(wire::PolicyPreviewExtinguishRequest),
-    Sources(wire::SignalSourcesListRequest),
+    Chains(wire::selfreg::FocusChainsRequest),
+    Get(wire::selfreg::FocusGetRequest),
+    FocusHistory(wire::selfreg::FocusHistoryRequest),
+    Library(wire::selfreg::PolicyLibraryRequest),
+    Tree(wire::selfreg::PolicyTreeRequest),
+    PolicyHistory(wire::selfreg::PolicyHistoryRequest),
+    Review(wire::selfreg::PolicyReviewRequest),
+    Preview(wire::selfreg::PolicyPreviewExtinguishRequest),
+    Sources(wire::selfreg::SignalSourcesListRequest),
     Snapshot(wire::InstanceId),
 }
 pub(crate) type Reply = oneshot::Receiver<Result<Value, wire::ProtocolError>>;
@@ -51,10 +51,10 @@ pub(crate) fn read_snapshot(
     snapshot: Option<&Snapshot>,
     context: &ctdp::Context,
     instance_id: wire::InstanceId,
-) -> Result<wire::SelfregSnapshot, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregSnapshot, wire::ProtocolError> {
     let mut summary = view::summary(snapshot, context, instance_id)?;
     if snapshot.is_none() {
-        summary.version = wire::SelfregVersion(
+        summary.version = wire::selfreg::SelfregVersion(
             store
                 .with_selfreg_writer(storage::last_event_id)
                 .map_err(internal)?
@@ -94,7 +94,7 @@ impl ReadRequest {
         let version = view::version(&snapshot)?;
         match self {
             Self::Chains(request) => json(view::chains(store, &snapshot, request)?),
-            Self::Get(request) => json(wire::FocusGetResponse {
+            Self::Get(request) => json(wire::selfreg::FocusGetResponse {
                 state: view::focus(
                     store,
                     &snapshot,
@@ -138,19 +138,19 @@ impl ReadRequest {
                 } else {
                     None
                 };
-                json(wire::PolicyLibraryResponse {
+                json(wire::selfreg::PolicyLibraryResponse {
                     policies,
                     next,
                     version,
                 })
             }
-            Self::Tree(_) => json(wire::PolicyTreeResponse {
+            Self::Tree(_) => json(wire::selfreg::PolicyTreeResponse {
                 nodes: snapshot
                     .rsip
                     .tree()
                     .into_iter()
                     .map(|row| {
-                        Ok(wire::PolicyTreeRow {
+                        Ok(wire::selfreg::PolicyTreeRow {
                             policy: view::policy(&snapshot.rsip, row.policy)?,
                             depth: row.depth.try_into().map_err(internal)?,
                         })
@@ -168,19 +168,19 @@ impl ReadRequest {
             }),
             Self::Review(request) => {
                 let day = view::parse_day(request.logical_day)?;
-                let mut policies: Vec<wire::PolicyReviewEntry> = snapshot
+                let mut policies: Vec<wire::selfreg::PolicyReviewEntry> = snapshot
                     .rsip
                     .settlements_on(&day)
                     .map_err(bad)?
                     .into_iter()
                     .map(|entry| {
-                        Ok(wire::PolicyReviewEntry {
+                        Ok(wire::selfreg::PolicyReviewEntry {
                             strength_reset: snapshot
                                 .rsip
                                 .strength_reset_on(&entry.policy.definition.id, &day.date),
                             policy: view::policy(&snapshot.rsip, entry.policy)?,
                             result: if !snapshot.operable(&entry.policy.definition.id) {
-                                wire::PolicyCheckResult::Unknown
+                                wire::selfreg::PolicyCheckResult::Unknown
                             } else {
                                 view::result(entry.result)
                             },
@@ -203,15 +203,15 @@ impl ReadRequest {
                     if !policies.iter().any(|entry| {
                         entry.policy.definition.id.to_string() == policy.definition.id.as_str()
                     }) {
-                        policies.push(wire::PolicyReviewEntry {
+                        policies.push(wire::selfreg::PolicyReviewEntry {
                             strength_reset: false,
                             policy: view::policy(&snapshot.rsip, policy)?,
-                            result: wire::PolicyCheckResult::Unknown,
+                            result: wire::selfreg::PolicyCheckResult::Unknown,
                             suggestions: Vec::new(),
                         });
                     }
                 }
-                json(wire::PolicyReviewResponse {
+                json(wire::selfreg::PolicyReviewResponse {
                     logical_day: view::policy_day(&day)?,
                     policies,
                     version,

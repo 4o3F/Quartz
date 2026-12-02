@@ -26,12 +26,12 @@ fn input(
         },
         windows,
         ready: Arc::new(AtomicBool::new(false)),
-        response: wire::FocusPreviewAllowResponse {
-            token: wire::SelfregPreviewToken("token".to_owned()),
-            version: wire::SelfregVersion(1),
-            generation: wire::ChainGeneration(0),
+        response: wire::selfreg::FocusPreviewAllowResponse {
+            token: wire::selfreg::SelfregPreviewToken("token".to_owned()),
+            version: wire::selfreg::SelfregVersion(1),
+            generation: wire::selfreg::ChainGeneration(0),
             text: "Allowed".to_owned(),
-            scope: wire::PrecedentScope::Application,
+            scope: wire::selfreg::PrecedentScope::Application,
             days: 30,
             matched_duration_ms: 0,
             capped_duration_ms: 0,
@@ -47,7 +47,7 @@ fn input(
         },
     }
 }
-fn run(fixture: &mut QueryFixture, input: Input) -> wire::FocusPreviewAllowResponse {
+fn run(fixture: &mut QueryFixture, input: Input) -> wire::selfreg::FocusPreviewAllowResponse {
     let mut reader = fixture.store.take_query_reader();
     let mut job = Job::start(&mut reader, input).expect("start");
     let mut steps = 0;
@@ -118,12 +118,10 @@ fn preview_clips_to_task_windows_and_never_returns_titles() {
             .expect("response")
             .contains("private title fixture")
     );
-    assert!(
-        response
-            .samples
-            .iter()
-            .all(|sample| matches!(sample.evidence, wire::SelfregEvidenceView::Facts { .. }))
-    );
+    assert!(response.samples.iter().all(|sample| matches!(
+        sample.evidence,
+        wire::selfreg::SelfregEvidenceView::Facts { .. }
+    )));
 }
 #[test]
 fn domain_conditions_use_linked_web_pieces_and_mark_unmentioned_applications() {
@@ -190,7 +188,7 @@ fn domain_conditions_use_linked_web_pieces_and_mark_unmentioned_applications() {
     assert!(!response.domain_summaries[0].explicitly_mentioned);
     fixture.annotate(
         1,
-        wire::AnnotationKind::CategoryOverride,
+        wire::annotations::AnnotationKind::CategoryOverride,
         200,
         400,
         Some(wire::BuiltinCategory::Entertainment),

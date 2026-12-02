@@ -98,7 +98,7 @@ pub struct BrowserStream {
     /// Registered stream identity.
     pub browser_stream: BrowserStreamId,
     /// Browser family for this stream.
-    pub browser: crate::BrowserKind,
+    pub browser: crate::browser::BrowserKind,
 }
 
 /// Immutable status published by the main thread, without a database read.

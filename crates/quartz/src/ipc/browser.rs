@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use quartz_domain::capture::Timestamp;
 use quartz_protocol::{
-    BrowserKind, BrowserStateRequest, BrowserStream, BrowserStreamId, ProtocolError, Uuid,
+    ProtocolError, Uuid,
+    browser::{BrowserKind, BrowserStateRequest},
+    status::{BrowserStream, BrowserStreamId},
 };
 
 use crate::store::browser::BrowserStreamRowId;

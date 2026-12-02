@@ -1,7 +1,7 @@
 //! Stable CLI status output over the shared pipe client.
 
 use quartz_pipe::{CallCoreError, CoreClient};
-use quartz_protocol::CoreStatusResponse;
+use quartz_protocol::status::CoreStatusResponse;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 pub(crate) fn print_status<T: AsyncRead + AsyncWrite + Unpin>(

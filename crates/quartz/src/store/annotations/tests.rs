@@ -4,7 +4,10 @@ use crate::{
     store::versions::{UtcDay, VersionSource},
 };
 use quartz_domain::capture::limits::UTC_DAY_MS;
-use quartz_protocol::{BuiltinCategory, CreateAnnotation, UpdateAnnotation};
+use quartz_protocol::{
+    BuiltinCategory,
+    annotations::{CreateAnnotation, UpdateAnnotation},
+};
 
 struct Fixture {
     store: Store,

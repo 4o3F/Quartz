@@ -4,8 +4,11 @@ use crate::core::app::{
 };
 use quartz_domain::selfreg::{ctdp::DefinitionStatus, signal::RequestId};
 use quartz_protocol::{
-    HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult, ProtocolObjectId,
-    SelfregEnabled, SelfregSettings,
+    selfreg::ProtocolObjectId,
+    settings::{
+        HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult, SelfregEnabled,
+        SelfregSettings,
+    },
 };
 use std::collections::BTreeMap;
 use windows::Win32::{

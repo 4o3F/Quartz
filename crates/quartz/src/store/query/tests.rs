@@ -1,13 +1,13 @@
 use super::*;
 use crate::query::{QueryJob, QueryRequest, QueryResponse, RunQueryError};
 use quartz_domain::calendar::DayStartOffset;
-use quartz_protocol::{Activity, ErrorKind, MAX_FRAME_LEN};
+use quartz_protocol::{ErrorKind, MAX_FRAME_LEN, query::Activity};
 use test_support::{FIXTURE_DATE, QueryFixture};
 
 fn collect_timeline(
     fixture: &mut QueryFixture,
     request: QueryRequest,
-) -> Vec<quartz_protocol::TimelineSegment> {
+) -> Vec<quartz_protocol::query::TimelineSegment> {
     let response = fixture.run(request).expect("timeline response");
     assert!(
         serde_json::to_vec(&response)
@@ -24,7 +24,7 @@ fn collect_timeline(
 fn unpaged_timeline(
     fixture: &mut QueryFixture,
     request: &QueryRequest,
-) -> Vec<quartz_protocol::TimelineSegment> {
+) -> Vec<quartz_protocol::query::TimelineSegment> {
     let QueryRequest::Timeline(request) = request else {
         panic!("timeline request")
     };
@@ -70,7 +70,7 @@ fn unpaged_timeline(
     };
     let mut segments = projection.into_segments();
     let mut references = crate::query::documents::PageDocumentReferences::new(
-        quartz_protocol::ReferenceRange {
+        quartz_protocol::query::ReferenceRange {
             start_utc_ms: range.start,
             end_utc_ms: range.end,
         },
@@ -142,9 +142,12 @@ fn day_and_timeline_match_pipeline_and_enforce_caps_with_truncated_flag() {
     assert_eq!(day.metrics.active_ms, 600_000);
     assert_eq!(
         day.applications.len(),
-        quartz_protocol::DAY_MAX_APPLICATIONS
+        quartz_protocol::query::DAY_MAX_APPLICATIONS
     );
-    assert_eq!(day.documents.len(), quartz_protocol::DAY_MAX_DOCUMENTS);
+    assert_eq!(
+        day.documents.len(),
+        quartz_protocol::query::DAY_MAX_DOCUMENTS
+    );
     assert!(day.truncated);
     assert!(
         day.applications
@@ -247,7 +250,7 @@ fn batched_reads_keep_row_id_ties_at_the_same_timestamp() {
     assert_eq!(day.applications.len(), 1);
     assert_eq!(
         day.applications[0].app.id,
-        quartz_protocol::ApplicationId(600)
+        quartz_protocol::query::ApplicationId(600)
     );
     assert_eq!(day.metrics.active_ms, 1000);
 }
@@ -259,7 +262,10 @@ fn builtin_classification_upgrade_preserves_user_sets_and_retains_inflight_snaps
         capture::UtcInstant,
         rules::{self, ParseContext, RuleOrigin, RuleSet, registry::RegistryCommand},
     };
-    use quartz_protocol::{BuiltinCategory, CategoryRef, CategorySource};
+    use quartz_protocol::{
+        BuiltinCategory,
+        query::{CategoryRef, CategorySource},
+    };
     let mut fixture = QueryFixture::new(300);
     diesel::update(applications::table.filter(applications::id.eq(1_i64)))
         .set(applications::exe_name.eq("code.exe"))
@@ -384,7 +390,7 @@ fn missing_or_archived_category_returns_unclassified_without_trying_a_later_rule
             &mut reader,
             fixture.request_timeline(),
             shell.snapshots().load(),
-            || Ok(quartz_protocol::Weekday::Monday),
+            || Ok(quartz_protocol::state::Weekday::Monday),
         )
         .expect("query");
         let completed = job.run_measured().expect("run");
@@ -393,11 +399,11 @@ fn missing_or_archived_category_returns_unclassified_without_trying_a_later_rule
         };
         assert_eq!(
             response.segments[0].category,
-            quartz_protocol::CategoryRef::Unclassified
+            quartz_protocol::query::CategoryRef::Unclassified
         );
         assert_eq!(
             response.segments[0].category_source,
-            quartz_protocol::CategorySource::Unclassified
+            quartz_protocol::query::CategorySource::Unclassified
         );
         fixture.store.return_query_reader(completed.reader);
     }
@@ -438,7 +444,8 @@ fn user_category_uuid_and_metadata_are_returned_by_the_query() {
     else {
         panic!("timeline");
     };
-    let quartz_protocol::CategoryRef::Classified { category } = &response.segments[0].category
+    let quartz_protocol::query::CategoryRef::Classified { category } =
+        &response.segments[0].category
     else {
         panic!("user category");
     };
@@ -528,7 +535,11 @@ fn store_read_projects_private_fields_before_returning_foreground_facts() {
 
 #[test]
 fn annotations_drive_day_metrics_hour_stacks_and_timeline_from_one_snapshot() {
-    use quartz_protocol::{AnnotationKind, BuiltinCategory, CategoryRef, CategorySource};
+    use quartz_protocol::{
+        BuiltinCategory,
+        annotations::AnnotationKind,
+        query::{CategoryRef, CategorySource},
+    };
     let mut fixture = QueryFixture::new(4);
     fixture.mask_idle(1000, 3000);
     fixture.annotate(
@@ -609,7 +620,7 @@ fn annotations_drive_day_metrics_hour_stacks_and_timeline_from_one_snapshot() {
 
 #[test]
 fn pending_away_subtracts_partial_coverage_and_includes_fifteen_minute_idle() {
-    use quartz_protocol::{AnnotationKind, QueryPendingAwayRequest};
+    use quartz_protocol::{annotations::AnnotationKind, query::QueryPendingAwayRequest};
     const MINUTE_MS: i64 = 60_000;
     let mut fixture = QueryFixture::new(1);
     fixture.mask_idle(0, 20 * MINUTE_MS);
@@ -667,17 +678,17 @@ fn pending_away_subtracts_partial_coverage_and_includes_fifteen_minute_idle() {
     assert_eq!(
         away.ranges,
         vec![
-            quartz_protocol::PendingAway {
+            quartz_protocol::query::PendingAway {
                 start_utc_ms: fixture.start,
                 end_utc_ms: fixture.start + 20 * MINUTE_MS,
                 duration_ms: 20 * MINUTE_MS
             },
-            quartz_protocol::PendingAway {
+            quartz_protocol::query::PendingAway {
                 start_utc_ms: fixture.start + 70 * MINUTE_MS,
                 end_utc_ms: fixture.start + 100 * MINUTE_MS,
                 duration_ms: 30 * MINUTE_MS
             },
-            quartz_protocol::PendingAway {
+            quartz_protocol::query::PendingAway {
                 start_utc_ms: fixture.start + 150 * MINUTE_MS,
                 end_utc_ms: fixture.start + 165 * MINUTE_MS,
                 duration_ms: 15 * MINUTE_MS
@@ -688,7 +699,7 @@ fn pending_away_subtracts_partial_coverage_and_includes_fifteen_minute_idle() {
 
 #[test]
 fn annotation_scan_pages_by_start_and_id_and_reads_full_intersections() {
-    use quartz_protocol::AnnotationKind;
+    use quartz_protocol::annotations::AnnotationKind;
     let mut fixture = QueryFixture::new(1);
     for id in 1..=u32::try_from(READ_BATCH_ROWS + 1).expect("batch count") {
         fixture.annotate(id, AnnotationKind::Note, -1000, 2000, None);
@@ -728,7 +739,7 @@ fn annotations_written_after_query_start_do_not_enter_the_pinned_snapshot() {
     let mut job = fixture.start(request.clone());
     fixture.annotate(
         1,
-        quartz_protocol::AnnotationKind::OfflineActivity,
+        quartz_protocol::annotations::AnnotationKind::OfflineActivity,
         1000,
         2000,
         Some(quartz_protocol::BuiltinCategory::Learning),
@@ -754,7 +765,7 @@ fn annotations_written_after_query_start_do_not_enter_the_pinned_snapshot() {
 
 #[test]
 fn facts_pages_reassemble_dump_range_with_after_cursor_and_limit() {
-    use quartz_protocol::{FACTS_DEFAULT_LIMIT, FACTS_MAX_LIMIT, QueryFactsRequest};
+    use quartz_protocol::query::{FACTS_DEFAULT_LIMIT, FACTS_MAX_LIMIT, QueryFactsRequest};
     let mut fixture = QueryFixture::new(1200);
     fixture.collapse_foreground_times();
     fixture.open_last_fact(5000);
@@ -820,8 +831,8 @@ fn facts_pages_reassemble_dump_range_with_after_cursor_and_limit() {
     }
 }
 
-fn segment_request(fixture: &QueryFixture) -> quartz_protocol::QuerySegmentDetailRequest {
-    quartz_protocol::QuerySegmentDetailRequest {
+fn segment_request(fixture: &QueryFixture) -> quartz_protocol::query::QuerySegmentDetailRequest {
+    quartz_protocol::query::QuerySegmentDetailRequest {
         start_utc_ms: fixture.start,
         end_utc_ms: fixture.start + fixture.count * 1000,
         app: None,
@@ -830,8 +841,8 @@ fn segment_request(fixture: &QueryFixture) -> quartz_protocol::QuerySegmentDetai
 }
 fn segment_page(
     fixture: &mut QueryFixture,
-    request: quartz_protocol::QuerySegmentDetailRequest,
-) -> quartz_protocol::QuerySegmentDetailResponse {
+    request: quartz_protocol::query::QuerySegmentDetailRequest,
+) -> quartz_protocol::query::QuerySegmentDetailResponse {
     let QueryResponse::SegmentDetail(page) = fixture
         .run(QueryRequest::SegmentDetail(request))
         .expect("segment detail")
@@ -840,19 +851,19 @@ fn segment_page(
     };
     page
 }
-fn entity_request(id: i64) -> quartz_protocol::QueryEntityDetailRequest {
-    quartz_protocol::QueryEntityDetailRequest {
+fn entity_request(id: i64) -> quartz_protocol::query::QueryEntityDetailRequest {
+    quartz_protocol::query::QueryEntityDetailRequest {
         reference_range: None,
-        entity: quartz_protocol::DetailEntity::App {
-            id: quartz_protocol::ApplicationId(id),
+        entity: quartz_protocol::query::DetailEntity::App {
+            id: quartz_protocol::query::ApplicationId(id),
         },
         local_date: FIXTURE_DATE.parse().expect("date"),
     }
 }
 fn entity_page(
     fixture: &mut QueryFixture,
-    request: quartz_protocol::QueryEntityDetailRequest,
-) -> quartz_protocol::QueryEntityDetailResponse {
+    request: quartz_protocol::query::QueryEntityDetailRequest,
+) -> quartz_protocol::query::QueryEntityDetailResponse {
     let QueryResponse::EntityDetail(page) = fixture
         .run(QueryRequest::EntityDetail(request))
         .expect("entity detail")
@@ -894,8 +905,9 @@ fn segment_detail_unmerges_clips_filters_and_preserves_capture_privacy() {
         panic!("timeline")
     };
     timeline.end_utc_ms = fixture.start + 3000;
-    timeline.ms_per_pixel =
-        quartz_protocol::MillisecondsPerPixel(std::num::NonZeroU64::new(4000).expect("pixel"));
+    timeline.ms_per_pixel = quartz_protocol::query::MillisecondsPerPixel(
+        std::num::NonZeroU64::new(4000).expect("pixel"),
+    );
     let QueryResponse::Timeline(merged) = fixture
         .run(QueryRequest::Timeline(timeline))
         .expect("merged block")
@@ -921,15 +933,15 @@ fn segment_detail_unmerges_clips_filters_and_preserves_capture_privacy() {
         .set(intervals::window_instance_id.eq(Some(2_i64)))
         .execute(&mut fixture.store.writer)
         .expect("second lane");
-    request.app = Some(quartz_protocol::ApplicationId(1));
-    request.window_instance = Some(quartz_protocol::WindowInstanceRef::from_stored_id(
+    request.app = Some(quartz_protocol::query::ApplicationId(1));
+    request.window_instance = Some(quartz_protocol::query::WindowInstanceRef::from_stored_id(
         quartz_protocol::facts::WindowInstanceId(1),
     ));
     assert_eq!(
         segment_page(&mut fixture, request.clone()).intervals.len(),
         2
     );
-    request.app = Some(quartz_protocol::ApplicationId(2));
+    request.app = Some(quartz_protocol::query::ApplicationId(2));
     assert!(
         segment_page(&mut fixture, request.clone())
             .intervals
@@ -969,7 +981,8 @@ fn segment_detail_returns_single_response_and_bounds_ranges() {
             .iter()
             .all(|interval| interval.document_ref.is_some())
     );
-    request.end_utc_ms = request.start_utc_ms + quartz_protocol::SEGMENT_DETAIL_MAX_SPAN_MS + 1;
+    request.end_utc_ms =
+        request.start_utc_ms + quartz_protocol::query::SEGMENT_DETAIL_MAX_SPAN_MS + 1;
     assert_eq!(
         fixture
             .run(QueryRequest::SegmentDetail(request.clone()))
@@ -998,7 +1011,7 @@ fn entity_detail_aggregates_app_activity_rules_titles_and_unknown_apps() {
     let page = entity_page(&mut fixture, request.clone());
     let daily = &page.daily;
     let titles = &page.titles;
-    assert_eq!(daily.len(), quartz_protocol::ENTITY_DETAIL_DAYS);
+    assert_eq!(daily.len(), quartz_protocol::query::ENTITY_DETAIL_DAYS);
     assert_eq!(daily.last().expect("last day").active_ms, 600);
     assert_eq!(
         daily.last().expect("last day").local_date,
@@ -1016,7 +1029,10 @@ fn entity_detail_aggregates_app_activity_rules_titles_and_unknown_apps() {
     );
     assert!(page.rules[0].label.is_some() || page.rules[0].label_key.is_some());
     let unknown = entity_page(&mut fixture, entity_request(i64::MAX));
-    assert_eq!(unknown.daily.len(), quartz_protocol::ENTITY_DETAIL_DAYS);
+    assert_eq!(
+        unknown.daily.len(),
+        quartz_protocol::query::ENTITY_DETAIL_DAYS
+    );
     assert!(unknown.daily.iter().all(|day| day.active_ms == 0));
     assert!(unknown.titles.is_empty() && unknown.rules.is_empty());
     for level in [
@@ -1098,10 +1114,13 @@ pattern='\A(?P<document>detail)-title-[0-9]+\z'
     assert_eq!(detail.extraction.len(), 1);
     assert_eq!(detail.daily.last().expect("selected day").active_ms, 24_000);
     let app_detail = entity_page(&mut fixture, entity_request(1));
-    assert_eq!(app_detail.daily.len(), quartz_protocol::ENTITY_DETAIL_DAYS);
+    assert_eq!(
+        app_detail.daily.len(),
+        quartz_protocol::query::ENTITY_DETAIL_DAYS
+    );
     assert_eq!(
         app_detail.titles.len(),
-        quartz_protocol::ENTITY_DETAIL_TOP_TITLES
+        quartz_protocol::query::ENTITY_DETAIL_TOP_TITLES
     );
     assert_eq!(app_detail.rules.len(), 24);
     assert!(
@@ -1176,11 +1195,11 @@ fn stored_window_class_classifies_closed_and_open_facts_with_hidden_titles() {
         assert_eq!(foreground.len(), 2);
         assert!(matches!(
             foreground[0].category,
-            quartz_protocol::CategoryRef::Classified { .. }
+            quartz_protocol::query::CategoryRef::Classified { .. }
         ));
         assert_eq!(
             foreground[1].category,
-            quartz_protocol::CategoryRef::Unclassified
+            quartz_protocol::query::CategoryRef::Unclassified
         );
         assert_eq!(
             foreground
@@ -1194,10 +1213,10 @@ fn stored_window_class_classifies_closed_and_open_facts_with_hidden_titles() {
 
 #[derive(Debug)]
 struct DocumentRanking {
-    applications: Vec<quartz_protocol::ApplicationRank>,
-    documents: Vec<quartz_protocol::DocumentRank>,
-    reference_range: quartz_protocol::ReferenceRange,
-    versions: quartz_protocol::QueryVersions,
+    applications: Vec<quartz_protocol::query::ApplicationRank>,
+    documents: Vec<quartz_protocol::query::DocumentRank>,
+    reference_range: quartz_protocol::query::ReferenceRange,
+    versions: quartz_protocol::query::QueryVersions,
 }
 impl QueryFixture {
     fn document_ranking(&mut self) -> DocumentRanking {
@@ -1215,8 +1234,8 @@ impl QueryFixture {
     }
     fn document_detail(
         &mut self,
-        request: quartz_protocol::QueryEntityDetailRequest,
-    ) -> quartz_protocol::QueryEntityDetailResponse {
+        request: quartz_protocol::query::QueryEntityDetailRequest,
+    ) -> quartz_protocol::query::QueryEntityDetailResponse {
         let result = entity_page(self, request);
         assert!(serde_json::to_vec(&result).expect("detail JSON").len() <= MAX_FRAME_LEN);
         result
@@ -1266,9 +1285,9 @@ impl QueryFixture {
     }
 }
 impl DocumentRanking {
-    fn detail_request(&self, index: usize) -> quartz_protocol::QueryEntityDetailRequest {
-        quartz_protocol::QueryEntityDetailRequest {
-            entity: quartz_protocol::DetailEntity::Document {
+    fn detail_request(&self, index: usize) -> quartz_protocol::query::QueryEntityDetailRequest {
+        quartz_protocol::query::QueryEntityDetailRequest {
+            entity: quartz_protocol::query::DetailEntity::Document {
                 document_ref: self.documents[index].document_ref.clone(),
             },
             local_date: FIXTURE_DATE.parse().expect("date"),
@@ -1382,11 +1401,11 @@ pattern='\A(?P<document>[^|]+)(?:\|(?P<project>[^|]*))?(?:\|(?P<profile>[^|]*))?
             .collect::<Vec<_>>(),
         vec![None, Some(""), Some("Work")]
     );
-    let date: quartz_protocol::LocalDate = FIXTURE_DATE.parse().expect("date");
+    let date: quartz_protocol::topic::LocalDate = FIXTURE_DATE.parse().expect("date");
     let first = date
         .checked_sub(
             jiff::Span::new()
-                .days(i64::try_from(quartz_protocol::ENTITY_DETAIL_DAYS - 1).expect("days")),
+                .days(i64::try_from(quartz_protocol::query::ENTITY_DETAIL_DAYS - 1).expect("days")),
         )
         .expect("first day");
     let start = crate::query::calendar::DayCalendar::new(first, DayStartOffset::MIDNIGHT)
@@ -1466,11 +1485,11 @@ fn document_reference_rejects_tampering_missing_or_short_ranges_and_changed_inpu
     let request = ranking.detail_request(0);
     for reference_range in [
         None,
-        Some(quartz_protocol::ReferenceRange {
+        Some(quartz_protocol::query::ReferenceRange {
             start_utc_ms: fixture.start,
             end_utc_ms: ranking.reference_range.end_utc_ms,
         }),
-        Some(quartz_protocol::ReferenceRange {
+        Some(quartz_protocol::query::ReferenceRange {
             start_utc_ms: ranking.reference_range.start_utc_ms - 1,
             ..ranking.reference_range
         }),
@@ -1486,10 +1505,11 @@ fn document_reference_rejects_tampering_missing_or_short_ranges_and_changed_inpu
         );
     }
     let mut tampered = request.clone();
-    let quartz_protocol::DetailEntity::Document { document_ref } = &mut tampered.entity else {
+    let quartz_protocol::query::DetailEntity::Document { document_ref } = &mut tampered.entity
+    else {
         panic!("document")
     };
-    *document_ref = quartz_protocol::DocumentRef::from_encoded(
+    *document_ref = quartz_protocol::query::DocumentRef::from_encoded(
         document_ref
             .as_str()
             .replace("private title fixture", "changed title"),
@@ -1570,7 +1590,7 @@ fn document_detail_collects_clean_dirty_and_fallback_titles_and_final_rules() {
     fixture.mask_idle(1000, 2000);
     fixture.annotate(
         1,
-        quartz_protocol::AnnotationKind::ActiveOverride,
+        quartz_protocol::annotations::AnnotationKind::ActiveOverride,
         1000,
         2000,
         None,
@@ -1588,13 +1608,13 @@ fn document_detail_collects_clean_dirty_and_fallback_titles_and_final_rules() {
     assert_eq!(
         detail.extraction,
         vec![
-            quartz_protocol::EntityExtractionProvenance {
+            quartz_protocol::query::EntityExtractionProvenance {
                 extractor_rule: None,
-                status: quartz_protocol::ExtractionStatus::Fallback
+                status: quartz_protocol::query::ExtractionStatus::Fallback
             },
-            quartz_protocol::EntityExtractionProvenance {
+            quartz_protocol::query::EntityExtractionProvenance {
                 extractor_rule: Some("builtin.extraction/vscode-document@1".into()),
-                status: quartz_protocol::ExtractionStatus::Extracted
+                status: quartz_protocol::query::ExtractionStatus::Extracted
             }
         ]
     );
@@ -1608,7 +1628,7 @@ fn document_detail_collects_clean_dirty_and_fallback_titles_and_final_rules() {
     );
     fixture.annotate(
         2,
-        quartz_protocol::AnnotationKind::CategoryOverride,
+        quartz_protocol::annotations::AnnotationKind::CategoryOverride,
         0,
         3000,
         Some(quartz_protocol::BuiltinCategory::Learning),
@@ -1668,7 +1688,7 @@ fn document_entity_each_day_matches_that_days_ranking() {
     let daily = detail.daily;
     assert_eq!(daily.iter().map(|day| day.active_ms).sum::<i64>(), 3000);
     for day in daily {
-        let request = quartz_protocol::QueryDayRequest {
+        let request = quartz_protocol::query::QueryDayRequest {
             local_date: day.local_date,
         };
         let QueryResponse::Day(page) = fixture.run(QueryRequest::Day(request)).expect("day") else {
@@ -1702,8 +1722,8 @@ fn document_details_validate_versions_in_the_entire_original_timeline_range() {
         .iter()
         .find_map(|segment| segment.document_ref.clone())
         .expect("visible document");
-    let request = quartz_protocol::QueryEntityDetailRequest {
-        entity: quartz_protocol::DetailEntity::Document { document_ref },
+    let request = quartz_protocol::query::QueryEntityDetailRequest {
+        entity: quartz_protocol::query::DetailEntity::Document { document_ref },
         local_date: FIXTURE_DATE.parse().expect("date"),
         reference_range: page.reference_range,
     };
@@ -1745,10 +1765,10 @@ fn empty_unknown_and_workspace_only_extractions_are_excluded_from_rankings() {
 impl QueryFixture {
     fn unclassified_request(
         &self,
-        group_by: quartz_protocol::UnclassifiedGroupBy,
-    ) -> quartz_protocol::QueryUnclassifiedRequest {
-        let start_date: quartz_protocol::LocalDate = FIXTURE_DATE.parse().expect("date");
-        quartz_protocol::QueryUnclassifiedRequest {
+        group_by: quartz_protocol::query::UnclassifiedGroupBy,
+    ) -> quartz_protocol::query::QueryUnclassifiedRequest {
+        let start_date: quartz_protocol::topic::LocalDate = FIXTURE_DATE.parse().expect("date");
+        quartz_protocol::query::QueryUnclassifiedRequest {
             start_date,
             end_date: start_date.tomorrow().expect("next date"),
             group_by,
@@ -1757,8 +1777,8 @@ impl QueryFixture {
     }
     fn unclassified(
         &mut self,
-        request: quartz_protocol::QueryUnclassifiedRequest,
-    ) -> quartz_protocol::QueryUnclassifiedResponse {
+        request: quartz_protocol::query::QueryUnclassifiedRequest,
+    ) -> quartz_protocol::query::QueryUnclassifiedResponse {
         let response = self
             .run(QueryRequest::Unclassified(request))
             .expect("unclassified query");
@@ -1778,7 +1798,9 @@ impl QueryFixture {
 }
 #[test]
 fn unclassified_groups_equal_day_metric_with_apps_and_omit_entityless_active_time() {
-    use quartz_protocol::{AnnotationKind, BuiltinCategory, UnclassifiedGroupBy};
+    use quartz_protocol::{
+        BuiltinCategory, annotations::AnnotationKind, query::UnclassifiedGroupBy,
+    };
     let mut fixture = QueryFixture::new(4);
     fixture.mask_idle(500, 750);
     fixture.annotate(
@@ -1835,7 +1857,7 @@ fn unclassified_groups_equal_day_metric_with_apps_and_omit_entityless_active_tim
 }
 #[test]
 fn unclassified_privacy_hides_stored_titles_and_excluded_apps_from_search_and_groups() {
-    use quartz_protocol::{UnclassifiedGroupBy, WorkEntity};
+    use quartz_protocol::query::{UnclassifiedGroupBy, WorkEntity};
     let mut fixture = QueryFixture::new(3);
     diesel::update(intervals::table.filter(intervals::id.eq(Some(1_i64))))
         .set(intervals::capture_level.eq(enums::CaptureLevel::Excluded))
@@ -1852,7 +1874,7 @@ fn unclassified_privacy_hides_stored_titles_and_excluded_apps_from_search_and_gr
     assert!(matches!(
         page.items[0].entity,
         WorkEntity::App {
-            id: quartz_protocol::ApplicationId(2),
+            id: quartz_protocol::query::ApplicationId(2),
             ..
         }
     ));
@@ -1875,7 +1897,7 @@ fn unclassified_privacy_hides_stored_titles_and_excluded_apps_from_search_and_gr
 }
 #[test]
 fn unclassified_filters_before_capping_sets_truncated_and_matches_segment_document_refs() {
-    use quartz_protocol::{UNCLASSIFIED_MAX_ITEMS, UnclassifiedGroupBy, WorkEntity};
+    use quartz_protocol::query::{UNCLASSIFIED_MAX_ITEMS, UnclassifiedGroupBy, WorkEntity};
     let mut fixture = QueryFixture::new(1000);
     for grouping in [UnclassifiedGroupBy::App, UnclassifiedGroupBy::Document] {
         let mut request = fixture.unclassified_request(grouping);
@@ -1892,7 +1914,7 @@ fn unclassified_filters_before_capping_sets_truncated_and_matches_segment_docume
                 } => {
                     if index == 0 || index == response.items.len() - 1 {
                         let raw_request = QueryRequest::SegmentDetail(
-                            quartz_protocol::QuerySegmentDetailRequest {
+                            quartz_protocol::query::QuerySegmentDetailRequest {
                                 start_utc_ms: reference_range.start_utc_ms,
                                 end_utc_ms: reference_range.end_utc_ms,
                                 app: Some(*app),
@@ -1926,7 +1948,7 @@ fn unclassified_filters_before_capping_sets_truncated_and_matches_segment_docume
 }
 #[test]
 fn unclassified_folds_multiple_days_and_binds_the_entire_request_range() {
-    use quartz_protocol::UnclassifiedGroupBy;
+    use quartz_protocol::query::UnclassifiedGroupBy;
     let mut fixture = QueryFixture::new(2);
     let tomorrow = fixture.start + UTC_DAY_MS;
     diesel::update(capture_runs::table)
@@ -1972,7 +1994,7 @@ fn unclassified_folds_multiple_days_and_binds_the_entire_request_range() {
         request.start_date.tomorrow().expect("tomorrow"),
     ] {
         let QueryResponse::Day(day) = fixture
-            .run(QueryRequest::Day(quartz_protocol::QueryDayRequest {
+            .run(QueryRequest::Day(quartz_protocol::query::QueryDayRequest {
                 local_date: date,
             }))
             .expect("daily baseline")
@@ -1996,7 +2018,7 @@ fn unclassified_folds_multiple_days_and_binds_the_entire_request_range() {
 }
 #[test]
 fn unclassified_invalid_dates_and_search_return_bad_request_and_restore_the_reader() {
-    use quartz_protocol::UnclassifiedGroupBy;
+    use quartz_protocol::query::UnclassifiedGroupBy;
     let mut fixture = QueryFixture::new(1);
     let mut request = fixture.unclassified_request(UnclassifiedGroupBy::App);
     request.end_date = request.start_date;
@@ -2016,7 +2038,7 @@ fn unclassified_invalid_dates_and_search_return_bad_request_and_restore_the_read
         ErrorKind::BadRequest
     );
     request.end_date = request.start_date.tomorrow().expect("date");
-    request.search = Some("界".repeat(quartz_protocol::UNCLASSIFIED_MAX_SEARCH_SCALARS + 1));
+    request.search = Some("界".repeat(quartz_protocol::query::UNCLASSIFIED_MAX_SEARCH_SCALARS + 1));
     assert_eq!(
         fixture
             .run(QueryRequest::Unclassified(request))
@@ -2030,7 +2052,7 @@ fn unclassified_invalid_dates_and_search_return_bad_request_and_restore_the_read
 
 #[test]
 fn unclassified_document_ties_use_canonical_identity_and_distinguish_null_and_empty() {
-    use quartz_protocol::{UnclassifiedGroupBy, WorkEntity};
+    use quartz_protocol::query::{UnclassifiedGroupBy, WorkEntity};
     let mut fixture = QueryFixture::new(5);
     diesel::update(intervals::table)
         .set(intervals::app_id.eq(Some(1_i64)))
@@ -2074,7 +2096,9 @@ fn unclassified_document_ties_use_canonical_identity_and_distinguish_null_and_em
 }
 #[test]
 fn unclassified_uses_final_rule_classification_and_classified_active_overrides() {
-    use quartz_protocol::{AnnotationKind, BuiltinCategory, UnclassifiedGroupBy};
+    use quartz_protocol::{
+        BuiltinCategory, annotations::AnnotationKind, query::UnclassifiedGroupBy,
+    };
     let mut fixture = QueryFixture::new(3);
     diesel::update(applications::table.filter(applications::id.eq(Some(1_i64))))
         .set(applications::exe_name.eq("code.exe"))
@@ -2100,7 +2124,7 @@ fn unclassified_uses_final_rule_classification_and_classified_active_overrides()
 }
 #[test]
 fn unclassified_returns_effective_day_offset_and_updates_versions_after_offset_changes() {
-    use quartz_protocol::UnclassifiedGroupBy;
+    use quartz_protocol::query::UnclassifiedGroupBy;
     let mut fixture = QueryFixture::new(1);
     let request = fixture.unclassified_request(UnclassifiedGroupBy::App);
     let before = fixture.unclassified(request.clone());
@@ -2129,24 +2153,24 @@ fn unclassified_returns_effective_day_offset_and_updates_versions_after_offset_c
 impl QueryFixture {
     fn range_request(
         &self,
-        bucket: quartz_protocol::RangeBucket,
-    ) -> quartz_protocol::QueryRangeRequest {
-        let start_date: quartz_protocol::LocalDate = FIXTURE_DATE.parse().expect("date");
-        quartz_protocol::QueryRangeRequest {
+        bucket: quartz_protocol::query::RangeBucket,
+    ) -> quartz_protocol::query::QueryRangeRequest {
+        let start_date: quartz_protocol::topic::LocalDate = FIXTURE_DATE.parse().expect("date");
+        quartz_protocol::query::QueryRangeRequest {
             start_date,
             end_date: start_date.tomorrow().expect("end"),
             bucket,
             dimensions: vec![
-                quartz_protocol::RangeDimension::Category,
-                quartz_protocol::RangeDimension::App,
-                quartz_protocol::RangeDimension::Document,
+                quartz_protocol::query::RangeDimension::Category,
+                quartz_protocol::query::RangeDimension::App,
+                quartz_protocol::query::RangeDimension::Document,
             ],
         }
     }
     fn range_page(
         &mut self,
-        request: quartz_protocol::QueryRangeRequest,
-    ) -> quartz_protocol::QueryRangeResponse {
+        request: quartz_protocol::query::QueryRangeRequest,
+    ) -> quartz_protocol::query::QueryRangeResponse {
         let response = self.run(QueryRequest::Range(request)).expect("range query");
         assert!(serde_json::to_vec(&response).expect("wire").len() <= MAX_FRAME_LEN);
         let QueryResponse::Range(page) = response else {
@@ -2161,7 +2185,7 @@ impl QueryFixture {
     ) -> Result<QueryResponse, RunQueryError> {
         let mut reader = self.store.take_query_reader();
         match QueryJob::start_in_zone(&mut reader, request, self.rules(), zone, || {
-            Ok(quartz_protocol::Weekday::Monday)
+            Ok(quartz_protocol::state::Weekday::Monday)
         }) {
             Ok(job) => {
                 let completed = job.run_measured()?;
@@ -2175,9 +2199,9 @@ impl QueryFixture {
             }
         }
     }
-    fn set_first_weekday(&mut self, first: quartz_protocol::FirstDayOfWeekSetting) {
+    fn set_first_weekday(&mut self, first: quartz_protocol::settings::FirstDayOfWeekSetting) {
         crate::store::settings::Settings::new(&mut self.store.writer)
-            .update_ui(&quartz_protocol::SettingsSetRequest {
+            .update_ui(&quartz_protocol::settings::SettingsSetRequest {
                 first_day_of_week: Some(first),
                 ..Default::default()
             })
@@ -2186,7 +2210,7 @@ impl QueryFixture {
 }
 #[test]
 fn range_rejects_empty_duplicate_dimensions_and_invalid_dates_as_bad_request() {
-    use quartz_protocol::{RangeBucket, RangeDimension};
+    use quartz_protocol::query::{RangeBucket, RangeDimension};
     let mut fixture = QueryFixture::new(1);
     let original = fixture.range_request(RangeBucket::Day);
     let mut invalid = Vec::new();
@@ -2213,7 +2237,10 @@ fn range_rejects_empty_duplicate_dimensions_and_invalid_dates_as_bad_request() {
 }
 #[test]
 fn range_privacy_and_offline_activity_match_day_metrics_and_rankings() {
-    use quartz_protocol::{AnnotationKind, RangeBucket, RangeDimension, RangeEntity, WorkEntity};
+    use quartz_protocol::{
+        annotations::AnnotationKind,
+        query::{RangeBucket, RangeDimension, RangeEntity, WorkEntity},
+    };
     for level in [
         enums::CaptureLevel::Full,
         enums::CaptureLevel::TitleHidden,
@@ -2281,7 +2308,7 @@ fn range_privacy_and_offline_activity_match_day_metrics_and_rankings() {
     }
 }
 
-fn range_entity_key(entity: &quartz_protocol::RangeEntity) -> String {
+fn range_entity_key(entity: &quartz_protocol::query::RangeEntity) -> String {
     let mut value = serde_json::to_value(entity).expect("entity");
     value
         .as_object_mut()
@@ -2291,12 +2318,12 @@ fn range_entity_key(entity: &quartz_protocol::RangeEntity) -> String {
 }
 #[test]
 fn range_every_dimension_equals_sum_of_days_across_clock_changes_and_day_offsets() {
-    use quartz_protocol::{
+    use quartz_protocol::query::{
         CategoryEntity, RangeBucket, RangeDimension, RangeEntity, RangeGroup, WorkEntity,
     };
     let mut fixture = QueryFixture::new(8);
     fixture.store.test_day_offset_write(240).expect("offset");
-    fixture.set_first_weekday(quartz_protocol::FirstDayOfWeekSetting::Sunday);
+    fixture.set_first_weekday(quartz_protocol::settings::FirstDayOfWeekSetting::Sunday);
     let end = fixture.start + 9 * UTC_DAY_MS;
     diesel::update(capture_runs::table)
         .set(capture_runs::ended_utc_ms.eq(Some(end)))
@@ -2349,7 +2376,7 @@ fn range_every_dimension_equals_sum_of_days_across_clock_changes_and_day_offsets
     fixture.mask_idle(5 * 3_600_000 + 100, 5 * 3_600_000 + 300);
     fixture.annotate(
         1,
-        quartz_protocol::AnnotationKind::OfflineActivity,
+        quartz_protocol::annotations::AnnotationKind::OfflineActivity,
         5 * 3_600_000 + 100,
         5 * 3_600_000 + 300,
         Some(quartz_protocol::BuiltinCategory::Learning),
@@ -2364,7 +2391,7 @@ fn range_every_dimension_equals_sum_of_days_across_clock_changes_and_day_offsets
     let mut expected_total = 0;
     let mut expected_groups = std::collections::BTreeMap::<String, i64>::new();
     for bucket in day_range.buckets {
-        let day_request = quartz_protocol::QueryDayRequest {
+        let day_request = quartz_protocol::query::QueryDayRequest {
             local_date: bucket.start_date,
         };
         let mut daily_groups = std::collections::BTreeMap::<String, i64>::new();
@@ -2475,22 +2502,22 @@ fn range_every_dimension_equals_sum_of_days_across_clock_changes_and_day_offsets
 }
 #[test]
 fn range_and_unclassified_document_refs_round_trip_across_a_366_day_dst_range() {
-    use quartz_protocol::{
+    use quartz_protocol::query::{
         DetailEntity, QueryEntityDetailRequest, RangeBucket, RangeDimension, RangeEntity,
         WorkEntity,
     };
     let mut fixture = QueryFixture::new(1);
     fixture.store.test_day_offset_write(240).expect("offset");
-    fixture.set_first_weekday(quartz_protocol::FirstDayOfWeekSetting::Sunday);
+    fixture.set_first_weekday(quartz_protocol::settings::FirstDayOfWeekSetting::Sunday);
     let zone = jiff::tz::TimeZone::get("America/Los_Angeles").expect("zone");
     let mut request = fixture.range_request(RangeBucket::Week);
     request.start_date = "2024-11-01".parse().expect("start");
     request.end_date = "2025-11-02".parse().expect("end");
     request.dimensions = vec![RangeDimension::Document];
-    let unclassified = quartz_protocol::QueryUnclassifiedRequest {
+    let unclassified = quartz_protocol::query::QueryUnclassifiedRequest {
         start_date: request.start_date,
         end_date: request.end_date,
-        group_by: quartz_protocol::UnclassifiedGroupBy::Document,
+        group_by: quartz_protocol::query::UnclassifiedGroupBy::Document,
         search: None,
     };
     for query in [
@@ -2501,8 +2528,8 @@ fn range_and_unclassified_document_refs_round_trip_across_a_366_day_dst_range() 
             .run_in_zone(query, zone.clone())
             .expect("366 logical days");
         struct IssuedDocument {
-            reference_range: quartz_protocol::ReferenceRange,
-            document_ref: quartz_protocol::DocumentRef,
+            reference_range: quartz_protocol::query::ReferenceRange,
+            document_ref: quartz_protocol::query::DocumentRef,
         }
         let issued = match response {
             QueryResponse::Range(page) => {
@@ -2573,7 +2600,7 @@ fn range_and_unclassified_document_refs_round_trip_across_a_366_day_dst_range() 
 #[test]
 fn range_dst_day_buckets_equal_day_queries_with_a_four_hour_start_offset() {
     use crate::query::calendar::DayCalendar;
-    use quartz_protocol::{QueryDayRequest, RangeBucket};
+    use quartz_protocol::query::{QueryDayRequest, RangeBucket};
     struct Case {
         start: &'static str,
         end: &'static str,
@@ -2596,7 +2623,7 @@ fn range_dst_day_buckets_equal_day_queries_with_a_four_hour_start_offset() {
         fixture.store.test_day_offset_write(240).expect("offset");
         let offset = DayStartOffset::try_from(240).expect("offset");
         let start_date = case.start.parse().expect("date");
-        let end_date: quartz_protocol::LocalDate = case.end.parse().expect("date");
+        let end_date: quartz_protocol::topic::LocalDate = case.end.parse().expect("date");
         let start = DayCalendar::in_zone(start_date, offset, zone.clone())
             .expect("start")
             .range
@@ -2688,9 +2715,9 @@ fn range_dst_day_buckets_equal_day_queries_with_a_four_hour_start_offset() {
 
 #[test]
 fn range_caps_groups_per_dimension_and_sets_truncated_while_keeping_totals() {
-    use quartz_protocol::{RANGE_MAX_GROUPS_PER_DIMENSION, RangeBucket};
+    use quartz_protocol::query::{RANGE_MAX_GROUPS_PER_DIMENSION, RangeBucket};
     let mut fixture = QueryFixture::new(150);
-    fixture.set_first_weekday(quartz_protocol::FirstDayOfWeekSetting::Sunday);
+    fixture.set_first_weekday(quartz_protocol::settings::FirstDayOfWeekSetting::Sunday);
     let mut request = fixture.range_request(RangeBucket::Week);
     request.end_date = "2025-01-11".parse().expect("clipped end");
     let page = fixture.range_page(request);
@@ -2748,15 +2775,17 @@ fn preparation_rollback_failure_returns_error_to_owner_and_recovers_reader() {
     let result = runner.start(
         &mut fixture.store,
         QueryCommand::Query {
-            request: QueryRequest::Annotations(quartz_protocol::QueryAnnotationsRequest {
-                start_utc_ms: 1,
-                end_utc_ms: 0,
-            }),
+            request: QueryRequest::Annotations(
+                quartz_protocol::annotations::QueryAnnotationsRequest {
+                    start_utc_ms: 1,
+                    end_utc_ms: 0,
+                },
+            ),
             reply,
             progress: crate::query::progress::ProgressSink::disabled(),
         },
         &rules,
-        || Ok(quartz_protocol::Weekday::Monday),
+        || Ok(quartz_protocol::state::Weekday::Monday),
     );
     assert!(
         matches!(result, Err(RunQueryError::Cleanup { .. })),
@@ -2782,11 +2811,13 @@ fn preparation_rollback_failure_returns_error_to_owner_and_recovers_reader() {
 #[test]
 fn facts_convert_a_bounded_batch_per_turn() {
     let mut fixture = QueryFixture::new(1000);
-    let mut job = fixture.start(QueryRequest::Facts(quartz_protocol::QueryFactsRequest {
-        local_date: FIXTURE_DATE.parse().expect("date"),
-        after: None,
-        limit: Some(1000),
-    }));
+    let mut job = fixture.start(QueryRequest::Facts(
+        quartz_protocol::query::QueryFactsRequest {
+            local_date: FIXTURE_DATE.parse().expect("date"),
+            after: None,
+            limit: Some(1000),
+        },
+    ));
     let mut conversions = 0;
     loop {
         crate::store::facts::work::RECORDS.set(0);
@@ -2877,15 +2908,15 @@ fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
             quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
         )
         .expect("registry");
-        let request = quartz_protocol::AnnotationsCreateRequest {
-            entities: vec![quartz_protocol::CreateAnnotation {
-                uuid: quartz_protocol::AnnotationId(
+        let request = quartz_protocol::annotations::AnnotationsCreateRequest {
+            entities: vec![quartz_protocol::annotations::CreateAnnotation {
+                uuid: quartz_protocol::annotations::AnnotationId(
                     "abcdef00-0000-4000-8000-000000000001"
                         .parse()
                         .expect("UUID"),
                 ),
-                kind: quartz_protocol::AnnotationKind::Note,
-                values: quartz_protocol::AnnotationValues {
+                kind: quartz_protocol::annotations::AnnotationKind::Note,
+                values: quartz_protocol::annotations::AnnotationValues {
                     start_utc_ms: fixture.start,
                     end_utc_ms: fixture.start + 1,
                     category: None,
@@ -2965,11 +2996,11 @@ fn website_sweep_open_row_classifies_only_until_its_confirmed_end() {
     let start = fixture.start;
     let active: Vec<_> = collect_timeline(
         &mut fixture,
-        QueryRequest::Timeline(quartz_protocol::QueryTimelineRequest {
+        QueryRequest::Timeline(quartz_protocol::query::QueryTimelineRequest {
             start_utc_ms: start,
             end_utc_ms: start + 1_000,
-            detail: quartz_protocol::TimelineDetail::Raw,
-            ms_per_pixel: quartz_protocol::MillisecondsPerPixel(std::num::NonZeroU64::MIN),
+            detail: quartz_protocol::query::TimelineDetail::Raw,
+            ms_per_pixel: quartz_protocol::query::MillisecondsPerPixel(std::num::NonZeroU64::MIN),
         }),
     )
     .into_iter()
@@ -2980,12 +3011,12 @@ fn website_sweep_open_row_classifies_only_until_its_confirmed_end() {
     assert_eq!(active[0].duration_ms, 400);
     assert_eq!(active[0].domain.as_deref(), Some("github.com"));
     assert!(
-        matches!(&active[0].category, quartz_protocol::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Learning))
+        matches!(&active[0].category, quartz_protocol::query::CategoryRef::Classified { category } if category.builtin_key == Some(quartz_protocol::BuiltinCategory::Learning))
     );
     assert_eq!(active[1].duration_ms, 600);
     assert_eq!(
         active[1].category,
-        quartz_protocol::CategoryRef::Unclassified
+        quartz_protocol::query::CategoryRef::Unclassified
     );
     let QueryResponse::Day(day) = fixture.run(fixture.request_day()).expect("day") else {
         panic!("day response")
@@ -3009,7 +3040,7 @@ fn install_web_read_rule(fixture: &mut QueryFixture) -> crate::rules::registry::
 }
 
 fn web_read_requests(fixture: &QueryFixture) -> Vec<QueryRequest> {
-    use quartz_protocol::{
+    use quartz_protocol::query::{
         ApplicationId, DetailEntity, MillisecondsPerPixel, QueryEntityDetailRequest,
         QuerySegmentDetailRequest, QueryTimelineRequest, RangeBucket, TimelineDetail,
         UnclassifiedGroupBy,
@@ -3061,7 +3092,10 @@ fn run_web_read_query(fixture: &mut QueryFixture, request: QueryRequest) -> (Que
 }
 
 fn learning_duration(response: &QueryResponse) -> i64 {
-    use quartz_protocol::{BuiltinCategory, CategoryEntity, CategoryRef, RangeEntity};
+    use quartz_protocol::{
+        BuiltinCategory,
+        query::{CategoryEntity, CategoryRef, RangeEntity},
+    };
     let is_learning = |category: &CategoryRef| matches!(category, CategoryRef::Classified { category } if category.builtin_key == Some(BuiltinCategory::Learning));
     match response {
         QueryResponse::Day(day) => day
@@ -3120,7 +3154,7 @@ fn web_read_queries_share_domain_classification_and_skip_unneeded_reads() {
         let display = matches!(
             request,
             QueryRequest::Day(_) | QueryRequest::SegmentDetail(_)
-        ) || matches!(&request, QueryRequest::Timeline(request) if request.detail != quartz_protocol::TimelineDetail::Category);
+        ) || matches!(&request, QueryRequest::Timeline(request) if request.detail != quartz_protocol::query::TimelineDetail::Category);
         let (_, batches) = run_web_read_query(&mut fixture, request);
         assert_eq!(
             batches > 0,
@@ -3158,7 +3192,7 @@ fn web_read_decision_tracks_effective_rule_enablement() {
     let QueryRequest::Timeline(mut request) = fixture.request_timeline() else {
         panic!("timeline")
     };
-    request.detail = quartz_protocol::TimelineDetail::Category;
+    request.detail = quartz_protocol::query::TimelineDetail::Category;
     for (enabled, version) in [(true, 1), (false, 2), (true, 3)] {
         if version > 1 {
             registry
@@ -3189,7 +3223,7 @@ fn web_read_decision_tracks_effective_rule_enablement() {
 
 #[test]
 fn web_read_paging_restarts_each_day_without_accumulating_display_rows() {
-    use quartz_protocol::{RangeBucket, UnclassifiedGroupBy};
+    use quartz_protocol::query::{RangeBucket, UnclassifiedGroupBy};
     use test_support::WebIntervalEnd;
     let mut fixture = QueryFixture::new(2);
     let tomorrow = fixture.start + UTC_DAY_MS;
@@ -3261,8 +3295,8 @@ fn web_read_version_change_expires_document_references() {
         panic!("day")
     };
     let document_ref = page.documents.first().expect("document reference");
-    let request = QueryRequest::EntityDetail(quartz_protocol::QueryEntityDetailRequest {
-        entity: quartz_protocol::DetailEntity::Document {
+    let request = QueryRequest::EntityDetail(quartz_protocol::query::QueryEntityDetailRequest {
+        entity: quartz_protocol::query::DetailEntity::Document {
             document_ref: document_ref.document_ref.clone(),
         },
         local_date: FIXTURE_DATE.parse().expect("date"),
@@ -3306,11 +3340,11 @@ fn websites_sum_across_foreground_pieces_exclude_idle_and_ignore_domainless_rows
     assert_eq!(
         day.websites,
         vec![
-            quartz_protocol::WebsiteRank {
+            quartz_protocol::query::WebsiteRank {
                 domain: "github.com".into(),
                 active_ms: 800,
             },
-            quartz_protocol::WebsiteRank {
+            quartz_protocol::query::WebsiteRank {
                 domain: "docs.rs".into(),
                 active_ms: 300,
             },
@@ -3395,7 +3429,7 @@ fn website_display_pages_share_classification_ranking_timeline_and_detail_pieces
 
     let QueryResponse::SegmentDetail(detail) = fixture
         .run(QueryRequest::SegmentDetail(
-            quartz_protocol::QuerySegmentDetailRequest {
+            quartz_protocol::query::QuerySegmentDetailRequest {
                 start_utc_ms: fixture.start,
                 end_utc_ms: fixture.start + 1_000,
                 app: None,
@@ -3459,14 +3493,14 @@ fn website_crossing_midnight_clips_to_logical_day_and_open_row_uses_confirmed_ti
         1,
         -2_000,
         WebIntervalEnd::Closed(3_000),
-        Some(quartz_protocol::INTERNAL_BROWSER_DOMAIN),
+        Some(quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN),
     );
     fixture.insert_web_interval(
         1,
         2,
         3_000,
         WebIntervalEnd::Open(4_200),
-        Some(quartz_protocol::LOCAL_FILE_BROWSER_DOMAIN),
+        Some(quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN),
     );
 
     let QueryResponse::Day(day) = fixture.run(fixture.request_day()).expect("day websites") else {
@@ -3475,12 +3509,12 @@ fn website_crossing_midnight_clips_to_logical_day_and_open_row_uses_confirmed_ti
     assert_eq!(
         day.websites,
         vec![
-            quartz_protocol::WebsiteRank {
-                domain: quartz_protocol::INTERNAL_BROWSER_DOMAIN.into(),
+            quartz_protocol::query::WebsiteRank {
+                domain: quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN.into(),
                 active_ms: 3_000,
             },
-            quartz_protocol::WebsiteRank {
-                domain: quartz_protocol::LOCAL_FILE_BROWSER_DOMAIN.into(),
+            quartz_protocol::query::WebsiteRank {
+                domain: quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN.into(),
                 active_ms: 1_200,
             },
         ]
@@ -3491,7 +3525,7 @@ fn website_crossing_midnight_clips_to_logical_day_and_open_row_uses_confirmed_ti
 fn websites_sort_by_duration_desc_domain_asc_cap_at_limit_and_invalidate_on_web_version() {
     use test_support::WebIntervalEnd;
 
-    const TOTAL_DOMAINS: usize = quartz_protocol::DAY_MAX_WEBSITES + 2;
+    const TOTAL_DOMAINS: usize = quartz_protocol::query::DAY_MAX_WEBSITES + 2;
     const SPAN_MS: i64 = 10_000;
     const TIE_MS: i64 = 20;
     const SLICE_MS: i64 = 10;
@@ -3532,17 +3566,17 @@ fn websites_sort_by_duration_desc_domain_asc_cap_at_limit_and_invalidate_on_web_
         panic!("day response");
     };
     assert!(day.truncated);
-    assert_eq!(day.websites.len(), quartz_protocol::DAY_MAX_WEBSITES);
+    assert_eq!(day.websites.len(), quartz_protocol::query::DAY_MAX_WEBSITES);
     assert_eq!(
         day.websites[0],
-        quartz_protocol::WebsiteRank {
+        quartz_protocol::query::WebsiteRank {
             domain: "a.example".into(),
             active_ms: TIE_MS,
         }
     );
     assert_eq!(
         day.websites[1],
-        quartz_protocol::WebsiteRank {
+        quartz_protocol::query::WebsiteRank {
             domain: "b.example".into(),
             active_ms: TIE_MS,
         }

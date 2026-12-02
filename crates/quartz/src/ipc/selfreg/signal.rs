@@ -8,16 +8,16 @@ use quartz_protocol as wire;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Sources {
-    Create(wire::SignalSourcesCreateRequest),
-    Update(wire::SignalSourcesUpdateRequest),
-    Rotate(wire::SignalSourcesRotateRequest),
-    Delete(wire::SignalSourcesDeleteRequest),
+    Create(wire::selfreg::SignalSourcesCreateRequest),
+    Update(wire::selfreg::SignalSourcesUpdateRequest),
+    Rotate(wire::selfreg::SignalSourcesRotateRequest),
+    Delete(wire::selfreg::SignalSourcesDeleteRequest),
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Request {
     Signal {
         op: wire::Op,
-        envelope: wire::SignedSignal,
+        envelope: wire::selfreg::SignedSignal,
     },
     Sources(Sources),
 }
@@ -73,7 +73,7 @@ impl Sources {
         registry: &mut external::Registry<C>,
         now: i64,
     ) -> Result<serde_json::Value, wire::ProtocolError> {
-        let source = |conn: &mut diesel::SqliteConnection, id: &wire::ExternalSourceId| {
+        let source = |conn: &mut diesel::SqliteConnection, id: &wire::selfreg::ExternalSourceId| {
             storage::load_external_source(conn, &id.to_string())
                 .map_err(internal)?
                 .filter(|s| s.deleted.is_none())
@@ -85,7 +85,7 @@ impl Sources {
                 let outcome = registry
                     .create(conn, r, now)
                     .map_err(|e| e.protocol_error())?;
-                json(wire::SignalSourcesSecretResponse {
+                json(wire::selfreg::SignalSourcesSecretResponse {
                     source: source(conn, &outcome.receipt.source_id)?,
                     receipt: outcome.receipt.receipt,
                     secret: outcome.secret,
@@ -95,7 +95,7 @@ impl Sources {
                 let outcome = registry
                     .rotate(conn, r, now)
                     .map_err(|e| e.protocol_error())?;
-                json(wire::SignalSourcesSecretResponse {
+                json(wire::selfreg::SignalSourcesSecretResponse {
                     source: source(conn, &outcome.receipt.source_id)?,
                     receipt: outcome.receipt.receipt,
                     secret: outcome.secret,
@@ -105,7 +105,7 @@ impl Sources {
                 let outcome = registry
                     .update(conn, r, now)
                     .map_err(|e| e.protocol_error())?;
-                json(wire::SignalSourcesUpdateResponse {
+                json(wire::selfreg::SignalSourcesUpdateResponse {
                     source: source(conn, &outcome.source_id)?,
                     receipt: outcome.receipt,
                 })
@@ -126,18 +126,18 @@ pub(crate) fn response(
         envelope,
     } = request
     {
-        let wire::ExternalSignal::Report { object, target, .. } =
+        let wire::selfreg::ExternalSignal::Report { object, target, .. } =
             serde_json::from_str(&envelope.body).map_err(internal)?
         else {
             return Err(error(wire::ErrorKind::Internal));
         };
-        let (wire::FocusActivityRef::Task { generation, .. }
-        | wire::FocusActivityRef::Reservation { generation, .. }) = target;
-        return json(wire::FocusReportResponse {
-            suspect: wire::FocusSuspectRefView {
+        let (wire::selfreg::FocusActivityRef::Task { generation, .. }
+        | wire::selfreg::FocusActivityRef::Reservation { generation, .. }) = target;
+        return json(wire::selfreg::FocusReportResponse {
+            suspect: wire::selfreg::FocusSuspectRefView {
                 object,
                 generation,
-                event_id: wire::SelfregEventId(
+                event_id: wire::selfreg::SelfregEventId(
                     (*receipt
                         .event_ids
                         .first()

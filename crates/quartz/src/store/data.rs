@@ -24,7 +24,8 @@ use quartz_domain::{
     facts::QueryRange,
 };
 use quartz_protocol::{
-    AnnotationId, BackupEntry, BackupKind, DataCompactResponse, DataInfoResponse,
+    annotations::AnnotationId,
+    data::{BackupEntry, BackupKind, DataCompactResponse, DataInfoResponse},
 };
 use snafu::{OptionExt, ResultExt, Snafu};
 use std::{
@@ -667,7 +668,7 @@ impl Store {
         &mut self,
         range: QueryRange,
         now: UtcInstant,
-        subject: &quartz_protocol::DataDeleteSubject,
+        subject: &quartz_protocol::data::DataDeleteSubject,
     ) -> Result<DeleteRangeSummary, DeleteRangeError> {
         if range.start >= range.end {
             return Err(DeleteRangeError::EmptyRange);
@@ -677,7 +678,7 @@ impl Store {
             let mut facts = SubjectFacts::default();
             let mut affected = BTreeMap::new();
             match subject {
-                quartz_protocol::DataDeleteSubject::App { exe } => {
+                quartz_protocol::data::DataDeleteSubject::App { exe } => {
                     let apps = applications::table
                         .filter(applications::exe_name.eq(exe))
                         .select(applications::id.assume_not_null())
@@ -702,7 +703,7 @@ impl Store {
                         .into_iter()
                         .collect();
                 }
-                quartz_protocol::DataDeleteSubject::Domain { domain } => {
+                quartz_protocol::data::DataDeleteSubject::Domain { domain } => {
                     let domains = domains::table
                         .filter(domains::host.eq(domain))
                         .select(domains::id.assume_not_null())

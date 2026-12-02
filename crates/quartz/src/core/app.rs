@@ -75,7 +75,7 @@ pub(crate) enum MainCommand {
     PolicyChanged,
     CaptureSnapshot {
         state: CaptureState,
-        timed: quartz_protocol::TimedPolicies,
+        timed: quartz_protocol::timed::TimedPolicies,
         foreground: Option<quartz_domain::capture::ForegroundView>,
     },
     Effect(CaptureEffect),
@@ -121,7 +121,7 @@ pub(crate) struct SelfregPublication {
         crate::store::selfreg::notice::Observation,
     >,
     pub review: Option<selfreg::toast::Activation>,
-    pub settings: quartz_protocol::SelfregSettings,
+    pub settings: quartz_protocol::settings::SelfregSettings,
     pub version: i64,
     pub snapshot: Option<Arc<selfreg::Snapshot>>,
     pub pending_count: usize,
@@ -148,8 +148,8 @@ impl SelfregPublication {
             reset_notices: Vec::new(),
             toast_observations: Default::default(),
             review: None,
-            settings: quartz_protocol::SelfregSettings {
-                enabled: quartz_protocol::SelfregEnabled::Enabled,
+            settings: quartz_protocol::settings::SelfregSettings {
+                enabled: quartz_protocol::settings::SelfregEnabled::Enabled,
                 ..Default::default()
             },
             version: snapshot.last_event_id,
@@ -163,8 +163,8 @@ impl SelfregPublication {
             reset_notices: Vec::new(),
             toast_observations: Default::default(),
             review: None,
-            settings: quartz_protocol::SelfregSettings {
-                enabled: quartz_protocol::SelfregEnabled::Disabled,
+            settings: quartz_protocol::settings::SelfregSettings {
+                enabled: quartz_protocol::settings::SelfregEnabled::Disabled,
                 ..Default::default()
             },
             version,
@@ -319,7 +319,8 @@ impl SelfregAdmissionError {
         }
     }
 }
-pub(super) type HotkeyStatus = Arc<std::sync::Mutex<Vec<quartz_protocol::HotkeyRegistration>>>;
+pub(super) type HotkeyStatus =
+    Arc<std::sync::Mutex<Vec<quartz_protocol::settings::HotkeyRegistration>>>;
 
 #[derive(Clone)]
 pub(crate) struct SelfregPort {
@@ -334,7 +335,10 @@ impl std::fmt::Debug for SelfregPort {
     }
 }
 impl SelfregPort {
-    pub(crate) fn record_hotkeys(&self, status: Vec<quartz_protocol::HotkeyRegistration>) {
+    pub(crate) fn record_hotkeys(
+        &self,
+        status: Vec<quartz_protocol::settings::HotkeyRegistration>,
+    ) {
         let mut previous = self
             .hotkey_status
             .lock()
@@ -358,7 +362,7 @@ impl SelfregPort {
         + Send
         + 'static,
         mut preview: impl FnMut(
-            quartz_protocol::FocusPreviewAllowRequest,
+            quartz_protocol::selfreg::FocusPreviewAllowRequest,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,
@@ -402,7 +406,7 @@ impl SelfregPort {
         + Send
         + 'static,
         mut preview: impl FnMut(
-            quartz_protocol::PolicyEvaluateRequest,
+            quartz_protocol::selfreg::PolicyEvaluateRequest,
         ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
         + Send
         + 'static,

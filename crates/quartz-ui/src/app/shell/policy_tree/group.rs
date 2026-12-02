@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 impl AppShell {
-    pub(super) fn group_caption(&self, policy: &wire::PolicyState) -> String {
+    pub(super) fn group_caption(&self, policy: &wire::selfreg::PolicyState) -> String {
         policy
             .group
             .as_ref()
@@ -38,7 +38,7 @@ impl AppShell {
     pub(super) fn render_group_tree_members(
         &self,
         ui: &Widgets<'_>,
-        row: &wire::PolicyTreeRow,
+        row: &wire::selfreg::PolicyTreeRow,
     ) -> AnyElement {
         let policy = &row.policy;
         let mut list = div()
@@ -71,7 +71,7 @@ impl AppShell {
     pub(super) fn group_member_status(
         &self,
         ui: &Widgets<'_>,
-        member: &wire::PolicyState,
+        member: &wire::selfreg::PolicyState,
     ) -> AnyElement {
         let date = self.policy_date();
         let (tone, label) = if member.failed {
@@ -98,12 +98,12 @@ impl AppShell {
                     .policies
                     .result_on(&member.definition.id, snapshot.logical_day.date)
             });
-            let satisfied = result == Some(wire::PolicyCheckResult::Satisfied)
+            let satisfied = result == Some(wire::selfreg::PolicyCheckResult::Satisfied)
                 || self.selfreg.review.as_ref().is_some_and(|review| {
                     review.logical_day.date.to_string() == date
                         && review.policies.iter().any(|entry| {
                             entry.policy.definition.id == member.definition.id
-                                && entry.result == wire::PolicyCheckResult::Satisfied
+                                && entry.result == wire::selfreg::PolicyCheckResult::Satisfied
                         })
                 })
                 || self.selfreg_view.is_policy_preview() && member.latest_satisfied;
@@ -120,15 +120,15 @@ impl AppShell {
     }
     pub(super) fn relight_group_member(
         &mut self,
-        object: wire::ProtocolObjectId,
-        member: wire::ProtocolObjectId,
+        object: wire::selfreg::ProtocolObjectId,
+        member: wire::selfreg::ProtocolObjectId,
         cx: &mut Context<Self>,
     ) {
         if let Some(request_uuid) = selfreg::request_uuid()
             && let Some(snapshot) = &self.selfreg.snapshot
         {
             self.run_selfreg_write(
-                Write::GroupRelightMember(wire::PolicyGroupRelightMemberRequest {
+                Write::GroupRelightMember(wire::selfreg::PolicyGroupRelightMemberRequest {
                     request_uuid,
                     expected_version: snapshot.version,
                     object,
@@ -168,7 +168,7 @@ impl AppShell {
             && let Some(snapshot) = &self.selfreg.snapshot
         {
             self.run_selfreg_write(
-                Write::GroupCreate(wire::PolicyGroupCreateRequest {
+                Write::GroupCreate(wire::selfreg::PolicyGroupCreateRequest {
                     request_uuid,
                     expected_version: snapshot.version,
                     object,

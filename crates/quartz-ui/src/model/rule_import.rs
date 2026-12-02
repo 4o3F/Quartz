@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use quartz_protocol::{self as wire, ErrorKind, LocalDate};
+use quartz_protocol::{self as wire, ErrorKind, topic::LocalDate};
 use snafu::Snafu;
 
 use crate::{
@@ -102,16 +102,16 @@ pub(crate) enum RuleImportEffect {
         generation: ImportGeneration,
     },
     Validate {
-        request: wire::RulesTextValidateRequest,
+        request: wire::rules::RulesTextValidateRequest,
         generation: ImportGeneration,
     },
     Preview {
-        request: wire::RulesPreviewRequest,
+        request: wire::rules::RulesPreviewRequest,
         buffer_generation: ImportGeneration,
         preview_generation: ImportGeneration,
     },
     Import {
-        request: wire::RulesTextImportRequest,
+        request: wire::rules::RulesTextImportRequest,
         generation: ImportGeneration,
     },
 }
@@ -274,11 +274,14 @@ impl RuleImport {
         session.preview_range = None;
         self.buffer_generation = self.buffer_generation.next();
         self.preview_generation = self.preview_generation.next();
-        if let Some(request) = session.plan().map(|plan| wire::RulesTextValidateRequest {
-            key: plan.key.clone(),
-            base_version: plan.action.base_version(),
-            text: session.text.clone(),
-        }) {
+        if let Some(request) = session
+            .plan()
+            .map(|plan| wire::rules::RulesTextValidateRequest {
+                key: plan.key.clone(),
+                base_version: plan.action.base_version(),
+                text: session.text.clone(),
+            })
+        {
             session.validation = ValidationState::Validating;
             RuleImportEffect::Validate {
                 request,
@@ -305,7 +308,7 @@ impl RuleImport {
         let Some(plan) = session.plan() else {
             return RuleImportEffect::None;
         };
-        let request = wire::RulesTextValidateRequest {
+        let request = wire::rules::RulesTextValidateRequest {
             key: plan.key.clone(),
             base_version: plan.action.base_version(),
             text: session.text.clone(),
@@ -321,7 +324,7 @@ impl RuleImport {
     pub(crate) fn apply_validation_finished(
         &mut self,
         generation: ImportGeneration,
-        result: Result<wire::RulesTextValidateResponse, LoadDataError>,
+        result: Result<wire::rules::RulesTextValidateResponse, LoadDataError>,
     ) {
         if !self.buffer_generation.accepts(generation) {
             return;
@@ -396,14 +399,14 @@ impl RuleImport {
         self.preview_generation = self.preview_generation.next();
         session.preview = PreviewState::Loading(LoadProgress::Waiting);
         session.preview_range = Some((start_date, end_date));
-        let edit = wire::RuleSetsEditRequest {
+        let edit = wire::rules::RuleSetsEditRequest {
             key: plan.key,
             base_version: plan.action.base_version(),
             text: session.text.clone(),
         };
         RuleImportEffect::Preview {
-            request: wire::RulesPreviewRequest {
-                mutation: wire::RulePreviewMutation::Import(edit),
+            request: wire::rules::RulesPreviewRequest {
+                mutation: wire::rules::RulePreviewMutation::Import(edit),
                 start_date,
                 end_date,
             },
@@ -440,7 +443,7 @@ impl RuleImport {
         &mut self,
         buffer_generation: ImportGeneration,
         preview_generation: ImportGeneration,
-        result: Result<wire::RulesPreviewResponse, LoadDataError>,
+        result: Result<wire::rules::RulesPreviewResponse, LoadDataError>,
     ) {
         if !self.buffer_generation.accepts(buffer_generation)
             || !self.preview_generation.accepts(preview_generation)
@@ -502,7 +505,7 @@ impl RuleImport {
         session.importing = MutationActivity::Busy;
         session.import_error = None;
         RuleImportEffect::Import {
-            request: wire::RulesTextImportRequest(wire::RuleSetsEditRequest {
+            request: wire::rules::RulesTextImportRequest(wire::rules::RuleSetsEditRequest {
                 key: plan.key,
                 base_version: plan.action.base_version(),
                 text: session.text.clone(),
@@ -517,7 +520,7 @@ impl RuleImport {
     pub(crate) fn apply_import_finished(
         &mut self,
         generation: ImportGeneration,
-        result: Result<wire::RuleSetsWriteResponse, LoadDataError>,
+        result: Result<wire::rules::RuleSetsWriteResponse, LoadDataError>,
     ) -> ImportOutcome {
         if !self.import_generation.accepts(generation) {
             return ImportOutcome::Ignored;
@@ -579,7 +582,7 @@ pub(crate) fn resolve_import_target(text: &str, tree: Option<&RuleTree>) -> Impo
         Err(error) => return ImportTarget::InvalidKey(error),
     };
     if let Some(existing) = tree.and_then(|loaded| loaded.find(&key)) {
-        if existing.source == wire::RuleSetSource::Builtin {
+        if existing.source == wire::rules::RuleSetSource::Builtin {
             return ImportTarget::InvalidKey(ExtractImportKeyError::ReservedBuiltinPrefix);
         }
         return ImportTarget::Resolved(ImportPlan {
@@ -784,10 +787,14 @@ mod tests {
     use super::*;
     use quartz_pipe::CallCoreError;
     use quartz_protocol::{
-        MutatedRuleSet, QueryVersions, RuleDiagnostic, RuleDiagnosticLocation, RuleKind,
-        RulePreviewSideTotals, RulePreviewTotals, RuleSetCounts, RuleSetNode, RuleSetSource,
-        RuleSetVersion, RuleSetsTreeResponse, RuleSetsWriteResponse, RulesPreviewResponse,
-        RulesTextValidateResponse,
+        RuleSetVersion,
+        query::QueryVersions,
+        rules::{
+            MutatedRuleSet, RuleDiagnostic, RuleDiagnosticLocation, RuleKind,
+            RulePreviewSideTotals, RulePreviewTotals, RuleSetCounts, RuleSetNode, RuleSetSource,
+            RuleSetsTreeResponse, RuleSetsWriteResponse, RulesPreviewResponse,
+            RulesTextValidateResponse,
+        },
     };
 
     use crate::link::RequestCoreError;
@@ -1037,7 +1044,7 @@ mod tests {
         );
         assert!(matches!(
             preview_req.mutation,
-            wire::RulePreviewMutation::Import(wire::RuleSetsEditRequest {
+            wire::rules::RulePreviewMutation::Import(wire::rules::RuleSetsEditRequest {
                 ref key,
                 base_version: 4,
                 ..

@@ -60,7 +60,7 @@ pub(crate) enum WindowCloseDecision {
 impl WindowCloseDecision {
     pub(crate) fn decide(
         lifecycle: SessionLifecycle,
-        resident: quartz_protocol::ResidentEnabled,
+        resident: quartz_protocol::settings::ResidentEnabled,
         connection: &ConnectionState,
     ) -> Self {
         match lifecycle {
@@ -111,10 +111,10 @@ pub(crate) enum LastWindowAction {
 }
 impl LastWindowAction {
     pub(crate) fn decide(
-        resident: quartz_protocol::ResidentEnabled,
+        resident: quartz_protocol::settings::ResidentEnabled,
         connection: &ConnectionState,
     ) -> Self {
-        if resident == quartz_protocol::ResidentEnabled::Enabled
+        if resident == quartz_protocol::settings::ResidentEnabled::Enabled
             && matches!(connection, ConnectionState::Connected { .. })
         {
             Self::HideAndNotify
@@ -168,23 +168,31 @@ mod tests {
     fn last_window_close_uses_effective_resident_policy_and_connection() {
         let connected = connected();
         assert_eq!(
-            LastWindowAction::decide(quartz_protocol::ResidentEnabled::Enabled, &connected),
+            LastWindowAction::decide(
+                quartz_protocol::settings::ResidentEnabled::Enabled,
+                &connected
+            ),
             LastWindowAction::HideAndNotify
         );
         assert_eq!(
-            LastWindowAction::decide(quartz_protocol::ResidentEnabled::Disabled, &connected),
+            LastWindowAction::decide(
+                quartz_protocol::settings::ResidentEnabled::Disabled,
+                &connected
+            ),
             LastWindowAction::Quit
         );
         assert_eq!(
             LastWindowAction::decide(
-                quartz_protocol::ResidentEnabled::Enabled,
+                quartz_protocol::settings::ResidentEnabled::Enabled,
                 &ConnectionState::Connecting
             ),
             LastWindowAction::Quit
         );
         let mut gate = PrewarmGate::Opened;
-        gate = match LastWindowAction::decide(quartz_protocol::ResidentEnabled::Enabled, &connected)
-        {
+        gate = match LastWindowAction::decide(
+            quartz_protocol::settings::ResidentEnabled::Enabled,
+            &connected,
+        ) {
             LastWindowAction::HideAndNotify => PrewarmGate::Hidden,
             LastWindowAction::Quit => gate,
         };
@@ -202,7 +210,7 @@ mod tests {
         assert_eq!(
             WindowCloseDecision::decide(
                 SessionLifecycle::Running,
-                quartz_protocol::ResidentEnabled::Enabled,
+                quartz_protocol::settings::ResidentEnabled::Enabled,
                 &connected
             ),
             WindowCloseDecision::Hide
@@ -210,7 +218,7 @@ mod tests {
         assert_eq!(
             WindowCloseDecision::decide(
                 SessionLifecycle::Running,
-                quartz_protocol::ResidentEnabled::Disabled,
+                quartz_protocol::settings::ResidentEnabled::Disabled,
                 &connected
             ),
             WindowCloseDecision::Destroy
@@ -218,7 +226,7 @@ mod tests {
         assert_eq!(
             WindowCloseDecision::decide(
                 SessionLifecycle::Running,
-                quartz_protocol::ResidentEnabled::Enabled,
+                quartz_protocol::settings::ResidentEnabled::Enabled,
                 &ConnectionState::Connecting
             ),
             WindowCloseDecision::Destroy
@@ -226,7 +234,7 @@ mod tests {
         assert_eq!(
             WindowCloseDecision::decide(
                 SessionLifecycle::Running,
-                quartz_protocol::ResidentEnabled::Enabled,
+                quartz_protocol::settings::ResidentEnabled::Enabled,
                 &failed
             ),
             WindowCloseDecision::Destroy
@@ -234,7 +242,7 @@ mod tests {
         assert_eq!(
             WindowCloseDecision::decide(
                 SessionLifecycle::Stopping,
-                quartz_protocol::ResidentEnabled::Enabled,
+                quartz_protocol::settings::ResidentEnabled::Enabled,
                 &connected
             ),
             WindowCloseDecision::Destroy
@@ -259,7 +267,7 @@ mod tests {
         assert_eq!(
             WindowCloseDecision::decide(
                 SessionLifecycle::Running,
-                quartz_protocol::ResidentEnabled::Enabled,
+                quartz_protocol::settings::ResidentEnabled::Enabled,
                 &connected
             ),
             WindowCloseDecision::Hide
@@ -282,7 +290,7 @@ mod tests {
         assert_eq!(
             WindowCloseDecision::decide(
                 SessionLifecycle::Stopping,
-                quartz_protocol::ResidentEnabled::Enabled,
+                quartz_protocol::settings::ResidentEnabled::Enabled,
                 &connected
             ),
             WindowCloseDecision::Destroy

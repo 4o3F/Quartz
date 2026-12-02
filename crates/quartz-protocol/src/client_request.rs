@@ -1,16 +1,28 @@
 //! Request types bind each operation to its response schema.
 
 use crate::{
-    AcceptedBody, AnnotationsCreateRequest, AnnotationsDeleteRequest, AnnotationsResponse,
-    AnnotationsUpdateRequest, CoreStatusRequest, CoreStatusResponse, Hello, HelloResponse, Op,
-    PrivacyModeSetRequest, QueryDayRequest, QueryDayResponse, QueryEntityDetailRequest,
-    QueryEntityDetailResponse, QueryFactsRequest, QueryFactsResponse, QueryPendingAwayRequest,
-    QueryPendingAwayResponse, QueryRangeRequest, QueryRangeResponse, QuerySegmentDetailRequest,
-    QuerySegmentDetailResponse, QueryTimelineRequest, QueryTimelineResponse,
-    QueryUnclassifiedRequest, QueryUnclassifiedResponse, SettingsGetRequest, SettingsResponse,
-    SettingsSetRequest, Subscribe, SubscribeResponse, TimedPolicyResponse,
-    TrackingKeepAliveRequest, TrackingPauseRequest, TrackingResumeRequest, UiFirstFrameRequest,
-    UiHiddenRequest, UiOpenRequest, Unsubscribe,
+    Hello, HelloResponse, Op,
+    annotations::{
+        AnnotationsCreateRequest, AnnotationsDeleteRequest, AnnotationsResponse,
+        AnnotationsUpdateRequest,
+    },
+    query::{
+        QueryDayRequest, QueryDayResponse, QueryEntityDetailRequest, QueryEntityDetailResponse,
+        QueryFactsRequest, QueryFactsResponse, QueryPendingAwayRequest, QueryPendingAwayResponse,
+        QueryRangeRequest, QueryRangeResponse, QuerySegmentDetailRequest,
+        QuerySegmentDetailResponse, QueryTimelineRequest, QueryTimelineResponse,
+        QueryUnclassifiedRequest, QueryUnclassifiedResponse,
+    },
+    settings::{SettingsGetRequest, SettingsResponse, SettingsSetRequest},
+    status::{
+        AcceptedBody, CoreStatusRequest, CoreStatusResponse, UiFirstFrameRequest, UiHiddenRequest,
+        UiOpenRequest,
+    },
+    timed::{
+        PrivacyModeSetRequest, TimedPolicyResponse, TrackingKeepAliveRequest, TrackingPauseRequest,
+        TrackingResumeRequest,
+    },
+    topic::{Subscribe, SubscribeResponse, Unsubscribe},
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -47,21 +59,21 @@ macro_rules! requests {
     )*};
 }
 requests! {
-    crate::AppIconRequest => AppIcon => crate::AppIconResponse,
-    crate::RulesPreviewRequest => RulesPreview => crate::RulesPreviewResponse,
-    crate::RulesTextValidateRequest => RulesTextValidate => crate::RulesTextValidateResponse,
-    crate::RulesTextExportRequest => RulesTextExport => crate::RulesTextExportResponse,
-    crate::RulesTextImportRequest => RulesTextImport => crate::RuleSetsWriteResponse,
-    crate::RuleSetsTreeRequest => RuleSetsTree => crate::RuleSetsTreeResponse,
-    crate::RuleSetsGetRequest => RuleSetsGet => crate::RuleSetsGetResponse,
-    crate::RuleSetsEditRequest => RuleSetsEdit => crate::RuleSetsWriteResponse,
-    crate::RuleSetsSetEnabledRequest => RuleSetsSetEnabled => crate::RuleSetsWriteResponse,
-    crate::RuleSetsDeleteRequest => RuleSetsDelete => crate::RuleSetsWriteResponse,
-    crate::CategoriesListRequest => CategoriesList => crate::CategoriesListResponse,
-    crate::CategoriesCreateRequest => CategoriesCreate => crate::CategoryResponse,
-    crate::CategoriesUpdateRequest => CategoriesUpdate => crate::CategoryResponse,
-    crate::CategoriesReorderRequest => CategoriesReorder => AcceptedBody,
-    crate::CategoriesArchiveRequest => CategoriesArchive => crate::CategoryResponse,
+    crate::app_icon::AppIconRequest => AppIcon => crate::app_icon::AppIconResponse,
+    crate::rules::RulesPreviewRequest => RulesPreview => crate::rules::RulesPreviewResponse,
+    crate::rules::RulesTextValidateRequest => RulesTextValidate => crate::rules::RulesTextValidateResponse,
+    crate::rules::RulesTextExportRequest => RulesTextExport => crate::rules::RulesTextExportResponse,
+    crate::rules::RulesTextImportRequest => RulesTextImport => crate::rules::RuleSetsWriteResponse,
+    crate::rules::RuleSetsTreeRequest => RuleSetsTree => crate::rules::RuleSetsTreeResponse,
+    crate::rules::RuleSetsGetRequest => RuleSetsGet => crate::rules::RuleSetsGetResponse,
+    crate::rules::RuleSetsEditRequest => RuleSetsEdit => crate::rules::RuleSetsWriteResponse,
+    crate::rules::RuleSetsSetEnabledRequest => RuleSetsSetEnabled => crate::rules::RuleSetsWriteResponse,
+    crate::rules::RuleSetsDeleteRequest => RuleSetsDelete => crate::rules::RuleSetsWriteResponse,
+    crate::categories::CategoriesListRequest => CategoriesList => crate::categories::CategoriesListResponse,
+    crate::categories::CategoriesCreateRequest => CategoriesCreate => crate::categories::CategoryResponse,
+    crate::categories::CategoriesUpdateRequest => CategoriesUpdate => crate::categories::CategoryResponse,
+    crate::categories::CategoriesReorderRequest => CategoriesReorder => AcceptedBody,
+    crate::categories::CategoriesArchiveRequest => CategoriesArchive => crate::categories::CategoryResponse,
     Hello => Hello => HelloResponse,
     CoreStatusRequest => CoreStatus => CoreStatusResponse,
     UiOpenRequest => UiOpen => AcceptedBody,
@@ -69,7 +81,7 @@ requests! {
     UiHiddenRequest => UiHidden => AcceptedBody,
     Subscribe => Subscribe => SubscribeResponse,
     Unsubscribe => Unsubscribe => SubscribeResponse,
-    crate::QueryAnnotationsRequest => QueryAnnotations => crate::QueryAnnotationsResponse,
+    crate::annotations::QueryAnnotationsRequest => QueryAnnotations => crate::annotations::QueryAnnotationsResponse,
     QueryFactsRequest => QueryFacts => QueryFactsResponse,
     QueryDayRequest => QueryDay => QueryDayResponse,
     QueryRangeRequest => QueryRange => QueryRangeResponse,
@@ -87,19 +99,19 @@ requests! {
     AnnotationsCreateRequest => AnnotationsCreate => AnnotationsResponse,
     AnnotationsUpdateRequest => AnnotationsUpdate => AnnotationsResponse,
     AnnotationsDeleteRequest => AnnotationsDelete => AcceptedBody,
-    crate::DataInfoRequest => DataInfo => crate::DataInfoResponse,
-    crate::DataBackupRequest => DataBackup => crate::BackupEntry,
-    crate::DataCompactRequest => DataCompact => crate::DataCompactResponse,
-    crate::DataDeleteSubjectRequest => DataDeleteSubject => crate::DataDeleteRangeResponse,
-    crate::DataDeleteRangeRequest => DataDeleteRange => crate::DataDeleteRangeResponse,
-    crate::BrowserStateRequest => BrowserState => AcceptedBody,
-    crate::BrowserHostsStatusRequest => BrowserHostsStatus => crate::BrowserHostsStatusResponse,
+    crate::data::DataInfoRequest => DataInfo => crate::data::DataInfoResponse,
+    crate::data::DataBackupRequest => DataBackup => crate::data::BackupEntry,
+    crate::data::DataCompactRequest => DataCompact => crate::data::DataCompactResponse,
+    crate::data::DataDeleteSubjectRequest => DataDeleteSubject => crate::data::DataDeleteRangeResponse,
+    crate::data::DataDeleteRangeRequest => DataDeleteRange => crate::data::DataDeleteRangeResponse,
+    crate::browser::BrowserStateRequest => BrowserState => AcceptedBody,
+    crate::browser_hosts::BrowserHostsStatusRequest => BrowserHostsStatus => crate::browser_hosts::BrowserHostsStatusResponse,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DetailEntity, QueryVersions};
+    use crate::query::{DetailEntity, QueryVersions};
 
     #[test]
     fn detail_requests_bind_operations_and_round_trip_typed_responses() {
@@ -134,7 +146,7 @@ mod tests {
         let entity = QueryEntityDetailRequest {
             reference_range: None,
             entity: DetailEntity::App {
-                id: crate::ApplicationId(3),
+                id: crate::query::ApplicationId(3),
             },
             local_date: "2026-11-21".parse().expect("date"),
         };
@@ -148,13 +160,13 @@ mod tests {
         );
         let response = QueryEntityDetailResponse {
             extraction: Vec::new(),
-            daily: (0..crate::ENTITY_DETAIL_DAYS)
-                .map(|index| crate::EntityDailyDuration {
+            daily: (0..crate::query::ENTITY_DETAIL_DAYS)
+                .map(|index| crate::query::EntityDailyDuration {
                     local_date: entity
                         .local_date
                         .checked_sub(
                             jiff::Span::new().days(
-                                i64::try_from(crate::ENTITY_DETAIL_DAYS - index - 1)
+                                i64::try_from(crate::query::ENTITY_DETAIL_DAYS - index - 1)
                                     .expect("seven day offset"),
                             ),
                         )
@@ -204,7 +216,7 @@ mod tests {
     }
     #[test]
     fn typed_responses_accept_additive_fields_at_every_nested_object() {
-        AdditiveFields::response::<crate::QueryAnnotationsRequest>(include_str!(
+        AdditiveFields::response::<crate::annotations::QueryAnnotationsRequest>(include_str!(
             "../tests/fixtures/annotations-normal.json"
         ));
         let mut categories: serde_json::Value =
@@ -212,10 +224,14 @@ mod tests {
                 .expect("categories");
         AdditiveFields::insert(&mut categories);
         assert!(
-            crate::CategoriesListRequest::response(categories["list_response"].clone()).is_ok()
+            crate::categories::CategoriesListRequest::response(categories["list_response"].clone())
+                .is_ok()
         );
         assert!(
-            crate::CategoriesCreateRequest::response(categories["entity_response"].clone()).is_ok()
+            crate::categories::CategoriesCreateRequest::response(
+                categories["entity_response"].clone()
+            )
+            .is_ok()
         );
         AdditiveFields::response::<QueryDayRequest>(include_str!(
             "../tests/fixtures/document-day.json"
@@ -244,19 +260,24 @@ mod tests {
         let mut data: serde_json::Value =
             serde_json::from_str(include_str!("../tests/fixtures/data.json")).expect("data");
         AdditiveFields::insert(&mut data);
-        assert!(crate::DataInfoRequest::response(data["info_response"].clone()).is_ok());
-        assert!(crate::DataBackupRequest::response(data["backup_response"].clone()).is_ok());
-        assert!(crate::DataCompactRequest::response(data["compact_response"].clone()).is_ok());
+        assert!(crate::data::DataInfoRequest::response(data["info_response"].clone()).is_ok());
+        assert!(crate::data::DataBackupRequest::response(data["backup_response"].clone()).is_ok());
         assert!(
-            crate::DataDeleteRangeRequest::response(data["delete_range_response"].clone()).is_ok()
+            crate::data::DataCompactRequest::response(data["compact_response"].clone()).is_ok()
+        );
+        assert!(
+            crate::data::DataDeleteRangeRequest::response(data["delete_range_response"].clone())
+                .is_ok()
         );
         let mut browser_hosts: serde_json::Value =
             serde_json::from_str(include_str!("../tests/fixtures/browser_hosts.json"))
                 .expect("browser_hosts");
         AdditiveFields::insert(&mut browser_hosts);
         assert!(
-            crate::BrowserHostsStatusRequest::response(browser_hosts["status_response"].clone())
-                .is_ok()
+            crate::browser_hosts::BrowserHostsStatusRequest::response(
+                browser_hosts["status_response"].clone()
+            )
+            .is_ok()
         );
     }
 }

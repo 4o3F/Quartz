@@ -5,7 +5,7 @@
 use std::{fmt, time::Duration};
 
 use jiff::ToSpan as _;
-use quartz_protocol::{self as wire, ErrorKind, LocalDate};
+use quartz_protocol::{self as wire, ErrorKind, topic::LocalDate};
 use snafu::Snafu;
 
 use crate::{
@@ -106,12 +106,15 @@ pub(crate) fn validate_new_set_key(
 pub(crate) struct ParentOption {
     pub(crate) key: String,
     pub(crate) depth: usize,
-    pub(crate) source: wire::RuleSetSource,
+    pub(crate) source: wire::rules::RuleSetSource,
 }
 
 /// Returns every node in `tree` that belongs to `kind` in preorder traversal.
 #[must_use]
-pub(crate) fn valid_parents_for_kind(tree: &RuleTree, kind: wire::RuleKind) -> Vec<ParentOption> {
+pub(crate) fn valid_parents_for_kind(
+    tree: &RuleTree,
+    kind: wire::rules::RuleKind,
+) -> Vec<ParentOption> {
     tree.flatten()
         .into_iter()
         .filter(|row| row.node.kind == kind)
@@ -125,12 +128,12 @@ pub(crate) fn valid_parents_for_kind(tree: &RuleTree, kind: wire::RuleKind) -> V
 
 /// Chooses the default parent for a new set of `kind`: the first built-in set of that family.
 #[must_use]
-fn default_parent_for_kind(tree: Option<&RuleTree>, kind: wire::RuleKind) -> Option<String> {
+fn default_parent_for_kind(tree: Option<&RuleTree>, kind: wire::rules::RuleKind) -> Option<String> {
     let loaded = tree?;
     let options = valid_parents_for_kind(loaded, kind);
     options
         .iter()
-        .find(|option| option.source == wire::RuleSetSource::Builtin)
+        .find(|option| option.source == wire::rules::RuleSetSource::Builtin)
         .or_else(|| options.first())
         .map(|option| option.key.clone())
 }
@@ -227,7 +230,12 @@ pub(crate) fn prefilled_classification_template(
     prefill: &ClassificationRulePrefill,
 ) -> String {
     let display_name = display_name_for_key(key);
-    let mut text = format_set_header(key, wire::RuleKind::Classification, &display_name, parent);
+    let mut text = format_set_header(
+        key,
+        wire::rules::RuleKind::Classification,
+        &display_name,
+        parent,
+    );
     let escaped_label = toml_basic_string(&prefill.rule_label);
     text.push_str(&format!(
         "\n[[rule]]\n\
@@ -253,15 +261,19 @@ pub(crate) fn prefilled_classification_template(
 
 /// Builds a minimal valid `quartz-rules/1` template for a new user rule set of `kind`.
 #[must_use]
-pub(crate) fn template_for_kind(key: &str, kind: wire::RuleKind, parent: Option<&str>) -> String {
+pub(crate) fn template_for_kind(
+    key: &str,
+    kind: wire::rules::RuleKind,
+    parent: Option<&str>,
+) -> String {
     let display_name = display_name_for_key(key);
     let mut text = format_set_header(key, kind, &display_name, parent);
     match kind {
-        wire::RuleKind::PolicyCheck => {
+        wire::rules::RuleKind::PolicyCheck => {
             text.push_str("\n[[rule]]\nid = \"example-check\"\nlabel = \"First activity before 09:00\"\npredicate = { kind = \"active_time\", edge = \"first\", comparison = \"before\", time = \"09:00\" }\n");
         }
 
-        wire::RuleKind::Classification => {
+        wire::rules::RuleKind::Classification => {
             text.push_str(
                 "\n[[rule]]\n\
                  id = \"example-rule\"\n\
@@ -275,7 +287,7 @@ pub(crate) fn template_for_kind(key: &str, kind: wire::RuleKind, parent: Option<
                  ]\n",
             );
         }
-        wire::RuleKind::Extraction => {
+        wire::rules::RuleKind::Extraction => {
             text.push_str(
                 "\n[[rule]]\n\
                  id = \"example-extraction\"\n\
@@ -287,7 +299,7 @@ pub(crate) fn template_for_kind(key: &str, kind: wire::RuleKind, parent: Option<
                  pattern = '^(?P<document>.+?) - Example$'\n",
             );
         }
-        wire::RuleKind::Privacy => {
+        wire::rules::RuleKind::Privacy => {
             text.push_str(
                 "\n[[rule]]\n\
                  id = \"example-privacy\"\n\
@@ -308,7 +320,7 @@ pub(crate) fn template_for_kind(key: &str, kind: wire::RuleKind, parent: Option<
 #[must_use]
 pub(crate) fn override_child_template(
     key: &str,
-    kind: wire::RuleKind,
+    kind: wire::rules::RuleKind,
     parent: &str,
     target: &str,
 ) -> String {
@@ -325,9 +337,9 @@ pub(crate) fn override_child_template(
          # target = {escaped_target}\n"
     ));
     match kind {
-        wire::RuleKind::PolicyCheck => text.push_str("# label = \"Custom policy check\"\n# predicate = { kind = \"active_time\", edge = \"first\", comparison = \"before\", time = \"09:00\" }\n"),
+        wire::rules::RuleKind::PolicyCheck => text.push_str("# label = \"Custom policy check\"\n# predicate = { kind = \"active_time\", edge = \"first\", comparison = \"before\", time = \"09:00\" }\n"),
 
-        wire::RuleKind::Classification => {
+        wire::rules::RuleKind::Classification => {
             text.push_str(
                 "# label = \"Custom override\"\n\
                  # category = \"builtin:development\"\n\
@@ -338,7 +350,7 @@ pub(crate) fn override_child_template(
                  # ]\n",
             );
         }
-        wire::RuleKind::Extraction => {
+        wire::rules::RuleKind::Extraction => {
             text.push_str(
                 "# label = \"Custom extraction override\"\n\
                  # priority = 50\n\
@@ -348,7 +360,7 @@ pub(crate) fn override_child_template(
                  # pattern = '^(?P<document>.+?) - Example$'\n",
             );
         }
-        wire::RuleKind::Privacy => {
+        wire::rules::RuleKind::Privacy => {
             text.push_str(
                 "# label = \"Custom privacy override\"\n\
                  # match = \"all\"\n\
@@ -366,7 +378,7 @@ pub(crate) fn override_child_template(
 /// and including `today`.
 #[must_use]
 pub(crate) fn preview_last_seven_days(today: LocalDate) -> Option<(LocalDate, LocalDate)> {
-    let span = (wire::PREVIEW_MAX_DAYS - 1).days();
+    let span = (wire::rules::PREVIEW_MAX_DAYS - 1).days();
     let start_date = today.checked_sub(span).ok()?;
     let end_date = today.tomorrow().ok()?;
     Some((start_date, end_date))
@@ -431,12 +443,12 @@ pub(crate) enum TemplateSync {
 pub(crate) enum RuleEditorMode {
     EditExisting {
         key: String,
-        kind: wire::RuleKind,
+        kind: wire::rules::RuleKind,
         base_version: u32,
     },
     CreateNew {
         key: String,
-        kind: wire::RuleKind,
+        kind: wire::rules::RuleKind,
         parent: Option<String>,
         key_error: Option<ValidateRuleSetKeyError>,
         template_sync: TemplateSync,
@@ -460,7 +472,7 @@ pub(crate) enum ValidationState {
     Validating,
     Valid,
     Invalid {
-        diagnostics: Vec<wire::RuleDiagnostic>,
+        diagnostics: Vec<wire::rules::RuleDiagnostic>,
         truncated: bool,
     },
     Failed(LoadDataError),
@@ -471,7 +483,7 @@ pub(crate) enum ValidationState {
 pub(crate) enum PreviewState {
     Idle,
     Loading(LoadProgress),
-    Ready(wire::RulesPreviewResponse),
+    Ready(wire::rules::RulesPreviewResponse),
     Failed(LoadDataError),
 }
 
@@ -534,16 +546,16 @@ pub(crate) enum RuleEditorEffect {
         generation: EditorGeneration,
     },
     Validate {
-        request: wire::RulesTextValidateRequest,
+        request: wire::rules::RulesTextValidateRequest,
         generation: EditorGeneration,
     },
     Preview {
-        request: wire::RulesPreviewRequest,
+        request: wire::rules::RulesPreviewRequest,
         buffer_generation: EditorGeneration,
         preview_generation: EditorGeneration,
     },
     Save {
-        request: wire::RuleSetsEditRequest,
+        request: wire::rules::RuleSetsEditRequest,
         generation: EditorGeneration,
     },
 }
@@ -663,7 +675,7 @@ impl RuleEditor {
     pub(crate) fn open_edit(
         &mut self,
         key: String,
-        kind: wire::RuleKind,
+        kind: wire::rules::RuleKind,
         base_version: u32,
     ) -> RuleEditorEffect {
         self.load_generation = self.load_generation.next();
@@ -696,7 +708,7 @@ impl RuleEditor {
     }
 
     /// Opens the editor for creating a new user rule set prefilled with a minimal template.
-    pub(crate) fn open_new(&mut self, kind: wire::RuleKind, tree: Option<&RuleTree>) {
+    pub(crate) fn open_new(&mut self, kind: wire::rules::RuleKind, tree: Option<&RuleTree>) {
         self.load_generation = self.load_generation.next();
         self.buffer_generation = self.buffer_generation.next();
         self.preview_generation = self.preview_generation.next();
@@ -734,13 +746,13 @@ impl RuleEditor {
         comment: &str,
         tree: Option<&RuleTree>,
     ) -> RuleEditorEffect {
-        self.open_new(wire::RuleKind::Privacy, tree);
+        self.open_new(wire::rules::RuleKind::Privacy, tree);
         let key = suggested_user_key("user.privacy.", &condition.value, "subject", tree);
         let _ = self.set_new_key(key.clone(), tree);
-        let parent = default_parent_for_kind(tree, wire::RuleKind::Privacy);
+        let parent = default_parent_for_kind(tree, wire::rules::RuleKind::Privacy);
         let mut text = format_set_header(
             &key,
-            wire::RuleKind::Privacy,
+            wire::rules::RuleKind::Privacy,
             &display_name_for_key(&key),
             parent.as_deref(),
         );
@@ -768,7 +780,7 @@ preset = "title_hidden"
     pub(crate) fn open_override_child(
         &mut self,
         parent: String,
-        kind: wire::RuleKind,
+        kind: wire::rules::RuleKind,
         rule_id: &str,
         target: String,
         tree: Option<&RuleTree>,
@@ -780,11 +792,13 @@ preset = "title_hidden"
         let key = suggested_child_key(rule_id, tree);
         let key_error = validate_new_set_key(&key, tree).err();
         let template = override_child_template(&key, kind, &parent, &target);
-        let request = key_error.is_none().then(|| wire::RulesTextValidateRequest {
-            key: key.clone(),
-            base_version: 0,
-            text: template.clone(),
-        });
+        let request = key_error
+            .is_none()
+            .then(|| wire::rules::RulesTextValidateRequest {
+                key: key.clone(),
+                base_version: 0,
+                text: template.clone(),
+            });
         let validation = if request.is_some() {
             ValidationState::Validating
         } else {
@@ -832,16 +846,18 @@ preset = "title_hidden"
         self.buffer_generation = self.buffer_generation.next();
         self.preview_generation = self.preview_generation.next();
         self.save_generation = self.save_generation.next();
-        let kind = wire::RuleKind::Classification;
+        let kind = wire::rules::RuleKind::Classification;
         let parent = default_parent_for_kind(tree, kind);
         let key = suggested_classification_key(&prefill.slug_hint, tree);
         let key_error = validate_new_set_key(&key, tree).err();
         let template = prefilled_classification_template(&key, parent.as_deref(), &prefill);
-        let request = key_error.is_none().then(|| wire::RulesTextValidateRequest {
-            key: key.clone(),
-            base_version: 0,
-            text: template.clone(),
-        });
+        let request = key_error
+            .is_none()
+            .then(|| wire::rules::RulesTextValidateRequest {
+                key: key.clone(),
+                base_version: 0,
+                text: template.clone(),
+            });
         let validation = if request.is_some() {
             ValidationState::Validating
         } else {
@@ -882,7 +898,7 @@ preset = "title_hidden"
     pub(crate) fn apply_export_loaded(
         &mut self,
         generation: EditorGeneration,
-        result: Result<wire::RulesTextExportResponse, LoadDataError>,
+        result: Result<wire::rules::RulesTextExportResponse, LoadDataError>,
     ) -> RuleEditorEffect {
         if !self.load_generation.accepts(generation) {
             return RuleEditorEffect::None;
@@ -903,7 +919,7 @@ preset = "title_hidden"
                 self.buffer_generation = self.buffer_generation.next();
                 session.validation = ValidationState::Validating;
                 RuleEditorEffect::Validate {
-                    request: wire::RulesTextValidateRequest {
+                    request: wire::rules::RulesTextValidateRequest {
                         key: session.key().to_owned(),
                         base_version: session.base_version(),
                         text: session.text.clone(),
@@ -993,7 +1009,7 @@ preset = "title_hidden"
     #[must_use]
     pub(crate) fn set_new_kind(
         &mut self,
-        new_kind: wire::RuleKind,
+        new_kind: wire::rules::RuleKind,
         tree: Option<&RuleTree>,
     ) -> RuleEditorEffect {
         let Some(session) = &mut self.session else {
@@ -1171,7 +1187,7 @@ preset = "title_hidden"
         }
         session.validation = ValidationState::Validating;
         RuleEditorEffect::Validate {
-            request: wire::RulesTextValidateRequest {
+            request: wire::rules::RulesTextValidateRequest {
                 key: session.key().to_owned(),
                 base_version: session.base_version(),
                 text: session.text.clone(),
@@ -1184,7 +1200,7 @@ preset = "title_hidden"
     pub(crate) fn apply_validation_finished(
         &mut self,
         generation: EditorGeneration,
-        result: Result<wire::RulesTextValidateResponse, LoadDataError>,
+        result: Result<wire::rules::RulesTextValidateResponse, LoadDataError>,
     ) {
         if !self.buffer_generation.accepts(generation) {
             return;
@@ -1257,14 +1273,14 @@ preset = "title_hidden"
         self.preview_generation = self.preview_generation.next();
         session.preview = PreviewState::Loading(LoadProgress::Waiting);
         session.preview_range = Some((start_date, end_date));
-        let edit = wire::RuleSetsEditRequest {
+        let edit = wire::rules::RuleSetsEditRequest {
             key: session.key().to_owned(),
             base_version: session.base_version(),
             text: session.text.clone(),
         };
         RuleEditorEffect::Preview {
-            request: wire::RulesPreviewRequest {
-                mutation: wire::RulePreviewMutation::Edit(edit),
+            request: wire::rules::RulesPreviewRequest {
+                mutation: wire::rules::RulePreviewMutation::Edit(edit),
                 start_date,
                 end_date,
             },
@@ -1301,7 +1317,7 @@ preset = "title_hidden"
         &mut self,
         buffer_generation: EditorGeneration,
         preview_generation: EditorGeneration,
-        result: Result<wire::RulesPreviewResponse, LoadDataError>,
+        result: Result<wire::rules::RulesPreviewResponse, LoadDataError>,
     ) {
         if !self.buffer_generation.accepts(buffer_generation)
             || !self.preview_generation.accepts(preview_generation)
@@ -1373,7 +1389,7 @@ preset = "title_hidden"
         session.save_error = None;
         session.leave_confirm = LeaveConfirmation::Idle;
         RuleEditorEffect::Save {
-            request: wire::RuleSetsEditRequest {
+            request: wire::rules::RuleSetsEditRequest {
                 key: session.key().to_owned(),
                 base_version: session.base_version(),
                 text: session.text.clone(),
@@ -1388,7 +1404,7 @@ preset = "title_hidden"
     pub(crate) fn apply_save_finished(
         &mut self,
         generation: EditorGeneration,
-        result: Result<wire::RuleSetsWriteResponse, LoadDataError>,
+        result: Result<wire::rules::RuleSetsWriteResponse, LoadDataError>,
     ) -> SaveOutcome {
         if !self.save_generation.accepts(generation) {
             return SaveOutcome::Ignored;
@@ -1474,7 +1490,7 @@ preset = "title_hidden"
     pub(crate) fn apply_stale_reloaded(
         &mut self,
         generation: EditorGeneration,
-        result: Result<(u32, wire::RulesTextExportResponse), LoadDataError>,
+        result: Result<(u32, wire::rules::RulesTextExportResponse), LoadDataError>,
     ) -> RuleEditorEffect {
         if !self.load_generation.accepts(generation) {
             return RuleEditorEffect::None;
@@ -1499,7 +1515,7 @@ preset = "title_hidden"
                 self.buffer_generation = self.buffer_generation.next();
                 session.validation = ValidationState::Validating;
                 RuleEditorEffect::Validate {
-                    request: wire::RulesTextValidateRequest {
+                    request: wire::rules::RulesTextValidateRequest {
                         key: session.key().to_owned(),
                         base_version: session.base_version(),
                         text: session.text.clone(),
@@ -1563,7 +1579,7 @@ preset = "title_hidden"
 
 fn rebuild_create_template(
     key: &str,
-    kind: wire::RuleKind,
+    kind: wire::rules::RuleKind,
     parent: Option<&str>,
     source: &CreateTemplateSource,
 ) -> String {
@@ -1576,7 +1592,7 @@ fn rebuild_create_template(
             }
         }
         CreateTemplateSource::PrefilledClassification(prefill)
-            if kind == wire::RuleKind::Classification =>
+            if kind == wire::rules::RuleKind::Classification =>
         {
             prefilled_classification_template(key, parent, prefill)
         }
@@ -1586,7 +1602,12 @@ fn rebuild_create_template(
     }
 }
 
-fn format_set_header(key: &str, kind: wire::RuleKind, name: &str, parent: Option<&str>) -> String {
+fn format_set_header(
+    key: &str,
+    kind: wire::rules::RuleKind,
+    name: &str,
+    parent: Option<&str>,
+) -> String {
     let mut header = format!(
         "format = {format}\n\n\
          [set]\n\
@@ -1611,12 +1632,12 @@ fn display_name_for_key(key: &str) -> String {
     }
 }
 
-const fn rule_kind_wire_str(kind: wire::RuleKind) -> &'static str {
+const fn rule_kind_wire_str(kind: wire::rules::RuleKind) -> &'static str {
     match kind {
-        wire::RuleKind::Classification => "classification",
-        wire::RuleKind::Extraction => "extraction",
-        wire::RuleKind::Privacy => "privacy",
-        wire::RuleKind::PolicyCheck => "policy_check",
+        wire::rules::RuleKind::Classification => "classification",
+        wire::rules::RuleKind::Extraction => "extraction",
+        wire::rules::RuleKind::Privacy => "privacy",
+        wire::rules::RuleKind::PolicyCheck => "policy_check",
     }
 }
 
@@ -1674,7 +1695,7 @@ mod tests {
             assert!(matches!(
                 session.mode,
                 RuleEditorMode::CreateNew {
-                    kind: wire::RuleKind::Privacy,
+                    kind: wire::rules::RuleKind::Privacy,
                     ..
                 }
             ));
@@ -1683,9 +1704,13 @@ mod tests {
 
     use quartz_pipe::CallCoreError;
     use quartz_protocol::{
-        QueryVersions, RuleDiagnostic, RuleDiagnosticLocation, RuleKind, RuleSetCounts,
-        RuleSetNode, RuleSetSource, RuleSetVersion, RuleSetsTreeResponse, RulesPreviewResponse,
-        RulesTextExportResponse, RulesTextValidateResponse,
+        RuleSetVersion,
+        query::QueryVersions,
+        rules::{
+            RuleDiagnostic, RuleDiagnosticLocation, RuleKind, RuleSetCounts, RuleSetNode,
+            RuleSetSource, RuleSetsTreeResponse, RulesPreviewResponse, RulesTextExportResponse,
+            RulesTextValidateResponse,
+        },
     };
 
     use crate::link::RequestCoreError;
@@ -1959,12 +1984,12 @@ mod tests {
             preview_generation,
             Ok(RulesPreviewResponse {
                 rules: Vec::new(),
-                totals: wire::RulePreviewTotals {
-                    before: wire::RulePreviewSideTotals {
+                totals: wire::rules::RulePreviewTotals {
+                    before: wire::rules::RulePreviewSideTotals {
                         active_ms: 0,
                         categories: Vec::new(),
                     },
-                    after: wire::RulePreviewSideTotals {
+                    after: wire::rules::RulePreviewSideTotals {
                         active_ms: 0,
                         categories: Vec::new(),
                     },
@@ -2216,8 +2241,8 @@ mod tests {
         assert_eq!(request.base_version, 0);
         let outcome = editor.apply_save_finished(
             generation,
-            Ok(wire::RuleSetsWriteResponse {
-                sets: vec![wire::MutatedRuleSet {
+            Ok(wire::rules::RuleSetsWriteResponse {
+                sets: vec![wire::rules::MutatedRuleSet {
                     key: "user.my-privacy".to_owned(),
                     version: 1,
                     deleted: false,

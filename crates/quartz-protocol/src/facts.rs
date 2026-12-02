@@ -160,7 +160,7 @@ pub enum FactFields {
     TimedPolicy {
         policy_kind: FactTimedPolicyKind,
         privacy_mode: Option<FactPrivacyMode>,
-        application_id: Option<crate::ApplicationId>,
+        application_id: Option<crate::query::ApplicationId>,
     },
 }
 /// Stable row kind label matching `FactFields::label`, ordered lexicographically.
@@ -223,7 +223,7 @@ pub struct FactInterval {
     pub title_status: FactTitleStatus,
     pub sequence: i64,
     pub session_key: FactSessionKey,
-    pub app_id: Option<crate::ApplicationId>,
+    pub app_id: Option<crate::query::ApplicationId>,
     pub window_instance_id: Option<WindowInstanceId>,
     pub privacy_rule_id: Option<StoredPrivacyRuleId>,
     pub privacy_label_key: Option<String>,
@@ -245,7 +245,7 @@ pub struct FactRecord {
     pub fields: FactFields,
     pub id: FactRowId,
     pub run_id: Option<CaptureRunId>,
-    pub segment_id: Option<crate::ClockSegmentId>,
+    pub segment_id: Option<crate::query::ClockSegmentId>,
     pub start_utc_ms: i64,
     pub end_utc_ms: Option<i64>,
     pub confirmed_utc_ms: Option<i64>,

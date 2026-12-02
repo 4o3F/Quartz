@@ -2,13 +2,20 @@
 
 use super::{Link, LoadDataError, QueryProgress};
 use quartz_protocol::{
-    AcceptedBody, CategoriesArchiveRequest, CategoriesCreateRequest, CategoriesListRequest,
-    CategoriesListResponse, CategoriesReorderRequest, CategoriesUpdateRequest, CategoryResponse,
-    QueryUnclassifiedRequest, QueryUnclassifiedResponse, RuleKind, RuleSetsDeleteRequest,
-    RuleSetsEditRequest, RuleSetsGetRequest, RuleSetsGetResponse, RuleSetsSetEnabledRequest,
-    RuleSetsTreeRequest, RuleSetsTreeResponse, RuleSetsWriteResponse, RuleView,
-    RulesPreviewRequest, RulesPreviewResponse, RulesTextExportRequest, RulesTextExportResponse,
-    RulesTextImportRequest, RulesTextValidateRequest, RulesTextValidateResponse,
+    categories::{
+        CategoriesArchiveRequest, CategoriesCreateRequest, CategoriesListRequest,
+        CategoriesListResponse, CategoriesReorderRequest, CategoriesUpdateRequest,
+        CategoryResponse,
+    },
+    query::{QueryUnclassifiedRequest, QueryUnclassifiedResponse},
+    rules::{
+        RuleKind, RuleSetsDeleteRequest, RuleSetsEditRequest, RuleSetsGetRequest,
+        RuleSetsGetResponse, RuleSetsSetEnabledRequest, RuleSetsTreeRequest, RuleSetsTreeResponse,
+        RuleSetsWriteResponse, RuleView, RulesPreviewRequest, RulesPreviewResponse,
+        RulesTextExportRequest, RulesTextExportResponse, RulesTextImportRequest,
+        RulesTextValidateRequest, RulesTextValidateResponse,
+    },
+    status::AcceptedBody,
 };
 use tokio::sync::watch;
 

@@ -1,8 +1,12 @@
 //! Bounded disposable rule preview contracts (04 §6.3.2).
 
 use crate::{
-    CategoryRef, ClockSegmentId, LocalDate, RuleAction, RuleSetsDeleteRequest, RuleSetsEditRequest,
-    RuleSetsSetEnabledRequest, RuleWebAction, TitleExtraction,
+    query::{CategoryRef, ClockSegmentId, TitleExtraction},
+    rules::{
+        RuleAction, RuleSetsDeleteRequest, RuleSetsEditRequest, RuleSetsSetEnabledRequest,
+        RuleWebAction,
+    },
+    topic::LocalDate,
 };
 use serde::{Deserialize, Serialize};
 

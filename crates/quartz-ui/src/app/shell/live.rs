@@ -16,7 +16,7 @@ use gpui_kit::{
     AnyElement, Canvas, Context, IntoElement as _, ParentElement as _, Styled as _, Task,
     assets::IconName, canvas, div, px,
 };
-use quartz_protocol::{StateSnapshot, StopReason};
+use quartz_protocol::{state::StateSnapshot, status::StopReason};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LoadPhase {
@@ -245,7 +245,7 @@ impl AppShell {
             .and_then(|live| live.snapshot.locale)
             .map(|locale| locale.hour_cycle)
         {
-            Some(quartz_protocol::HourCycle::H12) => {
+            Some(quartz_protocol::state::HourCycle::H12) => {
                 let hour = local.hour();
                 self.formatter.text_with(
                     Msg::DetailsClockTwelve,
@@ -262,7 +262,7 @@ impl AppShell {
                     ],
                 )
             }
-            Some(quartz_protocol::HourCycle::H24) | None => {
+            Some(quartz_protocol::state::HourCycle::H24) | None => {
                 format!("{:02}:{:02}:{seconds}", local.hour(), local.minute())
             }
         }
@@ -274,7 +274,7 @@ impl AppShell {
             .and_then(|live| live.snapshot.locale)
             .map(|locale| locale.hour_cycle)
         {
-            Some(quartz_protocol::HourCycle::H12) => {
+            Some(quartz_protocol::state::HourCycle::H12) => {
                 let hour = local.hour();
                 self.formatter.text_with(
                     Msg::ClockTwelve,
@@ -290,7 +290,9 @@ impl AppShell {
                     ],
                 )
             }
-            Some(quartz_protocol::HourCycle::H24) | None => local.strftime("%H:%M").to_string(),
+            Some(quartz_protocol::state::HourCycle::H24) | None => {
+                local.strftime("%H:%M").to_string()
+            }
         }
     }
     pub(crate) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
@@ -593,7 +595,11 @@ impl AppShell {
             self.load_request(request, DayLoad::Immediate, cx);
         }
     }
-    pub(super) fn select_date(&mut self, date: quartz_protocol::LocalDate, cx: &mut Context<Self>) {
+    pub(super) fn select_date(
+        &mut self,
+        date: quartz_protocol::topic::LocalDate,
+        cx: &mut Context<Self>,
+    ) {
         let Some(live) = &mut self.live else {
             return;
         };
@@ -695,7 +701,7 @@ impl AppShell {
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
             let result = link
-                .request(quartz_protocol::TrackingResumeRequest {})
+                .request(quartz_protocol::timed::TrackingResumeRequest {})
                 .await
                 .map(|_| ());
             let _ = this.update(cx, |this, cx| {
@@ -960,7 +966,7 @@ impl AppShell {
         }
         let uuid = match windows::core::GUID::new().map(|id| format!("{id:?}")) {
             Ok(text) => match text.parse() {
-                Ok(uuid) => quartz_protocol::AnnotationId(uuid),
+                Ok(uuid) => quartz_protocol::annotations::AnnotationId(uuid),
                 Err(error) => {
                     tracing::warn!(%error, "could not parse annotation identity");
                     return;
@@ -1015,8 +1021,8 @@ mod tests {
                 stop_reason: Some(StopReason::Paused),
                 timed_policies: Default::default(),
                 browser_streams: Vec::new(),
-                ui_resident: quartz_protocol::ResidentEnabled::Disabled,
-                ui_language: quartz_protocol::UiLanguage::English,
+                ui_resident: quartz_protocol::settings::ResidentEnabled::Disabled,
+                ui_language: quartz_protocol::state::UiLanguage::English,
                 locale: None,
             },
             generation: DayGeneration::default(),
@@ -1130,8 +1136,8 @@ mod tests {
             stop_reason: None,
             timed_policies: Default::default(),
             browser_streams: Vec::new(),
-            ui_resident: quartz_protocol::ResidentEnabled::Disabled,
-            ui_language: quartz_protocol::UiLanguage::English,
+            ui_resident: quartz_protocol::settings::ResidentEnabled::Disabled,
+            ui_language: quartz_protocol::state::UiLanguage::English,
             locale: None,
         };
         let mut live = LivePage {

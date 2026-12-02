@@ -726,9 +726,12 @@ mod tests {
     #[test]
     fn late_detail_response_for_previous_subject_is_ignored() {
         use crate::link::{EntityData, EntityKey};
-        use quartz_protocol::{self as wire, DocumentRef, ReferenceRange};
+        use quartz_protocol::{
+            self as wire,
+            query::{DocumentRef, ReferenceRange},
+        };
 
-        let date: wire::LocalDate = "2026-11-21".parse().expect("date");
+        let date: wire::topic::LocalDate = "2026-11-21".parse().expect("date");
         let reference_range = ReferenceRange {
             start_utc_ms: 0,
             end_utc_ms: 86_400_000,
@@ -749,12 +752,15 @@ mod tests {
                 reference_range,
             },
         };
-        let daily: Vec<wire::EntityDailyDuration> = (0..wire::ENTITY_DETAIL_DAYS)
-            .map(|index| wire::EntityDailyDuration {
+        let daily: Vec<wire::query::EntityDailyDuration> = (0..wire::query::ENTITY_DETAIL_DAYS)
+            .map(|index| wire::query::EntityDailyDuration {
                 local_date: date
-                    .checked_sub(jiff::Span::new().days(
-                        i64::try_from(wire::ENTITY_DETAIL_DAYS - index - 1).expect("seven days"),
-                    ))
+                    .checked_sub(
+                        jiff::Span::new().days(
+                            i64::try_from(wire::query::ENTITY_DETAIL_DAYS - index - 1)
+                                .expect("seven days"),
+                        ),
+                    )
                     .expect("daily date"),
                 active_ms: 1_000,
             })

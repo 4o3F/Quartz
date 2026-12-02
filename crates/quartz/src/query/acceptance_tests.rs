@@ -36,7 +36,12 @@ use std::{
     time::Duration,
 };
 
-type DocumentKey = (wire::ApplicationId, String, Option<String>, Option<String>);
+type DocumentKey = (
+    wire::query::ApplicationId,
+    String,
+    Option<String>,
+    Option<String>,
+);
 
 fn ts(base_utc_ms: i64, offset_ms: u64) -> Timestamp {
     let delta = i64::try_from(offset_ms).expect("offset fits i64");
@@ -80,7 +85,7 @@ fn run_query_in_zone(
 ) -> QueryResponse {
     let mut reader = store.take_query_reader();
     let completed = QueryJob::start_in_zone(&mut reader, request, rules, zone, || {
-        Ok(quartz_protocol::Weekday::Monday)
+        Ok(quartz_protocol::state::Weekday::Monday)
     })
     .expect("start query")
     .run_measured()
@@ -93,7 +98,7 @@ fn run_preview(
     store: &mut Store,
     registry: &RegistryShell,
     body: serde_json::Value,
-) -> wire::RulesPreviewResponse {
+) -> wire::rules::RulesPreviewResponse {
     let request = PreviewRequest::decode(body).expect("decode preview request");
     let mut reader = store.take_query_reader();
     let mut job = PreviewJob::start(&mut reader, request, registry).expect("start preview");
@@ -108,12 +113,12 @@ fn run_preview(
     response
 }
 
-fn is_active_wire(activity: &wire::Activity) -> bool {
+fn is_active_wire(activity: &wire::query::Activity) -> bool {
     matches!(
         activity,
-        wire::Activity::Active
-            | wire::Activity::ActiveOverride { .. }
-            | wire::Activity::OfflineActivity { .. }
+        wire::query::Activity::Active
+            | wire::query::Activity::ActiveOverride { .. }
+            | wire::query::Activity::OfflineActivity { .. }
     )
 }
 
@@ -136,7 +141,7 @@ fn subscribe_in_zone(
     publisher: &mut VersionPublisher,
     port: &VersionPort,
     store: &mut Store,
-    dates: BTreeSet<wire::LocalDate>,
+    dates: BTreeSet<wire::topic::LocalDate>,
     zone: TimeZone,
 ) -> PublishedVersions {
     let received = port.submit_days(dates).expect("submit day subscription");
@@ -238,7 +243,7 @@ label='Custom notes'\n\
 category='builtin:learning'\n\
 when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
 
-    let date: wire::LocalDate = "2025-01-02".parse().expect("fixture date");
+    let date: wire::topic::LocalDate = "2025-01-02".parse().expect("fixture date");
     let next_date = date.tomorrow().expect("next date");
     let offset = calendar::DayStartOffset::try_from(DAY_OFFSET_MIN).expect("day offset");
     // PreviewJob::start resolves the host system time zone, so capture that zone once and
@@ -357,18 +362,18 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     fixture
         .store
         .create_annotations(
-            wire::AnnotationsCreateRequest {
-                entities: vec![wire::CreateAnnotation {
-                    uuid: wire::AnnotationId(
+            wire::annotations::AnnotationsCreateRequest {
+                entities: vec![wire::annotations::CreateAnnotation {
+                    uuid: wire::annotations::AnnotationId(
                         "abcdef00-0000-4000-8000-000000000001"
                             .parse()
                             .expect("annotation UUID"),
                     ),
-                    kind: wire::AnnotationKind::CategoryOverride,
-                    values: wire::AnnotationValues {
+                    kind: wire::annotations::AnnotationKind::CategoryOverride,
+                    values: wire::annotations::AnnotationValues {
                         start_utc_ms: day_start + 60_000,
                         end_utc_ms: day_start + 120_000,
-                        category: Some(wire::AnnotationCategory::Builtin {
+                        category: Some(wire::annotations::AnnotationCategory::Builtin {
                             key: wire::BuiltinCategory::Communication,
                         }),
                         label_preset: None,
@@ -382,7 +387,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
         .expect("create category override");
 
     let mut registry = RegistryShell::open(&mut fixture.store, start.utc).expect("registry");
-    RuleMutation::Edit(wire::RuleSetsEditRequest {
+    RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
         key: "user.acceptance".into(),
         base_version: 0,
         text: USER_CLASSIFICATION.into(),
@@ -394,7 +399,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     // 1. query.day
     let QueryResponse::Day(day) = run_query_in_zone(
         &mut fixture.store,
-        QueryRequest::Day(wire::QueryDayRequest { local_date: date }),
+        QueryRequest::Day(wire::query::QueryDayRequest { local_date: date }),
         rules.clone(),
         zone.clone(),
     ) else {
@@ -405,7 +410,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     assert_eq!(day.metrics.unclassified_ms, 120_000);
     assert_eq!(day.applications.len(), 4);
 
-    let mut day_categories: BTreeMap<Option<wire::CategoryId>, i64> = BTreeMap::new();
+    let mut day_categories: BTreeMap<Option<wire::query::CategoryId>, i64> = BTreeMap::new();
     let mut day_by_builtin: BTreeMap<Option<&'static str>, i64> = BTreeMap::new();
     let mut post_midnight_ms = 0_i64;
     for hour in &day.hours {
@@ -413,8 +418,8 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
             if bucket.duration_ms > 0 {
                 *day_categories.entry(bucket.category.id()).or_default() += bucket.duration_ms;
                 let key = match &bucket.category {
-                    wire::CategoryRef::Unclassified => None,
-                    wire::CategoryRef::Classified { category } => {
+                    wire::query::CategoryRef::Unclassified => None,
+                    wire::query::CategoryRef::Classified { category } => {
                         category.builtin_key.map(|builtin| match builtin {
                             wire::BuiltinCategory::Development => "development",
                             wire::BuiltinCategory::Learning => "learning",
@@ -446,7 +451,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     );
     assert_eq!(day_categories.values().sum::<i64>(), day.metrics.active_ms);
 
-    let day_apps: BTreeMap<wire::ApplicationId, i64> = day
+    let day_apps: BTreeMap<wire::query::ApplicationId, i64> = day
         .applications
         .iter()
         .map(|rank| (rank.app.id, rank.active_ms))
@@ -484,11 +489,11 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     // 2. query.timeline
     let QueryResponse::Timeline(timeline) = run_query_in_zone(
         &mut fixture.store,
-        QueryRequest::Timeline(wire::QueryTimelineRequest {
+        QueryRequest::Timeline(wire::query::QueryTimelineRequest {
             start_utc_ms: day_calendar.range.start,
             end_utc_ms: day_calendar.range.end,
-            detail: wire::TimelineDetail::App,
-            ms_per_pixel: wire::MillisecondsPerPixel(NonZeroU64::MIN),
+            detail: wire::query::TimelineDetail::App,
+            ms_per_pixel: wire::query::MillisecondsPerPixel(NonZeroU64::MIN),
         }),
         rules.clone(),
         zone.clone(),
@@ -499,11 +504,11 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     let mut timeline_active_ms = 0_i64;
     let mut timeline_idle_ms = 0_i64;
     let mut timeline_annotation_ms = 0_i64;
-    let mut timeline_categories: BTreeMap<Option<wire::CategoryId>, i64> = BTreeMap::new();
-    let mut timeline_apps: BTreeMap<wire::ApplicationId, i64> = BTreeMap::new();
-    let mut timeline_unclassified_apps: BTreeMap<wire::ApplicationId, i64> = BTreeMap::new();
+    let mut timeline_categories: BTreeMap<Option<wire::query::CategoryId>, i64> = BTreeMap::new();
+    let mut timeline_apps: BTreeMap<wire::query::ApplicationId, i64> = BTreeMap::new();
+    let mut timeline_unclassified_apps: BTreeMap<wire::query::ApplicationId, i64> = BTreeMap::new();
     for segment in &timeline.segments {
-        if segment.activity == wire::Activity::Idle {
+        if segment.activity == wire::query::Activity::Idle {
             timeline_idle_ms += segment.duration_ms;
         }
         if !is_active_wire(&segment.activity) || segment.duration_ms == 0 {
@@ -512,7 +517,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
         timeline_active_ms += segment.duration_ms;
         if matches!(
             segment.category_source,
-            wire::CategorySource::Annotation { .. }
+            wire::query::CategorySource::Annotation { .. }
         ) {
             timeline_annotation_ms += segment.duration_ms;
         }
@@ -521,7 +526,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
             .or_default() += segment.duration_ms;
         if let Some(app) = &segment.app {
             *timeline_apps.entry(app.id).or_default() += segment.duration_ms;
-            if segment.category == wire::CategoryRef::Unclassified {
+            if segment.category == wire::query::CategoryRef::Unclassified {
                 *timeline_unclassified_apps.entry(app.id).or_default() += segment.duration_ms;
             }
         }
@@ -535,14 +540,14 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     // 3. query.range (single logical day, all three dimensions)
     let QueryResponse::Range(range) = run_query_in_zone(
         &mut fixture.store,
-        QueryRequest::Range(wire::QueryRangeRequest {
+        QueryRequest::Range(wire::query::QueryRangeRequest {
             start_date: date,
             end_date: next_date,
-            bucket: wire::RangeBucket::Day,
+            bucket: wire::query::RangeBucket::Day,
             dimensions: vec![
-                wire::RangeDimension::Category,
-                wire::RangeDimension::App,
-                wire::RangeDimension::Document,
+                wire::query::RangeDimension::Category,
+                wire::query::RangeDimension::App,
+                wire::query::RangeDimension::Document,
             ],
         }),
         rules.clone(),
@@ -554,26 +559,28 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     assert_eq!(range.buckets.len(), 1);
     let bucket = &range.buckets[0];
     assert_eq!(bucket.active_ms, day.metrics.active_ms);
-    let mut range_categories: BTreeMap<Option<wire::CategoryId>, i64> = BTreeMap::new();
-    let mut range_apps: BTreeMap<wire::ApplicationId, i64> = BTreeMap::new();
+    let mut range_categories: BTreeMap<Option<wire::query::CategoryId>, i64> = BTreeMap::new();
+    let mut range_apps: BTreeMap<wire::query::ApplicationId, i64> = BTreeMap::new();
     let mut range_docs: BTreeMap<DocumentKey, i64> = BTreeMap::new();
     for group in &bucket.groups {
         match (&group.dimension, &group.entity) {
             (
-                wire::RangeDimension::Category,
-                wire::RangeEntity::Category(wire::CategoryEntity::Category { category }),
+                wire::query::RangeDimension::Category,
+                wire::query::RangeEntity::Category(wire::query::CategoryEntity::Category {
+                    category,
+                }),
             ) => {
                 *range_categories.entry(category.id()).or_default() += group.active_ms;
             }
             (
-                wire::RangeDimension::App,
-                wire::RangeEntity::Work(wire::WorkEntity::App { id, .. }),
+                wire::query::RangeDimension::App,
+                wire::query::RangeEntity::Work(wire::query::WorkEntity::App { id, .. }),
             ) => {
                 *range_apps.entry(*id).or_default() += group.active_ms;
             }
             (
-                wire::RangeDimension::Document,
-                wire::RangeEntity::Work(wire::WorkEntity::Document {
+                wire::query::RangeDimension::Document,
+                wire::query::RangeEntity::Work(wire::query::WorkEntity::Document {
                     app,
                     document,
                     project,
@@ -595,10 +602,10 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     // 4. query.unclassified
     let QueryResponse::Unclassified(unclassified) = run_query_in_zone(
         &mut fixture.store,
-        QueryRequest::Unclassified(wire::QueryUnclassifiedRequest {
+        QueryRequest::Unclassified(wire::query::QueryUnclassifiedRequest {
             start_date: date,
             end_date: next_date,
-            group_by: wire::UnclassifiedGroupBy::App,
+            group_by: wire::query::UnclassifiedGroupBy::App,
             search: None,
         }),
         rules,
@@ -607,11 +614,11 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
         panic!("expected QueryResponse::Unclassified");
     };
     assert!(!unclassified.truncated);
-    let unclassified_apps: BTreeMap<wire::ApplicationId, i64> = unclassified
+    let unclassified_apps: BTreeMap<wire::query::ApplicationId, i64> = unclassified
         .items
         .iter()
         .map(|item| match &item.entity {
-            wire::WorkEntity::App { id, .. } => (*id, item.active_ms),
+            wire::query::WorkEntity::App { id, .. } => (*id, item.active_ms),
             other => panic!("expected unclassified app entity, got {other:?}"),
         })
         .collect();
@@ -637,7 +644,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n";
     let preview = run_preview(&mut fixture.store, &registry, identity_body);
     assert_eq!(preview.totals.before, preview.totals.after);
     assert_eq!(preview.totals.before.active_ms, day.metrics.active_ms);
-    let preview_categories: BTreeMap<Option<wire::CategoryId>, i64> = preview
+    let preview_categories: BTreeMap<Option<wire::query::CategoryId>, i64> = preview
         .totals
         .before
         .categories
@@ -694,15 +701,17 @@ category='builtin:learning'
 when=[{field='web.domain',op='domain_suffix',value='github.com'}]
 ";
 
-fn website_edit() -> wire::RuleSetsEditRequest {
-    wire::RuleSetsEditRequest {
+fn website_edit() -> wire::rules::RuleSetsEditRequest {
+    wire::rules::RuleSetsEditRequest {
         key: WEBSITE_RULE_KEY.into(),
         base_version: 0,
         text: WEBSITE_RULE_TEXT.into(),
     }
 }
 
-fn day_category_totals(day: &wire::QueryDayResponse) -> BTreeMap<Option<wire::CategoryId>, i64> {
+fn day_category_totals(
+    day: &wire::query::QueryDayResponse,
+) -> BTreeMap<Option<wire::query::CategoryId>, i64> {
     let mut totals = BTreeMap::new();
     for category in day.hours.iter().flat_map(|hour| &hour.categories) {
         if category.duration_ms > 0 {
@@ -712,7 +721,7 @@ fn day_category_totals(day: &wire::QueryDayResponse) -> BTreeMap<Option<wire::Ca
     totals
 }
 
-fn active_segments(segments: &[wire::TimelineSegment]) -> Vec<wire::TimelineSegment> {
+fn active_segments(segments: &[wire::query::TimelineSegment]) -> Vec<wire::query::TimelineSegment> {
     segments
         .iter()
         .filter(|segment| is_active_wire(&segment.activity) && segment.duration_ms > 0)
@@ -738,7 +747,7 @@ fn assert_website_views_agree() {
     }
     fixture.annotate(
         1,
-        wire::AnnotationKind::CategoryOverride,
+        wire::annotations::AnnotationKind::CategoryOverride,
         200,
         400,
         Some(wire::BuiltinCategory::Communication),
@@ -750,7 +759,7 @@ fn assert_website_views_agree() {
         .expect("import website rule");
     let rules = registry.snapshots().load();
     let zone = TimeZone::try_system().expect("system time zone");
-    let date: wire::LocalDate = "2025-01-02".parse().expect("first date");
+    let date: wire::topic::LocalDate = "2025-01-02".parse().expect("first date");
     let next_date = date.tomorrow().expect("second date");
     let end_date = next_date.tomorrow().expect("exclusive end date");
     let second =
@@ -763,12 +772,12 @@ fn assert_website_views_agree() {
         rules.clone(),
     );
     let mut days = Vec::new();
-    let mut folded_categories: BTreeMap<Option<wire::CategoryId>, i64> = BTreeMap::new();
-    let mut folded_apps: BTreeMap<wire::ApplicationId, i64> = BTreeMap::new();
+    let mut folded_categories: BTreeMap<Option<wire::query::CategoryId>, i64> = BTreeMap::new();
+    let mut folded_apps: BTreeMap<wire::query::ApplicationId, i64> = BTreeMap::new();
     for local_date in [date, next_date] {
         let QueryResponse::Day(day) = run_query_in_zone(
             &mut fixture.store,
-            QueryRequest::Day(wire::QueryDayRequest { local_date }),
+            QueryRequest::Day(wire::query::QueryDayRequest { local_date }),
             rules.clone(),
             zone.clone(),
         ) else {
@@ -793,17 +802,17 @@ fn assert_website_views_agree() {
     let mut raw = Vec::new();
     let mut expected_sources = Vec::new();
     for detail in [
-        wire::TimelineDetail::Raw,
-        wire::TimelineDetail::App,
-        wire::TimelineDetail::Category,
+        wire::query::TimelineDetail::Raw,
+        wire::query::TimelineDetail::App,
+        wire::query::TimelineDetail::Category,
     ] {
         let QueryResponse::Timeline(timeline) = run_query_in_zone(
             &mut fixture.store,
-            QueryRequest::Timeline(wire::QueryTimelineRequest {
+            QueryRequest::Timeline(wire::query::QueryTimelineRequest {
                 start_utc_ms: fixture.start,
                 end_utc_ms: second.range.end,
                 detail,
-                ms_per_pixel: wire::MillisecondsPerPixel(NonZeroU64::MIN),
+                ms_per_pixel: wire::query::MillisecondsPerPixel(NonZeroU64::MIN),
             }),
             rules.clone(),
             zone.clone(),
@@ -828,7 +837,7 @@ fn assert_website_views_agree() {
                 )
             })
             .collect();
-        if detail == wire::TimelineDetail::Raw {
+        if detail == wire::query::TimelineDetail::Raw {
             expected_sources = sources;
             raw = active;
         } else {
@@ -839,7 +848,7 @@ fn assert_website_views_agree() {
         raw.iter()
             .filter(|segment| matches!(
                 segment.category_source,
-                wire::CategorySource::Annotation { .. }
+                wire::query::CategorySource::Annotation { .. }
             ))
             .map(|segment| segment.duration_ms)
             .sum::<i64>(),
@@ -848,7 +857,7 @@ fn assert_website_views_agree() {
     let website_rule_ms = raw
         .iter()
         .filter(|segment| {
-            matches!(&segment.category_source, wire::CategorySource::Rule { rule } if rule.as_str() == WEBSITE_RULE_ID)
+            matches!(&segment.category_source, wire::query::CategorySource::Rule { rule } if rule.as_str() == WEBSITE_RULE_ID)
         })
         .map(|segment| segment.duration_ms)
         .sum::<i64>();
@@ -871,14 +880,14 @@ fn assert_website_views_agree() {
     );
     let QueryResponse::Range(range) = run_query_in_zone(
         &mut fixture.store,
-        QueryRequest::Range(wire::QueryRangeRequest {
+        QueryRequest::Range(wire::query::QueryRangeRequest {
             start_date: date,
             end_date,
-            bucket: wire::RangeBucket::Day,
+            bucket: wire::query::RangeBucket::Day,
             dimensions: vec![
-                wire::RangeDimension::Category,
-                wire::RangeDimension::App,
-                wire::RangeDimension::Document,
+                wire::query::RangeDimension::Category,
+                wire::query::RangeDimension::App,
+                wire::query::RangeDimension::Document,
             ],
         }),
         rules.clone(),
@@ -894,9 +903,9 @@ fn assert_website_views_agree() {
             .groups
             .iter()
             .filter_map(|group| match &group.entity {
-                wire::RangeEntity::Category(wire::CategoryEntity::Category { category }) => {
-                    Some((category.id(), group.active_ms))
-                }
+                wire::query::RangeEntity::Category(wire::query::CategoryEntity::Category {
+                    category,
+                }) => Some((category.id(), group.active_ms)),
                 _ => None,
             })
             .collect::<BTreeMap<_, _>>();
@@ -905,7 +914,7 @@ fn assert_website_views_agree() {
             .groups
             .iter()
             .filter_map(|group| match &group.entity {
-                wire::RangeEntity::Work(wire::WorkEntity::App { id, .. }) => {
+                wire::query::RangeEntity::Work(wire::query::WorkEntity::App { id, .. }) => {
                     Some((*id, group.active_ms))
                 }
                 _ => None,
@@ -920,12 +929,12 @@ fn assert_website_views_agree() {
         );
     }
     for group_by in [
-        wire::UnclassifiedGroupBy::App,
-        wire::UnclassifiedGroupBy::Website,
+        wire::query::UnclassifiedGroupBy::App,
+        wire::query::UnclassifiedGroupBy::Website,
     ] {
         let QueryResponse::Unclassified(queue) = run_query_in_zone(
             &mut fixture.store,
-            QueryRequest::Unclassified(wire::QueryUnclassifiedRequest {
+            QueryRequest::Unclassified(wire::query::QueryUnclassifiedRequest {
                 start_date: date,
                 end_date,
                 group_by,
@@ -942,11 +951,11 @@ fn assert_website_views_agree() {
             unclassified_ms
         );
         match group_by {
-            wire::UnclassifiedGroupBy::App => {
+            wire::query::UnclassifiedGroupBy::App => {
                 let mut expected: BTreeMap<_, i64> = BTreeMap::new();
                 for segment in raw
                     .iter()
-                    .filter(|segment| segment.category == wire::CategoryRef::Unclassified)
+                    .filter(|segment| segment.category == wire::query::CategoryRef::Unclassified)
                 {
                     let app = segment.app.as_ref().expect("unclassified captured app");
                     *expected.entry(app.id).or_default() += segment.duration_ms;
@@ -955,17 +964,17 @@ fn assert_website_views_agree() {
                     .items
                     .iter()
                     .map(|item| match &item.entity {
-                        wire::WorkEntity::App { id, .. } => (*id, item.active_ms),
+                        wire::query::WorkEntity::App { id, .. } => (*id, item.active_ms),
                         other => panic!("expected app queue entity, got {other:?}"),
                     })
                     .collect::<BTreeMap<_, _>>();
                 assert_eq!(actual, expected);
             }
-            wire::UnclassifiedGroupBy::Website => {
+            wire::query::UnclassifiedGroupBy::Website => {
                 let mut expected: BTreeMap<_, i64> = BTreeMap::new();
                 for segment in raw
                     .iter()
-                    .filter(|segment| segment.category == wire::CategoryRef::Unclassified)
+                    .filter(|segment| segment.category == wire::query::CategoryRef::Unclassified)
                 {
                     let domain = segment.domain.as_ref().expect("unclassified website");
                     *expected.entry(domain.clone()).or_default() += segment.duration_ms;
@@ -978,20 +987,24 @@ fn assert_website_views_agree() {
                     .items
                     .iter()
                     .map(|item| match &item.entity {
-                        wire::WorkEntity::Website { domain } => (domain.clone(), item.active_ms),
+                        wire::query::WorkEntity::Website { domain } => {
+                            (domain.clone(), item.active_ms)
+                        }
                         other => panic!("expected website queue entity, got {other:?}"),
                     })
                     .collect::<BTreeMap<_, _>>();
                 assert_eq!(actual, expected);
             }
-            wire::UnclassifiedGroupBy::Document => unreachable!("app and website acceptance views"),
+            wire::query::UnclassifiedGroupBy::Document => {
+                unreachable!("app and website acceptance views")
+            }
         }
     }
     for (app, duration) in folded_apps {
         let QueryResponse::EntityDetail(detail) = run_query_in_zone(
             &mut fixture.store,
-            QueryRequest::EntityDetail(wire::QueryEntityDetailRequest {
-                entity: wire::DetailEntity::App { id: app },
+            QueryRequest::EntityDetail(wire::query::QueryEntityDetailRequest {
+                entity: wire::query::DetailEntity::App { id: app },
                 reference_range: None,
                 local_date: next_date,
             }),
@@ -1025,7 +1038,7 @@ fn assert_website_views_agree() {
             .iter()
             .filter(|segment| segment.app.as_ref().is_some_and(|value| value.id == app))
             .filter_map(|segment| match &segment.category_source {
-                wire::CategorySource::Rule { rule } => {
+                wire::query::CategorySource::Rule { rule } => {
                     Some((rule.as_str().to_owned(), segment.category.id()))
                 }
                 _ => None,
@@ -1047,7 +1060,7 @@ fn assert_website_views_agree() {
     ] {
         let QueryResponse::SegmentDetail(detail) = run_query_in_zone(
             &mut fixture.store,
-            QueryRequest::SegmentDetail(wire::QuerySegmentDetailRequest {
+            QueryRequest::SegmentDetail(wire::query::QuerySegmentDetailRequest {
                 start_utc_ms,
                 end_utc_ms,
                 app: None,
@@ -1118,13 +1131,13 @@ fn website_import_preview_classifies_queue_and_web_changes_refresh_results() {
     let now = UtcInstant::try_from(fixture.start).expect("fixture instant");
     let mut registry = RegistryShell::open(&mut fixture.store, now).expect("registry");
     let before = registry.snapshots().load();
-    let date: wire::LocalDate = "2025-01-02".parse().expect("fixture date");
+    let date: wire::topic::LocalDate = "2025-01-02".parse().expect("fixture date");
     let next_date = date.tomorrow().expect("exclusive end date");
     let zone = TimeZone::try_system().expect("system time zone");
-    let queue_request = QueryRequest::Unclassified(wire::QueryUnclassifiedRequest {
+    let queue_request = QueryRequest::Unclassified(wire::query::QueryUnclassifiedRequest {
         start_date: date,
         end_date: next_date,
-        group_by: wire::UnclassifiedGroupBy::Website,
+        group_by: wire::query::UnclassifiedGroupBy::Website,
         search: None,
     });
     let QueryResponse::Unclassified(queue) = run_query_in_zone(
@@ -1138,7 +1151,7 @@ fn website_import_preview_classifies_queue_and_web_changes_refresh_results() {
     assert_eq!(queue.items.len(), 1);
     assert_eq!(
         queue.items[0].entity,
-        wire::WorkEntity::Website {
+        wire::query::WorkEntity::Website {
             domain: "github.com".into()
         }
     );
@@ -1151,11 +1164,11 @@ fn website_import_preview_classifies_queue_and_web_changes_refresh_results() {
             "start_date": date, "end_date": next_date,
         }),
     );
-    let unclassified_ms = |totals: &wire::RulePreviewSideTotals| {
+    let unclassified_ms = |totals: &wire::rules::RulePreviewSideTotals| {
         totals
             .categories
             .iter()
-            .filter(|rank| rank.category == wire::CategoryRef::Unclassified)
+            .filter(|rank| rank.category == wire::query::CategoryRef::Unclassified)
             .map(|rank| rank.active_ms)
             .sum::<i64>()
     };
@@ -1199,7 +1212,7 @@ fn website_import_preview_classifies_queue_and_web_changes_refresh_results() {
         panic!("expected classified queue");
     };
     assert!(classified_queue.items.is_empty());
-    let day_request = QueryRequest::Day(wire::QueryDayRequest { local_date: date });
+    let day_request = QueryRequest::Day(wire::query::QueryDayRequest { local_date: date });
     let QueryResponse::Day(classified_day) = run_query_in_zone(
         &mut fixture.store,
         day_request.clone(),
@@ -1210,13 +1223,13 @@ fn website_import_preview_classifies_queue_and_web_changes_refresh_results() {
     };
     assert_eq!(classified_day.metrics.active_ms, 1000);
     assert_eq!(classified_day.metrics.unclassified_ms, 0);
-    assert_eq!(classified_day.hours.iter().flat_map(|hour| &hour.categories).filter(|rank| matches!(&rank.category, wire::CategoryRef::Classified { category } if category.builtin_key == Some(wire::BuiltinCategory::Learning))).map(|rank| rank.duration_ms).sum::<i64>(), 1000);
+    assert_eq!(classified_day.hours.iter().flat_map(|hour| &hour.categories).filter(|rank| matches!(&rank.category, wire::query::CategoryRef::Classified { category } if category.builtin_key == Some(wire::BuiltinCategory::Learning))).map(|rank| rank.duration_ms).sum::<i64>(), 1000);
     let VersionChannel {
         mut publisher,
         port,
     } = VersionPublisher::open(&mut fixture.store, registry.snapshots()).expect("publisher");
     publish_in_zone(&mut publisher, &port, &mut fixture.store, zone.clone());
-    let other_date: wire::LocalDate = "2025-01-20".parse().expect("unrelated date");
+    let other_date: wire::topic::LocalDate = "2025-01-20".parse().expect("unrelated date");
     let initial = subscribe_in_zone(
         &mut publisher,
         &port,
@@ -1423,8 +1436,8 @@ fn each_input_change_invalidates_day_version() {
     // - (d) annotation create on subscribed date: `date_scoped_fact_and_annotation_changes_leave_unaffected_dates_unchanged`
     // - system time-zone refresh: `timezone_refresh_republishes_subscribed_days_and_updates_published_zone`
     let utc = TimeZone::UTC;
-    let date: wire::LocalDate = "2025-01-02".parse().expect("subscribed date");
-    let other_date: wire::LocalDate = "2025-01-20".parse().expect("unrelated date");
+    let date: wire::topic::LocalDate = "2025-01-02".parse().expect("subscribed date");
+    let other_date: wire::topic::LocalDate = "2025-01-20".parse().expect("unrelated date");
     let date_ms = date
         .at(10, 0, 0, 0)
         .to_zoned_datetime(utc.clone())
@@ -1458,7 +1471,7 @@ fn each_input_change_invalidates_day_version() {
     let mut current = initial.days[&date].versions.clone();
 
     // (a) Classification rule change
-    RuleMutation::Edit(wire::RuleSetsEditRequest {
+    RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
         key: "user.invalidation".into(),
         base_version: 0,
         text: "format='quartz-rules/1'\n\
@@ -1488,8 +1501,8 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n"
     let dev = quartz_domain::categories::BuiltinCategory::Development;
     let rename = WriteRequest::decode(
         wire::Op::CategoriesUpdate,
-        serde_json::to_value(wire::CategoriesUpdateRequest {
-            entity: wire::CategoryEdit {
+        serde_json::to_value(wire::categories::CategoriesUpdateRequest {
+            entity: wire::categories::CategoryEdit {
                 uuid: quartz_domain::categories::builtin_uuid(dev)
                     .0
                     .parse()

@@ -204,7 +204,7 @@ pub struct SavedAnnotation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueryAnnotationsResponse {
     pub entities: Vec<SavedAnnotation>,
-    pub versions: crate::QueryVersions,
+    pub versions: crate::query::QueryVersions,
     #[serde(default)]
     pub truncated: bool,
 }
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn saved_annotation_wire_snapshots_round_trip() {
-        use crate::{CoreRequest, Op};
+        use crate::{Op, client_request::CoreRequest};
         let request_wire: serde_json::Value =
             serde_json::from_str(include_str!("../tests/fixtures/annotations-request.json"))
                 .expect("request snapshot");

@@ -34,12 +34,12 @@ impl super::crypto::SecretProvider for Secrets {
         Ok(key)
     }
 }
-fn request(n: u64) -> wire::SelfregRequestUuid {
+fn request(n: u64) -> wire::selfreg::SelfregRequestUuid {
     format!("00000000-0000-0000-0000-{n:012x}")
         .parse()
         .expect("uuid")
 }
-fn object(n: u64) -> wire::ProtocolObjectId {
+fn object(n: u64) -> wire::selfreg::ProtocolObjectId {
     format!("10000000-0000-0000-0000-{n:012x}")
         .parse()
         .expect("object")
@@ -69,13 +69,13 @@ fn key(hex: &str) -> SecretKey {
     key
 }
 fn signed(
-    source: &wire::ExternalSourceId,
+    source: &wire::selfreg::ExternalSourceId,
     secret: &str,
     uuid: u64,
     kind: &str,
     stamp: i64,
-    object: Option<wire::ProtocolObjectId>,
-) -> wire::SignedSignal {
+    object: Option<wire::selfreg::ProtocolObjectId>,
+) -> wire::selfreg::SignedSignal {
     let mut body = json!({"kind":kind,"source_id":source,"request_uuid":request(uuid),"expected_version":0,"object":object,"at":1000,"evidence":{"kind":"present"}});
     if kind == "report" {
         body["target"] = json!({"kind":"task","object":body["object"],"generation":0,"session_uuid":request(20)});
@@ -94,41 +94,43 @@ fn signed(
     )
 }
 fn sign_raw(
-    source: &wire::ExternalSourceId,
+    source: &wire::selfreg::ExternalSourceId,
     secret: &str,
-    request_uuid: wire::SelfregRequestUuid,
+    request_uuid: wire::selfreg::SelfregRequestUuid,
     stamp: i64,
     path: &str,
     body: String,
-) -> wire::SignedSignal {
-    let timestamp = wire::SignalTimestamp::try_from(stamp.to_string()).expect("timestamp");
+) -> wire::selfreg::SignedSignal {
+    let timestamp = wire::selfreg::SignalTimestamp::try_from(stamp.to_string()).expect("timestamp");
     let digest = mac(&key(secret), path, timestamp.as_str(), &body)
         .finalize()
         .into_bytes();
-    wire::SignedSignal {
+    wire::selfreg::SignedSignal {
         source_id: source.clone(),
         timestamp,
         request_uuid,
         body,
-        signature: wire::SignalSignature::try_from(quartz_domain::text::encode_hex(&digest))
-            .expect("signature"),
+        signature: wire::selfreg::SignalSignature::try_from(quartz_domain::text::encode_hex(
+            &digest,
+        ))
+        .expect("signature"),
     }
 }
-fn create_request(max: u32) -> wire::SignalSourcesCreateRequest {
-    wire::SignalSourcesCreateRequest {
+fn create_request(max: u32) -> wire::selfreg::SignalSourcesCreateRequest {
+    wire::selfreg::SignalSourcesCreateRequest {
         request_uuid: request(1),
-        expected_version: wire::SELFREG_CREATE_VERSION,
+        expected_version: wire::selfreg::SELFREG_CREATE_VERSION,
         name: "Detector".to_owned(),
-        scopes: wire::ExternalSourceScope {
+        scopes: wire::selfreg::ExternalSourceScope {
             kinds: vec![
-                wire::ExternalSignalKind::Start,
-                wire::ExternalSignalKind::Report,
-                wire::ExternalSignalKind::PolicyEvidence,
-                wire::ExternalSignalKind::Heartbeat,
+                wire::selfreg::ExternalSignalKind::Start,
+                wire::selfreg::ExternalSignalKind::Report,
+                wire::selfreg::ExternalSignalKind::PolicyEvidence,
+                wire::selfreg::ExternalSignalKind::Heartbeat,
             ],
             objects: vec![object(1)],
         },
-        rate: wire::ExternalSourceRate {
+        rate: wire::selfreg::ExternalSourceRate {
             max_requests: NonZeroU32::new(max).expect("rate"),
             window_seconds: NonZeroU32::new(60).expect("window"),
         },
@@ -137,7 +139,7 @@ fn create_request(max: u32) -> wire::SignalSourcesCreateRequest {
 struct Fixture {
     store: crate::store::Store,
     registry: Registry<Secrets>,
-    source: wire::ExternalSourceId,
+    source: wire::selfreg::ExternalSourceId,
     secret: String,
     _directory: tempfile::TempDir,
 }
@@ -163,7 +165,7 @@ impl Fixture {
     fn verify(
         &mut self,
         op: wire::Op,
-        envelope: &wire::SignedSignal,
+        envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,
     ) -> Result<VerifiedSignal, Error> {
         self.store
@@ -171,22 +173,22 @@ impl Fixture {
     }
     fn heartbeat(
         &mut self,
-        envelope: &wire::SignedSignal,
+        envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,
-    ) -> Result<wire::SelfregReceipt, Error> {
+    ) -> Result<wire::selfreg::SelfregReceipt, Error> {
         self.store
             .with_selfreg_writer(|conn| self.registry.heartbeat(conn, envelope, now))
     }
     fn update(
         &mut self,
         enabled: Option<bool>,
-        scopes: Option<wire::ExternalSourceScope>,
+        scopes: Option<wire::selfreg::ExternalSourceScope>,
     ) -> SourceReceipt {
-        let update = wire::SignalSourcesUpdateRequest {
+        let update = wire::selfreg::SignalSourcesUpdateRequest {
             request_uuid: request(90),
-            expected_version: wire::SelfregVersion(0),
+            expected_version: wire::selfreg::SelfregVersion(0),
             source_id: self.source.clone(),
-            expected_generation: wire::ExternalSourceGeneration(1),
+            expected_generation: wire::selfreg::ExternalSourceGeneration(1),
             name: None,
             enabled,
             scopes,
@@ -217,9 +219,9 @@ fn valid_signature_preserves_payload_and_uses_only_external_signal_kinds() {
         assert_eq!(
             verified.payload().signal_kind(),
             match kind {
-                "start" => wire::ExternalSignalKind::Start,
-                "report" => wire::ExternalSignalKind::Report,
-                _ => wire::ExternalSignalKind::PolicyEvidence,
+                "start" => wire::selfreg::ExternalSignalKind::Start,
+                "report" => wire::selfreg::ExternalSignalKind::Report,
+                _ => wire::selfreg::ExternalSignalKind::PolicyEvidence,
             }
         );
         assert!(!format!("{verified:?}").contains(&fixture.secret));
@@ -242,7 +244,7 @@ fn tampering_body_path_timestamp_and_source_id_is_uniformly_rejected() {
     cases.push((wire::Op::SignalStart, body));
     cases.push((wire::Op::SignalReserve, valid.clone()));
     let mut stamp = valid.clone();
-    stamp.timestamp = wire::SignalTimestamp::try_from("1001".to_owned()).expect("stamp");
+    stamp.timestamp = wire::selfreg::SignalTimestamp::try_from("1001".to_owned()).expect("stamp");
     cases.push((wire::Op::SignalStart, stamp));
     let mut source = valid.clone();
     source.source_id = "00000000-0000-0000-0000-000000000099"
@@ -301,11 +303,11 @@ fn timestamp_window_includes_both_300_second_boundaries() {
 #[test]
 fn rotation_invalidates_old_keys_and_retries_never_return_a_secret() {
     let mut fixture = Fixture::new(100);
-    let rotate = wire::SignalSourcesRotateRequest {
+    let rotate = wire::selfreg::SignalSourcesRotateRequest {
         request_uuid: request(3),
-        expected_version: wire::SelfregVersion(0),
+        expected_version: wire::selfreg::SelfregVersion(0),
         source_id: fixture.source.clone(),
-        expected_generation: wire::ExternalSourceGeneration(1),
+        expected_generation: wire::selfreg::ExternalSourceGeneration(1),
     };
     let result = fixture
         .store
@@ -355,11 +357,11 @@ fn disabled_deleted_unknown_and_corrupted_credentials_share_the_same_error() {
         .verify(wire::Op::SignalStart, &valid, time(1000))
         .expect_err("disabled")
         .protocol_error();
-    let delete = wire::SignalSourcesDeleteRequest {
+    let delete = wire::selfreg::SignalSourcesDeleteRequest {
         request_uuid: request(4),
-        expected_version: wire::SelfregVersion(0),
+        expected_version: wire::selfreg::SelfregVersion(0),
         source_id: fixture.source.clone(),
-        expected_generation: wire::ExternalSourceGeneration(1),
+        expected_generation: wire::selfreg::ExternalSourceGeneration(1),
     };
     fixture
         .store
@@ -579,7 +581,7 @@ fn database_rows_and_public_views_never_contain_plaintext_keys() {
             assert!(!row.value.contains(&fixture.secret));
             assert!(!row.value.as_bytes().windows(32).any(|bytes| bytes == raw.bytes()));
         }
-        let list = fixture.registry.list(conn, &wire::SignalSourcesListRequest {
+        let list = fixture.registry.list(conn, &wire::selfreg::SignalSourcesListRequest {
             after: None, limit: None,
         }).expect("list");
         let view = serde_json::to_string(&list).expect("view");
@@ -621,11 +623,11 @@ fn failed_receipts_roll_back_registration_rotation_and_heartbeat() {
             .with_selfreg_writer(|conn| fixture.registry.create(conn, &create, 1_001_000))
             .is_err()
     );
-    let rotate = wire::SignalSourcesRotateRequest {
+    let rotate = wire::selfreg::SignalSourcesRotateRequest {
         request_uuid: request(3),
-        expected_version: wire::SelfregVersion(0),
+        expected_version: wire::selfreg::SelfregVersion(0),
         source_id: fixture.source.clone(),
-        expected_generation: wire::ExternalSourceGeneration(1),
+        expected_generation: wire::selfreg::ExternalSourceGeneration(1),
     };
     assert!(
         fixture
@@ -671,15 +673,15 @@ fn authenticated_proofs_cannot_be_used_after_rotation_or_scope_revocation() {
         .expect("verified");
     fixture.update(
         None,
-        Some(wire::ExternalSourceScope {
+        Some(wire::selfreg::ExternalSourceScope {
             kinds: vec![],
             objects: vec![],
         }),
     );
-    let receipt = wire::SelfregReceipt {
+    let receipt = wire::selfreg::SelfregReceipt {
         request_uuid: request(2),
         event_ids: vec![],
-        state_version: wire::SelfregVersion(0),
+        state_version: wire::selfreg::SelfregVersion(0),
     };
     assert!(matches!(
         fixture
@@ -699,11 +701,11 @@ fn authenticated_proofs_cannot_be_used_after_rotation_or_scope_revocation() {
     let verified = fixture
         .verify(wire::Op::SignalStart, &message, time(1000))
         .expect("verified");
-    let rotate = wire::SignalSourcesRotateRequest {
+    let rotate = wire::selfreg::SignalSourcesRotateRequest {
         request_uuid: request(3),
-        expected_version: wire::SelfregVersion(0),
+        expected_version: wire::selfreg::SelfregVersion(0),
         source_id: fixture.source.clone(),
-        expected_generation: wire::ExternalSourceGeneration(1),
+        expected_generation: wire::selfreg::ExternalSourceGeneration(1),
     };
     fixture
         .store
@@ -760,11 +762,11 @@ fn oversized_frames_and_signed_adjudications_or_titles_are_rejected() {
 #[test]
 fn management_version_conflicts_and_deletion_preserve_tombstones() {
     let mut fixture = Fixture::new(100);
-    let mut delete = wire::SignalSourcesDeleteRequest {
+    let mut delete = wire::selfreg::SignalSourcesDeleteRequest {
         request_uuid: request(4),
-        expected_version: wire::SelfregVersion(1),
+        expected_version: wire::selfreg::SelfregVersion(1),
         source_id: fixture.source.clone(),
-        expected_generation: wire::ExternalSourceGeneration(1),
+        expected_generation: wire::selfreg::ExternalSourceGeneration(1),
     };
     let error = fixture
         .store
@@ -774,15 +776,15 @@ fn management_version_conflicts_and_deletion_preserve_tombstones() {
         serde_json::to_value(error.protocol_error()).expect("error"),
         json!({"code":"version_conflict","expected_version":1,"current_version":0})
     );
-    delete.expected_version = wire::SelfregVersion(0);
-    delete.expected_generation = wire::ExternalSourceGeneration(2);
+    delete.expected_version = wire::selfreg::SelfregVersion(0);
+    delete.expected_generation = wire::selfreg::ExternalSourceGeneration(2);
     assert!(matches!(
         fixture
             .store
             .with_selfreg_writer(|conn| fixture.registry.delete(conn, &delete, 1_001_000)),
         Err(Error::GenerationConflict { current: 1 })
     ));
-    delete.expected_generation = wire::ExternalSourceGeneration(1);
+    delete.expected_generation = wire::selfreg::ExternalSourceGeneration(1);
     let message = signed(&fixture.source, &fixture.secret, 2, "heartbeat", 1000, None);
     fixture.heartbeat(&message, time(1000)).expect("heartbeat");
     fixture.store.with_selfreg_writer(|conn| {
@@ -797,13 +799,14 @@ fn management_version_conflicts_and_deletion_preserve_tombstones() {
         assert!(!record.enabled);
         assert_eq!(record.deleted, Some(1_001_000));
         assert_eq!(record.last_seen, None);
-        let scopes: wire::ExternalSourceScope = storage::decode(&record.scopes).expect("scopes");
+        let scopes: wire::selfreg::ExternalSourceScope =
+            storage::decode(&record.scopes).expect("scopes");
         assert!(scopes.kinds.is_empty() && scopes.objects.is_empty());
         let list = fixture
             .registry
             .list(
                 conn,
-                &wire::SignalSourcesListRequest {
+                &wire::selfreg::SignalSourcesListRequest {
                     after: None,
                     limit: None,
                 },

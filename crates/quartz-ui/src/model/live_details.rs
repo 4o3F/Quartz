@@ -3,7 +3,7 @@ use super::{CategoryColor, CategoryName, LoadProgress, QueryProgress, RankLabel}
 use crate::link::{
     DetailData, DetailGeneration, DetailRequest, EntityKey, LoadDataError, UtcRange,
 };
-use quartz_protocol::{self as wire, ClassificationRuleId};
+use quartz_protocol::{self as wire, query::ClassificationRuleId};
 use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Debug, snafu::Snafu)]
@@ -15,8 +15,10 @@ pub(crate) struct CategoryDisplay {
     pub color: CategoryColor,
 }
 impl CategoryDisplay {
-    pub(crate) fn from_protocol(category: &wire::CategoryRef) -> Result<Self, MapDetailsError> {
-        let wire::CategoryRef::Classified { category } = category else {
+    pub(crate) fn from_protocol(
+        category: &wire::query::CategoryRef,
+    ) -> Result<Self, MapDetailsError> {
+        let wire::query::CategoryRef::Classified { category } = category else {
             return Ok(Self {
                 name: CategoryName::Uncategorized,
                 color: CategoryColor::Neutral,
@@ -77,14 +79,14 @@ impl std::fmt::Debug for DetailInterval {
 
 pub(crate) fn domain_label(domain: &str) -> RankLabel {
     match domain {
-        wire::INTERNAL_BROWSER_DOMAIN => RankLabel::BrowserInternal,
-        wire::LOCAL_FILE_BROWSER_DOMAIN => RankLabel::LocalFile,
+        wire::browser::INTERNAL_BROWSER_DOMAIN => RankLabel::BrowserInternal,
+        wire::browser::LOCAL_FILE_BROWSER_DOMAIN => RankLabel::LocalFile,
         _ => RankLabel::Visible(domain.to_owned()),
     }
 }
 #[derive(Debug, Clone)]
 pub(crate) struct DetailDay {
-    pub date: wire::LocalDate,
+    pub date: wire::topic::LocalDate,
     pub duration: Duration,
 }
 #[derive(Debug, Clone)]
@@ -239,15 +241,15 @@ impl LiveDetails {
                 .map_err(|_| MapDetailsError)?;
             jiff::Timestamp::from_millisecond(interval.end_utc_ms).map_err(|_| MapDetailsError)?;
             let source = match interval.category_source {
-                wire::CategorySource::Rule { rule } => DetailSource::Rule(
+                wire::query::CategorySource::Rule { rule } => DetailSource::Rule(
                     labels
                         .get(&rule)
                         .cloned()
                         .unwrap_or(RuleLabel::Identity(rule)),
                 ),
-                wire::CategorySource::Annotation { .. } => DetailSource::Manual,
-                wire::CategorySource::Unclassified => DetailSource::Unclassified,
-                wire::CategorySource::Mixed => DetailSource::Mixed,
+                wire::query::CategorySource::Annotation { .. } => DetailSource::Manual,
+                wire::query::CategorySource::Unclassified => DetailSource::Unclassified,
+                wire::query::CategorySource::Mixed => DetailSource::Mixed,
             };
             intervals.push(DetailInterval {
                 range: UtcRange {
@@ -274,7 +276,7 @@ impl LiveDetails {
             if Some(&entity.entity) != selected.as_ref() {
                 continue;
             }
-            if entity.daily.len() != wire::ENTITY_DETAIL_DAYS {
+            if entity.daily.len() != wire::query::ENTITY_DETAIL_DAYS {
                 return Err(MapDetailsError);
             }
             let mut daily = Vec::new();
@@ -284,7 +286,7 @@ impl LiveDetails {
                     .date
                     .checked_sub(
                         jiff::Span::new().days(
-                            i64::try_from(wire::ENTITY_DETAIL_DAYS - daily.len() - 1)
+                            i64::try_from(wire::query::ENTITY_DETAIL_DAYS - daily.len() - 1)
                                 .map_err(|_| MapDetailsError)?,
                         ),
                     )
@@ -375,16 +377,16 @@ mod tests {
     struct Fixture;
     impl Fixture {
         fn data() -> DetailData {
-            let date: wire::LocalDate = "2026-11-21".parse().expect("date");
+            let date: wire::topic::LocalDate = "2026-11-21".parse().expect("date");
             let rule: ClassificationRuleId = "user.classification/editor@2".parse().expect("rule");
-            let first = wire::QueryEntityDetailResponse {
+            let first = wire::query::QueryEntityDetailResponse {
                 extraction: Vec::new(),
-                daily: (0..wire::ENTITY_DETAIL_DAYS)
-                    .map(|index| wire::EntityDailyDuration {
+                daily: (0..wire::query::ENTITY_DETAIL_DAYS)
+                    .map(|index| wire::query::EntityDailyDuration {
                         local_date: date
                             .checked_sub(
                                 jiff::Span::new().days(
-                                    i64::try_from(wire::ENTITY_DETAIL_DAYS - index - 1)
+                                    i64::try_from(wire::query::ENTITY_DETAIL_DAYS - index - 1)
                                         .expect("seven days"),
                                 ),
                             )
@@ -392,38 +394,38 @@ mod tests {
                         active_ms: 1000,
                     })
                     .collect(),
-                titles: vec![wire::EntityTitleDuration {
+                titles: vec![wire::query::EntityTitleDuration {
                     title: "retained Full title".into(),
                     duration_ms: 600,
                 }],
-                rules: vec![wire::EntityClassificationRule {
+                rules: vec![wire::query::EntityClassificationRule {
                     rule: rule.clone(),
                     label: Some("Chosen rule".into()),
                     label_key: Some("category.builtin.learning".into()),
-                    category: wire::CategoryRef::Unclassified,
+                    category: wire::query::CategoryRef::Unclassified,
                 }],
-                versions: wire::QueryVersions("entity".into()),
+                versions: wire::query::QueryVersions("entity".into()),
                 truncated: false,
             };
-            let first: wire::QueryEntityDetailResponse =
+            let first: wire::query::QueryEntityDetailResponse =
                 serde_json::from_value(serde_json::to_value(first).expect("entity JSON"))
                     .expect("entity fixture");
-            let segments = wire::QuerySegmentDetailResponse {
+            let segments = wire::query::QuerySegmentDetailResponse {
                 evidence: Vec::new(),
                 reference_range: None,
-                intervals: vec![wire::TimelineSegment {
+                intervals: vec![wire::query::TimelineSegment {
                     domain: None,
                     extraction: None,
                     document_ref: None,
                     start_utc_ms: 100,
                     end_utc_ms: 200,
                     duration_ms: 75,
-                    clock_segment_id: Some(wire::ClockSegmentId(1)),
-                    activity: wire::Activity::Active,
-                    category: wire::CategoryRef::Unclassified,
-                    category_source: wire::CategorySource::Rule { rule },
-                    app: Some(wire::ApplicationRef {
-                        id: wire::ApplicationId(3),
+                    clock_segment_id: Some(wire::query::ClockSegmentId(1)),
+                    activity: wire::query::Activity::Active,
+                    category: wire::query::CategoryRef::Unclassified,
+                    category_source: wire::query::CategorySource::Rule { rule },
+                    app: Some(wire::query::ApplicationRef {
+                        id: wire::query::ApplicationId(3),
                         exe_name: None,
                         display_name: "Editor".into(),
                         aumid: None,
@@ -431,10 +433,10 @@ mod tests {
                     window_instance: None,
                     title: Some("retained Full title".into()),
                 }],
-                versions: wire::QueryVersions("range".into()),
+                versions: wire::query::QueryVersions("range".into()),
                 truncated: false,
             };
-            let segments: wire::QuerySegmentDetailResponse =
+            let segments: wire::query::QuerySegmentDetailResponse =
                 serde_json::from_value(serde_json::to_value(segments).expect("segment JSON"))
                     .expect("segment fixture");
             DetailData {
@@ -445,13 +447,13 @@ mod tests {
                             start: 100,
                             end: 200,
                         },
-                        app: Some(wire::ApplicationId(3)),
+                        app: Some(wire::query::ApplicationId(3)),
                         window_instance: None,
                     },
                 },
                 intervals: segments.intervals,
                 entities: vec![EntityData {
-                    entity: EntityKey::App(wire::ApplicationId(3)),
+                    entity: EntityKey::App(wire::query::ApplicationId(3)),
                     daily: first.daily,
                     titles: first.titles,
                     rules: first.rules,
@@ -503,13 +505,13 @@ mod tests {
                 "github.com",
             ),
             (
-                wire::INTERNAL_BROWSER_DOMAIN,
+                wire::browser::INTERNAL_BROWSER_DOMAIN,
                 RankLabel::BrowserInternal,
                 "浏览器内部页面",
                 "Browser pages",
             ),
             (
-                wire::LOCAL_FILE_BROWSER_DOMAIN,
+                wire::browser::LOCAL_FILE_BROWSER_DOMAIN,
                 RankLabel::LocalFile,
                 "本地文件",
                 "Local files",
@@ -554,11 +556,13 @@ mod tests {
         assert_eq!(row.title.as_deref(), Some("retained Full title"));
         assert_eq!(formatter.detail_source(&row.source), "Rule: Chosen rule");
         let entity = mapped.entity.expect("entity");
-        assert_eq!(entity.daily.len(), wire::ENTITY_DETAIL_DAYS);
+        assert_eq!(entity.daily.len(), wire::query::ENTITY_DETAIL_DAYS);
         let last_day = entity.daily.last().expect("last daily bucket");
         assert_eq!(
             last_day.date,
-            "2026-11-21".parse::<wire::LocalDate>().expect("date")
+            "2026-11-21"
+                .parse::<wire::topic::LocalDate>()
+                .expect("date")
         );
         assert_eq!(last_day.duration, Duration::from_millis(1000));
         assert_eq!(
@@ -630,9 +634,9 @@ mod tests {
     fn document_entity_details_map_history_titles_and_rules_and_reject_mismatched_subject() {
         let base = Fixture::data();
         let entity = base.entities.into_iter().next().expect("entity");
-        let doc_a = wire::DocumentRef::from_encoded("doc:a".into());
-        let doc_b = wire::DocumentRef::from_encoded("doc:b".into());
-        let reference_range = wire::ReferenceRange {
+        let doc_a = wire::query::DocumentRef::from_encoded("doc:a".into());
+        let doc_b = wire::query::DocumentRef::from_encoded("doc:b".into());
+        let reference_range = wire::query::ReferenceRange {
             start_utc_ms: 0,
             end_utc_ms: 86_400_000,
         };
@@ -655,7 +659,7 @@ mod tests {
         let mapped = LiveDetails::from_protocol(matched).expect("document details");
         assert!(mapped.intervals.is_empty());
         let details = mapped.entity.expect("document entity");
-        assert_eq!(details.daily.len(), wire::ENTITY_DETAIL_DAYS);
+        assert_eq!(details.daily.len(), wire::query::ENTITY_DETAIL_DAYS);
         assert_eq!(details.titles.len(), 1);
         assert_eq!(details.rules.len(), 1);
 

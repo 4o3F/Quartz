@@ -99,8 +99,8 @@ pub(crate) fn summary(
     pending: &PendingViolation,
     task_start: Option<i64>,
     grace_ms: Option<u64>,
-) -> Result<quartz_protocol::FocusEventSummary, Error> {
-    use quartz_protocol::FocusEventTrigger;
+) -> Result<quartz_protocol::selfreg::FocusEventSummary, Error> {
+    use quartz_protocol::selfreg::FocusEventTrigger;
     let mut start = pending
         .metadata
         .signal_at
@@ -129,7 +129,7 @@ pub(crate) fn summary(
         }
         None => foreground_summary(connection, pending, task_start, &mut start)?,
     };
-    Ok(quartz_protocol::FocusEventSummary {
+    Ok(quartz_protocol::selfreg::FocusEventSummary {
         task_elapsed_minute: task_start
             .and_then(|task_start| u64::try_from(start.checked_sub(task_start)?).ok())
             .map(|elapsed| elapsed / 60_000 + 1),
@@ -144,8 +144,14 @@ fn foreground_summary(
     pending: &PendingViolation,
     task_start: Option<i64>,
     start: &mut i64,
-) -> Result<(Option<quartz_protocol::FocusEventTrigger>, Option<u64>), Error> {
-    use quartz_protocol::FocusEventTrigger;
+) -> Result<
+    (
+        Option<quartz_protocol::selfreg::FocusEventTrigger>,
+        Option<u64>,
+    ),
+    Error,
+> {
+    use quartz_protocol::selfreg::FocusEventTrigger;
     if !redaction::evidence_available(
         connection,
         &pending.metadata.request_uuid,
@@ -273,7 +279,7 @@ mod tests {
         assert_eq!(event_summary.grace_ms, Some(15_000));
         assert_eq!(
             event_summary.trigger,
-            Some(quartz_protocol::FocusEventTrigger::Domain {
+            Some(quartz_protocol::selfreg::FocusEventTrigger::Domain {
                 host: "bilibili.com".into()
             })
         );
@@ -312,7 +318,7 @@ mod tests {
         assert_eq!(observed.observed_ms, Some(135_000));
         assert_eq!(
             observed.trigger,
-            Some(quartz_protocol::FocusEventTrigger::Application {
+            Some(quartz_protocol::selfreg::FocusEventTrigger::Application {
                 name: "Editor".into()
             })
         );
@@ -323,7 +329,7 @@ mod tests {
             summary(&mut connection, &pending, Some(0), Some(15_000)).expect("title summary");
         assert_eq!(
             observed.trigger,
-            Some(quartz_protocol::FocusEventTrigger::Title {
+            Some(quartz_protocol::selfreg::FocusEventTrigger::Title {
                 title: "Research".into()
             })
         );

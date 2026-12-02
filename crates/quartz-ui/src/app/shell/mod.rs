@@ -322,7 +322,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     rule_editor_text_input: Option<Entity<gpui_kit::component::input::EditorState>>,
     rule_editor_key_sync: InputSyncState,
     rule_editor_text_sync: InputSyncState,
-    rule_editor_diagnostics: Vec<quartz_protocol::RuleDiagnostic>,
+    rule_editor_diagnostics: Vec<quartz_protocol::rules::RuleDiagnostic>,
     rule_editor_diagnostic_palette: Option<(gpui_kit::Hsla, gpui_kit::Hsla)>,
     rule_editor_gutter: Option<gpui_kit::base::input::GutterDecorationCollection>,
     rule_editor_error_background: Option<gpui_kit::base::input::RangeDecorationCollection>,
@@ -345,28 +345,28 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     settings_language_select: Option<
         Entity<
             gpui_kit::component::select::SelectState<
-                Vec<settings::SelectOption<quartz_protocol::UiLanguageSetting>>,
+                Vec<settings::SelectOption<quartz_protocol::settings::UiLanguageSetting>>,
             >,
         >,
     >,
     settings_hour_cycle_select: Option<
         Entity<
             gpui_kit::component::select::SelectState<
-                Vec<settings::SelectOption<quartz_protocol::HourCycleSetting>>,
+                Vec<settings::SelectOption<quartz_protocol::settings::HourCycleSetting>>,
             >,
         >,
     >,
     settings_first_weekday_select: Option<
         Entity<
             gpui_kit::component::select::SelectState<
-                Vec<settings::SelectOption<quartz_protocol::FirstDayOfWeekSetting>>,
+                Vec<settings::SelectOption<quartz_protocol::settings::FirstDayOfWeekSetting>>,
             >,
         >,
     >,
     settings_retention_select: Option<
         Entity<
             gpui_kit::component::select::SelectState<
-                Vec<settings::SelectOption<quartz_protocol::TitleRetention>>,
+                Vec<settings::SelectOption<quartz_protocol::settings::TitleRetention>>,
             >,
         >,
     >,

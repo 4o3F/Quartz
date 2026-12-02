@@ -46,13 +46,13 @@ pub(crate) struct SignalCommand {
     #[arg(value_enum)]
     pub kind: Kind,
     #[arg(long)]
-    pub source: wire::ExternalSourceId,
+    pub source: wire::selfreg::ExternalSourceId,
     #[arg(long)]
     pub secret_file: PathBuf,
     #[arg(long, conflicts_with = "policy", required_if_eq_any([("kind", "start"), ("kind", "reserve"), ("kind", "immediate"), ("kind", "report")]))]
-    pub chain: Option<wire::ProtocolObjectId>,
+    pub chain: Option<wire::selfreg::ProtocolObjectId>,
     #[arg(long, required_if_eq("kind", "policy-evidence"))]
-    pub policy: Option<wire::ProtocolObjectId>,
+    pub policy: Option<wire::selfreg::ProtocolObjectId>,
     /// Business occurrence time as Unix milliseconds; defaults to now.
     #[arg(long)]
     pub at: Option<i64>,
@@ -60,7 +60,7 @@ pub(crate) struct SignalCommand {
     pub evidence_json: String,
     /// Reuse this UUID and the same business fields when retrying.
     #[arg(long)]
-    pub request_uuid: Option<wire::SelfregRequestUuid>,
+    pub request_uuid: Option<wire::selfreg::SelfregRequestUuid>,
     /// Use a known version instead of reading the current version.
     #[arg(long)]
     pub expected_version: Option<u64>,
@@ -97,19 +97,19 @@ pub(crate) enum Error {
 }
 pub(crate) struct BuildContext {
     pub now_ms: i64,
-    pub uuid: wire::SelfregRequestUuid,
-    pub version: wire::SelfregVersion,
-    pub target: Option<wire::FocusActivityRef>,
+    pub uuid: wire::selfreg::SelfregRequestUuid,
+    pub version: wire::selfreg::SelfregVersion,
+    pub target: Option<wire::selfreg::FocusActivityRef>,
 }
 pub(crate) fn sign(
     op: wire::Op,
-    payload: &wire::ExternalSignal,
+    payload: &wire::selfreg::ExternalSignal,
     now_ms: i64,
     key: &SecretKey,
-) -> Result<wire::SignedSignal, Error> {
+) -> Result<wire::selfreg::SignedSignal, Error> {
     let body = serde_json::to_string(payload).map_err(|source| Error::Json { source })?;
     let value = serde_json::to_value(payload).map_err(|source| Error::Json { source })?;
-    let timestamp: wire::SignalTimestamp = now_ms
+    let timestamp: wire::selfreg::SignalTimestamp = now_ms
         .div_euclid(1000)
         .to_string()
         .try_into()
@@ -124,7 +124,7 @@ pub(crate) fn sign(
         .finalize()
         .into_bytes(),
     );
-    Ok(wire::SignedSignal {
+    Ok(wire::selfreg::SignedSignal {
         source_id: serde_json::from_value(value["source_id"].clone())
             .map_err(|source| Error::Json { source })?,
         request_uuid: serde_json::from_value(value["request_uuid"].clone())
@@ -153,7 +153,10 @@ pub(crate) fn read_secret(input: impl Read) -> Result<SecretKey, Error> {
     result
 }
 impl SignalCommand {
-    pub(crate) fn build(&self, context: &BuildContext) -> Result<wire::ExternalSignal, Error> {
+    pub(crate) fn build(
+        &self,
+        context: &BuildContext,
+    ) -> Result<wire::selfreg::ExternalSignal, Error> {
         if self.kind == Kind::Heartbeat && (self.chain.is_some() || self.policy.is_some())
             || self.kind != Kind::Start && (self.goal.is_some() || self.unit_type.is_some())
             || self.kind != Kind::Reserve && self.count.is_some()
@@ -161,7 +164,7 @@ impl SignalCommand {
         {
             return Err(Error::Arguments);
         }
-        let observation: wire::ExternalObservation =
+        let observation: wire::selfreg::ExternalObservation =
             serde_json::from_str(&self.evidence_json).map_err(|source| Error::Json { source })?;
         let mut body = json!({"source_id":self.source,"request_uuid":context.uuid,"expected_version":context.version,"at":self.at.unwrap_or(context.now_ms),"evidence":observation});
         if let Some(object) = self.chain.as_ref().or(self.policy.as_ref()) {
@@ -182,7 +185,7 @@ impl SignalCommand {
             }
             Kind::Reserve => body["count"] = json!(self.count),
             Kind::Immediate => {
-                let Some(wire::FocusActivityRef::Reservation {
+                let Some(wire::selfreg::FocusActivityRef::Reservation {
                     generation, stage, ..
                 }) = &context.target
                 else {
@@ -212,14 +215,14 @@ impl SignalCommand {
                 std::fs::File::open(&self.secret_file).map_err(|source| Error::Read { source })?,
             )?
         };
-        let mut version = self.expected_version.map(wire::SelfregVersion);
+        let mut version = self.expected_version.map(wire::selfreg::SelfregVersion);
         let mut target = None;
         if version.is_none() || matches!(self.kind, Kind::Report | Kind::Immediate) {
             let mut client =
                 quartz_pipe::CoreClient::connect().map_err(|source| Error::Core { source })?;
             if let Some(object) = &self.chain {
                 let view = client
-                    .call(&wire::FocusGetRequest {
+                    .call(&wire::selfreg::FocusGetRequest {
                         object: object.clone(),
                     })
                     .map_err(|source| Error::Core { source })?;
@@ -227,7 +230,7 @@ impl SignalCommand {
                 target = activity(&view.state);
             } else {
                 let view = client
-                    .call(&wire::FocusChainsRequest {
+                    .call(&wire::selfreg::FocusChainsRequest {
                         archived: None,
                         after: None,
                         limit: std::num::NonZeroU32::new(1),
@@ -266,32 +269,32 @@ impl SignalCommand {
         let result = match self.kind {
             Kind::Start => serde_json::to_value(
                 client
-                    .call(&wire::SignalStartRequest(envelope))
+                    .call(&wire::selfreg::SignalStartRequest(envelope))
                     .map_err(|source| Error::Core { source })?,
             ),
             Kind::Reserve => serde_json::to_value(
                 client
-                    .call(&wire::SignalReserveRequest(envelope))
+                    .call(&wire::selfreg::SignalReserveRequest(envelope))
                     .map_err(|source| Error::Core { source })?,
             ),
             Kind::Immediate => serde_json::to_value(
                 client
-                    .call(&wire::SignalImmediateRequest(envelope))
+                    .call(&wire::selfreg::SignalImmediateRequest(envelope))
                     .map_err(|source| Error::Core { source })?,
             ),
             Kind::Report => serde_json::to_value(
                 client
-                    .call(&wire::SignalReportRequest(envelope))
+                    .call(&wire::selfreg::SignalReportRequest(envelope))
                     .map_err(|source| Error::Core { source })?,
             ),
             Kind::PolicyEvidence => serde_json::to_value(
                 client
-                    .call(&wire::SignalPolicyEvidenceRequest(envelope))
+                    .call(&wire::selfreg::SignalPolicyEvidenceRequest(envelope))
                     .map_err(|source| Error::Core { source })?,
             ),
             Kind::Heartbeat => serde_json::to_value(
                 client
-                    .call(&wire::SignalHeartbeatRequest(envelope))
+                    .call(&wire::selfreg::SignalHeartbeatRequest(envelope))
                     .map_err(|source| Error::Core { source })?,
             ),
         }
@@ -301,7 +304,7 @@ impl SignalCommand {
         writeln!(out).map_err(|source| Error::Output { source })
     }
 }
-fn random_uuid() -> Result<wire::SelfregRequestUuid, Error> {
+fn random_uuid() -> Result<wire::selfreg::SelfregRequestUuid, Error> {
     let key = crate::platform::windows::dpapi::WindowsSecrets
         .generate()
         .map_err(|source| Error::Random { source })?;
@@ -321,29 +324,30 @@ fn random_uuid() -> Result<wire::SelfregRequestUuid, Error> {
     .parse()
     .map_err(|_| Error::Arguments)
 }
-fn activity(state: &wire::FocusObjectState) -> Option<wire::FocusActivityRef> {
+fn activity(state: &wire::selfreg::FocusObjectState) -> Option<wire::selfreg::FocusActivityRef> {
     let object = match &state.definition {
-        wire::FocusDefinitionView::Chain { definition } => &definition.id,
-        wire::FocusDefinitionView::Reservation { definition } => &definition.id,
+        wire::selfreg::FocusDefinitionView::Chain { definition } => &definition.id,
+        wire::selfreg::FocusDefinitionView::Reservation { definition } => &definition.id,
     };
-    let task = |task: &wire::FocusTaskState| wire::FocusActivityRef::Task {
+    let task = |task: &wire::selfreg::FocusTaskState| wire::selfreg::FocusActivityRef::Task {
         object: object.clone(),
         generation: state.generation,
         session_uuid: task.session_uuid.clone(),
     };
-    let reservation = |r: &wire::FocusReservationState| wire::FocusActivityRef::Reservation {
-        object: object.clone(),
-        generation: r.generation,
-        stage: r.stage,
-    };
+    let reservation =
+        |r: &wire::selfreg::FocusReservationState| wire::selfreg::FocusActivityRef::Reservation {
+            object: object.clone(),
+            generation: r.generation,
+            stage: r.stage,
+        };
     match &state.phase {
-        wire::FocusPhase::Running { task: t } => Some(task(t)),
-        wire::FocusPhase::Waiting { reservation: r } => Some(reservation(r)),
-        wire::FocusPhase::AwaitingJudgment { active } => Some(match active {
-            wire::FocusActivity::Task { task: t } => task(t),
-            wire::FocusActivity::Reservation { reservation: r } => reservation(r),
+        wire::selfreg::FocusPhase::Running { task: t } => Some(task(t)),
+        wire::selfreg::FocusPhase::Waiting { reservation: r } => Some(reservation(r)),
+        wire::selfreg::FocusPhase::AwaitingJudgment { active } => Some(match active {
+            wire::selfreg::FocusActivity::Task { task: t } => task(t),
+            wire::selfreg::FocusActivity::Reservation { reservation: r } => reservation(r),
         }),
-        wire::FocusPhase::Ready => None,
+        wire::selfreg::FocusPhase::Ready => None,
     }
 }
 

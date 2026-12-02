@@ -3,7 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeMap};
 use serde_json::Value;
 
-use crate::{ErrorKind, Op, ProtocolError, Topic};
+use crate::{ErrorKind, Op, ProtocolError, topic::Topic};
 
 /// Client-assigned request identity, increasing within one connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -155,7 +155,7 @@ pub struct Progress {
     /// Total logical days in the query (`total >= 1`).
     pub total: u32,
     /// Current top unclassified rows, bounded by the query page size.
-    pub unclassified: Option<Box<crate::QueryUnclassifiedResponse>>,
+    pub unclassified: Option<Box<crate::query::QueryUnclassifiedResponse>>,
 }
 
 /// Required progress fields; `t` belongs to the envelope.
@@ -172,7 +172,7 @@ impl Progress {
         if self
             .unclassified
             .as_ref()
-            .is_some_and(|page| page.items.len() > crate::UNCLASSIFIED_MAX_ITEMS)
+            .is_some_and(|page| page.items.len() > crate::query::UNCLASSIFIED_MAX_ITEMS)
         {
             return Err("partial unclassified result exceeds the page size");
         }
@@ -202,7 +202,7 @@ struct ProgressWire {
     done: u32,
     total: u32,
     #[serde(default)]
-    unclassified: Option<Box<crate::QueryUnclassifiedResponse>>,
+    unclassified: Option<Box<crate::query::QueryUnclassifiedResponse>>,
 }
 
 impl<'de> Deserialize<'de> for Progress {
@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn progress_partial_rows_roundtrip_and_enforce_page_bound() {
-        let mut page: crate::QueryUnclassifiedResponse =
+        let mut page: crate::query::QueryUnclassifiedResponse =
             serde_json::from_str(include_str!("../tests/fixtures/unclassified-app.json"))
                 .expect("page fixture");
         let progress = Progress {
@@ -440,7 +440,7 @@ mod tests {
             Envelope::Progress(progress)
         );
         let item = page.items[0].clone();
-        page.items = vec![item; crate::UNCLASSIFIED_MAX_ITEMS + 1];
+        page.items = vec![item; crate::query::UNCLASSIFIED_MAX_ITEMS + 1];
         let oversized = Progress {
             id: RequestId(17),
             done: 2,

@@ -108,7 +108,9 @@ impl AppShell {
                 .sum::<usize>();
             let target = pending.target.clone();
             let name = match &state.definition {
-                wire::FocusDefinitionView::Chain { definition } => definition.name.as_str(),
+                wire::selfreg::FocusDefinitionView::Chain { definition } => {
+                    definition.name.as_str()
+                }
                 _ => "",
             };
             banners = banners.child(
@@ -288,12 +290,13 @@ impl AppShell {
             .flex_col()
             .gap(ui.metrics.rhythm.section_gap)
             .min_w(px(0.));
-        if self
-            .selfreg
-            .chains
-            .iter()
-            .all(|s| s.archived || !matches!(s.definition, wire::FocusDefinitionView::Chain { .. }))
-        {
+        if self.selfreg.chains.iter().all(|s| {
+            s.archived
+                || !matches!(
+                    s.definition,
+                    wire::selfreg::FocusDefinitionView::Chain { .. }
+                )
+        }) {
             return list
                 .child(
                     ui.empty(
@@ -338,7 +341,10 @@ impl AppShell {
             .filter(|state| !state.archived)
             .enumerate()
         {
-            if matches!(state.definition, wire::FocusDefinitionView::Chain { .. }) {
+            if matches!(
+                state.definition,
+                wire::selfreg::FocusDefinitionView::Chain { .. }
+            ) {
                 grid = grid.child(
                     div()
                         .min_w(px(0.))
@@ -529,7 +535,7 @@ impl AppShell {
             let settled = review
                 .policies
                 .iter()
-                .filter(|p| p.result != wire::PolicyCheckResult::Unknown)
+                .filter(|p| p.result != wire::selfreg::PolicyCheckResult::Unknown)
                 .count();
             card = card.child(self.formatter.text_with(
                 Msg::SelfregSettlementProgress,
@@ -648,13 +654,13 @@ impl AppShell {
         )
     }
 }
-fn source_msg(source: &wire::SelfregSignalSource) -> Msg {
+fn source_msg(source: &wire::selfreg::SelfregSignalSource) -> Msg {
     match source {
-        wire::SelfregSignalSource::Monitor => Msg::SelfregSourceMonitor,
-        wire::SelfregSignalSource::External { .. } => Msg::SelfregSourceExternal,
-        wire::SelfregSignalSource::User
-        | wire::SelfregSignalSource::Cli
-        | wire::SelfregSignalSource::Tray
-        | wire::SelfregSignalSource::Hotkey => Msg::SelfregSourceUser,
+        wire::selfreg::SelfregSignalSource::Monitor => Msg::SelfregSourceMonitor,
+        wire::selfreg::SelfregSignalSource::External { .. } => Msg::SelfregSourceExternal,
+        wire::selfreg::SelfregSignalSource::User
+        | wire::selfreg::SelfregSignalSource::Cli
+        | wire::selfreg::SelfregSignalSource::Tray
+        | wire::selfreg::SelfregSignalSource::Hotkey => Msg::SelfregSourceUser,
     }
 }

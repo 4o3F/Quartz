@@ -668,7 +668,7 @@ fn browser_observation(input: crate::ipc::browser::BrowserInput) -> ObservedEven
 
 fn browser_stream_ref(
     stream_id: crate::store::browser::BrowserStreamRowId,
-    kind: quartz_protocol::BrowserKind,
+    kind: quartz_protocol::browser::BrowserKind,
 ) -> BrowserStreamRef {
     BrowserStreamRef {
         id: BrowserStreamKey::new(stream_id.get()),
@@ -676,35 +676,35 @@ fn browser_stream_ref(
     }
 }
 
-const fn browser_family(kind: quartz_protocol::BrowserKind) -> BrowserFamily {
+const fn browser_family(kind: quartz_protocol::browser::BrowserKind) -> BrowserFamily {
     match kind {
-        quartz_protocol::BrowserKind::Chrome => BrowserFamily::Chrome,
-        quartz_protocol::BrowserKind::Edge => BrowserFamily::Edge,
-        quartz_protocol::BrowserKind::Firefox => BrowserFamily::Firefox,
+        quartz_protocol::browser::BrowserKind::Chrome => BrowserFamily::Chrome,
+        quartz_protocol::browser::BrowserKind::Edge => BrowserFamily::Edge,
+        quartz_protocol::browser::BrowserKind::Firefox => BrowserFamily::Firefox,
     }
 }
 
-fn browser_snapshot(state: quartz_protocol::BrowserStateRequest) -> BrowserSnapshot {
+fn browser_snapshot(state: quartz_protocol::browser::BrowserStateRequest) -> BrowserSnapshot {
     let focus = match state.focused {
-        quartz_protocol::BrowserFocus::Focused => BrowserFocus::Focused,
-        quartz_protocol::BrowserFocus::Unfocused => BrowserFocus::Unfocused,
+        quartz_protocol::browser::BrowserFocus::Focused => BrowserFocus::Focused,
+        quartz_protocol::browser::BrowserFocus::Unfocused => BrowserFocus::Unfocused,
     };
     let window_id = state.window.map(|window| window.id);
     let window_state = state.window.map(|window| match window.state {
-        quartz_protocol::BrowserWindowState::Normal => BrowserWindowState::Normal,
-        quartz_protocol::BrowserWindowState::Maximized => BrowserWindowState::Maximized,
-        quartz_protocol::BrowserWindowState::Minimized => BrowserWindowState::Minimized,
-        quartz_protocol::BrowserWindowState::Fullscreen => BrowserWindowState::Fullscreen,
+        quartz_protocol::browser::BrowserWindowState::Normal => BrowserWindowState::Normal,
+        quartz_protocol::browser::BrowserWindowState::Maximized => BrowserWindowState::Maximized,
+        quartz_protocol::browser::BrowserWindowState::Minimized => BrowserWindowState::Minimized,
+        quartz_protocol::browser::BrowserWindowState::Fullscreen => BrowserWindowState::Fullscreen,
     });
     let tab = state.tab.map(|tab| {
         let title = match tab.title_status {
-            quartz_protocol::BrowserTitleStatus::Truncated => Title::truncated(&tab.title),
-            quartz_protocol::BrowserTitleStatus::Ok
-            | quartz_protocol::BrowserTitleStatus::Empty => Title::readable(&tab.title),
+            quartz_protocol::browser::BrowserTitleStatus::Truncated => Title::truncated(&tab.title),
+            quartz_protocol::browser::BrowserTitleStatus::Ok
+            | quartz_protocol::browser::BrowserTitleStatus::Empty => Title::readable(&tab.title),
         };
         let audible = match tab.audible {
-            quartz_protocol::BrowserAudible::Audible => BrowserAudible::Audible,
-            quartz_protocol::BrowserAudible::Silent => BrowserAudible::Silent,
+            quartz_protocol::browser::BrowserAudible::Audible => BrowserAudible::Audible,
+            quartz_protocol::browser::BrowserAudible::Silent => BrowserAudible::Silent,
         };
         BrowserTab {
             id: tab.id,
@@ -752,7 +752,7 @@ mod tests {
         ))
         .expect("shared browser contract");
         for vector in wire["cases"].as_array().expect("browser cases") {
-            let state: quartz_protocol::BrowserStateRequest =
+            let state: quartz_protocol::browser::BrowserStateRequest =
                 serde_json::from_value(vector["expected"].clone()).expect("decode extension state");
             let snapshot = browser_snapshot(state);
             let window = snapshot.window_id.map(|id| {
@@ -1385,7 +1385,7 @@ mod tests {
             clock: Arc::new(TestClock(at(10))),
         };
         let key = WireStreamKey {
-            browser: wire::BrowserKind::Chrome,
+            browser: wire::browser::BrowserKind::Chrome,
             profile_instance_id: "a286737e-3855-43cb-98ee-c366344372d0"
                 .parse::<wire::Uuid>()
                 .expect("uuid"),
@@ -1409,18 +1409,18 @@ mod tests {
                     stream_id,
                     key: key.clone(),
                     at: at(10),
-                    state: wire::BrowserStateRequest {
-                        focused: wire::BrowserFocus::Focused,
-                        window: Some(wire::BrowserWindow {
+                    state: wire::browser::BrowserStateRequest {
+                        focused: wire::browser::BrowserFocus::Focused,
+                        window: Some(wire::browser::BrowserWindow {
                             id: 1,
-                            state: wire::BrowserWindowState::Normal,
+                            state: wire::browser::BrowserWindowState::Normal,
                         }),
-                        tab: Some(wire::BrowserTab {
+                        tab: Some(wire::browser::BrowserTab {
                             id: 10,
                             domain: Some("other.example".to_owned()),
                             title: "Unrelated Tab".to_owned(),
-                            title_status: wire::BrowserTitleStatus::Ok,
-                            audible: wire::BrowserAudible::Silent,
+                            title_status: wire::browser::BrowserTitleStatus::Ok,
+                            audible: wire::browser::BrowserAudible::Silent,
                         }),
                     },
                 }),
@@ -1467,18 +1467,18 @@ mod tests {
             "connected unlinked browser hides foreground title"
         );
 
-        let matching_state = wire::BrowserStateRequest {
-            focused: wire::BrowserFocus::Focused,
-            window: Some(wire::BrowserWindow {
+        let matching_state = wire::browser::BrowserStateRequest {
+            focused: wire::browser::BrowserFocus::Focused,
+            window: Some(wire::browser::BrowserWindow {
                 id: 1,
-                state: wire::BrowserWindowState::Maximized,
+                state: wire::browser::BrowserWindowState::Maximized,
             }),
-            tab: Some(wire::BrowserTab {
+            tab: Some(wire::browser::BrowserTab {
                 id: 11,
                 domain: Some("docs.rs".to_owned()),
                 title: "Rust Docs".to_owned(),
-                title_status: wire::BrowserTitleStatus::Truncated,
-                audible: wire::BrowserAudible::Audible,
+                title_status: wire::browser::BrowserTitleStatus::Truncated,
+                audible: wire::browser::BrowserAudible::Audible,
             }),
         };
         let converted = browser_snapshot(matching_state.clone());

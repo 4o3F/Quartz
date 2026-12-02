@@ -2,10 +2,13 @@
 
 use super::{Link, LoadDataError};
 use quartz_protocol::{
-    BackupEntry, BrowserHostsStatusRequest, BrowserHostsStatusResponse, CoreStatusRequest,
-    CoreStatusResponse, DataBackupRequest, DataCompactRequest, DataCompactResponse,
-    DataDeleteRangeRequest, DataDeleteRangeResponse, DataInfoRequest, DataInfoResponse,
-    SettingsGetRequest, SettingsResponse, SettingsSetRequest,
+    browser_hosts::{BrowserHostsStatusRequest, BrowserHostsStatusResponse},
+    data::{
+        BackupEntry, DataBackupRequest, DataCompactRequest, DataCompactResponse,
+        DataDeleteRangeRequest, DataDeleteRangeResponse, DataInfoRequest, DataInfoResponse,
+    },
+    settings::{SettingsGetRequest, SettingsResponse, SettingsSetRequest},
+    status::{CoreStatusRequest, CoreStatusResponse},
 };
 
 impl Link {
@@ -66,7 +69,7 @@ impl Link {
     /// Returns any transport, decoding, or protocol failure (such as `bad_request`).
     pub(crate) async fn delete_data_subject(
         &self,
-        request: quartz_protocol::DataDeleteSubjectRequest,
+        request: quartz_protocol::data::DataDeleteSubjectRequest,
     ) -> Result<DataDeleteRangeResponse, LoadDataError> {
         self.request(request).await.map_err(LoadDataError::from)
     }

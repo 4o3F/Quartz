@@ -4,45 +4,45 @@ use super::super::{
 };
 use super::*;
 use crate::model::selfreg::LadderEvidence;
-fn id(value: u8) -> wire::ProtocolObjectId {
+fn id(value: u8) -> wire::selfreg::ProtocolObjectId {
     format!("00000000-0000-4000-8000-{value:012}")
         .parse()
         .expect("id")
 }
-fn uuid(value: u8) -> wire::SelfregRequestUuid {
-    wire::SelfregRequestUuid(id(value).0)
+fn uuid(value: u8) -> wire::selfreg::SelfregRequestUuid {
+    wire::selfreg::SelfregRequestUuid(id(value).0)
 }
 fn loaded() -> Loaded {
     let mut form = ChainForm::new(id(1), id(2));
     form.name = "Research".into();
     form.marker = "Desk".into();
-    let pending = wire::FocusPendingSuspect {
+    let pending = wire::selfreg::FocusPendingSuspect {
         summary: None,
-        target: wire::FocusSuspectRefView {
+        target: wire::selfreg::FocusSuspectRefView {
             object: id(1),
-            generation: wire::ChainGeneration(2),
-            event_id: wire::SelfregEventId(7),
+            generation: wire::selfreg::ChainGeneration(2),
+            event_id: wire::selfreg::SelfregEventId(7),
         },
-        evidence: wire::SelfregEvidenceView::None,
+        evidence: wire::selfreg::SelfregEvidenceView::None,
         at: 100,
     };
     Loaded {
-        state: wire::FocusObjectState {
+        state: wire::selfreg::FocusObjectState {
             requires_confirmation: false,
-            definition: selfreg::decode(&wire::FocusDefinition::Chain {
+            definition: selfreg::decode(&wire::selfreg::FocusDefinition::Chain {
                 definition: form.definition().expect("definition"),
             })
             .expect("view"),
-            generation: wire::ChainGeneration(2),
+            generation: wire::selfreg::ChainGeneration(2),
             node_number: 3,
-            phase: wire::FocusPhase::Ready,
+            phase: wire::selfreg::FocusPhase::Ready,
             archived: false,
             pending: vec![pending.clone()],
             precedents: vec![],
             hierarchy: vec![],
             history_complete: true,
         },
-        version: wire::SelfregVersion(8),
+        version: wire::selfreg::SelfregVersion(8),
         pending,
         evidence: Evidence {
             fields: LadderEvidence {
@@ -58,24 +58,24 @@ fn loaded() -> Loaded {
     }
 }
 fn ready() -> Ready {
-    Ready::new(loaded(), wire::PrecedentId(id(3).0))
+    Ready::new(loaded(), wire::selfreg::PrecedentId(id(3).0))
 }
-fn preview(ready: &Ready) -> wire::FocusPreviewAllowResponse {
+fn preview(ready: &Ready) -> wire::selfreg::FocusPreviewAllowResponse {
     serde_json::from_value(serde_json::json!({"token":"preview","version":8,"generation":2,"text":"Research","scope":ready.model.scope(),"days":30,"matched_duration_ms":1000,"matched_tasks":1,"matched_segments":1,"missing_facts":0,"applications":[],"domains":[],"samples":[],"truncated":false})).expect("preview")
 }
 #[test]
 fn narrowest_scope_and_private_title_degrade_without_guessing() {
     let ready = ready();
-    assert_eq!(ready.model.scope(), wire::PrecedentScope::Title);
+    assert_eq!(ready.model.scope(), wire::selfreg::PrecedentScope::Title);
     let mut data = loaded();
     data.evidence.fields.title = None;
-    let ready = Ready::new(data, wire::PrecedentId(id(3).0));
-    assert_eq!(ready.model.scope(), wire::PrecedentScope::Document);
+    let ready = Ready::new(data, wire::selfreg::PrecedentId(id(3).0));
+    assert_eq!(ready.model.scope(), wire::selfreg::PrecedentScope::Document);
     assert!(
         !ready
             .model
             .scopes()
-            .any(|s| s == wire::PrecedentScope::Title)
+            .any(|s| s == wire::selfreg::PrecedentScope::Title)
     );
 }
 #[test]
@@ -99,14 +99,16 @@ fn allow_and_fail_requests_bind_target_generation_and_version() {
     let mut ready = ready();
     ready.model.set_text("Research");
     let allow = ready.allow(uuid(6), 100).expect("allow");
-    assert_eq!(allow.expected_version, wire::SelfregVersion(8));
+    assert_eq!(allow.expected_version, wire::selfreg::SelfregVersion(8));
     assert_eq!(allow.suspect, ready.target);
     assert!(allow.preview_token.is_none());
     assert!(ready.allow(uuid(6), 100).is_none());
     ready.model.finish_save();
-    let fail = ready.fail(uuid(9), wire::SelfregVersion(9)).expect("fail");
-    assert_eq!(fail.suspect.generation, wire::ChainGeneration(2));
-    assert_eq!(fail.expected_version, wire::SelfregVersion(9));
+    let fail = ready
+        .fail(uuid(9), wire::selfreg::SelfregVersion(9))
+        .expect("fail");
+    assert_eq!(fail.suspect.generation, wire::selfreg::ChainGeneration(2));
+    assert_eq!(fail.expected_version, wire::selfreg::SelfregVersion(9));
 }
 #[test]
 fn caps_are_submitted_after_a_fresh_preview_and_invalid_minutes_are_rejected() {
@@ -120,12 +122,12 @@ fn caps_are_submitted_after_a_fresh_preview_and_invalid_minutes_are_rejected() {
     assert!(
         ready
             .model
-            .set_machine_scope(wire::PrecedentScope::Application)
+            .set_machine_scope(wire::selfreg::PrecedentScope::Application)
     );
     assert!(!ready.invalid_caps());
     assert!(!ready.can_allow(100));
     let request = ready.model.preview_request().expect("request");
-    let wire::PrecedentChoice::New {
+    let wire::selfreg::PrecedentChoice::New {
         machine_condition: Some(rule),
         ..
     } = &request.precedent
@@ -173,45 +175,45 @@ fn caps_are_submitted_after_a_fresh_preview_and_invalid_minutes_are_rejected() {
 #[test]
 fn deep_link_matches_event_uuid_and_rejects_handled_or_old_generation() {
     let data = loaded();
-    let mut history = wire::SelfregHistoryResponse {
+    let mut history = wire::selfreg::SelfregHistoryResponse {
         events: vec![],
         next: None,
-        version: wire::SelfregVersion(8),
+        version: wire::selfreg::SelfregVersion(8),
         history_complete: true,
     };
-    history.events.push(wire::SelfregEventRecord {
-        payload: wire::SelfregEventPayload {
+    history.events.push(wire::selfreg::SelfregEventRecord {
+        payload: wire::selfreg::SelfregEventPayload {
             version: 1,
             data: serde_json::json!({"metadata":{"request_uuid":uuid(7)}}),
         },
-        id: wire::SelfregEventId(7),
+        id: wire::selfreg::SelfregEventId(7),
         object: id(1),
         kind: "violation_suspected".into(),
         at: 100,
-        logical_day: wire::SelfregLogicalDayView {
+        logical_day: wire::selfreg::SelfregLogicalDayView {
             date: "2026-11-29".parse().expect("date"),
             start_utc_ms: 0,
             end_utc_ms: 86400000,
         },
         configuration_version: 1,
-        generation: wire::ChainGeneration(2),
-        source: wire::SelfregSignalSource::Monitor,
-        evidence: wire::SelfregEvidenceView::None,
+        generation: wire::selfreg::ChainGeneration(2),
+        source: wire::selfreg::SelfregSignalSource::Monitor,
+        evidence: wire::selfreg::SelfregEvidenceView::None,
     });
-    let target = Target::Link(wire::SelfregOpenReview::Pending {
+    let target = Target::Link(wire::selfreg::SelfregOpenReview::Pending {
         preselect_allow: false,
         object: id(1),
-        generation: wire::ChainGeneration(2),
+        generation: wire::selfreg::ChainGeneration(2),
         event_uuid: uuid(7),
-        version: wire::SelfregVersion(8),
+        version: wire::selfreg::SelfregVersion(8),
     });
     assert!(evidence::locate(&target, &data.state, &history).is_some());
-    let old = Target::Link(wire::SelfregOpenReview::Pending {
+    let old = Target::Link(wire::selfreg::SelfregOpenReview::Pending {
         preselect_allow: false,
         object: id(1),
-        generation: wire::ChainGeneration(1),
+        generation: wire::selfreg::ChainGeneration(1),
         event_uuid: uuid(7),
-        version: wire::SelfregVersion(8),
+        version: wire::selfreg::SelfregVersion(8),
     });
     assert!(evidence::locate(&old, &data.state, &history).is_none());
     let mut state = data.state;
@@ -219,7 +221,7 @@ fn deep_link_matches_event_uuid_and_rejects_handled_or_old_generation() {
     assert!(evidence::locate(&target, &state, &history).is_none());
     assert!(
         evidence::locate(
-            &Target::Link(wire::SelfregOpenReview::Handled),
+            &Target::Link(wire::selfreg::SelfregOpenReview::Handled),
             &state,
             &history
         )
@@ -231,7 +233,7 @@ fn deleted_evidence_keeps_text_judgment_and_copy_is_editable_safe_text() {
     let mut data = loaded();
     data.evidence.deleted = true;
     data.evidence.fields.title = None;
-    let mut ready = Ready::new(data, wire::PrecedentId(id(3).0));
+    let mut ready = Ready::new(data, wire::selfreg::PrecedentId(id(3).0));
     assert!(ready.model.scopes().next().is_none());
     ready.model.set_text("Research");
     assert!(ready.can_allow(100));
@@ -250,12 +252,12 @@ fn deleted_evidence_keeps_text_judgment_and_copy_is_editable_safe_text() {
 #[test]
 fn feedback_is_shown_once_and_narrow_panel_uses_existing_overlay_rules() {
     let mut shell = shell();
-    shell.observe_toast_feedback(Some(wire::ToastFeedback::Handled));
+    shell.observe_toast_feedback(Some(wire::selfreg::ToastFeedback::Handled));
     assert_eq!(shell.adjudication.notice, Some(Msg::AdjudicateHandled));
     shell.adjudication.notice = None;
-    shell.observe_toast_feedback(Some(wire::ToastFeedback::Handled));
+    shell.observe_toast_feedback(Some(wire::selfreg::ToastFeedback::Handled));
     assert!(shell.adjudication.notice.is_none());
-    shell.observe_toast_feedback(Some(wire::ToastFeedback::Expired));
+    shell.observe_toast_feedback(Some(wire::selfreg::ToastFeedback::Expired));
     assert_eq!(shell.adjudication.notice, Some(Msg::AdjudicateExpired));
     shell.adjudication.panel = Panel::Ready(Box::new(ready()));
     assert!(shell.adjudication_open());
@@ -275,15 +277,15 @@ fn feedback_is_shown_once_and_narrow_panel_uses_existing_overlay_rules() {
 #[test]
 fn local_target_uses_numeric_event_and_exact_chain() {
     let data = loaded();
-    let target = Target::Local(wire::FocusSuspectRef {
+    let target = Target::Local(wire::selfreg::FocusSuspectRef {
         object: object_id(&data.state).clone(),
-        generation: wire::ChainGeneration(2),
-        event_id: wire::SelfregEventId(7),
+        generation: wire::selfreg::ChainGeneration(2),
+        event_id: wire::selfreg::SelfregEventId(7),
     });
-    let history = wire::SelfregHistoryResponse {
+    let history = wire::selfreg::SelfregHistoryResponse {
         events: vec![],
         next: None,
-        version: wire::SelfregVersion(8),
+        version: wire::selfreg::SelfregVersion(8),
         history_complete: true,
     };
     assert!(evidence::locate(&target, &data.state, &history).is_some());
@@ -293,19 +295,19 @@ fn local_target_uses_numeric_event_and_exact_chain() {
 fn notification_button_preselects_allow_and_body_and_local_review_leave_choice_empty() {
     let mut ready = ready();
     for preselect_allow in [true, false] {
-        ready.preselect(&Target::Link(wire::SelfregOpenReview::Pending {
+        ready.preselect(&Target::Link(wire::selfreg::SelfregOpenReview::Pending {
             preselect_allow,
             object: id(1),
-            generation: wire::ChainGeneration(2),
+            generation: wire::selfreg::ChainGeneration(2),
             event_uuid: uuid(7),
-            version: wire::SelfregVersion(8),
+            version: wire::selfreg::SelfregVersion(8),
         }));
         assert_eq!(ready.outcome, preselect_allow.then_some(true));
         assert_eq!(ready.model.submission, Submission::Editing);
     }
     ready.preselect(&Target::Local(ready.target.clone()));
     assert_eq!(ready.outcome, None);
-    let legacy: wire::SelfregOpenReview = serde_json::from_value(serde_json::json!({
+    let legacy: wire::selfreg::SelfregOpenReview = serde_json::from_value(serde_json::json!({
         "kind":"pending", "object":id(1), "generation":2, "event_uuid":uuid(7), "version":8
     }))
     .expect("legacy review message");

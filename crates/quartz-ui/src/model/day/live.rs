@@ -11,7 +11,7 @@ use crate::{
 };
 use jiff::civil::Date;
 use num_traits::ToPrimitive as _;
-use quartz_protocol::{self as wire, CategoryRef};
+use quartz_protocol::{self as wire, query::CategoryRef};
 use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Debug, Clone, PartialEq, Eq, snafu::Snafu)]
@@ -20,7 +20,7 @@ pub(crate) struct BuildLiveDayError;
 /// Protocol document identity and visible attribution retained for the live details sidebar.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct LiveDocumentInfo {
-    pub(crate) document_ref: wire::DocumentRef,
+    pub(crate) document_ref: wire::query::DocumentRef,
     pub(crate) label: RankLabel,
     pub(crate) project: Option<String>,
     pub(crate) profile: Option<String>,
@@ -45,9 +45,9 @@ pub(crate) struct LiveDay {
     pub(super) documents_ranking: Vec<RankRow>,
     pub(super) websites_ranking: Vec<RankRow>,
     pub(super) ranking_truncated: bool,
-    app_ids: BTreeMap<AppId, wire::ApplicationId>,
+    app_ids: BTreeMap<AppId, wire::query::ApplicationId>,
     documents: BTreeMap<DocumentId, LiveDocumentInfo>,
-    reference_range: Option<wire::ReferenceRange>,
+    reference_range: Option<wire::query::ReferenceRange>,
     bounds: UtcRange,
     pending: Vec<PendingAwaySpan>,
     switches_per_hour: u64,
@@ -62,13 +62,13 @@ pub(crate) struct PendingAwaySpan {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum CategoryKey {
     Unclassified,
-    Classified(wire::CategoryId),
+    Classified(wire::query::CategoryId),
 }
 struct Mapping {
     categories: Vec<Category>,
     category_ids: BTreeMap<CategoryKey, CategoryId>,
     apps: Vec<AppInfo>,
-    app_ids: BTreeMap<wire::ApplicationId, AppId>,
+    app_ids: BTreeMap<wire::query::ApplicationId, AppId>,
     bounds: UtcRange,
 }
 impl Mapping {
@@ -104,7 +104,7 @@ impl Mapping {
         self.category_ids.insert(key, id);
         Ok(id)
     }
-    fn app(&mut self, value: &wire::ApplicationRef) -> Result<AppId, BuildLiveDayError> {
+    fn app(&mut self, value: &wire::query::ApplicationRef) -> Result<AppId, BuildLiveDayError> {
         if let Some(id) = self.app_ids.get(&value.id) {
             return Ok(*id);
         }
@@ -132,22 +132,22 @@ impl Mapping {
         };
         TimeSpan::try_new(time(start)?, time(end)?).map_err(|_| BuildLiveDayError)
     }
-    fn state(activity: &wire::Activity) -> Option<StateKind> {
+    fn state(activity: &wire::query::Activity) -> Option<StateKind> {
         match activity {
-            wire::Activity::Active
-            | wire::Activity::ActiveOverride { .. }
-            | wire::Activity::OfflineActivity { .. } => None,
-            wire::Activity::Idle => Some(StateKind::Idle {
+            wire::query::Activity::Active
+            | wire::query::Activity::ActiveOverride { .. }
+            | wire::query::Activity::OfflineActivity { .. } => None,
+            wire::query::Activity::Idle => Some(StateKind::Idle {
                 preceding: None,
                 away: AwayLabel::Settled,
             }),
-            wire::Activity::NoForeground => Some(StateKind::NoForeground),
-            wire::Activity::Excluded => Some(StateKind::Excluded),
-            wire::Activity::Gap { .. } => Some(StateKind::CollectionGap),
-            wire::Activity::Stopped { reasons } => {
-                Some(if reasons.contains(&wire::QueryStopReason::Locked) {
+            wire::query::Activity::NoForeground => Some(StateKind::NoForeground),
+            wire::query::Activity::Excluded => Some(StateKind::Excluded),
+            wire::query::Activity::Gap { .. } => Some(StateKind::CollectionGap),
+            wire::query::Activity::Stopped { reasons } => {
+                Some(if reasons.contains(&wire::query::QueryStopReason::Locked) {
                     StateKind::Locked
-                } else if reasons.contains(&wire::QueryStopReason::Suspended) {
+                } else if reasons.contains(&wire::query::QueryStopReason::Suspended) {
                     StateKind::Sleep
                 } else {
                     StateKind::CoreStopped
@@ -199,10 +199,12 @@ impl Day {
             start,
             end: start + 86_400_000,
         };
-        let reference_range = self.activity_range().map(|span| wire::ReferenceRange {
-            start_utc_ms: start + i64::from(span.start().millis()),
-            end_utc_ms: start + i64::from(span.end().millis()),
-        });
+        let reference_range = self
+            .activity_range()
+            .map(|span| wire::query::ReferenceRange {
+                start_utc_ms: start + i64::from(span.start().millis()),
+                end_utc_ms: start + i64::from(span.end().millis()),
+            });
         let app_ids = self
             .apps
             .iter()
@@ -210,7 +212,7 @@ impl Day {
             .map(|(index, app)| {
                 (
                     app.id,
-                    wire::ApplicationId(
+                    wire::query::ApplicationId(
                         i64::try_from(index + 1).expect("preview app index fits i64"),
                     ),
                 )
@@ -325,7 +327,7 @@ impl Day {
         for raw in &data.raw {
             if !matches!(
                 raw.activity,
-                wire::Activity::Active | wire::Activity::ActiveOverride { .. }
+                wire::query::Activity::Active | wire::query::Activity::ActiveOverride { .. }
             ) {
                 continue;
             }
@@ -337,12 +339,12 @@ impl Day {
             let id =
                 SegmentId::new(u32::try_from(day.segments.len()).map_err(|_| BuildLiveDayError)?);
             let source = match &raw.category_source {
-                wire::CategorySource::Rule { rule } => {
+                wire::query::CategorySource::Rule { rule } => {
                     ClassificationSource::ProtocolRule(rule.clone())
                 }
-                wire::CategorySource::Annotation { .. } => ClassificationSource::Manual,
-                wire::CategorySource::Mixed => ClassificationSource::Mixed,
-                wire::CategorySource::Unclassified => ClassificationSource::Unmatched,
+                wire::query::CategorySource::Annotation { .. } => ClassificationSource::Manual,
+                wire::query::CategorySource::Mixed => ClassificationSource::Mixed,
+                wire::query::CategorySource::Unclassified => ClassificationSource::Unmatched,
             };
             day.segment_index.insert(id, day.segments.len());
             day.segments.push(Segment {
@@ -488,7 +490,7 @@ impl Day {
             DaySource::Fixture | DaySource::Loading => false,
         }
     }
-    pub(crate) fn protocol_app(&self, app: AppId) -> Option<wire::ApplicationId> {
+    pub(crate) fn protocol_app(&self, app: AppId) -> Option<wire::query::ApplicationId> {
         match &self.source {
             DaySource::Live(live) => live.app_ids.get(&app).copied(),
             DaySource::Fixture | DaySource::Loading => None,
@@ -497,7 +499,7 @@ impl Day {
     pub(crate) fn protocol_document(
         &self,
         id: DocumentId,
-    ) -> Option<(&wire::DocumentRef, wire::ReferenceRange)> {
+    ) -> Option<(&wire::query::DocumentRef, wire::query::ReferenceRange)> {
         match &self.source {
             DaySource::Live(live) => Some((
                 &live.documents.get(&id)?.document_ref,
@@ -609,10 +611,10 @@ mod tests {
     use crate::model::{CategoryColor, PaletteSlot, RankingKind};
     use quartz_i18n::Language;
     fn data() -> DayData {
-        let category = wire::CategoryRef::Classified {
-            category: wire::Category {
-                id: wire::CategoryId(7),
-                uuid: wire::CategoryUuid("builtin-development".into()),
+        let category = wire::query::CategoryRef::Classified {
+            category: wire::query::Category {
+                id: wire::query::CategoryId(7),
+                uuid: wire::query::CategoryUuid("builtin-development".into()),
                 builtin_key: Some(wire::BuiltinCategory::Development),
                 name: None,
                 color: "cat.8".parse().expect("valid category color"),
@@ -620,16 +622,16 @@ mod tests {
             }
             .into(),
         };
-        let app = wire::ApplicationRef {
-            id: wire::ApplicationId(91),
+        let app = wire::query::ApplicationRef {
+            id: wire::query::ApplicationId(91),
             exe_name: Some("editor.exe".into()),
             display_name: "Editor".into(),
             aumid: None,
         };
-        let page = wire::QueryDayResponse {
+        let page = wire::query::QueryDayResponse {
             reference_range: None,
             documents: Vec::new(),
-            metrics: wire::DayMetrics {
+            metrics: wire::query::DayMetrics {
                 active_ms: 4000,
                 focus_ratio: 0.5,
                 distract_ratio: 0.25,
@@ -637,73 +639,73 @@ mod tests {
                 longest_focus_ms: 2000,
                 switches_per_hour: 3.5,
             },
-            hours: vec![wire::HourStack {
+            hours: vec![wire::query::HourStack {
                 start_utc_ms: 0,
                 end_utc_ms: 86_400_000,
                 local_start: "1970-01-01T00:00:00+00:00[UTC]".into(),
                 categories: vec![
-                    wire::CategoryDuration {
+                    wire::query::CategoryDuration {
                         category: category.clone(),
                         duration_ms: 2000,
                     },
-                    wire::CategoryDuration {
-                        category: wire::CategoryRef::Unclassified,
+                    wire::query::CategoryDuration {
+                        category: wire::query::CategoryRef::Unclassified,
                         duration_ms: 2000,
                     },
                 ],
             }],
-            applications: vec![wire::ApplicationRank {
+            applications: vec![wire::query::ApplicationRank {
                 app: app.clone(),
                 active_ms: 2000,
             }],
             websites: Vec::new(),
-            versions: wire::QueryVersions("v1".into()),
+            versions: wire::query::QueryVersions("v1".into()),
             truncated: false,
         };
-        let page: wire::QueryDayResponse =
+        let page: wire::query::QueryDayResponse =
             serde_json::from_value(serde_json::to_value(page).expect("protocol JSON"))
                 .expect("typed day fixture");
-        let annotation = wire::AnnotationId(
+        let annotation = wire::annotations::AnnotationId(
             "abcdef00-0000-4000-8000-000000000001"
                 .parse()
                 .expect("UUID"),
         );
-        let first = wire::TimelineSegment {
+        let first = wire::query::TimelineSegment {
             domain: None,
             extraction: None,
             document_ref: None,
             start_utc_ms: 1,
             end_utc_ms: 2001,
             duration_ms: 2000,
-            clock_segment_id: Some(wire::ClockSegmentId(1)),
-            activity: wire::Activity::ActiveOverride {
+            clock_segment_id: Some(wire::query::ClockSegmentId(1)),
+            activity: wire::query::Activity::ActiveOverride {
                 annotation: annotation.clone(),
             },
             category,
-            category_source: wire::CategorySource::Annotation {
+            category_source: wire::query::CategorySource::Annotation {
                 annotation: annotation.clone(),
             },
             app: Some(app),
             title: Some("raw title".into()),
-            window_instance: Some(wire::WindowInstanceRef::from_stored_id(
+            window_instance: Some(wire::query::WindowInstanceRef::from_stored_id(
                 wire::facts::WindowInstanceId(33),
             )),
         };
         let mut offline = first.clone();
         offline.start_utc_ms = 2001;
         offline.end_utc_ms = 4001;
-        offline.activity = wire::Activity::OfflineActivity { annotation };
-        offline.category = wire::CategoryRef::Unclassified;
+        offline.activity = wire::query::Activity::OfflineActivity { annotation };
+        offline.category = wire::query::CategoryRef::Unclassified;
         offline.app = None;
         offline.title = None;
         offline.window_instance = None;
-        let timeline = wire::QueryTimelineResponse {
+        let timeline = wire::query::QueryTimelineResponse {
             reference_range: None,
             segments: vec![first, offline],
-            versions: wire::QueryVersions("v1".into()),
+            versions: wire::query::QueryVersions("v1".into()),
             truncated: false,
         };
-        let timeline: wire::QueryTimelineResponse =
+        let timeline: wire::query::QueryTimelineResponse =
             serde_json::from_value(serde_json::to_value(timeline).expect("timeline JSON"))
                 .expect("typed timeline fixture");
         DayData {
@@ -716,7 +718,7 @@ mod tests {
                 start: 0,
                 end: 86_400_000,
             },
-            reference_range: Some(wire::ReferenceRange {
+            reference_range: Some(wire::query::ReferenceRange {
                 start_utc_ms: 0,
                 end_utc_ms: 86_400_000,
             }),
@@ -804,8 +806,8 @@ mod tests {
             .get_mut(1)
             .expect("second category")
             .duration_ms = 1_800_000;
-        hour.categories.push(wire::CategoryDuration {
-            category: wire::CategoryRef::Unclassified,
+        hour.categories.push(wire::query::CategoryDuration {
+            category: wire::query::CategoryRef::Unclassified,
             duration_ms: 0,
         });
         let day = Day::from_protocol(data).expect("day");
@@ -844,20 +846,20 @@ mod tests {
         first.start_utc_ms = 0;
         first.end_utc_ms = HOUR_MS;
         first.duration_ms = HOUR_MS;
-        first.clock_segment_id = Some(wire::ClockSegmentId(1));
+        first.clock_segment_id = Some(wire::query::ClockSegmentId(1));
         let mut repeated = first.clone();
         repeated.end_utc_ms = HOUR_MS / 2;
         repeated.duration_ms = HOUR_MS / 2;
-        repeated.clock_segment_id = Some(wire::ClockSegmentId(2));
+        repeated.clock_segment_id = Some(wire::query::ClockSegmentId(2));
         data.raw = vec![first.clone(), repeated];
         data.categories = data.raw.clone();
         let total = data.raw.iter().map(|segment| segment.duration_ms).sum();
         data.metrics.active_ms = total;
-        data.hours = vec![wire::HourStack {
+        data.hours = vec![wire::query::HourStack {
             start_utc_ms: 0,
             end_utc_ms: HOUR_MS,
             local_start: "1970-01-01T00:00:00+00:00[UTC]".into(),
-            categories: vec![wire::CategoryDuration {
+            categories: vec![wire::query::CategoryDuration {
                 category: first.category,
                 duration_ms: total,
             }],
@@ -918,7 +920,7 @@ mod tests {
     fn empty_day_and_complete_application_ranking_are_preserved() {
         let mut data = data();
         let mut second = data.applications.first().expect("app").clone();
-        second.app.id = wire::ApplicationId(92);
+        second.app.id = wire::query::ApplicationId(92);
         second.app.display_name = "Second app".into();
         second.active_ms = 1000;
         data.applications.push(second);
@@ -1022,7 +1024,7 @@ mod tests {
             start: 50,
             end: 250,
         };
-        input.pending.push(wire::PendingAway {
+        input.pending.push(wire::query::PendingAway {
             start_utc_ms: expected.start,
             end_utc_ms: expected.end,
             duration_ms: 150,
@@ -1052,7 +1054,7 @@ mod tests {
                     start: 1,
                     end: 2001
                 },
-                app: Some(wire::ApplicationId(91)),
+                app: Some(wire::query::ApplicationId(91)),
                 window_instance: segment.window_instance
             }
         );
@@ -1060,7 +1062,7 @@ mod tests {
             day.detail_request(DetailsSubject::App(segment.app))
                 .expect("ranking intent")
                 .target,
-            DetailTarget::App(wire::ApplicationId(91))
+            DetailTarget::App(wire::query::ApplicationId(91))
         );
         assert_eq!(
             day.span_for_utc(UtcRange {
@@ -1097,27 +1099,27 @@ mod tests {
         *invalid
             .pointer_mut("/0/categories/0/category/color")
             .expect("hour category color") = serde_json::json!("#invalid");
-        assert!(serde_json::from_value::<Vec<wire::HourStack>>(invalid).is_err());
+        assert!(serde_json::from_value::<Vec<wire::query::HourStack>>(invalid).is_err());
     }
     #[test]
     fn live_day_maps_documents_in_order_with_metadata_truncation_and_details_subject() {
         use crate::{link::DetailTarget, model::DetailsSubject};
         let mut input = data();
-        let ref_first = wire::DocumentRef::from_encoded("doc:first".into());
-        let ref_second = wire::DocumentRef::from_encoded("doc:second".into());
+        let ref_first = wire::query::DocumentRef::from_encoded("doc:first".into());
+        let ref_second = wire::query::DocumentRef::from_encoded("doc:second".into());
         input.truncated = true;
         input.documents = vec![
-            wire::DocumentRank {
+            wire::query::DocumentRank {
                 document_ref: ref_first.clone(),
-                app: wire::ApplicationId(91),
+                app: wire::query::ApplicationId(91),
                 document: "main.rs".into(),
                 project: Some("Quartz".into()),
                 profile: None,
                 active_ms: 5_000,
             },
-            wire::DocumentRank {
+            wire::query::DocumentRank {
                 document_ref: ref_second.clone(),
-                app: wire::ApplicationId(999),
+                app: wire::query::ApplicationId(999),
                 document: "main.rs".into(),
                 project: Some("bench".into()),
                 profile: Some("Work".into()),
@@ -1177,17 +1179,17 @@ mod tests {
     fn hidden_or_blank_document_shows_localized_hidden_label() {
         let mut input = data();
         input.documents = vec![
-            wire::DocumentRank {
-                document_ref: wire::DocumentRef::from_encoded("doc:empty".into()),
-                app: wire::ApplicationId(91),
+            wire::query::DocumentRank {
+                document_ref: wire::query::DocumentRef::from_encoded("doc:empty".into()),
+                app: wire::query::ApplicationId(91),
                 document: String::new(),
                 project: Some("   ".into()),
                 profile: Some(String::new()),
                 active_ms: 1_500,
             },
-            wire::DocumentRank {
-                document_ref: wire::DocumentRef::from_encoded("doc:spaces".into()),
-                app: wire::ApplicationId(91),
+            wire::query::DocumentRank {
+                document_ref: wire::query::DocumentRef::from_encoded("doc:spaces".into()),
+                app: wire::query::ApplicationId(91),
                 document: "   ".into(),
                 project: None,
                 profile: None,
@@ -1211,20 +1213,20 @@ mod tests {
     fn live_day_maps_websites_and_localizes_browser_sentinels() {
         let mut input = data();
         input.websites = vec![
-            wire::WebsiteRank {
+            wire::query::WebsiteRank {
                 domain: "github.com".into(),
                 active_ms: 3_000,
             },
-            wire::WebsiteRank {
+            wire::query::WebsiteRank {
                 domain: "xn--mnchen-3ya.de".into(),
                 active_ms: 2_000,
             },
-            wire::WebsiteRank {
-                domain: wire::INTERNAL_BROWSER_DOMAIN.into(),
+            wire::query::WebsiteRank {
+                domain: wire::browser::INTERNAL_BROWSER_DOMAIN.into(),
                 active_ms: 1_000,
             },
-            wire::WebsiteRank {
-                domain: wire::LOCAL_FILE_BROWSER_DOMAIN.into(),
+            wire::query::WebsiteRank {
+                domain: wire::browser::LOCAL_FILE_BROWSER_DOMAIN.into(),
                 active_ms: 500,
             },
         ];

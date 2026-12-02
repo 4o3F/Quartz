@@ -19,7 +19,7 @@ use quartz_protocol as wire;
 impl AppShell {
     pub(super) fn edit_policy(
         &mut self,
-        object: Option<&wire::ProtocolObjectId>,
+        object: Option<&wire::selfreg::ProtocolObjectId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -67,15 +67,15 @@ impl AppShell {
         match form.definition() {
             Ok(definition) => self.run_selfreg_write(
                 if form.existing {
-                    Write::PolicyUpdate(wire::PolicyUpdateRequest {
+                    Write::PolicyUpdate(wire::selfreg::PolicyUpdateRequest {
                         request_uuid,
                         expected_version,
                         definition,
                     })
                 } else {
-                    Write::PolicyCreate(wire::PolicyCreateRequest {
+                    Write::PolicyCreate(wire::selfreg::PolicyCreateRequest {
                         request_uuid,
-                        expected_version: wire::SELFREG_CREATE_VERSION,
+                        expected_version: wire::selfreg::SELFREG_CREATE_VERSION,
                         definition,
                     })
                 },
@@ -89,7 +89,7 @@ impl AppShell {
     }
     pub(super) fn preview_extinguish(
         &mut self,
-        object: wire::ProtocolObjectId,
+        object: wire::selfreg::ProtocolObjectId,
         cx: &mut Context<Self>,
     ) {
         if !self.selfreg_write_ready() {
@@ -109,7 +109,7 @@ impl AppShell {
         let requested_at = selfreg::now();
         self.selfreg_view.policy_preview = Some(cx.spawn(async move |this, cx| {
             let result = link
-                .policy_preview_extinguish(wire::PolicyPreviewExtinguishRequest {
+                .policy_preview_extinguish(wire::selfreg::PolicyPreviewExtinguishRequest {
                     object: object.clone(),
                     expected_version: version,
                 })
@@ -180,7 +180,7 @@ impl AppShell {
         cx.spawn(async move |this, cx| {
             let result = async {
                 let mut response = link
-                    .policy_evaluate(wire::PolicyEvaluateRequest {
+                    .policy_evaluate(wire::selfreg::PolicyEvaluateRequest {
                         logical_day: day.clone(),
                         after: None,
                         limit: None,
@@ -188,7 +188,7 @@ impl AppShell {
                     .await?;
                 while let Some(after) = response.next.take() {
                     let next = link
-                        .policy_evaluate(wire::PolicyEvaluateRequest {
+                        .policy_evaluate(wire::selfreg::PolicyEvaluateRequest {
                             logical_day: day.clone(),
                             after: Some(after),
                             limit: None,
@@ -219,25 +219,25 @@ impl AppShell {
         cx.notify();
     }
 }
-pub(super) fn result_msg(result: wire::PolicyCheckResult) -> Msg {
+pub(super) fn result_msg(result: wire::selfreg::PolicyCheckResult) -> Msg {
     match result {
-        wire::PolicyCheckResult::Satisfied => Msg::SelfregSatisfied,
-        wire::PolicyCheckResult::Unsatisfied => Msg::SelfregUnsatisfied,
-        wire::PolicyCheckResult::Unknown => Msg::SelfregUnknown,
+        wire::selfreg::PolicyCheckResult::Satisfied => Msg::SelfregSatisfied,
+        wire::selfreg::PolicyCheckResult::Unsatisfied => Msg::SelfregUnsatisfied,
+        wire::selfreg::PolicyCheckResult::Unknown => Msg::SelfregUnknown,
     }
 }
-fn kind_msg(kind: wire::PolicyKind) -> Msg {
+fn kind_msg(kind: wire::selfreg::PolicyKind) -> Msg {
     match kind {
-        wire::PolicyKind::Passive => Msg::SelfregPassive,
-        wire::PolicyKind::SemiPassive => Msg::SelfregSemiPassive,
-        wire::PolicyKind::Active => Msg::SelfregActive,
+        wire::selfreg::PolicyKind::Passive => Msg::SelfregPassive,
+        wire::selfreg::PolicyKind::SemiPassive => Msg::SelfregSemiPassive,
+        wire::selfreg::PolicyKind::Active => Msg::SelfregActive,
     }
 }
-fn evaluation_msg(mode: &wire::PolicyEvaluationModeView) -> Msg {
+fn evaluation_msg(mode: &wire::selfreg::PolicyEvaluationModeView) -> Msg {
     match mode {
-        wire::PolicyEvaluationModeView::Manual => Msg::SelfregManual,
-        wire::PolicyEvaluationModeView::Automatic { .. } => Msg::SelfregAutomatic,
-        wire::PolicyEvaluationModeView::AutomaticSuggestion { .. } => {
+        wire::selfreg::PolicyEvaluationModeView::Manual => Msg::SelfregManual,
+        wire::selfreg::PolicyEvaluationModeView::Automatic { .. } => Msg::SelfregAutomatic,
+        wire::selfreg::PolicyEvaluationModeView::AutomaticSuggestion { .. } => {
             Msg::SelfregAutomaticSuggestion
         }
     }

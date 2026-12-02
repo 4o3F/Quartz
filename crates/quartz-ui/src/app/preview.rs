@@ -236,7 +236,7 @@ pub enum ErrorPreviewState {
 impl ErrorPreviewState {
     fn failure(self) -> Option<crate::failure::Failure> {
         use crate::failure::{Failure, FailureKind};
-        use quartz_protocol::{CoreError, CoreErrorCode};
+        use quartz_protocol::startup_error::{CoreError, CoreErrorCode};
         Some(match self {
             Self::Connecting => return None,
             Self::CoreNotRunning

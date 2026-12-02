@@ -24,7 +24,7 @@ pub(super) struct TrayState {
     pub badge: crate::tray_tooltip::SelfregBadge,
     pub icon: TrayIconState,
     pub tooltip: TrayTooltip,
-    pub timed: quartz_protocol::TimedPolicies,
+    pub timed: quartz_protocol::timed::TimedPolicies,
 }
 impl Default for TrayState {
     fn default() -> Self {
@@ -32,7 +32,7 @@ impl Default for TrayState {
             badge: Default::default(),
             icon: TrayIconState::Normal,
             tooltip: TrayTooltip::Ready,
-            timed: quartz_protocol::TimedPolicies::default(),
+            timed: quartz_protocol::timed::TimedPolicies::default(),
         }
     }
 }
@@ -71,7 +71,7 @@ pub(super) struct UpdateTrayStateError {
 pub(super) struct TrayContent {
     pub selfreg: Option<crate::core::app::SelfregPublication>,
     pub summary: Option<std::sync::Arc<crate::tray_summary::TraySummary>>,
-    pub foreground: Option<quartz_protocol::ForegroundState>,
+    pub foreground: Option<quartz_protocol::state::ForegroundState>,
     pub browser_count: usize,
     pub idle: Option<crate::core::app::annotation::IdlePeriod>,
 }
@@ -101,11 +101,11 @@ impl Tray {
     }
     pub(super) fn set_language(
         &mut self,
-        language: quartz_protocol::UiLanguage,
+        language: quartz_protocol::state::UiLanguage,
     ) -> Result<(), UpdateTrayStateError> {
         let language = match language {
-            quartz_protocol::UiLanguage::English => quartz_i18n::Language::English,
-            quartz_protocol::UiLanguage::SimplifiedChinese => {
+            quartz_protocol::state::UiLanguage::English => quartz_i18n::Language::English,
+            quartz_protocol::state::UiLanguage::SimplifiedChinese => {
                 quartz_i18n::Language::SimplifiedChinese
             }
         };
@@ -123,9 +123,9 @@ impl Tray {
     }
     pub(super) fn sync_hotkeys(
         &mut self,
-        settings: &quartz_protocol::SelfregSettings,
+        settings: &quartz_protocol::settings::SelfregSettings,
         snapshot: Option<&crate::core::app::selfreg::Snapshot>,
-    ) -> Vec<quartz_protocol::HotkeyRegistration> {
+    ) -> Vec<quartz_protocol::settings::HotkeyRegistration> {
         self.hotkeys.sync(settings, snapshot)
     }
     pub(super) fn clear_hotkeys(&mut self) {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{CoreRequest, Op};
+use crate::{Op, client_request::CoreRequest};
 use serde_json::{Value, json};
 
 fn fixture() -> Value {

@@ -89,9 +89,9 @@ impl Formatter {
     pub(crate) fn focus_event_summary(
         self,
         name: &str,
-        summary: &quartz_protocol::FocusEventSummary,
+        summary: &quartz_protocol::selfreg::FocusEventSummary,
     ) -> Option<String> {
-        use quartz_protocol::FocusEventTrigger;
+        use quartz_protocol::selfreg::FocusEventTrigger;
         let minute = summary.task_elapsed_minute?;
         let observed = summary.observed_ms?;
         let grace = summary.grace_ms?;
@@ -526,8 +526,8 @@ impl Formatter {
                         .collect::<Vec<_>>()
                         .join("; ");
                     let msg = match combinator {
-                        quartz_protocol::RuleMatch::All => Msg::RulesEntryMatchAll,
-                        quartz_protocol::RuleMatch::Any => Msg::RulesEntryMatchAny,
+                        quartz_protocol::rules::RuleMatch::All => Msg::RulesEntryMatchAll,
+                        quartz_protocol::rules::RuleMatch::Any => Msg::RulesEntryMatchAny,
                     };
                     parts.push(self.text_with(msg, &[Arg::Condition.with(&joined)]));
                 }
@@ -591,7 +591,7 @@ impl Formatter {
     #[must_use]
     pub(crate) fn rule_diagnostic_message(
         self,
-        diagnostic: &quartz_protocol::RuleDiagnostic,
+        diagnostic: &quartz_protocol::rules::RuleDiagnostic,
     ) -> String {
         if diagnostic.code == "E-RULE-FIELD"
             && diagnostic
@@ -655,10 +655,15 @@ impl Formatter {
 
     /// Formats a protocol category reference from `rules.preview` totals or samples.
     #[must_use]
-    pub(crate) fn preview_category_ref(self, category: &quartz_protocol::CategoryRef) -> String {
+    pub(crate) fn preview_category_ref(
+        self,
+        category: &quartz_protocol::query::CategoryRef,
+    ) -> String {
         match category {
-            quartz_protocol::CategoryRef::Unclassified => self.text(Msg::CategoryUncategorized),
-            quartz_protocol::CategoryRef::Classified { category } => {
+            quartz_protocol::query::CategoryRef::Unclassified => {
+                self.text(Msg::CategoryUncategorized)
+            }
+            quartz_protocol::query::CategoryRef::Classified { category } => {
                 if let Some(name) = category.name.as_deref().map(str::trim)
                     && !name.is_empty()
                 {
@@ -688,12 +693,15 @@ impl Formatter {
 
     /// Formats one side of a `rules.preview` sample while strictly respecting privacy redactions.
     #[must_use]
-    pub(crate) fn preview_output(self, output: &quartz_protocol::RulePreviewOutput) -> String {
+    pub(crate) fn preview_output(
+        self,
+        output: &quartz_protocol::rules::RulePreviewOutput,
+    ) -> String {
         match output {
-            quartz_protocol::RulePreviewOutput::Classification { category } => {
+            quartz_protocol::rules::RulePreviewOutput::Classification { category } => {
                 self.preview_category_ref(category)
             }
-            quartz_protocol::RulePreviewOutput::Extraction { extraction } => {
+            quartz_protocol::rules::RulePreviewOutput::Extraction { extraction } => {
                 let mut parts = Vec::new();
                 if let Some(document) = extraction.document.as_deref().filter(|s| !s.is_empty()) {
                     parts.push(format!("doc={document}"));
@@ -717,7 +725,7 @@ impl Formatter {
                     parts.join(" · ")
                 }
             }
-            quartz_protocol::RulePreviewOutput::Privacy {
+            quartz_protocol::rules::RulePreviewOutput::Privacy {
                 app,
                 window_title,
                 web,
@@ -825,7 +833,7 @@ impl Formatter {
         self,
         utc_ms: i64,
         zone: &jiff::tz::TimeZone,
-        hour_cycle: Option<quartz_protocol::HourCycle>,
+        hour_cycle: Option<quartz_protocol::state::HourCycle>,
     ) -> Option<String> {
         let zoned = jiff::Timestamp::from_millisecond(utc_ms)
             .ok()?
@@ -833,7 +841,7 @@ impl Formatter {
         let date = zoned.date();
         let time = zoned.time();
         let clock = match hour_cycle {
-            Some(quartz_protocol::HourCycle::H12) => {
+            Some(quartz_protocol::state::HourCycle::H12) => {
                 let hour = time.hour();
                 let hour12 = if hour % 12 == 0 { 12 } else { hour % 12 };
                 self.text_with(
@@ -849,7 +857,7 @@ impl Formatter {
                     ],
                 )
             }
-            Some(quartz_protocol::HourCycle::H24) | None => {
+            Some(quartz_protocol::state::HourCycle::H24) | None => {
                 format!("{:02}:{:02}", time.hour(), time.minute())
             }
         };
@@ -890,18 +898,18 @@ fn fill_placeholders(template: &str, values: &[ArgValue<'_>]) -> String {
     text
 }
 
-const fn rule_action_str(action: quartz_protocol::RuleAction) -> &'static str {
+const fn rule_action_str(action: quartz_protocol::rules::RuleAction) -> &'static str {
     match action {
-        quartz_protocol::RuleAction::Keep => "keep",
-        quartz_protocol::RuleAction::Drop => "drop",
+        quartz_protocol::rules::RuleAction::Keep => "keep",
+        quartz_protocol::rules::RuleAction::Drop => "drop",
     }
 }
 
-const fn rule_web_action_str(action: quartz_protocol::RuleWebAction) -> &'static str {
+const fn rule_web_action_str(action: quartz_protocol::rules::RuleWebAction) -> &'static str {
     match action {
-        quartz_protocol::RuleWebAction::Full => "full",
-        quartz_protocol::RuleWebAction::DomainOnly => "domain_only",
-        quartz_protocol::RuleWebAction::None => "none",
+        quartz_protocol::rules::RuleWebAction::Full => "full",
+        quartz_protocol::rules::RuleWebAction::DomainOnly => "domain_only",
+        quartz_protocol::rules::RuleWebAction::None => "none",
     }
 }
 
@@ -1099,7 +1107,7 @@ mod tests {
         );
 
         let cond = EntryConditionSummary::Conditions {
-            combinator: quartz_protocol::RuleMatch::All,
+            combinator: quartz_protocol::rules::RuleMatch::All,
             items: vec![ConditionItem {
                 field: quartz_protocol::RuleField::ExeName,
                 op: quartz_protocol::RuleOperator::Equals,
@@ -1107,9 +1115,9 @@ mod tests {
                 polarity: ConditionPolarity::Negated,
             }],
             privacy: Some(PrivacyEffectSummary {
-                app: Some(quartz_protocol::RuleAction::Keep),
-                window_title: Some(quartz_protocol::RuleAction::Drop),
-                web: Some(quartz_protocol::RuleWebAction::DomainOnly),
+                app: Some(quartz_protocol::rules::RuleAction::Keep),
+                window_title: Some(quartz_protocol::rules::RuleAction::Drop),
+                web: Some(quartz_protocol::rules::RuleWebAction::DomainOnly),
             }),
         };
         let rendered = EN.entry_condition_summary(&cond, None);
@@ -1129,7 +1137,7 @@ mod tests {
         assert_eq!(ZH.tendency(Tendency::Distraction), "分心");
 
         let unknown_cat_cond = EntryConditionSummary::Conditions {
-            combinator: quartz_protocol::RuleMatch::All,
+            combinator: quartz_protocol::rules::RuleMatch::All,
             items: vec![ConditionItem {
                 field: quartz_protocol::RuleField::Category,
                 op: quartz_protocol::RuleOperator::Equals,
@@ -1142,25 +1150,26 @@ mod tests {
         assert!(rendered_missing.contains("Missing category"));
         assert!(!rendered_missing.contains("00000000-0000-4000-8000-000000000999"));
 
-        let catalog = CategoryCatalog::from_protocol(quartz_protocol::CategoriesListResponse {
-            entities: vec![quartz_protocol::EditableCategory {
-                uuid: "00000000-0000-4000-8000-000000000001"
-                    .parse()
-                    .expect("UUID"),
-                builtin_key: Some(quartz_protocol::BuiltinCategory::Development),
-                parent_uuid: None,
-                name: None,
-                color: "cat.8".parse().expect("valid category color"),
-                tendency: quartz_protocol::CategoryTendency::Focus,
-                sort_order: 0,
-                archived: false,
-            }],
-            versions: quartz_protocol::QueryVersions("categories.v1:1".into()),
-            truncated: false,
-        })
-        .expect("catalog");
+        let catalog =
+            CategoryCatalog::from_protocol(quartz_protocol::categories::CategoriesListResponse {
+                entities: vec![quartz_protocol::categories::EditableCategory {
+                    uuid: "00000000-0000-4000-8000-000000000001"
+                        .parse()
+                        .expect("UUID"),
+                    builtin_key: Some(quartz_protocol::BuiltinCategory::Development),
+                    parent_uuid: None,
+                    name: None,
+                    color: "cat.8".parse().expect("valid category color"),
+                    tendency: quartz_protocol::CategoryTendency::Focus,
+                    sort_order: 0,
+                    archived: false,
+                }],
+                versions: quartz_protocol::query::QueryVersions("categories.v1:1".into()),
+                truncated: false,
+            })
+            .expect("catalog");
         let active_cat_cond = EntryConditionSummary::Conditions {
-            combinator: quartz_protocol::RuleMatch::All,
+            combinator: quartz_protocol::rules::RuleMatch::All,
             items: vec![ConditionItem {
                 field: quartz_protocol::RuleField::Category,
                 op: quartz_protocol::RuleOperator::Equals,
@@ -1208,7 +1217,7 @@ mod tests {
 
     #[test]
     fn rule_diagnostics_and_preview_outputs_format_known_unknown_and_hidden_cases() {
-        let known = quartz_protocol::RuleDiagnostic {
+        let known = quartz_protocol::rules::RuleDiagnostic {
             code: "E-RULE-FIELD".to_owned(),
             path: "rule[0].when[0].field".to_owned(),
             location: None,
@@ -1257,7 +1266,7 @@ mod tests {
 
         let mut params = std::collections::BTreeMap::new();
         params.insert("detail".to_owned(), "custom_server_hint".to_owned());
-        let unknown = quartz_protocol::RuleDiagnostic {
+        let unknown = quartz_protocol::rules::RuleDiagnostic {
             code: "E-RULE-FUTURE".to_owned(),
             path: "rule[0]".to_owned(),
             location: None,
@@ -1267,17 +1276,17 @@ mod tests {
         assert!(rendered_unknown.contains("E-RULE-FUTURE"));
         assert!(rendered_unknown.contains("custom_server_hint"));
 
-        let hidden_extraction = quartz_protocol::RulePreviewOutput::Extraction {
-            extraction: quartz_protocol::TitleExtraction::default(),
+        let hidden_extraction = quartz_protocol::rules::RulePreviewOutput::Extraction {
+            extraction: quartz_protocol::query::TitleExtraction::default(),
         };
         assert_eq!(
             EN.preview_output(&hidden_extraction),
             EN.text(Msg::RulesPreviewSampleHiddenOrEmpty)
         );
-        let privacy = quartz_protocol::RulePreviewOutput::Privacy {
-            app: quartz_protocol::RuleAction::Keep,
-            window_title: quartz_protocol::RuleAction::Drop,
-            web: quartz_protocol::RuleWebAction::DomainOnly,
+        let privacy = quartz_protocol::rules::RulePreviewOutput::Privacy {
+            app: quartz_protocol::rules::RuleAction::Keep,
+            window_title: quartz_protocol::rules::RuleAction::Drop,
+            web: quartz_protocol::rules::RuleWebAction::DomainOnly,
         };
         assert_eq!(
             EN.preview_output(&privacy),
@@ -1287,7 +1296,7 @@ mod tests {
 
     #[test]
     fn unsupported_classification_fields_have_localized_diagnostics() {
-        let mut diagnostic = quartz_protocol::RuleDiagnostic {
+        let mut diagnostic = quartz_protocol::rules::RuleDiagnostic {
             code: "E-RULE-FIELD".into(),
             path: "rule[0].when[0].field".into(),
             location: None,
@@ -1383,7 +1392,7 @@ mod tests {
             ZH.backup_timestamp(
                 utc_ms,
                 &jiff::tz::TimeZone::UTC,
-                Some(quartz_protocol::HourCycle::H24),
+                Some(quartz_protocol::state::HourCycle::H24),
             ),
             Some("2026-11-20 14:05".to_owned())
         );
@@ -1391,16 +1400,16 @@ mod tests {
             EN.backup_timestamp(
                 utc_ms,
                 &jiff::tz::TimeZone::UTC,
-                Some(quartz_protocol::HourCycle::H12),
+                Some(quartz_protocol::state::HourCycle::H12),
             ),
             Some("2026-11-20 2:05 PM".to_owned())
         );
     }
     #[test]
     fn live_focus_event_matches_the_design_in_both_languages() {
-        let summary = quartz_protocol::FocusEventSummary {
+        let summary = quartz_protocol::selfreg::FocusEventSummary {
             task_elapsed_minute: Some(31),
-            trigger: Some(quartz_protocol::FocusEventTrigger::Domain {
+            trigger: Some(quartz_protocol::selfreg::FocusEventTrigger::Domain {
                 host: "bilibili.com".into(),
             }),
             observed_ms: Some(135_000),
@@ -1433,17 +1442,17 @@ mod tests {
         within_grace.observed_ms = Some(10_000);
         assert!(ZH.focus_event_summary("深度工作", &within_grace).is_none());
         for trigger in [
-            quartz_protocol::FocusEventTrigger::Application {
+            quartz_protocol::selfreg::FocusEventTrigger::Application {
                 name: "Editor".into(),
             },
-            quartz_protocol::FocusEventTrigger::Title {
+            quartz_protocol::selfreg::FocusEventTrigger::Title {
                 title: "Research".into(),
             },
-            quartz_protocol::FocusEventTrigger::External {
+            quartz_protocol::selfreg::FocusEventTrigger::External {
                 name: "Timer".into(),
             },
         ] {
-            let summary = quartz_protocol::FocusEventSummary {
+            let summary = quartz_protocol::selfreg::FocusEventSummary {
                 trigger: Some(trigger),
                 ..summary.clone()
             };

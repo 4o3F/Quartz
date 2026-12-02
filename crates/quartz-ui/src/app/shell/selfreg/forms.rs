@@ -41,9 +41,9 @@ pub(in crate::app::shell) enum Form {
 }
 #[derive(Debug)]
 pub(in crate::app::shell) struct ChainForm {
-    pub id: wire::ProtocolObjectId,
+    pub id: wire::selfreg::ProtocolObjectId,
     pub existing: bool,
-    pub reservation_id: wire::ProtocolObjectId,
+    pub reservation_id: wire::selfreg::ProtocolObjectId,
     pub reservation_existing: bool,
     pub name: String,
     pub marker: String,
@@ -51,16 +51,19 @@ pub(in crate::app::shell) struct ChainForm {
     pub unit_type: String,
     pub arities: String,
     pub task: TaskMode,
-    pub observability: wire::FocusObservability,
+    pub observability: wire::selfreg::FocusObservability,
     pub reservation: ReservationMode,
     pub stage_one: String,
     pub stage_two: String,
     pub per_count: String,
-    pub original: Option<wire::FocusChainDefinition>,
-    pub reservation_original: Option<wire::FocusReservationDefinition>,
+    pub original: Option<wire::selfreg::FocusChainDefinition>,
+    pub reservation_original: Option<wire::selfreg::FocusReservationDefinition>,
 }
 impl ChainForm {
-    pub fn new(id: wire::ProtocolObjectId, reservation_id: wire::ProtocolObjectId) -> Self {
+    pub fn new(
+        id: wire::selfreg::ProtocolObjectId,
+        reservation_id: wire::selfreg::ProtocolObjectId,
+    ) -> Self {
         Self {
             id,
             existing: false,
@@ -72,7 +75,7 @@ impl ChainForm {
             unit_type: String::new(),
             arities: "3,3,3".into(),
             task: TaskMode::Fixed,
-            observability: wire::FocusObservability::OnComputer,
+            observability: wire::selfreg::FocusObservability::OnComputer,
             reservation: ReservationMode::None,
             stage_one: "15".into(),
             stage_two: String::new(),
@@ -82,9 +85,9 @@ impl ChainForm {
         }
     }
     pub fn edit(
-        definition: wire::FocusChainDefinition,
-        reservation: Option<wire::FocusReservationDefinition>,
-        new_reservation_id: wire::ProtocolObjectId,
+        definition: wire::selfreg::FocusChainDefinition,
+        reservation: Option<wire::selfreg::FocusReservationDefinition>,
+        new_reservation_id: wire::selfreg::ProtocolObjectId,
     ) -> Self {
         let mut form = Self::new(definition.id.clone(), new_reservation_id);
         form.existing = true;
@@ -93,11 +96,11 @@ impl ChainForm {
         form.unit_type = definition.default_unit_type.clone().unwrap_or_default();
         form.observability = definition.observability;
         match definition.task {
-            wire::FocusTaskSpec::Fixed { duration_ms } => {
+            wire::selfreg::FocusTaskSpec::Fixed { duration_ms } => {
                 form.task = TaskMode::Fixed;
                 form.duration = duration_text(duration_ms.get());
             }
-            wire::FocusTaskSpec::Open {} => form.task = TaskMode::Open,
+            wire::selfreg::FocusTaskSpec::Open {} => form.task = TaskMode::Open,
         }
         form.arities = definition
             .hierarchy
@@ -149,7 +152,7 @@ impl ChainForm {
         };
         chain_dirty || reservation_dirty
     }
-    pub fn definition(&self) -> Result<wire::FocusChainDefinition, Msg> {
+    pub fn definition(&self) -> Result<wire::selfreg::FocusChainDefinition, Msg> {
         if self.name.trim().is_empty() {
             return Err(Msg::SelfregFormNameError);
         }
@@ -157,10 +160,10 @@ impl ChainForm {
             return Err(Msg::SelfregFormMarkerError);
         }
         let task = match self.task {
-            TaskMode::Fixed => wire::FocusTaskSpec::Fixed {
+            TaskMode::Fixed => wire::selfreg::FocusTaskSpec::Fixed {
                 duration_ms: minutes(&self.duration).ok_or(Msg::SelfregFormDurationError)?,
             },
-            TaskMode::Open => wire::FocusTaskSpec::Open {},
+            TaskMode::Open => wire::selfreg::FocusTaskSpec::Open {},
         };
         let hierarchy = if self.arities.trim().is_empty() {
             None
@@ -178,7 +181,7 @@ impl ChainForm {
                 .original
                 .as_ref()
                 .and_then(|d| d.hierarchy.clone())
-                .unwrap_or(wire::FocusHierarchy {
+                .unwrap_or(wire::selfreg::FocusHierarchy {
                     version: 1,
                     arities: vec![],
                     requirements: vec![],
@@ -186,7 +189,7 @@ impl ChainForm {
             hierarchy.arities = arities;
             Some(hierarchy)
         };
-        Ok(wire::FocusChainDefinition {
+        Ok(wire::selfreg::FocusChainDefinition {
             version: self.original.as_ref().map_or(1, |d| d.version),
             id: self.id.clone(),
             name: self.name.trim().into(),
@@ -202,21 +205,21 @@ impl ChainForm {
                 .unwrap_or_default(),
         })
     }
-    pub fn reservation_definition(&self) -> Result<wire::FocusReservationDefinition, Msg> {
+    pub fn reservation_definition(&self) -> Result<wire::selfreg::FocusReservationDefinition, Msg> {
         let mut stages = vec![];
         match self.reservation {
             ReservationMode::None => return Err(Msg::SelfregFormReservationNone),
-            ReservationMode::Single => stages.push(wire::FocusReservationStage {
-                signal: wire::FocusStageSignal::StartTask,
+            ReservationMode::Single => stages.push(wire::selfreg::FocusReservationStage {
+                signal: wire::selfreg::FocusStageSignal::StartTask,
                 within_ms: Some(minutes(&self.stage_one).ok_or(Msg::SelfregFormDurationError)?),
             }),
             ReservationMode::Two => {
-                stages.push(wire::FocusReservationStage {
-                    signal: wire::FocusStageSignal::Immediate,
+                stages.push(wire::selfreg::FocusReservationStage {
+                    signal: wire::selfreg::FocusStageSignal::Immediate,
                     within_ms: Some(minutes(&self.stage_one).ok_or(Msg::SelfregFormDurationError)?),
                 });
-                stages.push(wire::FocusReservationStage {
-                    signal: wire::FocusStageSignal::StartTask,
+                stages.push(wire::selfreg::FocusReservationStage {
+                    signal: wire::selfreg::FocusStageSignal::StartTask,
                     within_ms: if self.stage_two.trim().is_empty() {
                         None
                     } else {
@@ -225,7 +228,7 @@ impl ChainForm {
                 });
             }
         }
-        Ok(wire::FocusReservationDefinition {
+        Ok(wire::selfreg::FocusReservationDefinition {
             version: 1,
             id: self.reservation_id.clone(),
             target_chain: self.id.clone(),
@@ -240,20 +243,20 @@ impl ChainForm {
 }
 #[derive(Debug)]
 pub(in crate::app::shell) struct PolicyForm {
-    pub id: wire::ProtocolObjectId,
+    pub id: wire::selfreg::ProtocolObjectId,
     pub existing: bool,
     pub name: String,
     pub description: String,
     pub strengthenable: bool,
     pub strength_description: String,
-    pub kind: wire::PolicyKind,
+    pub kind: wire::selfreg::PolicyKind,
     pub evaluation: Evaluation,
     pub rule_name: String,
     pub rule_version: String,
     pub version: u32,
 }
 impl PolicyForm {
-    pub fn new(id: wire::ProtocolObjectId) -> Self {
+    pub fn new(id: wire::selfreg::ProtocolObjectId) -> Self {
         Self {
             id,
             existing: false,
@@ -261,14 +264,14 @@ impl PolicyForm {
             description: String::new(),
             strengthenable: false,
             strength_description: String::new(),
-            kind: wire::PolicyKind::Passive,
+            kind: wire::selfreg::PolicyKind::Passive,
             evaluation: Evaluation::Manual,
             rule_name: String::new(),
             rule_version: "1".into(),
             version: 1,
         }
     }
-    pub fn edit(d: wire::PolicyDefinition) -> Self {
+    pub fn edit(d: wire::selfreg::PolicyDefinition) -> Self {
         let mut form = Self::new(d.id);
         form.existing = true;
         form.name = d.name;
@@ -278,13 +281,13 @@ impl PolicyForm {
         form.kind = d.kind;
         form.version = d.version;
         match d.evaluation {
-            wire::PolicyEvaluationMode::Manual {} => {}
-            wire::PolicyEvaluationMode::Automatic { check } => {
+            wire::selfreg::PolicyEvaluationMode::Manual {} => {}
+            wire::selfreg::PolicyEvaluationMode::Automatic { check } => {
                 form.evaluation = Evaluation::Automatic;
                 form.rule_name = check.full_name;
                 form.rule_version = check.version.to_string();
             }
-            wire::PolicyEvaluationMode::AutomaticSuggestion { check } => {
+            wire::selfreg::PolicyEvaluationMode::AutomaticSuggestion { check } => {
                 form.evaluation = Evaluation::Suggestion;
                 form.rule_name = check.full_name;
                 form.rule_version = check.version.to_string();
@@ -292,12 +295,12 @@ impl PolicyForm {
         }
         form
     }
-    pub fn definition(&self) -> Result<wire::PolicyDefinition, Msg> {
+    pub fn definition(&self) -> Result<wire::selfreg::PolicyDefinition, Msg> {
         if self.name.trim().is_empty() {
             return Err(Msg::SelfregFormNameError);
         }
         let evaluation = if self.evaluation == Evaluation::Manual {
-            wire::PolicyEvaluationMode::Manual {}
+            wire::selfreg::PolicyEvaluationMode::Manual {}
         } else {
             let (set, rule) = self
                 .rule_name
@@ -310,7 +313,7 @@ impl PolicyForm {
             {
                 return Err(Msg::SelfregFormRuleError);
             }
-            let check = wire::SelfregRuleReference {
+            let check = wire::selfreg::SelfregRuleReference {
                 full_name: self.rule_name.trim().into(),
                 version: self
                     .rule_version
@@ -318,8 +321,10 @@ impl PolicyForm {
                     .map_err(|_| Msg::SelfregFormRuleError)?,
             };
             match self.evaluation {
-                Evaluation::Automatic => wire::PolicyEvaluationMode::Automatic { check },
-                Evaluation::Suggestion => wire::PolicyEvaluationMode::AutomaticSuggestion { check },
+                Evaluation::Automatic => wire::selfreg::PolicyEvaluationMode::Automatic { check },
+                Evaluation::Suggestion => {
+                    wire::selfreg::PolicyEvaluationMode::AutomaticSuggestion { check }
+                }
                 Evaluation::Manual => return Err(Msg::SelfregFormRuleError),
             }
         };
@@ -329,7 +334,7 @@ impl PolicyForm {
         {
             return Err(Msg::PolicyStrengthenDescriptionRequired);
         }
-        Ok(wire::PolicyDefinition {
+        Ok(wire::selfreg::PolicyDefinition {
             version: self.version,
             id: self.id.clone(),
             name: self.name.trim().into(),

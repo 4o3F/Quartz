@@ -11,18 +11,18 @@ use tokio::sync::oneshot;
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
 pub(crate) enum WriteResponse {
-    Rules(quartz_protocol::RuleSetsWriteResponse),
-    RuleValidation(quartz_protocol::RulesTextValidateResponse),
-    Annotations(quartz_protocol::AnnotationsResponse),
-    Category(quartz_protocol::CategoryResponse),
-    Categories(quartz_protocol::CategoriesListResponse),
-    Settings(quartz_protocol::SettingsResponse),
-    DataInfo(quartz_protocol::DataInfoResponse),
-    DataBackup(quartz_protocol::BackupEntry),
-    DataCompact(quartz_protocol::DataCompactResponse),
-    DataDeleteRange(quartz_protocol::DataDeleteRangeResponse),
+    Rules(quartz_protocol::rules::RuleSetsWriteResponse),
+    RuleValidation(quartz_protocol::rules::RulesTextValidateResponse),
+    Annotations(quartz_protocol::annotations::AnnotationsResponse),
+    Category(quartz_protocol::categories::CategoryResponse),
+    Categories(quartz_protocol::categories::CategoriesListResponse),
+    Settings(quartz_protocol::settings::SettingsResponse),
+    DataInfo(quartz_protocol::data::DataInfoResponse),
+    DataBackup(quartz_protocol::data::BackupEntry),
+    DataCompact(quartz_protocol::data::DataCompactResponse),
+    DataDeleteRange(quartz_protocol::data::DataDeleteRangeResponse),
     BrowserStreamRegistered(crate::store::browser::BrowserStreamRowId),
-    Accepted(quartz_protocol::AcceptedBody),
+    Accepted(quartz_protocol::status::AcceptedBody),
 }
 impl WriteRequest {
     pub(crate) fn decode(
@@ -71,20 +71,20 @@ impl WriteRequest {
                 .map(AnnotationWrite::Delete)
                 .map(Self::Annotations),
             quartz_protocol::Op::SettingsGet => {
-                serde_json::from_value::<quartz_protocol::SettingsGetRequest>(body)
+                serde_json::from_value::<quartz_protocol::settings::SettingsGetRequest>(body)
                     .map(|_| Self::SettingsGet)
             }
             quartz_protocol::Op::SettingsSet => serde_json::from_value(body).map(Self::SettingsSet),
             quartz_protocol::Op::DataInfo => {
-                serde_json::from_value::<quartz_protocol::DataInfoRequest>(body)
+                serde_json::from_value::<quartz_protocol::data::DataInfoRequest>(body)
                     .map(|_| Self::Data(DataRequest::Info))
             }
             quartz_protocol::Op::DataBackup => {
-                serde_json::from_value::<quartz_protocol::DataBackupRequest>(body)
+                serde_json::from_value::<quartz_protocol::data::DataBackupRequest>(body)
                     .map(|_| Self::Data(DataRequest::Backup))
             }
             quartz_protocol::Op::DataCompact => {
-                serde_json::from_value::<quartz_protocol::DataCompactRequest>(body)
+                serde_json::from_value::<quartz_protocol::data::DataCompactRequest>(body)
                     .map(|_| Self::Data(DataRequest::Compact))
             }
             quartz_protocol::Op::DataDeleteSubject => serde_json::from_value(body)
@@ -118,7 +118,7 @@ impl WriteRequest {
             Self::Data(request) => return request.execute(store, now, registry),
             Self::PurgeExpiredTitles => {
                 return super::data::purge_expired_titles_for_store(store, now)
-                    .map(|_| WriteResponse::Accepted(quartz_protocol::AcceptedBody))
+                    .map(|_| WriteResponse::Accepted(quartz_protocol::status::AcceptedBody))
                     .map_err(|error| WriteFailure::run_title_purge(&error).into_protocol_error());
             }
             Self::RegisterBrowserStream(hello) => {
@@ -145,7 +145,8 @@ impl WriteRequest {
                             .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
                         if updated.retention_changed
                             == crate::store::settings::RetentionChange::Changed
-                            && updated.title_retention != quartz_protocol::TitleRetention::Forever
+                            && updated.title_retention
+                                != quartz_protocol::settings::TitleRetention::Forever
                         {
                             // The setting is committed; a failed purge is retried at the next
                             // startup or logical-day rollover instead of reporting a failed set.
@@ -157,15 +158,17 @@ impl WriteRequest {
                                 tracing::error!(%error, "title retention purge after setting change failed");
                             }
                         }
-                        return Ok(WriteResponse::Settings(quartz_protocol::SettingsResponse {
-                            selfreg: Some(store.selfreg_settings().map_err(|error| {
-                                WriteFailure::setting(&error).into_protocol_error()
-                            })?),
-                            ui: updated.ui,
-                            effective: updated.ui.resolve(ports.system),
-                            autostart,
-                            title_retention: updated.title_retention,
-                        }));
+                        return Ok(WriteResponse::Settings(
+                            quartz_protocol::settings::SettingsResponse {
+                                selfreg: Some(store.selfreg_settings().map_err(|error| {
+                                    WriteFailure::setting(&error).into_protocol_error()
+                                })?),
+                                ui: updated.ui,
+                                effective: updated.ui.resolve(ports.system),
+                                autostart,
+                                title_retention: updated.title_retention,
+                            },
+                        ));
                     }
                     Self::SettingsGet => {
                         let autostart = ports.autostart.state().map_err(|error| {
@@ -174,15 +177,17 @@ impl WriteRequest {
                         let stored = store
                             .app_settings()
                             .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
-                        return Ok(WriteResponse::Settings(quartz_protocol::SettingsResponse {
-                            selfreg: Some(store.selfreg_settings().map_err(|error| {
-                                WriteFailure::setting(&error).into_protocol_error()
-                            })?),
-                            ui: stored.ui,
-                            effective: stored.ui.resolve(ports.system),
-                            autostart,
-                            title_retention: stored.title_retention,
-                        }));
+                        return Ok(WriteResponse::Settings(
+                            quartz_protocol::settings::SettingsResponse {
+                                selfreg: Some(store.selfreg_settings().map_err(|error| {
+                                    WriteFailure::setting(&error).into_protocol_error()
+                                })?),
+                                ui: stored.ui,
+                                effective: stored.ui.resolve(ports.system),
+                                autostart,
+                                title_retention: stored.title_retention,
+                            },
+                        ));
                     }
                     _ => unreachable!("settings dispatch"),
                 }
@@ -195,12 +200,12 @@ impl WriteRequest {
                 .map(WriteResponse::Annotations),
             Self::Annotations(AnnotationWrite::Delete(request)) => store
                 .delete_annotations(request)
-                .map(|()| WriteResponse::Accepted(quartz_protocol::AcceptedBody)),
+                .map(|()| WriteResponse::Accepted(quartz_protocol::status::AcceptedBody)),
             #[cfg(test)]
             Self::BumpMetadata { outcome } => {
                 return store
                     .test_metadata_write(outcome)
-                    .map(|()| WriteResponse::Accepted(quartz_protocol::AcceptedBody))
+                    .map(|()| WriteResponse::Accepted(quartz_protocol::status::AcceptedBody))
                     .map_err(|_| ProtocolError::new(ErrorKind::Internal));
             }
         };
@@ -239,13 +244,13 @@ pub(crate) const WRITE_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug)]
 pub(crate) enum WriteRequest {
     Rules(crate::rules::write::RuleMutation),
-    RuleValidation(quartz_protocol::RulesTextValidateRequest),
+    RuleValidation(quartz_protocol::rules::RulesTextValidateRequest),
     SettingsGet,
-    SettingsSet(quartz_protocol::SettingsSetRequest),
+    SettingsSet(quartz_protocol::settings::SettingsSetRequest),
     Annotations(AnnotationWrite),
     Categories(CategoryRequest),
     Data(DataRequest),
-    RegisterBrowserStream(quartz_protocol::BrowserHello),
+    RegisterBrowserStream(quartz_protocol::browser::BrowserHello),
     PurgeExpiredTitles,
     #[cfg(test)]
     BumpMetadata {
@@ -258,9 +263,9 @@ impl WriteRequest {
         match self {
             Self::Data(request) => request.requires_idle_reader(),
             Self::PurgeExpiredTitles => true,
-            Self::SettingsSet(request) => request
-                .title_retention
-                .is_some_and(|retention| retention != quartz_protocol::TitleRetention::Forever),
+            Self::SettingsSet(request) => request.title_retention.is_some_and(|retention| {
+                retention != quartz_protocol::settings::TitleRetention::Forever
+            }),
             _ => false,
         }
     }
@@ -268,9 +273,9 @@ impl WriteRequest {
 /// Annotation transaction selected by the three typed IPC operations.
 #[derive(Debug)]
 pub(crate) enum AnnotationWrite {
-    Create(quartz_protocol::AnnotationsCreateRequest),
-    Update(quartz_protocol::AnnotationsUpdateRequest),
-    Delete(quartz_protocol::AnnotationsDeleteRequest),
+    Create(quartz_protocol::annotations::AnnotationsCreateRequest),
+    Update(quartz_protocol::annotations::AnnotationsUpdateRequest),
+    Delete(quartz_protocol::annotations::AnnotationsDeleteRequest),
 }
 #[cfg(test)]
 pub(crate) use crate::store::versions::TestCommit;
@@ -295,7 +300,7 @@ pub(crate) struct WriteCommand {
 }
 #[derive(Clone)]
 pub(crate) struct SettingsPorts {
-    pub system: quartz_protocol::EffectiveUiSettings,
+    pub system: quartz_protocol::settings::EffectiveUiSettings,
     pub notify: crate::ipc::UiPort,
     pub autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
 }
@@ -367,7 +372,7 @@ impl WritePort {
     }
     pub(crate) fn with_settings(
         mut self,
-        system: quartz_protocol::EffectiveUiSettings,
+        system: quartz_protocol::settings::EffectiveUiSettings,
         notify: crate::ipc::UiPort,
         autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
     ) -> Self {

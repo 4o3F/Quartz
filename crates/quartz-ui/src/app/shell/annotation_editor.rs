@@ -9,7 +9,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use quartz_protocol::{self as wire, LocalDate};
+use quartz_protocol::{self as wire, topic::LocalDate};
 
 use super::{AppShell, InputSyncState};
 use crate::{
@@ -349,7 +349,11 @@ impl AppShell {
         cx.notify();
     }
 
-    fn open_edit_annotation(&mut self, uuid: wire::AnnotationId, cx: &mut Context<Self>) {
+    fn open_edit_annotation(
+        &mut self,
+        uuid: wire::annotations::AnnotationId,
+        cx: &mut Context<Self>,
+    ) {
         self.annotation_editor
             .open_edit(&uuid, self.rules.categories());
         self.annotation_inputs_sync = InputSyncState::NeedsSync;
@@ -395,7 +399,7 @@ impl AppShell {
                     );
                     return;
                 };
-                let request = wire::QueryAnnotationsRequest {
+                let request = wire::annotations::QueryAnnotationsRequest {
                     start_utc_ms: range.start,
                     end_utc_ms: range.end,
                 };
@@ -1017,7 +1021,7 @@ impl AppShell {
     ) -> Div {
         let space = &ui.metrics.space;
         let busy = self.annotation_editor.mutating() == MutationActivity::Busy;
-        let is_dismissed = draft.mode.kind() == wire::AnnotationKind::DismissedAway;
+        let is_dismissed = draft.mode.kind() == wire::annotations::AnnotationKind::DismissedAway;
 
         let mutation_banner = draft
             .mutation_error
@@ -1091,19 +1095,19 @@ impl AppShell {
                             label: self
                                 .formatter
                                 .text(Msg::TodayAnnotationsKindCategoryOverride),
-                            value: wire::AnnotationKind::CategoryOverride,
+                            value: wire::annotations::AnnotationKind::CategoryOverride,
                         },
                         Segment {
                             id: "annotation-kind-offline",
                             label: self
                                 .formatter
                                 .text(Msg::TodayAnnotationsKindOfflineActivity),
-                            value: wire::AnnotationKind::OfflineActivity,
+                            value: wire::annotations::AnnotationKind::OfflineActivity,
                         },
                         Segment {
                             id: "annotation-kind-note",
                             label: self.formatter.text(Msg::TodayAnnotationsKindNote),
-                            value: wire::AnnotationKind::Note,
+                            value: wire::annotations::AnnotationKind::Note,
                         },
                     ],
                     *kind,
@@ -1520,7 +1524,7 @@ impl AppShell {
             Msg::TodayAnnotationsEditorScalarCount,
             &[
                 Arg::Count.with(&count.to_string()),
-                Arg::Value.with(&wire::ANNOTATION_MAX_LABEL_SCALARS.to_string()),
+                Arg::Value.with(&wire::annotations::ANNOTATION_MAX_LABEL_SCALARS.to_string()),
             ],
         );
         let error = draft
@@ -1542,7 +1546,7 @@ impl AppShell {
             ui.input(
                 "annotation-label",
                 InputOptions {
-                    invalid: count > wire::ANNOTATION_MAX_LABEL_SCALARS,
+                    invalid: count > wire::annotations::ANNOTATION_MAX_LABEL_SCALARS,
                     state: if busy {
                         ControlState::Disabled
                     } else {
@@ -1574,7 +1578,7 @@ impl AppShell {
             Msg::TodayAnnotationsEditorScalarCount,
             &[
                 Arg::Count.with(&count.to_string()),
-                Arg::Value.with(&wire::ANNOTATION_MAX_NOTE_SCALARS.to_string()),
+                Arg::Value.with(&wire::annotations::ANNOTATION_MAX_NOTE_SCALARS.to_string()),
             ],
         );
         let content = match &self.annotation_note_input {
@@ -1604,7 +1608,7 @@ impl AppShell {
             ui.text_area(
                 "annotation-note",
                 InputOptions {
-                    invalid: count > wire::ANNOTATION_MAX_NOTE_SCALARS,
+                    invalid: count > wire::annotations::ANNOTATION_MAX_NOTE_SCALARS,
                     state: if busy {
                         ControlState::Disabled
                     } else {
@@ -1808,11 +1812,11 @@ impl AppShell {
                 .text(Msg::TodayAnnotationsValidationEndBeforeStart),
             ValidateAnnotationDraftError::LabelTooLong => self.formatter.text_with(
                 Msg::TodayAnnotationsValidationLabelTooLong,
-                &[Arg::Count.with(&wire::ANNOTATION_MAX_LABEL_SCALARS.to_string())],
+                &[Arg::Count.with(&wire::annotations::ANNOTATION_MAX_LABEL_SCALARS.to_string())],
             ),
             ValidateAnnotationDraftError::NoteTooLong => self.formatter.text_with(
                 Msg::TodayAnnotationsValidationNoteTooLong,
-                &[Arg::Count.with(&wire::ANNOTATION_MAX_NOTE_SCALARS.to_string())],
+                &[Arg::Count.with(&wire::annotations::ANNOTATION_MAX_NOTE_SCALARS.to_string())],
             ),
             ValidateAnnotationDraftError::CategoryRequired => self
                 .formatter
@@ -1890,20 +1894,26 @@ fn annotation_input_content(
     }
 }
 
-const fn annotation_kind_msg(kind: wire::AnnotationKind) -> Msg {
+const fn annotation_kind_msg(kind: wire::annotations::AnnotationKind) -> Msg {
     match kind {
-        wire::AnnotationKind::CategoryOverride => Msg::TodayAnnotationsKindCategoryOverride,
-        wire::AnnotationKind::OfflineActivity => Msg::TodayAnnotationsKindOfflineActivity,
-        wire::AnnotationKind::ActiveOverride => Msg::TodayAnnotationsKindActiveOverride,
-        wire::AnnotationKind::DismissedAway => Msg::TodayAnnotationsKindDismissedAway,
-        wire::AnnotationKind::Note => Msg::TodayAnnotationsKindNote,
+        wire::annotations::AnnotationKind::CategoryOverride => {
+            Msg::TodayAnnotationsKindCategoryOverride
+        }
+        wire::annotations::AnnotationKind::OfflineActivity => {
+            Msg::TodayAnnotationsKindOfflineActivity
+        }
+        wire::annotations::AnnotationKind::ActiveOverride => {
+            Msg::TodayAnnotationsKindActiveOverride
+        }
+        wire::annotations::AnnotationKind::DismissedAway => Msg::TodayAnnotationsKindDismissedAway,
+        wire::annotations::AnnotationKind::Note => Msg::TodayAnnotationsKindNote,
     }
 }
 
-fn generate_annotation_id() -> Option<wire::AnnotationId> {
+fn generate_annotation_id() -> Option<wire::annotations::AnnotationId> {
     match windows::core::GUID::new().map(|id| format!("{id:?}")) {
         Ok(text) => match text.parse() {
-            Ok(uuid) => Some(wire::AnnotationId(uuid)),
+            Ok(uuid) => Some(wire::annotations::AnnotationId(uuid)),
             Err(error) => {
                 tracing::warn!(%error, "could not parse annotation identity");
                 None

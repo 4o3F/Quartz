@@ -3,8 +3,8 @@
 use super::{JsonBytes, QUERY_MAX_RESPONSE_BYTES, RunQueryError};
 use crate::store::facts::{Fact, FactKind as StoreFactKind};
 use quartz_protocol::{
-    QueryFactsResponse,
     facts::{FactKind, FactRecord, FactRowId, FactsCursor},
+    query::QueryFactsResponse,
 };
 use std::collections::BTreeMap;
 

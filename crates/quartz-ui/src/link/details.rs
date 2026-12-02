@@ -2,12 +2,15 @@
 use super::{DayGeneration, UtcRange};
 #[cfg(windows)]
 use super::{Link, LinkEvent, LoadDataError, QueryProgress, RequestCoreError};
-use quartz_protocol::{
-    ApplicationId, DocumentRef, EntityClassificationRule, EntityDailyDuration, EntityTitleDuration,
-    LocalDate, ReferenceRange, TimelineSegment, WindowInstanceRef,
-};
 #[cfg(windows)]
-use quartz_protocol::{DetailEntity, QueryEntityDetailRequest, QuerySegmentDetailRequest};
+use quartz_protocol::query::{DetailEntity, QueryEntityDetailRequest, QuerySegmentDetailRequest};
+use quartz_protocol::{
+    query::{
+        ApplicationId, DocumentRef, EntityClassificationRule, EntityDailyDuration,
+        EntityTitleDuration, ReferenceRange, TimelineSegment, WindowInstanceRef,
+    },
+    topic::LocalDate,
+};
 #[cfg(windows)]
 use std::{collections::BTreeSet, future::Future, pin::Pin};
 #[cfg(windows)]

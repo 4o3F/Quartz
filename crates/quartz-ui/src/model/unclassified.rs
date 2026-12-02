@@ -7,7 +7,7 @@ use std::fmt;
 use std::time::Duration;
 
 use jiff::ToSpan as _;
-use quartz_protocol::{self as wire, LocalDate};
+use quartz_protocol::{self as wire, topic::LocalDate};
 use snafu::Snafu;
 
 use crate::{
@@ -61,7 +61,7 @@ pub(crate) enum ValidateUnclassifiedSearchError {
     TooLong,
 }
 
-/// Language-independent primary display label for a [`wire::WorkEntity`], preserving privacy
+/// Language-independent primary display label for a [`wire::query::WorkEntity`], preserving privacy
 /// redactions without synthesizing hidden fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum UnclassifiedEntityLabel {
@@ -81,7 +81,7 @@ pub(crate) enum UnclassifiedEntityKind {
 /// One sorted row in the unclassified queue.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct UnclassifiedRow {
-    pub(crate) app_id: Option<wire::ApplicationId>,
+    pub(crate) app_id: Option<wire::query::ApplicationId>,
     pub(crate) kind: UnclassifiedEntityKind,
     pub(crate) label: UnclassifiedEntityLabel,
     pub(crate) secondary: Option<String>,
@@ -101,17 +101,19 @@ impl fmt::Debug for UnclassifiedRow {
 }
 
 impl UnclassifiedRow {
-    /// Maps one protocol [`wire::UnclassifiedItem`] while respecting `WorkEntity` visibility
+    /// Maps one protocol [`wire::query::UnclassifiedItem`] while respecting `WorkEntity` visibility
     /// fields exactly as returned.
     #[must_use]
-    pub(crate) fn from_protocol(item: wire::UnclassifiedItem) -> Self {
+    pub(crate) fn from_protocol(item: wire::query::UnclassifiedItem) -> Self {
         let app_id = match &item.entity {
-            wire::WorkEntity::App { id, .. } => Some(*id),
-            wire::WorkEntity::Document { .. } | wire::WorkEntity::Website { .. } => None,
+            wire::query::WorkEntity::App { id, .. } => Some(*id),
+            wire::query::WorkEntity::Document { .. } | wire::query::WorkEntity::Website { .. } => {
+                None
+            }
         };
         let prefill = prefill_from_work_entity(&item.entity);
         let (kind, label, secondary) = match item.entity {
-            wire::WorkEntity::App {
+            wire::query::WorkEntity::App {
                 exe_name,
                 display_name,
                 ..
@@ -144,7 +146,7 @@ impl UnclassifiedRow {
                     ),
                 }
             }
-            wire::WorkEntity::Document {
+            wire::query::WorkEntity::Document {
                 document,
                 project,
                 profile,
@@ -165,7 +167,7 @@ impl UnclassifiedRow {
                 };
                 (UnclassifiedEntityKind::Document, label, secondary)
             }
-            wire::WorkEntity::Website { domain } => (
+            wire::query::WorkEntity::Website { domain } => (
                 UnclassifiedEntityKind::Website,
                 UnclassifiedEntityLabel::Visible(domain),
                 None,
@@ -187,7 +189,7 @@ pub(crate) fn real_domain(domain: &str) -> Option<&str> {
     (!domain.trim().is_empty()
         && !matches!(
             domain,
-            wire::INTERNAL_BROWSER_DOMAIN | wire::LOCAL_FILE_BROWSER_DOMAIN
+            wire::browser::INTERNAL_BROWSER_DOMAIN | wire::browser::LOCAL_FILE_BROWSER_DOMAIN
         ))
     .then_some(domain)
 }
@@ -205,15 +207,15 @@ pub(crate) fn prefill_for_domain(domain: &str) -> Option<ClassificationRulePrefi
     })
 }
 
-/// Builds a prefilled classification rule template input from a visible [`wire::WorkEntity`], or
+/// Builds a prefilled classification rule template input from a visible [`wire::query::WorkEntity`], or
 /// `None` when every matchable field is hidden or empty.
 #[must_use]
 pub(crate) fn prefill_from_work_entity(
-    entity: &wire::WorkEntity,
+    entity: &wire::query::WorkEntity,
 ) -> Option<ClassificationRulePrefill> {
     match entity {
-        wire::WorkEntity::Website { domain } => prefill_for_domain(domain),
-        wire::WorkEntity::App {
+        wire::query::WorkEntity::Website { domain } => prefill_for_domain(domain),
+        wire::query::WorkEntity::App {
             exe_name,
             display_name,
             ..
@@ -249,7 +251,7 @@ pub(crate) fn prefill_from_work_entity(
                 })
             }
         }
-        wire::WorkEntity::Document {
+        wire::query::WorkEntity::Document {
             document,
             project,
             profile,
@@ -297,7 +299,7 @@ impl UnclassifiedList {
     /// Maps a `query.unclassified` response into a list guaranteed to be sorted by `active_ms`
     /// descending while preserving core tie-breaking order.
     #[must_use]
-    pub(crate) fn from_protocol(response: wire::QueryUnclassifiedResponse) -> Self {
+    pub(crate) fn from_protocol(response: wire::query::QueryUnclassifiedResponse) -> Self {
         let mut items: Vec<UnclassifiedRow> = response
             .items
             .into_iter()
@@ -328,7 +330,7 @@ pub(crate) enum UnclassifiedEffect {
         generation: UnclassifiedGeneration,
     },
     Query {
-        request: wire::QueryUnclassifiedRequest,
+        request: wire::query::QueryUnclassifiedRequest,
         range: (LocalDate, LocalDate),
         generation: UnclassifiedGeneration,
     },
@@ -336,7 +338,7 @@ pub(crate) enum UnclassifiedEffect {
 
 /// State machine for the Rules page "Unclassified" tab.
 pub(crate) struct UnclassifiedQueue {
-    group_by: wire::UnclassifiedGroupBy,
+    group_by: wire::query::UnclassifiedGroupBy,
     search_text: String,
     search_error: Option<ValidateUnclassifiedSearchError>,
     state: LoadState<UnclassifiedList>,
@@ -373,7 +375,7 @@ impl UnclassifiedQueue {
     #[must_use]
     pub(crate) fn new() -> Self {
         Self {
-            group_by: wire::UnclassifiedGroupBy::App,
+            group_by: wire::query::UnclassifiedGroupBy::App,
             search_text: String::new(),
             search_error: None,
             state: LoadState::Loading,
@@ -392,7 +394,7 @@ impl UnclassifiedQueue {
 
     /// Active grouping mode.
     #[must_use]
-    pub(crate) const fn group_by(&self) -> wire::UnclassifiedGroupBy {
+    pub(crate) const fn group_by(&self) -> wire::query::UnclassifiedGroupBy {
         self.group_by
     }
 
@@ -455,7 +457,7 @@ impl UnclassifiedQueue {
     #[must_use]
     pub(crate) fn set_group_by(
         &mut self,
-        group_by: wire::UnclassifiedGroupBy,
+        group_by: wire::query::UnclassifiedGroupBy,
         today: LocalDate,
     ) -> UnclassifiedEffect {
         if self.group_by == group_by {
@@ -482,7 +484,7 @@ impl UnclassifiedQueue {
         self.generation = self.generation.next();
         self.progress = LoadProgress::Waiting;
         self.partial = None;
-        if self.search_text.trim().chars().count() > wire::UNCLASSIFIED_MAX_SEARCH_SCALARS {
+        if self.search_text.trim().chars().count() > wire::query::UNCLASSIFIED_MAX_SEARCH_SCALARS {
             self.search_error = Some(ValidateUnclassifiedSearchError::TooLong);
             return UnclassifiedEffect::None;
         }
@@ -539,7 +541,7 @@ impl UnclassifiedQueue {
         &mut self,
         generation: UnclassifiedGeneration,
         range: (LocalDate, LocalDate),
-        result: Result<wire::QueryUnclassifiedResponse, LoadDataError>,
+        result: Result<wire::query::QueryUnclassifiedResponse, LoadDataError>,
     ) {
         if !self.generation.accepts(generation) {
             return;
@@ -619,10 +621,10 @@ impl UnclassifiedQueue {
         &self,
         start_date: LocalDate,
         end_date: LocalDate,
-    ) -> wire::QueryUnclassifiedRequest {
+    ) -> wire::query::QueryUnclassifiedRequest {
         let trimmed = self.search_text.trim();
         let search = (!trimmed.is_empty()).then(|| trimmed.to_owned());
-        wire::QueryUnclassifiedRequest {
+        wire::query::QueryUnclassifiedRequest {
             start_date,
             end_date,
             group_by: self.group_by,
@@ -634,7 +636,7 @@ impl UnclassifiedQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::{
+    use quartz_protocol::query::{
         ApplicationId, DocumentRef, QueryUnclassifiedResponse, QueryVersions, UnclassifiedGroupBy,
         UnclassifiedItem, WorkEntity,
     };
@@ -670,8 +672,8 @@ mod tests {
         assert!(template.contains("domain_suffix"));
         for domain in [
             "",
-            wire::INTERNAL_BROWSER_DOMAIN,
-            wire::LOCAL_FILE_BROWSER_DOMAIN,
+            wire::browser::INTERNAL_BROWSER_DOMAIN,
+            wire::browser::LOCAL_FILE_BROWSER_DOMAIN,
         ] {
             assert!(
                 prefill_from_work_entity(&WorkEntity::Website {
@@ -887,7 +889,7 @@ mod tests {
         };
         assert_eq!(request.search.as_deref(), Some("notes"));
 
-        let oversized = "a".repeat(wire::UNCLASSIFIED_MAX_SEARCH_SCALARS + 1);
+        let oversized = "a".repeat(wire::query::UNCLASSIFIED_MAX_SEARCH_SCALARS + 1);
         assert_eq!(queue.set_search(oversized), UnclassifiedEffect::None);
         assert_eq!(
             queue.search_error(),
@@ -979,7 +981,7 @@ mod tests {
         assert!(matches!(
             session.mode,
             RuleEditorMode::CreateNew {
-                kind: wire::RuleKind::Classification,
+                kind: wire::rules::RuleKind::Classification,
                 ..
             }
         ));

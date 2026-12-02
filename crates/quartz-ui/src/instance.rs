@@ -15,7 +15,10 @@ pub(crate) enum InstanceDecision {
 impl InstanceDecision {
     pub(crate) fn forward(
         self,
-        forward: impl FnOnce() -> Result<quartz_protocol::AcceptedBody, quartz_pipe::CallCoreError>,
+        forward: impl FnOnce() -> Result<
+            quartz_protocol::status::AcceptedBody,
+            quartz_pipe::CallCoreError,
+        >,
     ) -> Self {
         if self == Self::ForwardAndExit
             && let Err(error) = forward()
@@ -48,7 +51,7 @@ mod tests {
                         source: std::io::Error::from(std::io::ErrorKind::NotFound),
                     })
                 } else {
-                    Ok(quartz_protocol::AcceptedBody)
+                    Ok(quartz_protocol::status::AcceptedBody)
                 }
             });
             assert_eq!(calls, 1);

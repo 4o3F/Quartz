@@ -17,23 +17,23 @@ use quartz_protocol as wire;
 
 #[derive(Debug)]
 pub(super) struct DeleteRelated {
-    request: wire::DataDeleteSubjectRequest,
+    request: wire::data::DataDeleteSubjectRequest,
     busy: bool,
     error: Option<LoadDataError>,
 }
 impl AppShell {
-    pub(super) fn selected_details_subject(&self) -> Option<wire::DataDeleteSubject> {
+    pub(super) fn selected_details_subject(&self) -> Option<wire::data::DataDeleteSubject> {
         let DetailsSubject::Segment(id) = self.details.as_ref()?.subject else {
             return None;
         };
         let segment = self.day.segment(id)?;
         if let Some(domain) = segment.domain.as_deref().and_then(real_domain) {
-            return Some(wire::DataDeleteSubject::Domain {
+            return Some(wire::data::DataDeleteSubject::Domain {
                 domain: domain.to_owned(),
             });
         }
         let exe = &self.day.app(segment.app).exe;
-        (!exe.is_empty()).then(|| wire::DataDeleteSubject::App { exe: exe.clone() })
+        (!exe.is_empty()).then(|| wire::data::DataDeleteSubject::App { exe: exe.clone() })
     }
     pub(super) fn can_delete_related(&self) -> bool {
         self.live.is_some()
@@ -46,8 +46,8 @@ impl AppShell {
             return;
         };
         let (field, value) = match subject {
-            wire::DataDeleteSubject::App { exe } => ("app.exe_name", exe),
-            wire::DataDeleteSubject::Domain { domain } => ("web.domain", domain),
+            wire::data::DataDeleteSubject::App { exe } => ("app.exe_name", exe),
+            wire::data::DataDeleteSubject::Domain { domain } => ("web.domain", domain),
         };
         self.set_page(Page::Rules, cx);
         self.open_privacy_rule(
@@ -70,7 +70,7 @@ impl AppShell {
             return;
         };
         self.delete_related = Some(DeleteRelated {
-            request: wire::DataDeleteSubjectRequest {
+            request: wire::data::DataDeleteSubjectRequest {
                 subject,
                 start_utc_ms: range.start,
                 end_utc_ms: range.end,
@@ -122,8 +122,8 @@ impl AppShell {
     ) -> Option<AnyElement> {
         let state = self.delete_related.as_ref()?;
         let subject = match &state.request.subject {
-            wire::DataDeleteSubject::App { exe } => exe,
-            wire::DataDeleteSubject::Domain { domain } => domain,
+            wire::data::DataDeleteSubject::App { exe } => exe,
+            wire::data::DataDeleteSubject::Domain { domain } => domain,
         };
         let zone = jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC);
         let hour_cycle = self

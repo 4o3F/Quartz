@@ -1,4 +1,4 @@
-use quartz_protocol::ExternalSourceRate;
+use quartz_protocol::selfreg::ExternalSourceRate;
 
 pub(super) struct Bucket {
     rate: ExternalSourceRate,

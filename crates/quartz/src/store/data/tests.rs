@@ -1195,7 +1195,7 @@ fn delete_subject_clips_only_matching_app_and_domain_facts() {
         .delete_subject(
             QueryRange { start: 20, end: 40 },
             now,
-            &quartz_protocol::DataDeleteSubject::App {
+            &quartz_protocol::data::DataDeleteSubject::App {
                 exe: "editor.exe".into(),
             },
         )
@@ -1233,7 +1233,7 @@ fn delete_subject_clips_only_matching_app_and_domain_facts() {
         .delete_subject(
             QueryRange { start: 15, end: 45 },
             now,
-            &quartz_protocol::DataDeleteSubject::Domain {
+            &quartz_protocol::data::DataDeleteSubject::Domain {
                 domain: "selected.example".into(),
             },
         )
@@ -1368,7 +1368,7 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
         .delete_subject(
             QueryRange { start: 20, end: 30 },
             now,
-            &quartz_protocol::DataDeleteSubject::App {
+            &quartz_protocol::data::DataDeleteSubject::App {
                 exe: "editor.exe".into(),
             },
         )
@@ -1515,7 +1515,7 @@ fn delete_domain_clears_linked_foreground_titles_and_bumps_their_days() {
                 end: day + 20,
             },
             UtcInstant::try_from(3 * UTC_DAY_MS).expect("now"),
-            &quartz_protocol::DataDeleteSubject::Domain {
+            &quartz_protocol::data::DataDeleteSubject::Domain {
                 domain: "selected.example".into(),
             },
         )

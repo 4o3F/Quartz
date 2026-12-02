@@ -1,6 +1,6 @@
 use super::*;
 use quartz_domain::selfreg::signal::{Evidence, Signal, SignalKind, SignalSource, UtcMillis};
-use quartz_protocol::SelfregSettings;
+use quartz_protocol::settings::SelfregSettings;
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Default)]

@@ -2,14 +2,20 @@
 use super::UtcRange;
 #[cfg(windows)]
 use super::{Link, LoadDataError};
+use quartz_protocol::{
+    BuiltinCategory,
+    annotations::{
+        AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset, AnnotationValues,
+        AnnotationsCreateRequest, CreateAnnotation,
+    },
+};
 #[cfg(windows)]
 use quartz_protocol::{
-    AcceptedBody, AnnotationsDeleteRequest, AnnotationsResponse, AnnotationsUpdateRequest,
-    QueryAnnotationsRequest, QueryAnnotationsResponse,
-};
-use quartz_protocol::{
-    AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset, AnnotationValues,
-    AnnotationsCreateRequest, BuiltinCategory, CreateAnnotation,
+    annotations::{
+        AnnotationsDeleteRequest, AnnotationsResponse, AnnotationsUpdateRequest,
+        QueryAnnotationsRequest, QueryAnnotationsResponse,
+    },
+    status::AcceptedBody,
 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AwayAction {

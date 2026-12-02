@@ -583,7 +583,7 @@ impl Selfreg {
                         .map_err(|source| match source {
                             rsip::Error::AlreadySettled | rsip::Error::AlreadyPending => Error::Focus {
                                 kind: quartz_protocol::ErrorKind::SelfregStale {
-                                    current_version: quartz_protocol::SelfregVersion(current.last_event_id as u64),
+                                    current_version: quartz_protocol::selfreg::SelfregVersion(current.last_event_id as u64),
                                 },
                             },
                             source => Error::Rsip { source },
@@ -659,7 +659,7 @@ impl Selfreg {
             };
             storage::save_receipt(connection, &receipt.request_uuid, &receipt)?;
             if let Some(verified) = &external { verified.touch(connection).map_err(|source| Error::External { source })?; }
-            if external.as_ref().is_some_and(|v| matches!(v.payload(), quartz_protocol::ExternalSignal::Heartbeat { .. })) { return Ok((receipt, None)); }
+            if external.as_ref().is_some_and(|v| matches!(v.payload(), quartz_protocol::selfreg::ExternalSignal::Heartbeat { .. })) { return Ok((receipt, None)); }
             let reset_notices = toast::ResetNotice::from_events(&events, &candidate);
             Ok((receipt, Some((candidate, rules, reset_notices))))
         })?;

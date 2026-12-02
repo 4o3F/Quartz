@@ -68,7 +68,11 @@ impl AppShell {
         })
         .detach();
     }
-    fn accept_selfreg_settings(&mut self, values: wire::SelfregSettings, cx: &mut Context<Self>) {
+    fn accept_selfreg_settings(
+        &mut self,
+        values: wire::settings::SelfregSettings,
+        cx: &mut Context<Self>,
+    ) {
         let enabled = bool::from(values.enabled);
         self.selfreg_settings.apply_settings(values);
         self.on_selfreg_snapshot(cx);
@@ -97,7 +101,11 @@ impl AppShell {
             self.selfreg_settings.sources_loading = false;
         }
     }
-    fn save_selfreg_settings(&mut self, request: wire::SettingsSetRequest, cx: &mut Context<Self>) {
+    fn save_selfreg_settings(
+        &mut self,
+        request: wire::settings::SettingsSetRequest,
+        cx: &mut Context<Self>,
+    ) {
         if self.selfreg_settings.saving {
             return;
         }
@@ -159,7 +167,9 @@ impl AppShell {
                             .chains
                             .iter()
                             .filter_map(|s| match &s.definition {
-                                wire::FocusDefinitionView::Chain { definition } if !s.archived => {
+                                wire::selfreg::FocusDefinitionView::Chain { definition }
+                                    if !s.archived =>
+                                {
                                     Some((definition.id.clone(), definition.name.clone()))
                                 }
                                 _ => None,
@@ -170,10 +180,10 @@ impl AppShell {
                             .iter()
                             .filter(|s| !s.archived)
                             .map(|s| match &s.definition {
-                                wire::FocusDefinitionView::Chain { definition } => {
+                                wire::selfreg::FocusDefinitionView::Chain { definition } => {
                                     (definition.id.clone(), definition.name.clone())
                                 }
-                                wire::FocusDefinitionView::Reservation { definition } => (
+                                wire::selfreg::FocusDefinitionView::Reservation { definition } => (
                                     definition.id.clone(),
                                     format!(
                                         "{} · {}",
@@ -209,7 +219,7 @@ impl AppShell {
     }
     pub(crate) fn selfreg_changed(
         &mut self,
-        snapshot: wire::SelfregSnapshot,
+        snapshot: wire::selfreg::SelfregSnapshot,
         cx: &mut Context<Self>,
     ) {
         if self.selfreg.snapshot.as_ref().is_some_and(|old| {
@@ -222,7 +232,7 @@ impl AppShell {
             values.enabled = snapshot.enabled.into();
         }
         if !snapshot.enabled {
-            self.selfreg_settings.source_version = wire::SelfregVersion::default();
+            self.selfreg_settings.source_version = wire::selfreg::SelfregVersion::default();
             self.selfreg_settings.conflicted = false;
             self.selfreg_settings.force_close_dialog();
             self.selfreg_inputs.name = None;
@@ -349,9 +359,9 @@ impl AppShell {
             draft.name = name;
             draft.rate = "6".into();
             draft.kinds = vec![
-                wire::ExternalSignalKind::Start,
-                wire::ExternalSignalKind::Reserve,
-                wire::ExternalSignalKind::Report,
+                wire::selfreg::ExternalSignalKind::Start,
+                wire::selfreg::ExternalSignalKind::Reserve,
+                wire::selfreg::ExternalSignalKind::Report,
             ];
             draft.objects = self
                 .selfreg_settings
@@ -433,7 +443,7 @@ impl AppShell {
         cx.spawn(async move |this, cx| {
             let result = match action {
                 SourceAction::Rotate => link
-                    .signal_sources_rotate(wire::SignalSourcesRotateRequest {
+                    .signal_sources_rotate(wire::selfreg::SignalSourcesRotateRequest {
                         request_uuid,
                         expected_version: version,
                         source_id: source.id.clone(),
@@ -442,7 +452,7 @@ impl AppShell {
                     .await
                     .map(SourceResult::Secret),
                 SourceAction::Toggle => link
-                    .signal_sources_update(wire::SignalSourcesUpdateRequest {
+                    .signal_sources_update(wire::selfreg::SignalSourcesUpdateRequest {
                         request_uuid,
                         expected_version: version,
                         source_id: source.id.clone(),
@@ -455,7 +465,7 @@ impl AppShell {
                     .await
                     .map(SourceResult::Updated),
                 SourceAction::Delete => link
-                    .signal_sources_delete(wire::SignalSourcesDeleteRequest {
+                    .signal_sources_delete(wire::selfreg::SignalSourcesDeleteRequest {
                         request_uuid,
                         expected_version: version,
                         source_id: source.id.clone(),
@@ -621,7 +631,7 @@ impl AppShell {
                 }
                 hotkeys = hotkeys.child(choices);
             }
-            for (index, action) in wire::HotkeyAction::ALL.into_iter().enumerate() {
+            for (index, action) in wire::settings::HotkeyAction::ALL.into_iter().enumerate() {
                 let captured = self.selfreg_settings.capture == Some(action);
                 let binding = values.hotkeys.binding(action);
                 let failed = self
@@ -1041,12 +1051,12 @@ impl AppShell {
                 }
                 let mut signals = div().flex().flex_col();
                 for (index, kind) in [
-                    wire::ExternalSignalKind::Start,
-                    wire::ExternalSignalKind::Reserve,
-                    wire::ExternalSignalKind::Immediate,
-                    wire::ExternalSignalKind::Report,
-                    wire::ExternalSignalKind::PolicyEvidence,
-                    wire::ExternalSignalKind::Heartbeat,
+                    wire::selfreg::ExternalSignalKind::Start,
+                    wire::selfreg::ExternalSignalKind::Reserve,
+                    wire::selfreg::ExternalSignalKind::Immediate,
+                    wire::selfreg::ExternalSignalKind::Report,
+                    wire::selfreg::ExternalSignalKind::PolicyEvidence,
+                    wire::selfreg::ExternalSignalKind::Heartbeat,
                 ]
                 .into_iter()
                 .enumerate()
@@ -1407,29 +1417,32 @@ impl AppShell {
 }
 #[derive(Debug)]
 enum SourceResult {
-    Secret(wire::SignalSourcesSecretResponse),
-    Updated(wire::SignalSourcesUpdateResponse),
-    Deleted(wire::ExternalSourceId, wire::SelfregReceipt),
+    Secret(wire::selfreg::SignalSourcesSecretResponse),
+    Updated(wire::selfreg::SignalSourcesUpdateResponse),
+    Deleted(
+        wire::selfreg::ExternalSourceId,
+        wire::selfreg::SelfregReceipt,
+    ),
 }
-fn action_message(action: wire::HotkeyAction) -> Msg {
+fn action_message(action: wire::settings::HotkeyAction) -> Msg {
     match action {
-        wire::HotkeyAction::Reserve => Msg::SelfregReserve,
-        wire::HotkeyAction::Start => Msg::SelfregStart,
-        wire::HotkeyAction::Immediate => Msg::SelfregImmediate,
-        wire::HotkeyAction::Report => Msg::SelfregReport,
+        wire::settings::HotkeyAction::Reserve => Msg::SelfregReserve,
+        wire::settings::HotkeyAction::Start => Msg::SelfregStart,
+        wire::settings::HotkeyAction::Immediate => Msg::SelfregImmediate,
+        wire::settings::HotkeyAction::Report => Msg::SelfregReport,
     }
 }
-fn kind_message(kind: wire::ExternalSignalKind) -> Msg {
+fn kind_message(kind: wire::selfreg::ExternalSignalKind) -> Msg {
     match kind {
-        wire::ExternalSignalKind::Start => Msg::SelfregSourceTrigger,
-        wire::ExternalSignalKind::Reserve => Msg::SelfregReserve,
-        wire::ExternalSignalKind::Immediate => Msg::SelfregImmediate,
-        wire::ExternalSignalKind::Report => Msg::SelfregSourceReport,
-        wire::ExternalSignalKind::PolicyEvidence => Msg::SelfregPolicyEvidence,
-        wire::ExternalSignalKind::Heartbeat => Msg::SelfregHeartbeat,
+        wire::selfreg::ExternalSignalKind::Start => Msg::SelfregSourceTrigger,
+        wire::selfreg::ExternalSignalKind::Reserve => Msg::SelfregReserve,
+        wire::selfreg::ExternalSignalKind::Immediate => Msg::SelfregImmediate,
+        wire::selfreg::ExternalSignalKind::Report => Msg::SelfregSourceReport,
+        wire::selfreg::ExternalSignalKind::PolicyEvidence => Msg::SelfregPolicyEvidence,
+        wire::selfreg::ExternalSignalKind::Heartbeat => Msg::SelfregHeartbeat,
     }
 }
-fn request_uuid() -> Option<wire::SelfregRequestUuid> {
+fn request_uuid() -> Option<wire::selfreg::SelfregRequestUuid> {
     windows::core::GUID::new()
         .ok()
         .and_then(|id| format!("{id:?}").parse().ok())
@@ -1438,23 +1451,23 @@ async fn load_catalogs(
     link: &Link,
 ) -> Result<
     (
-        wire::FocusChainsResponse,
-        wire::PolicyLibraryResponse,
-        wire::SignalSourcesListResponse,
+        wire::selfreg::FocusChainsResponse,
+        wire::selfreg::PolicyLibraryResponse,
+        wire::selfreg::SignalSourcesListResponse,
     ),
     LoadDataError,
 > {
     let mut chains = link
-        .focus_chains(wire::FocusChainsRequest {
-            archived: Some(wire::FocusArchiveFilter::Active),
+        .focus_chains(wire::selfreg::FocusChainsRequest {
+            archived: Some(wire::selfreg::FocusArchiveFilter::Active),
             after: None,
             limit: None,
         })
         .await?;
     while let Some(after) = chains.next.take() {
         let next = link
-            .focus_chains(wire::FocusChainsRequest {
-                archived: Some(wire::FocusArchiveFilter::Active),
+            .focus_chains(wire::selfreg::FocusChainsRequest {
+                archived: Some(wire::selfreg::FocusArchiveFilter::Active),
                 after: Some(after),
                 limit: None,
             })
@@ -1466,16 +1479,16 @@ async fn load_catalogs(
         chains.next = next.next;
     }
     let mut policies = link
-        .policy_library(wire::PolicyLibraryRequest {
-            archived: Some(wire::FocusArchiveFilter::Active),
+        .policy_library(wire::selfreg::PolicyLibraryRequest {
+            archived: Some(wire::selfreg::FocusArchiveFilter::Active),
             after: None,
             limit: None,
         })
         .await?;
     while let Some(after) = policies.next.take() {
         let next = link
-            .policy_library(wire::PolicyLibraryRequest {
-                archived: Some(wire::FocusArchiveFilter::Active),
+            .policy_library(wire::selfreg::PolicyLibraryRequest {
+                archived: Some(wire::selfreg::FocusArchiveFilter::Active),
                 after: Some(after),
                 limit: None,
             })
@@ -1487,14 +1500,14 @@ async fn load_catalogs(
         policies.next = next.next;
     }
     let mut sources = link
-        .signal_sources_list(wire::SignalSourcesListRequest {
+        .signal_sources_list(wire::selfreg::SignalSourcesListRequest {
             after: None,
             limit: None,
         })
         .await?;
     while let Some(after) = sources.next.take() {
         let next = link
-            .signal_sources_list(wire::SignalSourcesListRequest {
+            .signal_sources_list(wire::selfreg::SignalSourcesListRequest {
                 after: Some(after),
                 limit: None,
             })

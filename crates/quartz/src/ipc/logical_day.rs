@@ -8,7 +8,7 @@ use crate::{
     },
 };
 use jiff::{Timestamp, tz::TimeZone};
-use quartz_protocol::LocalDate;
+use quartz_protocol::topic::LocalDate;
 use std::time::Duration;
 
 #[derive(Debug)]

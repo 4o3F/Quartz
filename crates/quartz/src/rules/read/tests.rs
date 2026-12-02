@@ -4,7 +4,7 @@ use domain::{
     Enablement, ParseContext, RuleOrigin, RuleSet,
     registry::{RegistryCommand, RuleRegistry},
 };
-use quartz_protocol::{RuleEntryKind, RuleEntryState, RuleProvenance};
+use quartz_protocol::rules::{RuleEntryKind, RuleEntryState, RuleProvenance};
 
 /// Distinct commit time used to check persisted rule metadata.
 const COMMIT_TIME_MS: i64 = 123_456;
@@ -405,27 +405,27 @@ fn family_trees_reuse_evaluator_hashes_and_format_specific_fields() {
     let privacy = fixture.get("builtin.privacy", RuleView::Own);
     assert!(privacy.entries.iter().all(|entry| matches!(
         entry.content.app,
-        Some(wire::RuleApp::Action(_))
+        Some(wire::rules::RuleApp::Action(_))
     ) && entry.content.window_title.is_some()
         && entry.content.web.is_some()));
     let extraction = fixture.get("builtin.extraction", RuleView::Own);
     assert!(extraction.entries.iter().all(|entry| matches!(
         entry.content.app,
-        Some(wire::RuleApp::Conditions(_))
+        Some(wire::rules::RuleApp::Conditions(_))
     ) && entry.content.pattern.is_some()));
 }
 
 impl Fixture {
     fn export_text(
         &mut self,
-        request: wire::RulesTextExportRequest,
-    ) -> Result<wire::RulesTextExportResponse, ProtocolError> {
+        request: wire::rules::RulesTextExportRequest,
+    ) -> Result<wire::rules::RulesTextExportResponse, ProtocolError> {
         let inputs = self.inputs();
         let versions = inputs.versions();
         inputs.export(request, versions)
     }
-    fn export_request(key: &str) -> wire::RulesTextExportRequest {
-        wire::RulesTextExportRequest { key: key.into() }
+    fn export_request(key: &str) -> wire::rules::RulesTextExportRequest {
+        wire::rules::RulesTextExportRequest { key: key.into() }
     }
 }
 #[test]
@@ -469,7 +469,7 @@ fn text_exports_preserve_saved_headers_and_overlays_after_reopening() {
     );
     assert_eq!(parsed.canonical_text(), first.text);
     let response = crate::rules::write::RuleMutation::validate(
-        wire::RulesTextValidateRequest {
+        wire::rules::RulesTextValidateRequest {
             key: key.into(),
             base_version: 1,
             text: first.text.clone(),
@@ -571,7 +571,7 @@ fn own_disable_reads_builtin_condition_snapshot() {
     let conditions = disabled.content.when.as_ref().expect("original condition");
     assert_eq!(conditions.len(), 1);
     assert_eq!(conditions[0].value, "code.exe");
-    assert_eq!(disabled.content.r#match, Some(wire::RuleMatch::All));
+    assert_eq!(disabled.content.r#match, Some(wire::rules::RuleMatch::All));
 }
 
 #[test]

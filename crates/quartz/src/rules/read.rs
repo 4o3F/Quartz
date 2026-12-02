@@ -6,9 +6,12 @@ use quartz_domain::rules::{
     registry::{RuleSetDeletion, RuleSnapshot},
 };
 use quartz_protocol::{
-    self as wire, ErrorKind, ProtocolError, RuleKind, RuleSetCounts, RuleSetEntry, RuleSetNode,
-    RuleSetSource, RuleSetWarning, RuleSetsGetRequest, RuleSetsGetResponse, RuleSetsTreeRequest,
-    RuleSetsTreeResponse, RuleView, RuleWarningCode,
+    self as wire, ErrorKind, ProtocolError,
+    rules::{
+        RuleKind, RuleSetCounts, RuleSetEntry, RuleSetNode, RuleSetSource, RuleSetWarning,
+        RuleSetsGetRequest, RuleSetsGetResponse, RuleSetsTreeRequest, RuleSetsTreeResponse,
+        RuleView, RuleWarningCode,
+    },
 };
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -29,7 +32,7 @@ pub(crate) struct ReadInputs {
 pub(crate) enum ReadRequest {
     Tree(RuleSetsTreeRequest),
     Get(RuleSetsGetRequest),
-    Export(wire::RulesTextExportRequest),
+    Export(wire::rules::RulesTextExportRequest),
 }
 /// Typed response bodies for rule read operations.
 #[derive(Debug, serde::Serialize)]
@@ -37,7 +40,7 @@ pub(crate) enum ReadRequest {
 pub(crate) enum ReadResponse {
     Tree(RuleSetsTreeResponse),
     Get(RuleSetsGetResponse),
-    Export(wire::RulesTextExportResponse),
+    Export(wire::rules::RulesTextExportResponse),
 }
 impl ReadRequest {
     pub(crate) fn decode(op: wire::Op, body: serde_json::Value) -> Result<Self, serde_json::Error> {
@@ -60,7 +63,7 @@ impl ReadRequest {
     }
 }
 impl ReadInputs {
-    pub(crate) fn versions(&self) -> wire::QueryVersions {
+    pub(crate) fn versions(&self) -> wire::query::QueryVersions {
         let sets: Vec<_> = self.snapshot.state().sets.iter().map(|item| {
             let revisions: Vec<_> = item.1.versions.values().map(|revision| serde_json::json!({
                 "version": revision.version, "content": revision.content, "header": revision.header,
@@ -79,13 +82,13 @@ impl ReadInputs {
             })
         }).collect();
         let encoded = serde_json::json!({"semantics": "rule-reads.v1", "metadata": self.metadata_version, "sets": sets});
-        wire::QueryVersions(domain::ContentHash::of(&encoded.to_string()).to_string())
+        wire::query::QueryVersions(domain::ContentHash::of(&encoded.to_string()).to_string())
     }
     fn export(
         &self,
-        request: wire::RulesTextExportRequest,
-        versions: wire::QueryVersions,
-    ) -> Result<wire::RulesTextExportResponse, ProtocolError> {
+        request: wire::rules::RulesTextExportRequest,
+        versions: wire::query::QueryVersions,
+    ) -> Result<wire::rules::RulesTextExportResponse, ProtocolError> {
         let key: domain::RuleSetKey = request
             .key
             .parse()
@@ -100,10 +103,10 @@ impl ReadInputs {
             return Err(missing());
         }
         let text = set.current.set.canonical_text();
-        if text.len() > wire::MAX_RULE_TEXT_BYTES {
+        if text.len() > wire::rules::MAX_RULE_TEXT_BYTES {
             return Err(ProtocolError::new(ErrorKind::BadRequest));
         }
-        let response = wire::RulesTextExportResponse { text, versions };
+        let response = wire::rules::RulesTextExportResponse { text, versions };
         if JsonBytes::measure(&response).map_err(|_| Self::internal())? > QUERY_MAX_RESPONSE_BYTES {
             return Err(Self::internal());
         }
@@ -120,16 +123,24 @@ impl ReadInputs {
     fn tree(
         &self,
         request: RuleSetsTreeRequest,
-        versions: wire::QueryVersions,
+        versions: wire::query::QueryVersions,
     ) -> Result<RuleSetsTreeResponse, ProtocolError> {
         let resolution = self
             .snapshot
             .resolution(Self::kind(request.kind))
             .ok_or_else(Self::internal)?;
-        let truncated = resolution.nodes.len() > wire::RULE_SETS_TREE_MAX_NODES;
-        let mut nodes =
-            Vec::with_capacity(resolution.nodes.len().min(wire::RULE_SETS_TREE_MAX_NODES));
-        for node in resolution.nodes.iter().take(wire::RULE_SETS_TREE_MAX_NODES) {
+        let truncated = resolution.nodes.len() > wire::rules::RULE_SETS_TREE_MAX_NODES;
+        let mut nodes = Vec::with_capacity(
+            resolution
+                .nodes
+                .len()
+                .min(wire::rules::RULE_SETS_TREE_MAX_NODES),
+        );
+        for node in resolution
+            .nodes
+            .iter()
+            .take(wire::rules::RULE_SETS_TREE_MAX_NODES)
+        {
             let key = node.key.parse().map_err(|_| Self::internal())?;
             let set = &self.snapshot.state().sets[&key];
             let content = &set.current.set.content;
@@ -189,7 +200,7 @@ impl ReadInputs {
     fn contents(
         &self,
         request: RuleSetsGetRequest,
-        versions: wire::QueryVersions,
+        versions: wire::query::QueryVersions,
     ) -> Result<RuleSetsGetResponse, ProtocolError> {
         let key: domain::RuleSetKey = request
             .key
@@ -228,10 +239,10 @@ impl ReadInputs {
                     })
             });
         }
-        let truncated = entries.len() > wire::RULE_SETS_GET_MAX_ENTRIES;
+        let truncated = entries.len() > wire::rules::RULE_SETS_GET_MAX_ENTRIES;
         let entries = entries
             .into_iter()
-            .take(wire::RULE_SETS_GET_MAX_ENTRIES)
+            .take(wire::rules::RULE_SETS_GET_MAX_ENTRIES)
             .map(|entry| self.entry(entry))
             .collect::<Result<Vec<_>, _>>()?;
         let response = RuleSetsGetResponse {

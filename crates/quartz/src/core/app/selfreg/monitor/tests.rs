@@ -243,13 +243,13 @@ fn realtime_and_historical_domain_classification_agree_for_retained_fields() {
             let projected = TimelineProjection::project(
                 &historical.segments[0],
                 &historical.facts,
-                quartz_protocol::TimelineDetail::Raw,
+                quartz_protocol::query::TimelineDetail::Raw,
             );
             let historical_category = match projected.category {
-                quartz_protocol::CategoryRef::Classified { category } => {
+                quartz_protocol::query::CategoryRef::Classified { category } => {
                     Some(CategoryUuid(category.uuid.0.clone()))
                 }
-                quartz_protocol::CategoryRef::Unclassified => None,
+                quartz_protocol::query::CategoryRef::Unclassified => None,
             };
             assert_eq!(realtime_category, historical_category);
             let mut deadlines = AppDeadlines::default();

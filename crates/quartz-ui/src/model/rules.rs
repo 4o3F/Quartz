@@ -133,14 +133,14 @@ pub(crate) struct RuleTreeNode {
     pub(crate) key: String,
     pub(crate) name: String,
     pub(crate) parent: Option<String>,
-    pub(crate) kind: wire::RuleKind,
-    pub(crate) source: wire::RuleSetSource,
+    pub(crate) kind: wire::rules::RuleKind,
+    pub(crate) source: wire::rules::RuleSetSource,
     pub(crate) version: u32,
     pub(crate) self_enablement: RuleSetEnablement,
     pub(crate) enablement: NodeEnablement,
     pub(crate) override_marker: OverrideMarker,
-    pub(crate) counts: wire::RuleSetCounts,
-    pub(crate) warnings: Vec<wire::RuleSetWarning>,
+    pub(crate) counts: wire::rules::RuleSetCounts,
+    pub(crate) warnings: Vec<wire::rules::RuleSetWarning>,
     pub(crate) children: Vec<RuleTreeNode>,
 }
 
@@ -189,7 +189,7 @@ impl<Node> Clone for FlatTreeRow<'_, Node> {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct RuleTree {
     pub(crate) roots: Vec<RuleTreeNode>,
-    pub(crate) versions: Option<wire::QueryVersions>,
+    pub(crate) versions: Option<wire::query::QueryVersions>,
     pub(crate) truncated: bool,
 }
 
@@ -200,9 +200,9 @@ impl RuleTree {
     /// Returns [`MapRuleTreeError`] if responses disagree on registry version, duplicate a key,
     /// or form a parent cycle.
     pub(crate) fn from_responses(
-        responses: &[wire::RuleSetsTreeResponse],
+        responses: &[wire::rules::RuleSetsTreeResponse],
     ) -> Result<Self, MapRuleTreeError> {
-        let mut versions: Option<wire::QueryVersions> = None;
+        let mut versions: Option<wire::query::QueryVersions> = None;
         let mut truncated = false;
         let mut roots = Vec::new();
         let mut seen_keys = BTreeSet::new();
@@ -218,7 +218,7 @@ impl RuleTree {
             if response.truncated {
                 truncated = true;
             }
-            let mut by_key: BTreeMap<&str, &wire::RuleSetNode> = BTreeMap::new();
+            let mut by_key: BTreeMap<&str, &wire::rules::RuleSetNode> = BTreeMap::new();
             for node in &response.nodes {
                 if !seen_keys.insert(node.key.as_str()) {
                     return Err(MapRuleTreeError::DuplicateKey);
@@ -296,9 +296,9 @@ impl RuleTree {
 
 fn build_tree_node<'a>(
     key: &'a str,
-    kind: wire::RuleKind,
+    kind: wire::rules::RuleKind,
     parent_enablement: NodeEnablement,
-    by_key: &BTreeMap<&'a str, &'a wire::RuleSetNode>,
+    by_key: &BTreeMap<&'a str, &'a wire::rules::RuleSetNode>,
     children_by_parent: &BTreeMap<&'a str, Vec<&'a str>>,
     visiting: &mut BTreeSet<&'a str>,
     built_keys: &mut BTreeSet<&'a str>,
@@ -378,7 +378,7 @@ pub(crate) enum ConditionPolarity {
     Negated,
 }
 
-/// Typed condition line mapped from a protocol [`wire::RuleCondition`].
+/// Typed condition line mapped from a protocol [`wire::rules::RuleCondition`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ConditionItem {
     pub(crate) field: wire::RuleField,
@@ -387,8 +387,8 @@ pub(crate) struct ConditionItem {
     pub(crate) polarity: ConditionPolarity,
 }
 
-impl From<&wire::RuleCondition> for ConditionItem {
-    fn from(condition: &wire::RuleCondition) -> Self {
+impl From<&wire::rules::RuleCondition> for ConditionItem {
+    fn from(condition: &wire::rules::RuleCondition) -> Self {
         Self {
             field: condition.field,
             op: condition.op,
@@ -405,9 +405,9 @@ impl From<&wire::RuleCondition> for ConditionItem {
 /// Privacy retention actions summarized on a privacy entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PrivacyEffectSummary {
-    pub(crate) app: Option<wire::RuleAction>,
-    pub(crate) window_title: Option<wire::RuleAction>,
-    pub(crate) web: Option<wire::RuleWebAction>,
+    pub(crate) app: Option<wire::rules::RuleAction>,
+    pub(crate) window_title: Option<wire::rules::RuleAction>,
+    pub(crate) web: Option<wire::rules::RuleWebAction>,
 }
 
 /// Structured summary of an entry's matching conditions and effect.
@@ -418,7 +418,7 @@ pub(crate) enum EntryConditionSummary {
         reason: Option<String>,
     },
     Conditions {
-        combinator: wire::RuleMatch,
+        combinator: wire::rules::RuleMatch,
         items: Vec<ConditionItem>,
         privacy: Option<PrivacyEffectSummary>,
     },
@@ -432,15 +432,15 @@ pub(crate) enum EntryConditionSummary {
 /// One entry inside the selected rule set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RuleEntryDetail {
-    pub(crate) entry_kind: wire::RuleEntryKind,
-    pub(crate) state: wire::RuleEntryState,
+    pub(crate) entry_kind: wire::rules::RuleEntryKind,
+    pub(crate) state: wire::rules::RuleEntryState,
     pub(crate) rule_id: Option<String>,
     pub(crate) label: RuleEntryLabel,
     pub(crate) category: Option<wire::Uuid>,
     pub(crate) target: Option<String>,
     pub(crate) priority: Option<u16>,
     pub(crate) summary: EntryConditionSummary,
-    pub(crate) provenance: Vec<wire::RuleProvenance>,
+    pub(crate) provenance: Vec<wire::rules::RuleProvenance>,
 }
 
 impl RuleEntryDetail {
@@ -459,7 +459,7 @@ impl RuleEntryDetail {
 
     /// Maps a single protocol rule-set entry into a typed detail row.
     #[must_use]
-    pub(crate) fn from_protocol(entry: wire::RuleSetEntry) -> Self {
+    pub(crate) fn from_protocol(entry: wire::rules::RuleSetEntry) -> Self {
         let content = entry.content;
         let rule_id = content
             .id
@@ -480,16 +480,16 @@ impl RuleEntryDetail {
             RuleEntryLabel::Unnamed
         };
 
-        let summary = if entry.entry_kind == wire::RuleEntryKind::Disable
+        let summary = if entry.entry_kind == wire::rules::RuleEntryKind::Disable
             && content.when.as_ref().is_none_or(Vec::is_empty)
-            && !matches!(content.app, Some(wire::RuleApp::Conditions(_)))
+            && !matches!(content.app, Some(wire::rules::RuleApp::Conditions(_)))
             && content.pattern.is_none()
         {
             EntryConditionSummary::DisableTarget {
                 target: content.target.clone().unwrap_or_default(),
                 reason: content.reason.filter(|reason| !reason.is_empty()),
             }
-        } else if let Some(wire::RuleApp::Conditions(conditions)) = &content.app {
+        } else if let Some(wire::rules::RuleApp::Conditions(conditions)) = &content.app {
             EntryConditionSummary::Extraction {
                 app_conditions: conditions.iter().map(ConditionItem::from).collect(),
                 pattern: content.pattern.filter(|pattern| !pattern.is_empty()),
@@ -501,7 +501,7 @@ impl RuleEntryDetail {
             }
         } else {
             let privacy_app = match content.app {
-                Some(wire::RuleApp::Action(action)) => Some(action),
+                Some(wire::rules::RuleApp::Action(action)) => Some(action),
                 _ => None,
             };
             let privacy =
@@ -526,7 +526,7 @@ impl RuleEntryDetail {
                 EntryConditionSummary::Empty
             } else {
                 EntryConditionSummary::Conditions {
-                    combinator: content.r#match.unwrap_or(wire::RuleMatch::All),
+                    combinator: content.r#match.unwrap_or(wire::rules::RuleMatch::All),
                     items,
                     privacy,
                 }
@@ -561,7 +561,7 @@ pub(crate) struct RuleSetDetail {
 impl RuleSetDetail {
     /// Maps a `rule_sets.get` response into a typed detail model.
     #[must_use]
-    pub(crate) fn from_protocol(response: wire::RuleSetsGetResponse) -> Self {
+    pub(crate) fn from_protocol(response: wire::rules::RuleSetsGetResponse) -> Self {
         Self {
             key: response.key,
             name: response.name,
@@ -698,7 +698,7 @@ impl CategoryCatalog {
     /// Returns [`MapCategoriesError`] if UUIDs repeat, a user category lacks a name, or parent
     /// pointers form a cycle.
     pub(crate) fn from_protocol(
-        response: wire::CategoriesListResponse,
+        response: wire::categories::CategoriesListResponse,
     ) -> Result<Self, MapCategoriesError> {
         let mut parent_by_uuid: BTreeMap<wire::Uuid, Option<wire::Uuid>> = BTreeMap::new();
         for entity in &response.entities {
@@ -797,7 +797,7 @@ impl CategoryCatalog {
         &self,
         uuid: &wire::Uuid,
         direction: ReorderDirection,
-    ) -> Option<wire::CategoriesReorderRequest> {
+    ) -> Option<wire::categories::CategoriesReorderRequest> {
         let item = self.find(uuid)?;
         if self.truncated || item.archive_state != CategoryArchiveState::Active {
             return None;
@@ -827,7 +827,7 @@ impl CategoryCatalog {
         let from_pos = *active_positions.get(active_index)?;
         let to_pos = *active_positions.get(target_active_index)?;
         all_siblings.swap(from_pos, to_pos);
-        Some(wire::CategoriesReorderRequest {
+        Some(wire::categories::CategoriesReorderRequest {
             parent_uuid,
             uuids: all_siblings,
         })
@@ -841,7 +841,7 @@ impl CategoryCatalog {
         uuid: &wire::Uuid,
         target: &wire::Uuid,
         after: bool,
-    ) -> Option<wire::CategoriesReorderRequest> {
+    ) -> Option<wire::categories::CategoriesReorderRequest> {
         let item = self.find(uuid)?;
         let target_item = self.find(target)?;
         if self.truncated
@@ -880,7 +880,7 @@ impl CategoryCatalog {
                 }
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(wire::CategoriesReorderRequest {
+        Some(wire::categories::CategoriesReorderRequest {
             parent_uuid: item.parent_uuid.clone(),
             uuids,
         })
@@ -999,10 +999,10 @@ pub(crate) enum ArchiveConfirmation {
 /// Typed category mutation emitted by [`RulesPage`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CategoryMutation {
-    Create(wire::CategoriesCreateRequest),
-    Update(wire::CategoriesUpdateRequest),
-    Archive(wire::CategoriesArchiveRequest),
-    Reorder(wire::CategoriesReorderRequest),
+    Create(wire::categories::CategoriesCreateRequest),
+    Update(wire::categories::CategoriesUpdateRequest),
+    Archive(wire::categories::CategoriesArchiveRequest),
+    Reorder(wire::categories::CategoriesReorderRequest),
 }
 
 /// Load lifecycle for the rule-set tree or selected rule-set detail.
@@ -1035,8 +1035,8 @@ pub(crate) enum MutationActivity {
 /// Typed mutation request emitted by [`RulesPage`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RulesMutation {
-    SetEnabled(wire::RuleSetsSetEnabledRequest),
-    Delete(wire::RuleSetsDeleteRequest),
+    SetEnabled(wire::rules::RuleSetsSetEnabledRequest),
+    Delete(wire::rules::RuleSetsDeleteRequest),
 }
 
 /// Inline failure from a rule-set mutation, preserving loaded content.
@@ -1196,7 +1196,7 @@ impl RulesPage {
     pub(crate) fn apply_tree_loaded(
         &mut self,
         generation: RulesGeneration,
-        result: Result<Vec<wire::RuleSetsTreeResponse>, LoadDataError>,
+        result: Result<Vec<wire::rules::RuleSetsTreeResponse>, LoadDataError>,
     ) -> RulesEffect {
         if !self.tree_generation.accepts(generation) {
             return RulesEffect::None;
@@ -1281,7 +1281,7 @@ impl RulesPage {
     pub(crate) fn apply_detail_loaded(
         &mut self,
         generation: RulesGeneration,
-        result: Result<wire::RuleSetsGetResponse, LoadDataError>,
+        result: Result<wire::rules::RuleSetsGetResponse, LoadDataError>,
     ) {
         if !self.detail_generation.accepts(generation) {
             return;
@@ -1326,13 +1326,13 @@ impl RulesPage {
         let Some(node) = self.tree().and_then(|tree| tree.find(key)) else {
             return RulesEffect::None;
         };
-        if node.source == wire::RuleSetSource::Builtin {
+        if node.source == wire::rules::RuleSetSource::Builtin {
             return RulesEffect::None;
         }
         let Some(base_version) = NonZeroU32::new(node.version) else {
             return RulesEffect::None;
         };
-        let request = wire::RuleSetsSetEnabledRequest {
+        let request = wire::rules::RuleSetsSetEnabledRequest {
             key: node.key.clone(),
             base_version,
             enabled: node.self_enablement.toggled().into_wire(),
@@ -1355,7 +1355,7 @@ impl RulesPage {
         let Some(node) = self.tree().and_then(|tree| tree.find(key)) else {
             return;
         };
-        if node.source != wire::RuleSetSource::User || !node.children.is_empty() {
+        if node.source != wire::rules::RuleSetSource::User || !node.children.is_empty() {
             return;
         }
         let key = node.key.clone();
@@ -1384,7 +1384,7 @@ impl RulesPage {
             self.delete_confirm = DeleteConfirmation::Idle;
             return RulesEffect::None;
         };
-        if node.source != wire::RuleSetSource::User || !node.children.is_empty() {
+        if node.source != wire::rules::RuleSetSource::User || !node.children.is_empty() {
             self.delete_confirm = DeleteConfirmation::Idle;
             return RulesEffect::None;
         }
@@ -1392,7 +1392,7 @@ impl RulesPage {
             self.delete_confirm = DeleteConfirmation::Idle;
             return RulesEffect::None;
         };
-        let request = wire::RuleSetsDeleteRequest {
+        let request = wire::rules::RuleSetsDeleteRequest {
             key: node.key.clone(),
             base_version,
         };
@@ -1411,7 +1411,7 @@ impl RulesPage {
     pub(crate) fn apply_mutation_finished(
         &mut self,
         generation: RulesGeneration,
-        result: Result<wire::RuleSetsWriteResponse, LoadDataError>,
+        result: Result<wire::rules::RuleSetsWriteResponse, LoadDataError>,
     ) -> RulesEffect {
         if !self.mutation_generation.accepts(generation) {
             return RulesEffect::None;
@@ -1523,7 +1523,7 @@ impl RulesPage {
     pub(crate) fn apply_categories_loaded(
         &mut self,
         generation: RulesGeneration,
-        result: Result<wire::CategoriesListResponse, LoadDataError>,
+        result: Result<wire::categories::CategoriesListResponse, LoadDataError>,
     ) {
         if !self.categories_generation.accepts(generation) {
             return;
@@ -1666,8 +1666,8 @@ impl RulesPage {
                         return RulesEffect::None;
                     }
                 };
-                CategoryMutation::Create(wire::CategoriesCreateRequest {
-                    entity: wire::NewCategory {
+                CategoryMutation::Create(wire::categories::CategoriesCreateRequest {
+                    entity: wire::categories::NewCategory {
                         uuid: uuid.clone(),
                         parent_uuid: None,
                         name: Some(name),
@@ -1703,8 +1703,8 @@ impl RulesPage {
                         }
                     }
                 };
-                CategoryMutation::Update(wire::CategoriesUpdateRequest {
-                    entity: wire::CategoryEdit {
+                CategoryMutation::Update(wire::categories::CategoriesUpdateRequest {
+                    entity: wire::categories::CategoryEdit {
                         uuid: uuid.clone(),
                         parent_uuid: parent_uuid.clone(),
                         name,
@@ -1770,7 +1770,7 @@ impl RulesPage {
         self.category_mutating = MutationActivity::Busy;
         self.category_mutation_generation = self.category_mutation_generation.next();
         RulesEffect::MutateCategory {
-            mutation: CategoryMutation::Archive(wire::CategoriesArchiveRequest {
+            mutation: CategoryMutation::Archive(wire::categories::CategoriesArchiveRequest {
                 uuid,
                 archived: true,
             }),
@@ -1796,7 +1796,7 @@ impl RulesPage {
         self.category_mutating = MutationActivity::Busy;
         self.category_mutation_generation = self.category_mutation_generation.next();
         RulesEffect::MutateCategory {
-            mutation: CategoryMutation::Archive(wire::CategoriesArchiveRequest {
+            mutation: CategoryMutation::Archive(wire::categories::CategoriesArchiveRequest {
                 uuid,
                 archived: false,
             }),
@@ -2049,11 +2049,15 @@ impl RulesPage {
 mod tests {
     use super::*;
     use quartz_protocol::{
-        BuiltinCategory as WireBuiltinCategory, CategoriesListResponse, CategoryTendency,
-        EditableCategory, MutatedRuleSet, QueryVersions, RuleCondition, RuleEntryContent,
-        RuleEntryKind, RuleEntryState, RuleField, RuleKind, RuleMatch, RuleOperator,
-        RuleProvenance, RuleSetCounts, RuleSetEntry, RuleSetNode, RuleSetSource, RuleSetWarning,
-        RuleSetsGetResponse, RuleSetsTreeResponse, RuleSetsWriteResponse, RuleWarningCode, Uuid,
+        BuiltinCategory as WireBuiltinCategory, CategoryTendency, RuleField, RuleOperator, Uuid,
+        categories::{CategoriesListResponse, EditableCategory},
+        query::QueryVersions,
+        rules::{
+            MutatedRuleSet, RuleCondition, RuleEntryContent, RuleEntryKind, RuleEntryState,
+            RuleKind, RuleMatch, RuleProvenance, RuleSetCounts, RuleSetEntry, RuleSetNode,
+            RuleSetSource, RuleSetWarning, RuleSetsGetResponse, RuleSetsTreeResponse,
+            RuleSetsWriteResponse, RuleWarningCode,
+        },
     };
 
     fn node(
@@ -2317,7 +2321,7 @@ mod tests {
         };
         assert!(matches!(
             mutation,
-            RulesMutation::SetEnabled(wire::RuleSetsSetEnabledRequest {
+            RulesMutation::SetEnabled(wire::rules::RuleSetsSetEnabledRequest {
                 ref key,
                 enabled: false,
                 ..
@@ -2378,7 +2382,7 @@ mod tests {
         assert!(matches!(
             effect,
             RulesEffect::Mutate {
-                mutation: RulesMutation::Delete(wire::RuleSetsDeleteRequest { ref key, .. }),
+                mutation: RulesMutation::Delete(wire::rules::RuleSetsDeleteRequest { ref key, .. }),
                 ..
             } if key == "user.tweaks"
         ));
@@ -2418,7 +2422,7 @@ mod tests {
         assert!(matches!(
             page.handle_key(RulesKeyAction::ToggleEnabled),
             RulesEffect::Mutate {
-                mutation: RulesMutation::SetEnabled(wire::RuleSetsSetEnabledRequest {
+                mutation: RulesMutation::SetEnabled(wire::rules::RuleSetsSetEnabledRequest {
                     ref key,
                     enabled: false,
                     ..
@@ -2661,8 +2665,8 @@ mod tests {
         assert!(matches!(
             effect,
             RulesEffect::MutateCategory {
-                mutation: CategoryMutation::Create(wire::CategoriesCreateRequest {
-                    entity: wire::NewCategory {
+                mutation: CategoryMutation::Create(wire::categories::CategoriesCreateRequest {
+                    entity: wire::categories::NewCategory {
                         ref uuid,
                         parent_uuid: None,
                         ref name,
@@ -2704,7 +2708,7 @@ mod tests {
         assert!(matches!(
             effect,
             RulesEffect::MutateCategory {
-                mutation: CategoryMutation::Archive(wire::CategoriesArchiveRequest {
+                mutation: CategoryMutation::Archive(wire::categories::CategoriesArchiveRequest {
                     ref uuid,
                     archived: true,
                 }),
@@ -2747,7 +2751,7 @@ mod tests {
         assert!(matches!(
             effect,
             RulesEffect::MutateCategory {
-                mutation: CategoryMutation::Reorder(wire::CategoriesReorderRequest {
+                mutation: CategoryMutation::Reorder(wire::categories::CategoriesReorderRequest {
                     parent_uuid: None,
                     ref uuids,
                 }),
@@ -2857,8 +2861,8 @@ mod tests {
         };
         assert!(matches!(
             mutation,
-            CategoryMutation::Update(wire::CategoriesUpdateRequest {
-                entity: wire::CategoryEdit { name: None, .. }
+            CategoryMutation::Update(wire::categories::CategoriesUpdateRequest {
+                entity: wire::categories::CategoryEdit { name: None, .. }
             })
         ));
         assert_eq!(page.category_mutating(), MutationActivity::Busy);

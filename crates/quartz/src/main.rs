@@ -78,7 +78,7 @@ struct Args {
 
 fn parse_core_diagnostics(
     value: &str,
-) -> Result<quartz_protocol::CoreDiagnostics, serde_json::Error> {
+) -> Result<quartz_protocol::startup_error::CoreDiagnostics, serde_json::Error> {
     serde_json::from_str(value)
 }
 
@@ -89,9 +89,9 @@ enum Command {
         #[arg(long, conflicts_with = "core_error")]
         prewarm: bool,
         #[arg(long)]
-        core_error: Option<quartz_protocol::CoreErrorCode>,
+        core_error: Option<quartz_protocol::startup_error::CoreErrorCode>,
         #[arg(long, requires = "core_error", value_parser = parse_core_diagnostics)]
-        core_diagnostics: Option<quartz_protocol::CoreDiagnostics>,
+        core_diagnostics: Option<quartz_protocol::startup_error::CoreDiagnostics>,
         #[arg(
             long,
             requires = "core_error",
@@ -189,7 +189,7 @@ enum LanguageArg {
     ZhCn,
     En,
 }
-impl From<LanguageArg> for quartz_protocol::UiLanguageSetting {
+impl From<LanguageArg> for quartz_protocol::settings::UiLanguageSetting {
     fn from(value: LanguageArg) -> Self {
         match value {
             LanguageArg::Auto => Self::Auto,
@@ -205,7 +205,7 @@ enum HourCycleArg {
     H12,
     H24,
 }
-impl From<HourCycleArg> for quartz_protocol::HourCycleSetting {
+impl From<HourCycleArg> for quartz_protocol::settings::HourCycleSetting {
     fn from(value: HourCycleArg) -> Self {
         match value {
             HourCycleArg::Auto => Self::Auto,
@@ -226,7 +226,7 @@ enum FirstDayOfWeekArg {
     Saturday,
     Sunday,
 }
-impl From<FirstDayOfWeekArg> for quartz_protocol::FirstDayOfWeekSetting {
+impl From<FirstDayOfWeekArg> for quartz_protocol::settings::FirstDayOfWeekSetting {
     fn from(value: FirstDayOfWeekArg) -> Self {
         match value {
             FirstDayOfWeekArg::Auto => Self::Auto,
@@ -264,7 +264,7 @@ enum SettingsCommand {
 }
 impl SettingsCommand {
     #[cfg(any(windows, test))]
-    fn into_update(self) -> Option<quartz_protocol::SettingsSetRequest> {
+    fn into_update(self) -> Option<quartz_protocol::settings::SettingsSetRequest> {
         match self {
             Self::Get => None,
             Self::Set {
@@ -274,18 +274,20 @@ impl SettingsCommand {
                 prewarm_enabled,
                 resident_enabled,
                 prewarm_on_battery,
-            } => Some(quartz_protocol::SettingsSetRequest {
+            } => Some(quartz_protocol::settings::SettingsSetRequest {
                 selfreg: None,
                 autostart: None,
                 title_retention: None,
                 language: language.map(Into::into),
                 hour_cycle: hour_cycle.map(Into::into),
                 first_day_of_week: first_day_of_week.map(Into::into),
-                resident: resident_enabled.map(|enabled| quartz_protocol::ResidentUpdate {
-                    enabled: Some(enabled.into()),
+                resident: resident_enabled.map(|enabled| {
+                    quartz_protocol::settings::ResidentUpdate {
+                        enabled: Some(enabled.into()),
+                    }
                 }),
                 prewarm: if prewarm_enabled.is_some() || prewarm_on_battery.is_some() {
-                    Some(quartz_protocol::PrewarmUpdate {
+                    Some(quartz_protocol::settings::PrewarmUpdate {
                         enabled: prewarm_enabled.map(Into::into),
                         on_battery: prewarm_on_battery.map(Into::into),
                     })
@@ -303,7 +305,7 @@ impl SettingsCommand {
     ) -> Result<(), quartz_pipe::CallCoreError> {
         let response = match self.into_update() {
             Some(update) => client.call(&update)?,
-            None => client.call(&quartz_protocol::SettingsGetRequest {})?,
+            None => client.call(&quartz_protocol::settings::SettingsGetRequest {})?,
         };
         let response =
             serde_json::to_value(response).map_err(quartz_pipe::CallCoreError::encode_body)?;
@@ -455,17 +457,18 @@ fn main() -> ExitCode {
                 Ok(guard) => Some(guard),
                 Err(error) => {
                     logging::BootstrapDiagnostic::from_error(&error).report();
-                    core_error =
-                        core_error.or(Some(quartz_protocol::CoreErrorCode::CoreStartFailed));
+                    core_error = core_error.or(Some(
+                        quartz_protocol::startup_error::CoreErrorCode::CoreStartFailed,
+                    ));
                     None
                 }
             };
             let options = if let Some(code) = core_error {
                 quartz_ui::RunOptions::CoreError {
                     language: platform::detect_ui_language().code(),
-                    error: quartz_protocol::CoreError {
+                    error: quartz_protocol::startup_error::CoreError {
                         diagnostics: core_diagnostics.unwrap_or_default(),
-                        ..quartz_protocol::CoreError::new(code, backup_path)
+                        ..quartz_protocol::startup_error::CoreError::new(code, backup_path)
                     },
                 }
             } else {
@@ -660,7 +663,9 @@ mod tests {
                     autostart: false,
                     command: Some(Command::Ui {
                         prewarm: false,
-                        core_error: Some(quartz_protocol::CoreErrorCode::MigrationFailed),
+                        core_error: Some(
+                            quartz_protocol::startup_error::CoreErrorCode::MigrationFailed,
+                        ),
                         core_diagnostics: None,
                         backup_path: vec![PathBuf::from("C:/数据/backup with spaces.db")],
                     }),

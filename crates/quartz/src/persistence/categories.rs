@@ -11,11 +11,11 @@ use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
 /// Category transaction or snapshot selected by the IPC operation.
 #[derive(Debug)]
 pub(crate) enum CategoryRequest {
-    List(wire::CategoriesListRequest),
-    Create(wire::CategoriesCreateRequest),
-    Update(wire::CategoriesUpdateRequest),
-    Reorder(wire::CategoriesReorderRequest),
-    Archive(wire::CategoriesArchiveRequest),
+    List(wire::categories::CategoriesListRequest),
+    Create(wire::categories::CategoriesCreateRequest),
+    Update(wire::categories::CategoriesUpdateRequest),
+    Reorder(wire::categories::CategoriesReorderRequest),
+    Archive(wire::categories::CategoriesArchiveRequest),
 }
 impl CategoryRequest {
     pub(crate) fn execute(self, store: &mut Store) -> Result<WriteResponse, ProtocolError> {
@@ -50,7 +50,7 @@ impl CategoryRequest {
                             .collect(),
                     })
                     .map_err(Self::store_error)?;
-                return Ok(WriteResponse::Accepted(wire::AcceptedBody));
+                return Ok(WriteResponse::Accepted(wire::status::AcceptedBody));
             }
             Self::Archive(request) => store.archive_category(domain::ArchiveCategory {
                 uuid: domain::CategoryUuid(request.uuid.to_string()),
@@ -64,7 +64,9 @@ impl CategoryRequest {
         .map_err(Self::store_error)?;
         Self::response(entity)
     }
-    fn values(entity: wire::CategoryEdit) -> Result<domain::CategoryValues, ProtocolError> {
+    fn values(
+        entity: wire::categories::CategoryEdit,
+    ) -> Result<domain::CategoryValues, ProtocolError> {
         Ok(domain::CategoryValues {
             parent_uuid: entity
                 .parent_uuid
@@ -80,8 +82,10 @@ impl CategoryRequest {
             tendency: entity.tendency,
         })
     }
-    fn entity(entity: domain::CategoryEntity) -> Result<wire::EditableCategory, ProtocolError> {
-        Ok(wire::EditableCategory {
+    fn entity(
+        entity: domain::CategoryEntity,
+    ) -> Result<wire::categories::EditableCategory, ProtocolError> {
+        Ok(wire::categories::EditableCategory {
             uuid: entity
                 .uuid
                 .0
@@ -103,7 +107,7 @@ impl CategoryRequest {
     }
     fn response(entity: domain::CategoryEntity) -> Result<WriteResponse, ProtocolError> {
         Self::entity(entity)
-            .map(|entity| WriteResponse::Category(wire::CategoryResponse { entity }))
+            .map(|entity| WriteResponse::Category(wire::categories::CategoryResponse { entity }))
     }
     fn store_error(error: ExecuteCategoryCommandError) -> ProtocolError {
         let kind = match error {
@@ -133,8 +137,8 @@ impl CategoryRequest {
     }
     fn list(
         store: &mut Store,
-        request: wire::CategoriesListRequest,
-    ) -> Result<wire::CategoriesListResponse, ProtocolError> {
+        request: wire::categories::CategoriesListRequest,
+    ) -> Result<wire::categories::CategoriesListResponse, ProtocolError> {
         let selection = if request.include_archived {
             IncludeArchivedCategories::Include
         } else {
@@ -143,15 +147,16 @@ impl CategoryRequest {
         let listing = store
             .category_listing(selection)
             .map_err(Self::store_error)?;
-        let versions = wire::QueryVersions(format!("categories.v1:{}", listing.metadata_version));
-        let truncated = listing.entities.len() > wire::CATEGORIES_MAX_ENTITIES;
+        let versions =
+            wire::query::QueryVersions(format!("categories.v1:{}", listing.metadata_version));
+        let truncated = listing.entities.len() > wire::categories::CATEGORIES_MAX_ENTITIES;
         let entities = listing
             .entities
             .into_iter()
-            .take(wire::CATEGORIES_MAX_ENTITIES)
+            .take(wire::categories::CATEGORIES_MAX_ENTITIES)
             .map(Self::entity)
             .collect::<Result<Vec<_>, _>>()?;
-        let response = wire::CategoriesListResponse {
+        let response = wire::categories::CategoriesListResponse {
             entities,
             versions,
             truncated,
@@ -181,8 +186,8 @@ mod tests {
             "builtin:future",
             "71f5a800-423a-4000-8000-000000000001",
         ] {
-            let create = CategoryRequest::Create(wire::CategoriesCreateRequest {
-                entity: wire::NewCategory {
+            let create = CategoryRequest::Create(wire::categories::CategoriesCreateRequest {
+                entity: wire::categories::NewCategory {
                     uuid: "00000000-0000-4000-8000-000000000001"
                         .parse()
                         .expect("UUID"),
@@ -192,8 +197,8 @@ mod tests {
                     tendency: wire::CategoryTendency::Neutral,
                 },
             });
-            let rename = CategoryRequest::Update(wire::CategoriesUpdateRequest {
-                entity: wire::CategoryEdit {
+            let rename = CategoryRequest::Update(wire::categories::CategoriesUpdateRequest {
+                entity: wire::categories::CategoryEdit {
                     uuid: quartz_domain::categories::builtin_uuid(
                         domain::BuiltinCategory::Development,
                     )
@@ -251,8 +256,8 @@ mod tests {
                 .as_str(),
             "builtin:development"
         );
-        CategoryRequest::Update(wire::CategoriesUpdateRequest {
-            entity: wire::CategoryEdit {
+        CategoryRequest::Update(wire::categories::CategoriesUpdateRequest {
+            entity: wire::categories::CategoryEdit {
                 uuid: uuid.0.parse().expect("UUID"),
                 parent_uuid: None,
                 name: Some("Renamed".into()),

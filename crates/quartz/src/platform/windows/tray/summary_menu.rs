@@ -132,7 +132,7 @@ impl TrayContent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::DayMetrics;
+    use quartz_protocol::query::DayMetrics;
     #[test]
     fn summary_append_failures_identify_the_actual_information_line() {
         let content = TrayContent {

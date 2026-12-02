@@ -1,6 +1,6 @@
 //! Local data storage inspection, backup, compaction, and date-range deletion (04 §6.3).
 
-use crate::{LocalDate, QueryVersions};
+use crate::{query::QueryVersions, topic::LocalDate};
 use serde::{Deserialize, Serialize};
 
 /// Origin of a recognized database backup file under the backups directory.
@@ -104,7 +104,7 @@ pub struct DataDeleteRangeResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CoreRequest, Op};
+    use crate::{Op, client_request::CoreRequest};
 
     #[test]
     fn subject_delete_wire_preserves_subject_and_half_open_bounds() {

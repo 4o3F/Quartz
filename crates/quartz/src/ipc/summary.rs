@@ -8,8 +8,11 @@ use crate::{
     tray_summary::TraySummary,
 };
 use quartz_protocol::{
-    Activity, ApplicationRank, ErrorKind, MillisecondsPerPixel, ProtocolError, QueryDayRequest,
-    QueryTimelineRequest, TimelineDetail,
+    ErrorKind, ProtocolError,
+    query::{
+        Activity, ApplicationRank, MillisecondsPerPixel, QueryDayRequest, QueryTimelineRequest,
+        TimelineDetail,
+    },
 };
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc, time::Duration};
 use tokio::sync::watch;
@@ -126,7 +129,7 @@ impl SummaryTask {
     async fn compute(
         &self,
         queries: &QueryPort,
-        date: quartz_protocol::LocalDate,
+        date: quartz_protocol::topic::LocalDate,
         now_ms: i64,
     ) -> Result<ComputedSummary, ProtocolError> {
         let QueryResponse::Day(day) = queries
@@ -155,7 +158,7 @@ impl SummaryTask {
         else {
             return Err(ProtocolError::new(ErrorKind::Internal));
         };
-        let mut applications: BTreeMap<quartz_protocol::ApplicationId, ApplicationRank> =
+        let mut applications: BTreeMap<quartz_protocol::query::ApplicationId, ApplicationRank> =
             BTreeMap::new();
         for segment in response.segments {
             if matches!(
@@ -181,7 +184,7 @@ impl SummaryTask {
 }
 struct ComputedSummary {
     summary: TraySummary,
-    versions: quartz_protocol::QueryVersions,
+    versions: quartz_protocol::query::QueryVersions,
 }
 pub(crate) struct SummaryChannel {
     pub port: SummaryPort,
@@ -201,14 +204,14 @@ mod tests {
         let mut fixture = QueryFixture::new(4);
         fixture.annotate(
             1,
-            quartz_protocol::AnnotationKind::CategoryOverride,
+            quartz_protocol::annotations::AnnotationKind::CategoryOverride,
             0,
             1000,
             Some(quartz_protocol::BuiltinCategory::Development),
         );
         fixture.annotate(
             2,
-            quartz_protocol::AnnotationKind::CategoryOverride,
+            quartz_protocol::annotations::AnnotationKind::CategoryOverride,
             1000,
             2000,
             Some(quartz_protocol::BuiltinCategory::Entertainment),
@@ -321,7 +324,7 @@ mod tests {
     ) -> Result<QueryResponse, ProtocolError> {
         let mut reader = fixture.store.take_query_reader();
         match crate::query::QueryJob::start_in_zone(&mut reader, request, rules, zone, || {
-            Ok(quartz_protocol::Weekday::Monday)
+            Ok(quartz_protocol::state::Weekday::Monday)
         }) {
             Ok(mut job) => {
                 let result = loop {
@@ -350,7 +353,7 @@ mod tests {
         publisher: crate::query::versions::VersionPublisher,
         queries: QueryChannel,
         snapshots: quartz_domain::rules::registry::SnapshotCell,
-        queried: Option<quartz_protocol::LocalDate>,
+        queried: Option<quartz_protocol::topic::LocalDate>,
     }
     impl SummaryHarness {
         async fn wait_for(&mut self, zone: &jiff::tz::TimeZone, ready: impl Fn() -> bool) {

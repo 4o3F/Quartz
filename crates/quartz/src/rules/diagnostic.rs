@@ -32,8 +32,8 @@ impl Diagnostics {
         let mut remaining = super::MAX_RULE_RESPONSE_BYTES
             - JsonBytes::measure(&empty).expect("validation envelope is JSON-safe");
         let mut items = Vec::new();
-        for diagnostic in diagnostics.iter().take(wire::MAX_RULE_DIAGNOSTICS) {
-            let item = wire::RuleDiagnostic {
+        for diagnostic in diagnostics.iter().take(wire::rules::MAX_RULE_DIAGNOSTICS) {
+            let item = wire::rules::RuleDiagnostic {
                 code: diagnostic.code.as_str().into(),
                 path: diagnostic.path.clone(),
                 location: (diagnostic.location.has_source_span()
@@ -43,7 +43,7 @@ impl Diagnostics {
                             keys.iter().any(|key| key.as_str() == diagnostic.set_key)
                         }
                     })
-                .then_some(wire::RuleDiagnosticLocation {
+                .then_some(wire::rules::RuleDiagnosticLocation {
                     line: diagnostic.location.line,
                     column: diagnostic.location.column,
                 }),

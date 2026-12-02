@@ -30,15 +30,15 @@ pub(super) enum Panel {
 #[derive(Debug)]
 pub(super) struct Ready {
     pub model: AdjudicatePanel,
-    pub target: wire::FocusSuspectRef,
-    pub definition: wire::FocusDefinitionView,
+    pub target: wire::selfreg::FocusSuspectRef,
+    pub definition: wire::selfreg::FocusDefinitionView,
     pub node_number: u64,
-    pub precedents: Vec<wire::FocusPrecedent>,
+    pub precedents: Vec<wire::selfreg::FocusPrecedent>,
     pub(super) evidence: Evidence,
-    pub(super) summary: Option<wire::FocusEventSummary>,
+    pub(super) summary: Option<wire::selfreg::FocusEventSummary>,
     pub outcome: Option<bool>,
     pub evidence_loading: bool,
-    pub new_id: wire::PrecedentId,
+    pub new_id: wire::selfreg::PrecedentId,
     pub new_text: String,
     pub machine: bool,
     pub previewing: bool,
@@ -46,8 +46,8 @@ pub(super) struct Ready {
     pub cumulative: String,
 }
 impl Ready {
-    pub(in crate::app::shell) fn new(loaded: Loaded, new_id: wire::PrecedentId) -> Self {
-        let target = wire::FocusSuspectRef {
+    pub(in crate::app::shell) fn new(loaded: Loaded, new_id: wire::selfreg::PrecedentId) -> Self {
+        let target = wire::selfreg::FocusSuspectRef {
             object: loaded.pending.target.object,
             generation: loaded.pending.target.generation,
             event_id: loaded.pending.target.event_id,
@@ -90,14 +90,14 @@ impl Ready {
     }
     fn preselect(&mut self, target: &Target) {
         self.outcome = match target {
-            Target::Link(wire::SelfregOpenReview::Pending {
+            Target::Link(wire::selfreg::SelfregOpenReview::Pending {
                 preselect_allow: true,
                 ..
             }) => Some(true),
             _ => None,
         };
     }
-    fn caps(&self) -> Result<Option<wire::PrecedentCaps>, ()> {
+    fn caps(&self) -> Result<Option<wire::selfreg::PrecedentCaps>, ()> {
         fn minutes(value: &str) -> Result<Option<std::num::NonZeroU64>, ()> {
             if value.trim().is_empty() {
                 return Ok(None);
@@ -111,7 +111,7 @@ impl Ready {
                 .ok_or(())?;
             std::num::NonZeroU64::new(value).map(Some).ok_or(())
         }
-        let caps = wire::PrecedentCaps {
+        let caps = wire::selfreg::PrecedentCaps {
             continuous_ms: minutes(&self.continuous)?,
             cumulative_ms: minutes(&self.cumulative)?,
         };
@@ -132,9 +132,9 @@ impl Ready {
     }
     pub fn allow(
         &mut self,
-        uuid: wire::SelfregRequestUuid,
+        uuid: wire::selfreg::SelfregRequestUuid,
         at: i64,
-    ) -> Option<wire::FocusJudgeAllowRequest> {
+    ) -> Option<wire::selfreg::FocusJudgeAllowRequest> {
         if !self.can_allow(at) {
             return None;
         }
@@ -142,14 +142,14 @@ impl Ready {
     }
     pub fn fail(
         &mut self,
-        uuid: wire::SelfregRequestUuid,
-        version: wire::SelfregVersion,
-    ) -> Option<wire::FocusJudgeFailRequest> {
+        uuid: wire::selfreg::SelfregRequestUuid,
+        version: wire::selfreg::SelfregVersion,
+    ) -> Option<wire::selfreg::FocusJudgeFailRequest> {
         if self.model.submission != Submission::Editing {
             return None;
         }
         self.model.submission = Submission::Submitting;
-        Some(wire::FocusJudgeFailRequest {
+        Some(wire::selfreg::FocusJudgeFailRequest {
             request_uuid: uuid,
             expected_version: version,
             suspect: self.target.clone(),
@@ -185,7 +185,7 @@ impl Ready {
 #[derive(Debug, Default)]
 pub(super) struct Adjudication {
     pub panel: Panel,
-    pub intent: Option<wire::SelfregOpenReview>,
+    pub intent: Option<wire::selfreg::SelfregOpenReview>,
     target: Option<Target>,
     generation: u64,
     pub text: Option<Entity<TextareaState>>,
@@ -195,17 +195,20 @@ pub(super) struct Adjudication {
     pub copy_text: Option<String>,
     pub error: Option<LoadDataError>,
     pub notice: Option<Msg>,
-    last_feedback: Option<wire::ToastFeedback>,
+    last_feedback: Option<wire::selfreg::ToastFeedback>,
     pub focus_pending: bool,
     pub expiry: Option<Task<()>>,
 }
 impl<F> AppShell<F> {
-    pub(super) fn observe_toast_feedback(&mut self, feedback: Option<wire::ToastFeedback>) {
+    pub(super) fn observe_toast_feedback(
+        &mut self,
+        feedback: Option<wire::selfreg::ToastFeedback>,
+    ) {
         if feedback != self.adjudication.last_feedback {
             if let Some(feedback) = feedback {
                 self.adjudication.notice = Some(match feedback {
-                    wire::ToastFeedback::Handled => Msg::AdjudicateHandled,
-                    wire::ToastFeedback::Expired => Msg::AdjudicateExpired,
+                    wire::selfreg::ToastFeedback::Handled => Msg::AdjudicateHandled,
+                    wire::selfreg::ToastFeedback::Expired => Msg::AdjudicateExpired,
                 });
             }
             self.adjudication.last_feedback = feedback;
@@ -258,7 +261,7 @@ impl<F> AppShell<F> {
 impl AppShell {
     pub(crate) fn open_selfreg_review(
         &mut self,
-        intent: wire::SelfregOpenReview,
+        intent: wire::selfreg::SelfregOpenReview,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -368,7 +371,7 @@ impl AppShell {
                 match result {
                     Ok(Some(loaded)) => {
                         if let Some(uuid) = selfreg::object_uuid() {
-                            let mut ready = Ready::new(loaded, wire::PrecedentId(uuid.0));
+                            let mut ready = Ready::new(loaded, wire::selfreg::PrecedentId(uuid.0));
                             ready.preselect(&target);
                             this.adjudication.panel = Panel::Ready(Box::new(ready));
                         } else {
@@ -440,7 +443,11 @@ impl AppShell {
         .detach();
         cx.notify();
     }
-    fn select_review_scope(&mut self, scope: wire::PrecedentScope, cx: &mut Context<Self>) {
+    fn select_review_scope(
+        &mut self,
+        scope: wire::selfreg::PrecedentScope,
+        cx: &mut Context<Self>,
+    ) {
         if let Panel::Ready(ready) = &mut self.adjudication.panel
             && ready.model.submission == Submission::Editing
         {
@@ -585,6 +592,6 @@ impl AppShell {
 }
 #[derive(Debug)]
 enum ReviewWrite {
-    Allow(wire::FocusJudgeAllowRequest),
-    Fail(wire::FocusJudgeFailRequest),
+    Allow(wire::selfreg::FocusJudgeAllowRequest),
+    Fail(wire::selfreg::FocusJudgeFailRequest),
 }

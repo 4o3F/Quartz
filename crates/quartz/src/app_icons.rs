@@ -1,7 +1,7 @@
 //! A single lazy worker for shell extraction and a bounded persistent icon cache.
 
 use crate::{data_directory::DataDirectory, store::ReadOnlyStore};
-use quartz_protocol::{AppIconResponse, ApplicationId, ErrorKind, ProtocolError};
+use quartz_protocol::{ErrorKind, ProtocolError, app_icon::AppIconResponse, query::ApplicationId};
 use sha2::{Digest as _, Sha256};
 use std::{
     fs,

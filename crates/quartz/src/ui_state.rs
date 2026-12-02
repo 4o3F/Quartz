@@ -5,8 +5,8 @@ use crate::{
     process_id::ProcessId,
 };
 use quartz_protocol::{
-    ControlOp, PrewarmEnabled, PrewarmOnBattery, PrewarmSettings, ResidentEnabled,
-    UiState as HelloState,
+    ControlOp, UiState as HelloState,
+    settings::{PrewarmEnabled, PrewarmOnBattery, PrewarmSettings, ResidentEnabled},
 };
 use std::time::{Duration, Instant};
 

@@ -1,6 +1,6 @@
 //! Typed day summaries, timelines, and detail views.
 
-use crate::{AnnotationId, LocalDate};
+use crate::{annotations::AnnotationId, topic::LocalDate};
 use quartz_types::{BuiltinCategory, CategoryColor, CategoryTendency};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU64;
@@ -289,7 +289,7 @@ pub struct QuerySegmentDetailRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuerySegmentDetailResponse {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub evidence: Vec<crate::SelfregEvidenceSegment>,
+    pub evidence: Vec<crate::selfreg::SelfregEvidenceSegment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference_range: Option<ReferenceRange>,
     pub intervals: Vec<TimelineSegment>,
@@ -773,7 +773,7 @@ mod tests {
             request_wire
         );
         assert_eq!(
-            <QueryUnclassifiedRequest as crate::CoreRequest>::OP,
+            <QueryUnclassifiedRequest as crate::client_request::CoreRequest>::OP,
             crate::Op::QueryUnclassified
         );
         for (group_by, name) in [
@@ -833,7 +833,7 @@ mod tests {
             RangeEntity::Work(WorkEntity::Document { .. })
         ));
         assert_eq!(
-            <QueryRangeRequest as crate::CoreRequest>::OP,
+            <QueryRangeRequest as crate::client_request::CoreRequest>::OP,
             crate::Op::QueryRange
         );
     }
@@ -1086,11 +1086,11 @@ mod tests {
                     active_ms: 900,
                 },
                 WebsiteRank {
-                    domain: crate::INTERNAL_BROWSER_DOMAIN.into(),
+                    domain: crate::browser::INTERNAL_BROWSER_DOMAIN.into(),
                     active_ms: 400,
                 },
                 WebsiteRank {
-                    domain: crate::LOCAL_FILE_BROWSER_DOMAIN.into(),
+                    domain: crate::browser::LOCAL_FILE_BROWSER_DOMAIN.into(),
                     active_ms: 100,
                 },
             ],

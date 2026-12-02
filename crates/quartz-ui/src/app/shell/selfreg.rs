@@ -37,9 +37,9 @@ pub(super) enum FocusAction {
 #[derive(Debug)]
 pub(super) enum PolicyPanel {
     GroupCreate,
-    Freeze(wire::ProtocolObjectId),
-    Extinguish(wire::ProtocolObjectId),
-    Settle(wire::ProtocolObjectId),
+    Freeze(wire::selfreg::ProtocolObjectId),
+    Extinguish(wire::selfreg::ProtocolObjectId),
+    Settle(wire::selfreg::ProtocolObjectId),
 }
 #[derive(Debug, Default)]
 pub(super) struct View {
@@ -51,23 +51,24 @@ pub(super) struct View {
     #[cfg(feature = "preview")]
     pub policy_preview_state: Option<crate::app::preview::PolicyPreviewState>,
     pub settlement_extinguish: bool,
-    pub pending_group_extinguish: Option<wire::ProtocolObjectId>,
+    pub pending_group_extinguish: Option<wire::selfreg::ProtocolObjectId>,
     pub group_name: String,
     pub group_name_input: Option<Entity<InputState>>,
-    pub group_members: BTreeSet<wire::ProtocolObjectId>,
+    pub group_members: BTreeSet<wire::selfreg::ProtocolObjectId>,
     pub group_tolerance: u64,
-    pub group_expanded: BTreeSet<wire::ProtocolObjectId>,
+    pub group_expanded: BTreeSet<wire::selfreg::ProtocolObjectId>,
     pub freeze_until: String,
     pub freeze_reason: String,
     pub freeze_until_input: Option<Entity<InputState>>,
     pub freeze_reason_input: Option<Entity<InputState>>,
-    pub settlement_completed: BTreeSet<wire::ProtocolObjectId>,
-    pub settlement_results: BTreeMap<wire::ProtocolObjectId, wire::PolicyCheckResult>,
+    pub settlement_completed: BTreeSet<wire::selfreg::ProtocolObjectId>,
+    pub settlement_results:
+        BTreeMap<wire::selfreg::ProtocolObjectId, wire::selfreg::PolicyCheckResult>,
     pub rule_choices: Vec<(String, String, u32)>,
     pub rule_choices_open: bool,
     pub rule_choices_loading: bool,
-    pub start_flyout: Option<wire::ProtocolObjectId>,
-    pub menu: Option<wire::ProtocolObjectId>,
+    pub start_flyout: Option<wire::selfreg::ProtocolObjectId>,
+    pub menu: Option<wire::selfreg::ProtocolObjectId>,
     pub policies: PoliciesPage,
     pub busy: bool,
     pub loading: bool,
@@ -76,19 +77,19 @@ pub(super) struct View {
     pub form: Option<Form>,
     pub inputs: BTreeMap<Field, Entity<InputState>>,
     pub marker: Option<Entity<TextareaState>>,
-    pub goals: BTreeMap<wire::ProtocolObjectId, Entity<InputState>>,
-    pub goal_values: BTreeMap<wire::ProtocolObjectId, String>,
-    pub counts: BTreeMap<wire::ProtocolObjectId, Entity<InputState>>,
-    pub count_values: BTreeMap<wire::ProtocolObjectId, String>,
-    pub open_review: Option<wire::FocusSuspectRef>,
+    pub goals: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
+    pub goal_values: BTreeMap<wire::selfreg::ProtocolObjectId, String>,
+    pub counts: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
+    pub count_values: BTreeMap<wire::selfreg::ProtocolObjectId, String>,
+    pub open_review: Option<wire::selfreg::FocusSuspectRef>,
     pub panel: Option<PolicyPanel>,
     pub policy_preview: Option<Task<()>>,
     pub policy_expiry: Option<Task<()>>,
-    pub parent: Option<wire::ProtocolObjectId>,
-    pub tree_selected: Option<wire::ProtocolObjectId>,
-    pub review_day: Option<wire::SelfregLogicalDayView>,
+    pub parent: Option<wire::selfreg::ProtocolObjectId>,
+    pub tree_selected: Option<wire::selfreg::ProtocolObjectId>,
+    pub review_day: Option<wire::selfreg::SelfregLogicalDayView>,
     pub display_at: i64,
-    pub loaded_version: Option<wire::SelfregVersion>,
+    pub loaded_version: Option<wire::selfreg::SelfregVersion>,
     pub instance: Option<wire::InstanceId>,
     pub generation: u64,
     pub reload_pending: bool,
@@ -119,26 +120,29 @@ impl View {
 }
 #[derive(Debug)]
 pub(super) enum Write {
-    Save(wire::FocusSaveChainRequest),
-    Start(wire::FocusStartRequest),
-    Reserve(wire::FocusReserveRequest),
-    Immediate(wire::FocusImmediateRequest),
-    Complete(wire::FocusCompleteRequest),
-    Abandon(wire::FocusAbandonRequest),
-    Report(wire::FocusReportRequest),
-    PolicyCreate(wire::PolicyCreateRequest),
-    PolicyUpdate(wire::PolicyUpdateRequest),
-    Strengthen(wire::PolicyStrengthenRequest),
-    GroupCreate(wire::PolicyGroupCreateRequest),
-    GroupRelightMember(wire::PolicyGroupRelightMemberRequest),
-    Freeze(wire::PolicyFreezeRequest),
-    Unfreeze(wire::PolicyUnfreezeRequest),
-    Light(wire::PolicyLightRequest),
-    Extinguish(wire::PolicyExtinguishRequest),
-    Settle(wire::PolicySettleRequest),
+    Save(wire::selfreg::FocusSaveChainRequest),
+    Start(wire::selfreg::FocusStartRequest),
+    Reserve(wire::selfreg::FocusReserveRequest),
+    Immediate(wire::selfreg::FocusImmediateRequest),
+    Complete(wire::selfreg::FocusCompleteRequest),
+    Abandon(wire::selfreg::FocusAbandonRequest),
+    Report(wire::selfreg::FocusReportRequest),
+    PolicyCreate(wire::selfreg::PolicyCreateRequest),
+    PolicyUpdate(wire::selfreg::PolicyUpdateRequest),
+    Strengthen(wire::selfreg::PolicyStrengthenRequest),
+    GroupCreate(wire::selfreg::PolicyGroupCreateRequest),
+    GroupRelightMember(wire::selfreg::PolicyGroupRelightMemberRequest),
+    Freeze(wire::selfreg::PolicyFreezeRequest),
+    Unfreeze(wire::selfreg::PolicyUnfreezeRequest),
+    Light(wire::selfreg::PolicyLightRequest),
+    Extinguish(wire::selfreg::PolicyExtinguishRequest),
+    Settle(wire::selfreg::PolicySettleRequest),
 }
 impl Write {
-    pub(super) async fn execute(self, link: &Link) -> Result<wire::SelfregReceipt, LoadDataError> {
+    pub(super) async fn execute(
+        self,
+        link: &Link,
+    ) -> Result<wire::selfreg::SelfregReceipt, LoadDataError> {
         match self {
             Self::Save(r) => link.focus_save_chain(r).await,
             Self::Start(r) => link.focus_start(r).await,
@@ -159,7 +163,7 @@ impl Write {
             Self::Settle(r) => link.policy_settle(r).await,
         }
     }
-    fn created_object(&self) -> Option<wire::ProtocolObjectId> {
+    fn created_object(&self) -> Option<wire::selfreg::ProtocolObjectId> {
         match self {
             Self::PolicyCreate(r) => Some(r.definition.id.clone()),
             Self::GroupCreate(r) => Some(r.object.clone()),
@@ -210,7 +214,7 @@ impl<F> AppShell<F> {
         self.close_review_state();
         self.adjudication.intent = None;
         self.selfreg.conflicted = false;
-        self.selfreg_settings.source_version = wire::SelfregVersion::default();
+        self.selfreg_settings.source_version = wire::selfreg::SelfregVersion::default();
         self.selfreg_settings.conflicted = false;
         true
     }
@@ -271,9 +275,9 @@ impl<F> AppShell<F> {
     }
     pub(super) fn focus_write(
         &self,
-        object: &wire::ProtocolObjectId,
+        object: &wire::selfreg::ProtocolObjectId,
         action: FocusAction,
-        request_uuid: wire::SelfregRequestUuid,
+        request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Option<Write> {
         if !self.selfreg_write_ready() {
             return None;
@@ -289,18 +293,19 @@ impl<F> AppShell<F> {
         }
         match action {
             FocusAction::Start => {
-                if !matches!(state.definition, wire::FocusDefinitionView::Chain { .. })
-                    || matches!(
-                        state.phase,
-                        wire::FocusPhase::Running { .. }
-                            | wire::FocusPhase::AwaitingJudgment {
-                                active: wire::FocusActivity::Task { .. }
-                            }
-                    )
-                {
+                if !matches!(
+                    state.definition,
+                    wire::selfreg::FocusDefinitionView::Chain { .. }
+                ) || matches!(
+                    state.phase,
+                    wire::selfreg::FocusPhase::Running { .. }
+                        | wire::selfreg::FocusPhase::AwaitingJudgment {
+                            active: wire::selfreg::FocusActivity::Task { .. }
+                        }
+                ) {
                     return None;
                 }
-                Some(Write::Start(wire::FocusStartRequest {
+                Some(Write::Start(wire::selfreg::FocusStartRequest {
                     request_uuid,
                     expected_version,
                     object: object.clone(),
@@ -317,8 +322,8 @@ impl<F> AppShell<F> {
             FocusAction::Reserve => {
                 if !matches!(
                     state.definition,
-                    wire::FocusDefinitionView::Reservation { .. }
-                ) || state.phase != wire::FocusPhase::Ready
+                    wire::selfreg::FocusDefinitionView::Reservation { .. }
+                ) || state.phase != wire::selfreg::FocusPhase::Ready
                 {
                     return None;
                 }
@@ -331,7 +336,7 @@ impl<F> AppShell<F> {
                     Some(value) => Some(value.parse().ok()?),
                     None => None,
                 };
-                Some(Write::Reserve(wire::FocusReserveRequest {
+                Some(Write::Reserve(wire::selfreg::FocusReserveRequest {
                     request_uuid,
                     expected_version,
                     object: object.clone(),
@@ -341,7 +346,7 @@ impl<F> AppShell<F> {
             }
             FocusAction::Immediate => {
                 let reservation = reservation_activity(&state.phase)?;
-                Some(Write::Immediate(wire::FocusImmediateRequest {
+                Some(Write::Immediate(wire::selfreg::FocusImmediateRequest {
                     request_uuid,
                     expected_version,
                     object: object.clone(),
@@ -352,22 +357,26 @@ impl<F> AppShell<F> {
             FocusAction::Complete | FocusAction::Abandon | FocusAction::Report => {
                 let target = activity(state)?;
                 if matches!(action, FocusAction::Complete | FocusAction::Abandon)
-                    && !matches!(target, wire::FocusActivityRef::Task { .. })
+                    && !matches!(target, wire::selfreg::FocusActivityRef::Task { .. })
                 {
                     return None;
                 }
                 match action {
-                    FocusAction::Complete => Some(Write::Complete(wire::FocusCompleteRequest {
-                        request_uuid,
-                        expected_version,
-                        target,
-                    })),
-                    FocusAction::Abandon => Some(Write::Abandon(wire::FocusAbandonRequest {
-                        request_uuid,
-                        expected_version,
-                        target,
-                    })),
-                    FocusAction::Report => Some(Write::Report(wire::FocusReportRequest {
+                    FocusAction::Complete => {
+                        Some(Write::Complete(wire::selfreg::FocusCompleteRequest {
+                            request_uuid,
+                            expected_version,
+                            target,
+                        }))
+                    }
+                    FocusAction::Abandon => {
+                        Some(Write::Abandon(wire::selfreg::FocusAbandonRequest {
+                            request_uuid,
+                            expected_version,
+                            target,
+                        }))
+                    }
+                    FocusAction::Report => Some(Write::Report(wire::selfreg::FocusReportRequest {
                         request_uuid,
                         expected_version,
                         target,
@@ -379,9 +388,9 @@ impl<F> AppShell<F> {
             }
         }
     }
-    pub(super) fn review_intent(&mut self, target: wire::FocusSuspectRefView) {
+    pub(super) fn review_intent(&mut self, target: wire::selfreg::FocusSuspectRefView) {
         self.adjudication.intent = None;
-        self.selfreg_view.open_review = Some(wire::FocusSuspectRef {
+        self.selfreg_view.open_review = Some(wire::selfreg::FocusSuspectRef {
             object: target.object,
             generation: target.generation,
             event_id: target.event_id,
@@ -389,8 +398,8 @@ impl<F> AppShell<F> {
     }
     pub(super) fn light_write(
         &self,
-        object: wire::ProtocolObjectId,
-        request_uuid: wire::SelfregRequestUuid,
+        object: wire::selfreg::ProtocolObjectId,
+        request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Option<Write> {
         if !self.selfreg_write_ready() || !self.selfreg_view.policies.can_light() {
             return None;
@@ -404,7 +413,7 @@ impl<F> AppShell<F> {
             .library
             .iter()
             .find(|p| p.definition.id == object && !p.archived && !p.lit)?;
-        Some(Write::Light(wire::PolicyLightRequest {
+        Some(Write::Light(wire::selfreg::PolicyLightRequest {
             request_uuid,
             expected_version: self.selfreg_view.policies.version,
             object: state.definition.id.clone(),
@@ -414,7 +423,7 @@ impl<F> AppShell<F> {
     }
     pub(super) fn extinguish_write(
         &self,
-        request_uuid: wire::SelfregRequestUuid,
+        request_uuid: wire::selfreg::SelfregRequestUuid,
         now: i64,
     ) -> Option<Write> {
         if !self.selfreg_write_ready() {
@@ -433,12 +442,12 @@ impl<F> AppShell<F> {
                 if self.selfreg_view.settlement_extinguish
                     && let Some(day) = &self.selfreg_view.review_day
                 {
-                    Write::Settle(wire::PolicySettleRequest {
+                    Write::Settle(wire::selfreg::PolicySettleRequest {
                         request_uuid: request.request_uuid,
                         expected_version: request.expected_version,
                         object: request.object,
                         logical_day: crate::app::shell::selfreg::day(day),
-                        result: wire::PolicyCheckResult::Unsatisfied,
+                        result: wire::selfreg::PolicyCheckResult::Unsatisfied,
                         confirmation: request.confirmation,
                         history_choice: None,
                         timing: if self
@@ -447,11 +456,11 @@ impl<F> AppShell<F> {
                             .as_ref()
                             .is_some_and(|snapshot| snapshot.logical_day.date == day.date)
                         {
-                            wire::PolicySettlementTiming::ManualEarly
+                            wire::selfreg::PolicySettlementTiming::ManualEarly
                         } else {
-                            wire::PolicySettlementTiming::CompletedDay
+                            wire::selfreg::PolicySettlementTiming::CompletedDay
                         },
-                        unmet_action: wire::PolicyUnmetAction::Extinguish,
+                        unmet_action: wire::selfreg::PolicyUnmetAction::Extinguish,
                         preview_token: Some(request.preview_token),
                     })
                 } else {
@@ -668,7 +677,7 @@ impl AppShell {
     }
     pub(super) fn perform_focus(
         &mut self,
-        object: &wire::ProtocolObjectId,
+        object: &wire::selfreg::ProtocolObjectId,
         action: FocusAction,
         cx: &mut Context<Self>,
     ) {
@@ -678,7 +687,7 @@ impl AppShell {
     }
     pub(super) fn edit_chain(
         &mut self,
-        object: Option<&wire::ProtocolObjectId>,
+        object: Option<&wire::selfreg::ProtocolObjectId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -692,7 +701,7 @@ impl AppShell {
             let Some(state) = self.selfreg.chains.iter().find(|s| object_id(s) == id) else {
                 return;
             };
-            let wire::FocusDefinitionView::Chain { definition } = &state.definition else {
+            let wire::selfreg::FocusDefinitionView::Chain { definition } = &state.definition else {
                 return;
             };
             let Ok(definition) = decode(definition) else {
@@ -703,7 +712,7 @@ impl AppShell {
                 .chains
                 .iter()
                 .find_map(|s| match &s.definition {
-                    wire::FocusDefinitionView::Reservation { definition }
+                    wire::selfreg::FocusDefinitionView::Reservation { definition }
                         if definition.target_chain == *id && !s.archived =>
                     {
                         decode(definition).ok()
@@ -815,7 +824,7 @@ impl AppShell {
                 let archive_booking = (booking.is_none() && form.reservation_existing)
                     .then(|| form.reservation_id.clone());
                 self.run_selfreg_write(
-                    Write::Save(wire::FocusSaveChainRequest {
+                    Write::Save(wire::selfreg::FocusSaveChainRequest {
                         request_uuid: uuid,
                         expected_version: version,
                         chain,
@@ -852,7 +861,8 @@ impl AppShell {
                 .detach();
                 self.selfreg_view.goals.insert(id.clone(), input);
             }
-            if let wire::FocusDefinitionView::Reservation { definition } = &state.definition
+            if let wire::selfreg::FocusDefinitionView::Reservation { definition } =
+                &state.definition
                 && definition.per_count_ms.is_some()
                 && !self.selfreg_view.counts.contains_key(&id)
             {
@@ -878,14 +888,16 @@ impl AppShell {
         }
     }
 }
-pub(super) fn object_id(state: &wire::FocusObjectState) -> &wire::ProtocolObjectId {
+pub(super) fn object_id(
+    state: &wire::selfreg::FocusObjectState,
+) -> &wire::selfreg::ProtocolObjectId {
     match &state.definition {
-        wire::FocusDefinitionView::Chain { definition } => &definition.id,
-        wire::FocusDefinitionView::Reservation { definition } => &definition.id,
+        wire::selfreg::FocusDefinitionView::Chain { definition } => &definition.id,
+        wire::selfreg::FocusDefinitionView::Reservation { definition } => &definition.id,
     }
 }
 pub(super) fn focus_available(
-    state: &wire::FocusObjectState,
+    state: &wire::selfreg::FocusObjectState,
     action: FocusAction,
     at: i64,
 ) -> bool {
@@ -894,119 +906,127 @@ pub(super) fn focus_available(
     }
     match action {
         FocusAction::Start => {
-            matches!(state.definition, wire::FocusDefinitionView::Chain { .. })
-                && matches!(state.phase, wire::FocusPhase::Ready)
+            matches!(
+                state.definition,
+                wire::selfreg::FocusDefinitionView::Chain { .. }
+            ) && matches!(state.phase, wire::selfreg::FocusPhase::Ready)
         }
         FocusAction::Reserve => {
             matches!(
                 state.definition,
-                wire::FocusDefinitionView::Reservation { .. }
-            ) && matches!(state.phase, wire::FocusPhase::Ready)
+                wire::selfreg::FocusDefinitionView::Reservation { .. }
+            ) && matches!(state.phase, wire::selfreg::FocusPhase::Ready)
         }
         FocusAction::Immediate => {
-            if let wire::FocusDefinitionView::Reservation { definition } = &state.definition {
+            if let wire::selfreg::FocusDefinitionView::Reservation { definition } =
+                &state.definition
+            {
                 reservation_activity(&state.phase)
                     .and_then(|r| usize::try_from(r.stage).ok())
                     .and_then(|stage| definition.stages.get(stage))
-                    .is_some_and(|stage| stage.signal == wire::FocusStageSignal::Immediate)
+                    .is_some_and(|stage| stage.signal == wire::selfreg::FocusStageSignal::Immediate)
             } else {
                 false
             }
         }
         FocusAction::Complete => match &state.phase {
-            wire::FocusPhase::Running { task }
-            | wire::FocusPhase::AwaitingJudgment {
-                active: wire::FocusActivity::Task { task },
+            wire::selfreg::FocusPhase::Running { task }
+            | wire::selfreg::FocusPhase::AwaitingJudgment {
+                active: wire::selfreg::FocusActivity::Task { task },
             } => task.deadline.is_none_or(|deadline| at >= deadline),
             _ => false,
         },
         FocusAction::Abandon => matches!(
             state.phase,
-            wire::FocusPhase::Running { .. }
-                | wire::FocusPhase::AwaitingJudgment {
-                    active: wire::FocusActivity::Task { .. }
+            wire::selfreg::FocusPhase::Running { .. }
+                | wire::selfreg::FocusPhase::AwaitingJudgment {
+                    active: wire::selfreg::FocusActivity::Task { .. }
                 }
         ),
         FocusAction::Report => activity(state).is_some(),
     }
 }
 pub(super) fn reservation_activity(
-    phase: &wire::FocusPhase,
-) -> Option<&wire::FocusReservationState> {
+    phase: &wire::selfreg::FocusPhase,
+) -> Option<&wire::selfreg::FocusReservationState> {
     match phase {
-        wire::FocusPhase::Waiting { reservation }
-        | wire::FocusPhase::AwaitingJudgment {
-            active: wire::FocusActivity::Reservation { reservation },
+        wire::selfreg::FocusPhase::Waiting { reservation }
+        | wire::selfreg::FocusPhase::AwaitingJudgment {
+            active: wire::selfreg::FocusActivity::Reservation { reservation },
         } => Some(reservation),
         _ => None,
     }
 }
-fn activity(state: &wire::FocusObjectState) -> Option<wire::FocusActivityRef> {
+fn activity(state: &wire::selfreg::FocusObjectState) -> Option<wire::selfreg::FocusActivityRef> {
     match &state.phase {
-        wire::FocusPhase::Running { task }
-        | wire::FocusPhase::AwaitingJudgment {
-            active: wire::FocusActivity::Task { task },
-        } => Some(wire::FocusActivityRef::Task {
+        wire::selfreg::FocusPhase::Running { task }
+        | wire::selfreg::FocusPhase::AwaitingJudgment {
+            active: wire::selfreg::FocusActivity::Task { task },
+        } => Some(wire::selfreg::FocusActivityRef::Task {
             object: object_id(state).clone(),
             generation: state.generation,
             session_uuid: task.session_uuid.clone(),
         }),
-        phase => reservation_activity(phase).map(|r| wire::FocusActivityRef::Reservation {
-            object: object_id(state).clone(),
-            generation: state.generation,
-            stage: r.stage,
-        }),
+        phase => {
+            reservation_activity(phase).map(|r| wire::selfreg::FocusActivityRef::Reservation {
+                object: object_id(state).clone(),
+                generation: state.generation,
+                stage: r.stage,
+            })
+        }
     }
 }
 pub(super) fn now() -> i64 {
     jiff::Timestamp::now().as_millisecond()
 }
-pub(super) fn request_uuid() -> Option<wire::SelfregRequestUuid> {
+pub(super) fn request_uuid() -> Option<wire::selfreg::SelfregRequestUuid> {
     windows::core::GUID::new()
         .ok()
         .and_then(|id| format!("{id:?}").parse().ok())
 }
-pub(super) fn object_uuid() -> Option<wire::ProtocolObjectId> {
-    request_uuid().map(|id| wire::ProtocolObjectId(id.0))
+pub(super) fn object_uuid() -> Option<wire::selfreg::ProtocolObjectId> {
+    request_uuid().map(|id| wire::selfreg::ProtocolObjectId(id.0))
 }
 pub(super) fn decode<T: serde::de::DeserializeOwned>(
     value: &impl serde::Serialize,
 ) -> Result<T, serde_json::Error> {
     serde_json::from_value(serde_json::to_value(value)?)
 }
-pub(super) fn day(value: &wire::SelfregLogicalDayView) -> wire::SelfregLogicalDay {
-    wire::SelfregLogicalDay {
+pub(super) fn day(
+    value: &wire::selfreg::SelfregLogicalDayView,
+) -> wire::selfreg::SelfregLogicalDay {
+    wire::selfreg::SelfregLogicalDay {
         date: value.date,
         start_utc_ms: value.start_utc_ms,
         end_utc_ms: value.end_utc_ms,
     }
 }
 struct Data {
-    chains: wire::FocusChainsResponse,
-    history: wire::SelfregHistoryResponse,
-    tree: wire::PolicyTreeResponse,
-    library: wire::PolicyLibraryResponse,
-    review: wire::PolicyReviewResponse,
-    policy_history: wire::SelfregHistoryResponse,
-    day: wire::SelfregLogicalDayView,
+    chains: wire::selfreg::FocusChainsResponse,
+    history: wire::selfreg::SelfregHistoryResponse,
+    tree: wire::selfreg::PolicyTreeResponse,
+    library: wire::selfreg::PolicyLibraryResponse,
+    review: wire::selfreg::PolicyReviewResponse,
+    policy_history: wire::selfreg::SelfregHistoryResponse,
+    day: wire::selfreg::SelfregLogicalDayView,
 }
 async fn load_page(
     link: &Link,
-    day_value: wire::SelfregLogicalDayView,
-    after: Option<wire::SelfregEventId>,
-    policy_after: Option<wire::SelfregEventId>,
+    day_value: wire::selfreg::SelfregLogicalDayView,
+    after: Option<wire::selfreg::SelfregEventId>,
+    policy_after: Option<wire::selfreg::SelfregEventId>,
 ) -> Result<Data, LoadDataError> {
     let mut chains = link
-        .focus_chains(wire::FocusChainsRequest {
-            archived: Some(wire::FocusArchiveFilter::Active),
+        .focus_chains(wire::selfreg::FocusChainsRequest {
+            archived: Some(wire::selfreg::FocusArchiveFilter::Active),
             after: None,
             limit: None,
         })
         .await?;
     while let Some(after) = chains.next.take() {
         let next = link
-            .focus_chains(wire::FocusChainsRequest {
-                archived: Some(wire::FocusArchiveFilter::Active),
+            .focus_chains(wire::selfreg::FocusChainsRequest {
+                archived: Some(wire::selfreg::FocusArchiveFilter::Active),
                 after: Some(after),
                 limit: None,
             })
@@ -1017,18 +1037,20 @@ async fn load_page(
         chains.chains.extend(next.chains);
         chains.next = next.next;
     }
-    let tree = link.policy_tree(wire::PolicyTreeRequest {}).await?;
+    let tree = link
+        .policy_tree(wire::selfreg::PolicyTreeRequest {})
+        .await?;
     let mut library = link
-        .policy_library(wire::PolicyLibraryRequest {
-            archived: Some(wire::FocusArchiveFilter::Active),
+        .policy_library(wire::selfreg::PolicyLibraryRequest {
+            archived: Some(wire::selfreg::FocusArchiveFilter::Active),
             after: None,
             limit: None,
         })
         .await?;
     while let Some(after) = library.next.take() {
         let next = link
-            .policy_library(wire::PolicyLibraryRequest {
-                archived: Some(wire::FocusArchiveFilter::Active),
+            .policy_library(wire::selfreg::PolicyLibraryRequest {
+                archived: Some(wire::selfreg::FocusArchiveFilter::Active),
                 after: Some(after),
                 limit: None,
             })
@@ -1040,7 +1062,7 @@ async fn load_page(
         library.next = next.next;
     }
     let mut history = link
-        .focus_history(wire::FocusHistoryRequest {
+        .focus_history(wire::selfreg::FocusHistoryRequest {
             object: None,
             after,
             limit: None,
@@ -1048,7 +1070,7 @@ async fn load_page(
         .await?;
     while let Some(after) = history.next.take() {
         let next = link
-            .focus_history(wire::FocusHistoryRequest {
+            .focus_history(wire::selfreg::FocusHistoryRequest {
                 object: None,
                 after: Some(after),
                 limit: None,
@@ -1061,7 +1083,7 @@ async fn load_page(
         history.next = next.next;
     }
     let mut policy_history = link
-        .policy_history(wire::PolicyHistoryRequest {
+        .policy_history(wire::selfreg::PolicyHistoryRequest {
             object: None,
             after: policy_after,
             limit: None,
@@ -1069,7 +1091,7 @@ async fn load_page(
         .await?;
     while let Some(after) = policy_history.next.take() {
         let next = link
-            .policy_history(wire::PolicyHistoryRequest {
+            .policy_history(wire::selfreg::PolicyHistoryRequest {
                 object: None,
                 after: Some(after),
                 limit: None,
@@ -1083,7 +1105,7 @@ async fn load_page(
         policy_history.next = next.next;
     }
     let review = link
-        .policy_review(wire::PolicyReviewRequest {
+        .policy_review(wire::selfreg::PolicyReviewRequest {
             logical_day: day(&day_value),
         })
         .await?;

@@ -1,6 +1,6 @@
 use super::*;
 use quartz_domain::selfreg::{ctdp, signal::UtcMillis};
-use quartz_protocol::{HotkeyBindings, SelfregEnabled};
+use quartz_protocol::settings::{HotkeyBindings, SelfregEnabled};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,

@@ -58,8 +58,8 @@ impl ResetNotice {
 pub(crate) struct ForwardRequest {
     pub toast: String,
 }
-impl wire::CoreRequest for ForwardRequest {
-    type Response = wire::AcceptedBody;
+impl wire::client_request::CoreRequest for ForwardRequest {
+    type Response = wire::status::AcceptedBody;
     const OP: wire::Op = wire::Op::UiOpen;
 }
 
@@ -107,17 +107,17 @@ pub(crate) struct ParseActivationError;
 impl Activation {
     pub(crate) fn fail_request(&self, event_id: i64) -> Result<Request, Error> {
         Selfreg::wire_request(crate::ipc::selfreg::focus::WriteRequest::JudgeFail(
-            wire::FocusJudgeFailRequest {
+            wire::selfreg::FocusJudgeFailRequest {
                 request_uuid: self
                     .request_uuid()
                     .as_str()
                     .parse()
                     .expect("canonical request uuid"),
-                expected_version: wire::SelfregVersion(self.version as u64),
-                suspect: wire::FocusSuspectRef {
+                expected_version: wire::selfreg::SelfregVersion(self.version as u64),
+                suspect: wire::selfreg::FocusSuspectRef {
                     object: self.chain.as_str().parse().expect("canonical chain uuid"),
-                    generation: wire::ChainGeneration(self.generation),
-                    event_id: wire::SelfregEventId(event_id as u64),
+                    generation: wire::selfreg::ChainGeneration(self.generation),
+                    event_id: wire::selfreg::SelfregEventId(event_id as u64),
                 },
             },
         ))

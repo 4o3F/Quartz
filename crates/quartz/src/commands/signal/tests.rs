@@ -98,7 +98,7 @@ fn every_payload_is_constructed_without_connecting_to_a_pipe() {
     let context = |target| BuildContext {
         now_ms: 1000,
         uuid: UUID.parse().expect("uuid"),
-        version: wire::SelfregVersion(7),
+        version: wire::selfreg::SelfregVersion(7),
         target,
     };
     let start = parse(
@@ -117,7 +117,7 @@ fn every_payload_is_constructed_without_connecting_to_a_pipe() {
     let payload = start.build(&context(None)).expect("start");
     assert!(matches!(
         payload,
-        wire::ExternalSignal::Start {
+        wire::selfreg::ExternalSignal::Start {
             at: 900,
             unit_type: Some(_),
             ..
@@ -125,32 +125,32 @@ fn every_payload_is_constructed_without_connecting_to_a_pipe() {
     ));
     let reserve = parse("reserve", &["--chain", OBJECT, "--count", "4"]);
     assert!(
-        matches!(reserve.build(&context(None)).expect("reserve"),wire::ExternalSignal::Reserve { count:Some(n),.. } if n.get()==4)
+        matches!(reserve.build(&context(None)).expect("reserve"),wire::selfreg::ExternalSignal::Reserve { count:Some(n),.. } if n.get()==4)
     );
-    let target = wire::FocusActivityRef::Reservation {
+    let target = wire::selfreg::FocusActivityRef::Reservation {
         object: OBJECT.parse().expect("id"),
-        generation: wire::ChainGeneration(2),
+        generation: wire::selfreg::ChainGeneration(2),
         stage: 1,
     };
     let immediate = parse("immediate", &["--chain", OBJECT]);
     assert!(matches!(
         immediate.build(&context(Some(target))).expect("immediate"),
-        wire::ExternalSignal::Immediate {
+        wire::selfreg::ExternalSignal::Immediate {
             stage: 1,
-            generation: wire::ChainGeneration(2),
+            generation: wire::selfreg::ChainGeneration(2),
             ..
         }
     ));
-    let target = wire::FocusActivityRef::Task {
+    let target = wire::selfreg::FocusActivityRef::Task {
         object: OBJECT.parse().expect("id"),
-        generation: wire::ChainGeneration(0),
+        generation: wire::selfreg::ChainGeneration(0),
         session_uuid: UUID.parse().expect("uuid"),
     };
     assert!(matches!(
         parse("report", &["--chain", OBJECT])
             .build(&context(Some(target)))
             .expect("report"),
-        wire::ExternalSignal::Report { .. }
+        wire::selfreg::ExternalSignal::Report { .. }
     ));
     assert!(matches!(
         parse(
@@ -159,8 +159,8 @@ fn every_payload_is_constructed_without_connecting_to_a_pipe() {
         )
         .build(&context(None))
         .expect("evidence"),
-        wire::ExternalSignal::PolicyEvidence {
-            suggestion: wire::ExternalPolicySuggestion::Unsatisfied,
+        wire::selfreg::ExternalSignal::PolicyEvidence {
+            suggestion: wire::selfreg::ExternalPolicySuggestion::Unsatisfied,
             ..
         }
     ));
@@ -168,7 +168,7 @@ fn every_payload_is_constructed_without_connecting_to_a_pipe() {
         parse("heartbeat", &[])
             .build(&context(None))
             .expect("heartbeat"),
-        wire::ExternalSignal::Heartbeat { .. }
+        wire::selfreg::ExternalSignal::Heartbeat { .. }
     ));
     assert!(
         parse("report", &["--chain", OBJECT])
@@ -197,7 +197,7 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
             .expect("store");
     let mut registry =
         external::Registry::new(external::PlatformSecrets::default()).expect("registry");
-    let create:wire::SignalSourcesCreateRequest=serde_json::from_value(json!({"request_uuid":UUID,"expected_version":0,"name":"CLI","scopes":{"kinds":["start"],"objects":[OBJECT]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
+    let create:wire::selfreg::SignalSourcesCreateRequest=serde_json::from_value(json!({"request_uuid":UUID,"expected_version":0,"name":"CLI","scopes":{"kinds":["start"],"objects":[OBJECT]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
     let outcome = store
         .with_selfreg_writer(|conn| registry.create(conn, &create, 1000))
         .expect("source");
@@ -207,7 +207,7 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
     let context = BuildContext {
         now_ms: 1000,
         uuid: random_uuid().expect("random uuid"),
-        version: wire::SelfregVersion(0),
+        version: wire::selfreg::SelfregVersion(0),
         target: None,
     };
     let body = command.build(&context).expect("payload");

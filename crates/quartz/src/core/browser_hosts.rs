@@ -11,8 +11,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use quartz_protocol::{
-    BrowserHostConnection, BrowserHostEntry, BrowserHostRegistration, BrowserHostsStatusResponse,
-    BrowserKind, BrowserStream,
+    browser::BrowserKind,
+    browser_hosts::{
+        BrowserHostConnection, BrowserHostEntry, BrowserHostRegistration,
+        BrowserHostsStatusResponse,
+    },
+    status::BrowserStream,
 };
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
@@ -871,7 +875,7 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::{test_support::*, *};
-    use quartz_protocol::BrowserStreamId;
+    use quartz_protocol::status::BrowserStreamId;
 
     fn entry(response: &BrowserHostsStatusResponse, browser: BrowserKind) -> BrowserHostEntry {
         response

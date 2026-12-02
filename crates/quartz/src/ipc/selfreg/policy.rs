@@ -6,17 +6,17 @@ use serde::Serialize;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "op", content = "body")]
 pub(crate) enum WriteRequest {
-    Create(wire::PolicyCreateRequest),
-    GroupCreate(wire::PolicyGroupCreateRequest),
-    GroupRelightMember(wire::PolicyGroupRelightMemberRequest),
-    Update(wire::PolicyUpdateRequest),
-    Archive(wire::PolicyArchiveRequest),
-    Strengthen(wire::PolicyStrengthenRequest),
-    Freeze(wire::PolicyFreezeRequest),
-    Unfreeze(wire::PolicyUnfreezeRequest),
-    Light(wire::PolicyLightRequest),
-    Extinguish(wire::PolicyExtinguishRequest),
-    Settle(wire::PolicySettleRequest),
+    Create(wire::selfreg::PolicyCreateRequest),
+    GroupCreate(wire::selfreg::PolicyGroupCreateRequest),
+    GroupRelightMember(wire::selfreg::PolicyGroupRelightMemberRequest),
+    Update(wire::selfreg::PolicyUpdateRequest),
+    Archive(wire::selfreg::PolicyArchiveRequest),
+    Strengthen(wire::selfreg::PolicyStrengthenRequest),
+    Freeze(wire::selfreg::PolicyFreezeRequest),
+    Unfreeze(wire::selfreg::PolicyUnfreezeRequest),
+    Light(wire::selfreg::PolicyLightRequest),
+    Extinguish(wire::selfreg::PolicyExtinguishRequest),
+    Settle(wire::selfreg::PolicySettleRequest),
 }
 impl WriteRequest {
     pub(crate) fn decode(
@@ -41,7 +41,12 @@ impl WriteRequest {
         }
         .map_err(bad)
     }
-    pub(crate) fn identity(&self) -> (&wire::SelfregRequestUuid, wire::SelfregVersion) {
+    pub(crate) fn identity(
+        &self,
+    ) -> (
+        &wire::selfreg::SelfregRequestUuid,
+        wire::selfreg::SelfregVersion,
+    ) {
         match self {
             Self::GroupCreate(r) => (&r.request_uuid, r.expected_version),
             Self::GroupRelightMember(r) => (&r.request_uuid, r.expected_version),
@@ -64,7 +69,7 @@ pub(crate) struct WriteCall {
 }
 #[derive(Debug)]
 pub(crate) struct EvaluateCall {
-    pub request: wire::PolicyEvaluateRequest,
+    pub request: wire::selfreg::PolicyEvaluateRequest,
     pub reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>,
 }
 impl SelfregPort {
@@ -79,7 +84,7 @@ impl SelfregPort {
     }
     pub(crate) fn evaluate_policy(
         &self,
-        request: wire::PolicyEvaluateRequest,
+        request: wire::selfreg::PolicyEvaluateRequest,
     ) -> Result<Reply, wire::ProtocolError> {
         let (reply, received) = tokio::sync::oneshot::channel();
         self.submit(SelfregAction::PolicyEvaluate(Box::new(EvaluateCall {

@@ -27,7 +27,7 @@ use crate::{
     persistence::PersistenceState,
 };
 use quartz_domain::capture::{CaptureEffect, CaptureState};
-use quartz_protocol::{CoreError, CoreErrorCode};
+use quartz_protocol::startup_error::{CoreError, CoreErrorCode};
 use sources::{Sources, SystemIngress};
 use std::process::ExitCode;
 
@@ -193,7 +193,7 @@ pub(crate) struct CoreProcess {
     selfreg: Option<crate::core::app::SelfregPublication>,
     hotkey_port: Option<crate::core::app::SelfregPort>,
     toasts: toast::WindowsToasts,
-    pending_review: Option<quartz_protocol::SelfregOpenReview>,
+    pending_review: Option<quartz_protocol::selfreg::SelfregOpenReview>,
     embedding: bool,
     persistence: PersistenceState,
     untriggered_changes: u64,
@@ -254,10 +254,10 @@ impl CoreProcess {
     }
     fn resident_policy(
         &self,
-        desired: quartz_protocol::ResidentEnabled,
-    ) -> quartz_protocol::ResidentEnabled {
+        desired: quartz_protocol::settings::ResidentEnabled,
+    ) -> quartz_protocol::settings::ResidentEnabled {
         if self.embedding {
-            quartz_protocol::ResidentEnabled::Disabled
+            quartz_protocol::settings::ResidentEnabled::Disabled
         } else {
             desired
         }
@@ -265,7 +265,7 @@ impl CoreProcess {
     fn report_startup_failure<E: std::error::Error>(
         &self,
         error: &RunCoreError,
-        launch: impl FnOnce(&quartz_protocol::CoreError) -> Result<(), E>,
+        launch: impl FnOnce(&quartz_protocol::startup_error::CoreError) -> Result<(), E>,
         mut bootstrap: impl FnMut(&dyn std::error::Error),
     ) -> ExitCode {
         let report = error.report();
@@ -439,23 +439,25 @@ impl CoreProcess {
                 if open_review {
                     self.pending_review = self.selfreg.as_ref().map(|p| {
                         if p.intent == crate::core::app::SelfregIntent::ToastExpired {
-                            return quartz_protocol::SelfregOpenReview::Handled;
+                            return quartz_protocol::selfreg::SelfregOpenReview::Handled;
                         }
                         p.review
                             .as_ref()
                             .and_then(|r| {
-                                Some(quartz_protocol::SelfregOpenReview::Pending {
+                                Some(quartz_protocol::selfreg::SelfregOpenReview::Pending {
                                     preselect_allow: r.action
                                         == crate::core::app::selfreg::toast::Action::OpenAllow,
                                     object: r.chain.as_str().parse().ok()?,
-                                    generation: quartz_protocol::ChainGeneration(r.generation),
+                                    generation: quartz_protocol::selfreg::ChainGeneration(
+                                        r.generation,
+                                    ),
                                     event_uuid: r.event.as_str().parse().ok()?,
-                                    version: quartz_protocol::SelfregVersion(
+                                    version: quartz_protocol::selfreg::SelfregVersion(
                                         u64::try_from(r.version).ok()?,
                                     ),
                                 })
                             })
-                            .unwrap_or(quartz_protocol::SelfregOpenReview::PendingList)
+                            .unwrap_or(quartz_protocol::selfreg::SelfregOpenReview::PendingList)
                     });
                     self.open_ui(tray, status, runtime);
                 }
@@ -829,8 +831,8 @@ impl CoreProcess {
                     }
                     Command::SwitchChain(object) => {
                         let request = crate::persistence::dispatch::WriteRequest::SettingsSet(
-                            quartz_protocol::SettingsSetRequest {
-                                selfreg: Some(quartz_protocol::SelfregUpdate {
+                            quartz_protocol::settings::SettingsSetRequest {
+                                selfreg: Some(quartz_protocol::settings::SelfregUpdate {
                                     hotkey_chain: Some(Some(object)),
                                     ..Default::default()
                                 }),
@@ -850,10 +852,10 @@ impl CoreProcess {
                                 IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
                             };
                             let language = match status.ui_settings().ui_language {
-                                quartz_protocol::UiLanguage::English => {
+                                quartz_protocol::state::UiLanguage::English => {
                                     quartz_i18n::Language::English
                                 }
-                                quartz_protocol::UiLanguage::SimplifiedChinese => {
+                                quartz_protocol::state::UiLanguage::SimplifiedChinese => {
                                     quartz_i18n::Language::SimplifiedChinese
                                 }
                             };
@@ -972,7 +974,7 @@ impl CoreProcess {
         };
         let uuid = match windows::core::GUID::new() {
             Ok(uuid) => match format!("{uuid:?}").parse() {
-                Ok(uuid) => quartz_protocol::AnnotationId(uuid),
+                Ok(uuid) => quartz_protocol::annotations::AnnotationId(uuid),
                 Err(error) => {
                     tracing::warn!(%error, "could not encode annotation identity");
                     return;
@@ -1008,10 +1010,9 @@ impl CoreProcess {
     fn refresh_tray(&self, tray: &mut Tray, status: &StatusPublisher, refresh: TrayRefresh) {
         let snapshot = status.subscribe().borrow().snapshot();
         tray.set_content(tray::TrayContent {
-            selfreg: self
-                .selfreg
-                .clone()
-                .filter(|p| p.settings.enabled == quartz_protocol::SelfregEnabled::Enabled),
+            selfreg: self.selfreg.clone().filter(|p| {
+                p.settings.enabled == quartz_protocol::settings::SelfregEnabled::Enabled
+            }),
             summary: self.summary.as_ref().and_then(|summary| summary.latest()),
             foreground: snapshot.foreground,
             browser_count: snapshot.browser_streams.len(),
@@ -1093,8 +1094,8 @@ impl CoreProcess {
 impl TrayState {
     fn with_timed(
         mut self,
-        timed: quartz_protocol::TimedPolicies,
-        locale: Option<quartz_protocol::LocaleSettings>,
+        timed: quartz_protocol::timed::TimedPolicies,
+        locale: Option<quartz_protocol::state::LocaleSettings>,
     ) -> Self {
         self.timed = timed;
         if self.icon != TrayIconState::Warning {
@@ -1111,8 +1112,11 @@ impl TrayState {
         self
     }
 
-    fn from_status(reason: Option<quartz_protocol::StopReason>, normal: TrayTooltip) -> Self {
-        use quartz_protocol::StopReason;
+    fn from_status(
+        reason: Option<quartz_protocol::status::StopReason>,
+        normal: TrayTooltip,
+    ) -> Self {
+        use quartz_protocol::status::StopReason;
         let tooltip = match reason {
             Some(StopReason::PersistenceFailed) => TrayTooltip::PersistenceFailed,
             Some(StopReason::SessionUnavailable) => TrayTooltip::SessionUnavailable,
@@ -1143,7 +1147,7 @@ impl TrayState {
                         TrayIconState::Normal
                     },
                     tooltip: normal,
-                    timed: quartz_protocol::TimedPolicies::default(),
+                    timed: quartz_protocol::timed::TimedPolicies::default(),
                 };
             }
         };
@@ -1151,7 +1155,7 @@ impl TrayState {
             badge: Default::default(),
             icon: TrayIconState::Warning,
             tooltip,
-            timed: quartz_protocol::TimedPolicies::default(),
+            timed: quartz_protocol::timed::TimedPolicies::default(),
         }
     }
 }
@@ -1251,7 +1255,7 @@ mod tests {
 
     #[test]
     fn published_stop_reasons_preserve_tray_appearance() {
-        use quartz_protocol::StopReason;
+        use quartz_protocol::status::StopReason;
         for reason in [
             None,
             Some(StopReason::Starting),
@@ -1346,7 +1350,7 @@ mod tests {
         let mut process = CoreProcess::new();
         process.embedding = true;
         let now = std::time::Instant::now();
-        let resident = process.resident_policy(quartz_protocol::ResidentEnabled::Enabled);
+        let resident = process.resident_policy(quartz_protocol::settings::ResidentEnabled::Enabled);
         process.ui.configure_resident(resident, now);
         assert!(process.ui.resident_wait(now).is_none());
         process
@@ -1357,8 +1361,8 @@ mod tests {
             .expect("no launch");
         process.embedding = false;
         assert_eq!(
-            process.resident_policy(quartz_protocol::ResidentEnabled::Enabled),
-            quartz_protocol::ResidentEnabled::Enabled
+            process.resident_policy(quartz_protocol::settings::ResidentEnabled::Enabled),
+            quartz_protocol::settings::ResidentEnabled::Enabled
         );
     }
     #[test]
@@ -1492,7 +1496,7 @@ mod tests {
         reply
             .send(Ok(
                 crate::persistence::dispatch::WriteResponse::Annotations(
-                    quartz_protocol::AnnotationsResponse {
+                    quartz_protocol::annotations::AnnotationsResponse {
                         entities: Vec::new(),
                     },
                 ),
@@ -1506,8 +1510,9 @@ mod tests {
     #[test]
     fn timed_tray_mapping_prioritizes_warning_then_grey_then_privacy() {
         use quartz_protocol::{
-            HourCycle, LocaleSettings, PrivacyMode, StopReason, TimedPolicies, TimedPrivacyMode,
-            Weekday,
+            state::{HourCycle, LocaleSettings, Weekday},
+            status::StopReason,
+            timed::{PrivacyMode, TimedPolicies, TimedPrivacyMode},
         };
         let locale = Some(LocaleSettings {
             hour_cycle: HourCycle::H12,

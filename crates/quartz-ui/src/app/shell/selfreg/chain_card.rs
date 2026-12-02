@@ -19,16 +19,16 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         index: usize,
-        state: &wire::FocusObjectState,
+        state: &wire::selfreg::FocusObjectState,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let wire::FocusDefinitionView::Chain { definition } = &state.definition else {
+        let wire::selfreg::FocusDefinitionView::Chain { definition } = &state.definition else {
             return div().into_any_element();
         };
-        let reservation = self.selfreg.chains.iter().find(|state| !state.archived && matches!(&state.definition, wire::FocusDefinitionView::Reservation { definition: reservation } if reservation.target_chain == definition.id));
+        let reservation = self.selfreg.chains.iter().find(|state| !state.archived && matches!(&state.definition, wire::selfreg::FocusDefinitionView::Reservation { definition: reservation } if reservation.target_chain == definition.id));
         let (well, actions) = if let Some(pending) = state.pending.first() {
             self.render_pending_chain_activity(ui, index, state, pending, cx)
-        } else if let wire::FocusPhase::Running { task } = &state.phase {
+        } else if let wire::selfreg::FocusPhase::Running { task } = &state.phase {
             self.render_running_chain_activity(ui, index, state, task, cx)
         } else if let Some(reserved) =
             reservation.filter(|state| reservation_activity(&state.phase).is_some())
@@ -64,19 +64,21 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         index: usize,
-        state: &wire::FocusObjectState,
-        definition: &wire::FocusChainDefinitionView,
-        reservation: Option<&wire::FocusObjectState>,
+        state: &wire::selfreg::FocusObjectState,
+        definition: &wire::selfreg::FocusChainDefinitionView,
+        reservation: Option<&wire::selfreg::FocusObjectState>,
         cx: &Context<Self>,
     ) -> AnyElement {
         let id = &definition.id;
         let phase = if !state.pending.is_empty() {
             Msg::SelfregPhasePending
-        } else if reservation.is_some_and(|s| matches!(s.phase, wire::FocusPhase::Waiting { .. })) {
+        } else if reservation
+            .is_some_and(|s| matches!(s.phase, wire::selfreg::FocusPhase::Waiting { .. }))
+        {
             Msg::SelfregPhaseWaiting
         } else {
             match state.phase {
-                wire::FocusPhase::Running { .. } => Msg::SelfregPhaseRunning,
+                wire::selfreg::FocusPhase::Running { .. } => Msg::SelfregPhaseRunning,
                 _ => Msg::SelfregPhaseReady,
             }
         };
@@ -122,7 +124,7 @@ impl AppShell {
     fn render_focus_chain_position(
         &self,
         ui: &Widgets<'_>,
-        state: &wire::FocusObjectState,
+        state: &wire::selfreg::FocusObjectState,
     ) -> AnyElement {
         let mut position =
             div()
@@ -181,11 +183,11 @@ impl AppShell {
     fn render_focus_chain_metadata(
         &self,
         ui: &Widgets<'_>,
-        definition: &wire::FocusChainDefinitionView,
-        reservation: Option<&wire::FocusObjectState>,
+        definition: &wire::selfreg::FocusChainDefinitionView,
+        reservation: Option<&wire::selfreg::FocusObjectState>,
     ) -> AnyElement {
         let task = match definition.task {
-            wire::FocusTaskSpecView::Fixed { duration_ms } => format!(
+            wire::selfreg::FocusTaskSpecView::Fixed { duration_ms } => format!(
                 "{} {}",
                 self.formatter.text(Msg::FocusFixed),
                 self.formatter.text_with(
@@ -193,17 +195,17 @@ impl AppShell {
                     &[Arg::Minutes.with(&(duration_ms.get() / 60_000).to_string())]
                 )
             ),
-            wire::FocusTaskSpecView::Open => self.formatter.text(Msg::FocusTaskOpen),
+            wire::selfreg::FocusTaskSpecView::Open => self.formatter.text(Msg::FocusTaskOpen),
         };
         let mut meta = format!(
             "{} · {task}",
             self.formatter.text(match definition.observability {
-                wire::FocusObservability::OnComputer => Msg::SelfregOnComputer,
-                wire::FocusObservability::OffComputer => Msg::SelfregOffComputer,
+                wire::selfreg::FocusObservability::OnComputer => Msg::SelfregOnComputer,
+                wire::selfreg::FocusObservability::OffComputer => Msg::SelfregOffComputer,
             })
         );
         if let Some(r) = reservation
-            && let wire::FocusDefinitionView::Reservation { definition } = &r.definition
+            && let wire::selfreg::FocusDefinitionView::Reservation { definition } = &r.definition
         {
             let duration = definition
                 .per_count_ms
@@ -238,7 +240,7 @@ impl AppShell {
             .gap(ui.metrics.space.xs)
             .child(
                 ui.design_icon(
-                    if definition.observability == wire::FocusObservability::OnComputer {
+                    if definition.observability == wire::selfreg::FocusObservability::OnComputer {
                         crate::app::icons::DesignIcon::Desktop
                     } else {
                         crate::app::icons::DesignIcon::PersonWalking
@@ -261,8 +263,8 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         index: usize,
-        state: &wire::FocusObjectState,
-        pending: &wire::FocusPendingSuspect,
+        state: &wire::selfreg::FocusObjectState,
+        pending: &wire::selfreg::FocusPendingSuspect,
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
         let mut well = self.focus_well(ui);
@@ -315,8 +317,8 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         index: usize,
-        state: &wire::FocusObjectState,
-        task: &wire::FocusTaskState,
+        state: &wire::selfreg::FocusObjectState,
+        task: &wire::selfreg::FocusTaskState,
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
         let id = object_id(state);
@@ -409,8 +411,8 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         index: usize,
-        id: &wire::ProtocolObjectId,
-        reserved: &wire::FocusObjectState,
+        id: &wire::selfreg::ProtocolObjectId,
+        reserved: &wire::selfreg::FocusObjectState,
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
         let mut well = self.focus_well(ui);
@@ -488,8 +490,8 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         index: usize,
-        definition: &wire::FocusChainDefinitionView,
-        reservation: Option<&wire::FocusObjectState>,
+        definition: &wire::selfreg::FocusChainDefinitionView,
+        reservation: Option<&wire::selfreg::FocusObjectState>,
         cx: &Context<Self>,
     ) -> (AnyElement, AnyElement) {
         let id = &definition.id;
@@ -524,7 +526,8 @@ impl AppShell {
         );
         if let Some(reservation) = reservation {
             let object = object_id(reservation).clone();
-            if let wire::FocusDefinitionView::Reservation { definition } = &reservation.definition
+            if let wire::selfreg::FocusDefinitionView::Reservation { definition } =
+                &reservation.definition
                 && definition.per_count_ms.is_some()
                 && let Some(input) = self.selfreg_view.counts.get(&object)
             {
@@ -550,7 +553,7 @@ impl AppShell {
     fn render_focus_start_flyout(
         &self,
         ui: &Widgets<'_>,
-        definition: &wire::FocusChainDefinitionView,
+        definition: &wire::selfreg::FocusChainDefinitionView,
         node_number: u64,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -629,8 +632,8 @@ impl AppShell {
         &self,
         ui: &Widgets<'_>,
         index: usize,
-        state: &wire::FocusObjectState,
-        reservation: Option<&wire::FocusObjectState>,
+        state: &wire::selfreg::FocusObjectState,
+        reservation: Option<&wire::selfreg::FocusObjectState>,
         cx: &Context<Self>,
     ) -> AnyElement {
         let id = object_id(state);
@@ -657,7 +660,7 @@ impl AppShell {
                             index * 2
                                 + usize::from(matches!(
                                     target.definition,
-                                    wire::FocusDefinitionView::Reservation { .. }
+                                    wire::selfreg::FocusDefinitionView::Reservation { .. }
                                 )),
                         ),
                         label,

@@ -111,23 +111,23 @@ fn signature(
     n: u64,
     at: i64,
     body: serde_json::Value,
-) -> wire::SignedSignal {
+) -> wire::selfreg::SignedSignal {
     let mut value = body;
     value["source_id"] = source["source"]["id"].clone();
     value["request_uuid"] = json!(request(n));
     value["at"] = json!(at);
     value["evidence"] = json!({"kind":"count","value":1});
-    let payload: wire::ExternalSignal = serde_json::from_value(value).expect("payload");
+    let payload: wire::selfreg::ExternalSignal = serde_json::from_value(value).expect("payload");
     let key =
         SecretKey::from_hex(source["secret"].as_str().expect("one-time secret")).expect("key");
     let kind = payload.signal_kind();
     let op = match kind {
-        wire::ExternalSignalKind::Start => wire::Op::SignalStart,
-        wire::ExternalSignalKind::Reserve => wire::Op::SignalReserve,
-        wire::ExternalSignalKind::Immediate => wire::Op::SignalImmediate,
-        wire::ExternalSignalKind::Report => wire::Op::SignalReport,
-        wire::ExternalSignalKind::PolicyEvidence => wire::Op::SignalPolicyEvidence,
-        wire::ExternalSignalKind::Heartbeat => wire::Op::SignalHeartbeat,
+        wire::selfreg::ExternalSignalKind::Start => wire::Op::SignalStart,
+        wire::selfreg::ExternalSignalKind::Reserve => wire::Op::SignalReserve,
+        wire::selfreg::ExternalSignalKind::Immediate => wire::Op::SignalImmediate,
+        wire::selfreg::ExternalSignalKind::Report => wire::Op::SignalReport,
+        wire::selfreg::ExternalSignalKind::PolicyEvidence => wire::Op::SignalPolicyEvidence,
+        wire::selfreg::ExternalSignalKind::Heartbeat => wire::Op::SignalHeartbeat,
     };
     crate::commands::signal::sign(op, &payload, at, &key).expect("signature")
 }
@@ -138,7 +138,7 @@ async fn send(
     client: &mut MemoryClient,
     n: u64,
     op: wire::Op,
-    envelope: &wire::SignedSignal,
+    envelope: &wire::selfreg::SignedSignal,
 ) -> wire::ResponseOutcome {
     rpc(client, n, op, json!(envelope)).await
 }

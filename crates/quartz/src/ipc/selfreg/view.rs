@@ -20,8 +20,8 @@ const FOCUS_PAGE_OVERHEAD_BYTES: usize = 256;
 pub(super) fn chains(
     store: &mut Store,
     snapshot: &Snapshot,
-    request: wire::FocusChainsRequest,
-) -> Result<wire::FocusChainsResponse, wire::ProtocolError> {
+    request: wire::selfreg::FocusChainsRequest,
+) -> Result<wire::selfreg::FocusChainsResponse, wire::ProtocolError> {
     let mut chains = Vec::new();
     let mut used_bytes = FOCUS_PAGE_OVERHEAD_BYTES;
     let mut more = false;
@@ -63,7 +63,7 @@ pub(super) fn chains(
                 .map(|state| definition_id(&state.definition).clone())
         })
         .flatten();
-    Ok(wire::FocusChainsResponse {
+    Ok(wire::selfreg::FocusChainsResponse {
         chains,
         next,
         version: version(snapshot)?,
@@ -73,28 +73,32 @@ pub(super) fn chains(
 fn convert<T: DeserializeOwned>(value: &impl Serialize) -> Result<T, wire::ProtocolError> {
     serde_json::from_value(json(value)?).map_err(internal)
 }
-pub(super) fn object(value: &ObjectId) -> Result<wire::ProtocolObjectId, wire::ProtocolError> {
+pub(super) fn object(
+    value: &ObjectId,
+) -> Result<wire::selfreg::ProtocolObjectId, wire::ProtocolError> {
     value.as_str().parse().map_err(internal)
 }
-pub(super) fn version(snapshot: &Snapshot) -> Result<wire::SelfregVersion, wire::ProtocolError> {
-    Ok(wire::SelfregVersion(
+pub(super) fn version(
+    snapshot: &Snapshot,
+) -> Result<wire::selfreg::SelfregVersion, wire::ProtocolError> {
+    Ok(wire::selfreg::SelfregVersion(
         snapshot.last_event_id.try_into().map_err(internal)?,
     ))
 }
 pub(super) fn limit(value: Option<NonZeroU32>) -> usize {
     value.map_or(100, |v| v.get().min(1000)) as usize
 }
-pub(super) fn include(filter: Option<wire::FocusArchiveFilter>, archived: bool) -> bool {
-    match filter.unwrap_or(wire::FocusArchiveFilter::Active) {
-        wire::FocusArchiveFilter::Active => !archived,
-        wire::FocusArchiveFilter::Archived => archived,
-        wire::FocusArchiveFilter::All => true,
+pub(super) fn include(filter: Option<wire::selfreg::FocusArchiveFilter>, archived: bool) -> bool {
+    match filter.unwrap_or(wire::selfreg::FocusArchiveFilter::Active) {
+        wire::selfreg::FocusArchiveFilter::Active => !archived,
+        wire::selfreg::FocusArchiveFilter::Archived => archived,
+        wire::selfreg::FocusArchiveFilter::All => true,
     }
 }
 pub(super) fn day(
     value: &ctdp::LogicalDay,
-) -> Result<wire::SelfregLogicalDayView, wire::ProtocolError> {
-    Ok(wire::SelfregLogicalDayView {
+) -> Result<wire::selfreg::SelfregLogicalDayView, wire::ProtocolError> {
+    Ok(wire::selfreg::SelfregLogicalDayView {
         date: value.date.parse().map_err(internal)?,
         start_utc_ms: value.start.get(),
         end_utc_ms: value.end.get(),
@@ -109,15 +113,15 @@ pub(super) fn rsip_day(value: &ctdp::LogicalDay) -> rsip::LogicalDay {
 }
 pub(super) fn policy_day(
     value: &rsip::LogicalDay,
-) -> Result<wire::SelfregLogicalDayView, wire::ProtocolError> {
-    Ok(wire::SelfregLogicalDayView {
+) -> Result<wire::selfreg::SelfregLogicalDayView, wire::ProtocolError> {
+    Ok(wire::selfreg::SelfregLogicalDayView {
         date: value.date.parse().map_err(internal)?,
         start_utc_ms: value.start.get(),
         end_utc_ms: value.end.get(),
     })
 }
 pub(super) fn parse_day(
-    value: wire::SelfregLogicalDay,
+    value: wire::selfreg::SelfregLogicalDay,
 ) -> Result<rsip::LogicalDay, wire::ProtocolError> {
     let day = rsip::LogicalDay {
         date: value.date.to_string(),
@@ -136,17 +140,17 @@ fn millis(duration: Duration) -> Result<u64, wire::ProtocolError> {
 fn positive(duration: Duration) -> Result<NonZeroU64, wire::ProtocolError> {
     NonZeroU64::new(millis(duration)?).ok_or_else(|| error(wire::ErrorKind::Internal))
 }
-fn task(value: &ctdp::TaskSpec) -> Result<wire::FocusTaskSpecView, wire::ProtocolError> {
+fn task(value: &ctdp::TaskSpec) -> Result<wire::selfreg::FocusTaskSpecView, wire::ProtocolError> {
     Ok(match value {
-        ctdp::TaskSpec::Open => wire::FocusTaskSpecView::Open,
-        ctdp::TaskSpec::Fixed { duration } => wire::FocusTaskSpecView::Fixed {
+        ctdp::TaskSpec::Open => wire::selfreg::FocusTaskSpecView::Open,
+        ctdp::TaskSpec::Fixed { duration } => wire::selfreg::FocusTaskSpecView::Fixed {
             duration_ms: positive(*duration)?,
         },
     })
 }
 fn chain_definition(
     value: &ctdp::ChainDefinition,
-) -> Result<wire::FocusDefinitionView, wire::ProtocolError> {
+) -> Result<wire::selfreg::FocusDefinitionView, wire::ProtocolError> {
     let hierarchy = value
         .hierarchy
         .as_ref()
@@ -156,8 +160,8 @@ fn chain_definition(
             serde_json::from_value(value).map_err(internal)
         })
         .transpose()?;
-    Ok(wire::FocusDefinitionView::Chain {
-        definition: wire::FocusChainDefinitionView {
+    Ok(wire::selfreg::FocusDefinitionView::Chain {
+        definition: wire::selfreg::FocusChainDefinitionView {
             version: value.version,
             id: object(&value.id)?,
             name: value.name.clone(),
@@ -166,7 +170,7 @@ fn chain_definition(
             observability: convert(&value.observability)?,
             default_unit_type: value.default_unit_type.clone(),
             hierarchy,
-            monitor: wire::FocusMonitorSettingsView {
+            monitor: wire::selfreg::FocusMonitorSettingsView {
                 version: value.monitor.version,
                 grace_ms: positive(value.monitor.grace)?,
                 conditions: value
@@ -176,15 +180,15 @@ fn chain_definition(
                     .map(|v| {
                         Ok(match v {
                             ctdp::MonitorCondition::Distraction => {
-                                wire::FocusMonitorConditionView::Distraction
+                                wire::selfreg::FocusMonitorConditionView::Distraction
                             }
                             ctdp::MonitorCondition::Locked { after } => {
-                                wire::FocusMonitorConditionView::Locked {
+                                wire::selfreg::FocusMonitorConditionView::Locked {
                                     after_ms: millis(*after)?,
                                 }
                             }
                             ctdp::MonitorCondition::Away { after } => {
-                                wire::FocusMonitorConditionView::Away {
+                                wire::selfreg::FocusMonitorConditionView::Away {
                                     after_ms: millis(*after)?,
                                 }
                             }
@@ -197,9 +201,9 @@ fn chain_definition(
 }
 fn reservation_definition(
     value: &ctdp::ReservationDefinition,
-) -> Result<wire::FocusDefinitionView, wire::ProtocolError> {
-    Ok(wire::FocusDefinitionView::Reservation {
-        definition: wire::FocusReservationDefinitionView {
+) -> Result<wire::selfreg::FocusDefinitionView, wire::ProtocolError> {
+    Ok(wire::selfreg::FocusDefinitionView::Reservation {
+        definition: wire::selfreg::FocusReservationDefinitionView {
             version: value.version,
             id: object(&value.id)?,
             target_chain: object(&value.target_chain)?,
@@ -207,7 +211,7 @@ fn reservation_definition(
                 .stages
                 .iter()
                 .map(|stage| {
-                    Ok(wire::FocusReservationStageView {
+                    Ok(wire::selfreg::FocusReservationStageView {
                         signal: convert(&stage.signal)?,
                         within_ms: stage.within.map(positive).transpose()?,
                     })
@@ -217,14 +221,16 @@ fn reservation_definition(
         },
     })
 }
-pub(super) fn definition_id(value: &wire::FocusDefinitionView) -> &wire::ProtocolObjectId {
+pub(super) fn definition_id(
+    value: &wire::selfreg::FocusDefinitionView,
+) -> &wire::selfreg::ProtocolObjectId {
     match value {
-        wire::FocusDefinitionView::Chain { definition } => &definition.id,
-        wire::FocusDefinitionView::Reservation { definition } => &definition.id,
+        wire::selfreg::FocusDefinitionView::Chain { definition } => &definition.id,
+        wire::selfreg::FocusDefinitionView::Reservation { definition } => &definition.id,
     }
 }
-fn session(value: &ctdp::Session) -> Result<wire::FocusTaskState, wire::ProtocolError> {
-    Ok(wire::FocusTaskState {
+fn session(value: &ctdp::Session) -> Result<wire::selfreg::FocusTaskState, wire::ProtocolError> {
+    Ok(wire::selfreg::FocusTaskState {
         session_uuid: value.request_uuid.to_string().parse().map_err(internal)?,
         started_at: value.started_at.get(),
         deadline: value.deadline.map(|v| v.get()),
@@ -236,11 +242,11 @@ fn session(value: &ctdp::Session) -> Result<wire::FocusTaskState, wire::Protocol
 fn reservation(
     value: &ctdp::ActiveReservation,
     generation: u64,
-    issued_by: wire::SelfregRequestUuid,
-) -> Result<wire::FocusReservationState, wire::ProtocolError> {
-    Ok(wire::FocusReservationState {
+    issued_by: wire::selfreg::SelfregRequestUuid,
+) -> Result<wire::selfreg::FocusReservationState, wire::ProtocolError> {
+    Ok(wire::selfreg::FocusReservationState {
         issued_by,
-        generation: wire::ChainGeneration(generation),
+        generation: wire::selfreg::ChainGeneration(generation),
         stage: value.stage.try_into().map_err(internal)?,
         deadline: value.deadline.map(|v| v.get()),
         count: value.count,
@@ -251,40 +257,42 @@ fn evidence(
     request: &quartz_domain::selfreg::signal::RequestId,
     value: &Evidence,
     source: &SignalSource,
-) -> Result<wire::SelfregEvidenceView, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregEvidenceView, wire::ProtocolError> {
     if !store
         .with_selfreg_writer(|conn| storage::redaction::evidence_available(conn, request, value))
         .map_err(internal)?
     {
-        return Ok(wire::SelfregEvidenceView::Deleted);
+        return Ok(wire::selfreg::SelfregEvidenceView::Deleted);
     }
     Ok(match value {
-        Evidence::None => wire::SelfregEvidenceView::None,
-        Evidence::FactRange { first, last } => wire::SelfregEvidenceView::Facts {
-            fact_kind: wire::SelfregFactKind::Foreground,
+        Evidence::None => wire::selfreg::SelfregEvidenceView::None,
+        Evidence::FactRange { first, last } => wire::selfreg::SelfregEvidenceView::Facts {
+            fact_kind: wire::selfreg::SelfregFactKind::Foreground,
             first: first.get(),
             last: last.get(),
         },
-        Evidence::AvailabilityRange { first, last } => wire::SelfregEvidenceView::Facts {
-            fact_kind: wire::SelfregFactKind::Availability,
+        Evidence::AvailabilityRange { first, last } => wire::selfreg::SelfregEvidenceView::Facts {
+            fact_kind: wire::selfreg::SelfregFactKind::Availability,
             first: first.get(),
             last: last.get(),
         },
         Evidence::External { observation } => match source {
-            SignalSource::External(id) => wire::SelfregEvidenceView::External {
+            SignalSource::External(id) => wire::selfreg::SelfregEvidenceView::External {
                 source_id: id.to_string().parse().map_err(internal)?,
                 observation: match observation {
-                    Observation::Present => wire::ExternalObservationView::Present,
-                    Observation::Absent => wire::ExternalObservationView::Absent,
+                    Observation::Present => wire::selfreg::ExternalObservationView::Present,
+                    Observation::Absent => wire::selfreg::ExternalObservationView::Absent,
                     Observation::Count(value) => {
-                        wire::ExternalObservationView::Count { value: *value }
+                        wire::selfreg::ExternalObservationView::Count { value: *value }
                     }
-                    Observation::Duration(duration) => wire::ExternalObservationView::Duration {
-                        duration_ms: millis(*duration)?,
-                    },
+                    Observation::Duration(duration) => {
+                        wire::selfreg::ExternalObservationView::Duration {
+                            duration_ms: millis(*duration)?,
+                        }
+                    }
                 },
             },
-            _ => wire::SelfregEvidenceView::None,
+            _ => wire::selfreg::SelfregEvidenceView::None,
         },
     })
 }
@@ -292,18 +300,20 @@ pub(super) fn focus(
     store: &mut Store,
     snapshot: &Snapshot,
     id: &ObjectId,
-) -> Result<wire::FocusObjectState, wire::ProtocolError> {
+) -> Result<wire::selfreg::FocusObjectState, wire::ProtocolError> {
     let (definition, archived, phase) = if let Some(chain) = snapshot.ctdp.chains().get(id) {
         let phase = match &chain.phase {
-            ctdp::ChainPhase::Ready => wire::FocusPhase::Ready,
-            ctdp::ChainPhase::Running(value) => wire::FocusPhase::Running {
+            ctdp::ChainPhase::Ready => wire::selfreg::FocusPhase::Ready,
+            ctdp::ChainPhase::Running(value) => wire::selfreg::FocusPhase::Running {
                 task: session(value)?,
             },
-            ctdp::ChainPhase::AwaitingJudgment(value) => wire::FocusPhase::AwaitingJudgment {
-                active: wire::FocusActivity::Task {
-                    task: session(value)?,
-                },
-            },
+            ctdp::ChainPhase::AwaitingJudgment(value) => {
+                wire::selfreg::FocusPhase::AwaitingJudgment {
+                    active: wire::selfreg::FocusActivity::Task {
+                        task: session(value)?,
+                    },
+                }
+            }
         };
         (
             chain_definition(&chain.definition)?,
@@ -312,8 +322,8 @@ pub(super) fn focus(
         )
     } else if let Some(chain) = snapshot.ctdp.reservations().get(id) {
         let phase = match &chain.phase {
-            ctdp::ReservationPhase::Ready => wire::FocusPhase::Ready,
-            ctdp::ReservationPhase::Waiting(value) => wire::FocusPhase::Waiting {
+            ctdp::ReservationPhase::Ready => wire::selfreg::FocusPhase::Ready,
+            ctdp::ReservationPhase::Waiting(value) => wire::selfreg::FocusPhase::Waiting {
                 reservation: reservation(
                     value,
                     chain.generation,
@@ -324,19 +334,21 @@ pub(super) fn focus(
                         .map_err(internal)?,
                 )?,
             },
-            ctdp::ReservationPhase::AwaitingJudgment(value) => wire::FocusPhase::AwaitingJudgment {
-                active: wire::FocusActivity::Reservation {
-                    reservation: reservation(
-                        value,
-                        chain.generation,
-                        store
-                            .with_selfreg_writer(|conn| storage::reservation_request(conn, id))
-                            .map_err(internal)?
-                            .parse()
-                            .map_err(internal)?,
-                    )?,
-                },
-            },
+            ctdp::ReservationPhase::AwaitingJudgment(value) => {
+                wire::selfreg::FocusPhase::AwaitingJudgment {
+                    active: wire::selfreg::FocusActivity::Reservation {
+                        reservation: reservation(
+                            value,
+                            chain.generation,
+                            store
+                                .with_selfreg_writer(|conn| storage::reservation_request(conn, id))
+                                .map_err(internal)?
+                                .parse()
+                                .map_err(internal)?,
+                        )?,
+                    },
+                }
+            }
         };
         (
             reservation_definition(&chain.definition)?,
@@ -378,12 +390,12 @@ pub(super) fn focus(
                     storage::notice::summary(connection, p, task_start, grace_ms)
                 })
                 .map_err(internal)?;
-            Ok(wire::FocusPendingSuspect {
+            Ok(wire::selfreg::FocusPendingSuspect {
                 summary: Some(summary),
-                target: wire::FocusSuspectRefView {
+                target: wire::selfreg::FocusSuspectRefView {
                     object: object(id)?,
-                    generation: wire::ChainGeneration(p.generation),
-                    event_id: wire::SelfregEventId(event_id.try_into().map_err(internal)?),
+                    generation: wire::selfreg::ChainGeneration(p.generation),
+                    event_id: wire::selfreg::SelfregEventId(event_id.try_into().map_err(internal)?),
                 },
                 evidence: evidence(
                     store,
@@ -401,7 +413,7 @@ pub(super) fn focus(
         .map_err(internal)?
         .into_iter()
         .map(|p| {
-            Ok(wire::FocusPrecedent {
+            Ok(wire::selfreg::FocusPrecedent {
                 id: p.precedent.id.to_string().parse().map_err(internal)?,
                 text: p.precedent.text.clone(),
                 machine_condition: p
@@ -411,7 +423,7 @@ pub(super) fn focus(
                     .map(convert)
                     .transpose()?,
                 reuse_count: p.reuse_count,
-                generation: wire::ChainGeneration(p.generation),
+                generation: wire::selfreg::ChainGeneration(p.generation),
             })
         })
         .collect::<Result<_, wire::ProtocolError>>()?;
@@ -426,18 +438,19 @@ pub(super) fn focus(
                 .into_iter()
                 .map(|requirement| match requirement {
                     ctdp::RequirementProgress::ReservationAfterUnits { positions, .. } => {
-                        wire::FocusRequirementProgress {
+                        wire::selfreg::FocusRequirementProgress {
                             required: positions.len() as u64,
                             completed: positions
                                 .iter()
                                 .filter(|p| p.status == ctdp::RequirementStatus::Satisfied)
                                 .count() as u64,
-                            requirement: wire::FocusGroupRequirementView::ReservationAfterUnits {
-                                positions: positions
-                                    .iter()
-                                    .map(|p| NonZeroU64::from(p.position))
-                                    .collect(),
-                            },
+                            requirement:
+                                wire::selfreg::FocusGroupRequirementView::ReservationAfterUnits {
+                                    positions: positions
+                                        .iter()
+                                        .map(|p| NonZeroU64::from(p.position))
+                                        .collect(),
+                                },
                         }
                     }
                     ctdp::RequirementProgress::UnitTypeTarget {
@@ -445,8 +458,8 @@ pub(super) fn focus(
                         count,
                         completed,
                         ..
-                    } => wire::FocusRequirementProgress {
-                        requirement: wire::FocusGroupRequirementView::UnitTypeTarget {
+                    } => wire::selfreg::FocusRequirementProgress {
+                        requirement: wire::selfreg::FocusGroupRequirementView::UnitTypeTarget {
                             unit_type,
                             count: count.into(),
                         },
@@ -455,7 +468,7 @@ pub(super) fn focus(
                     },
                 })
                 .collect();
-            wire::FocusLevelProgress {
+            wire::selfreg::FocusLevelProgress {
                 level: group.level,
                 group: group.group,
                 position: group.completed_units,
@@ -464,10 +477,10 @@ pub(super) fn focus(
             }
         })
         .collect();
-    Ok(wire::FocusObjectState {
+    Ok(wire::selfreg::FocusObjectState {
         requires_confirmation: !snapshot.operable(id),
         definition,
-        generation: wire::ChainGeneration(snapshot.ctdp.generation(id).map_err(internal)?),
+        generation: wire::selfreg::ChainGeneration(snapshot.ctdp.generation(id).map_err(internal)?),
         node_number: snapshot.ctdp.nodes(id).map_err(internal)?,
         phase,
         archived,
@@ -480,8 +493,8 @@ pub(super) fn focus(
 pub(super) fn policy(
     state: &rsip::State,
     value: &rsip::PolicyState,
-) -> Result<wire::PolicyState, wire::ProtocolError> {
-    Ok(wire::PolicyState {
+) -> Result<wire::selfreg::PolicyState, wire::ProtocolError> {
+    Ok(wire::selfreg::PolicyState {
         definition: convert(&value.definition)?,
         configuration_version: value.configuration_version,
         generation: value.generation,
@@ -502,7 +515,7 @@ pub(super) fn policy(
             .group
             .as_ref()
             .map(|group| {
-                Ok(wire::PolicyGroupView {
+                Ok(wire::selfreg::PolicyGroupView {
                     tolerance: group.tolerance,
                     members: group
                         .members
@@ -517,17 +530,17 @@ pub(super) fn policy(
             .transpose()?,
     })
 }
-pub(super) fn result(value: rsip::SettlementResult) -> wire::PolicyCheckResult {
+pub(super) fn result(value: rsip::SettlementResult) -> wire::selfreg::PolicyCheckResult {
     match value {
-        rsip::SettlementResult::Satisfied => wire::PolicyCheckResult::Satisfied,
-        rsip::SettlementResult::Unsatisfied => wire::PolicyCheckResult::Unsatisfied,
-        rsip::SettlementResult::Pending => wire::PolicyCheckResult::Unknown,
+        rsip::SettlementResult::Satisfied => wire::selfreg::PolicyCheckResult::Satisfied,
+        rsip::SettlementResult::Unsatisfied => wire::selfreg::PolicyCheckResult::Unsatisfied,
+        rsip::SettlementResult::Pending => wire::selfreg::PolicyCheckResult::Unknown,
     }
 }
 pub(super) fn suggestion(
     policy: &rsip::PolicyState,
     value: &rsip::Suggestion,
-) -> Result<wire::PolicySuggestion, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicySuggestion, wire::ProtocolError> {
     let (first_fact, last_fact, duration_ms) = match &value.evidence {
         Evidence::FactRange { first, last } | Evidence::AvailabilityRange { first, last } => {
             (Some(first.get()), Some(last.get()), 0)
@@ -542,13 +555,13 @@ pub(super) fn suggestion(
         rsip::EvaluationMode::Automatic { check }
         | rsip::EvaluationMode::AutomaticSuggestion { check } => Some(convert(check)?),
     };
-    Ok(wire::PolicySuggestion {
+    Ok(wire::selfreg::PolicySuggestion {
         policy: object(&policy.definition.id)?,
         configuration_version: value.metadata.configuration_version,
         check,
         logical_day: policy_day(&value.day)?,
         result: result(value.result),
-        evidence: wire::PolicyCheckEvidence {
+        evidence: wire::selfreg::PolicyCheckEvidence {
             first_fact,
             last_fact,
             duration_ms,
@@ -561,12 +574,12 @@ pub(super) fn summary(
     snapshot: Option<&Snapshot>,
     context: &ctdp::Context,
     instance_id: wire::InstanceId,
-) -> Result<wire::SelfregSnapshot, wire::ProtocolError> {
-    let mut summary = wire::SelfregSnapshot {
+) -> Result<wire::selfreg::SelfregSnapshot, wire::ProtocolError> {
+    let mut summary = wire::selfreg::SelfregSnapshot {
         toast_feedback: None,
         hotkey_status: Vec::new(),
         instance_id,
-        version: wire::SelfregVersion(0),
+        version: wire::selfreg::SelfregVersion(0),
         enabled: snapshot.is_some(),
         focus: vec![],
         policies: vec![],
@@ -614,9 +627,11 @@ pub(super) fn summary(
                 .pending_count
                 .checked_add(pending_count)
                 .ok_or_else(|| error(wire::ErrorKind::Internal))?;
-            summary.focus.push(wire::SelfregFocusSummary {
+            summary.focus.push(wire::selfreg::SelfregFocusSummary {
                 object: object(id)?,
-                generation: wire::ChainGeneration(snapshot.ctdp.generation(id).map_err(internal)?),
+                generation: wire::selfreg::ChainGeneration(
+                    snapshot.ctdp.generation(id).map_err(internal)?,
+                ),
                 node_number: snapshot.ctdp.nodes(id).map_err(internal)?,
                 deadline: deadline.map(|v| v.get()),
                 pending_count,
@@ -628,17 +643,17 @@ pub(super) fn summary(
             .values()
             .filter(|p| p.status == rsip::PolicyStatus::Active)
         {
-            summary.policies.push(wire::SelfregPolicySummary {
+            summary.policies.push(wire::selfreg::SelfregPolicySummary {
                 object: object(&p.definition.id)?,
                 internalized_days: p.internalized_days,
                 result: if !snapshot.operable(&p.definition.id) {
-                    wire::PolicyCheckResult::Unknown
+                    wire::selfreg::PolicyCheckResult::Unknown
                 } else {
                     snapshot
                         .rsip
                         .settlement(&p.definition.id, &rsip_day(&context.logical_day))
                         .map(result)
-                        .unwrap_or(wire::PolicyCheckResult::Unknown)
+                        .unwrap_or(wire::selfreg::PolicyCheckResult::Unknown)
                 },
             });
         }
@@ -649,8 +664,8 @@ pub(super) fn history(
     store: &mut Store,
     snapshot: &Snapshot,
     request: (
-        Option<wire::ProtocolObjectId>,
-        Option<wire::SelfregEventId>,
+        Option<wire::selfreg::ProtocolObjectId>,
+        Option<wire::selfreg::SelfregEventId>,
         Option<NonZeroU32>,
     ),
     protocol: storage::HistoryProtocol,
@@ -740,12 +755,12 @@ pub(super) fn history(
             .map_err(internal)?
             .unwrap_or(Evidence::None);
         let source = match metadata.source {
-            SignalSource::User => wire::SelfregSignalSource::User,
-            SignalSource::Hotkey => wire::SelfregSignalSource::Hotkey,
-            SignalSource::Tray => wire::SelfregSignalSource::Tray,
-            SignalSource::Cli => wire::SelfregSignalSource::Cli,
-            SignalSource::Monitor => wire::SelfregSignalSource::Monitor,
-            SignalSource::External(_) => wire::SelfregSignalSource::External {
+            SignalSource::User => wire::selfreg::SelfregSignalSource::User,
+            SignalSource::Hotkey => wire::selfreg::SelfregSignalSource::Hotkey,
+            SignalSource::Tray => wire::selfreg::SelfregSignalSource::Tray,
+            SignalSource::Cli => wire::selfreg::SelfregSignalSource::Cli,
+            SignalSource::Monitor => wire::selfreg::SelfregSignalSource::Monitor,
+            SignalSource::External(_) => wire::selfreg::SelfregSignalSource::External {
                 source_id: row
                     .source_uuid
                     .as_ref()
@@ -754,14 +769,14 @@ pub(super) fn history(
                     .map_err(internal)?,
             },
         };
-        let event = wire::SelfregEventRecord {
-            id: wire::SelfregEventId(row.id.try_into().map_err(internal)?),
+        let event = wire::selfreg::SelfregEventRecord {
+            id: wire::selfreg::SelfregEventId(row.id.try_into().map_err(internal)?),
             object: object(metadata.object)?,
             kind: row.kind,
             at: metadata.at.get(),
             logical_day: context,
             configuration_version,
-            generation: wire::ChainGeneration(generation),
+            generation: wire::selfreg::ChainGeneration(generation),
             source,
             evidence: evidence(
                 store,
@@ -769,7 +784,7 @@ pub(super) fn history(
                 &evidence_value,
                 metadata.source,
             )?,
-            payload: wire::SelfregEventPayload {
+            payload: wire::selfreg::SelfregEventPayload {
                 version: storage::PAYLOAD_VERSION,
                 data: value,
             },
@@ -786,7 +801,7 @@ pub(super) fn history(
         events.push(event);
     }
     let next = more.then(|| events.last().map(|event| event.id)).flatten();
-    json(wire::SelfregHistoryResponse {
+    json(wire::selfreg::SelfregHistoryResponse {
         events,
         next,
         version: version(snapshot)?,
