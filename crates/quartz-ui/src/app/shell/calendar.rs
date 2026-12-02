@@ -197,7 +197,7 @@ impl AppShell {
                 cx.notify();
             }
             CalendarTarget::SettingsDeleteStart | CalendarTarget::SettingsDeleteEnd => {
-                self.settings_calendar = None;
+                self.settings_screen.settings_calendar = None;
                 cx.notify();
             }
         }

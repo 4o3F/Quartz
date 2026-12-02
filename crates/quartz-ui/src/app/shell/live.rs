@@ -330,7 +330,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         if self.formatter != formatter {
-            self.settings_selects.mark_dirty();
+            self.settings_screen.settings_selects.mark_dirty();
         }
         self.formatter = formatter;
         let previous_today = self.current_logical_today();
@@ -352,7 +352,8 @@ impl AppShell {
         }
         let recording = snapshot.recording;
         let stop_reason = snapshot.stop_reason;
-        self.settings
+        self.settings_screen
+            .settings
             .sync_browser_streams(&snapshot.browser_streams);
         if let Some(live) = &mut self.live {
             live.snapshot = snapshot;
@@ -374,10 +375,14 @@ impl AppShell {
                 live.indicator = Indicator::Hidden;
             }
         }
-        self.settings.sync_recording_state(recording, stop_reason);
+        self.settings_screen
+            .settings
+            .sync_recording_state(recording, stop_reason);
         if previous_today != new_today {
-            self.settings.on_logical_date_changed(new_today);
-            self.settings_calendar = None;
+            self.settings_screen
+                .settings
+                .on_logical_date_changed(new_today);
+            self.settings_screen.settings_calendar = None;
         }
         if follow {
             self.on_live_day_context_changed(None, cx);
@@ -394,12 +399,12 @@ impl AppShell {
     /// fresh data.
     pub(crate) fn prepare_hide(&mut self) {
         self.close_policy_panel();
-        self.selfreg_settings.close_dialog();
+        self.settings_screen.selfreg_settings.close_dialog();
         self.rules_screen.rule_editor_validate_task = None;
         self.rules_screen.rule_import_validate_task = None;
         self.rules_screen.unclassified_query_task = None;
         self.calendar = None;
-        self.settings_calendar = None;
+        self.settings_screen.settings_calendar = None;
         self.hover = None;
         self.pan = None;
         self.range_select = None;

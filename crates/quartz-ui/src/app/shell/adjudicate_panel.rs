@@ -271,7 +271,7 @@ impl AppShell {
         cx.notify();
     }
     pub(super) fn sync_adjudication(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selfreg_settings.values.is_some() && !self.selfreg_visible() {
+        if self.settings_screen.selfreg_settings.values.is_some() && !self.selfreg_visible() {
             self.adjudication = Adjudication::default();
             return;
         }

@@ -22,6 +22,7 @@ mod rules;
 mod rules_screen;
 mod selfreg;
 mod settings;
+mod settings_screen;
 mod side_panel;
 mod stat_grid;
 mod synced_input;
@@ -33,6 +34,7 @@ mod week;
 use std::{fmt, rc::Rc};
 
 use rules_screen::RulesScreen;
+use settings_screen::SettingsScreen;
 use synced_input::SyncedInput;
 
 use gpui_kit::{
@@ -296,11 +298,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     text_scale: LiveTextScale,
     /// Scroll position of the details panel, kept across beside and overlay placement.
     details_scroll: ScrollHandle,
-    settings_scroll: ScrollHandle,
-    settings_active_group: usize,
-    settings_scroll_target: Option<usize>,
-    settings_index_open: bool,
-    settings_backups_expanded: bool,
+    settings_screen: SettingsScreen,
     /// The placement the previous frame used, to notice when the panel starts to float.
     placement: PanelPlacement,
     /// Focus of the details panel, so `Esc` reaches it while it floats.
@@ -310,14 +308,9 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     rules_screen: RulesScreen,
     rules_focus: Focus,
     week: crate::model::WeekPage,
-    settings: crate::model::SettingsPage,
     selfreg: crate::model::selfreg::SelfRegPage,
     selfreg_view: selfreg::View,
     adjudication: adjudicate_panel::Adjudication,
-    selfreg_settings: crate::model::selfreg::settings::SelfregSettingsCard,
-    selfreg_inputs: settings::selfreg::SelfregInputs,
-    settings_selects: SyncedInput<settings::SettingsSelects>,
-    settings_calendar: Option<settings::SettingsCalendar>,
     annotation_editor: crate::model::AnnotationEditor,
     annotation_inputs: SyncedInput<annotation_editor::AnnotationInputs>,
     ranking: RankingKind,
@@ -383,25 +376,16 @@ impl AppShell {
             detail_generation: crate::link::DetailGeneration::default(),
             text_scale: init.text_scale,
             details_scroll: ScrollHandle::new(),
-            settings_scroll: ScrollHandle::new(),
-            settings_active_group: 0,
-            settings_scroll_target: None,
-            settings_index_open: false,
-            settings_backups_expanded: true,
+            settings_screen: SettingsScreen::new(),
             placement: PanelPlacement::Closed,
             panel_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
             rules_screen: RulesScreen::new(),
             rules_focus: cx.focus_handle(),
             week: crate::model::WeekPage::new(),
-            settings: crate::model::SettingsPage::new(),
             selfreg: Default::default(),
             selfreg_view: Default::default(),
             adjudication: Default::default(),
-            selfreg_settings: Default::default(),
-            selfreg_inputs: Default::default(),
-            settings_selects: Default::default(),
-            settings_calendar: None,
             annotation_editor: crate::model::AnnotationEditor::new(),
             annotation_inputs: Default::default(),
             ranking: RankingKind::default(),
@@ -492,7 +476,8 @@ impl AppShell {
     }
 
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        if self.page == Page::Settings && !self.selfreg_settings.can_close_dialog() {
+        if self.page == Page::Settings && !self.settings_screen.selfreg_settings.can_close_dialog()
+        {
             return;
         }
         if self.page == Page::SelfReg && self.selfreg_view.busy {
@@ -552,8 +537,8 @@ impl AppShell {
             self.pan = None;
             self.range_select = None;
             self.segment_menu = None;
-            self.settings_calendar = None;
-            self.settings_index_open = false;
+            self.settings_screen.settings_calendar = None;
+            self.settings_screen.settings_index_open = false;
             self.cancel_details(cx);
             self.annotation_editor.close_panel();
             if page == Page::Rules {
@@ -680,7 +665,7 @@ impl Render for AppShell {
             .flatten();
         let source_panel = self.page == Page::Settings
             && matches!(
-                self.selfreg_settings.dialog,
+                self.settings_screen.selfreg_settings.dialog,
                 crate::model::selfreg::settings::SourceDialog::Create(_)
             );
         let panel = if self.page == Page::Rules
@@ -737,14 +722,14 @@ impl Render for AppShell {
             .size_full()
             .track_focus(&self.root_focus)
             .on_any_mouse_down(cx.listener(|this, _, _, cx| {
-                if this.settings_index_open {
-                    this.settings_index_open = false;
+                if this.settings_screen.settings_index_open {
+                    this.settings_screen.settings_index_open = false;
                     cx.notify();
                 }
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && this.settings_index_open {
-                    this.settings_index_open = false;
+                if event.keystroke.key == "escape" && this.settings_screen.settings_index_open {
+                    this.settings_screen.settings_index_open = false;
                     cx.notify();
                     cx.stop_propagation();
                     return;
@@ -778,10 +763,10 @@ impl Render for AppShell {
                 if event.keystroke.key == "escape" {
                     if this.page == Page::Settings
                         && (!matches!(
-                            this.settings.retention_confirm(),
+                            this.settings_screen.settings.retention_confirm(),
                             crate::model::RetentionConfirm::None
                         ) || !matches!(
-                            this.settings.delete_confirm(),
+                            this.settings_screen.settings.delete_confirm(),
                             crate::model::DeleteRangeConfirm::None
                         ))
                     {
@@ -799,7 +784,7 @@ impl Render for AppShell {
                         cx.stop_propagation();
                         return;
                     }
-                    if this.settings_calendar.take().is_some() {
+                    if this.settings_screen.settings_calendar.take().is_some() {
                         cx.notify();
                         cx.stop_propagation();
                         return;

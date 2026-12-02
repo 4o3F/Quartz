@@ -178,7 +178,7 @@ impl<F> AppShell<F> {
             .filter(|page| *page != Page::SelfReg || self.selfreg_visible())
     }
     pub(super) fn selfreg_visible(&self) -> bool {
-        self.selfreg_settings.enabled()
+        self.settings_screen.selfreg_settings.enabled()
     }
     pub(super) fn selfreg_write_ready(&self) -> bool {
         self.selfreg_visible()
@@ -214,8 +214,9 @@ impl<F> AppShell<F> {
         self.close_review_state();
         self.adjudication.intent = None;
         self.selfreg.conflicted = false;
-        self.selfreg_settings.source_version = wire::selfreg::SelfregVersion::default();
-        self.selfreg_settings.conflicted = false;
+        self.settings_screen.selfreg_settings.source_version =
+            wire::selfreg::SelfregVersion::default();
+        self.settings_screen.selfreg_settings.conflicted = false;
         true
     }
     pub(super) fn close_policy_panel(&mut self) {
@@ -589,7 +590,7 @@ impl AppShell {
         if instance_changed
             || (self.page == Page::Settings
                 && self.selfreg.snapshot.as_ref().is_some_and(|snapshot| {
-                    snapshot.version > self.selfreg_settings.source_version
+                    snapshot.version > self.settings_screen.selfreg_settings.source_version
                 }))
         {
             self.load_selfreg_data(cx);

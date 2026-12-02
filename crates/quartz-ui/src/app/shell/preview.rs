@@ -422,15 +422,15 @@ impl AppShell {
                     first_day_of_week,
                     wire::settings::AutostartEnabled::Disabled,
                 );
-                let effect =
-                    self.settings
-                        .change_general(crate::model::GeneralSettingChange::Autostart(
-                            wire::settings::AutostartEnabled::Enabled,
-                        ));
+                let effect = self.settings_screen.settings.change_general(
+                    crate::model::GeneralSettingChange::Autostart(
+                        wire::settings::AutostartEnabled::Enabled,
+                    ),
+                );
                 if state == PreviewState::SettingsItemFailed
                     && let crate::model::SettingsEffect::SaveSettings { generation, .. } = effect
                 {
-                    self.settings.apply_saved(
+                    self.settings_screen.settings.apply_saved(
                         generation,
                         Err(LoadDataError::from(crate::link::RequestCoreError::Call {
                             source: quartz_pipe::CallCoreError::Protocol {
@@ -447,6 +447,7 @@ impl AppShell {
                     wire::settings::AutostartEnabled::Enabled,
                 );
                 let _ = self
+                    .settings_screen
                     .settings
                     .select_title_retention(wire::settings::TitleRetention::Days90);
                 settings_section = SettingsPreviewSection::Recording;
@@ -463,10 +464,11 @@ impl AppShell {
                 );
                 settings_section = SettingsPreviewSection::Selfreg;
                 if state == PreviewState::SettingsHotkeyRecording {
-                    self.selfreg_settings.capture = Some(wire::settings::HotkeyAction::Start);
+                    self.settings_screen.selfreg_settings.capture =
+                        Some(wire::settings::HotkeyAction::Start);
                 }
                 if state == PreviewState::SettingsHotkeyFailed
-                    && let Some(values) = &mut self.selfreg_settings.values
+                    && let Some(values) = &mut self.settings_screen.selfreg_settings.values
                     && let Some(binding) = values.hotkeys.immediate
                 {
                     values
@@ -482,9 +484,9 @@ impl AppShell {
                     self.configure_source_draft_preview(window, cx);
                 }
                 if state == PreviewState::SettingsSourceSecret
-                    && let Some(source) = self.selfreg_settings.sources.first()
+                    && let Some(source) = self.settings_screen.selfreg_settings.sources.first()
                 {
-                    self.selfreg_settings.dialog =
+                    self.settings_screen.selfreg_settings.dialog =
                         crate::model::selfreg::settings::SourceDialog::Secret {
                             source: source.id.clone(),
                             secret: wire::selfreg::OneTimeSourceSecret(
@@ -494,7 +496,7 @@ impl AppShell {
                 }
             }
             PreviewState::SettingsLoadFailed => {
-                self.settings = fixture_settings_load_failed();
+                self.settings_screen.settings = fixture_settings_load_failed();
             }
             PreviewState::Settings => {
                 self.configure_settings_preview(
@@ -516,9 +518,11 @@ impl AppShell {
                     first_day_of_week,
                     wire::settings::AutostartEnabled::Enabled,
                 );
-                self.settings
+                self.settings_screen
+                    .settings
                     .set_delete_start(jiff::civil::date(2026, 11, 10), today);
-                self.settings
+                self.settings_screen
+                    .settings
                     .set_delete_end(jiff::civil::date(2026, 11, 14), today);
                 settings_section = SettingsPreviewSection::Data;
             }
@@ -530,9 +534,13 @@ impl AppShell {
                 );
                 let delete_start = jiff::civil::date(2026, 11, 10);
                 let delete_end = jiff::civil::date(2026, 11, 14);
-                self.settings.set_delete_start(delete_start, today);
-                self.settings.set_delete_end(delete_end, today);
-                self.settings.request_delete_range(today);
+                self.settings_screen
+                    .settings
+                    .set_delete_start(delete_start, today);
+                self.settings_screen
+                    .settings
+                    .set_delete_end(delete_end, today);
+                self.settings_screen.settings.request_delete_range(today);
                 settings_section = SettingsPreviewSection::Data;
             }
             PreviewState::SettingsBrowser => {
@@ -568,7 +576,7 @@ impl AppShell {
         self.configure_focus_preview(state, window, cx);
         self.configure_policy_preview(state, window, cx);
 
-        self.settings_active_group = match settings_section {
+        self.settings_screen.settings_active_group = match settings_section {
             SettingsPreviewSection::All => 0,
             SettingsPreviewSection::Recording => 1,
             SettingsPreviewSection::Selfreg => 2,
@@ -576,9 +584,9 @@ impl AppShell {
             SettingsPreviewSection::Browser => 4,
             SettingsPreviewSection::About => 5,
         };
-        self.settings_scroll_target = match settings_section {
+        self.settings_screen.settings_scroll_target = match settings_section {
             SettingsPreviewSection::All | SettingsPreviewSection::Recording => None,
-            _ => Some(self.settings_active_group),
+            _ => Some(self.settings_screen.settings_active_group),
         };
         self.preview = Some(PreviewDay {
             rules_conflict: state == PreviewState::RulesConflict,
@@ -1017,7 +1025,7 @@ impl AppShell {
 
     fn configure_selfreg_preview(&mut self) {
         if let Some(settings) = fixture_selfreg_settings(self.formatter) {
-            self.selfreg_settings = settings;
+            self.settings_screen.selfreg_settings = settings;
         }
         self.selfreg.snapshot = fixture_selfreg_snapshot().ok();
     }
@@ -1028,7 +1036,9 @@ impl AppShell {
         first_day_of_week: wire::state::Weekday,
         autostart: wire::settings::AutostartEnabled,
     ) {
-        let crate::model::SettingsEffect::LoadSettings { generation } = self.settings.open() else {
+        let crate::model::SettingsEffect::LoadSettings { generation } =
+            self.settings_screen.settings.open()
+        else {
             unreachable!("opening SettingsPage emits LoadSettings");
         };
         let ui_language = if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
@@ -1055,7 +1065,7 @@ impl AppShell {
                 first_day_of_week,
             }),
         };
-        self.settings.apply_loaded(
+        self.settings_screen.settings.apply_loaded(
             generation,
             Ok(wire::settings::SettingsResponse {
                 selfreg: None,
@@ -1067,29 +1077,32 @@ impl AppShell {
         );
         let crate::model::SettingsEffect::LoadDataInfo {
             generation: data_gen,
-        } = self.settings.load_data_info()
+        } = self.settings_screen.settings.load_data_info()
         else {
             unreachable!("load_data_info emits LoadDataInfo");
         };
-        self.settings
+        self.settings_screen
+            .settings
             .apply_data_info_loaded(data_gen, Ok(fixture_data_info_response()));
         let crate::model::SettingsEffect::LoadCoreStatus {
             generation: status_gen,
-        } = self.settings.load_core_status()
+        } = self.settings_screen.settings.load_core_status()
         else {
             unreachable!("load_core_status emits LoadCoreStatus");
         };
-        self.settings
+        self.settings_screen
+            .settings
             .apply_core_status_loaded(status_gen, Ok(fixture_core_status_response()));
         let crate::model::SettingsEffect::LoadBrowserHosts {
             generation: browser_gen,
-        } = self.settings.load_browser_hosts()
+        } = self.settings_screen.settings.load_browser_hosts()
         else {
             unreachable!("load_browser_hosts emits LoadBrowserHosts");
         };
-        self.settings
+        self.settings_screen
+            .settings
             .apply_browser_hosts_loaded(browser_gen, Ok(fixture_browser_hosts_response()));
-        self.settings_selects.mark_dirty();
+        self.settings_screen.settings_selects.mark_dirty();
     }
 
     fn configure_today_annotations_preview(&mut self, open_create_error: bool) {

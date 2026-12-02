@@ -1,4 +1,4 @@
-use super::super::{AppShell, side_panel::ActiveSidePanel};
+use super::super::{AppShell, settings_screen::SettingsScreen, side_panel::ActiveSidePanel};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -40,18 +40,100 @@ pub(in crate::app::shell) struct SelfregInputs {
     settings_generation: u64,
     data_generation: u64,
 }
+impl SettingsScreen {
+    fn observe_selfreg_snapshot(&mut self, snapshot: &wire::selfreg::SelfregSnapshot) {
+        if let Some(values) = &mut self.selfreg_settings.values {
+            values.hotkey_status = snapshot.hotkey_status.clone();
+            values.enabled = snapshot.enabled.into();
+        }
+        if !snapshot.enabled {
+            self.selfreg_settings.source_version = wire::selfreg::SelfregVersion::default();
+            self.selfreg_settings.conflicted = false;
+            self.selfreg_settings.force_close_dialog();
+            self.selfreg_inputs.name = None;
+            self.selfreg_inputs.rate = None;
+            self.selfreg_settings.capture = None;
+            self.selfreg_settings.sources.clear();
+            self.selfreg_inputs.data_generation =
+                self.selfreg_inputs.data_generation.wrapping_add(1);
+            self.selfreg_settings.sources_loading = false;
+        }
+    }
+
+    pub(in crate::app::shell) fn close_source_dialog(&mut self) -> bool {
+        if !self.selfreg_settings.can_close_dialog() {
+            return false;
+        }
+        self.selfreg_settings.close_dialog();
+        self.selfreg_inputs.name = None;
+        self.selfreg_inputs.rate = None;
+        true
+    }
+
+    fn apply_selfreg_catalogs(
+        &mut self,
+        chains: &wire::selfreg::FocusChainsResponse,
+        policies: wire::selfreg::PolicyLibraryResponse,
+        sources: wire::selfreg::SignalSourcesListResponse,
+        formatter: crate::format::Formatter,
+    ) {
+        self.selfreg_settings.chains = chains
+            .chains
+            .iter()
+            .filter_map(|s| match &s.definition {
+                wire::selfreg::FocusDefinitionView::Chain { definition } if !s.archived => {
+                    Some((definition.id.clone(), definition.name.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        self.selfreg_settings.objects = chains
+            .chains
+            .iter()
+            .filter(|s| !s.archived)
+            .map(|s| match &s.definition {
+                wire::selfreg::FocusDefinitionView::Chain { definition } => {
+                    (definition.id.clone(), definition.name.clone())
+                }
+                wire::selfreg::FocusDefinitionView::Reservation { definition } => (
+                    definition.id.clone(),
+                    format!(
+                        "{} · {}",
+                        formatter.text(Msg::SelfregReserve),
+                        definition.id
+                    ),
+                ),
+            })
+            .chain(
+                policies
+                    .policies
+                    .into_iter()
+                    .filter(|p| !p.archived)
+                    .map(|p| (p.definition.id, p.definition.name)),
+            )
+            .collect();
+        if sources.version >= self.selfreg_settings.source_version {
+            self.selfreg_settings.source_version = sources.version;
+            self.selfreg_settings.sources = sources.sources;
+        }
+    }
+}
+
 impl AppShell {
     pub(in crate::app::shell) fn load_selfreg_settings(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
-        self.selfreg_inputs.settings_generation =
-            self.selfreg_inputs.settings_generation.wrapping_add(1);
-        let generation = self.selfreg_inputs.settings_generation;
+        self.settings_screen.selfreg_inputs.settings_generation = self
+            .settings_screen
+            .selfreg_inputs
+            .settings_generation
+            .wrapping_add(1);
+        let generation = self.settings_screen.selfreg_inputs.settings_generation;
         cx.spawn(async move |this, cx| {
             let result = link.get_settings().await;
             let _ = this.update(cx, |this, cx| {
-                if generation != this.selfreg_inputs.settings_generation {
+                if generation != this.settings_screen.selfreg_inputs.settings_generation {
                     return;
                 }
                 match result {
@@ -59,8 +141,8 @@ impl AppShell {
                         this.accept_selfreg_settings(response.selfreg.unwrap_or_default(), cx)
                     }
                     Err(error) => {
-                        this.selfreg_settings.loading = false;
-                        this.selfreg_settings.error = Some(error);
+                        this.settings_screen.selfreg_settings.loading = false;
+                        this.settings_screen.selfreg_settings.error = Some(error);
                     }
                 }
                 cx.notify();
@@ -74,7 +156,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let enabled = bool::from(values.enabled);
-        self.selfreg_settings.apply_settings(values);
+        self.settings_screen.selfreg_settings.apply_settings(values);
         self.on_selfreg_snapshot(cx);
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
@@ -87,7 +169,7 @@ impl AppShell {
             };
             if let Err(error) = result {
                 let _ = this.update(cx, |this, cx| {
-                    this.selfreg_settings.error = Some(error);
+                    this.settings_screen.selfreg_settings.error = Some(error);
                     cx.notify();
                 });
             }
@@ -96,9 +178,12 @@ impl AppShell {
         if enabled {
             self.load_selfreg_data(cx);
         } else {
-            self.selfreg_inputs.data_generation =
-                self.selfreg_inputs.data_generation.wrapping_add(1);
-            self.selfreg_settings.sources_loading = false;
+            self.settings_screen.selfreg_inputs.data_generation = self
+                .settings_screen
+                .selfreg_inputs
+                .data_generation
+                .wrapping_add(1);
+            self.settings_screen.selfreg_settings.sources_loading = false;
         }
     }
     fn save_selfreg_settings(
@@ -106,25 +191,28 @@ impl AppShell {
         request: wire::settings::SettingsSetRequest,
         cx: &mut Context<Self>,
     ) {
-        if self.selfreg_settings.saving {
+        if self.settings_screen.selfreg_settings.saving {
             return;
         }
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
-        self.selfreg_settings.saving = true;
-        self.selfreg_settings.error = None;
-        self.selfreg_settings.conflicted = false;
-        self.selfreg_inputs.settings_generation =
-            self.selfreg_inputs.settings_generation.wrapping_add(1);
-        let generation = self.selfreg_inputs.settings_generation;
+        self.settings_screen.selfreg_settings.saving = true;
+        self.settings_screen.selfreg_settings.error = None;
+        self.settings_screen.selfreg_settings.conflicted = false;
+        self.settings_screen.selfreg_inputs.settings_generation = self
+            .settings_screen
+            .selfreg_inputs
+            .settings_generation
+            .wrapping_add(1);
+        let generation = self.settings_screen.selfreg_inputs.settings_generation;
         cx.spawn(async move |this, cx| {
             let result = link.set_settings(request).await;
             let _ = this.update(cx, |this, cx| {
-                if generation != this.selfreg_inputs.settings_generation {
+                if generation != this.settings_screen.selfreg_inputs.settings_generation {
                     return;
                 }
-                this.selfreg_settings.saving = false;
+                this.settings_screen.selfreg_settings.saving = false;
                 match result {
                     Ok(response) => {
                         this.accept_selfreg_settings(response.selfreg.unwrap_or_default(), cx)
@@ -142,74 +230,43 @@ impl AppShell {
         cx.notify();
     }
     pub(in crate::app::shell) fn load_selfreg_data(&mut self, cx: &mut Context<Self>) {
-        if !self.selfreg_settings.enabled() {
+        if !self.settings_screen.selfreg_settings.enabled() {
             return;
         }
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
-        self.selfreg_inputs.data_generation = self.selfreg_inputs.data_generation.wrapping_add(1);
-        let generation = self.selfreg_inputs.data_generation;
-        self.selfreg_settings.sources_loading = true;
+        self.settings_screen.selfreg_inputs.data_generation = self
+            .settings_screen
+            .selfreg_inputs
+            .data_generation
+            .wrapping_add(1);
+        let generation = self.settings_screen.selfreg_inputs.data_generation;
+        self.settings_screen.selfreg_settings.sources_loading = true;
         self.selfreg.loading = true;
         cx.spawn(async move |this, cx| {
             let result = load_catalogs(&link).await;
             let _ = this.update(cx, |this, cx| {
-                if generation != this.selfreg_inputs.data_generation
-                    || !this.selfreg_settings.enabled()
+                if generation != this.settings_screen.selfreg_inputs.data_generation
+                    || !this.settings_screen.selfreg_settings.enabled()
                 {
                     return;
                 }
-                this.selfreg_settings.sources_loading = false;
+                this.settings_screen.selfreg_settings.sources_loading = false;
                 match result {
                     Ok((chains, policies, sources)) => {
-                        this.selfreg_settings.chains = chains
-                            .chains
-                            .iter()
-                            .filter_map(|s| match &s.definition {
-                                wire::selfreg::FocusDefinitionView::Chain { definition }
-                                    if !s.archived =>
-                                {
-                                    Some((definition.id.clone(), definition.name.clone()))
-                                }
-                                _ => None,
-                            })
-                            .collect();
-                        this.selfreg_settings.objects = chains
-                            .chains
-                            .iter()
-                            .filter(|s| !s.archived)
-                            .map(|s| match &s.definition {
-                                wire::selfreg::FocusDefinitionView::Chain { definition } => {
-                                    (definition.id.clone(), definition.name.clone())
-                                }
-                                wire::selfreg::FocusDefinitionView::Reservation { definition } => (
-                                    definition.id.clone(),
-                                    format!(
-                                        "{} · {}",
-                                        this.formatter.text(Msg::SelfregReserve),
-                                        definition.id
-                                    ),
-                                ),
-                            })
-                            .chain(
-                                policies
-                                    .policies
-                                    .into_iter()
-                                    .filter(|p| !p.archived)
-                                    .map(|p| (p.definition.id, p.definition.name)),
-                            )
-                            .collect();
-                        if sources.version >= this.selfreg_settings.source_version {
-                            this.selfreg_settings.source_version = sources.version;
-                            this.selfreg_settings.sources = sources.sources;
-                        }
+                        this.settings_screen.apply_selfreg_catalogs(
+                            &chains,
+                            policies,
+                            sources,
+                            this.formatter,
+                        );
                         this.selfreg.apply_chains(chains);
                     }
                     Err(error) => {
                         this.selfreg.loading = false;
                         this.selfreg.error = Some(error.code());
-                        this.selfreg_settings.error = Some(error);
+                        this.settings_screen.selfreg_settings.error = Some(error);
                     }
                 }
                 cx.notify();
@@ -227,22 +284,7 @@ impl AppShell {
         }) {
             return;
         }
-        if let Some(values) = &mut self.selfreg_settings.values {
-            values.hotkey_status = snapshot.hotkey_status.clone();
-            values.enabled = snapshot.enabled.into();
-        }
-        if !snapshot.enabled {
-            self.selfreg_settings.source_version = wire::selfreg::SelfregVersion::default();
-            self.selfreg_settings.conflicted = false;
-            self.selfreg_settings.force_close_dialog();
-            self.selfreg_inputs.name = None;
-            self.selfreg_inputs.rate = None;
-            self.selfreg_settings.capture = None;
-            self.selfreg_settings.sources.clear();
-            self.selfreg_inputs.data_generation =
-                self.selfreg_inputs.data_generation.wrapping_add(1);
-            self.selfreg_settings.sources_loading = false;
-        }
+        self.settings_screen.observe_selfreg_snapshot(&snapshot);
         self.observe_toast_feedback(snapshot.toast_feedback);
         self.selfreg.apply_snapshot(snapshot);
         self.on_selfreg_snapshot(cx);
@@ -259,7 +301,7 @@ impl AppShell {
         cx.notify();
     }
     fn selfreg_settings_write_error(&mut self, error: LoadDataError, cx: &mut Context<Self>) {
-        if self.selfreg_settings.enabled()
+        if self.settings_screen.selfreg_settings.enabled()
             && matches!(
                 error.code(),
                 LoadDataErrorCode::Protocol(
@@ -267,10 +309,10 @@ impl AppShell {
                 )
             )
         {
-            self.selfreg_settings.conflicted = true;
+            self.settings_screen.selfreg_settings.conflicted = true;
             self.load_selfreg_data(cx);
         }
-        self.selfreg_settings.error = Some(error);
+        self.settings_screen.selfreg_settings.error = Some(error);
     }
     pub(in crate::app::shell) fn handle_selfreg_key(
         &mut self,
@@ -279,11 +321,11 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.page != super::super::Page::Settings {
-            self.selfreg_settings.capture = None;
+            self.settings_screen.selfreg_settings.capture = None;
         }
-        if let Some(action) = self.selfreg_settings.capture {
+        if let Some(action) = self.settings_screen.selfreg_settings.capture {
             if event.keystroke.key == "escape" {
-                self.selfreg_settings.capture = None;
+                self.settings_screen.selfreg_settings.capture = None;
                 cx.notify();
                 return true;
             }
@@ -293,7 +335,7 @@ impl AppShell {
                 | (u8::from(m.shift) * 4)
                 | (u8::from(m.platform) * 8);
             if let Some(binding) = capture_binding(&event.keystroke.key, modifiers) {
-                self.selfreg_settings.capture = None;
+                self.settings_screen.selfreg_settings.capture = None;
                 self.save_selfreg_settings(
                     SelfregSettingsCard::binding_update(action, Some(binding)),
                     cx,
@@ -302,9 +344,15 @@ impl AppShell {
             return true;
         }
         if event.keystroke.key == "escape"
-            && !matches!(self.selfreg_settings.dialog, SourceDialog::Closed)
+            && !matches!(
+                self.settings_screen.selfreg_settings.dialog,
+                SourceDialog::Closed
+            )
         {
-            if matches!(self.selfreg_settings.dialog, SourceDialog::Create(_)) {
+            if matches!(
+                self.settings_screen.selfreg_settings.dialog,
+                SourceDialog::Create(_)
+            ) {
                 self.handle_side_panel_escape(ActiveSidePanel::SignalSourceCreate, window, cx);
             } else {
                 self.close_source_dialog(cx);
@@ -318,13 +366,13 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.selfreg_settings.open_create();
+        self.settings_screen.selfreg_settings.open_create();
         let name = cx.new(|cx| {
             InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregSourceName))
         });
         cx.subscribe(&name, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                if let SourceDialog::Create(d) = &mut this.selfreg_settings.dialog {
+                if let SourceDialog::Create(d) = &mut this.settings_screen.selfreg_settings.dialog {
                     d.name = input.read(cx).value().to_string();
                 }
                 cx.notify();
@@ -335,7 +383,7 @@ impl AppShell {
         rate.update(cx, |state, cx| state.set_value("60", window, cx));
         cx.subscribe(&rate, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                if let SourceDialog::Create(d) = &mut this.selfreg_settings.dialog {
+                if let SourceDialog::Create(d) = &mut this.settings_screen.selfreg_settings.dialog {
                     d.rate = input.read(cx).value().to_string();
                 }
                 cx.notify();
@@ -343,8 +391,8 @@ impl AppShell {
         })
         .detach();
         window.focus(&name.read(cx).focus_handle(cx), cx);
-        self.selfreg_inputs.name = Some(name);
-        self.selfreg_inputs.rate = Some(rate);
+        self.settings_screen.selfreg_inputs.name = Some(name);
+        self.settings_screen.selfreg_inputs.rate = Some(rate);
         cx.notify();
     }
     #[cfg(feature = "preview")]
@@ -354,13 +402,13 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let name = self.formatter.text(Msg::SampleFocusPhoneSource);
-        if let Some(input) = &self.selfreg_inputs.name {
+        if let Some(input) = &self.settings_screen.selfreg_inputs.name {
             input.update(cx, |input, cx| input.set_value(name.clone(), window, cx));
         }
-        if let Some(input) = &self.selfreg_inputs.rate {
+        if let Some(input) = &self.settings_screen.selfreg_inputs.rate {
             input.update(cx, |input, cx| input.set_value("6", window, cx));
         }
-        if let SourceDialog::Create(draft) = &mut self.selfreg_settings.dialog {
+        if let SourceDialog::Create(draft) = &mut self.settings_screen.selfreg_settings.dialog {
             draft.name = name;
             draft.rate = "6".into();
             draft.kinds = vec![
@@ -369,6 +417,7 @@ impl AppShell {
                 wire::selfreg::ExternalSignalKind::Report,
             ];
             draft.objects = self
+                .settings_screen
                 .selfreg_settings
                 .objects
                 .iter()
@@ -378,37 +427,37 @@ impl AppShell {
         }
     }
     pub(in crate::app::shell) fn close_source_dialog(&mut self, cx: &mut Context<Self>) {
-        if !self.selfreg_settings.can_close_dialog() {
+        if !self.settings_screen.close_source_dialog() {
             return;
         }
-        self.selfreg_settings.close_dialog();
-        self.selfreg_inputs.name = None;
-        self.selfreg_inputs.rate = None;
         cx.notify();
     }
     fn create_source(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg_settings.saving {
+        if self.settings_screen.selfreg_settings.saving {
             return;
         }
         let Some(uuid) = request_uuid() else {
             return;
         };
-        let Some(request) = self.selfreg_settings.create_request(uuid) else {
+        let Some(request) = self.settings_screen.selfreg_settings.create_request(uuid) else {
             return;
         };
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
-        let epoch = self.selfreg_settings.epoch();
-        self.selfreg_settings.saving = true;
-        self.selfreg_settings.error = None;
-        self.selfreg_settings.conflicted = false;
+        let epoch = self.settings_screen.selfreg_settings.epoch();
+        self.settings_screen.selfreg_settings.saving = true;
+        self.settings_screen.selfreg_settings.error = None;
+        self.settings_screen.selfreg_settings.conflicted = false;
         cx.spawn(async move |this, cx| {
             let result = link.signal_sources_create(request).await;
             let _ = this.update(cx, |this, cx| {
-                this.selfreg_settings.saving = false;
+                this.settings_screen.selfreg_settings.saving = false;
                 match result {
-                    Ok(response) => this.selfreg_settings.apply_secret(response, epoch),
+                    Ok(response) => this
+                        .settings_screen
+                        .selfreg_settings
+                        .apply_secret(response, epoch),
                     Err(error) => this.selfreg_settings_write_error(error, cx),
                 }
                 cx.notify();
@@ -418,14 +467,17 @@ impl AppShell {
         cx.notify();
     }
     fn confirm_source_action(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg_settings.saving {
+        if self.settings_screen.selfreg_settings.saving {
             return;
         }
-        let SourceDialog::Confirm { source, action } = &self.selfreg_settings.dialog else {
+        let SourceDialog::Confirm { source, action } =
+            &self.settings_screen.selfreg_settings.dialog
+        else {
             return;
         };
         let action = *action;
         let Some(source) = self
+            .settings_screen
             .selfreg_settings
             .sources
             .iter()
@@ -440,11 +492,11 @@ impl AppShell {
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
-        let version = self.selfreg_settings.source_version;
-        let epoch = self.selfreg_settings.epoch();
-        self.selfreg_settings.saving = true;
-        self.selfreg_settings.error = None;
-        self.selfreg_settings.conflicted = false;
+        let version = self.settings_screen.selfreg_settings.source_version;
+        let epoch = self.settings_screen.selfreg_settings.epoch();
+        self.settings_screen.selfreg_settings.saving = true;
+        self.settings_screen.selfreg_settings.error = None;
+        self.settings_screen.selfreg_settings.conflicted = false;
         cx.spawn(async move |this, cx| {
             let result = match action {
                 SourceAction::Rotate => link
@@ -480,22 +532,30 @@ impl AppShell {
                     .map(|r| SourceResult::Deleted(source.id, r)),
             };
             let _ = this.update(cx, |this, cx| {
-                this.selfreg_settings.saving = false;
+                this.settings_screen.selfreg_settings.saving = false;
                 match result {
-                    Ok(SourceResult::Secret(response)) => {
-                        this.selfreg_settings.apply_secret(response, epoch)
-                    }
+                    Ok(SourceResult::Secret(response)) => this
+                        .settings_screen
+                        .selfreg_settings
+                        .apply_secret(response, epoch),
                     Ok(SourceResult::Updated(response)) => {
-                        this.selfreg_settings.source_version = response.receipt.state_version;
-                        this.selfreg_settings.upsert(response.source);
-                        if this.selfreg_settings.epoch() == epoch {
+                        this.settings_screen.selfreg_settings.source_version =
+                            response.receipt.state_version;
+                        this.settings_screen
+                            .selfreg_settings
+                            .upsert(response.source);
+                        if this.settings_screen.selfreg_settings.epoch() == epoch {
                             this.close_source_dialog(cx);
                         }
                     }
                     Ok(SourceResult::Deleted(id, receipt)) => {
-                        this.selfreg_settings.source_version = receipt.state_version;
-                        this.selfreg_settings.sources.retain(|s| s.id != id);
-                        if this.selfreg_settings.epoch() == epoch {
+                        this.settings_screen.selfreg_settings.source_version =
+                            receipt.state_version;
+                        this.settings_screen
+                            .selfreg_settings
+                            .sources
+                            .retain(|s| s.id != id);
+                        if this.settings_screen.selfreg_settings.epoch() == epoch {
                             this.close_source_dialog(cx);
                         }
                     }
@@ -513,8 +573,9 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let space = &ui.metrics.space;
-        let busy = self.selfreg_settings.saving || self.selfreg_settings.loading;
-        let enabled = self.selfreg_settings.enabled();
+        let busy = self.settings_screen.selfreg_settings.saving
+            || self.settings_screen.selfreg_settings.loading;
+        let enabled = self.settings_screen.selfreg_settings.enabled();
         let state = if busy || !enabled {
             ControlState::Disabled
         } else {
@@ -544,7 +605,7 @@ impl AppShell {
                         ToggleOptions {
                             on: enabled,
                             label: Some(&label),
-                            busy: self.selfreg_settings.saving,
+                            busy: self.settings_screen.selfreg_settings.saving,
                             state: if busy {
                                 ControlState::Disabled
                             } else {
@@ -555,7 +616,7 @@ impl AppShell {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.save_selfreg_settings(
                             SelfregSettingsCard::enabled_update(
-                                (!this.selfreg_settings.enabled()).into(),
+                                (!this.settings_screen.selfreg_settings.enabled()).into(),
                             ),
                             cx,
                         );
@@ -568,12 +629,13 @@ impl AppShell {
             .w_full()
             .gap(ui.metrics.rhythm.card_inner_gap)
             .child(enable);
-        if let Some(values) = &self.selfreg_settings.values {
+        if let Some(values) = &self.settings_screen.selfreg_settings.values {
             let chain = values
                 .hotkey_chain
                 .as_ref()
                 .and_then(|id| {
-                    self.selfreg_settings
+                    self.settings_screen
+                        .selfreg_settings
                         .chains
                         .iter()
                         .find(|(candidate, _)| candidate == id)
@@ -596,16 +658,17 @@ impl AppShell {
                         },
                         ui.select("selfreg-chain", Density::Standard, &chain, state)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if this.selfreg_settings.enabled() && !this.selfreg_settings.saving
+                                if this.settings_screen.selfreg_settings.enabled()
+                                    && !this.settings_screen.selfreg_settings.saving
                                 {
-                                    this.selfreg_inputs.choosing_chain =
-                                        !this.selfreg_inputs.choosing_chain;
+                                    this.settings_screen.selfreg_inputs.choosing_chain =
+                                        !this.settings_screen.selfreg_inputs.choosing_chain;
                                     cx.notify();
                                 }
                             })),
                     ),
                 );
-            if self.selfreg_inputs.choosing_chain && enabled {
+            if self.settings_screen.selfreg_inputs.choosing_chain && enabled {
                 let mut choices = ui.menu().child(
                     ui.button(
                         "selfreg-chain-none",
@@ -613,11 +676,17 @@ impl AppShell {
                         ButtonContent::Label(self.formatter.text(Msg::SelfregNoChain)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.selfreg_inputs.choosing_chain = false;
+                        this.settings_screen.selfreg_inputs.choosing_chain = false;
                         this.save_selfreg_settings(SelfregSettingsCard::chain_update(None), cx);
                     })),
                 );
-                for (index, (id, name)) in self.selfreg_settings.chains.iter().enumerate() {
+                for (index, (id, name)) in self
+                    .settings_screen
+                    .selfreg_settings
+                    .chains
+                    .iter()
+                    .enumerate()
+                {
                     let id = id.clone();
                     choices = choices.child(
                         ui.button(
@@ -626,7 +695,7 @@ impl AppShell {
                             ButtonContent::Label(name.clone()),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.selfreg_inputs.choosing_chain = false;
+                            this.settings_screen.selfreg_inputs.choosing_chain = false;
                             this.save_selfreg_settings(
                                 SelfregSettingsCard::chain_update(Some(id.clone())),
                                 cx,
@@ -637,9 +706,10 @@ impl AppShell {
                 hotkeys = hotkeys.child(choices);
             }
             for (index, action) in wire::settings::HotkeyAction::ALL.into_iter().enumerate() {
-                let captured = self.selfreg_settings.capture == Some(action);
+                let captured = self.settings_screen.selfreg_settings.capture == Some(action);
                 let binding = values.hotkeys.binding(action);
                 let failed = self
+                    .settings_screen
                     .selfreg_settings
                     .conflicts()
                     .any(|conflict| conflict.action == action);
@@ -685,8 +755,10 @@ impl AppShell {
                             state,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.selfreg_settings.enabled() && !this.selfreg_settings.saving {
-                                this.selfreg_settings.capture = Some(action);
+                            if this.settings_screen.selfreg_settings.enabled()
+                                && !this.settings_screen.selfreg_settings.saving
+                            {
+                                this.settings_screen.selfreg_settings.capture = Some(action);
                                 cx.notify();
                             }
                         })),
@@ -702,8 +774,8 @@ impl AppShell {
                             )
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
-                                    if this.selfreg_settings.enabled()
-                                        && !this.selfreg_settings.saving
+                                    if this.settings_screen.selfreg_settings.enabled()
+                                        && !this.settings_screen.selfreg_settings.saving
                                     {
                                         this.save_selfreg_settings(
                                             SelfregSettingsCard::binding_update(action, None),
@@ -734,10 +806,10 @@ impl AppShell {
             }
             card = card.child(hotkeys);
         }
-        if self.selfreg_settings.conflicted {
+        if self.settings_screen.selfreg_settings.conflicted {
             card = card.child(self.formatter.text(Msg::SelfregStale));
         }
-        if let Some(error) = &self.selfreg_settings.error {
+        if let Some(error) = &self.settings_screen.selfreg_settings.error {
             card = card
                 .child(self.render_inline_error(ui, Msg::SelfregFailed, error))
                 .child(
@@ -771,14 +843,19 @@ impl AppShell {
                             self.formatter.text(Msg::SelfregSourceAdd),
                         ),
                         crate::app::widgets::ButtonStyle::Standard,
-                        if matches!(self.selfreg_settings.dialog, SourceDialog::Create(_)) {
+                        if matches!(
+                            self.settings_screen.selfreg_settings.dialog,
+                            SourceDialog::Create(_)
+                        ) {
                             ControlState::Disabled
                         } else {
                             state
                         },
                     )
                     .on_click(cx.listener(|this, _, window, cx| {
-                        if this.selfreg_settings.enabled() && !this.selfreg_settings.saving {
+                        if this.settings_screen.selfreg_settings.enabled()
+                            && !this.settings_screen.selfreg_settings.saving
+                        {
                             this.open_source_dialog(window, cx);
                         }
                     })),
@@ -786,12 +863,12 @@ impl AppShell {
             );
         if !enabled {
             sources = sources.child(self.formatter.text(Msg::SelfregSourcesDisabled));
-        } else if self.selfreg_settings.sources_loading {
+        } else if self.settings_screen.selfreg_settings.sources_loading {
             sources = sources.child(
                 ui.skeleton_block(crate::app::widgets::SkeletonTone::Subtle)
                     .h(px(52.)),
             );
-        } else if self.selfreg_settings.sources.is_empty() {
+        } else if self.settings_screen.selfreg_settings.sources.is_empty() {
             sources = sources.child(
                 div()
                     .p(space.l)
@@ -799,13 +876,20 @@ impl AppShell {
                     .child(self.formatter.text(Msg::SelfregSourcesEmpty)),
             );
         }
-        for (index, source) in self.selfreg_settings.sources.iter().enumerate() {
+        for (index, source) in self
+            .settings_screen
+            .selfreg_settings
+            .sources
+            .iter()
+            .enumerate()
+        {
             let scope = source
                 .scopes
                 .objects
                 .iter()
                 .map(|id| {
-                    self.selfreg_settings
+                    self.settings_screen
+                        .selfreg_settings
                         .objects
                         .iter()
                         .find(|(object, _)| object == id)
@@ -876,8 +960,8 @@ impl AppShell {
                     },
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.selfreg_settings.saving {
-                        this.selfreg_settings.dialog = SourceDialog::Confirm {
+                    if !this.settings_screen.selfreg_settings.saving {
+                        this.settings_screen.selfreg_settings.dialog = SourceDialog::Confirm {
                             source: id.clone(),
                             action: SourceAction::Toggle,
                         };
@@ -892,8 +976,8 @@ impl AppShell {
                     ButtonContent::Icon(IconName::Ellipsis),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selfreg_inputs.source_menu =
-                        if this.selfreg_inputs.source_menu == Some(index) {
+                    this.settings_screen.selfreg_inputs.source_menu =
+                        if this.settings_screen.selfreg_inputs.source_menu == Some(index) {
                             None
                         } else {
                             Some(index)
@@ -960,7 +1044,7 @@ impl AppShell {
                 .border_t(ui.metrics.layout.divider)
                 .border_color(ui.palette.stroke_divider),
             );
-            if self.selfreg_inputs.source_menu == Some(index) {
+            if self.settings_screen.selfreg_inputs.source_menu == Some(index) {
                 for (action, message) in [
                     (SourceAction::Rotate, Msg::SelfregSourceRotate),
                     (SourceAction::Delete, Msg::SelfregSourceDelete),
@@ -980,8 +1064,8 @@ impl AppShell {
                             ButtonContent::Label(self.formatter.text(message)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.selfreg_inputs.source_menu = None;
-                            this.selfreg_settings.dialog = SourceDialog::Confirm {
+                            this.settings_screen.selfreg_inputs.source_menu = None;
+                            this.settings_screen.selfreg_settings.dialog = SourceDialog::Confirm {
                                 source: id.clone(),
                                 action,
                             };
@@ -1000,14 +1084,17 @@ impl AppShell {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if matches!(self.selfreg_settings.dialog, SourceDialog::Closed) {
+        if matches!(
+            self.settings_screen.selfreg_settings.dialog,
+            SourceDialog::Closed
+        ) {
             return None;
         }
         let space = &ui.metrics.space;
         let mut content = div().flex().flex_col().gap(space.m);
         let title;
         let action_button;
-        match &self.selfreg_settings.dialog {
+        match &self.settings_screen.selfreg_settings.dialog {
             SourceDialog::Closed => return None,
             SourceDialog::Create(draft) => {
                 title = Msg::SelfregSourceAdd;
@@ -1022,12 +1109,12 @@ impl AppShell {
                     None,
                     None,
                 ));
-                let control_state = if self.selfreg_settings.saving {
+                let control_state = if self.settings_screen.selfreg_settings.saving {
                     ControlState::Disabled
                 } else {
                     ControlState::Rest
                 };
-                if let Some(input) = &self.selfreg_inputs.name {
+                if let Some(input) = &self.settings_screen.selfreg_inputs.name {
                     content = content.child(
                         ui.field(
                             FieldOptions {
@@ -1048,7 +1135,7 @@ impl AppShell {
                                     .h(ui.line_height(Ramp::Body))
                                     .bordered(false)
                                     .p_0()
-                                    .disabled(self.selfreg_settings.saving)
+                                    .disabled(self.settings_screen.selfreg_settings.saving)
                                     .ramp(ui, Ramp::Body),
                             ),
                         ),
@@ -1077,9 +1164,9 @@ impl AppShell {
                             },
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.selfreg_settings.saving
+                            if !this.settings_screen.selfreg_settings.saving
                                 && let SourceDialog::Create(draft) =
-                                    &mut this.selfreg_settings.dialog
+                                    &mut this.settings_screen.selfreg_settings.dialog
                             {
                                 if draft.kinds.contains(&kind) {
                                     draft.kinds.retain(|candidate| *candidate != kind);
@@ -1099,6 +1186,7 @@ impl AppShell {
                     signals,
                 ));
                 let selected = self
+                    .settings_screen
                     .selfreg_settings
                     .objects
                     .iter()
@@ -1121,13 +1209,19 @@ impl AppShell {
                     )
                     .w_full()
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.selfreg_inputs.choosing_source_objects =
-                            !this.selfreg_inputs.choosing_source_objects;
+                        this.settings_screen.selfreg_inputs.choosing_source_objects =
+                            !this.settings_screen.selfreg_inputs.choosing_source_objects;
                         cx.notify();
                     })),
                 );
-                if self.selfreg_inputs.choosing_source_objects {
-                    for (index, (id, name)) in self.selfreg_settings.objects.iter().enumerate() {
+                if self.settings_screen.selfreg_inputs.choosing_source_objects {
+                    for (index, (id, name)) in self
+                        .settings_screen
+                        .selfreg_settings
+                        .objects
+                        .iter()
+                        .enumerate()
+                    {
                         let id = id.clone();
                         objects = objects.child(
                             ui.check(
@@ -1141,9 +1235,9 @@ impl AppShell {
                             )
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
-                                    if !this.selfreg_settings.saving
+                                    if !this.settings_screen.selfreg_settings.saving
                                         && let SourceDialog::Create(draft) =
-                                            &mut this.selfreg_settings.dialog
+                                            &mut this.settings_screen.selfreg_settings.dialog
                                     {
                                         if draft.objects.contains(&id) {
                                             draft.objects.retain(|candidate| *candidate != id);
@@ -1165,7 +1259,7 @@ impl AppShell {
                     },
                     objects,
                 ));
-                if let Some(input) = &self.selfreg_inputs.rate {
+                if let Some(input) = &self.settings_screen.selfreg_inputs.rate {
                     content = content.child(
                         ui.field(
                             FieldOptions {
@@ -1184,7 +1278,7 @@ impl AppShell {
                                     .h(ui.line_height(Ramp::Body))
                                     .bordered(false)
                                     .p_0()
-                                    .disabled(self.selfreg_settings.saving)
+                                    .disabled(self.settings_screen.selfreg_settings.saving)
                                     .ramp(ui, Ramp::Body),
                             )
                             .child(
@@ -1197,7 +1291,8 @@ impl AppShell {
                         ),
                     );
                 }
-                let valid = self.selfreg_settings.can_create() && !self.selfreg_settings.saving;
+                let valid = self.settings_screen.selfreg_settings.can_create()
+                    && !self.settings_screen.selfreg_settings.saving;
                 let button = if valid {
                     ui.accent_button(
                         "selfreg-source-create",
@@ -1218,6 +1313,7 @@ impl AppShell {
                 let message = match action {
                     SourceAction::Toggle => {
                         if self
+                            .settings_screen
                             .selfreg_settings
                             .sources
                             .iter()
@@ -1246,6 +1342,7 @@ impl AppShell {
             SourceDialog::Secret { source, secret } => {
                 title = Msg::SelfregSourceSecret;
                 let name = self
+                    .settings_screen
                     .selfreg_settings
                     .sources
                     .iter()
@@ -1291,7 +1388,7 @@ impl AppShell {
                                         .on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 if let SourceDialog::Secret { secret, .. } =
-                                                    &this.selfreg_settings.dialog
+                                                    &this.settings_screen.selfreg_settings.dialog
                                                 {
                                                     cx.write_to_clipboard(
                                                         ClipboardItem::new_string(secret.0.clone()),
@@ -1323,14 +1420,14 @@ impl AppShell {
                         ui.check(
                             "selfreg-secret-saved",
                             ChoiceOptions {
-                                on: self.selfreg_settings.secret_saved,
+                                on: self.settings_screen.selfreg_settings.secret_saved,
                                 label: Some(&self.formatter.text(Msg::SelfregSecretSaved)),
                                 ..Default::default()
                             },
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.selfreg_settings.secret_saved =
-                                !this.selfreg_settings.secret_saved;
+                            this.settings_screen.selfreg_settings.secret_saved =
+                                !this.settings_screen.selfreg_settings.secret_saved;
                             cx.notify();
                         })),
                     );
@@ -1340,7 +1437,7 @@ impl AppShell {
                         Density::Standard,
                         ButtonContent::Label(self.formatter.text(Msg::SelfregSecretClose)),
                         crate::app::widgets::ButtonStyle::Accent,
-                        if self.selfreg_settings.secret_saved {
+                        if self.settings_screen.selfreg_settings.secret_saved {
                             ControlState::Rest
                         } else {
                             ControlState::Disabled
@@ -1350,24 +1447,30 @@ impl AppShell {
                 );
             }
         }
-        if let Some(error) = &self.selfreg_settings.error {
+        if let Some(error) = &self.settings_screen.selfreg_settings.error {
             content = content.child(self.render_inline_error(ui, Msg::SelfregFailed, error));
         }
         let label = ButtonContent::Label(self.formatter.text(
-            if matches!(self.selfreg_settings.dialog, SourceDialog::Secret { .. }) {
+            if matches!(
+                self.settings_screen.selfreg_settings.dialog,
+                SourceDialog::Secret { .. }
+            ) {
                 Msg::SelfregClose
             } else {
                 Msg::SelfregCancel
             },
         ));
-        let close = if self.selfreg_settings.saving {
+        let close = if self.settings_screen.selfreg_settings.saving {
             ui.disabled_button("selfreg-source-close", Density::Standard, label)
         } else {
             ui.button("selfreg-source-close", Density::Standard, label)
                 .on_click(cx.listener(|this, _, _, cx| this.close_source_dialog(cx)))
         };
 
-        if matches!(self.selfreg_settings.dialog, SourceDialog::Create(_)) {
+        if matches!(
+            self.settings_screen.selfreg_settings.dialog,
+            SourceDialog::Create(_)
+        ) {
             let head = ui.panel_head(
                 HeaderOptions {
                     title: &self.formatter.text(title),
@@ -1405,7 +1508,10 @@ impl AppShell {
                 .into_any_element(),
             );
         }
-        let secret = matches!(self.selfreg_settings.dialog, SourceDialog::Secret { .. });
+        let secret = matches!(
+            self.settings_screen.selfreg_settings.dialog,
+            SourceDialog::Secret { .. }
+        );
         Some(
             ui.dialog_smoke(
                 ui.dialog(

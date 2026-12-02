@@ -41,7 +41,10 @@ impl AppShell {
         } else if matches!(self.selfreg_view.panel, Some(PolicyPanel::Settle(_))) {
             Some(ActiveSidePanel::PolicySettle)
         } else if self.page == Page::Settings
-            && matches!(self.selfreg_settings.dialog, SourceDialog::Create(_))
+            && matches!(
+                self.settings_screen.selfreg_settings.dialog,
+                SourceDialog::Create(_)
+            )
         {
             Some(ActiveSidePanel::SignalSourceCreate)
         } else {
@@ -261,7 +264,10 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         if self.page == Page::Settings
-            && matches!(self.selfreg_settings.dialog, SourceDialog::Create(_))
+            && matches!(
+                self.settings_screen.selfreg_settings.dialog,
+                SourceDialog::Create(_)
+            )
         {
             self.close_side_panel(ActiveSidePanel::SignalSourceCreate, window, cx);
         } else if self.selfreg_view.panel.is_some() {

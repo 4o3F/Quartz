@@ -275,12 +275,12 @@ const fn browser_status_msg(status: BrowserHostDisplayStatus) -> Msg {
 impl AppShell {
     /// Loads settings, data info, browser host status, and core status whenever the Settings page opens.
     pub(super) fn open_settings_page(&mut self, cx: &mut Context<Self>) {
-        self.settings_calendar = None;
+        self.settings_screen.settings_calendar = None;
         self.load_selfreg_settings(cx);
-        let settings_effect = self.settings.open();
-        let data_effect = self.settings.load_data_info();
-        let browser_effect = self.settings.load_browser_hosts();
-        let status_effect = self.settings.load_core_status();
+        let settings_effect = self.settings_screen.settings.open();
+        let data_effect = self.settings_screen.settings.load_data_info();
+        let browser_effect = self.settings_screen.settings.load_browser_hosts();
+        let status_effect = self.settings_screen.settings.load_core_status();
         self.run_settings_effect(settings_effect, cx);
         self.run_settings_effect(data_effect, cx);
         self.run_settings_effect(browser_effect, cx);
@@ -288,32 +288,31 @@ impl AppShell {
     }
 
     fn retry_settings(&mut self, cx: &mut Context<Self>) {
-        let effect = self.settings.open();
+        let effect = self.settings_screen.settings.open();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     fn retry_data_info(&mut self, cx: &mut Context<Self>) {
-        let effect = self.settings.load_data_info();
+        let effect = self.settings_screen.settings.load_data_info();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     fn retry_core_status(&mut self, cx: &mut Context<Self>) {
-        let effect = self.settings.load_core_status();
+        let effect = self.settings_screen.settings.load_core_status();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     fn retry_browser_hosts(&mut self, cx: &mut Context<Self>) {
-        let effect = self.settings.load_browser_hosts();
+        let effect = self.settings_screen.settings.load_browser_hosts();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     fn change_general_setting(&mut self, change: GeneralSettingChange, cx: &mut Context<Self>) {
-        let effect = self.settings.change_general(change);
-        self.settings_selects.mark_dirty();
+        let effect = self.settings_screen.change_general_setting(change);
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
@@ -323,70 +322,42 @@ impl AppShell {
         target: wire::settings::TitleRetention,
         cx: &mut Context<Self>,
     ) {
-        let effect = self.settings.select_title_retention(target);
-        self.settings_selects.mark_dirty();
+        let effect = self.settings_screen.select_title_retention(target);
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     fn confirm_title_retention(&mut self, cx: &mut Context<Self>) {
-        let effect = self.settings.confirm_title_retention();
-        self.settings_selects.mark_dirty();
+        let effect = self.settings_screen.confirm_title_retention();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     pub(super) fn cancel_title_retention(&mut self, cx: &mut Context<Self>) {
-        self.settings.cancel_title_retention();
-        self.settings_selects.mark_dirty();
+        self.settings_screen.cancel_title_retention();
         cx.notify();
     }
 
     fn start_manual_backup(&mut self, cx: &mut Context<Self>) {
-        let effect = self.settings.start_backup();
+        let effect = self.settings_screen.settings.start_backup();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     fn start_database_compact(&mut self, cx: &mut Context<Self>) {
-        let effect = self.settings.start_compact();
+        let effect = self.settings_screen.settings.start_compact();
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
 
     fn toggle_settings_calendar(&mut self, field: DeleteDateField, cx: &mut Context<Self>) {
-        if self.effective_first_weekday().is_none() || self.settings.data_operation().is_busy() {
+        if self.effective_first_weekday().is_none() {
             return;
         }
-        let Some(yesterday) = max_deletable_date(self.current_logical_today()) else {
-            return;
-        };
-        if self
-            .settings_calendar
-            .is_some_and(|open| open.field == field)
-        {
-            self.settings_calendar = None;
+        let today = self.current_logical_today();
+        if self.settings_screen.toggle_settings_calendar(field, today) {
             cx.notify();
-            return;
         }
-        let anchor = match field {
-            DeleteDateField::Start => self
-                .settings
-                .delete_start()
-                .or_else(|| self.settings.delete_end())
-                .unwrap_or(yesterday),
-            DeleteDateField::End => self
-                .settings
-                .delete_end()
-                .or_else(|| self.settings.delete_start())
-                .unwrap_or(yesterday),
-        }
-        .min(yesterday);
-        self.settings_calendar = Some(SettingsCalendar {
-            field,
-            month: CalendarMonth::new(anchor),
-        });
-        cx.notify();
     }
 
     pub(super) fn move_settings_calendar(
@@ -394,17 +365,11 @@ impl AppShell {
         direction: MonthDirection,
         cx: &mut Context<Self>,
     ) {
-        let Some(open) = self.settings_calendar else {
-            return;
-        };
-        let Some(yesterday) = max_deletable_date(self.current_logical_today()) else {
-            return;
-        };
-        if let Some(next_month) = open.month.step(direction, yesterday) {
-            self.settings_calendar = Some(SettingsCalendar {
-                field: open.field,
-                month: next_month,
-            });
+        let today = self.current_logical_today();
+        if self
+            .settings_screen
+            .move_settings_calendar(direction, today)
+        {
             cx.notify();
         }
     }
@@ -416,29 +381,26 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let today = self.current_logical_today();
-        match field {
-            DeleteDateField::Start => self.settings.set_delete_start(date, today),
-            DeleteDateField::End => self.settings.set_delete_end(date, today),
-        }
-        self.settings_calendar = None;
+        self.settings_screen
+            .select_settings_delete_date(field, date, today);
         cx.notify();
     }
 
     fn request_delete_range(&mut self, cx: &mut Context<Self>) {
-        self.settings_calendar = None;
+        self.settings_screen.settings_calendar = None;
         let today = self.current_logical_today();
-        self.settings.request_delete_range(today);
+        self.settings_screen.settings.request_delete_range(today);
         cx.notify();
     }
 
     pub(super) fn cancel_delete_range(&mut self, cx: &mut Context<Self>) {
-        self.settings.cancel_delete_range();
+        self.settings_screen.settings.cancel_delete_range();
         cx.notify();
     }
 
     fn confirm_delete_range(&mut self, cx: &mut Context<Self>) {
         let today = self.current_logical_today();
-        let effect = self.settings.confirm_delete_range(today);
+        let effect = self.settings_screen.settings.confirm_delete_range(today);
         self.run_settings_effect(effect, cx);
         cx.notify();
     }
@@ -448,18 +410,20 @@ impl AppShell {
             SettingsEffect::None => {}
             SettingsEffect::LoadSettings { generation } => {
                 let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    self.settings.apply_loaded(
+                    self.settings_screen.settings.apply_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
-                    self.settings_selects.mark_dirty();
+                    self.settings_screen.settings_selects.mark_dirty();
                     return;
                 };
                 cx.spawn(async move |this, cx| {
                     let result = link.get_settings().await;
                     let _ = this.update(cx, |this, cx| {
-                        this.settings.apply_loaded(generation, result);
-                        this.settings_selects.mark_dirty();
+                        this.settings_screen
+                            .settings
+                            .apply_loaded(generation, result);
+                        this.settings_screen.settings_selects.mark_dirty();
                         cx.notify();
                     });
                 })
@@ -470,18 +434,20 @@ impl AppShell {
                 generation,
             } => {
                 let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    self.settings.apply_saved(
+                    self.settings_screen.settings.apply_saved(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
-                    self.settings_selects.mark_dirty();
+                    self.settings_screen.settings_selects.mark_dirty();
                     return;
                 };
                 cx.spawn(async move |this, cx| {
                     let result = link.set_settings(request).await;
                     let _ = this.update(cx, |this, cx| {
-                        this.settings.apply_saved(generation, result);
-                        this.settings_selects.mark_dirty();
+                        this.settings_screen
+                            .settings
+                            .apply_saved(generation, result);
+                        this.settings_screen.settings_selects.mark_dirty();
                         cx.notify();
                     });
                 })
@@ -489,7 +455,7 @@ impl AppShell {
             }
             SettingsEffect::LoadDataInfo { generation } => {
                 let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    self.settings.apply_data_info_loaded(
+                    self.settings_screen.settings.apply_data_info_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -498,7 +464,9 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.get_data_info().await;
                     let _ = this.update(cx, |this, cx| {
-                        this.settings.apply_data_info_loaded(generation, result);
+                        this.settings_screen
+                            .settings
+                            .apply_data_info_loaded(generation, result);
                         cx.notify();
                     });
                 })
@@ -506,7 +474,7 @@ impl AppShell {
             }
             SettingsEffect::LoadCoreStatus { generation } => {
                 let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    self.settings.apply_core_status_loaded(
+                    self.settings_screen.settings.apply_core_status_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -515,7 +483,9 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.get_core_status().await;
                     let _ = this.update(cx, |this, cx| {
-                        this.settings.apply_core_status_loaded(generation, result);
+                        this.settings_screen
+                            .settings
+                            .apply_core_status_loaded(generation, result);
                         cx.notify();
                     });
                 })
@@ -523,7 +493,7 @@ impl AppShell {
             }
             SettingsEffect::Backup { generation } => {
                 let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    let follow_up = self.settings.apply_backup_finished(
+                    let follow_up = self.settings_screen.settings.apply_backup_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -533,7 +503,10 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.create_backup().await;
                     let _ = this.update(cx, |this, cx| {
-                        let follow_up = this.settings.apply_backup_finished(generation, result);
+                        let follow_up = this
+                            .settings_screen
+                            .settings
+                            .apply_backup_finished(generation, result);
                         this.run_settings_effect(follow_up, cx);
                         cx.notify();
                     });
@@ -542,7 +515,7 @@ impl AppShell {
             }
             SettingsEffect::Compact { generation } => {
                 let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    let follow_up = self.settings.apply_compact_finished(
+                    let follow_up = self.settings_screen.settings.apply_compact_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -552,7 +525,10 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.compact_database().await;
                     let _ = this.update(cx, |this, cx| {
-                        let follow_up = this.settings.apply_compact_finished(generation, result);
+                        let follow_up = this
+                            .settings_screen
+                            .settings
+                            .apply_compact_finished(generation, result);
                         this.run_settings_effect(follow_up, cx);
                         cx.notify();
                     });
@@ -564,7 +540,7 @@ impl AppShell {
                 generation,
             } => {
                 let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    let follow_up = self.settings.apply_delete_finished(
+                    let follow_up = self.settings_screen.settings.apply_delete_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -574,7 +550,10 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.delete_data_range(request).await;
                     let _ = this.update(cx, |this, cx| {
-                        let follow_up = this.settings.apply_delete_finished(generation, result);
+                        let follow_up = this
+                            .settings_screen
+                            .settings
+                            .apply_delete_finished(generation, result);
                         this.run_settings_effect(follow_up, cx);
                         cx.notify();
                     });
@@ -583,7 +562,7 @@ impl AppShell {
             }
             SettingsEffect::LoadBrowserHosts { generation } => {
                 let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    self.settings.apply_browser_hosts_loaded(
+                    self.settings_screen.settings.apply_browser_hosts_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -592,7 +571,9 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.get_browser_hosts().await;
                     let _ = this.update(cx, |this, cx| {
-                        this.settings.apply_browser_hosts_loaded(generation, result);
+                        this.settings_screen
+                            .settings
+                            .apply_browser_hosts_loaded(generation, result);
                         cx.notify();
                     });
                 })
@@ -611,13 +592,13 @@ impl AppShell {
         if self.page != Page::Settings {
             return;
         }
-        let Some(values) = self.settings.values().copied() else {
+        let Some(values) = self.settings_screen.settings.values().copied() else {
             return;
         };
-        let needs_sync = self.settings_selects.is_dirty();
+        let needs_sync = self.settings_screen.settings_selects.is_dirty();
 
         let language_items = language_options(self.formatter);
-        match &self.settings_selects.state.language {
+        match &self.settings_screen.settings_selects.state.language {
             None => {
                 let selected = option_index(&language_items, &values.ui.language);
                 let state = cx.new(|cx| SelectState::new(language_items, selected, window, cx));
@@ -633,7 +614,7 @@ impl AppShell {
                     },
                 )
                 .detach();
-                self.settings_selects.state.language = Some(state);
+                self.settings_screen.settings_selects.state.language = Some(state);
             }
             Some(state) if needs_sync => {
                 let selected = values.ui.language;
@@ -646,7 +627,7 @@ impl AppShell {
         }
 
         let hour_cycle_items = hour_cycle_options(self.formatter);
-        match &self.settings_selects.state.hour_cycle {
+        match &self.settings_screen.settings_selects.state.hour_cycle {
             None => {
                 let selected = option_index(&hour_cycle_items, &values.ui.hour_cycle);
                 let state = cx.new(|cx| SelectState::new(hour_cycle_items, selected, window, cx));
@@ -665,7 +646,7 @@ impl AppShell {
                     },
                 )
                 .detach();
-                self.settings_selects.state.hour_cycle = Some(state);
+                self.settings_screen.settings_selects.state.hour_cycle = Some(state);
             }
             Some(state) if needs_sync => {
                 let selected = values.ui.hour_cycle;
@@ -678,7 +659,7 @@ impl AppShell {
         }
 
         let first_weekday_items = first_weekday_options(self.formatter);
-        match &self.settings_selects.state.first_weekday {
+        match &self.settings_screen.settings_selects.state.first_weekday {
             None => {
                 let selected = option_index(&first_weekday_items, &values.ui.first_day_of_week);
                 let state =
@@ -700,7 +681,7 @@ impl AppShell {
                     },
                 )
                 .detach();
-                self.settings_selects.state.first_weekday = Some(state);
+                self.settings_screen.settings_selects.state.first_weekday = Some(state);
             }
             Some(state) if needs_sync => {
                 let selected = values.ui.first_day_of_week;
@@ -713,11 +694,12 @@ impl AppShell {
         }
 
         let displayed_retention = self
+            .settings_screen
             .settings
             .displayed_title_retention()
             .unwrap_or(values.title_retention);
         let retention_items = title_retention_options(self.formatter);
-        match &self.settings_selects.state.retention {
+        match &self.settings_screen.settings_selects.state.retention {
             None => {
                 let selected = option_index(&retention_items, &displayed_retention);
                 let state = cx.new(|cx| SelectState::new(retention_items, selected, window, cx));
@@ -733,7 +715,7 @@ impl AppShell {
                     },
                 )
                 .detach();
-                self.settings_selects.state.retention = Some(state);
+                self.settings_screen.settings_selects.state.retention = Some(state);
             }
             Some(state) if needs_sync => {
                 state.update(cx, |state, cx| {
@@ -744,7 +726,7 @@ impl AppShell {
             Some(_) => {}
         }
 
-        self.settings_selects.mark_synced();
+        self.settings_screen.settings_selects.mark_synced();
     }
 
     fn backup_time_zone(&self) -> Option<jiff::tz::TimeZone> {
@@ -764,13 +746,13 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let general_card: AnyElement = match self.settings.state() {
+        let general_card: AnyElement = match self.settings_screen.settings.state() {
             SettingsLoadState::Loading => self.render_settings_loading_card(ui, SKELETON_ROW_COUNT),
             SettingsLoadState::Failed(_) => self.render_settings_loading_card(ui, 4),
             SettingsLoadState::Ready(values) => self.render_general_card(ui, values, cx),
         };
 
-        let recording_card: Option<AnyElement> = match self.settings.state() {
+        let recording_card: Option<AnyElement> = match self.settings_screen.settings.state() {
             SettingsLoadState::Loading => Some(self.render_settings_loading_card(ui, 1)),
             SettingsLoadState::Failed(_) => None,
             SettingsLoadState::Ready(_) => Some(self.render_recording_card(ui, cx)),
@@ -790,13 +772,16 @@ impl AppShell {
             (Msg::SettingsGroupBrowser, browser_card),
             (Msg::SettingsGroupAbout, about_card),
         ]);
-        if matches!(self.settings.state(), SettingsLoadState::Failed(_)) {
+        if matches!(
+            self.settings_screen.settings.state(),
+            SettingsLoadState::Failed(_)
+        ) {
             cards.truncate(1);
         }
         let scroll = self
             .preview_scroll
             .as_ref()
-            .unwrap_or(&self.settings_scroll);
+            .unwrap_or(&self.settings_screen.settings_scroll);
         let index_items = div().flex().flex_col().gap(ui.metrics.space.xs).children(
             [
                 Msg::SettingsGroupGeneral,
@@ -809,7 +794,7 @@ impl AppShell {
             .iter()
             .enumerate()
             .map(|(index, heading)| {
-                let selected = index == self.settings_active_group;
+                let selected = index == self.settings_screen.settings_active_group;
                 ui.button_in_state(
                     ("settings-group-link", index),
                     Density::Compact,
@@ -835,16 +820,14 @@ impl AppShell {
                     )
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings_active_group = index;
-                    this.settings_index_open = false;
-                    this.settings_scroll_target = Some(index);
+                    this.settings_screen.select_group(index);
                     cx.notify();
                 }))
             }),
         );
         let index = if arrangement == crate::layout::ChartArrangement::Stacked {
             let active = cards
-                .get(self.settings_active_group)
+                .get(self.settings_screen.settings_active_group)
                 .or_else(|| cards.first())
                 .map(|(heading, _)| *heading)
                 .unwrap_or(Msg::SettingsGroupGeneral);
@@ -862,11 +845,12 @@ impl AppShell {
                         ),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings_index_open = !this.settings_index_open;
+                        this.settings_screen.settings_index_open =
+                            !this.settings_screen.settings_index_open;
                         cx.notify();
                     })),
                 )
-                .when(self.settings_index_open, |index| {
+                .when(self.settings_screen.settings_index_open, |index| {
                     index.child(gpui_kit::deferred(
                         ui.menu()
                             .id("settings-index-menu")
@@ -885,7 +869,7 @@ impl AppShell {
         } else {
             index_items.into_any_element()
         };
-        let target = self.settings_scroll_target.take();
+        let target = self.settings_screen.settings_scroll_target.take();
         let groups = div()
             .flex()
             .flex_col()
@@ -936,7 +920,7 @@ impl AppShell {
             div(),
             None,
         );
-        let banner = match self.settings.state() {
+        let banner = match self.settings_screen.settings.state() {
             SettingsLoadState::Failed(error) => {
                 Some(self.render_settings_failed_card(ui, error, cx))
             }
@@ -962,7 +946,7 @@ impl AppShell {
         values: &SettingsValues,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let saving = self.settings.save_activity() == SaveActivity::Saving;
+        let saving = self.settings_screen.settings.save_activity() == SaveActivity::Saving;
         let mut card = ui.card().flex().flex_col().w_full().overflow_hidden();
         for (id, message, description, on, change, sub) in [
             (
@@ -1078,8 +1062,12 @@ impl AppShell {
                     ui,
                     "settings-language-select",
                     self.formatter.text(Msg::SettingsLanguageLabel),
-                    self.settings_selects.state.language.as_ref(),
-                    self.settings.save_activity(),
+                    self.settings_screen
+                        .settings_selects
+                        .state
+                        .language
+                        .as_ref(),
+                    self.settings_screen.settings.save_activity(),
                 ),
             ),
             (
@@ -1088,8 +1076,12 @@ impl AppShell {
                     ui,
                     "settings-hour-cycle-select",
                     self.formatter.text(Msg::SettingsHourCycleLabel),
-                    self.settings_selects.state.hour_cycle.as_ref(),
-                    self.settings.save_activity(),
+                    self.settings_screen
+                        .settings_selects
+                        .state
+                        .hour_cycle
+                        .as_ref(),
+                    self.settings_screen.settings.save_activity(),
                 ),
             ),
             (
@@ -1098,8 +1090,12 @@ impl AppShell {
                     ui,
                     "settings-first-weekday-select",
                     self.formatter.text(Msg::SettingsFirstWeekdayLabel),
-                    self.settings_selects.state.first_weekday.as_ref(),
-                    self.settings.save_activity(),
+                    self.settings_screen
+                        .settings_selects
+                        .state
+                        .first_weekday
+                        .as_ref(),
+                    self.settings_screen.settings.save_activity(),
                 ),
             ),
         ] {
@@ -1120,20 +1116,26 @@ impl AppShell {
         ui.card()
             .w_full()
             .overflow_hidden()
-            .child(self.render_setting_row(
-                ui,
-                Msg::SettingsTitleRetentionLabel,
-                self.formatter.text(Msg::SettingsTitleRetentionDescription),
-                self.render_select_control(
+            .child(
+                self.render_setting_row(
                     ui,
-                    "settings-title-retention-select",
-                    label,
-                    self.settings_selects.state.retention.as_ref(),
-                    self.settings.save_activity(),
+                    Msg::SettingsTitleRetentionLabel,
+                    self.formatter.text(Msg::SettingsTitleRetentionDescription),
+                    self.render_select_control(
+                        ui,
+                        "settings-title-retention-select",
+                        label,
+                        self.settings_screen
+                            .settings_selects
+                            .state
+                            .retention
+                            .as_ref(),
+                        self.settings_screen.settings.save_activity(),
+                    ),
+                    RowIndent::TopLevel,
+                    RowDivider::None,
                 ),
-                RowIndent::TopLevel,
-                RowDivider::None,
-            ))
+            )
             .into_any_element()
     }
 
@@ -1157,8 +1159,8 @@ impl AppShell {
             }));
         let (title, content, confirm) =
             match (
-                self.settings.retention_confirm(),
-                self.settings.delete_confirm(),
+                self.settings_screen.settings.retention_confirm(),
+                self.settings_screen.settings.delete_confirm(),
             ) {
                 (RetentionConfirm::Pending { target }, _) => (
                     Msg::SettingsRetentionDialogTitle,
@@ -1171,7 +1173,7 @@ impl AppShell {
                             &[
                                 Arg::Start.with(&title_retention_label(
                                     self.formatter,
-                                    self.settings.values().map_or(
+                                    self.settings_screen.settings.values().map_or(
                                         wire::settings::TitleRetention::Forever,
                                         |values| values.title_retention,
                                     ),
@@ -1239,7 +1241,7 @@ impl AppShell {
     }
 
     fn render_data_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
-        match self.settings.data_info() {
+        match self.settings_screen.settings.data_info() {
             DataInfoLoadState::Loading => {
                 self.render_settings_loading_card(ui, DATA_SKELETON_ROW_COUNT)
             }
@@ -1393,7 +1395,7 @@ impl AppShell {
     ) -> Div {
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let data_op = self.settings.data_operation();
+        let data_op = self.settings_screen.settings.data_operation();
 
         let backup_button: AnyElement = match data_op {
             DataOperation::BackingUp => self
@@ -1421,7 +1423,7 @@ impl AppShell {
                 .into_any_element(),
         };
 
-        let backup_error = self.settings.backup_error().map(|error| {
+        let backup_error = self.settings_screen.settings.backup_error().map(|error| {
             let msg = if error.code() == LoadDataErrorCode::Protocol(wire::ErrorKind::BackupExists)
             {
                 Msg::SettingsDataBackupExistsError
@@ -1573,14 +1575,17 @@ impl AppShell {
                             ui.subtle_button(
                                 "settings-backups-toggle",
                                 Density::Compact,
-                                ButtonContent::Icon(if self.settings_backups_expanded {
-                                    IconName::ChevronUp
-                                } else {
-                                    IconName::ChevronDown
-                                }),
+                                ButtonContent::Icon(
+                                    if self.settings_screen.settings_backups_expanded {
+                                        IconName::ChevronUp
+                                    } else {
+                                        IconName::ChevronDown
+                                    },
+                                ),
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.settings_backups_expanded = !this.settings_backups_expanded;
+                                this.settings_screen.settings_backups_expanded =
+                                    !this.settings_screen.settings_backups_expanded;
                                 cx.notify();
                             })),
                         )
@@ -1590,14 +1595,14 @@ impl AppShell {
                 ),
             )
             .children(backup_error)
-            .when(self.settings_backups_expanded, |section| {
+            .when(self.settings_screen.settings_backups_expanded, |section| {
                 section.child(list)
             })
     }
 
     fn render_compact_section(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
         let palette = ui.palette;
-        let data_op = self.settings.data_operation();
+        let data_op = self.settings_screen.settings.data_operation();
 
         let compact_button: AnyElement = match data_op {
             DataOperation::Compacting => self
@@ -1625,7 +1630,7 @@ impl AppShell {
                 .into_any_element(),
         };
 
-        let notice: Option<AnyElement> = match self.settings.compact_notice() {
+        let notice: Option<AnyElement> = match self.settings_screen.settings.compact_notice() {
             CompactNotice::None => None,
             CompactNotice::Succeeded(response) => {
                 let before = self.formatter.bytes(response.before_bytes);
@@ -1670,19 +1675,22 @@ impl AppShell {
         let today = self.current_logical_today();
         let yesterday = max_deletable_date(today);
         let first_weekday = self.effective_first_weekday();
-        let data_op = self.settings.data_operation();
+        let data_op = self.settings_screen.settings.data_operation();
         let busy = data_op.is_busy();
         let can_pick = first_weekday.is_some() && yesterday.is_some() && !busy;
 
-        let validation = self.settings.delete_range_validation(today);
-        let confirm_open = !matches!(self.settings.delete_confirm(), DeleteRangeConfirm::None);
+        let validation = self.settings_screen.settings.delete_range_validation(today);
+        let confirm_open = !matches!(
+            self.settings_screen.settings.delete_confirm(),
+            DeleteRangeConfirm::None
+        );
 
         let start_picker = self.render_delete_date_field(
             ui,
             DeleteDateFieldSpec {
                 field: DeleteDateField::Start,
                 label: self.formatter.text(Msg::SettingsDataDeleteStartLabel),
-                selected: self.settings.delete_start(),
+                selected: self.settings_screen.settings.delete_start(),
                 enabled: can_pick,
                 today,
                 yesterday,
@@ -1696,7 +1704,7 @@ impl AppShell {
             DeleteDateFieldSpec {
                 field: DeleteDateField::End,
                 label: self.formatter.text(Msg::SettingsDataDeleteEndLabel),
-                selected: self.settings.delete_end(),
+                selected: self.settings_screen.settings.delete_end(),
                 enabled: can_pick,
                 today,
                 yesterday,
@@ -1775,7 +1783,8 @@ impl AppShell {
             ),
         };
 
-        let delete_notice: Option<AnyElement> = match self.settings.delete_notice() {
+        let delete_notice: Option<AnyElement> = match self.settings_screen.settings.delete_notice()
+        {
             DeleteNotice::None => None,
             DeleteNotice::Succeeded { deleted_ms } => Some(
                 div()
@@ -1856,6 +1865,7 @@ impl AppShell {
         };
 
         let popover = self
+            .settings_screen
             .settings_calendar
             .filter(|open| open.field == field)
             .and_then(|open| {
@@ -1878,7 +1888,7 @@ impl AppShell {
     }
 
     fn render_browser_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
-        match self.settings.browser_hosts() {
+        match self.settings_screen.settings.browser_hosts() {
             BrowserHostsLoadState::Loading => {
                 self.render_settings_loading_card(ui, BROWSER_SKELETON_ROW_COUNT)
             }
@@ -2004,7 +2014,7 @@ impl AppShell {
                                         ),
                                         crate::app::widgets::ButtonStyle::Link,
                                         if matches!(
-                                            self.settings.data_info(),
+                                            self.settings_screen.settings.data_info(),
                                             DataInfoLoadState::Ready(_)
                                         ) {
                                             ControlState::Rest
@@ -2015,7 +2025,7 @@ impl AppShell {
                                     .on_click(cx.listener(
                                         |this, _, _, _| {
                                             if let DataInfoLoadState::Ready(info) =
-                                                this.settings.data_info()
+                                                this.settings_screen.settings.data_info()
                                             {
                                                 open_folder(Path::new(&info.logs_path));
                                             }
@@ -2036,7 +2046,7 @@ impl AppShell {
     fn render_about_card(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let status_control: AnyElement = match self.settings.core_status() {
+        let status_control: AnyElement = match self.settings_screen.settings.core_status() {
             CoreStatusLoadState::Loading => div()
                 .ramp(ui, Ramp::Body)
                 .text_color(palette.text_secondary)
@@ -2089,7 +2099,7 @@ impl AppShell {
             }
         };
 
-        let version = match self.settings.core_status() {
+        let version = match self.settings_screen.settings.core_status() {
             CoreStatusLoadState::Ready(status) => status.core_version.0.clone(),
             _ => self.formatter.text(Msg::SettingsAboutUnknownCore),
         };
@@ -2115,7 +2125,7 @@ impl AppShell {
                 },
                 status_control,
             ));
-        if let DataInfoLoadState::Ready(info) = self.settings.data_info() {
+        if let DataInfoLoadState::Ready(info) = self.settings_screen.settings.data_info() {
             let copy = info.logs_path.clone();
             let open = info.logs_path.clone();
             card = card.child(
@@ -2300,15 +2310,19 @@ impl AppShell {
             Msg::SettingsDataBackupTitle => Some(IconName::Download),
             _ => None,
         };
-        let active = self.settings.general_change().map(|change| match change {
-            GeneralSettingChange::Autostart(_) => Msg::SettingsAutostartLabel,
-            GeneralSettingChange::Resident(_) => Msg::SettingsResidentLabel,
-            GeneralSettingChange::PrewarmEnabled(_) => Msg::SettingsPrewarmLabel,
-            GeneralSettingChange::PrewarmOnBattery(_) => Msg::SettingsPrewarmBatteryLabel,
-            GeneralSettingChange::Language(_) => Msg::SettingsLanguageLabel,
-            GeneralSettingChange::HourCycle(_) => Msg::SettingsHourCycleLabel,
-            GeneralSettingChange::FirstDayOfWeek(_) => Msg::SettingsFirstWeekdayLabel,
-        });
+        let active = self
+            .settings_screen
+            .settings
+            .general_change()
+            .map(|change| match change {
+                GeneralSettingChange::Autostart(_) => Msg::SettingsAutostartLabel,
+                GeneralSettingChange::Resident(_) => Msg::SettingsResidentLabel,
+                GeneralSettingChange::PrewarmEnabled(_) => Msg::SettingsPrewarmLabel,
+                GeneralSettingChange::PrewarmOnBattery(_) => Msg::SettingsPrewarmBatteryLabel,
+                GeneralSettingChange::Language(_) => Msg::SettingsLanguageLabel,
+                GeneralSettingChange::HourCycle(_) => Msg::SettingsHourCycleLabel,
+                GeneralSettingChange::FirstDayOfWeek(_) => Msg::SettingsFirstWeekdayLabel,
+            });
         #[cfg(feature = "preview")]
         let registry_denied = self
             .preview
@@ -2317,11 +2331,12 @@ impl AppShell {
         #[cfg(not(feature = "preview"))]
         let registry_denied = false;
         let error = if message == Msg::SettingsTitleRetentionLabel {
-            self.settings
+            self.settings_screen
+                .settings
                 .recording_error()
                 .map(|_| self.formatter.text(Msg::SettingsSaveFailed))
         } else if active == Some(message) {
-            self.settings.general_error().map(|_| {
+            self.settings_screen.settings.general_error().map(|_| {
                 if message == Msg::SettingsAutostartLabel && registry_denied {
                     self.formatter.text(Msg::SettingsAutostartFailed)
                 } else {
@@ -2331,11 +2346,11 @@ impl AppShell {
         } else {
             None
         };
-        let saving = self.settings.save_activity() == SaveActivity::Saving
+        let saving = self.settings_screen.settings.save_activity() == SaveActivity::Saving
             && if message == Msg::SettingsTitleRetentionLabel {
-                self.settings.saving_retention()
+                self.settings_screen.settings.saving_retention()
             } else {
-                !self.settings.saving_retention() && active == Some(message)
+                !self.settings_screen.settings.saving_retention() && active == Some(message)
             };
         let control = div()
             .flex()

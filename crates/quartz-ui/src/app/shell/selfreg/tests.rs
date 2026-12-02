@@ -11,6 +11,7 @@ fn uuid() -> wire::selfreg::SelfregRequestUuid {
 fn enabled() -> AppShell<()> {
     let mut shell = shell();
     shell
+        .settings_screen
         .selfreg_settings
         .apply_settings(wire::settings::SelfregSettings {
             enabled: wire::settings::SelfregEnabled::Enabled,
@@ -50,6 +51,7 @@ fn navigation_and_tabs_follow_enabled_state() {
     shell.select_selfreg_tab(Tab::Focus);
     assert_eq!(shell.selfreg_view.tab, Tab::Focus);
     shell
+        .settings_screen
         .selfreg_settings
         .apply_settings(wire::settings::SelfregSettings {
             enabled: wire::settings::SelfregEnabled::Disabled,
@@ -203,8 +205,8 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     shell.selfreg_view.loading = true;
     shell.selfreg_view.busy = true;
     shell.selfreg_view.policies.version = wire::selfreg::SelfregVersion(9);
-    shell.selfreg_settings.source_version = wire::selfreg::SelfregVersion(9);
-    shell.selfreg_settings.conflicted = true;
+    shell.settings_screen.selfreg_settings.source_version = wire::selfreg::SelfregVersion(9);
+    shell.settings_screen.selfreg_settings.conflicted = true;
     shell.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
     let snapshot = shell.selfreg.snapshot.as_mut().expect("snapshot");
     snapshot.instance_id = wire::InstanceId("restarted".into());
@@ -215,7 +217,7 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
         super::super::adjudicate_panel::Panel::Closed
     ));
     assert_eq!(
-        shell.selfreg_settings.source_version,
+        shell.settings_screen.selfreg_settings.source_version,
         wire::selfreg::SelfregVersion::default()
     );
     assert_eq!(
@@ -225,7 +227,7 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     assert_eq!(shell.selfreg_view.loaded_version, None);
     assert!(!shell.selfreg_view.loading);
     assert!(!shell.selfreg_view.busy);
-    assert!(!shell.selfreg_settings.conflicted);
+    assert!(!shell.settings_screen.selfreg_settings.conflicted);
     assert!(!shell.sync_selfreg_instance());
 }
 #[test]
