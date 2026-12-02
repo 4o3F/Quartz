@@ -14,7 +14,7 @@ Quartz 是解压即用的单个程序，不需要安装程序，也不联网。
 1. 运行 `deno task package-extension`，生成 `target/extension/chromium` 与 `target/extension/firefox`。
 2. Chrome / Edge：打开扩展管理页，开启 **开发者模式**，点击 **加载已解压的扩展程序** 并选择 `target/extension/chromium`。
 3. Firefox 正式版只安装经 Mozilla 签名的扩展，Quartz 以非公开（unlisted）方式自行分发：
-   - 在 [AMO API 密钥页](https://addons.mozilla.org/developers/addon/api/key/) 生成密钥，设置环境变量 `AMO_JWT_ISSUER`（JWT 发行者）与 `AMO_JWT_SECRET`（JWT 密钥）后运行 `deno task sign-firefox`。脚本先重新打包，再上传、等待校验与自动签名，最后写出 `target/extension/quartz-firefox-<版本>.xpi`。同一版本号只能提交一次，扩展改动后先递增 `extension/manifest.firefox.json` 的 `version`。
+   - 在 [AMO API 密钥页](https://addons.mozilla.org/developers/addon/api/key/) 生成密钥，设置环境变量 `AMO_JWT_ISSUER`（JWT 发行者）与 `AMO_JWT_SECRET`（JWT 密钥）后运行 `deno task sign-firefox`。脚本先重新打包，再上传、等待校验与自动签名，最后写出 `target/extension/quartz-firefox-<版本>.xpi`。AMO 已有同版本且内容相同时，脚本直接下载已签名文件；扩展改动后须先递增 `extension/manifest.firefox.json` 的 `version`，否则脚本报错。发布标签的 GitHub Release 草稿会自动附带签名后的 `.xpi`。
    - 把 `.xpi` 拖进 Firefox 窗口，或在 `about:addons` 的齿轮菜单中选择 **从文件安装附加组件**。安装时 Firefox 会请求“浏览活动”和“网站内容”的数据收集许可，数据只发给本机的 Quartz。
    - 开发调试仍可在 `about:debugging` 中选择 **临时加载** 并载入 `target/extension/firefox/manifest.json`，浏览器重启后失效。
 4. 核心启动时会自动为 Chrome、Edge、Firefox 注册同目录的 `quartz-host.exe`。安装扩展后，只要 Quartz 正在运行即会自动连接，可在 **设置 → 浏览器** 查看连接状态。

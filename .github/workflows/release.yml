@@ -33,6 +33,14 @@ jobs:
         id: version
         run: deno task verify-version
 
+      - name: Sign Firefox extension
+        # Reuses the signed file when AMO already has this extension version with the same content.
+        id: firefox
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: deno task sign-firefox
+
       - name: Install pinned Rust toolchain
         # rustup >= 1.28 installs the toolchain, components and targets listed in
         # rust-toolchain.toml only on an explicit install.
@@ -58,6 +66,7 @@ jobs:
           path: |
             ${{ steps.package.outputs.archive }}
             ${{ steps.package.outputs.checksum }}
+            ${{ steps.firefox.outputs.xpi }}
           if-no-files-found: error
           retention-days: 90
 
@@ -68,4 +77,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_ARCHIVE: ${{ steps.package.outputs.archive }}
           RELEASE_CHECKSUM: ${{ steps.package.outputs.checksum }}
-        run: gh release create "$env:GITHUB_REF_NAME" "$env:RELEASE_ARCHIVE" "$env:RELEASE_CHECKSUM" --draft --verify-tag --title "Quartz $env:GITHUB_REF_NAME" --generate-notes
+          RELEASE_XPI: ${{ steps.firefox.outputs.xpi }}
+        run: gh release create "$env:GITHUB_REF_NAME" "$env:RELEASE_ARCHIVE" "$env:RELEASE_CHECKSUM" "$env:RELEASE_XPI" --draft --verify-tag --title "Quartz $env:GITHUB_REF_NAME" --generate-notes
