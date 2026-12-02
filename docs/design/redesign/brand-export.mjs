@@ -4,6 +4,7 @@
 //   crates/quartz-ui/assets/brand/QuartzMark-{small,text,display}.svg  mono, black, GPUI-tintable
 //   crates/quartz/assets/quartz-mark.svg, quartz-mark-duo-{light,dark}.svg  masters
 //   crates/quartz/assets/quartz.ico  ink tile + duo mark, 16/20/24/32/48/256 PNG entries
+//   extension/icons/quartz-{16,32,48,96,128}.png  the same tile for the browser extension
 import { chromium } from 'playwright-core'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -84,6 +85,19 @@ const html = SIZES.map((s) => `<div id="s${s}" style="width:${s}px;height:${s}px
 await page.setContent(`<body style="margin:0;background:transparent">${html}</body>`)
 const pngs = []
 for (const s of SIZES) pngs.push(await page.locator(`#s${s}`).screenshot({ omitBackground: true }))
+// Browser extension icons: the app tile keeps the mark legible on light and dark toolbars.
+const EXTENSION_SIZES = [16, 32, 48, 96, 128]
+const extensionDir = path.join(root, 'extension/icons')
+fs.mkdirSync(extensionDir, { recursive: true })
+await page.setContent(
+  `<body style="margin:0;background:transparent">${EXTENSION_SIZES.map((s) => `<div id="e${s}" style="width:${s}px;height:${s}px;line-height:0">${tileSvg(s)}</div>`).join('')}</body>`,
+)
+for (const s of EXTENSION_SIZES) {
+  fs.writeFileSync(
+    path.join(extensionDir, `quartz-${s}.png`),
+    await page.locator(`#e${s}`).screenshot({ omitBackground: true }),
+  )
+}
 if (process.env.BRAND_PREVIEW) {
   // Proof sheet: tiles, mono marks on light/dark, at true size and 8x.
   const marks = Object.entries(OPTICAL)

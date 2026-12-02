@@ -21,10 +21,26 @@ async function sourceFiles(sourceDir: string): Promise<string[]> {
   return files;
 }
 
+/** Lists the toolbar and add-on manager icons that the manifests reference. */
+async function iconFiles(iconDir: string): Promise<string[]> {
+  const files: string[] = [];
+  for await (const entry of Deno.readDir(iconDir)) {
+    if (entry.isFile && entry.name.endsWith(".png")) {
+      files.push(entry.name);
+    }
+  }
+  files.sort();
+  if (files.length === 0) {
+    throw new Error(`No extension icons found in ${iconDir}`);
+  }
+  return files;
+}
+
 async function assembleTarget(
   extensionRoot: string,
   outputRoot: string,
   files: readonly string[],
+  icons: readonly string[],
   target: (typeof targets)[number],
 ): Promise<string> {
   const targetDir = join(outputRoot, target);
@@ -47,6 +63,14 @@ async function assembleTarget(
       join(targetSrcDir, file),
     );
   }
+  const targetIconDir = join(targetDir, "icons");
+  await Deno.mkdir(targetIconDir);
+  for (const icon of icons) {
+    await Deno.copyFile(
+      join(extensionRoot, "icons", icon),
+      join(targetIconDir, icon),
+    );
+  }
   return targetDir;
 }
 
@@ -57,12 +81,14 @@ export async function packageExtensions(): Promise<
   const extensionRoot = join(repository, "extension");
   const outputRoot = join(repository, "target/extension");
   const files = await sourceFiles(join(extensionRoot, "src"));
+  const icons = await iconFiles(join(extensionRoot, "icons"));
   const dirs = {} as Record<(typeof targets)[number], string>;
   for (const target of targets) {
     dirs[target] = await assembleTarget(
       extensionRoot,
       outputRoot,
       files,
+      icons,
       target,
     );
   }
