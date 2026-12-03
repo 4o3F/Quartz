@@ -50,13 +50,14 @@ fn cold_start_review_deep_link_survives_the_first_snapshot() {
         event_uuid: uuid(),
         version: wire::selfreg::SelfregVersion(1),
     };
-    shell.selfreg_screen.adjudication.intent = Some(intent.clone());
+    shell.selfreg_screen.adjudication.state.intent = Some(intent.clone());
     shell.selfreg_screen.selfreg_view.open_review = Some(wire::selfreg::FocusSuspectRef {
         object: id(1),
         generation: wire::selfreg::ChainGeneration(2),
         event_id: wire::selfreg::SelfregEventId(1),
     });
-    shell.selfreg_screen.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
+    shell.selfreg_screen.adjudication.state.panel =
+        crate::model::selfreg::adjudication::Panel::Loading;
     shell.selfreg_screen.selfreg.policies.panel = Some(PolicyPanel::Settle(id(3)));
     shell.selfreg_screen.selfreg.page_loading = true;
     assert!(!shell.sync_selfreg_instance());
@@ -64,11 +65,11 @@ fn cold_start_review_deep_link_survives_the_first_snapshot() {
         shell.selfreg_screen.selfreg.instance,
         Some(wire::InstanceId("test".into()))
     );
-    assert_eq!(shell.selfreg_screen.adjudication.intent, Some(intent));
+    assert_eq!(shell.selfreg_screen.adjudication.state.intent, Some(intent));
     assert!(shell.selfreg_screen.selfreg_view.open_review.is_some());
     assert!(matches!(
-        shell.selfreg_screen.adjudication.panel,
-        super::super::adjudicate_panel::Panel::Loading
+        shell.selfreg_screen.adjudication.state.panel,
+        crate::model::selfreg::adjudication::Panel::Loading
     ));
     assert!(matches!(
         shell.selfreg_screen.selfreg.policies.panel,
@@ -106,7 +107,8 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     shell.selfreg_screen.selfreg.policies.version = wire::selfreg::SelfregVersion(9);
     shell.settings_screen.selfreg_settings.source_version = wire::selfreg::SelfregVersion(9);
     shell.settings_screen.selfreg_settings.conflicted = true;
-    shell.selfreg_screen.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
+    shell.selfreg_screen.adjudication.state.panel =
+        crate::model::selfreg::adjudication::Panel::Loading;
     let snapshot = shell
         .selfreg_screen
         .selfreg
@@ -117,8 +119,8 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     snapshot.version = wire::selfreg::SelfregVersion(0);
     assert!(shell.sync_selfreg_instance());
     assert!(matches!(
-        shell.selfreg_screen.adjudication.panel,
-        super::super::adjudicate_panel::Panel::Closed
+        shell.selfreg_screen.adjudication.state.panel,
+        crate::model::selfreg::adjudication::Panel::Closed
     ));
     assert_eq!(
         shell.settings_screen.selfreg_settings.source_version,

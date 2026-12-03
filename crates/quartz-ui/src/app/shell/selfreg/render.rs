@@ -162,7 +162,7 @@ impl AppShell {
                 ),
             );
         }
-        if let Some(notice) = self.selfreg_screen.adjudication.notice {
+        if let Some(notice) = self.selfreg_screen.adjudication.state.notice {
             banners = banners.child(
                 ui.info_bar(
                     InfoBarOptions {
@@ -176,7 +176,7 @@ impl AppShell {
                     Some(
                         self.selfreg_button(ui, "dismiss-focus-notice", Msg::SelfregClose)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.selfreg_screen.adjudication.notice = None;
+                                this.selfreg_screen.adjudication.state.notice = None;
                                 cx.notify();
                             })),
                     ),
@@ -185,7 +185,7 @@ impl AppShell {
         }
         let has_banners = self.selfreg_screen.selfreg.page_error.is_some()
             || self.selfreg_screen.selfreg.conflicted
-            || self.selfreg_screen.adjudication.notice.is_some()
+            || self.selfreg_screen.adjudication.state.notice.is_some()
             || self
                 .selfreg_screen
                 .selfreg

@@ -1,11 +1,9 @@
 use super::*;
 use crate::app::preview::{FocusPreviewState as Focus, RulingPreviewState as Ruling};
-use crate::app::shell::{
-    adjudicate_panel::{self as ruling, evidence},
-    selfreg::{self, Form},
-};
+use crate::app::shell::selfreg::{self, Form};
 use crate::model::selfreg::{
     LadderEvidence, Submission,
+    adjudication::{self as ruling, Evidence, Loaded, Source},
     chains::{self, ChainForm, ReservationMode, TaskMode},
 };
 
@@ -135,15 +133,15 @@ impl AppShell {
             return;
         };
         let mut ready = ruling::Ready::new(
-            evidence::Loaded {
+            Loaded {
                 state: chain,
                 pending,
                 version: wire::selfreg::SelfregVersion(1),
-                evidence: evidence::Evidence {
+                evidence: Evidence {
                     application: Some("Microsoft Edge".into()),
                     domain: Some("bilibili.com".into()),
                     duration_ms: 135_000,
-                    source: evidence::Source::Monitor,
+                    source: Source::Monitor,
                     deleted: state == Ruling::EvDeleted,
                     incomplete: state == Ruling::EvPartial,
                     fields: LadderEvidence {
@@ -202,16 +200,16 @@ impl AppShell {
             ready.model.submission = Submission::Submitting;
         }
         self.side_panel = Some(super::super::side_panel::SidePanel::Adjudication);
-        self.selfreg_screen.adjudication.panel = match state {
+        self.selfreg_screen.adjudication.state.panel = match state {
             Ruling::Handled => ruling::Panel::Handled,
             Ruling::LoadFailed => ruling::Panel::Failed,
             _ => ruling::Panel::Ready(Box::new(ready)),
         };
         if state == Ruling::Failed {
-            self.selfreg_screen.adjudication.error = Some(LoadDataError::InvalidData);
+            self.selfreg_screen.adjudication.state.error = Some(LoadDataError::InvalidData);
         }
         self.sync_adjudication(window, cx);
-        if let ruling::Panel::Ready(ready) = &self.selfreg_screen.adjudication.panel {
+        if let ruling::Panel::Ready(ready) = &self.selfreg_screen.adjudication.state.panel {
             if let Some(input) = &self.selfreg_screen.adjudication.text {
                 input.update(cx, |input, cx| {
                     input.set_value(ready.new_text.clone(), window, cx)
@@ -226,7 +224,7 @@ impl AppShell {
         if state == Ruling::Brief {
             self.preview_review_copy(window, cx);
             let text = self.formatter.text(Msg::SampleAdjudicateBriefBody);
-            self.selfreg_screen.adjudication.copy_text = Some(text.clone());
+            self.selfreg_screen.adjudication.state.copy_text = Some(text.clone());
             if let Some(input) = &self.selfreg_screen.adjudication.copy {
                 input.update(cx, |input, cx| {
                     let line = u32::try_from(text.bytes().filter(|byte| *byte == b'\n').count())

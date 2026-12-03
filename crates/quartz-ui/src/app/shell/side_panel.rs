@@ -160,7 +160,7 @@ impl AppShell {
         }
         if self.selfreg_screen.adjudication.copy.is_some() {
             self.selfreg_screen.adjudication.copy = None;
-            self.selfreg_screen.adjudication.copy_text = None;
+            self.selfreg_screen.adjudication.state.copy_text = None;
             cx.notify();
             return true;
         }
@@ -398,12 +398,13 @@ mod tests {
     fn replacement_cancels_the_previous_panel() {
         let mut shell = shell();
         shell.side_panel = Some(SidePanel::Adjudication);
-        shell.selfreg_screen.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
+        shell.selfreg_screen.adjudication.state.panel =
+            crate::model::selfreg::adjudication::Panel::Loading;
         assert!(shell.replace_side_panel(Some(SidePanel::SignalSourceCreate)));
         assert_eq!(shell.side_panel, Some(SidePanel::SignalSourceCreate));
         assert!(matches!(
-            shell.selfreg_screen.adjudication.panel,
-            super::super::adjudicate_panel::Panel::Closed
+            shell.selfreg_screen.adjudication.state.panel,
+            crate::model::selfreg::adjudication::Panel::Closed
         ));
     }
 
@@ -427,7 +428,8 @@ mod tests {
             },
             None,
         );
-        shell.selfreg_screen.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
+        shell.selfreg_screen.adjudication.state.panel =
+            crate::model::selfreg::adjudication::Panel::Loading;
         assert_eq!(shell.side_panel, None);
         assert_eq!(
             shell.annotation_visibility(),

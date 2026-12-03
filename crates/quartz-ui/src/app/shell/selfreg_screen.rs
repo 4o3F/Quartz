@@ -4,7 +4,7 @@ use quartz_protocol as wire;
 
 use super::{
     Page,
-    adjudicate_panel::Adjudication,
+    adjudicate_panel::AdjudicationView,
     selfreg::{Form, Tab, View},
 };
 use crate::model::selfreg::chains::SelfRegPage;
@@ -14,7 +14,7 @@ use crate::model::selfreg::chains::SelfRegPage;
 pub(super) struct SelfRegScreen {
     pub(super) selfreg: SelfRegPage,
     pub(super) selfreg_view: View,
-    pub(super) adjudication: Adjudication,
+    pub(super) adjudication: AdjudicationView,
 }
 
 impl SelfRegScreen {
@@ -32,7 +32,7 @@ impl SelfRegScreen {
         self.close_policy_panel();
         self.selfreg_view.open_review = None;
         self.close_review_state();
-        self.adjudication.intent = None;
+        self.adjudication.state.intent = None;
         true
     }
 
@@ -47,7 +47,7 @@ impl SelfRegScreen {
     }
 
     pub(super) fn review_intent(&mut self, target: wire::selfreg::FocusSuspectRefView) {
-        self.adjudication.intent = None;
+        self.adjudication.state.intent = None;
         self.selfreg_view.open_review = Some(wire::selfreg::FocusSuspectRef {
             object: target.object,
             generation: target.generation,

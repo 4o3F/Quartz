@@ -9,8 +9,11 @@ use crate::{
     },
     format::Arg,
     layout::PanelPlacement,
+    model::selfreg::{
+        PrecedentDraft, Submission,
+        adjudication::{Ready, Source},
+    },
 };
-use evidence::Source;
 use gpui_kit::{
     AnyElement, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Stateful,
     Styled as _,
@@ -36,7 +39,7 @@ impl AppShell {
             .gap(space.s);
         let mut title = self.formatter.text(Msg::AdjudicateRuling);
         let mut subtitle;
-        if let Panel::Ready(ready) = &self.selfreg_screen.adjudication.panel {
+        if let Panel::Ready(ready) = &self.selfreg_screen.adjudication.state.panel {
             let busy = ready.model.submission == Submission::Submitting;
             let name = match &ready.definition {
                 wire::selfreg::FocusDefinitionView::Chain { definition } => definition.name.clone(),
@@ -72,7 +75,7 @@ impl AppShell {
                     .map(|p| self.deadline_time(p.at))
                     .unwrap_or_default()
             ));
-            if let Some(error) = &self.selfreg_screen.adjudication.error {
+            if let Some(error) = &self.selfreg_screen.adjudication.state.error {
                 body = body.child(
                     if error.code()
                         == crate::link::LoadDataErrorCode::Protocol(
@@ -268,15 +271,9 @@ impl AppShell {
                             },
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel
-                                && let Some(precedent) =
-                                    ready.precedents.iter().find(|p| p.id == id)
-                            {
-                                ready.model.reuse(precedent);
-                                ready.machine = false;
-                                this.selfreg_screen.adjudication.expiry = None;
-                                cx.notify();
-                            }
+                            let effect = this.selfreg_screen.adjudication.state.reuse(&id);
+                            this.run_adjudication_effect(effect, cx);
+                            cx.notify();
                         })),
                     );
                 }
@@ -296,14 +293,9 @@ impl AppShell {
                         },
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel {
-                            ready
-                                .model
-                                .write_new(ready.new_id.clone(), ready.new_text.clone());
-                            ready.machine = false;
-                            this.selfreg_screen.adjudication.expiry = None;
-                            cx.notify();
-                        }
+                        let effect = this.selfreg_screen.adjudication.state.write_new();
+                        this.run_adjudication_effect(effect, cx);
+                        cx.notify();
                     })),
                 );
                 if let Some(input) = &self.selfreg_screen.adjudication.text {
@@ -476,19 +468,11 @@ impl AppShell {
                         ControlState::Disabled
                     },
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if let Panel::Ready(ready) = &this.selfreg_screen.adjudication.panel {
-                        if ready.outcome == Some(true) {
-                            this.allow_review(cx);
-                        } else if ready.outcome == Some(false) {
-                            this.fail_review(cx);
-                        }
-                    }
-                }))
+                .on_click(cx.listener(|this, _, _, cx| this.submit_review(cx)))
             };
             footer = footer.child(primary);
         } else {
-            let failed = matches!(self.selfreg_screen.adjudication.panel, Panel::Failed);
+            let failed = matches!(self.selfreg_screen.adjudication.state.panel, Panel::Failed);
             subtitle = self
                 .selfreg_screen
                 .selfreg
@@ -501,7 +485,7 @@ impl AppShell {
                     _ => None,
                 })
                 .unwrap_or_default();
-            if matches!(self.selfreg_screen.adjudication.panel, Panel::Loading) {
+            if matches!(self.selfreg_screen.adjudication.state.panel, Panel::Loading) {
                 body = body
                     .child(
                         div()
@@ -548,7 +532,8 @@ impl AppShell {
                         ButtonContent::Label(self.formatter.text(Msg::SelfregRetry)),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(target) = this.selfreg_screen.adjudication.target.clone() {
+                        if let Some(target) = this.selfreg_screen.adjudication.state.target.clone()
+                        {
                             this.load_adjudication(target, cx);
                         }
                     })),
@@ -641,12 +626,8 @@ impl AppShell {
                         .min_h(px(0.))
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Panel::Ready(ready) = &mut this.selfreg_screen.adjudication.panel
-                                && ready.model.submission == Submission::Editing
-                            {
-                                ready.outcome = Some(allow);
-                                cx.notify();
-                            }
+                            this.selfreg_screen.adjudication.state.select_outcome(allow);
+                            cx.notify();
                         })),
                     ),
             );

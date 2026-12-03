@@ -1,5 +1,6 @@
 use quartz_protocol as wire;
 
+pub(crate) mod adjudication;
 mod chain_form;
 pub(crate) mod chains;
 pub(crate) mod conversions;

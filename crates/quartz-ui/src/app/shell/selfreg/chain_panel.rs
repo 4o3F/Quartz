@@ -531,7 +531,7 @@ impl AppShell {
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.selfreg_screen.adjudication.copy = None;
-                    this.selfreg_screen.adjudication.copy_text = None;
+                    this.selfreg_screen.adjudication.state.copy_text = None;
                     cx.notify();
                 })),
                 ui.accent_button(
@@ -543,11 +543,11 @@ impl AppShell {
                     ),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(text) = &this.selfreg_screen.adjudication.copy_text {
+                    if let Some(text) = &this.selfreg_screen.adjudication.state.copy_text {
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
                     }
                     this.selfreg_screen.adjudication.copy = None;
-                    this.selfreg_screen.adjudication.copy_text = None;
+                    this.selfreg_screen.adjudication.state.copy_text = None;
                     cx.notify();
                 })),
             ];
