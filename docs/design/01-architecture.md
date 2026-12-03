@@ -1,6 +1,6 @@
 # 01 总体架构
 
-本文记录 Quartz 的进程与线程模型、职责边界、单实例与界面生命周期、crate 依赖规则和核心工程决策；具体常量、CLI 参数细节与内部装配以代码（`crates/quartz/src/`）为准，资源指标目标见 [08-resources.md](08-resources.md)。
+本文记录 Quartz 的进程与线程模型、职责边界、单实例与界面生命周期、crate 依赖规则和核心工程决策；具体常量、CLI 参数细节与内部装配以代码（`crates/quartz/src/`、`crates/quartz-core/src/`、`crates/quartz-data/src/`）为准，资源指标目标见 [08-resources.md](08-resources.md)。
 
 ## 1. 进程模型
 
@@ -9,7 +9,7 @@ quartz.exe（windows 子系统，核心与界面共用）
 ├─ 核心模式（默认，常驻）
 │  ├─ 主线程：Win32 消息循环、托盘、WinEvent hook、会话与电源通知
 │  ├─ 采集线程：应用身份解析 → 隐私策略 → 计时状态机 → 写入队列
-│  ├─ 数据库线程：diesel（SQLite）单写者，查询也在这里执行
+│  ├─ 数据库线程：SQLite 单写者；独立查询通道与只读连接处理读取
 │  └─ I/O 线程：tokio current-thread，命名管道服务
 └─ 界面模式（`ui` 子命令，默认常驻，可配置）
    └─ GPUI：连接核心 → 无窗口等待或查询与渲染；常驻模式关窗时隐藏并复用窗口，按需模式销毁窗口并退出进程
@@ -86,57 +86,78 @@ quartz-host.exe（console 子系统，M5，由浏览器启动，不链接 GPUI�
 
 ```text
 crates/
-├─ quartz          exe 入口；核心装配、平台层、存储、查询、托盘
-├─ quartz-dev      开发工具入口：模拟数据生成与查询基准
+├─ quartz          exe 入口；CLI、运行时装配与 Windows 平台适配器
+├─ quartz-core     应用运行时、采集与持久化协调、IPC 服务、托盘与通知决策
+├─ quartz-data     SQLite 存储、迁移、规则存储与只读查询管线
+├─ quartz-dev      开发工具入口：模拟数据生成与查询基准，不随发布包交付
 ├─ quartz-host     独立 Native Messaging 主机（M5），不链接 GPUI
-├─ quartz-domain   纯逻辑：计时状态机、区间运算、可用状态裁剪、规则匹配、提取、隐私求值；selfreg 模块为 M7 自控协议（多链、预约、国策树、信号与事件回放）
-├─ quartz-protocol 消息类型、分帧编解码、版本与错误码
+├─ quartz-domain   纯逻辑：采集状态机、区间运算、规则匹配、提取、隐私与自控决策
+├─ quartz-protocol 消息类型、分帧编解码、操作表、角色授权与稳定错误码
+├─ quartz-types    叶子值类型：UUID、事实 ID、颜色与共享简单枚举
 ├─ quartz-pipe     共享命名管道客户端、对端进程身份校验、分帧与请求关联
 ├─ quartz-i18n     翻译资源、语言协商、复数、时长与日期格式化（10）
-└─ quartz-ui       GPUI 界面，工作区内仅依赖 quartz-protocol、quartz-pipe、quartz-i18n
+└─ quartz-ui       GPUI 界面、页面实体与不依赖 GPUI 的交互模型
 ```
 
-M7 的 `quartz-domain::selfreg` 模块接收外壳传入的时间、配置与信号，通过 `decide`、`apply`、`replay` 分离命令校验与事件回放，不依赖 Windows、SQLite 或 GPUI（见 12 第 4 节）。
+工作区内的直接依赖方向如下；完整白名单见 `scripts/architecture.ts`，包括构建依赖、测试依赖与平台条件依赖。
 
-**架构边界与依赖规则：**
-
-执行 `deno task architecture` 可检查工作区 crate 的依赖白名单、源码中的跨层引用及核心生产模块对 `crate::ipc` 的引用，`deno task test` 也会执行这些检查。
-
-- **纯领域层**：`quartz-domain` 不依赖 Windows API、SQLite 与 GPUI，时间由外壳传入，可在任意平台值测试。
-- **函数式核心 + 命令式外壳（sans-IO）**：状态有界且可常驻内存的组件（采集状态机、规则注册表、截止时间调度器）在 `quartz-domain` 中纯函数式决策，输出领域写入描述与回复；外壳（`core::app` 及各线程循环）执行数据库与平台 I/O，提交成功后再把结果交回核心。需要按需扫描大量数据的查询管线属于外壳，直接在数据库线程只读执行。
-- **平台与存储隔离**：Win32 / COM / HWND / HANDLE 封闭在 `quartz/src/platform/windows/`，对外只暴露领域事件与端口 trait；SQL 与 diesel 的持久化实现封闭在 `quartz-data`，架构检查禁止 `quartz-core`、`quartz-ui`、`quartz-protocol`、`quartz-domain` 和 `quartz-types` 直接依赖 `diesel`、`diesel_migrations` 和 `libsqlite3-sys`。
-- **界面隔离**：`quartz` 不直接渲染窗口或错误文案（托盘菜单/提示经 `TrayState`/`TrayCommand` 隔离）；对 `quartz-ui` 的依赖仅入口单点调用，便于日后独立拆分 `quartz-ui.exe`。
-
-`quartz` crate 内部模块职责：
-
-| 模块 | 职责 |
+| crate | 依赖的工作区 crate |
 |---|---|
-| `main` | CLI 解析与模式分发 |
-| `core::app` | 核心装配、线程启停与统一关闭路径（含 `WM_ENDSESSION` 最终持久化） |
-| `core::{foreground, sources}` | 前台事件过滤与系统采样时间转换、会话/空闲处理 |
-| `platform::windows::{foreground, sources, tray, process, ipc}` | Win32 前台解析（采集线程 COM）、观测源、托盘、进程信息与命名管道承载 |
-| `persistence` | 数据库线程写入队列、合批事务、失败缓冲与采集过载反馈 |
-| `store` | schema 迁移、事务写入、只读查询、版本与备份恢复 |
-| `rules::registry` | 规则注册表外壳：单写者事务执行与不可变快照发布（第 6.2 节） |
-| `query` | 分批只读查询调度、切片聚合、版本摘要与单帧截断 |
-| `ipc` | 会话状态机、角色授权、订阅注册表、连接 outbox 与 CLI 客户端 |
+| `quartz` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-protocol`、`quartz-pipe`、`quartz-i18n`、`quartz-ui` |
+| `quartz-dev` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-protocol` |
+| `quartz-core` | `quartz-data`、`quartz-domain`、`quartz-protocol`、`quartz-pipe`、`quartz-i18n` |
+| `quartz-data` | `quartz-domain`、`quartz-protocol` |
+| `quartz-ui` | `quartz-protocol`、`quartz-types`、`quartz-pipe`、`quartz-i18n` |
+| `quartz-host` | `quartz-protocol`、`quartz-pipe` |
+| `quartz-pipe` | `quartz-protocol` |
+| `quartz-domain`、`quartz-protocol` | 各自只依赖 `quartz-types` |
+| `quartz-types`、`quartz-i18n` | 无工作区 crate 依赖 |
+
+架构边界与依赖规则：
+
+执行 `deno task architecture` 可检查依赖白名单、源码跨层引用、核心生产模块对 `crate::ipc` 的引用及 UI 模型的 GPUI 隔离，`deno task test` 也会执行这些检查。
+
+- **纯领域层**：`quartz-domain` 接收外壳传入的时间、配置与信号，以 `decide`、`apply`、`replay` 分离命令决策与事件回放，不依赖 Windows、SQLite 或 GPUI。
+- **函数式核心与 I/O 执行分离（sans-IO）**：采集状态机、规则注册表与截止时间调度器在领域层决策；`quartz-core` 执行应用协调和提交顺序，`quartz-data` 执行数据库操作。查询管线在数据库线程使用只读连接，按批调度。
+- **存储封装**：生产 SQL 与数据库驱动集中在 `quartz-data`；`quartz-core`、`quartz-ui`、`quartz-protocol`、`quartz-domain` 和 `quartz-types` 禁止直接依赖 `diesel`、`diesel_migrations`、`rusqlite` 或 `libsqlite3-sys`。自控通过 `Store::selfreg()` 取得 `SelfregDb`，由 `immediate` 或 `transaction` 闭包提供 `SelfregTx`，不向调用层暴露 `SqliteConnection`。事件、请求回执与判例规则在同一事务提交，成功后发布内存快照。
+- **平台注入**：核心使用的 Win32 调用实现在 `quartz/src/platform/windows/`。bin 装配 `PlatformPorts`，注入区域设置、密钥生成与保护、应用图标提取、自启及浏览器注册等端口；`quartz-core` 不依赖 Windows API crate。
+- **类型边界**：`quartz-domain` 与 `quartz-protocol` 共享叶子值类型，复合领域结构与线协议结构分别定义，以显式 `From` / `TryFrom` 或字段转换连接。`op.rs` 的常量表统一声明操作名、操作族与附加角色；服务端用 `respond::<R: CoreRequest>` 绑定请求与响应类型。跨层转换不经 JSON 编解码往返。
+- **自控服务与聚合**：`Services::selfreg` 独立于写端口，`SelfregPort` 的读写均返回类型化响应；订阅注册表取得类型化快照，经 outbox 的 `watch` 合并推送。`focus.evidence` 在核心汇总裁决证据，`selfreg.page` 返回同一已提交版本的页面快照，续页与帧预算见 04 第 6.4 节。
+- **界面隔离**：`quartz` 通过 `quartz-ui` 入口启动界面。`quartz-ui/src/model/` 不引用 GPUI；规则、自控等交互模型更新状态并返回 `Effect`，页面实体执行异步请求与渲染。`AppShell` 管理标题栏、导航、窗口布局和 `Option<SidePanel>`，各页的 Context、Event 与 host 适配见 07 第 2.6 节。
+
+主要模块职责：
+
+| crate 与模块 | 职责 |
+|---|---|
+| `quartz::{main, commands}` | CLI 解析、模式分发与命令行适配 |
+| `quartz::platform::windows` | 消息循环、前台解析、观测源、托盘、通知与管道承载 |
+| `quartz-core::core::app::{runtime, workers}` | 核心装配、线程启停与统一关闭路径 |
+| `quartz-core::core::app::coordinator` | 事件驱动的快速标注、自控审阅路由、通知与托盘优先级、跨日清理；输出待执行的 Effect |
+| `quartz-core::core::{foreground, sources}` | 前台事件过滤、系统采样时间转换与会话/空闲处理端口 |
+| `quartz-core::{persistence, core::app::database}` | 采集写入合批、失败缓冲、过载反馈、写请求与查询调度 |
+| `quartz-data::store` | schema 迁移、事务存储、只读连接、版本与备份恢复 |
+| `quartz-data::rules::registry` | 规则注册表外壳：单写者事务执行与不可变快照发布（第 6.2 节） |
+| `quartz-data::query` | 查询通道、分批只读查询、切片聚合、版本摘要与单帧截断 |
+| `quartz-core::ipc` | 会话状态机、授权、订阅注册表、连接 outbox 与 CLI 客户端 |
 
 ## 6. 线程模型
 
-核心常驻 4 个工作线程（具体通道容量与批处理常量以 `crates/quartz/src/` 为准，线程总数预算见 [08-resources.md](08-resources.md)）：
+核心主流程由以下四类线程执行（具体通道容量与批处理常量见 `quartz-core` 与 `quartz-data`，线程总数预算见 [08-resources.md](08-resources.md)）：
 
 | 线程 | 职责 | 阻塞与隔离规则 |
 |---|---|---|
 | 主线程 | Win32 消息循环、WinEvent hook、托盘、会话/电源/时钟通知、空闲定时器 | 全部 hook 生命周期在主线程；变化观测才入队，不做磁盘 I/O |
 | 采集线程 | 进程身份解析、隐私求值、计时状态机、生成写入命令 | 可调 `OpenProcess` 等慢 API，不访问数据库 |
 | 数据库线程 | 持有写连接与只读连接：批量落盘采集与写请求，分批执行只读查询 | 查询按批让出给采集提交；写提交期限与关闭优先于查询 |
-| I/O 线程 | tokio current-thread：管道 accept、读写、连接注册表与每连接 outbox | 不访问 SQLite；查询与写请求通过有界通道转数据库线程，满即返回 `busy` |
+| I/O 线程 | tokio current-thread：管道 accept、读写、连接注册表与每连接 outbox | 不访问 SQLite；读取经查询通道，写入经写请求或自控命令通道转数据库线程，满即返回 `busy` |
 
 ```text
 主线程 ──ObservedEvent──▶ 采集线程 ──WriteCommand──▶ 数据库线程 ◀──Query/Write── I/O 线程
    ▲                          │                              │
    └──── 托盘与 UI 控制命令 ◀──┴─────── StateChanged ─────────┴──▶ I/O 线程（推送）
 ```
+
+只读的设置、分类、数据概况、规则读取/校验和自控查询使用独立的 8 槽查询通道，不占写请求通道；SQLite 读取在数据库线程的 `ReadOnlyStore` 上执行。自启注册表访问经平台端口执行，浏览器注册状态读取后台发布的 `watch` 快照。图标请求按需启动单工作线程，关闭时停止接收并等待该线程退出；日志写入与浏览器注册后台任务也计入资源预算。
 
 **有界通道与过载不变量：**
 
@@ -185,7 +206,7 @@ RegistryCommand ─▶ RuleRegistry::decide（纯校验、OCC、编译）─▶ 
 | 领域 | 选型 | 理由与边界 |
 |---|---|---|
 | Win32 / 托盘 | `windows`、`tray-icon` | 集中在 `platform::windows`，不混用 `windows-sys` |
-| 存储与迁移 | `diesel` + `diesel_migrations` + `libsqlite3-sys(bundled)` | 仅限 `store` 模块；启动校验 SQLite ≥ 3.51.3 |
+| 存储与迁移 | `diesel` + `diesel_migrations` + `libsqlite3-sys(bundled)` | 仅限 `quartz-data` 的存储实现；启动校验 SQLite ≥ 3.51.3 |
 | 界面 | `gpui-kit`（固定版本） | 仅限 `quartz-ui` |
 | 规则并发与匹配 | `arc-swap`、`regex`（设 `size_limit`/`dfa_size_limit`）、`idna`、ICU4X | 规则快照 RCU、正则内存护栏、跨语言文本与域名规范化 |
 | 日期与本地化 | `jiff`、`rust-i18n` | Windows 系统时区 + 内嵌 IANA 历史数据；翻译资源集中在 `quartz-i18n` |
@@ -199,7 +220,7 @@ RegistryCommand ─▶ RuleRegistry::decide（纯校验、OCC、编译）─▶ 
 
 ### 7.2 tokio 使用范围
 
-tokio 仅用于命名管道与 host stdio 异步 I/O，绝不接管 Win32 消息循环、SQLite 或 GPUI。所有 runtime 必须使用 `Builder::new_current_thread()` 并限制小容量 `max_blocking_threads`（核心 2、host 1、界面 1），避免多线程 runtime 突破 08 的线程预算。
+tokio 用于命名管道、host stdio 异步 I/O、通道回复与快照通知；SQLite 仍由数据库线程同步执行，Win32 消息循环与 GPUI 各自运行。所有 runtime 必须使用 `Builder::new_current_thread()` 并限制小容量 `max_blocking_threads`（核心 2、host 1、界面 1），避免多线程 runtime 突破 08 的线程预算。
 
 ## 8. 自启、数据目录与更新
 

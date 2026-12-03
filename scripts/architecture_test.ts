@@ -48,7 +48,12 @@ Deno.test("architecture rejects every storage dependency kind in isolated crates
     ]
   ) {
     for (
-      const dependency of ["diesel", "diesel_migrations", "libsqlite3-sys"]
+      const dependency of [
+        "diesel",
+        "diesel_migrations",
+        "rusqlite",
+        "libsqlite3-sys",
+      ]
     ) {
       for (const kind of [null, "build", "dev"] as const) {
         equal(
@@ -68,20 +73,22 @@ Deno.test("architecture rejects every storage dependency kind in isolated crates
   }
 });
 
-Deno.test("architecture rejects every windows dependency kind in quartz-core", () => {
-  for (const kind of [null, "build", "dev"] as const) {
-    equal(
-      dependencyViolations(metadata("quartz-core", [{
-        name: "windows",
-        kind,
-        features: [],
-        rename: "native",
-        target: "cfg(windows)",
-      } as CargoDependency])),
-      [`quartz-core: forbidden ${
-        kind ?? "normal"
-      } dependency on windows (platform calls belong in quartz)`],
-    );
+Deno.test("architecture rejects every platform dependency kind in quartz-core", () => {
+  for (const name of ["windows", "windows-core", "windows-sys"]) {
+    for (const kind of [null, "build", "dev"] as const) {
+      equal(
+        dependencyViolations(metadata("quartz-core", [{
+          name,
+          kind,
+          features: [],
+          rename: "native",
+          target: "cfg(windows)",
+        } as CargoDependency])),
+        [`quartz-core: forbidden ${
+          kind ?? "normal"
+        } dependency on ${name} (platform calls belong in quartz)`],
+      );
+    }
   }
 });
 
@@ -90,7 +97,9 @@ Deno.test("architecture allows quartz-data storage dependencies", () => {
     equal(
       dependencyViolations(metadata(
         "quartz-data",
-        ["diesel", "diesel_migrations", "libsqlite3-sys"].map((name) => ({
+        ["diesel", "diesel_migrations", "rusqlite", "libsqlite3-sys"].map((
+          name,
+        ) => ({
           name,
           kind,
           features: [],
@@ -156,7 +165,7 @@ Deno.test("architecture allows existing edges, test features and self dev-depend
     dependencyViolations(metadata("quartz-ui", [{
       name: "quartz-ui",
       kind: "dev",
-      features: ["preview"],
+      features: [],
     }])),
     [],
   );
@@ -167,6 +176,39 @@ Deno.test("architecture allows existing edges, test features and self dev-depend
       features: [],
     }])),
     ["quartz-ui: forbidden normal dependency on quartz-ui"],
+  );
+});
+
+Deno.test("architecture keeps preview out of the UI self dev-dependency", () => {
+  equal(
+    dependencyViolations(metadata("quartz-ui", [{
+      name: "quartz-ui",
+      kind: "dev",
+      features: ["preview"],
+    }])),
+    ["quartz-ui: self dev-dependency must not enable preview (tests must also build without preview)"],
+  );
+});
+
+Deno.test("architecture keeps protocol independent of domain for every dependency kind", () => {
+  for (const kind of [null, "build", "dev"] as const) {
+    equal(
+      dependencyViolations(metadata("quartz-protocol", [{
+        name: "quartz-domain",
+        kind,
+        features: [],
+      }])),
+      [`quartz-protocol: forbidden ${
+        kind ?? "normal"
+      } dependency on quartz-domain`],
+    );
+  }
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-protocol/src/selfreg/focus.rs",
+      content: "use quartz_domain::selfreg;",
+    }]),
+    ["crates/quartz-protocol/src/selfreg/focus.rs:1: quartz-protocol references forbidden crate quartz-domain"],
   );
 });
 
@@ -290,6 +332,91 @@ Deno.test("architecture also rejects forbidden crate references in tests", () =>
     [
       "crates/quartz-data/src/tests.rs:1: quartz-data references forbidden crate quartz-core",
     ],
+  );
+});
+
+Deno.test("architecture keeps nested UI models GPUI-free in every feature and tests", () => {
+  for (const dependency of ["gpui", "gpui_kit"]) {
+    equal(
+      sourceViolations([{
+        path: "crates/quartz-ui/src/model/selfreg/tests.rs",
+        content: `#[cfg(feature = "preview")] use ${dependency}::Entity;
+#[cfg(test)] mod tests { use ${dependency} as ui; }`,
+      }]),
+      [1, 2].map((line) =>
+        `crates/quartz-ui/src/model/selfreg/tests.rs:${line}: UI models must remain GPUI-free`
+      ),
+    );
+  }
+});
+
+Deno.test("architecture permits GPUI in views and ignores model comments and literals", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-ui/src/app/shell/today_screen.rs",
+      content: "use gpui_kit::Entity;",
+    }, {
+      path: "crates/quartz-ui/src/model/selfreg.rs",
+      content: `// gpui::Entity
+/* gpui_kit::Context */
+const TEXT: &str = "gpui";
+const RAW: &str = r#"gpui_kit"#;
+use quartz_protocol as wire;`,
+    }]),
+    [],
+  );
+});
+
+Deno.test("architecture rejects direct storage source references in isolated crates", () => {
+  for (
+    const name of [
+      "quartz-core",
+      "quartz-ui",
+      "quartz-protocol",
+      "quartz-domain",
+      "quartz-types",
+    ]
+  ) {
+    for (
+      const dependency of [
+        "diesel",
+        "diesel_migrations",
+        "rusqlite",
+        "libsqlite3_sys",
+      ]
+    ) {
+      equal(
+        sourceViolations([{
+          path: `crates/${name}/src/lib.rs`,
+          content: `use ${dependency} as storage;`,
+        }]),
+        [`crates/${name}/src/lib.rs:1: storage dependencies belong in quartz-data`],
+      );
+    }
+  }
+});
+
+Deno.test("architecture keeps platform source references out of core", () => {
+  for (const dependency of ["windows", "windows_core", "windows_sys"]) {
+    equal(
+      sourceViolations([{
+        path: "crates/quartz-core/src/core/app.rs",
+        content: `use ${dependency}::Error;`,
+      }]),
+      ["crates/quartz-core/src/core/app.rs:1: platform calls belong in quartz"],
+    );
+  }
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-core/src/core/app.rs",
+      content: `#[cfg(windows)] fn example() { let windows = rows.windows(2); }
+// use windows::Win32;
+const TEXT: &str = "windows_core::Error";`,
+    }, {
+      path: "crates/quartz-data/src/store.rs",
+      content: "use diesel::SqliteConnection;",
+    }]),
+    [],
   );
 });
 

@@ -498,28 +498,16 @@ fn ui_open_and_settings_wire_snapshots_pin_client_bodies() {
 }
 
 #[test]
-fn history_payload_request_uuid_reads_ctdp_and_rsip_event_metadata() {
-    let history: selfreg::SelfregHistoryResponse =
-        serde_json::from_str(include_str!("fixtures/selfreg-history.json"))
-            .expect("history fixture");
-    for protocol in ["ctdp", "rsip"] {
-        let event = history
-            .events
-            .iter()
-            .find(|event| {
-                event
-                    .payload
-                    .data
-                    .get("protocol")
-                    .expect("protocol field")
-                    .as_str()
-                    == Some(protocol)
-            })
-            .expect("event for protocol");
+fn pending_judgment_preserves_field_order_with_and_without_summary() {
+    for expected in [
+        r#"{"target":{"object":"00000000-0000-4000-8000-000000000001","generation":1,"event_id":2},"evidence":{"kind":"none"},"at":3}"#,
+        r#"{"target":{"object":"00000000-0000-4000-8000-000000000001","generation":1,"event_id":2},"evidence":{"kind":"none"},"at":3,"summary":{}}"#,
+    ] {
+        let pending: selfreg::FocusPendingSuspect =
+            serde_json::from_str(expected).expect("pending judgment");
         assert_eq!(
-            event.payload.request_uuid(),
-            Some("00000000-0000-4000-8000-000000000001"),
-            "{protocol}"
+            serde_json::to_string(&pending).expect("pending judgment bytes"),
+            expected
         );
     }
 }

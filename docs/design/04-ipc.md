@@ -91,22 +91,22 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 ## 5. 角色与权限
 
-角色在 `hello` 中声明，权限按操作族与逐项白名单校验（权威定义：`crates/quartz-protocol/src/role.rs`）。未知操作先返回 `unknown_op`，再做权限检查。
+角色在 `hello` 中声明，权限按操作族与逐项白名单校验（权威定义：`crates/quartz-protocol/src/op.rs` 与 `role.rs`）。未知操作先返回 `unknown_op`，再做权限检查。
 
 | 角色 | 允许的操作 |
 |---|---|
-| `ui` | 全部已实现操作：`hello`、`subscribe`/`unsubscribe`、`core.*`、`ui.*`、`app.icon`、`query.*`、`rule_sets.*`、`rules.*`、`rules_text.*`、`categories.*`、`annotations.*`、`settings.*`、`tracking.*`、`privacy_mode.*`、`data.*`、`browser_hosts.*`；M7 增加 `focus.*`、`policy.*`、签名 `signal.*` 与外部源管理 |
-| `cli` | `hello`、`core.status`、`ui.open`、`query.*`、`settings.get`、`settings.set`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export`；M7 增加专注与国策读取、专注预约/即时信号/开始/完成/报告/判失败（第 6.4、6.5 节） |
+| `ui` | 全部已实现操作：`hello`、`subscribe`/`unsubscribe`、`core.*`、`ui.*`、`app.icon`、`query.*`、`rule_sets.*`、`rules.*`、`rules_text.*`、`categories.*`、`annotations.*`、`settings.*`、`tracking.*`、`privacy_mode.*`、`data.*`、`browser_hosts.*`；M7 增加 `selfreg.page`、`focus.*`、`policy.*`、签名 `signal.*` 与外部源管理 |
+| `cli` | `hello`、`core.status`、`ui.open`、`query.*`、`settings.get`、`settings.set`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export`；M7 增加 `selfreg.page`、专注与国策读取、专注预约/即时信号/开始/完成/报告/判失败（第 6.4、6.5 节） |
 | `browser` | `hello`、`browser.state` |
 | `external`（M7） | `hello` 仅握手；业务操作只放行 `signal.start`、`signal.reserve`、`signal.immediate`、`signal.report`、`signal.policy_evidence`、`signal.heartbeat`，每次均校验签名及作用域 |
 
-`browser` 角色只接受同目录 `quartz-host.exe` 的连接，帧上限 256 KiB，握手 `hello` 须带 `browser {browser, profile_instance_id}`（见 05-browser.md）。M7 的 `focus.*`、`policy.*` 与 `selfreg` 主题不向 `browser` 开放。`external` 业务权限为信号种类与对象作用域的交集，不能调用裁决、清零、熄灭或源管理；用户裁决入口只接受 `ui` 或明确列入白名单的 `cli` 操作。
+`browser` 角色只接受同目录 `quartz-host.exe` 的连接，帧上限 256 KiB，握手 `hello` 须带 `browser {browser, profile_instance_id}`（见 05-browser.md）。M7 的 `selfreg.page`、`focus.*`、`policy.*` 与 `selfreg` 主题不向 `browser` 开放。`external` 业务权限为信号种类与对象作用域的交集，不能调用裁决、清零、熄灭或源管理；用户裁决入口只接受 `ui` 或明确列入白名单的 `cli` 操作。
 
 M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户、会话和可执行文件路径校验；脚本与第三方检测器通过该适配器接入，不放宽现有进程身份边界。普通用户 CLI 操作继续使用 `cli` 角色。
 
 ## 6. 消息清单
 
-所有请求与响应字段以 `crates/quartz-protocol/src/`（`op.rs`、`query.rs`、`rules.rs`、`categories.rs`、`annotations.rs`、`settings.rs`、`timed.rs`、`data.rs`、`status.rs`、`facts.rs`）为准。
+所有请求与响应字段以 `crates/quartz-protocol/src/`（`op.rs`、`query.rs`、`rules.rs`、`categories.rs`、`annotations.rs`、`settings.rs`、`timed.rs`、`data.rs`、`status.rs`、`facts.rs`、`selfreg/`）为准。
 
 ### 6.1 核心与界面控制
 
@@ -188,6 +188,8 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 | op | 角色 | 请求与响应 |
 |---|---|---|
 | `focus.chains`、`focus.get`、`focus.history` | UI/CLI | 筛选、链 UUID 或事件游标；返回定义、当前代次与状态、分组完成度或历史页 |
+| `selfreg.page` | UI/CLI | 逻辑日及两类历史的可选游标 `after` / `policy_after`；返回活跃链、国策树与库、当日复盘及专注/国策历史首页 |
+| `focus.evidence` | UI/CLI | 按疑似事件引用、通知 UUID 或待裁决列表首项选择目标；返回对象状态、版本、待裁决项与聚合证据 |
 | `focus.create`、`focus.update`、`focus.archive` | UI | 定义包含标志说明、任务规格、可观测性、单元类型、分组及预约阶段；返回提交回执 |
 | `focus.reserve`、`focus.immediate` | UI/CLI | 链 UUID、阶段及预约参数；返回回执 |
 | `focus.start`、`focus.complete` | UI/CLI | 链 UUID、目标声明、单元类型或进行中任务引用；固定时长与开放式任务均按定义校验，历史不完整时开启新代次须用户显式确认 |
@@ -196,6 +198,12 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 | `focus.judge_fail` | UI/CLI | 疑似事件、链代次及预期状态版本；返回裁决与对应链清零回执 |
 | `focus.preview_allow` | UI | 疑似事件、文字判例或已有判例引用、可选机器条件；返回文字确认内容、30 天机器放行预览及版本绑定令牌 |
 | `focus.judge_allow` | UI | 文字判例、可选机器条件与确认令牌；裁决和可选规则追加同事务提交 |
+
+`selfreg.page` 在同一只读事务和已提交自控快照上组装各部分，响应共用同一 `version`。链与国策库返回完整活跃集合；两类历史各按默认 100 条读取，再按 1 MiB 单帧预算缩短，保留 `next`，后续分别用 `focus.history`、`policy.history` 继续。历史被缩为空页时，`next` 为请求游标（初始游标为 0）；非历史内容已超过帧预算时返回 `page_too_large`。
+
+`focus.evidence` 返回 `{ loaded: null }` 表示目标已处理或已无待裁决项；无效对象返回 `bad_request`。核心汇总事实 ID 范围的时长、来源及 `deleted` / `incomplete` 标记，并通过片段详情查询补全应用、标题、文档、分类与域名，遵守相同隐私规则。补全过程限定跨度 48 小时，并沿用片段详情的条数与帧预算；事实范围不完整、片段详情截断或超过跨度时保留时长并标记不完整，机器条件字段保持缺省。UI 使用该响应呈现证据和选择判例范围。
+
+待裁决项 `FocusPendingSuspect` 的序列化字段顺序为 `target`、`evidence`、`at`、可选 `summary`；`summary` 缺省时省略。该顺序由 `crates/quartz-protocol/tests/wire_snapshots.rs` 中的直接序列化断言固定。
 
 任务时长由定义与预约参数决定；短任务通过自定义类型或独立链表达。预览覆盖当前链、当前代次已保留的任务，缺失事实单列；仅文字判例也必须确认适用范围，添加机器条件才生成放行片段。依赖变化返回 `selfreg_preview_stale`。
 

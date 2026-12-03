@@ -73,12 +73,4 @@ impl SelfregEventPayload {
             .and_then(|result| PolicyCheckResult::deserialize(result).ok())
             .unwrap_or(PolicyCheckResult::Unknown)
     }
-
-    /// Reads request UUID text from stored event metadata used by review links.
-    #[must_use]
-    pub fn request_uuid(&self) -> Option<&str> {
-        self.data
-            .pointer("/event/metadata/request_uuid")
-            .and_then(crate::JsonValue::as_str)
-    }
 }

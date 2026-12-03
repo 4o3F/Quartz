@@ -64,7 +64,13 @@ export interface RustSource {
   content: string;
 }
 
-const storageDependencies = ["diesel", "diesel_migrations", "libsqlite3-sys"];
+const storageDependencies = [
+  "diesel",
+  "diesel_migrations",
+  "rusqlite",
+  "libsqlite3-sys",
+];
+const platformDependencies = ["windows", "windows-core", "windows-sys"];
 const storageIsolatedCrates = [
   "quartz-core",
   "quartz-ui",
@@ -96,11 +102,14 @@ export function dependencyViolations(metadata: CargoMetadata): string[] {
           } dependency on ${dependency.name} (storage dependencies belong in quartz-data)`,
         );
       }
-      if (pkg.name === "quartz-core" && dependency.name === "windows") {
+      if (
+        pkg.name === "quartz-core" &&
+        platformDependencies.includes(dependency.name)
+      ) {
         violations.push(
           `quartz-core: forbidden ${
             dependency.kind ?? "normal"
-          } dependency on windows (platform calls belong in quartz)`,
+          } dependency on ${dependency.name} (platform calls belong in quartz)`,
         );
       }
       if (!dependency.name.startsWith("quartz")) continue;
@@ -121,8 +130,16 @@ export function dependencyViolations(metadata: CargoMetadata): string[] {
         );
         continue;
       }
-      // Self dev-dependencies enable features for tests and examples (quartz-ui).
-      if (dependency.kind === "dev" && dependency.name === pkg.name) continue;
+      if (dependency.kind === "dev" && dependency.name === pkg.name) {
+        if (
+          pkg.name === "quartz-ui" && dependency.features.includes("preview")
+        ) {
+          violations.push(
+            "quartz-ui: self dev-dependency must not enable preview (tests must also build without preview)",
+          );
+        }
+        continue;
+      }
       if (!allowed.includes(dependency.name)) {
         violations.push(
           `${pkg.name}: forbidden ${
@@ -233,7 +250,7 @@ function location(path: string, code: string, offset: number): string {
   return `${path}:${code.slice(0, offset).split("\n").length}`;
 }
 
-/** Scan all source for forbidden crate identifiers and core production IPC references. */
+/** Scan crate boundaries, GPUI-free models and core production IPC references. */
 export function sourceViolations(sources: readonly RustSource[]): string[] {
   const violations: string[] = [];
   const corePrefix = "crates/quartz-core/src/core/";
@@ -243,6 +260,32 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
     const crate = /^crates\/([^/]+)\/src\/.*\.rs$/.exec(source.path)?.[1];
     if (!crate) continue;
     const code = rustCode(source.content);
+    const forbidden: { pattern: RegExp; reason: string }[] = [];
+    if (source.path.startsWith("crates/quartz-ui/src/model/")) {
+      forbidden.push({
+        pattern: /\b(?:gpui|gpui_kit)\b/g,
+        reason: "UI models must remain GPUI-free",
+      });
+    }
+    if (storageIsolatedCrates.includes(crate)) {
+      forbidden.push({
+        pattern: /\b(?:diesel|diesel_migrations|rusqlite|libsqlite3_sys)\b/g,
+        reason: "storage dependencies belong in quartz-data",
+      });
+    }
+    if (crate === "quartz-core") {
+      forbidden.push({
+        pattern: /\b(?:windows|windows_core|windows_sys)\s*::/g,
+        reason: "platform calls belong in quartz",
+      });
+    }
+    for (const { pattern, reason } of forbidden) {
+      for (const match of code.matchAll(pattern)) {
+        violations.push(
+          `${location(source.path, code, match.index)}: ${reason}`,
+        );
+      }
+    }
     for (const match of code.matchAll(/\bquartz_[a-zA-Z0-9_]+\b/g)) {
       const dependency = match[0].replaceAll("_", "-");
       if (!Object.hasOwn(dependencyWhitelist, dependency)) continue;
