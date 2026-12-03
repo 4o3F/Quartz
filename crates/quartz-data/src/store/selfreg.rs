@@ -19,6 +19,407 @@ use snafu::Snafu;
 pub mod notice;
 pub mod redaction;
 
+use quartz_domain::{capture::UtcInstant, facts::QueryRange};
+use redaction::StoredDefinition;
+
+/// Access to self-regulation storage on the writer connection.
+pub struct SelfregDb<'connection> {
+    access: SelfregTx<'connection>,
+}
+
+impl std::fmt::Debug for SelfregDb<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SelfregDb").finish_non_exhaustive()
+    }
+}
+
+impl<'connection> std::ops::Deref for SelfregDb<'connection> {
+    type Target = SelfregTx<'connection>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.access
+    }
+}
+
+impl std::ops::DerefMut for SelfregDb<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.access
+    }
+}
+
+/// Self-regulation operations on a borrowed writer connection.
+pub struct SelfregTx<'connection> {
+    connection: &'connection mut SqliteConnection,
+}
+
+impl std::fmt::Debug for SelfregTx<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SelfregTx").finish_non_exhaustive()
+    }
+}
+
+// Convert transaction-manager failures without requiring callers to depend on SQL errors.
+enum TransactionError<E> {
+    Operation(E),
+    Storage(Error),
+}
+
+impl<E> From<diesel::result::Error> for TransactionError<E> {
+    fn from(source: diesel::result::Error) -> Self {
+        Self::Storage(source.into())
+    }
+}
+
+impl<E: From<Error>> TransactionError<E> {
+    fn into_error(self) -> E {
+        match self {
+            Self::Operation(error) => error,
+            Self::Storage(error) => error.into(),
+        }
+    }
+}
+
+impl SelfregDb<'_> {
+    /// Runs an IMMEDIATE transaction, including commit and rollback error conversion.
+    pub fn immediate<T, E: From<Error>>(
+        &mut self,
+        execute: impl FnOnce(&mut SelfregTx<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.access
+            .connection
+            .immediate_transaction(|connection| {
+                execute(&mut SelfregTx { connection }).map_err(TransactionError::Operation)
+            })
+            .map_err(TransactionError::into_error)
+    }
+
+    /// Reads and replays storage in one deferred transaction.
+    pub fn transaction<T, E: From<Error>>(
+        &mut self,
+        execute: impl FnOnce(&mut SelfregTx<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        use diesel::Connection as _;
+        self.access
+            .connection
+            .transaction(|connection| {
+                execute(&mut SelfregTx { connection }).map_err(TransactionError::Operation)
+            })
+            .map_err(TransactionError::into_error)
+    }
+}
+
+impl SelfregTx<'_> {
+    /// Borrows rule storage within the same transaction as self-regulation writes.
+    pub fn rules(&mut self) -> super::rules::RuleSetTransaction<'_> {
+        super::rules::RuleSetTransaction::new(self.connection)
+    }
+    /// Resolves committed availability rows into evidence.
+    pub fn availability_evidence(
+        &mut self,
+        run: quartz_domain::capture::RunId,
+        first: u64,
+        last: u64,
+    ) -> Result<Option<quartz_domain::selfreg::signal::Evidence>, Error> {
+        availability_evidence(self.connection, run, first, last)
+    }
+
+    /// Finds the latest suspected violation after a session started.
+    pub fn last_suspected_report(
+        &mut self,
+        object: i64,
+        session: &RequestId,
+    ) -> Result<Option<RequestId>, Error> {
+        let connection = &mut *self.connection;
+        let start = protocol_events::table
+            .filter(protocol_events::object_id.eq(object))
+            .filter(protocol_events::request_uuid.eq(session.as_str()))
+            .filter(protocol_events::kind.eq(ProtocolEventKind::SessionStarted))
+            .select(protocol_events::id.assume_not_null())
+            .first::<i64>(connection)
+            .optional()?;
+        let Some(start) = start else {
+            return Ok(None);
+        };
+        let report = protocol_events::table
+            .filter(protocol_events::object_id.eq(object))
+            .filter(protocol_events::id.gt(start))
+            .filter(protocol_events::kind.eq(ProtocolEventKind::ViolationSuspected))
+            .order(protocol_events::id.desc())
+            .select(protocol_events::request_uuid)
+            .first::<String>(connection)
+            .optional()?;
+        report
+            .map(|uuid| uuid.parse().map_err(|_| Error::InvalidRecord))
+            .transpose()
+    }
+
+    /// Resolves committed capture rows into evidence.
+    pub fn capture_evidence(
+        &mut self,
+        run: quartz_domain::capture::RunId,
+        first: quartz_domain::capture::RowId,
+        last: quartz_domain::capture::RowId,
+    ) -> Result<Option<quartz_domain::selfreg::signal::Evidence>, Error> {
+        capture_evidence(self.connection, run, first, last)
+    }
+
+    /// Reads whether self-regulation is enabled.
+    pub fn enabled(&mut self) -> Result<bool, Error> {
+        enabled(self.connection)
+    }
+
+    /// Loads persisted events in replay order.
+    pub fn load_events(&mut self) -> Result<Vec<StoredEvent>, Error> {
+        load_events(self.connection)
+    }
+
+    /// Reads the latest persisted event identifier.
+    pub fn last_event_id(&mut self) -> Result<i64, Error> {
+        last_event_id(self.connection)
+    }
+
+    /// Resolves an object UUID to its storage identifier.
+    pub fn object_id(&mut self, uuid: &ObjectId) -> Result<i64, Error> {
+        object_id(self.connection, uuid)
+    }
+
+    /// Resolves an external signal source to its storage identifier.
+    pub fn external_source_id(&mut self, source: &SignalSource) -> Result<Option<i64>, Error> {
+        external_source_id(self.connection, source)
+    }
+
+    /// Loads a request and its persisted receipt.
+    pub fn request(&mut self, uuid: &RequestId) -> Result<Option<StoredRequest>, Error> {
+        request(self.connection, uuid)
+    }
+
+    /// Records a request before its events and receipt are saved.
+    pub fn insert_request(
+        &mut self,
+        uuid: &RequestId,
+        hash: &str,
+        at: UtcMillis,
+        source: Option<i64>,
+    ) -> Result<(), Error> {
+        insert_request(self.connection, uuid, hash, at, source)
+    }
+
+    /// Saves the versioned receipt for an existing request.
+    pub fn save_receipt<T: Serialize>(
+        &mut self,
+        uuid: &RequestId,
+        receipt: &T,
+    ) -> Result<(), Error> {
+        save_receipt(self.connection, uuid, receipt)
+    }
+
+    /// Persists an event and returns its storage identifier.
+    pub fn insert_event(
+        &mut self,
+        event: &Event,
+        index: usize,
+        source: Option<i64>,
+    ) -> Result<i64, Error> {
+        insert_event(self.connection, event, index, source)
+    }
+
+    /// Persists object definitions from the candidate state.
+    pub fn save_objects(
+        &mut self,
+        ctdp: &ctdp::State,
+        rsip: &rsip::State,
+        at: UtcMillis,
+        excluded: &std::collections::BTreeSet<ObjectId>,
+    ) -> Result<(), Error> {
+        save_objects(self.connection, ctdp, rsip, at, excluded)
+    }
+
+    /// Loads an external source by UUID.
+    pub fn load_external_source(
+        &mut self,
+        uuid: &str,
+    ) -> Result<Option<ExternalSourceRecord>, Error> {
+        load_external_source(self.connection, uuid)
+    }
+
+    /// Loads a page of external sources ordered by UUID.
+    pub fn list_external_sources(
+        &mut self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<ExternalSourceRecord>, Error> {
+        list_external_sources(self.connection, after, limit)
+    }
+
+    /// Persists a new external source.
+    pub fn insert_external_source(&mut self, record: &ExternalSourceRecord) -> Result<(), Error> {
+        insert_external_source(self.connection, record)
+    }
+
+    /// Updates an existing external source.
+    pub fn update_external_source(&mut self, record: &ExternalSourceRecord) -> Result<(), Error> {
+        update_external_source(self.connection, record)
+    }
+
+    /// Records the latest accepted signal time.
+    pub fn touch_external_source(&mut self, id: i64, at: i64) -> Result<(), Error> {
+        touch_external_source(self.connection, id, at)
+    }
+
+    /// Loads a page of events with the existing protocol filters.
+    pub fn history_page(
+        &mut self,
+        protocol: HistoryProtocol,
+        object: Option<&str>,
+        after: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<HistoryEvent>, Error> {
+        let connection = &mut *self.connection;
+        let mut query = protocol_events::table
+            .inner_join(protocol_objects::table)
+            .filter(protocol_events::id.gt(after.unwrap_or(0)))
+            .into_boxed();
+        query = match protocol {
+            HistoryProtocol::Focus => query.filter(
+                protocol_objects::kind
+                    .eq_any([ProtocolObjectKind::Chain, ProtocolObjectKind::Reservation]),
+            ),
+            HistoryProtocol::Policy => {
+                query.filter(protocol_objects::kind.eq(ProtocolObjectKind::Policy))
+            }
+        };
+        if let Some(object) = object {
+            query = query.filter(protocol_objects::uuid.eq(object));
+        }
+        let rows = query
+            .order(protocol_events::id.asc())
+            .limit(i64::from(limit))
+            .select(ProtocolEventsRow::as_select())
+            .load::<ProtocolEventsRow>(connection)?;
+        rows.into_iter()
+            .map(|row| {
+                let id = row.id.ok_or(Error::InvalidRecord)?;
+                let event: Event = decode(&row.payload)?;
+                if event.kind() != row.kind {
+                    return Err(Error::InvalidRecord);
+                }
+                let generation = match &event {
+                    Event::Rsip(event) => event.metadata().generation,
+                    Event::HistoryRedacted { generation, .. } => *generation,
+                    Event::Ctdp(_) => {
+                        let payloads = protocol_events::table
+                            .filter(protocol_events::object_id.eq(row.object_id))
+                            .filter(protocol_events::id.le(id))
+                            .filter(protocol_events::kind.eq_any([
+                                ProtocolEventKind::ChainReset,
+                                ProtocolEventKind::HistoryRedacted,
+                            ]))
+                            .select(protocol_events::payload)
+                            .load::<String>(connection)?;
+                        let mut latest = 0;
+                        for payload in payloads {
+                            let event: Event = decode(&payload)?;
+                            if let Event::Ctdp(ctdp::Event::ChainReset { generation, .. })
+                            | Event::HistoryRedacted { generation, .. } = event
+                            {
+                                latest = latest.max(generation);
+                            }
+                        }
+                        latest
+                    }
+                };
+                let source_uuid = row
+                    .external_source_id
+                    .map(|source| {
+                        external_sources::table
+                            .filter(external_sources::id.eq(source))
+                            .filter(external_sources::deleted_utc_ms.is_null())
+                            .select(external_sources::uuid)
+                            .first::<String>(connection)
+                            .optional()
+                    })
+                    .transpose()?
+                    .flatten();
+                let kind = serde_json::to_value(row.kind)?
+                    .as_str()
+                    .ok_or(Error::InvalidRecord)?
+                    .to_owned();
+                Ok(HistoryEvent {
+                    id,
+                    event,
+                    kind,
+                    generation,
+                    source_uuid,
+                })
+            })
+            .collect()
+    }
+
+    /// Resolves a suspected violation to its event identifier.
+    pub fn suspect_event_id(&mut self, object: &ObjectId, request: &str) -> Result<i64, Error> {
+        suspect_event_id(self.connection, object, request)
+    }
+
+    /// Finds the request that issued the active reservation.
+    pub fn reservation_request(&mut self, object: &ObjectId) -> Result<String, Error> {
+        let connection = &mut *self.connection;
+        Ok(protocol_events::table
+            .filter(protocol_events::object_id.eq(object_id(connection, object)?))
+            .filter(protocol_events::kind.eq(ProtocolEventKind::ReservationMade))
+            .order(protocol_events::id.desc())
+            .select(protocol_events::request_uuid)
+            .first(connection)?)
+    }
+
+    /// Loads task windows for an object and time range.
+    pub fn task_windows(
+        &mut self,
+        object: &ObjectId,
+        start: i64,
+        end: i64,
+    ) -> Result<Vec<TaskWindow>, Error> {
+        task_windows(self.connection, object, start, end)
+    }
+
+    /// Loads the judgment target for a suspected violation.
+    pub fn suspect_target(&mut self, id: i64) -> Result<ctdp::JudgmentTarget, Error> {
+        suspect_target(self.connection, id)
+    }
+
+    /// Hashes the storage state used to validate previews.
+    pub fn preview_dependencies(&mut self) -> Result<String, Error> {
+        preview_dependencies(self.connection)
+    }
+
+    /// Redacts self-regulation history in a time range.
+    pub fn redaction_delete_range(
+        &mut self,
+        range: QueryRange,
+        now: UtcInstant,
+    ) -> Result<(), Error> {
+        redaction::delete_range(self.connection, range, now)
+    }
+
+    /// Checks whether a timestamp falls within deleted history.
+    pub fn redaction_contains(&mut self, at: UtcMillis) -> Result<bool, Error> {
+        redaction::contains(self.connection, at)
+    }
+
+    /// Loads definitions retained after history redaction.
+    pub fn redaction_objects(&mut self) -> Result<Vec<StoredDefinition>, Error> {
+        redaction::objects(self.connection)
+    }
+
+    /// Checks whether request evidence remains available.
+    pub fn redaction_evidence_available(
+        &mut self,
+        request: &RequestId,
+        evidence: &quartz_domain::selfreg::signal::Evidence,
+    ) -> Result<bool, Error> {
+        redaction::evidence_available(self.connection, request, evidence)
+    }
+}
+
 pub const PAYLOAD_VERSION: u32 = 1;
 
 pub fn availability_evidence(
@@ -50,34 +451,6 @@ pub fn availability_evidence(
             None
         },
     )
-}
-
-pub fn last_suspected_report(
-    connection: &mut SqliteConnection,
-    object: i64,
-    session: &RequestId,
-) -> Result<Option<RequestId>, Error> {
-    let start = protocol_events::table
-        .filter(protocol_events::object_id.eq(object))
-        .filter(protocol_events::request_uuid.eq(session.as_str()))
-        .filter(protocol_events::kind.eq(ProtocolEventKind::SessionStarted))
-        .select(protocol_events::id.assume_not_null())
-        .first::<i64>(connection)
-        .optional()?;
-    let Some(start) = start else {
-        return Ok(None);
-    };
-    let report = protocol_events::table
-        .filter(protocol_events::object_id.eq(object))
-        .filter(protocol_events::id.gt(start))
-        .filter(protocol_events::kind.eq(ProtocolEventKind::ViolationSuspected))
-        .order(protocol_events::id.desc())
-        .select(protocol_events::request_uuid)
-        .first::<String>(connection)
-        .optional()?;
-    report
-        .map(|uuid| uuid.parse().map_err(|_| Error::InvalidRecord))
-        .transpose()
 }
 
 pub fn capture_evidence(
@@ -119,6 +492,15 @@ pub enum Enablement {
 }
 
 impl super::Store {
+    /// Borrows self-regulation storage from the writer connection.
+    pub fn selfreg(&mut self) -> SelfregDb<'_> {
+        SelfregDb {
+            access: SelfregTx {
+                connection: &mut self.writer,
+            },
+        }
+    }
+
     pub fn with_selfreg_writer<T>(
         &mut self,
         execute: impl FnOnce(&mut SqliteConnection) -> T,
@@ -813,92 +1195,7 @@ pub struct HistoryEvent {
     pub generation: u64,
     pub source_uuid: Option<String>,
 }
-pub fn history_page(
-    connection: &mut SqliteConnection,
-    protocol: HistoryProtocol,
-    object: Option<&str>,
-    after: Option<i64>,
-    limit: u32,
-) -> Result<Vec<HistoryEvent>, Error> {
-    let mut query = protocol_events::table
-        .inner_join(protocol_objects::table)
-        .filter(protocol_events::id.gt(after.unwrap_or(0)))
-        .into_boxed();
-    query = match protocol {
-        HistoryProtocol::Focus => query.filter(
-            protocol_objects::kind
-                .eq_any([ProtocolObjectKind::Chain, ProtocolObjectKind::Reservation]),
-        ),
-        HistoryProtocol::Policy => {
-            query.filter(protocol_objects::kind.eq(ProtocolObjectKind::Policy))
-        }
-    };
-    if let Some(object) = object {
-        query = query.filter(protocol_objects::uuid.eq(object));
-    }
-    let rows = query
-        .order(protocol_events::id.asc())
-        .limit(i64::from(limit))
-        .select(ProtocolEventsRow::as_select())
-        .load::<ProtocolEventsRow>(connection)?;
-    rows.into_iter()
-        .map(|row| {
-            let id = row.id.ok_or(Error::InvalidRecord)?;
-            let event: Event = decode(&row.payload)?;
-            if event.kind() != row.kind {
-                return Err(Error::InvalidRecord);
-            }
-            let generation = match &event {
-                Event::Rsip(event) => event.metadata().generation,
-                Event::HistoryRedacted { generation, .. } => *generation,
-                Event::Ctdp(_) => {
-                    let payloads = protocol_events::table
-                        .filter(protocol_events::object_id.eq(row.object_id))
-                        .filter(protocol_events::id.le(id))
-                        .filter(protocol_events::kind.eq_any([
-                            ProtocolEventKind::ChainReset,
-                            ProtocolEventKind::HistoryRedacted,
-                        ]))
-                        .select(protocol_events::payload)
-                        .load::<String>(connection)?;
-                    let mut latest = 0;
-                    for payload in payloads {
-                        let event: Event = decode(&payload)?;
-                        if let Event::Ctdp(ctdp::Event::ChainReset { generation, .. })
-                        | Event::HistoryRedacted { generation, .. } = event
-                        {
-                            latest = latest.max(generation);
-                        }
-                    }
-                    latest
-                }
-            };
-            let source_uuid = row
-                .external_source_id
-                .map(|source| {
-                    external_sources::table
-                        .filter(external_sources::id.eq(source))
-                        .filter(external_sources::deleted_utc_ms.is_null())
-                        .select(external_sources::uuid)
-                        .first::<String>(connection)
-                        .optional()
-                })
-                .transpose()?
-                .flatten();
-            let kind = serde_json::to_value(row.kind)?
-                .as_str()
-                .ok_or(Error::InvalidRecord)?
-                .to_owned();
-            Ok(HistoryEvent {
-                id,
-                event,
-                kind,
-                generation,
-                source_uuid,
-            })
-        })
-        .collect()
-}
+
 pub fn suspect_event_id(
     connection: &mut SqliteConnection,
     object: &ObjectId,
@@ -914,17 +1211,6 @@ pub fn suspect_event_id(
         ]))
         .order(protocol_events::id.asc())
         .select(protocol_events::id.assume_not_null())
-        .first(connection)?)
-}
-pub fn reservation_request(
-    connection: &mut SqliteConnection,
-    object: &ObjectId,
-) -> Result<String, Error> {
-    Ok(protocol_events::table
-        .filter(protocol_events::object_id.eq(object_id(connection, object)?))
-        .filter(protocol_events::kind.eq(ProtocolEventKind::ReservationMade))
-        .order(protocol_events::id.desc())
-        .select(protocol_events::request_uuid)
         .first(connection)?)
 }
 

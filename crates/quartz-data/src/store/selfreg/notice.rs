@@ -1,6 +1,6 @@
 //! Facts used in notification copy, read before publishing to the main thread.
 
-use super::{Error, load_external_source, redaction};
+use super::{Error, SelfregTx, load_external_source, redaction};
 use crate::store::schema::{applications, domains, intervals, titles, web_intervals};
 use diesel::{
     ExpressionMethods, JoinOnDsl, NullableExpressionMethods, QueryDsl, RunQueryDsl,
@@ -24,119 +24,125 @@ pub enum Observation {
     },
 }
 
-pub fn read(
-    connection: &mut SqliteConnection,
-    pending: &PendingViolation,
-) -> Result<Option<Observation>, Error> {
-    if !redaction::evidence_available(
-        connection,
-        &pending.metadata.request_uuid,
-        &pending.evidence,
-    )? {
-        return Ok(None);
-    }
-    match (&pending.evidence, &pending.metadata.source) {
-        (Evidence::FactRange { first, last }, SignalSource::Monitor) => {
-            let first = i64::try_from(first.get()).map_err(|_| Error::InvalidRecord)?;
-            let last = i64::try_from(last.get()).map_err(|_| Error::InvalidRecord)?;
-            let rows = web_intervals::table
-                .inner_join(domains::table.on(web_intervals::domain_id.eq(domains::id)))
-                .filter(web_intervals::interval_id.between(first, last))
-                .filter(web_intervals::link_status.eq(1))
-                .filter(web_intervals::start_utc_ms.le(pending.metadata.context.at.get()))
-                .order((web_intervals::start_utc_ms, web_intervals::id))
-                .select((
-                    domains::host,
-                    web_intervals::start_utc_ms,
-                    web_intervals::end_utc_ms,
-                    web_intervals::confirmed_utc_ms,
-                ))
-                .load::<(String, i64, Option<i64>, Option<i64>)>(connection)?;
-            let mut observation = None;
-            for (host, start, end, confirmed) in rows {
-                let Some(end) = end
-                    .or(confirmed)
-                    .map(|end| end.min(pending.metadata.context.at.get()))
-                    .filter(|end| *end > start)
-                else {
-                    continue;
-                };
-                match &mut observation {
-                    Some(Observation::Domain {
-                        host: current,
-                        end_utc_ms,
-                        ..
-                    }) if *current == host && start <= *end_utc_ms => {
-                        *end_utc_ms = (*end_utc_ms).max(end);
-                    }
-                    Some(_) => break,
-                    None => {
-                        observation = Some(Observation::Domain {
-                            host,
-                            start_utc_ms: start,
-                            end_utc_ms: end,
-                        })
+impl SelfregTx<'_> {
+    /// Reads the bounded, redaction-aware evidence used by notifications.
+    pub fn notice_read(
+        &mut self,
+        pending: &PendingViolation,
+    ) -> Result<Option<Observation>, Error> {
+        let connection = &mut *self.connection;
+        if !redaction::evidence_available(
+            connection,
+            &pending.metadata.request_uuid,
+            &pending.evidence,
+        )? {
+            return Ok(None);
+        }
+        match (&pending.evidence, &pending.metadata.source) {
+            (Evidence::FactRange { first, last }, SignalSource::Monitor) => {
+                let first = i64::try_from(first.get()).map_err(|_| Error::InvalidRecord)?;
+                let last = i64::try_from(last.get()).map_err(|_| Error::InvalidRecord)?;
+                let rows = web_intervals::table
+                    .inner_join(domains::table.on(web_intervals::domain_id.eq(domains::id)))
+                    .filter(web_intervals::interval_id.between(first, last))
+                    .filter(web_intervals::link_status.eq(1))
+                    .filter(web_intervals::start_utc_ms.le(pending.metadata.context.at.get()))
+                    .order((web_intervals::start_utc_ms, web_intervals::id))
+                    .select((
+                        domains::host,
+                        web_intervals::start_utc_ms,
+                        web_intervals::end_utc_ms,
+                        web_intervals::confirmed_utc_ms,
+                    ))
+                    .load::<(String, i64, Option<i64>, Option<i64>)>(connection)?;
+                let mut observation = None;
+                for (host, start, end, confirmed) in rows {
+                    let Some(end) = end
+                        .or(confirmed)
+                        .map(|end| end.min(pending.metadata.context.at.get()))
+                        .filter(|end| *end > start)
+                    else {
+                        continue;
+                    };
+                    match &mut observation {
+                        Some(Observation::Domain {
+                            host: current,
+                            end_utc_ms,
+                            ..
+                        }) if *current == host && start <= *end_utc_ms => {
+                            *end_utc_ms = (*end_utc_ms).max(end);
+                        }
+                        Some(_) => break,
+                        None => {
+                            observation = Some(Observation::Domain {
+                                host,
+                                start_utc_ms: start,
+                                end_utc_ms: end,
+                            })
+                        }
                     }
                 }
+                Ok(observation)
             }
-            Ok(observation)
+            (Evidence::External { observation }, SignalSource::External(id)) => {
+                Ok(load_external_source(connection, id.as_str())?
+                    .filter(|source| source.deleted.is_none())
+                    .map(|source| Observation::External {
+                        name: source.name,
+                        interrupted: *observation == ExternalObservation::Absent,
+                    }))
+            }
+            _ => Ok(None),
         }
-        (Evidence::External { observation }, SignalSource::External(id)) => {
-            Ok(load_external_source(connection, id.as_str())?
-                .filter(|source| source.deleted.is_none())
-                .map(|source| Observation::External {
-                    name: source.name,
-                    interrupted: *observation == ExternalObservation::Absent,
-                }))
-        }
-        _ => Ok(None),
     }
-}
 
-/// Reads the same bounded, redaction-aware evidence used by notifications.
-pub fn summary(
-    connection: &mut SqliteConnection,
-    pending: &PendingViolation,
-    task_start: Option<i64>,
-    grace_ms: Option<u64>,
-) -> Result<quartz_protocol::selfreg::FocusEventSummary, Error> {
-    use quartz_protocol::selfreg::FocusEventTrigger;
-    let mut start = pending
-        .metadata
-        .signal_at
-        .unwrap_or(pending.metadata.context.at)
-        .get();
-    let (trigger, observed_ms) = match read(connection, pending)? {
-        Some(Observation::Domain {
-            host,
-            start_utc_ms,
-            end_utc_ms,
-        }) => {
-            start = start_utc_ms.max(task_start.unwrap_or(start_utc_ms));
-            (
-                Some(FocusEventTrigger::Domain { host }),
-                u64::try_from(end_utc_ms.saturating_sub(start)).ok(),
-            )
-        }
-        Some(Observation::External { name, .. }) => {
-            let duration = match &pending.evidence {
-                Evidence::External {
-                    observation: ExternalObservation::Duration(duration),
-                } => u64::try_from(duration.as_millis()).ok(),
-                _ => None,
-            };
-            (Some(FocusEventTrigger::External { name }), duration)
-        }
-        None => foreground_summary(connection, pending, task_start, &mut start)?,
-    };
-    Ok(quartz_protocol::selfreg::FocusEventSummary {
-        task_elapsed_minute: task_start
-            .and_then(|task_start| u64::try_from(start.checked_sub(task_start)?).ok())
-            .map(|elapsed| elapsed / 60_000 + 1),
-        trigger,
-        observed_ms,
-        grace_ms,
-    })
+    /// Summarizes the evidence using the same bounds as notification facts.
+    pub fn notice_summary(
+        &mut self,
+        pending: &PendingViolation,
+        task_start: Option<i64>,
+        grace_ms: Option<u64>,
+    ) -> Result<quartz_protocol::selfreg::FocusEventSummary, Error> {
+        use quartz_protocol::selfreg::FocusEventTrigger;
+        let mut start = pending
+            .metadata
+            .signal_at
+            .unwrap_or(pending.metadata.context.at)
+            .get();
+        let observation = self.notice_read(pending)?;
+        let connection = &mut *self.connection;
+        let (trigger, observed_ms) = match observation {
+            Some(Observation::Domain {
+                host,
+                start_utc_ms,
+                end_utc_ms,
+            }) => {
+                start = start_utc_ms.max(task_start.unwrap_or(start_utc_ms));
+                (
+                    Some(FocusEventTrigger::Domain { host }),
+                    u64::try_from(end_utc_ms.saturating_sub(start)).ok(),
+                )
+            }
+            Some(Observation::External { name, .. }) => {
+                let duration = match &pending.evidence {
+                    Evidence::External {
+                        observation: ExternalObservation::Duration(duration),
+                    } => u64::try_from(duration.as_millis()).ok(),
+                    _ => None,
+                };
+                (Some(FocusEventTrigger::External { name }), duration)
+            }
+            None => foreground_summary(connection, pending, task_start, &mut start)?,
+        };
+        Ok(quartz_protocol::selfreg::FocusEventSummary {
+            task_elapsed_minute: task_start
+                .and_then(|task_start| u64::try_from(start.checked_sub(task_start)?).ok())
+                .map(|elapsed| elapsed / 60_000 + 1),
+            trigger,
+            observed_ms,
+            grace_ms,
+        })
+    }
 }
 
 fn foreground_summary(
@@ -265,15 +271,22 @@ mod tests {
         ).expect("facts");
         let pending = pending();
         assert_eq!(
-            read(&mut connection, &pending).expect("observation"),
+            SelfregTx {
+                connection: &mut connection
+            }
+            .notice_read(&pending)
+            .expect("observation"),
             Some(Observation::Domain {
                 host: "bilibili.com".into(),
                 start_utc_ms: 1800000,
                 end_utc_ms: 1935000,
             })
         );
-        let event_summary =
-            summary(&mut connection, &pending, Some(0), Some(15_000)).expect("summary");
+        let event_summary = SelfregTx {
+            connection: &mut connection,
+        }
+        .notice_summary(&pending, Some(0), Some(15_000))
+        .expect("summary");
         assert_eq!(event_summary.task_elapsed_minute, Some(31));
         assert_eq!(event_summary.observed_ms, Some(135_000));
         assert_eq!(event_summary.grace_ms, Some(15_000));
@@ -284,16 +297,30 @@ mod tests {
             })
         );
         connection.batch_execute("INSERT INTO protocol_events VALUES ('10000000-0000-0000-0000-000000000001', '{\"evidence_deleted\":true}');").expect("redaction");
-        assert_eq!(read(&mut connection, &pending).expect("redacted"), None);
-        let redacted =
-            summary(&mut connection, &pending, Some(0), Some(15_000)).expect("redacted summary");
+        assert_eq!(
+            SelfregTx {
+                connection: &mut connection
+            }
+            .notice_read(&pending)
+            .expect("redacted"),
+            None
+        );
+        let redacted = SelfregTx {
+            connection: &mut connection,
+        }
+        .notice_summary(&pending, Some(0), Some(15_000))
+        .expect("redacted summary");
         assert!(redacted.trigger.is_none());
         assert!(redacted.observed_ms.is_none());
         connection
             .batch_execute("DELETE FROM protocol_events; DELETE FROM intervals;")
             .expect("delete facts");
         assert_eq!(
-            read(&mut connection, &pending).expect("missing facts"),
+            SelfregTx {
+                connection: &mut connection
+            }
+            .notice_read(&pending)
+            .expect("missing facts"),
             None
         );
     }
@@ -312,8 +339,11 @@ mod tests {
              INSERT INTO intervals VALUES (1, 1, 1, 1800000, 2000000, NULL);"
         ).expect("foreground facts");
         let pending = pending();
-        let observed =
-            summary(&mut connection, &pending, Some(0), Some(15_000)).expect("application summary");
+        let observed = SelfregTx {
+            connection: &mut connection,
+        }
+        .notice_summary(&pending, Some(0), Some(15_000))
+        .expect("application summary");
         assert_eq!(observed.task_elapsed_minute, Some(31));
         assert_eq!(observed.observed_ms, Some(135_000));
         assert_eq!(
@@ -325,20 +355,29 @@ mod tests {
         connection
             .batch_execute("UPDATE intervals SET app_id = NULL")
             .expect("unavailable application");
-        let observed =
-            summary(&mut connection, &pending, Some(0), Some(15_000)).expect("title summary");
+        let observed = SelfregTx {
+            connection: &mut connection,
+        }
+        .notice_summary(&pending, Some(0), Some(15_000))
+        .expect("title summary");
         assert_eq!(
             observed.trigger,
             Some(quartz_protocol::selfreg::FocusEventTrigger::Title {
                 title: "Research".into()
             })
         );
-        let bounded =
-            summary(&mut connection, &pending, Some(1_900_000), Some(15_000)).expect("task bound");
+        let bounded = SelfregTx {
+            connection: &mut connection,
+        }
+        .notice_summary(&pending, Some(1_900_000), Some(15_000))
+        .expect("task bound");
         assert_eq!(bounded.task_elapsed_minute, Some(1));
         assert_eq!(bounded.observed_ms, Some(35_000));
-        let missing_start =
-            summary(&mut connection, &pending, None, Some(15_000)).expect("missing start");
+        let missing_start = SelfregTx {
+            connection: &mut connection,
+        }
+        .notice_summary(&pending, None, Some(15_000))
+        .expect("missing start");
         assert!(missing_start.task_elapsed_minute.is_none());
     }
     #[test]
@@ -350,8 +389,11 @@ mod tests {
         let mut pending = pending();
         pending.evidence = Evidence::None;
         pending.metadata.signal_at = Some(UtcMillis::new(1_800_000));
-        let summary =
-            summary(&mut connection, &pending, Some(0), Some(15_000)).expect("source time");
+        let summary = SelfregTx {
+            connection: &mut connection,
+        }
+        .notice_summary(&pending, Some(0), Some(15_000))
+        .expect("source time");
         assert_eq!(summary.task_elapsed_minute, Some(31));
         assert!(summary.trigger.is_none());
     }

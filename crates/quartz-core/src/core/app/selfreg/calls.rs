@@ -54,7 +54,8 @@ pub(crate) fn read_snapshot(
     if snapshot.is_none() {
         summary.version = wire::selfreg::SelfregVersion(
             store
-                .with_selfreg_writer(storage::last_event_id)
+                .selfreg()
+                .last_event_id()
                 .map_err(internal)?
                 .try_into()
                 .map_err(internal)?,

@@ -4,7 +4,7 @@ use crate::{
         AppDeadlines, DeadlineGeneration, DeadlineKey, DeadlineOccurrence, ProtocolDeadline,
         ProtocolObjectId, SelfregPurpose,
     },
-    store::{Store, selfreg as storage},
+    store::Store,
 };
 use quartz_domain::selfreg::{
     ctdp::{self, MonitorCondition},
@@ -90,11 +90,10 @@ impl Plan {
                 ctdp::ChainPhase::AwaitingJudgment(session) => (session, false),
                 ctdp::ChainPhase::Ready => continue,
             };
-            let object_id =
-                store.with_selfreg_writer(|connection| storage::object_id(connection, object))?;
-            let report = store.with_selfreg_writer(|connection| {
-                storage::last_suspected_report(connection, object_id, &session.request_uuid)
-            })?;
+            let object_id = store.selfreg().object_id(object)?;
+            let report = store
+                .selfreg()
+                .last_suspected_report(object_id, &session.request_uuid)?;
             let scope = Scope {
                 object: object.clone(),
                 session: session.request_uuid.clone(),

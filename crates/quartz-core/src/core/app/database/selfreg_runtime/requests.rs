@@ -91,30 +91,21 @@ impl SelfregRuntime {
                     candidate.last,
                 );
             }
-            let facts = database
-                .store
-                .with_selfreg_writer(|connection| match candidate.kind {
-                    app::selfreg::CaptureFactKind::Interval => {
-                        crate::store::selfreg::capture_evidence(
-                            connection,
-                            candidate.barrier.run,
-                            candidate.first,
-                            candidate.last,
-                        )
+            let mut storage = database.store.selfreg();
+            let facts = match candidate.kind {
+                app::selfreg::CaptureFactKind::Interval => {
+                    storage.capture_evidence(candidate.barrier.run, candidate.first, candidate.last)
+                }
+                app::selfreg::CaptureFactKind::Availability => match candidate.committed_ids {
+                    Some((first, last)) => {
+                        storage.availability_evidence(candidate.barrier.run, first, last)
                     }
-                    app::selfreg::CaptureFactKind::Availability => match candidate.committed_ids {
-                        Some((first, last)) => crate::store::selfreg::availability_evidence(
-                            connection,
-                            candidate.barrier.run,
-                            first,
-                            last,
-                        ),
-                        None => Ok(None),
-                    },
-                })
-                .map_err(|source| RunDatabaseLoopError::Selfreg {
-                    source: Box::new(source.into()),
-                })?;
+                    None => Ok(None),
+                },
+            }
+            .map_err(|source| RunDatabaseLoopError::Selfreg {
+                source: Box::new(source.into()),
+            })?;
             if !self.capture_committed.admits(candidate.barrier) || facts.is_none() {
                 if self.deferred_monitors.len() == app::SELFREG_REQUEST_CAPACITY {
                     let _ = request.reply.try_send(Err(app::selfreg::Error::Busy));

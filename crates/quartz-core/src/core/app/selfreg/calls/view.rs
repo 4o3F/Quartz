@@ -259,7 +259,8 @@ fn evidence(
     source: &SignalSource,
 ) -> Result<wire::selfreg::SelfregEvidenceView, wire::ProtocolError> {
     if !store
-        .with_selfreg_writer(|conn| storage::redaction::evidence_available(conn, request, value))
+        .selfreg()
+        .redaction_evidence_available(request, value)
         .map_err(internal)?
     {
         return Ok(wire::selfreg::SelfregEvidenceView::Deleted);
@@ -328,7 +329,8 @@ pub fn focus(
                     value,
                     chain.generation,
                     store
-                        .with_selfreg_writer(|conn| storage::reservation_request(conn, id))
+                        .selfreg()
+                        .reservation_request(id)
                         .map_err(internal)?
                         .parse()
                         .map_err(internal)?,
@@ -341,7 +343,8 @@ pub fn focus(
                             value,
                             chain.generation,
                             store
-                                .with_selfreg_writer(|conn| storage::reservation_request(conn, id))
+                                .selfreg()
+                                .reservation_request(id)
                                 .map_err(internal)?
                                 .parse()
                                 .map_err(internal)?,
@@ -365,7 +368,8 @@ pub fn focus(
         .into_iter()
         .map(|p| {
             let event_id = store
-                .with_selfreg_writer(|conn| storage::suspect_event_id(conn, id, p.id.as_str()))
+                .selfreg()
+                .suspect_event_id(id, p.id.as_str())
                 .map_err(internal)?;
             let (task_start, grace_ms) = snapshot
                 .ctdp
@@ -386,9 +390,8 @@ pub fn focus(
                 })
                 .unwrap_or((None, None));
             let summary = store
-                .with_selfreg_writer(|connection| {
-                    storage::notice::summary(connection, p, task_start, grace_ms)
-                })
+                .selfreg()
+                .notice_summary(p, task_start, grace_ms)
                 .map_err(internal)?;
             Ok(wire::selfreg::FocusPendingSuspect {
                 summary: Some(summary),
@@ -692,15 +695,13 @@ pub fn history(
         .transpose()
         .map_err(bad)?;
     let rows = store
-        .with_selfreg_writer(|conn| {
-            storage::history_page(
-                conn,
-                protocol,
-                id.as_ref().map(ToString::to_string).as_deref(),
-                after,
-                limit(size) as u32 + 1,
-            )
-        })
+        .selfreg()
+        .history_page(
+            protocol,
+            id.as_ref().map(ToString::to_string).as_deref(),
+            after,
+            limit(size) as u32 + 1,
+        )
         .map_err(internal)?;
     let mut events = Vec::new();
     let mut used_bytes = FOCUS_PAGE_OVERHEAD_BYTES;

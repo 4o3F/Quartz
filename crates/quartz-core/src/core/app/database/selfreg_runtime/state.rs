@@ -156,9 +156,7 @@ impl SelfregRuntime {
                         source: Box::new(app::selfreg::Error::Ctdp { source }),
                     }
                 })? {
-                    match database.store.with_selfreg_writer(|connection| {
-                        crate::store::selfreg::notice::read(connection, pending)
-                    }) {
+                    match database.store.selfreg().notice_read(pending) {
                         Ok(Some(observation)) => {
                             publication
                                 .toast_observations
@@ -308,12 +306,11 @@ impl SelfregRuntime {
                 source: Box::new(source),
             })?,
             None => app::SelfregPublication::disabled(
-                database
-                    .store
-                    .with_selfreg_writer(crate::store::selfreg::last_event_id)
-                    .map_err(|source| RunDatabaseLoopError::Selfreg {
+                database.store.selfreg().last_event_id().map_err(|source| {
+                    RunDatabaseLoopError::Selfreg {
                         source: Box::new(source.into()),
-                    })?,
+                    }
+                })?,
             ),
         };
         self.publish_selfreg(publication, database)?;

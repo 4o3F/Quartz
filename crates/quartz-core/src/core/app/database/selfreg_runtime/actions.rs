@@ -61,13 +61,10 @@ impl SelfregRuntime {
         let snapshot = service.snapshot()?;
         match activation.action {
             selfreg::toast::Action::JudgeFail => {
-                let event_id = database.store.with_selfreg_writer(|connection| {
-                    crate::store::selfreg::suspect_event_id(
-                        connection,
-                        &activation.chain,
-                        activation.event.as_str(),
-                    )
-                });
+                let event_id = database
+                    .store
+                    .selfreg()
+                    .suspect_event_id(&activation.chain, activation.event.as_str());
                 let request = event_id
                     .map_err(selfreg::Error::from)
                     .and_then(|id| activation.fail_request(id));
@@ -381,9 +378,7 @@ impl SelfregRuntime {
                 };
                 let version = match &publication {
                     Some(publication) => publication.version,
-                    None => database
-                        .store
-                        .with_selfreg_writer(crate::store::selfreg::last_event_id)?,
+                    None => database.store.selfreg().last_event_id()?,
                 };
                 Ok((SelfregResponse::State { mode, version }, publication))
             }
