@@ -581,6 +581,7 @@ impl SlowClientRun {
             clock.clone(),
             Arc::new(|| {}),
             Box::new(|| Ok(Box::new(StressResolver))),
+            crate::core::app::ports::DatabasePlatformPorts::for_test(),
         )
         .expect("real capture and database workers");
         let name = PipeName::for_test(windows::core::GUID::new().expect("stress pipe"));
@@ -1028,6 +1029,8 @@ fn core_runtime_with_fake_ports_flushes_shutdown_over_test_pipe() {
             }),
             language: quartz_i18n::Language::English,
             locale: None,
+            database: crate::core::app::ports::DatabasePlatformPorts::for_test(),
+            icon_extractor: Box::new(|_, _| None),
             autostart: crate::core::autostart::test_support::in_memory_autostart(
                 r"C:\Quartz\quartz.exe",
             )

@@ -5045,6 +5045,7 @@ dependencies = [
  "jiff",
  "num-traits",
  "num_enum",
+ "png",
  "quartz-core",
  "quartz-data",
  "quartz-domain",
@@ -5088,7 +5089,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
- "windows 0.101.0",
 ]
 
 [[package]]

@@ -71,6 +71,7 @@ mod selfreg_wiring {
             clock.clone(),
             Arc::new(|| {}),
             create_foreground(),
+            crate::core::app::ports::DatabasePlatformPorts::for_test(),
         )
         .expect("workers");
         RuntimeFixture {
@@ -1082,6 +1083,7 @@ mod selfreg_wiring {
             clock.clone(),
             Arc::new(|| {}),
             create_foreground(),
+            crate::core::app::ports::DatabasePlatformPorts::for_test(),
         )
         .expect("workers");
         RuntimeFixture {
@@ -1264,6 +1266,7 @@ impl RuntimeFixture {
             clock.clone(),
             Arc::new(|| {}),
             create_foreground(),
+            crate::core::app::ports::DatabasePlatformPorts::for_test(),
         )
         .expect("workers");
         Self {
@@ -1441,6 +1444,7 @@ impl RuntimeFixture {
             clock.clone(),
             Arc::new(|| {}),
             create_foreground(),
+            crate::core::app::ports::DatabasePlatformPorts::for_test(),
         )
         .expect("restart workers");
         Self {
@@ -1512,6 +1516,7 @@ fn large_query_yields_to_capture_commits_before_the_one_second_limit() {
         clock.clone(),
         Arc::new(|| {}),
         create_foreground(),
+        crate::core::app::ports::DatabasePlatformPorts::for_test(),
     )
     .expect("real workers");
     let runtime = RuntimeFixture {
@@ -1729,6 +1734,8 @@ impl RuntimePortsFixture {
             }),
             language: quartz_i18n::Language::English,
             locale: None,
+            database: crate::core::app::ports::DatabasePlatformPorts::for_test(),
+            icon_extractor: Box::new(|_, _| None),
             autostart: crate::core::autostart::test_support::in_memory_autostart(
                 r"C:\Quartz\quartz.exe",
             )
@@ -2955,6 +2962,7 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         clock.clone(),
         Arc::new(|| {}),
         create_foreground(),
+        crate::core::app::ports::DatabasePlatformPorts::for_test(),
     )
     .expect("workers");
     let runtime = RuntimeFixture {
@@ -3633,6 +3641,7 @@ fn browser_state_and_matching_foreground_persist_web_interval_end_to_end() {
         clock.clone(),
         Arc::new(|| {}),
         create_foreground(),
+        crate::core::app::ports::DatabasePlatformPorts::for_test(),
     )
     .expect("workers");
     let runtime = RuntimeFixture {

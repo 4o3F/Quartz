@@ -4,11 +4,18 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-use crate::core::app;
+use crate::{
+    core::app,
+    selfreg_external::{
+        Registry,
+        crypto::{CreateSecrets, SecretProvider},
+    },
+};
 
 pub(in crate::core::app) struct SelfregRuntime {
     selfreg: Option<app::selfreg::Selfreg>,
-    external: Option<crate::selfreg_external::Registry<crate::selfreg_external::PlatformSecrets>>,
+    external: Option<Registry<Box<dyn SecretProvider + Send>>>,
+    secrets: CreateSecrets,
     deferred_monitors: std::collections::VecDeque<app::SelfregRequest>,
     capture_committed: app::selfreg::CaptureBarrier,
     hotkey_status: app::HotkeyStatus,
@@ -23,10 +30,12 @@ impl SelfregRuntime {
         selfreg_updates: tokio::sync::watch::Sender<()>,
         hotkey_status: app::HotkeyStatus,
         monitor: app::MonitorPublisher,
+        secrets: CreateSecrets,
     ) -> Self {
         Self {
             selfreg: None,
             external: None,
+            secrets,
             deferred_monitors: Default::default(),
             capture_committed,
             hotkey_status,

@@ -295,6 +295,7 @@ impl Fixture {
         Self {
             _versions: port,
             database: DatabaseLoop {
+                locale: crate::core::app::ports::DatabasePlatformPorts::for_test().locale,
                 deadline_requests: crossbeam_channel::never(),
                 selfreg: SelfregRuntime::new(
                     crate::core::app::selfreg::CaptureBarrier {
@@ -304,6 +305,7 @@ impl Fixture {
                     tokio::sync::watch::channel(()).0,
                     Default::default(),
                     crate::core::app::MonitorPublisher::channel().0,
+                    crate::core::app::ports::DatabasePlatformPorts::for_test().secrets,
                 ),
                 selfreg_requests: crossbeam_channel::never(),
                 registry,

@@ -1,4 +1,4 @@
-use crate::selfreg_external::crypto::{CryptoError, SecretKey, SecretProvider, wipe};
+use quartz_core::selfreg_external::crypto::{CryptoError, SecretKey, SecretProvider, wipe};
 use windows::{
     Win32::{
         Foundation::{HLOCAL, LocalFree},
@@ -11,7 +11,7 @@ use windows::{
 };
 
 #[derive(Debug, Default)]
-pub struct WindowsSecrets;
+pub(crate) struct WindowsSecrets;
 struct LocalBlob(CRYPT_INTEGER_BLOB);
 impl LocalBlob {
     fn bytes(&self) -> Result<&[u8], CryptoError> {

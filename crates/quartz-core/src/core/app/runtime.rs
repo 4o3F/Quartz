@@ -63,6 +63,8 @@ pub struct PlatformPorts {
     pub pipe: StartPipePort,
     pub language: quartz_i18n::Language,
     pub locale: Option<LocaleSettings>,
+    pub database: super::ports::DatabasePlatformPorts,
+    pub icon_extractor: crate::app_icons::IconExtractor,
     pub autostart: Arc<dyn crate::core::autostart::AutostartPort>,
     pub browser_hosts: Arc<dyn crate::core::browser_hosts::BrowserHostsPort>,
 }
@@ -266,6 +268,7 @@ impl CoreRuntime {
             Arc::clone(&ports.clock),
             Arc::clone(&ports.wake),
             ports.foreground,
+            ports.database,
         )
         .map_err(|source| StartCoreError::StartWorkers { source })?;
         workers.writes = workers
@@ -281,7 +284,7 @@ impl CoreRuntime {
         let browser_streams = status.browser_streams().with_wake(Arc::clone(&ports.wake));
         let summary = SummaryTask::channel(ports.wake);
         let browser_hosts = Arc::clone(&ports.browser_hosts);
-        let icons = crate::app_icons::IconPort::new(directory.clone());
+        let icons = crate::app_icons::IconPort::new(directory.clone(), ports.icon_extractor);
         let pipe_ports = PipePorts {
             shutdown_timeout: SHUTDOWN_TIMEOUT,
             services: Services {

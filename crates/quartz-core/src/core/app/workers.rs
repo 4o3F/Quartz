@@ -226,14 +226,16 @@ impl Workers {
         clock: Arc<dyn ClockReader>,
         wake: Arc<dyn Fn() + Send + Sync>,
         create_foreground: CreateForeground,
+        platform: super::ports::DatabasePlatformPorts,
     ) -> Result<Self, StartWorkersError> {
         let startup = Startup::open(store, metadata, clock)?;
-        Self::launch(startup, wake, create_foreground)
+        Self::launch(startup, wake, create_foreground, platform)
     }
     fn launch(
         startup: Startup,
         wake: Arc<dyn Fn() + Send + Sync>,
         create_foreground: CreateForeground,
+        platform: super::ports::DatabasePlatformPorts,
     ) -> Result<Self, StartWorkersError> {
         let channels = WorkerChannels::new();
         let main = MainPort {
@@ -292,7 +294,9 @@ impl Workers {
                 selfreg_updates.clone(),
                 hotkey_status.clone(),
                 monitor,
+                platform.secrets,
             ),
+            locale: platform.locale,
             deadline_requests,
             selfreg_requests: channels.selfreg.receiver.clone(),
             store,

@@ -5,7 +5,7 @@ use quartz_protocol::{ErrorKind, ProtocolError, app_icon::AppIconResponse, query
 use sha2::{Digest as _, Sha256};
 use std::{
     fs,
-    io::{self, Write as _},
+    io::Write as _,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::SystemTime,
@@ -16,6 +16,9 @@ const QUEUE_CAPACITY: usize = 64;
 const CACHE_BYTES: u64 = 16 * 1024 * 1024;
 const CACHE_FILES: usize = 2048;
 const MAX_PNG_BYTES: u64 = 64 * 1024;
+/// Extracts PNG bytes on the existing lazy icon worker.
+pub type IconExtractor = Box<dyn Fn(Option<&Path>, Option<&str>) -> Option<Vec<u8>> + Send>;
+
 type Job = (ApplicationId, oneshot::Sender<AppIconResponse>);
 type LoadIcon = Box<dyn FnMut(ApplicationId) -> Option<Vec<u8>> + Send>;
 
@@ -34,7 +37,7 @@ impl std::fmt::Debug for IconPort {
     }
 }
 impl IconPort {
-    pub fn new(directory: DataDirectory) -> Self {
+    pub fn new(directory: DataDirectory, extract: IconExtractor) -> Self {
         let mut store = None;
         let cache = IconCache::new(directory.as_path().join("cache/icons"));
         Self::with_loader(Box::new(move |id| {
@@ -45,7 +48,7 @@ impl IconPort {
             cache.load(
                 source.exe_path.as_deref().map(Path::new),
                 source.aumid.as_deref(),
-                extract,
+                &extract,
             )
         }))
     }
@@ -269,30 +272,22 @@ fn valid_png(data: &[u8]) -> bool {
     };
     reader.next_frame(&mut vec![0; size]).is_ok()
 }
-pub(crate) fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    {
-        let mut encoder = png::Encoder::new(&mut bytes, width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(io::Error::other)?;
-        writer.write_image_data(rgba).map_err(io::Error::other)?;
-    }
-    Ok(bytes)
-}
-#[cfg(windows)]
-fn extract(exe: Option<&Path>, aumid: Option<&str>) -> Option<Vec<u8>> {
-    crate::os::app_icon::extract(exe, aumid)
-}
-#[cfg(not(windows))]
-fn extract(_: Option<&Path>, _: Option<&str>) -> Option<Vec<u8>> {
-    None
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::{io, time::Duration};
+    pub(crate) fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().map_err(io::Error::other)?;
+            writer.write_image_data(rgba).map_err(io::Error::other)?;
+        }
+        Ok(bytes)
+    }
+
     #[test]
     fn icon_shutdown_joins_worker_and_closes_all_ports() {
         struct LoaderLifetime(Arc<std::sync::atomic::AtomicBool>);

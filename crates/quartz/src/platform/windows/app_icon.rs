@@ -1,5 +1,5 @@
 //! Shell icon extraction, confined to the lazy icon worker.
-use std::{mem, path::Path};
+use std::{io, mem, path::Path};
 use windows::{
     Win32::{
         Foundation::SIZE,
@@ -121,7 +121,19 @@ fn shell_image(name: &[u16], cached_only: bool) -> Option<Vec<u8>> {
                 .min(255) as u8;
         }
     }
-    crate::app_icons::encode_rgba(width, height, &pixels).ok()
+    encode_rgba(width, height, &pixels).ok()
+}
+
+fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(io::Error::other)?;
+        writer.write_image_data(rgba).map_err(io::Error::other)?;
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]

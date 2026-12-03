@@ -27,6 +27,7 @@ tracing.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "std",
+    "Win32_Globalization",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
 ] }

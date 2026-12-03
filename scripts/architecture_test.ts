@@ -68,6 +68,23 @@ Deno.test("architecture rejects every storage dependency kind in isolated crates
   }
 });
 
+Deno.test("architecture rejects every windows dependency kind in quartz-core", () => {
+  for (const kind of [null, "build", "dev"] as const) {
+    equal(
+      dependencyViolations(metadata("quartz-core", [{
+        name: "windows",
+        kind,
+        features: [],
+        rename: "native",
+        target: "cfg(windows)",
+      } as CargoDependency])),
+      [`quartz-core: forbidden ${
+        kind ?? "normal"
+      } dependency on windows (platform calls belong in quartz)`],
+    );
+  }
+});
+
 Deno.test("architecture allows quartz-data storage dependencies", () => {
   for (const kind of [null, "build", "dev"] as const) {
     equal(

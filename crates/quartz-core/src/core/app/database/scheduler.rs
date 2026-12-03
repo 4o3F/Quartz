@@ -28,6 +28,7 @@ use std::{
 };
 
 pub(in crate::core::app) struct DatabaseLoop {
+    pub(in crate::core::app) locale: crate::core::app::ports::LocaleSource,
     pub(in crate::core::app) deadline_requests:
         Receiver<Vec<crate::core::app::deadlines::ProtocolDeadline>>,
     pub(in crate::core::app) selfreg: SelfregRuntime,
@@ -206,25 +207,25 @@ impl DatabaseLoop {
                         return Ok(());
                     }
                 }
-                DatabaseInput::Query(command) => {
-                    self.runner
-                        .start(&mut self.store, command, &self.registry, || {
-                            #[cfg(windows)]
-                            {
-                                crate::os::locale::UserLocale::read()
-                                    .map(|locale| locale.first_day_of_week)
-                                    .map_err(|_| ())
-                            }
-                            #[cfg(not(windows))]
-                            Err(())
-                        })
-                        .map_err(|source| RunDatabaseLoopError::Query { source })?;
-                }
+                DatabaseInput::Query(command) => self.query_command(command)?,
                 DatabaseInput::Versions(command) => self.version_command(command)?,
                 DatabaseInput::UserWrite(command) => self.write_command(command)?,
             }
         }
     }
+    fn query_command(
+        &mut self,
+        command: crate::query::dispatch::QueryCommand,
+    ) -> Result<(), RunDatabaseLoopError> {
+        self.runner
+            .start(&mut self.store, command, &self.registry, || {
+                (self.locale)()
+                    .map(|locale| locale.first_day_of_week)
+                    .map_err(|_| ())
+            })
+            .map_err(|source| RunDatabaseLoopError::Query { source })
+    }
+
     pub(super) fn drain_ready(&mut self) -> Result<DrainProgress, RunDatabaseLoopError> {
         if matches!(self.capture.persistence.state(), PersistenceState::Ready) {
             return Ok(DrainProgress::Waiting);
@@ -383,5 +384,98 @@ impl DatabaseLoop {
                 Err(ShutdownDatabaseError::RetainedWrites)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::app::database::tests::Fixture;
+    use crate::query::{QueryRequest, QueryResponse, dispatch::QueryChannel};
+    use quartz_protocol::{
+        query::{QueryRangeRequest, QueryRangeResponse, RangeBucket, RangeDimension},
+        state::{HourCycle, LocaleSettings, Weekday},
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn week_query(
+        database: &mut DatabaseLoop,
+    ) -> Result<QueryRangeResponse, quartz_protocol::ProtocolError> {
+        let channel = QueryChannel::new();
+        let received = channel
+            .port
+            .submit(QueryRequest::Range(QueryRangeRequest {
+                start_date: "2024-01-01".parse().expect("start date"),
+                end_date: "2024-01-15".parse().expect("end date"),
+                bucket: RangeBucket::Week,
+                dimensions: vec![RangeDimension::App],
+            }))
+            .expect("admit query");
+        database
+            .query_command(channel.receiver.try_recv().expect("query command"))
+            .expect("start query");
+        while database.runner.is_running() {
+            database
+                .runner
+                .step(&mut database.store)
+                .expect("advance query");
+        }
+        let response = received.blocking_recv().expect("query reply")?;
+        let QueryResponse::Range(response) = response else {
+            panic!("range query response")
+        };
+        Ok(response)
+    }
+
+    #[test]
+    fn scheduler_reads_current_locale_for_each_auto_week_query() {
+        let mut fixture = Fixture::new();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let reads = Arc::clone(&calls);
+        fixture.database.locale = Arc::new(move || {
+            Ok(LocaleSettings {
+                hour_cycle: HourCycle::H24,
+                first_day_of_week: if reads.fetch_add(1, Ordering::Relaxed) == 0 {
+                    Weekday::Sunday
+                } else {
+                    Weekday::Tuesday
+                },
+            })
+        });
+        let sunday = week_query(&mut fixture.database).expect("Sunday query");
+        let tuesday = week_query(&mut fixture.database).expect("Tuesday query");
+        assert_eq!(sunday.buckets[0].end_date.to_string(), "2024-01-07");
+        assert_eq!(tuesday.buckets[0].end_date.to_string(), "2024-01-02");
+        assert_ne!(sunday.versions, tuesday.versions);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn scheduler_preserves_locale_failure_and_explicit_week_start() {
+        let mut fixture = Fixture::new();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let reads = Arc::clone(&calls);
+        fixture.database.locale = Arc::new(move || {
+            reads.fetch_add(1, Ordering::Relaxed);
+            Err(Box::new(std::io::Error::other("injected locale failure")))
+        });
+        assert_eq!(
+            week_query(&mut fixture.database)
+                .expect_err("auto locale failure")
+                .kind,
+            quartz_protocol::ErrorKind::Internal
+        );
+        fixture
+            .database
+            .store
+            .update_ui_settings(quartz_protocol::settings::SettingsSetRequest {
+                first_day_of_week: Some(quartz_protocol::settings::FirstDayOfWeekSetting::Monday),
+                ..Default::default()
+            })
+            .expect("explicit week start");
+        let monday =
+            week_query(&mut fixture.database).expect("explicit week start bypasses locale failure");
+        assert_eq!(monday.buckets[0].end_date.to_string(), "2024-01-08");
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
     }
 }

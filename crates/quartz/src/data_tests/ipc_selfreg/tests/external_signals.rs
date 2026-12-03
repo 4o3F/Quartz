@@ -8,7 +8,7 @@ use quartz_domain::capture::MonoInstant;
 
 struct Harness {
     data: Data,
-    registry: external::Registry<external::PlatformSecrets>,
+    registry: external::Registry<crate::platform::windows::dpapi::WindowsSecrets>,
     now: i64,
 }
 impl Harness {
@@ -20,7 +20,7 @@ impl Harness {
         data.ctdp(ctdp::UserAction::CreateReservation(reservation));
         Self {
             data,
-            registry: external::Registry::new(external::PlatformSecrets::default())
+            registry: external::Registry::new(crate::platform::windows::dpapi::WindowsSecrets)
                 .expect("registry"),
             now: 1000,
         }

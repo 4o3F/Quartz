@@ -134,6 +134,11 @@ impl PlatformPortsWindowsExt for PlatformPorts {
                 Ok(())
             }),
             clock: sources::clock(),
+            database: quartz_core::core::app::ports::DatabasePlatformPorts {
+                locale: Arc::new(|| Ok(locale::UserLocale::read()?)),
+                secrets: Box::new(|| Box::new(super::dpapi::WindowsSecrets)),
+            },
+            icon_extractor: Box::new(super::app_icon::extract),
             session_id: WindowsSessionId::new(session_id),
             proposed_device_id: format!("{proposed_device_id:?}"),
             instance_id: quartz_protocol::InstanceId(format!("{instance_id:?}")),

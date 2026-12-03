@@ -1,9 +1,11 @@
 mod logical_day;
+mod platform;
 pub mod status;
 pub mod summary;
 pub mod timed;
 
 pub use logical_day::LogicalDay;
+pub use platform::{DatabasePlatformPorts, LocaleSource};
 pub use status::{BrowserStreamsHandle, PublishedStatus};
 pub use timed::TimedPolicyPort;
 

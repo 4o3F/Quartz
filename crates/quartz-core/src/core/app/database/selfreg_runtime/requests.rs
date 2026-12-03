@@ -243,10 +243,8 @@ impl SelfregRuntime {
         let now = database.now().map_err(internal)?;
         if self.external.is_none() {
             self.external = Some(
-                crate::selfreg_external::Registry::new(
-                    crate::selfreg_external::PlatformSecrets::default(),
-                )
-                .map_err(|e| e.protocol_error())?,
+                crate::selfreg_external::Registry::new((self.secrets)())
+                    .map_err(|e| e.protocol_error())?,
             );
         }
         let registry = self

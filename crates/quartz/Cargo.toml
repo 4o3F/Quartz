@@ -23,6 +23,7 @@ crossbeam-channel.workspace = true
 hmac.workspace = true
 num-traits.workspace = true
 num_enum.workspace = true
+png = "0.18.1"
 tokio.workspace = true
 strum.workspace = true
 diesel.workspace = true

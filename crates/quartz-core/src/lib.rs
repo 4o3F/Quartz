@@ -24,8 +24,5 @@ pub mod tray_tooltip;
 #[cfg(any(windows, test, feature = "test-support"))]
 pub mod ui_state;
 
-#[cfg(windows)]
-pub mod os;
-
 #[cfg(any(windows, test, feature = "test-support"))]
 pub(crate) use quartz_data::{data_directory, query, rules, store};

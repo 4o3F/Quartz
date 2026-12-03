@@ -8,33 +8,7 @@ use quartz_domain::capture::MonoInstant;
 use serde_json::json;
 use std::num::NonZeroU32;
 
-#[cfg(windows)]
-type Secrets = crate::os::dpapi::WindowsSecrets;
-#[cfg(not(windows))]
-#[derive(Default)]
-struct Secrets(u8);
-#[cfg(not(windows))]
-impl super::crypto::SecretProvider for Secrets {
-    fn generate(&mut self) -> Result<SecretKey, CryptoError> {
-        self.0 = self.0.wrapping_add(1);
-        let mut key = SecretKey::empty();
-        key.bytes_mut().fill(self.0);
-        Ok(key)
-    }
-    fn protect(&self, key: &SecretKey) -> Result<Vec<u8>, CryptoError> {
-        Ok(key.bytes().iter().map(|byte| byte ^ 0xa5).collect())
-    }
-    fn unprotect(&self, protected: &[u8]) -> Result<SecretKey, CryptoError> {
-        if protected.len() != 32 {
-            return Err(CryptoError);
-        }
-        let mut key = SecretKey::empty();
-        for (byte, protected) in key.bytes_mut().iter_mut().zip(protected) {
-            *byte = protected ^ 0xa5;
-        }
-        Ok(key)
-    }
-}
+use super::crypto::test_support::FakeSecrets as Secrets;
 fn request(n: u64) -> wire::selfreg::SelfregRequestUuid {
     format!("00000000-0000-0000-0000-{n:012x}")
         .parse()

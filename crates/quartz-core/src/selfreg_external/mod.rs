@@ -421,31 +421,3 @@ pub(crate) fn list_sources(
         version: wire::selfreg::SelfregVersion(version(connection)?),
     })
 }
-
-#[cfg(windows)]
-pub type PlatformSecrets = crate::os::dpapi::WindowsSecrets;
-#[cfg(all(not(windows), test))]
-#[derive(Debug, Default)]
-pub struct PlatformSecrets(u8);
-#[cfg(all(not(windows), test))]
-impl SecretProvider for PlatformSecrets {
-    fn generate(&mut self) -> Result<crypto::SecretKey, CryptoError> {
-        self.0 = self.0.wrapping_add(1);
-        let mut key = crypto::SecretKey::empty();
-        key.bytes_mut().fill(self.0);
-        Ok(key)
-    }
-    fn protect(&self, key: &crypto::SecretKey) -> Result<Vec<u8>, CryptoError> {
-        Ok(key.bytes().iter().map(|b| b ^ 0xa5).collect())
-    }
-    fn unprotect(&self, protected: &[u8]) -> Result<crypto::SecretKey, CryptoError> {
-        if protected.len() != 32 {
-            return Err(CryptoError);
-        }
-        let mut key = crypto::SecretKey::empty();
-        for (b, p) in key.bytes_mut().iter_mut().zip(protected) {
-            *b = p ^ 0xa5;
-        }
-        Ok(key)
-    }
-}

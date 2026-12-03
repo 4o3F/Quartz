@@ -31,17 +31,6 @@ tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = [
-    "std",
-    "Win32_Foundation",
-    "Win32_Globalization",
-    "Win32_Graphics_Gdi",
-    "Win32_Security_Cryptography",
-    "Win32_System_Com",
-    "Win32_UI_Shell",
-] }
-
 [dev-dependencies]
 quartz-data = { workspace = true, features = ["test-support"] }
 quartz-domain = { workspace = true, features = ["test-support"] }

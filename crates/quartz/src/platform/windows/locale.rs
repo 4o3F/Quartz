@@ -4,7 +4,7 @@ use quartz_protocol::state::{HourCycle, LocaleSettings, Weekday};
 use windows::{Win32::Globalization, core::PCWSTR};
 
 #[derive(Debug, Clone, Copy)]
-pub enum LocaleSetting {
+pub(super) enum LocaleSetting {
     TimeFormat,
     FirstDayOfWeek,
 }
@@ -18,7 +18,7 @@ impl LocaleSetting {
 }
 
 #[derive(Debug, snafu::Snafu)]
-pub enum ReadLocaleError {
+pub(super) enum ReadLocaleError {
     #[snafu(display("could not read Windows regional setting {setting:?}"))]
     Windows {
         setting: LocaleSetting,
@@ -33,9 +33,9 @@ pub enum ReadLocaleError {
 }
 
 #[derive(Debug)]
-pub struct UserLocale;
+pub(super) struct UserLocale;
 impl UserLocale {
-    pub fn read() -> Result<LocaleSettings, ReadLocaleError> {
+    pub(super) fn read() -> Result<LocaleSettings, ReadLocaleError> {
         let format = Self::text(LocaleSetting::TimeFormat)?;
         let day = Self::text(LocaleSetting::FirstDayOfWeek)?;
         Ok(LocaleSettings {

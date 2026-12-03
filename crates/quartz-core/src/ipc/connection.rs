@@ -763,7 +763,7 @@ pub(crate) mod tests {
         let database = TestDatabase::start();
         let status = StatusPublisher::new(quartz_protocol::InstanceId("icons".into()));
         let mut connection = connection(&database, &status);
-        let png = crate::app_icons::encode_rgba(1, 1, &[12, 34, 56, 128]).expect("PNG");
+        let png = crate::app_icons::tests::encode_rgba(1, 1, &[12, 34, 56, 128]).expect("PNG");
         let expected = png.clone();
         let (release, wait) = crossbeam_channel::bounded::<()>(1);
         connection.services.icons = crate::app_icons::IconPort::with_loader(Box::new(move |id| {

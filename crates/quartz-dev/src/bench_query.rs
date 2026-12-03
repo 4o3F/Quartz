@@ -1,6 +1,8 @@
 //! Fact-range and staged pipeline timings for an independent simulation database.
 
 use quartz_domain::capture::limits::UTC_DAY_MS;
+#[cfg(windows)]
+mod locale;
 mod memory;
 
 use crate::{
@@ -18,9 +20,7 @@ use std::{
 fn read_first_weekday() -> Result<quartz_protocol::state::Weekday, ()> {
     #[cfg(windows)]
     {
-        quartz_core::os::locale::UserLocale::read()
-            .map(|locale| locale.first_day_of_week)
-            .map_err(|_| ())
+        locale::read_first_weekday()
     }
     #[cfg(not(windows))]
     Err(())

@@ -196,7 +196,7 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
         crate::store::Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
             .expect("store");
     let mut registry =
-        external::Registry::new(external::PlatformSecrets::default()).expect("registry");
+        external::Registry::new(crate::platform::windows::dpapi::WindowsSecrets).expect("registry");
     let create:wire::selfreg::SignalSourcesCreateRequest=serde_json::from_value(json!({"request_uuid":UUID,"expected_version":0,"name":"CLI","scopes":{"kinds":["start"],"objects":[OBJECT]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
     let outcome = registry
         .create(&mut store.selfreg(), &create, 1000)

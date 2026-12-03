@@ -41,7 +41,8 @@ impl SecretKey {
     pub fn bytes(&self) -> &[u8; 32] {
         &self.0
     }
-    pub(crate) fn bytes_mut(&mut self) -> &mut [u8; 32] {
+    /// Provides the writable key buffer for random generation and decryption.
+    pub fn bytes_mut(&mut self) -> &mut [u8; 32] {
         &mut self.0
     }
     pub fn hex(&self) -> String {
@@ -70,3 +71,21 @@ pub trait SecretProvider {
     fn protect(&self, key: &SecretKey) -> Result<Vec<u8>, CryptoError>;
     fn unprotect(&self, protected: &[u8]) -> Result<SecretKey, CryptoError>;
 }
+
+/// Constructs a fresh secrets provider when the external registry is first needed.
+pub type CreateSecrets = Box<dyn Fn() -> Box<dyn SecretProvider + Send> + Send>;
+
+impl<T: SecretProvider + ?Sized> SecretProvider for Box<T> {
+    fn generate(&mut self) -> Result<SecretKey, CryptoError> {
+        (**self).generate()
+    }
+    fn protect(&self, key: &SecretKey) -> Result<Vec<u8>, CryptoError> {
+        (**self).protect(key)
+    }
+    fn unprotect(&self, protected: &[u8]) -> Result<SecretKey, CryptoError> {
+        (**self).unprotect(protected)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;

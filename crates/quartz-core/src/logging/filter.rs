@@ -23,11 +23,6 @@ fn with_runtime_targets(filter: EnvFilter) -> EnvFilter {
             for target in ["quartz_core", "quartz_data"] {
                 inherited.push_str(&format!("{target}::{module}{selector},"));
             }
-            if let Some(leaf) = module.strip_prefix("platform::windows::")
-                && matches!(leaf, "locale" | "dpapi" | "app_icon")
-            {
-                inherited.push_str(&format!("quartz_core::os::{leaf}{selector},"));
-            }
         }
     }
     // Explicit directives for the new crate targets take precedence over inherited ones.
@@ -73,10 +68,17 @@ mod tests {
 
     #[test]
     fn span_selectors_and_windows_leaf_targets_are_preserved() {
-        let filter =
-            directives("quartz::core[work{first=1}]=trace,quartz::platform::windows::locale=debug");
+        let filter = directives("quartz::core[work{first=1}]=trace");
         assert!(filter.contains("quartz_core::core[work{"), "{filter}");
         assert!(filter.contains("first=1"), "{filter}");
-        assert!(filter.contains("quartz_core::os::locale=debug"), "{filter}");
+        for leaf in ["locale", "dpapi", "app_icon"] {
+            let directive = format!("quartz::platform::windows::{leaf}=debug");
+            let filter = directives(&directive);
+            assert!(
+                filter.split(',').any(|value| value == directive),
+                "{filter}"
+            );
+            assert!(!filter.contains("quartz_core::os::"), "{filter}");
+        }
     }
 }

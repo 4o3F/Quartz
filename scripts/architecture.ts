@@ -96,6 +96,13 @@ export function dependencyViolations(metadata: CargoMetadata): string[] {
           } dependency on ${dependency.name} (storage dependencies belong in quartz-data)`,
         );
       }
+      if (pkg.name === "quartz-core" && dependency.name === "windows") {
+        violations.push(
+          `quartz-core: forbidden ${
+            dependency.kind ?? "normal"
+          } dependency on windows (platform calls belong in quartz)`,
+        );
+      }
       if (!dependency.name.startsWith("quartz")) continue;
       if (
         dependency.name === "quartz-data" &&
