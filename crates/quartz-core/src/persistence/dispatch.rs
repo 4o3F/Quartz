@@ -13,12 +13,9 @@ use tokio::sync::oneshot;
 #[serde(untagged)]
 pub enum WriteResponse {
     Rules(quartz_protocol::rules::RuleSetsWriteResponse),
-    RuleValidation(quartz_protocol::rules::RulesTextValidateResponse),
     Annotations(quartz_protocol::annotations::AnnotationsResponse),
     Category(quartz_protocol::categories::CategoryResponse),
-    Categories(quartz_protocol::categories::CategoriesListResponse),
     Settings(quartz_protocol::settings::SettingsResponse),
-    DataInfo(quartz_protocol::data::DataInfoResponse),
     DataBackup(quartz_protocol::data::BackupEntry),
     DataCompact(quartz_protocol::data::DataCompactResponse),
     DataDeleteRange(quartz_protocol::data::DataDeleteRangeResponse),
@@ -32,9 +29,6 @@ impl WriteRequest {
     ) -> Result<Self, serde_json::Error> {
         use crate::rules::write::RuleMutation;
         let request = match op {
-            quartz_protocol::Op::RulesTextValidate => {
-                serde_json::from_value(body).map(Self::RuleValidation)
-            }
             quartz_protocol::Op::RulesTextImport => serde_json::from_value(body)
                 .map(RuleMutation::Import)
                 .map(Self::Rules),
@@ -47,9 +41,6 @@ impl WriteRequest {
             quartz_protocol::Op::RuleSetsDelete => serde_json::from_value(body)
                 .map(RuleMutation::Delete)
                 .map(Self::Rules),
-            quartz_protocol::Op::CategoriesList => serde_json::from_value(body)
-                .map(CategoryRequest::List)
-                .map(Self::Categories),
             quartz_protocol::Op::CategoriesCreate => serde_json::from_value(body)
                 .map(CategoryRequest::Create)
                 .map(Self::Categories),
@@ -76,10 +67,6 @@ impl WriteRequest {
                     .map(|_| Self::SettingsGet)
             }
             quartz_protocol::Op::SettingsSet => serde_json::from_value(body).map(Self::SettingsSet),
-            quartz_protocol::Op::DataInfo => {
-                serde_json::from_value::<quartz_protocol::data::DataInfoRequest>(body)
-                    .map(|_| Self::Data(DataRequest::Info))
-            }
             quartz_protocol::Op::DataBackup => {
                 serde_json::from_value::<quartz_protocol::data::DataBackupRequest>(body)
                     .map(|_| Self::Data(DataRequest::Backup))
@@ -102,14 +89,10 @@ impl WriteRequest {
         self,
         store: &mut Store,
         now: UtcInstant,
-        settings: Option<&SettingsPorts>,
+        settings: Option<&PreparedSettings>,
         registry: &mut crate::rules::registry::RegistryShell,
     ) -> Result<WriteResponse, ProtocolError> {
         let result = match self {
-            Self::RuleValidation(request) => {
-                return crate::rules::write::RuleMutation::validate(request, registry)
-                    .map(WriteResponse::RuleValidation);
-            }
             Self::Rules(request) => {
                 return request
                     .execute(registry, store, now)
@@ -136,11 +119,7 @@ impl WriteRequest {
                 let ports = settings.ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
                 match self {
                     Self::SettingsSet(update) => {
-                        let autostart = match update.autostart {
-                            Some(desired) => ports.autostart.set(desired),
-                            None => ports.autostart.state(),
-                        }
-                        .map_err(|error| WriteFailure::autostart(&error).into_protocol_error())?;
+                        let autostart = ports.autostart;
                         let updated = store
                             .update_settings(update)
                             .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
@@ -172,9 +151,7 @@ impl WriteRequest {
                         ));
                     }
                     Self::SettingsGet => {
-                        let autostart = ports.autostart.state().map_err(|error| {
-                            WriteFailure::autostart(&error).into_protocol_error()
-                        })?;
+                        let autostart = ports.autostart;
                         let stored = store
                             .app_settings()
                             .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
@@ -245,7 +222,6 @@ pub const WRITE_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug)]
 pub enum WriteRequest {
     Rules(crate::rules::write::RuleMutation),
-    RuleValidation(quartz_protocol::rules::RulesTextValidateRequest),
     SettingsGet,
     SettingsSet(quartz_protocol::settings::SettingsSetRequest),
     Annotations(AnnotationWrite),
@@ -297,7 +273,22 @@ pub struct WriteCommand {
     pub completion: Option<CompletionWake>,
     pub request: WriteRequest,
     pub reply: oneshot::Sender<Result<WriteResponse, ProtocolError>>,
-    pub settings: Option<SettingsPorts>,
+    pub settings: Option<PreparedSettings>,
+}
+/// Database settings context containing the already completed platform result.
+#[derive(Clone)]
+pub struct PreparedSettings {
+    pub system: quartz_protocol::settings::EffectiveUiSettings,
+    pub notify: crate::ipc::UiPort,
+    pub autostart: quartz_protocol::settings::AutostartEnabled,
+}
+impl std::fmt::Debug for PreparedSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedSettings")
+            .field("system", &self.system)
+            .field("autostart", &self.autostart)
+            .finish_non_exhaustive()
+    }
 }
 #[derive(Clone)]
 pub struct SettingsPorts {
@@ -317,6 +308,7 @@ pub struct WritePort {
     pub selfreg: Option<crate::core::app::SelfregPort>,
     completion: Option<CompletionWake>,
     sender: Sender<WriteCommand>,
+    admission: std::sync::Arc<std::sync::Mutex<()>>,
     settings: Option<SettingsPorts>,
     purge_queued: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -341,6 +333,7 @@ impl WriteChannel {
                 selfreg: None,
                 completion: None,
                 sender,
+                admission: Default::default(),
                 settings: None,
                 purge_queued: std::sync::Arc::clone(&purge_queued),
             },
@@ -360,6 +353,10 @@ impl WritePort {
         if self.purge_queued.swap(true, Ordering::AcqRel) {
             return;
         }
+        let Ok(_admission) = self.admission.try_lock() else {
+            self.purge_queued.store(false, Ordering::Release);
+            return;
+        };
         let (reply, _received) = oneshot::channel();
         if let Err(error) = self.sender.try_send(WriteCommand {
             completion: None,
@@ -403,13 +400,50 @@ impl WritePort {
         &self,
         request: WriteRequest,
     ) -> Result<oneshot::Receiver<Result<WriteResponse, ProtocolError>>, ProtocolError> {
+        // Serialize producers so a full queue is rejected before platform side effects.
+        let _admission = match self.admission.try_lock() {
+            Ok(admission) => admission,
+            Err(std::sync::TryLockError::WouldBlock) => {
+                return Err(ProtocolError::new(ErrorKind::Busy));
+            }
+            Err(std::sync::TryLockError::Poisoned(_)) => panic!("write admission lock poisoned"),
+        };
+        if self.sender.is_full() {
+            return Err(ProtocolError::new(ErrorKind::Busy));
+        }
+        let settings = if matches!(
+            &request,
+            WriteRequest::SettingsGet | WriteRequest::SettingsSet(_)
+        ) {
+            let ports = self
+                .settings
+                .as_ref()
+                .ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
+            // Preserve registry-before-database ordering, including requests without an autostart update.
+            let desired = match &request {
+                WriteRequest::SettingsSet(update) => update.autostart,
+                _ => None,
+            };
+            let autostart = match desired {
+                Some(desired) => ports.autostart.set(desired),
+                None => ports.autostart.state(),
+            }
+            .map_err(|error| WriteFailure::autostart(&error).into_protocol_error())?;
+            Some(PreparedSettings {
+                system: ports.system,
+                notify: ports.notify.clone(),
+                autostart,
+            })
+        } else {
+            None
+        };
         let (reply, received) = oneshot::channel();
         self.sender
             .try_send(WriteCommand {
                 completion: self.completion.clone(),
                 request,
                 reply,
-                settings: self.settings.clone(),
+                settings,
             })
             .map_err(|error| {
                 ProtocolError::new(match error {
@@ -424,6 +458,172 @@ impl WritePort {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn settings_port(
+        channel: &WriteChannel,
+    ) -> (WritePort, crate::core::autostart::test_support::FakeRunKey) {
+        let (autostart, registry) =
+            crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe");
+        (
+            channel.port.clone().with_settings(
+                quartz_protocol::settings::EffectiveUiSettings {
+                    resident: Default::default(),
+                    prewarm: Default::default(),
+                    ui_language: quartz_protocol::state::UiLanguage::English,
+                    locale: None,
+                },
+                std::sync::Arc::new(|_| Ok(())),
+                autostart,
+            ),
+            registry,
+        )
+    }
+    #[test]
+    fn settings_set_full_writer_is_rejected_before_registry_changes() {
+        let channel = WriteChannel::new();
+        let (port, registry) = settings_port(&channel);
+        let mut replies = Vec::new();
+        for _ in 0..WRITE_CHANNEL_CAPACITY {
+            replies.push(
+                port.submit(WriteRequest::BumpMetadata {
+                    outcome: TestCommit::Commit,
+                })
+                .expect("fill writer"),
+            );
+        }
+        let request =
+            serde_json::from_value(serde_json::json!({"autostart":true})).expect("settings");
+        assert_eq!(
+            port.submit(WriteRequest::SettingsSet(request))
+                .expect_err("full writer")
+                .kind,
+            ErrorKind::Busy
+        );
+        assert!(
+            registry.raw().is_none(),
+            "rejected settings must not change the registry"
+        );
+    }
+    #[test]
+    fn settings_set_registry_failure_does_not_enqueue_database_write() {
+        let channel = WriteChannel::new();
+        let (port, registry) = settings_port(&channel);
+        registry.set_fault(crate::core::autostart::test_support::FakeRegistryFault::FailWrite);
+        let request =
+            serde_json::from_value(serde_json::json!({"autostart":true,"language":"zh-CN"}))
+                .expect("settings");
+        assert_eq!(
+            port.submit(WriteRequest::SettingsSet(request))
+                .expect_err("registry failure")
+                .kind,
+            ErrorKind::Internal
+        );
+        assert!(channel.receiver.is_empty());
+    }
+    #[test]
+    fn settings_set_registry_precedes_database_and_is_retained_on_database_failure() {
+        let directory = tempfile::tempdir().expect("database directory");
+        let data = crate::data_directory::DataDirectory::new(directory.path());
+        let mut store = Store::open(&data).expect("store");
+        store.seed_categories().expect("categories");
+        let mut registry_shell = crate::rules::registry::RegistryShell::open(
+            &mut store,
+            UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("rules");
+        let before = store.app_settings().expect("settings").ui;
+        quartz_data::store::test_support::reject_settings_writes(&mut store)
+            .expect("reject settings writes");
+        let channel = WriteChannel::new();
+        let (port, registry) = settings_port(&channel);
+        let request =
+            serde_json::from_value(serde_json::json!({"autostart":true,"language":"zh-CN"}))
+                .expect("settings");
+        let _reply = port
+            .submit(WriteRequest::SettingsSet(request))
+            .expect("platform succeeds");
+        assert_eq!(
+            registry.raw().as_deref(),
+            Some(r#""C:\Quartz\quartz.exe" --autostart"#),
+            "registry updated before database executes"
+        );
+        let command = channel.receiver.try_recv().expect("database command");
+        assert!(
+            command
+                .request
+                .execute(
+                    &mut store,
+                    UtcInstant::try_from(0).expect("UTC"),
+                    command.settings.as_ref(),
+                    &mut registry_shell
+                )
+                .is_err()
+        );
+        assert!(
+            registry.raw().is_some(),
+            "database failure preserves the completed registry write"
+        );
+        assert_eq!(store.app_settings().expect("unchanged settings").ui, before);
+    }
+    #[test]
+    fn dispatch_reads_use_query_channel_when_write_queue_is_full() {
+        use crate::query::{
+            dispatch::{QueryChannel, QueryCommand},
+            read::{ReadRequest, ReadResponse},
+        };
+        let writes = WriteChannel::new();
+        let mut pending = Vec::new();
+        for _ in 0..WRITE_CHANNEL_CAPACITY {
+            pending.push(
+                writes
+                    .port
+                    .submit(WriteRequest::BumpMetadata {
+                        outcome: TestCommit::Commit,
+                    })
+                    .expect("fill writer"),
+            );
+        }
+        let directory = tempfile::tempdir().expect("database directory");
+        let mut store = Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
+            .expect("store");
+        store.seed_categories().expect("categories");
+        let registry = crate::rules::registry::RegistryShell::open(
+            &mut store,
+            UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("rules");
+        let queries = QueryChannel::new();
+        let mut runner = crate::query::runner::QueryRunner::default();
+        for (op, body) in [
+            (quartz_protocol::Op::CategoriesList, serde_json::json!({})),
+            (quartz_protocol::Op::DataInfo, serde_json::json!({})),
+            (
+                quartz_protocol::Op::RulesTextValidate,
+                serde_json::json!({"key":"user.dispatch","base_version":0,"text":"invalid TOML"}),
+            ),
+        ] {
+            let mut reply = queries
+                .port
+                .submit_read(ReadRequest::decode(op, body).expect("typed read"))
+                .expect("read admitted independently");
+            let command = queries.receiver.try_recv().expect("query channel");
+            assert!(matches!(command, QueryCommand::Read { .. }));
+            runner
+                .start(&mut store, command, &registry, || {
+                    Ok(quartz_protocol::state::Weekday::Monday)
+                })
+                .expect("read execution");
+            let response = reply
+                .try_recv()
+                .expect("completed read")
+                .expect("read result");
+            match response {
+                ReadResponse::Categories(response) => assert!(!response.entities.is_empty()),
+                ReadResponse::DataInfo(response) => assert!(response.database_bytes > 0),
+                ReadResponse::RuleValidation(response) => assert!(!response.valid),
+            }
+        }
+        assert_eq!(writes.receiver.len(), WRITE_CHANNEL_CAPACITY);
+    }
     #[test]
     fn rule_requests_execute_through_registry_without_actor_special_cases() {
         let directory = tempfile::tempdir().expect("isolated rules");

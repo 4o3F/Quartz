@@ -22,6 +22,8 @@ type LoadIcon = Box<dyn FnMut(ApplicationId) -> Option<Vec<u8>> + Send>;
 struct Worker {
     sender: Option<crossbeam_channel::Sender<Job>>,
     load: Option<LoadIcon>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
 }
 /// Shared admission handle; construction performs no disk I/O and starts no thread.
 #[derive(Clone)]
@@ -51,11 +53,29 @@ impl IconPort {
         Self(Arc::new(Mutex::new(Worker {
             sender: None,
             load: Some(load),
+            thread: None,
+            stop: Default::default(),
         })))
     }
     #[cfg(any(test, feature = "test-support"))]
     pub fn unavailable() -> Self {
         Self::with_loader(Box::new(|_| None))
+    }
+    /// Closes admission across all clones and joins the lazy worker after its current extraction finishes.
+    pub(crate) fn shutdown(&self) -> Result<(), JoinIconWorkerError> {
+        let thread = {
+            let mut worker = self.0.lock().expect("icon worker lock");
+            worker
+                .stop
+                .store(true, std::sync::atomic::Ordering::Release);
+            worker.sender.take();
+            worker.load.take();
+            worker.thread.take()
+        };
+        if let Some(thread) = thread {
+            thread.join().map_err(|_| JoinIconWorkerError)?;
+        }
+        Ok(())
     }
     pub fn submit(
         &self,
@@ -65,21 +85,31 @@ impl IconPort {
             .0
             .lock()
             .map_err(|_| ProtocolError::new(ErrorKind::Internal))?;
+        if worker.stop.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(ProtocolError::new(ErrorKind::Internal));
+        }
         if worker.sender.is_none() {
             let (sender, received) = crossbeam_channel::bounded::<Job>(QUEUE_CAPACITY);
             let Some(mut load) = worker.load.take() else {
                 return Err(ProtocolError::new(ErrorKind::Internal));
             };
-            std::thread::Builder::new()
+            let stop = worker.stop.clone();
+            let thread = std::thread::Builder::new()
                 .name("quartz-icons".into())
                 .spawn(move || {
                     for (id, reply) in received {
                         if !reply.is_closed() {
-                            let _ = reply.send(AppIconResponse { png: load(id) });
+                            let png = if stop.load(std::sync::atomic::Ordering::Acquire) {
+                                None
+                            } else {
+                                load(id)
+                            };
+                            let _ = reply.send(AppIconResponse { png });
                         }
                     }
                 })
                 .map_err(|_| ProtocolError::new(ErrorKind::Internal))?;
+            worker.thread = Some(thread);
             worker.sender = Some(sender);
         }
         let (reply, received) = oneshot::channel();
@@ -97,6 +127,10 @@ impl IconPort {
         Ok(received)
     }
 }
+
+#[derive(Debug, snafu::Snafu)]
+#[snafu(display("icon worker panicked"))]
+pub struct JoinIconWorkerError;
 
 struct IconCache {
     directory: PathBuf,
@@ -259,6 +293,47 @@ fn extract(_: Option<&Path>, _: Option<&str>) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use std::time::Duration;
+    #[test]
+    fn icon_shutdown_joins_worker_and_closes_all_ports() {
+        struct LoaderLifetime(Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for LoaderLifetime {
+            fn drop(&mut self) {
+                self.0.store(true, std::sync::atomic::Ordering::Release);
+            }
+        }
+        let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let lifetime = LoaderLifetime(dropped.clone());
+        let port = IconPort::with_loader(Box::new(move |_| {
+            let _keep = &lifetime;
+            None
+        }));
+        let clone = port.clone();
+        let response = port.submit(ApplicationId(1)).expect("start icon worker");
+        port.shutdown().expect("join icon worker");
+        assert!(
+            dropped.load(std::sync::atomic::Ordering::Acquire),
+            "loader is dropped before shutdown returns"
+        );
+        assert!(
+            response
+                .blocking_recv()
+                .expect("pending request drained")
+                .png
+                .is_none()
+        );
+        assert!(
+            clone.submit(ApplicationId(2)).is_err(),
+            "a surviving port cannot restart the worker"
+        );
+        port.shutdown().expect("idempotent shutdown");
+    }
+    #[test]
+    fn icon_shutdown_before_first_request_does_not_start_worker() {
+        let port = IconPort::unavailable();
+        port.shutdown().expect("close lazy worker");
+        assert!(port.0.lock().expect("worker").thread.is_none());
+        assert!(port.submit(ApplicationId(1)).is_err());
+    }
     #[test]
     fn icon_cache_key_tracks_path_mtime_and_package() {
         let time = SystemTime::UNIX_EPOCH + Duration::from_secs(20);

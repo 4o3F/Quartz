@@ -135,6 +135,10 @@ pub enum Action {
         id: RequestId,
         request: super::selfreg::ReadRequest,
     },
+    Read {
+        id: RequestId,
+        request: crate::query::read::ReadRequest,
+    },
     Write {
         id: RequestId,
         request: crate::persistence::dispatch::WriteRequest,
@@ -415,8 +419,13 @@ impl ConnectionSession {
                         id,
                         crate::query::QueryRequest::decode(request.op, request.body),
                     ),
-                    Op::RulesTextValidate
-                    | Op::RulesTextImport
+                    Op::RulesTextValidate | Op::CategoriesList | Op::DataInfo => {
+                        match crate::query::read::ReadRequest::decode(request.op, request.body) {
+                            Ok(request) => Action::Read { id, request },
+                            Err(_) => Action::error(Some(id), ErrorKind::BadRequest),
+                        }
+                    }
+                    Op::RulesTextImport
                     | Op::RuleSetsEdit
                     | Op::RuleSetsSetEnabled
                     | Op::RuleSetsDelete
@@ -425,12 +434,10 @@ impl ConnectionSession {
                     | Op::AnnotationsCreate
                     | Op::AnnotationsUpdate
                     | Op::AnnotationsDelete
-                    | Op::CategoriesList
                     | Op::CategoriesCreate
                     | Op::CategoriesUpdate
                     | Op::CategoriesArchive
                     | Op::CategoriesReorder
-                    | Op::DataInfo
                     | Op::DataBackup
                     | Op::DataCompact
                     | Op::DataDeleteSubject
@@ -562,6 +569,38 @@ mod tests {
         ConnectionSession {
             state: State::Ready(role),
             allowed: AllowedRoles::Quartz,
+        }
+    }
+    #[test]
+    fn dispatch_read_only_requests_use_query_actions() {
+        let status =
+            crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("read-dispatch".into()));
+        let status = status.subscribe();
+        for (op, body) in [
+            (Op::CategoriesList, serde_json::json!({})),
+            (Op::DataInfo, serde_json::json!({})),
+            (
+                Op::RulesTextValidate,
+                serde_json::json!({"key":"user.test","base_version":0,"text":""}),
+            ),
+        ] {
+            assert!(
+                matches!(
+                    ready(ReadyRole::Ui {
+                        state: UiState::Visible
+                    })
+                    .receive(
+                        Envelope::Request(quartz_protocol::Request {
+                            id: RequestId(2),
+                            op,
+                            body
+                        }),
+                        &status.borrow().status
+                    ),
+                    Action::Read { .. }
+                ),
+                "{op:?} must use read admission"
+            );
         }
     }
     #[test]

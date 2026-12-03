@@ -89,6 +89,8 @@ pub(crate) fn chromium_allowed_origin() -> String {
 /// Typed failures when inspecting or updating Native Messaging host registrations.
 #[derive(Debug, Snafu)]
 pub enum ManageBrowserHostsError {
+    #[snafu(display("browser host status snapshot is unavailable"))]
+    StatusUnavailable,
     #[snafu(display("could not resolve current executable path for browser host registration"))]
     ResolveCoreExecutable { source: std::io::Error },
     #[snafu(display("current executable path has no parent directory"))]
@@ -185,6 +187,10 @@ pub trait BrowserHostFs: Send + Sync {
 pub trait BrowserHostsPort: Send + Sync {
     /// Idempotently writes manifests and HKCU keys for all supported browsers on core startup.
     fn register_all(&self);
+    /// Refreshes the disk and registry snapshot on the existing background worker.
+    fn refresh_status(&self);
+    /// Registers hosts and services coalesced status refreshes until the runtime closes `stop`.
+    fn run_background(&self, stop: crossbeam_channel::Receiver<()>);
     /// Inspects registration state for all supported browsers and merges live connection state.
     fn status(
         &self,
@@ -397,6 +403,9 @@ pub struct NativeHostManager<R, F> {
     manifests_dir: PathBuf,
     resolve_host_exe: Box<dyn Fn() -> Result<PathBuf, ManageBrowserHostsError> + Send + Sync>,
     serialize_ops: Mutex<()>,
+    snapshot: tokio::sync::watch::Sender<Option<BrowserHostsStatusResponse>>,
+    refresh: crossbeam_channel::Sender<()>,
+    refresh_requests: crossbeam_channel::Receiver<()>,
 }
 
 impl<R, F> fmt::Debug for NativeHostManager<R, F> {
@@ -407,7 +416,7 @@ impl<R, F> fmt::Debug for NativeHostManager<R, F> {
     }
 }
 
-impl<R, F> NativeHostManager<R, F> {
+impl<R: BrowserHostRegistry, F: BrowserHostFs> NativeHostManager<R, F> {
     /// Creates a Native Messaging host manager backed by `registry`, `fs`, and `manifests_dir`.
     pub fn new(
         registry: R,
@@ -415,13 +424,19 @@ impl<R, F> NativeHostManager<R, F> {
         manifests_dir: PathBuf,
         resolve_host_exe: impl Fn() -> Result<PathBuf, ManageBrowserHostsError> + Send + Sync + 'static,
     ) -> Self {
-        Self {
+        let (refresh, refresh_requests) = crossbeam_channel::bounded(1);
+        let manager = Self {
             registry,
             fs,
             manifests_dir,
             resolve_host_exe: Box::new(resolve_host_exe),
             serialize_ops: Mutex::new(()),
-        }
+            snapshot: tokio::sync::watch::channel(None).0,
+            refresh,
+            refresh_requests,
+        };
+        manager.refresh_status();
+        manager
     }
 
     fn manifest_path(&self, browser: BrowserKind) -> PathBuf {
@@ -536,10 +551,7 @@ impl<R: BrowserHostRegistry, F: BrowserHostFs> NativeHostManager<R, F> {
         }
     }
 
-    fn collect_status(
-        &self,
-        streams: &[BrowserStream],
-    ) -> Result<BrowserHostsStatusResponse, ManageBrowserHostsError> {
+    fn collect_status(&self) -> Result<BrowserHostsStatusResponse, ManageBrowserHostsError> {
         let host_exe = (self.resolve_host_exe)()?;
         let expected_host_exe =
             path_to_utf8(&host_exe, || ManageBrowserHostsError::EncodeHostPath)?;
@@ -550,23 +562,18 @@ impl<R: BrowserHostRegistry, F: BrowserHostFs> NativeHostManager<R, F> {
                 FilePresence::Absent => BrowserHostRegistration::HostMissing,
                 FilePresence::Present => self.evaluate_registration(browser, expected_host_exe)?,
             };
-            let connected = if streams.iter().any(|stream| stream.browser == browser) {
-                BrowserHostConnection::Connected
-            } else {
-                BrowserHostConnection::Disconnected
-            };
             hosts.push(BrowserHostEntry {
                 browser,
                 registration,
-                connected,
+                connected: BrowserHostConnection::Disconnected,
             });
         }
         Ok(BrowserHostsStatusResponse { hosts })
     }
 }
 
-impl<R: BrowserHostRegistry, F: BrowserHostFs> BrowserHostsPort for NativeHostManager<R, F> {
-    fn register_all(&self) {
+impl<R: BrowserHostRegistry, F: BrowserHostFs> NativeHostManager<R, F> {
+    fn register(&self) {
         let _guard = self
             .serialize_ops
             .lock()
@@ -604,16 +611,58 @@ impl<R: BrowserHostRegistry, F: BrowserHostFs> BrowserHostsPort for NativeHostMa
             self.register_browser(browser, host_exe_str);
         }
     }
+}
 
-    fn status(
-        &self,
-        streams: &[BrowserStream],
-    ) -> Result<BrowserHostsStatusResponse, ManageBrowserHostsError> {
+impl<R: BrowserHostRegistry, F: BrowserHostFs> BrowserHostsPort for NativeHostManager<R, F> {
+    fn register_all(&self) {
+        self.register();
+        self.refresh_status();
+    }
+    fn run_background(&self, stop: crossbeam_channel::Receiver<()>) {
+        self.register_all();
+        loop {
+            crossbeam_channel::select_biased! {
+                recv(stop) -> _ => return,
+                recv(self.refresh_requests) -> request => {
+                    if request.is_err() { return; }
+                    self.refresh_status();
+                }
+            }
+        }
+    }
+    fn refresh_status(&self) {
         let _guard = self
             .serialize_ops
             .lock()
             .expect("browser host manager lock");
-        self.collect_status(streams)
+        let snapshot = match self.collect_status() {
+            Ok(status) => Some(status),
+            Err(error) => {
+                tracing::error!(%error, "could not refresh browser host status");
+                None
+            }
+        };
+        self.snapshot.send_replace(snapshot);
+    }
+    fn status(
+        &self,
+        streams: &[BrowserStream],
+    ) -> Result<BrowserHostsStatusResponse, ManageBrowserHostsError> {
+        // Coalesce refreshes; the IPC caller always returns the last completed snapshot.
+        let _ = self.refresh.try_send(());
+        let mut response = self
+            .snapshot
+            .borrow()
+            .clone()
+            .ok_or(ManageBrowserHostsError::StatusUnavailable)?;
+        for host in &mut response.hosts {
+            host.connected = if streams.iter().any(|stream| stream.browser == host.browser) {
+                BrowserHostConnection::Connected
+            } else {
+                BrowserHostConnection::Disconnected
+            };
+        }
+        Ok(response)
     }
 }
 
@@ -898,6 +947,83 @@ mod tests {
             .expect("browser entry present")
     }
 
+    #[tokio::test]
+    async fn browser_hosts_background_refreshes_snapshot_on_request_and_stops() {
+        let fixture = FakeBrowserHosts::new();
+        let manager = std::sync::Arc::new(NativeHostManager::new(
+            fixture.registry.clone(),
+            fixture.fs.clone(),
+            fixture.manifests_dir.clone(),
+            {
+                let exe = fixture.host_exe();
+                move || Ok(exe.clone())
+            },
+        ));
+        let mut snapshot = manager.snapshot.subscribe();
+        let (stop, stopped) = crossbeam_channel::bounded(0);
+        let background = {
+            let manager = manager.clone();
+            std::thread::spawn(move || manager.run_background(stopped))
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(1), snapshot.changed())
+            .await
+            .expect("startup snapshot deadline")
+            .expect("startup snapshot");
+        fixture
+            .fs
+            .remove_file(&fixture.manifests_dir.join(CHROMIUM_MANIFEST_FILE));
+        manager
+            .status(&[])
+            .expect("read snapshot and request refresh");
+        tokio::time::timeout(std::time::Duration::from_secs(1), snapshot.changed())
+            .await
+            .expect("refresh deadline")
+            .expect("refreshed snapshot");
+        assert_eq!(
+            entry(
+                snapshot.borrow().as_ref().expect("snapshot"),
+                BrowserKind::Chrome
+            )
+            .registration,
+            BrowserHostRegistration::NeedsRepair
+        );
+        drop(stop);
+        background.join().expect("background worker stopped");
+    }
+    #[test]
+    fn browser_hosts_status_snapshot_does_not_wait_for_registration_lock_or_io() {
+        let fixture = FakeBrowserHosts::new();
+        let manager = NativeHostManager::new(
+            fixture.registry.clone(),
+            fixture.fs.clone(),
+            fixture.manifests_dir.clone(),
+            {
+                let exe = fixture.host_exe();
+                move || Ok(exe.clone())
+            },
+        );
+        manager.register_all();
+        std::thread::scope(|scope| {
+            let guard = manager
+                .serialize_ops
+                .lock()
+                .expect("hold background registration lock");
+            let (sent, received) = std::sync::mpsc::sync_channel(1);
+            let manager = &manager;
+            scope.spawn(move || sent.send(manager.status(&[])).expect("status result"));
+            let response = received.recv_timeout(std::time::Duration::from_secs(1));
+            drop(guard);
+            let response = response
+                .expect("status must not wait for background registration")
+                .expect("snapshot remains readable");
+            assert!(
+                response
+                    .hosts
+                    .iter()
+                    .all(|host| host.registration == BrowserHostRegistration::Registered)
+            );
+        });
+    }
     #[test]
     fn auto_registration_writes_manifests_and_keys_for_all_three_browsers() {
         let fixture = FakeBrowserHosts::new();
@@ -993,6 +1119,7 @@ mod tests {
         let moved_host = PathBuf::from(r"D:\Tools\Quartz\quartz-host.exe");
         fixture.fs.insert_file(&moved_host, "moved-host");
         fixture.set_host_exe(&moved_host);
+        fixture.port.refresh_status();
         let moved = fixture.port.status(&[]).expect("moved status");
         for browser in ALL_BROWSERS {
             assert_eq!(
@@ -1090,6 +1217,7 @@ mod tests {
         fixture
             .registry
             .set_browser_fault(BrowserKind::Edge, FakeBrowserHostRegistryFault::FailRead);
+        fixture.port.refresh_status();
         let read_fault_status = fixture
             .port
             .status(&[])
@@ -1132,6 +1260,7 @@ mod tests {
         // Deleting manifest while key stays -> needs_repair for Chrome and Edge; Firefox stays registered.
         let chrome_manifest = fixture.manifests_dir.join(CHROMIUM_MANIFEST_FILE);
         fixture.fs.remove_file(&chrome_manifest);
+        fixture.port.refresh_status();
         let missing_manifest = fixture.port.status(&[]).expect("missing manifest status");
         assert_eq!(
             entry(&missing_manifest, BrowserKind::Chrome).registration,
@@ -1149,6 +1278,7 @@ mod tests {
         // Unreadable manifest -> needs_repair.
         fixture.port.register_all();
         fixture.fs.mark_unreadable(&chrome_manifest);
+        fixture.port.refresh_status();
         let unreadable = fixture
             .port
             .status(&[])
@@ -1166,6 +1296,7 @@ mod tests {
             browser_stream: BrowserStreamId("a286737e-3855-43cb-98ee-c366344372d0".into()),
             browser: BrowserKind::Chrome,
         }];
+        fixture.port.refresh_status();
         let mismatched = fixture.port.status(&streams).expect("status with streams");
         assert_eq!(
             entry(&mismatched, BrowserKind::Firefox).registration,

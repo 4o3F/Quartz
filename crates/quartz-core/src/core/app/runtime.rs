@@ -135,6 +135,10 @@ pub enum StopCoreError {
     RequestShutdown { source: RequestShutdownError },
     #[snafu(display("could not stop capture workers"))]
     StopWorkers { source: JoinWorkersError },
+    #[snafu(display("could not stop icon worker"))]
+    StopIcons {
+        source: crate::app_icons::JoinIconWorkerError,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +161,8 @@ pub struct CoreRuntime {
     workers: Option<Workers>,
     pipe: Option<Box<dyn CorePipe>>,
     browser_host_registration: Option<std::thread::JoinHandle<()>>,
+    browser_hosts_stop: Option<crossbeam_channel::Sender<()>>,
+    icons: crate::app_icons::IconPort,
     clock: Arc<dyn ClockReader>,
     pub status: StatusPublisher,
     _ui_port: UiPort,
@@ -275,10 +281,11 @@ impl CoreRuntime {
         let browser_streams = status.browser_streams().with_wake(Arc::clone(&ports.wake));
         let summary = SummaryTask::channel(ports.wake);
         let browser_hosts = Arc::clone(&ports.browser_hosts);
+        let icons = crate::app_icons::IconPort::new(directory.clone());
         let pipe_ports = PipePorts {
             shutdown_timeout: SHUTDOWN_TIMEOUT,
             services: Services {
-                icons: crate::app_icons::IconPort::new(directory.clone()),
+                icons: icons.clone(),
                 summary: Some(summary.task),
                 queries: workers.queries.clone(),
                 writes: workers.writes.clone(),
@@ -295,6 +302,8 @@ impl CoreRuntime {
             workers: Some(workers),
             pipe: None,
             browser_host_registration: None,
+            browser_hosts_stop: None,
+            icons,
             clock: ports.clock,
             status,
             summary: summary.port,
@@ -305,9 +314,11 @@ impl CoreRuntime {
         // The runtime owns workers before the next fallible step; Drop uses the same shutdown path.
         runtime.pipe =
             Some((ports.pipe)(pipe_ports).map_err(|source| StartCoreError::StartPipe { source })?);
+        let (stop, stopped) = crossbeam_channel::bounded(0);
+        runtime.browser_hosts_stop = Some(stop);
         runtime.browser_host_registration = match std::thread::Builder::new()
             .name("quartz-browser-hosts".into())
-            .spawn(move || browser_hosts.register_all())
+            .spawn(move || browser_hosts.run_background(stopped))
         {
             Ok(handle) => Some(handle),
             Err(error) => {
@@ -347,6 +358,7 @@ impl CoreRuntime {
         let Some(workers) = self.workers.take() else {
             return Ok(());
         };
+        self.browser_hosts_stop.take();
         if let Some(registration) = self.browser_host_registration.take()
             && registration.join().is_err()
         {
@@ -361,6 +373,10 @@ impl CoreRuntime {
         } else {
             Ok(())
         };
+        let icons_stopped = self
+            .icons
+            .shutdown()
+            .map_err(|source| StopCoreError::StopIcons { source });
         let mut clock_result = Ok(());
         let request = if matches!(exit, RuntimeExit::SessionEnded) {
             Ok(())
@@ -379,7 +395,7 @@ impl CoreRuntime {
             .map_err(|source| StopCoreError::StopWorkers { source });
         // Evaluate every cleanup stage before propagating the first failure.
         let mut outcome = Ok(());
-        for result in [pipe_stopped, clock_result, request, joined] {
+        for result in [pipe_stopped, icons_stopped, clock_result, request, joined] {
             if let Err(error) = result {
                 tracing::error!(%error, "core shutdown stage failed");
                 if outcome.is_ok() {
@@ -461,6 +477,8 @@ mod tests {
             workers: None,
             pipe: Some(Box::new(RecordingPipe(recorded.clone()))),
             browser_host_registration: None,
+            browser_hosts_stop: None,
+            icons: crate::app_icons::IconPort::unavailable(),
             clock: Arc::new(UnusedClock),
             status: StatusPublisher::new(InstanceId("control-test".into())),
             _ui_port: ui.clone(),

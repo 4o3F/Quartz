@@ -54,3 +54,17 @@ pub fn allow_rule_revisions(store: &mut Store) -> Result<(), ExecuteRuleWritesEr
         .batch_execute("DROP TRIGGER reject_rule_revision")?;
     Ok(())
 }
+
+/// Installs a trigger that aborts settings inserts so tests can force a failed settings write.
+///
+/// # Errors
+/// Returns the database error if the trigger cannot be created.
+pub fn reject_settings_writes(
+    store: &mut Store,
+) -> Result<(), super::settings::AccessSettingError> {
+    store.writer.batch_execute(
+        "CREATE TRIGGER fail_settings BEFORE INSERT ON settings \
+         BEGIN SELECT RAISE(ABORT, 'test setting failure'); END;",
+    )?;
+    Ok(())
+}

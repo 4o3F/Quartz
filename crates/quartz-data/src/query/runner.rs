@@ -108,9 +108,17 @@ impl QueryRunner {
         if command.reply_is_closed() {
             return Ok(());
         }
+        let command = match command {
+            QueryCommand::Read { request, reply } => {
+                let _ = reply.send(request.execute(store, registry));
+                return Ok(());
+            }
+            command => command,
+        };
         let rules = registry.snapshots().load();
         let mut reader = store.take_query_reader();
         let StartedQuery { result, reply } = match command {
+            QueryCommand::Read { .. } => unreachable!("small reads complete before query startup"),
             QueryCommand::RuleInputs { reply } => {
                 if let Some(reader) = reader {
                     store.return_query_reader(reader);

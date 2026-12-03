@@ -98,6 +98,28 @@ impl Fixture {
         let request = quartz_protocol::decode_json(&bytes).expect("decode request");
         let action = session.receive(request, &status.borrow().status);
         let result = match action {
+            Action::Read { id, request } => {
+                assert_eq!(id, RequestId(2));
+                let channel = crate::query::dispatch::QueryChannel::new();
+                let mut reply = channel
+                    .port
+                    .submit_read(request)
+                    .expect("admit read request");
+                self.database
+                    .runner
+                    .start(
+                        &mut self.database.store,
+                        channel.receiver.try_recv().expect("read command"),
+                        &self.database.registry,
+                        || Ok(quartz_protocol::state::Weekday::Monday),
+                    )
+                    .expect("query runner");
+                reply
+                    .try_recv()
+                    .expect("read response")
+                    .map(|response| serde_json::to_value(response).expect("wire read response"))
+            }
+
             Action::Write { id, request } => {
                 assert_eq!(id, RequestId(2));
                 let channel = crate::persistence::dispatch::WriteChannel::new();

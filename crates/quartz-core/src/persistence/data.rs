@@ -92,7 +92,6 @@ pub fn purge_expired_titles_in_zone(
 
 #[derive(Debug)]
 pub enum DataRequest {
-    Info,
     Backup,
     Compact,
     DeleteRange(DataDeleteRangeRequest),
@@ -114,10 +113,6 @@ impl DataRequest {
         registry: &RegistryShell,
     ) -> Result<WriteResponse, ProtocolError> {
         match self {
-            Self::Info => store
-                .data_info()
-                .map(WriteResponse::DataInfo)
-                .map_err(|error| WriteFailure::data_info(&error).into_protocol_error()),
             Self::Backup => store
                 .create_manual_backup(now)
                 .map(WriteResponse::DataBackup)

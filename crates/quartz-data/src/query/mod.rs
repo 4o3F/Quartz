@@ -19,6 +19,8 @@ pub mod pipeline;
 pub mod progress;
 mod range;
 #[cfg(any(windows, test, feature = "test-support"))]
+pub mod read;
+#[cfg(any(windows, test, feature = "test-support"))]
 pub mod runner;
 pub mod selfreg;
 #[cfg(any(windows, test, feature = "test-support"))]

@@ -1750,6 +1750,46 @@ fn run_runtime_test(run: impl FnOnce() + Send + 'static) {
     thread.join().expect("runtime test thread");
 }
 #[test]
+fn core_runtime_icon_worker_closes_on_shutdown_and_failed_startup() {
+    run_runtime_test(|| {
+        for start in [StartTestPipe::Succeed, StartTestPipe::Fail] {
+            let directory = tempfile::tempdir().expect("isolated icon runtime");
+            let mut fixture = RuntimePortsFixture::new(start);
+            let retained = Arc::new(std::sync::Mutex::new(None));
+            let retained_for_pipe = retained.clone();
+            let start_pipe = fixture.ports.pipe;
+            fixture.ports.pipe = Box::new(move |ports| {
+                let icons = ports.services.icons.clone();
+                icons
+                    .submit(quartz_protocol::query::ApplicationId(999))
+                    .expect("start lazy icon worker")
+                    .blocking_recv()
+                    .expect("icon reply");
+                *retained_for_pipe.lock().expect("retained icon port") = Some(icons);
+                start_pipe(ports)
+            });
+            match super::CoreRuntime::start(&DataDirectory::new(directory.path()), fixture.ports) {
+                Ok(runtime) => runtime
+                    .shutdown(super::RuntimeExit::UserExit)
+                    .expect("runtime shutdown"),
+                Err(error) => assert!(matches!(error, super::StartCoreError::StartPipe { .. })),
+            }
+            let icons = retained
+                .lock()
+                .expect("retained icon port")
+                .take()
+                .expect("pipe received icons");
+            assert!(
+                icons
+                    .submit(quartz_protocol::query::ApplicationId(999))
+                    .is_err(),
+                "runtime teardown closes all surviving icon ports"
+            );
+        }
+    });
+}
+
+#[test]
 fn core_runtime_starts_resolves_observation_and_shuts_down_in_order() {
     run_runtime_test(|| {
         let directory = tempfile::tempdir().expect("isolated runtime database");
@@ -2840,23 +2880,23 @@ fn committed_classification_edit_immediately_splits_capture_without_another_obse
 #[test]
 fn rule_validation_dispatch_returns_diagnostics_without_publishing_or_saving_a_revision() {
     use crate::core::app::MainCommand;
-    use crate::persistence::dispatch::{WriteRequest, WriteResponse};
+    use crate::query::read::{ReadRequest, ReadResponse};
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let request = WriteRequest::decode(quartz_protocol::Op::RulesTextValidate, serde_json::json!({
+    let request = ReadRequest::decode(quartz_protocol::Op::RulesTextValidate, serde_json::json!({
         "key":"user.validation", "base_version":0,
         "text":"format='quartz-rules/1'\n[set]\nkey='user.validation'\nkind='privacy'\nname='Draft'\n"
     })).expect("typed validation");
     let response = runtime
         .workers
-        .writes
-        .submit(request)
+        .queries
+        .submit_read(request)
         .expect("admission")
         .blocking_recv()
         .expect("reply")
         .expect("dry run");
     assert!(
-        matches!(response,WriteResponse::RuleValidation(body) if body.valid && body.diagnostics.is_empty())
+        matches!(response,ReadResponse::RuleValidation(body) if body.valid && body.diagnostics.is_empty())
     );
     let directory = runtime.shutdown();
     let state = crate::store::ReadOnlyStore::open(&directory.path().join("quartz.db"))

@@ -98,18 +98,7 @@ impl Store {
         &mut self,
         archived: IncludeArchivedCategories,
     ) -> Result<CategoryListing, ExecuteCategoryCommandError> {
-        self.writer.transaction(|connection| {
-            let entities = CategoryTree::load(connection)?.list(archived)?;
-            let metadata_version = super::settings::Settings::new(connection)
-                .metadata_version()
-                .map_err(|source| ExecuteCategoryCommandError::Version {
-                    source: BumpVersionError::Setting { source },
-                })?;
-            Ok(CategoryListing {
-                entities,
-                metadata_version,
-            })
-        })
+        category_listing(&mut self.writer, archived)
     }
 
     /// Returns hierarchy preorder with siblings ordered by sort_order, then UUID.
@@ -536,6 +525,32 @@ impl CategoriesRow {
             },
         })
     }
+}
+
+impl super::ReadOnlyStore {
+    pub fn category_listing(
+        &mut self,
+        archived: IncludeArchivedCategories,
+    ) -> Result<CategoryListing, ExecuteCategoryCommandError> {
+        category_listing(&mut self.connection, archived)
+    }
+}
+fn category_listing(
+    connection: &mut SqliteConnection,
+    archived: IncludeArchivedCategories,
+) -> Result<CategoryListing, ExecuteCategoryCommandError> {
+    connection.transaction(|connection| {
+        let entities = CategoryTree::load(connection)?.list(archived)?;
+        let metadata_version = super::settings::Settings::new(connection)
+            .metadata_version()
+            .map_err(|source| ExecuteCategoryCommandError::Version {
+                source: BumpVersionError::Setting { source },
+            })?;
+        Ok(CategoryListing {
+            entities,
+            metadata_version,
+        })
+    })
 }
 
 #[cfg(test)]

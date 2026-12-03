@@ -254,7 +254,9 @@ mod tests {
         let writes = crate::persistence::dispatch::WriteChannel::new();
         let mut reply = writes
             .port
-            .submit(crate::persistence::dispatch::WriteRequest::SettingsGet)
+            .submit(crate::persistence::dispatch::WriteRequest::BumpMetadata {
+                outcome: crate::persistence::dispatch::TestCommit::Commit,
+            })
             .expect("nonblocking write admission");
         assert_eq!(
             reply.try_recv().expect_err("database has not replied"),

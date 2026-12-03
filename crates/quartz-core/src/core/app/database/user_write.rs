@@ -102,12 +102,8 @@ impl UserWriteExecutor<'_> {
         if result.is_ok()
             && !matches!(
                 result,
-                Ok(
-                    crate::persistence::dispatch::WriteResponse::RuleValidation(_)
-                        | crate::persistence::dispatch::WriteResponse::DataInfo(_)
-                        | crate::persistence::dispatch::WriteResponse::DataBackup(_)
-                        | crate::persistence::dispatch::WriteResponse::BrowserStreamRegistered(_)
-                )
+                Ok(crate::persistence::dispatch::WriteResponse::DataBackup(_)
+                    | crate::persistence::dispatch::WriteResponse::BrowserStreamRegistered(_))
             )
         {
             self.database.publish_versions(self.selfreg)?;
@@ -148,7 +144,7 @@ impl UserWriteExecutor<'_> {
     fn execute_write(
         &mut self,
         request: crate::persistence::dispatch::WriteRequest,
-        settings: Option<&crate::persistence::dispatch::SettingsPorts>,
+        settings: Option<&crate::persistence::dispatch::PreparedSettings>,
     ) -> Result<crate::persistence::dispatch::WriteResponse, quartz_protocol::ProtocolError> {
         let now = self.database.now().map_err(|_| {
             quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)

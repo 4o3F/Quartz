@@ -58,6 +58,7 @@ impl Drop for PendingRegistration {
 enum PendingReply {
     Icon(oneshot::Receiver<quartz_protocol::app_icon::AppIconResponse>),
     Selfreg(super::selfreg::Reply),
+    Read(oneshot::Receiver<Result<crate::query::read::ReadResponse, ProtocolError>>),
     Write(oneshot::Receiver<Result<crate::persistence::dispatch::WriteResponse, ProtocolError>>),
     Query(oneshot::Receiver<Result<crate::query::QueryResponse, ProtocolError>>),
     Rules(crate::query::dispatch::RuleReadReply),
@@ -82,6 +83,16 @@ impl PendingReply {
                 match received
                     .await
                     .unwrap_or_else(|_| Err(ProtocolError::new(ErrorKind::Internal)))
+                {
+                    Ok(body) => Action::success_response(id, body),
+                    Err(error) => Action::error_response(Some(id), error),
+                },
+            ),
+            Self::Read(received) => Some(
+                match received
+                    .await
+                    .map_err(|_| ProtocolError::new(ErrorKind::Internal))
+                    .and_then(|result| result)
                 {
                     Ok(body) => Action::success_response(id, body),
                     Err(error) => Action::error_response(Some(id), error),
@@ -431,6 +442,14 @@ impl Connection {
                             .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
                             .read(request)
                             .map(PendingReply::Selfreg)
+                    })
+                }
+                Action::Read { id, request } => {
+                    self.admit_request(id, &outbox, &mut requests, &tracker, || {
+                        self.services
+                            .queries
+                            .submit_read(request)
+                            .map(PendingReply::Read)
                     })
                 }
                 Action::Write { id, request } => {
@@ -825,7 +844,16 @@ pub(crate) mod tests {
         let status = StatusPublisher::new(quartz_protocol::InstanceId("ordered-writes".into()));
         let writes = crate::ipc::WriteChannel::new();
         let mut connection = connection(&database, &status);
-        connection.services.writes = writes.port;
+        connection.services.writes = writes.port.with_settings(
+            quartz_protocol::settings::EffectiveUiSettings {
+                resident: Default::default(),
+                prewarm: Default::default(),
+                ui_language: quartz_protocol::state::UiLanguage::English,
+                locale: None,
+            },
+            std::sync::Arc::new(|_| Ok(())),
+            crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe").0,
+        );
         let mut client = MemoryClient::connect(
             connection,
             HelloRole::Ui {
@@ -984,7 +1012,15 @@ pub(crate) mod tests {
         let mut connection = connection(&database, &status);
         connection.services.queries = queries.port;
         connection.services.writes = writes.port;
-        let mut client = MemoryClient::connect(connection, HelloRole::Cli).await;
+        let mut client = MemoryClient::connect(
+            connection,
+            HelloRole::Ui {
+                ui: quartz_protocol::UiHello {
+                    state: quartz_protocol::UiState::Visible,
+                },
+            },
+        )
+        .await;
         for request in [
             quartz_protocol::Request {
                 id: RequestId(2),
@@ -993,8 +1029,8 @@ pub(crate) mod tests {
             },
             quartz_protocol::Request {
                 id: RequestId(3),
-                op: quartz_protocol::Op::SettingsGet,
-                body: serde_json::json!({}),
+                op: quartz_protocol::Op::CategoriesCreate,
+                body: serde_json::json!({"entity":{"uuid":"8c7349cc-6d32-4ed2-8abe-941acb2dc212","name":"Pending","color":"cat.8","tendency":"neutral"}}),
             },
         ] {
             let payload =
