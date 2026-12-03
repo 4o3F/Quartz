@@ -4,8 +4,10 @@ mod registration;
 mod tests;
 mod xml;
 
-use crate::core::app::{SelfregIntent, SelfregPort, SelfregPublication};
-use activation::{Action, Activation};
+#[cfg(test)]
+use crate::core::app::SelfregIntent;
+use crate::core::app::{SelfregPort, SelfregPublication};
+#[cfg(test)]
 use quartz_domain::selfreg::{
     ctdp,
     signal::{ObjectId, RequestId},
@@ -14,7 +16,6 @@ use quartz_i18n::Language;
 use quartz_protocol::settings::SelfregEnabled;
 use registration::Registry;
 use std::{
-    collections::{BTreeMap, BTreeSet},
     marker::PhantomData,
     path::{Path, PathBuf},
     rc::Rc,
@@ -78,8 +79,7 @@ struct Toasts<R, N> {
     registry: R,
     notifier: N,
     registered: Option<PathBuf>,
-    seen: BTreeSet<(ObjectId, RequestId)>,
-    reset_generations: BTreeMap<ObjectId, u64>,
+    notifications: crate::core::app::coordinator::notifications::Notifications,
 }
 impl<R: Registry, N: Notifier> Toasts<R, N> {
     fn new(registry: R, notifier: N) -> Self {
@@ -87,8 +87,7 @@ impl<R: Registry, N: Notifier> Toasts<R, N> {
             registry,
             notifier,
             registered: None,
-            seen: BTreeSet::new(),
-            reset_generations: BTreeMap::new(),
+            notifications: Default::default(),
         }
     }
     fn publish(
@@ -99,97 +98,36 @@ impl<R: Registry, N: Notifier> Toasts<R, N> {
     ) -> Result<()> {
         if publication.settings.enabled != SelfregEnabled::Enabled || publication.snapshot.is_none()
         {
-            self.seen.clear();
+            self.notifications
+                .completed(crate::core::app::coordinator::notifications::Notification::Clear);
             return Ok(());
         }
         if self.registered.as_deref() != Some(executable) {
             registration::repair(&mut self.registry, executable)?;
             self.registered = Some(executable.into());
         }
-        let snapshot = publication
-            .snapshot
-            .as_ref()
-            .expect("checked enabled snapshot");
-        for notice in &publication.reset_notices {
-            if self
-                .reset_generations
-                .get(&notice.object)
-                .is_none_or(|generation| *generation < notice.generation)
-            {
-                self.notifier.show(&xml::reset(notice, language))?;
-                self.reset_generations
-                    .insert(notice.object.clone(), notice.generation);
-            }
-        }
-        let mut pending = BTreeSet::new();
-        for object in snapshot
-            .ctdp
-            .chains()
-            .keys()
-            .chain(snapshot.ctdp.reservations().keys())
-        {
-            for violation in snapshot
-                .ctdp
-                .pending(object)
-                .expect("known protocol object")
-            {
-                let event: RequestId = violation
-                    .id
-                    .as_str()
-                    .parse()
-                    .expect("validated suspect uuid");
-                let key = (object.clone(), event.clone());
-                pending.insert(key.clone());
-                if publication.intent == SelfregIntent::Notify && !self.seen.contains(&key) {
-                    let chain = snapshot.ctdp.chains().get(object).or_else(|| {
-                        snapshot
-                            .ctdp
-                            .reservations()
-                            .get(object)
-                            .and_then(|reservation| {
-                                snapshot
-                                    .ctdp
-                                    .chains()
-                                    .get(&reservation.definition.target_chain)
-                            })
-                    });
-                    let task_started = chain.and_then(|chain| match &chain.phase {
-                        ctdp::ChainPhase::Running(task)
-                        | ctdp::ChainPhase::AwaitingJudgment(task) => Some(task.started_at.get()),
-                        ctdp::ChainPhase::Ready => None,
-                    });
-                    let chain_name = chain.map_or("Quartz", |chain| chain.definition.name.as_str());
-                    let target = Activation {
-                        action: Action::OpenReview,
-                        event,
-                        chain: object.clone(),
-                        generation: violation.generation,
-                        version: snapshot.last_event_id,
-                    };
-                    let payload = xml::violation(
-                        &target,
+        use crate::core::app::coordinator::notifications::Notification;
+        for effect in self.notifications.plan(publication) {
+            match &effect {
+                Notification::Reset(notice) => {
+                    self.notifier.show(&xml::reset(notice, language))?;
+                }
+                Notification::Violation { target, content } => {
+                    self.notifier.show(&xml::violation(
+                        target,
                         &xml::Content {
-                            chain: chain_name,
-                            task_started,
-                            occurred: violation
-                                .metadata
-                                .signal_at
-                                .unwrap_or(violation.metadata.context.at)
-                                .get(),
-                            observation: publication
-                                .toast_observations
-                                .get(&violation.metadata.request_uuid),
+                            chain: &content.chain,
+                            task_started: content.task_started,
+                            occurred: content.occurred,
+                            observation: content.observation.as_ref(),
                         },
                         language,
-                    );
-                    self.notifier.show(&payload)?;
-                    self.seen.insert(key);
-                } else {
-                    self.seen.insert(key);
+                    ))?;
                 }
+                Notification::Remember(_) | Notification::Retain(_) | Notification::Clear => {}
             }
+            self.notifications.completed(effect);
         }
-        self.seen.retain(|key| pending.contains(key));
         Ok(())
     }
 }
@@ -230,7 +168,9 @@ impl WindowsToasts {
         port: &SelfregPort,
     ) {
         if publication.settings.enabled != SelfregEnabled::Enabled {
-            self.notifications.seen.clear();
+            self.notifications
+                .notifications
+                .completed(crate::core::app::coordinator::notifications::Notification::Clear);
             return;
         }
         let language = match language {

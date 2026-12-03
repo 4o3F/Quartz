@@ -62,6 +62,7 @@ impl SelfRegScreen {
         self.selfreg_view.generation = self.selfreg_view.generation.wrapping_add(1);
         self.close_policy_panel();
         self.selfreg_view.open_review = None;
+        self.selfreg_view.abandon = None;
         self.close_review_state();
         self.adjudication.intent = None;
         self.selfreg.conflicted = false;
@@ -179,6 +180,7 @@ impl SelfRegScreen {
                     }
                     FocusAction::Abandon => {
                         Some(Write::Abandon(wire::selfreg::FocusAbandonRequest {
+                            tray_confirmation: false,
                             request_uuid,
                             expected_version,
                             target,

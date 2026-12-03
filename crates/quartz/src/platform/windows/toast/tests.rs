@@ -163,8 +163,18 @@ fn suppressed_or_failed_delivery_keeps_pending_records_and_failed_delivery_can_r
     )
     .expect("suppressed");
     assert_eq!(publication.pending_count, 1);
-    assert_eq!(port.seen.len(), 1);
-    port.seen.clear();
+    assert!(
+        !port
+            .notifications
+            .plan(&publication)
+            .iter()
+            .any(|effect| matches!(
+                effect,
+                crate::core::app::coordinator::notifications::Notification::Violation { .. }
+            ))
+    );
+    port.notifications
+        .completed(crate::core::app::coordinator::notifications::Notification::Clear);
     port.notifier.fail = true;
     assert!(
         port.publish(
@@ -174,7 +184,15 @@ fn suppressed_or_failed_delivery_keeps_pending_records_and_failed_delivery_can_r
         )
         .is_err()
     );
-    assert!(port.seen.is_empty());
+    assert!(
+        port.notifications
+            .plan(&publication)
+            .iter()
+            .any(|effect| matches!(
+                effect,
+                crate::core::app::coordinator::notifications::Notification::Violation { .. }
+            ))
+    );
     port.notifier.fail = false;
     port.publish(
         &publication,
@@ -182,7 +200,16 @@ fn suppressed_or_failed_delivery_keeps_pending_records_and_failed_delivery_can_r
         Path::new("C:/Quartz/quartz.exe"),
     )
     .expect("retry");
-    assert_eq!(port.seen.len(), 1);
+    assert!(
+        !port
+            .notifications
+            .plan(&publication)
+            .iter()
+            .any(|effect| matches!(
+                effect,
+                crate::core::app::coordinator::notifications::Notification::Violation { .. }
+            ))
+    );
     assert_eq!(publication.pending_count, 1);
 }
 
@@ -219,7 +246,15 @@ fn silent_reset_notices_are_deduplicated_and_disabled_delivery_has_no_effects() 
         )
         .is_err()
     );
-    assert!(port.reset_generations.is_empty());
+    assert!(
+        port.notifications
+            .plan(&publication)
+            .iter()
+            .any(|effect| matches!(
+                effect,
+                crate::core::app::coordinator::notifications::Notification::Reset(_)
+            ))
+    );
     port.notifier.fail = false;
     for _ in 0..2 {
         port.publish(

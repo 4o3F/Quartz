@@ -79,7 +79,10 @@ pub(super) fn locate(
         Target::Link(wire::selfreg::SelfregOpenReview::PendingList) => {
             state.pending.first().cloned()
         }
-        Target::Link(wire::selfreg::SelfregOpenReview::Handled) => None,
+        Target::Link(
+            wire::selfreg::SelfregOpenReview::Handled
+            | wire::selfreg::SelfregOpenReview::Abandon { .. },
+        ) => None,
     }
 }
 pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>, LoadDataError> {

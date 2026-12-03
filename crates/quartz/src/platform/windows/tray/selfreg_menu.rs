@@ -231,59 +231,7 @@ fn chain_status(
         ctdp::ChainPhase::Ready => SelfregIndicator::None,
     }
 }
-pub(in crate::platform::windows) fn indicator(
-    publication: Option<&SelfregPublication>,
-) -> SelfregIndicator {
-    let Some(publication) = publication
-        .filter(|p| p.settings.enabled == SelfregEnabled::Enabled && p.snapshot.is_some())
-    else {
-        return SelfregIndicator::None;
-    };
-    if publication.pending_count > 0 {
-        return SelfregIndicator::Pending {
-            count: publication.pending_count,
-        };
-    }
-    let snapshot = publication.snapshot.as_ref().expect("snapshot");
-    let reserved = snapshot
-        .ctdp
-        .reservations()
-        .values()
-        .filter(|r| {
-            r.status == ctdp::DefinitionStatus::Active
-                && snapshot
-                    .ctdp
-                    .chains()
-                    .get(&r.definition.target_chain)
-                    .is_some_and(|c| c.status == ctdp::DefinitionStatus::Active)
-        })
-        .filter_map(|r| match &r.phase {
-            ctdp::ReservationPhase::Waiting(active)
-            | ctdp::ReservationPhase::AwaitingJudgment(active) => {
-                Some(active.deadline.map(|at| at.get()))
-            }
-            _ => None,
-        })
-        .min();
-    if let Some(deadline) = reserved {
-        return SelfregIndicator::Reserved { deadline };
-    }
-    snapshot
-        .ctdp
-        .chains()
-        .values()
-        .filter(|chain| chain.status == ctdp::DefinitionStatus::Active)
-        .find_map(|chain| match &chain.phase {
-            ctdp::ChainPhase::Running(task) | ctdp::ChainPhase::AwaitingJudgment(task) => {
-                Some(SelfregIndicator::Focus {
-                    deadline: task.deadline.map(|at| at.get()),
-                    started: task.started_at.get(),
-                })
-            }
-            ctdp::ChainPhase::Ready => None,
-        })
-        .unwrap_or_default()
-}
+
 fn chain_label(
     publication: &SelfregPublication,
     id: &ObjectId,

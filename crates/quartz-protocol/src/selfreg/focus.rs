@@ -727,6 +727,9 @@ pub struct FocusAbandonRequest {
     pub request_uuid: SelfregRequestUuid,
     pub expected_version: SelfregVersion,
     pub target: FocusActivityRef,
+    /// Preserves the action source when the tray opens the UI confirmation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tray_confirmation: bool,
 }
 
 impl CoreRequest for FocusAbandonRequest {

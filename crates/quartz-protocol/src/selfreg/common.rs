@@ -268,6 +268,12 @@ pub enum SelfregOpenReview {
     },
     PendingList,
     Handled,
+    /// Opens the chain abandonment confirmation without submitting a write.
+    Abandon {
+        object: ProtocolObjectId,
+        generation: ChainGeneration,
+        version: SelfregVersion,
+    },
 }
 
 /// Fact interval and application or domain identity used as review evidence.

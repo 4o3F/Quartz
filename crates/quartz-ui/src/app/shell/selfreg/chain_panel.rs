@@ -393,6 +393,63 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<Div> {
+        if let Some(confirmation) = &self.selfreg_screen.selfreg_view.abandon {
+            let title = self.formatter.text(Msg::SelfregAbandon);
+            let name = self
+                .selfreg_screen
+                .selfreg
+                .chains
+                .iter()
+                .find(|state| object_id(state) == &confirmation.object)
+                .and_then(|state| {
+                    if let wire::selfreg::FocusDefinitionView::Chain { definition } =
+                        &state.definition
+                    {
+                        Some(definition.name.clone())
+                    } else {
+                        None
+                    }
+                });
+            let body = div()
+                .flex()
+                .flex_col()
+                .gap(ui.metrics.space.s)
+                .text_color(ui.palette.text_secondary)
+                .children(name)
+                .child(
+                    quartz_i18n::MessageKey::new("tray.selfreg.abandon_confirm")
+                        .in_language(self.formatter.language())
+                        .into_owned(),
+                );
+            let actions = [
+                ui.button(
+                    "cancel-abandon-chain",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.selfreg_screen.selfreg_view.abandon = None;
+                    cx.notify();
+                })),
+                ui.button_in_state(
+                    "confirm-abandon-chain",
+                    Density::Standard,
+                    ButtonContent::Label(self.formatter.text(Msg::SelfregConfirm)),
+                    crate::app::widgets::ButtonStyle::Accent,
+                    if self.abandon_ready() {
+                        crate::app::widgets::ControlState::Rest
+                    } else {
+                        crate::app::widgets::ControlState::Disabled
+                    },
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(write) = request_uuid().and_then(|uuid| this.abandon_write(uuid)) {
+                        this.run_selfreg_write(write, cx);
+                    }
+                })),
+            ];
+            return Some(ui.dialog_smoke(ui.dialog(&title, body, actions)));
+        }
         if self.selfreg_screen.selfreg_view.leave.is_some() {
             let title = self.formatter.text(Msg::FocusDiscardTitle);
             let name = match self.selfreg_screen.selfreg_view.form.as_ref() {

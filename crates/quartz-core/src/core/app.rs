@@ -3,6 +3,7 @@
 pub mod annotation;
 pub mod browser_input;
 mod capture_loop;
+pub mod coordinator;
 mod database;
 mod deadlines;
 mod main_queue;

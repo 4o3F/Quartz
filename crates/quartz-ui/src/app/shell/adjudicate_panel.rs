@@ -265,6 +265,24 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let wire::selfreg::SelfregOpenReview::Abandon {
+            object,
+            generation,
+            version,
+        } = intent
+        {
+            self.set_page(super::Page::SelfReg, cx);
+            self.selfreg_screen.selfreg_view.tab = super::selfreg::Tab::Focus;
+            self.selfreg_screen.selfreg_view.menu = None;
+            self.selfreg_screen.selfreg_view.abandon = Some(selfreg::AbandonConfirmation {
+                object,
+                generation,
+                version,
+            });
+            self.open_selfreg_page(cx);
+            cx.notify();
+            return;
+        }
         self.selfreg_screen.selfreg_view.open_review = None;
         self.selfreg_screen.adjudication.intent = Some(intent);
         self.sync_adjudication(window, cx);

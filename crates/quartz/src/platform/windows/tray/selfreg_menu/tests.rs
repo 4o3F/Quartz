@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::app::coordinator::tray::indicator;
 use crate::core::app::selfreg::{self, Snapshot, tray::TrayRequest};
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::{RequestId, SignalSource, UtcMillis};

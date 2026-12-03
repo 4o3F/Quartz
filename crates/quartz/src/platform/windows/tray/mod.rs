@@ -11,31 +11,8 @@ use icon::{AddTrayIconError, TrayIcon, TrayMenuItem, UpdateTrayTooltipError};
 use snafu::{ResultExt, Snafu};
 use window::{CoreEvent, CreateCoreWindowError, Window};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TrayIconState {
-    Normal,
-    Grey,
-    Private,
-    Warning,
-}
+pub(super) use crate::core::app::coordinator::tray::{TrayIconState, TrayState};
 pub(super) use crate::tray_tooltip::TrayTooltip;
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct TrayState {
-    pub badge: crate::tray_tooltip::SelfregBadge,
-    pub icon: TrayIconState,
-    pub tooltip: TrayTooltip,
-    pub timed: quartz_protocol::timed::TimedPolicies,
-}
-impl Default for TrayState {
-    fn default() -> Self {
-        Self {
-            badge: Default::default(),
-            icon: TrayIconState::Normal,
-            tooltip: TrayTooltip::Ready,
-            timed: quartz_protocol::timed::TimedPolicies::default(),
-        }
-    }
-}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum TrayCommand {
     Selfreg(selfreg_menu::Command),

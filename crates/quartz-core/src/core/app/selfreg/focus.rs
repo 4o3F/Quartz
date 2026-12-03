@@ -464,7 +464,14 @@ impl Selfreg {
                 if !matches!(r.target, wire::selfreg::FocusActivityRef::Task { .. }) {
                     return Err(reject());
                 }
-                ctdp::UserAction::Abandon(active(current, &r.target)?)
+                let object = active(current, &r.target)?;
+                if r.tray_confirmation {
+                    return Ok(Command::Ctdp(ctdp::Command::TrayAbandon {
+                        request_uuid,
+                        object,
+                    }));
+                }
+                ctdp::UserAction::Abandon(object)
             }
             WriteRequest::Report(r) => {
                 let evidence = match r.evidence {

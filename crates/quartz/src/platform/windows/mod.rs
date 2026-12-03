@@ -3,7 +3,7 @@
 #[cfg(any(windows, test))]
 use crate::core::app::DataDirectoryCoreLogExt;
 #[cfg(test)]
-use crate::data_tests::capture_fixture::Fixture;
+use crate::{data_tests::capture_fixture::Fixture, persistence::PersistenceState};
 
 mod app_icon;
 mod autostart;
@@ -26,18 +26,18 @@ mod sources;
 mod toast;
 mod tray;
 
+use crate::core::app::coordinator::{Coordinator, Effect, Event, WriteKind};
 use crate::{
     core::app::ports::{
         UiCommand,
-        status::{LogicalDayTransition, RefreshLogicalDay, StatusPublisher},
+        status::{RefreshLogicalDay, StatusPublisher},
     },
     core::app::{
         Autostart, CoreRuntime, MainCommand, PlatformPorts, RuntimeExit, StartCoreError,
         StopCoreError, Worker,
     },
-    persistence::PersistenceState,
 };
-use quartz_domain::capture::{CaptureEffect, CaptureState};
+use quartz_domain::capture::CaptureEffect;
 use quartz_protocol::startup_error::{CoreError, CoreErrorCode};
 use sources::{Sources, SystemIngress};
 use std::process::ExitCode;
@@ -55,7 +55,9 @@ use crate::{
     ui_state::{ExitUi, LaunchIntent, PowerSource, RegisterUi, UiControl, UiState},
 };
 pub(crate) use instance::{AcquireInstance, AcquireInstanceError};
-use tray::{CreateTrayError, Tray, TrayCommand, TrayIconState, TrayState, TrayTooltip};
+#[cfg(test)]
+use tray::TrayIconState;
+use tray::{CreateTrayError, Tray, TrayCommand, TrayState, TrayTooltip};
 
 pub(crate) use language::detect_ui_language;
 
@@ -204,29 +206,22 @@ pub(crate) struct CoreProcess {
     ui: UiState<process::UiProcess>,
     power: process::PowerChecks,
     ui_open_started: Option<std::time::Instant>,
-    capture: Option<CaptureState>,
-    selfreg: Option<crate::core::app::SelfregPublication>,
+    coordinator: Coordinator,
     hotkey_port: Option<crate::core::app::SelfregPort>,
     toasts: toast::WindowsToasts,
-    pending_review: Option<quartz_protocol::selfreg::SelfregOpenReview>,
     embedding: bool,
-    persistence: PersistenceState,
     untriggered_changes: u64,
     summary: Option<crate::core::app::ports::summary::SummaryPort>,
     versions: Option<crate::query::versions::VersionPort>,
-    annotation: crate::core::app::annotation::QuickAnnotation,
-    annotation_reply: Option<PendingAnnotation>,
-    chain_reply: Option<
+    annotation_reply: Option<
         tokio::sync::oneshot::Receiver<
             Result<crate::persistence::dispatch::WriteResponse, quartz_protocol::ProtocolError>,
         >,
     >,
-}
-#[derive(Debug)]
-struct PendingAnnotation {
-    period: crate::core::app::annotation::IdlePeriod,
-    reply: tokio::sync::oneshot::Receiver<
-        Result<crate::persistence::dispatch::WriteResponse, quartz_protocol::ProtocolError>,
+    chain_reply: Option<
+        tokio::sync::oneshot::Receiver<
+            Result<crate::persistence::dispatch::WriteResponse, quartz_protocol::ProtocolError>,
+        >,
     >,
 }
 impl CoreProcess {
@@ -237,17 +232,13 @@ impl CoreProcess {
             ui: UiState::default(),
             power: Default::default(),
             ui_open_started: None,
-            capture: None,
-            selfreg: None,
+            coordinator: Coordinator::default(),
             hotkey_port: None,
             toasts: Default::default(),
-            pending_review: None,
             embedding: false,
-            persistence: PersistenceState::Ready,
             untriggered_changes: 0,
             summary: None,
             versions: None,
-            annotation: Default::default(),
             annotation_reply: None,
             chain_reply: None,
         }
@@ -433,53 +424,7 @@ impl CoreProcess {
                 self.handle_ui_command(command, tray, runtime);
             }
             while let Ok(command) = runtime.commands().try_recv() {
-                let open_review = match &command {
-                    MainCommand::Selfreg(publication) => {
-                        let current = self
-                            .selfreg
-                            .as_ref()
-                            .is_none_or(|previous| publication.version >= previous.version);
-                        current
-                            && match publication.intent {
-                                crate::core::app::SelfregIntent::OpenReview => true,
-                                crate::core::app::SelfregIntent::ToastExpired => {
-                                    publication.review.is_some()
-                                }
-                                _ => false,
-                            }
-                    }
-                    _ => false,
-                };
-                self.handle_main_command(command, tray, status, sources)?;
-                if open_review {
-                    self.pending_review = self.selfreg.as_ref().map(|p| {
-                        if p.intent == crate::core::app::SelfregIntent::ToastExpired {
-                            return quartz_protocol::selfreg::SelfregOpenReview::Handled;
-                        }
-                        p.review
-                            .as_ref()
-                            .and_then(|r| {
-                                Some(quartz_protocol::selfreg::SelfregOpenReview::Pending {
-                                    preselect_allow: r.action
-                                        == crate::core::app::selfreg::toast::Action::OpenAllow,
-                                    object: quartz_protocol::selfreg::ProtocolObjectId(
-                                        r.chain.clone().into(),
-                                    ),
-                                    generation: quartz_protocol::selfreg::ChainGeneration(
-                                        r.generation,
-                                    ),
-                                    event_uuid: quartz_protocol::selfreg::SelfregRequestUuid(
-                                        r.event.clone().into(),
-                                    ),
-                                    version: quartz_protocol::selfreg::SelfregVersion(
-                                        u64::try_from(r.version).ok()?,
-                                    ),
-                                })
-                            })
-                            .unwrap_or(quartz_protocol::selfreg::SelfregOpenReview::PendingList)
-                    });
-                    self.open_ui(tray, status, runtime);
-                }
+                self.handle_main_command(command, tray, status, sources, runtime)?;
             }
             self.hooks = sources.hook_health();
             self.poll_annotation();
@@ -542,22 +487,17 @@ impl CoreProcess {
                 &sources::SystemClock,
                 jiff::tz::TimeZone::try_system,
             );
-            if logical_day.transition == LogicalDayTransition::Changed {
-                runtime.writes().request_title_purge();
-            }
-            let logical_wait = logical_day.wait;
-            let wait = match logical_wait {
-                Some(logical) => Some(
-                    self.ui
-                        .prewarm_wait(now)
-                        .map_or(logical, |prewarm| logical.min(prewarm)),
-                ),
-                None => self.ui.prewarm_wait(now),
-            };
-            let wait = match self.ui.resident_wait(now) {
-                Some(resident) => Some(wait.map_or(resident, |other| other.min(resident))),
-                None => wait,
-            };
+            self.coordinate(
+                Event::LogicalDay(logical_day.transition),
+                tray,
+                status,
+                runtime,
+            );
+            let wait = crate::core::app::coordinator::next_wait(
+                logical_day.wait,
+                self.ui.prewarm_wait(now),
+                self.ui.resident_wait(now),
+            );
             let wait_ms = Self::logical_day_wait(wait);
             // SAFETY: The optional process handle stays owned throughout the wait. Waiting for any
             // message or process exit on this thread needs neither polling nor a worker thread.
@@ -616,14 +556,19 @@ impl CoreProcess {
             None => Ok(None),
         }
     }
-    fn refresh_logical_day(&self, status: &StatusPublisher, change: RefreshLogicalDay) {
-        if matches!(change, RefreshLogicalDay::ResetZone) {
-            jiff::tz::reset_system_time_zone_cache();
-            if let Some(versions) = &self.versions {
-                versions.refresh();
+    fn refresh_logical_day(&mut self, status: &StatusPublisher, change: RefreshLogicalDay) {
+        for effect in self.coordinator.handle(Event::RefreshLogicalDay(change)) {
+            match effect {
+                Effect::ResetTimeZone => jiff::tz::reset_system_time_zone_cache(),
+                Effect::RefreshVersions => {
+                    if let Some(versions) = &self.versions {
+                        versions.refresh();
+                    }
+                }
+                Effect::RequestLogicalDay(change) => status.request_logical_day(change),
+                _ => unreachable!("logical day refresh effects"),
             }
         }
-        status.request_logical_day(change);
     }
     fn logical_day_wait(wait: Option<std::time::Duration>) -> u32 {
         match wait {
@@ -716,26 +661,13 @@ impl CoreProcess {
         tray: &mut Tray,
         status: &StatusPublisher,
         sources: &mut Sources,
+        runtime: &CoreRuntime,
     ) -> Result<(), WaitCoreEventsError> {
         match command {
             MainCommand::Selfreg(publication) => {
-                if self
-                    .selfreg
-                    .as_ref()
-                    .is_none_or(|previous| publication.version >= previous.version)
-                {
-                    if let Some(port) = &self.hotkey_port {
-                        port.record_hotkeys(
-                            tray.sync_hotkeys(
-                                &publication.settings,
-                                publication.snapshot.as_deref(),
-                            ),
-                        );
-                        self.toasts
-                            .publish(&publication, status.ui_settings().ui_language, port);
-                    }
-                    self.selfreg = Some(publication);
-                }
+                self.hooks = sources.hook_health();
+                self.coordinate(Event::Selfreg(Box::new(publication)), tray, status, runtime);
+                return Ok(());
             }
             MainCommand::ClockChanged => {
                 self.refresh_logical_day(status, RefreshLogicalDay::ResetZone)
@@ -743,7 +675,9 @@ impl CoreProcess {
             MainCommand::DayOffsetChanged { offset } => {
                 self.refresh_logical_day(status, RefreshLogicalDay::SetOffset(offset))
             }
-            MainCommand::IdleAvailability(change) => self.annotation.observe(change),
+            MainCommand::IdleAvailability(change) => {
+                self.coordinator.handle(Event::Idle(change));
+            }
             MainCommand::PolicyChanged => {
                 if let Some(summary) = &self.summary {
                     summary.request();
@@ -754,12 +688,19 @@ impl CoreProcess {
                 foreground,
                 timed,
             } => {
-                self.capture = Some(state);
-                status.publish_capture(self.capture.as_ref(), self.persistence, foreground, timed);
+                self.coordinate(
+                    Event::Capture(Box::new(crate::core::app::coordinator::CaptureUpdate {
+                        state,
+                        foreground,
+                        timed,
+                    })),
+                    tray,
+                    status,
+                    runtime,
+                );
             }
             MainCommand::Persistence(state) => {
-                self.persistence = state;
-                status.publish(self.capture.as_ref(), self.persistence);
+                self.coordinate(Event::Persistence(state), tray, status, runtime);
             }
             MainCommand::Fatal(worker) => {
                 tracing::error!(?worker, "stopping core after worker failure");
@@ -849,72 +790,10 @@ impl CoreProcess {
                         }
                     }
                     Command::SwitchChain(object) => {
-                        let request = crate::persistence::dispatch::WriteRequest::SettingsSet(
-                            quartz_protocol::settings::SettingsSetRequest {
-                                selfreg: Some(quartz_protocol::settings::SelfregUpdate {
-                                    hotkey_chain: Some(Some(object)),
-                                    ..Default::default()
-                                }),
-                                ..Default::default()
-                            },
-                        );
-                        match runtime.writes().submit(request) {
-                            Ok(reply) => self.chain_reply = Some(reply),
-                            Err(error) => {
-                                tracing::warn!(kind = ?error.kind, "could not admit tray hotkey chain change")
-                            }
-                        }
+                        self.coordinate(Event::SwitchChain(object), tray, status, runtime)
                     }
                     Command::Write(target) => {
-                        if target.action == crate::core::app::selfreg::tray::Action::Abandon {
-                            use windows::Win32::UI::WindowsAndMessaging::{
-                                IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
-                            };
-                            let language = match status.ui_settings().ui_language {
-                                quartz_protocol::state::UiLanguage::English => {
-                                    quartz_i18n::Language::English
-                                }
-                                quartz_protocol::state::UiLanguage::SimplifiedChinese => {
-                                    quartz_i18n::Language::SimplifiedChinese
-                                }
-                            };
-                            let text = quartz_i18n::MessageKey::new("tray.selfreg.abandon_confirm")
-                                .in_language(language);
-                            let title = quartz_i18n::MessageKey::new("tray.selfreg.abandon")
-                                .in_language(language);
-                            // SAFETY: Both strings live through the modal call on the main thread.
-                            if unsafe {
-                                MessageBoxW(
-                                    None,
-                                    &windows::core::HSTRING::from(text.as_ref()),
-                                    &windows::core::HSTRING::from(title.as_ref()),
-                                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
-                                )
-                            } != IDYES
-                            {
-                                return Ok(None);
-                            }
-                        }
-                        match quartz_protocol::Uuid::new_v4() {
-                            Ok(uuid) => {
-                                let request = crate::core::app::selfreg::tray::TrayRequest {
-                                    target,
-                                    uuid: uuid.into(),
-                                };
-                                if let Err(error) =
-                                    runtime
-                                        .selfreg()
-                                        .submit(crate::core::app::SelfregAction::Tray(Box::new(
-                                            request,
-                                        )))
-                                {
-                                    tracing::warn!(%error, "tray selfreg request was not admitted");
-                                }
-                            }
-                            Err(error) => {
-                                tracing::warn!(%error, "could not create tray request identity")
-                            }
-                        }
+                        self.coordinate(Event::TrayWrite(target), tray, status, runtime)
                     }
                 }
             }
@@ -968,15 +847,10 @@ impl CoreProcess {
         choice: crate::core::app::annotation::AnnotationChoice,
         runtime: &CoreRuntime,
     ) {
-        if self.annotation_reply.is_some() {
+        let now_ms = jiff::Timestamp::now().as_millisecond();
+        if self.coordinator.idle(now_ms).is_none() {
             return;
         }
-        let Some(period) = self
-            .annotation
-            .visible(jiff::Timestamp::now().as_millisecond())
-        else {
-            return;
-        };
         let uuid = match quartz_protocol::Uuid::new_v4() {
             Ok(uuid) => quartz_protocol::annotations::AnnotationId(uuid),
             Err(error) => {
@@ -984,55 +858,147 @@ impl CoreProcess {
                 return;
             }
         };
-        let request = crate::persistence::dispatch::WriteRequest::Annotations(
-            crate::persistence::dispatch::AnnotationWrite::Create(choice.request(period, uuid)),
-        );
+        // Annotation submission has no UI effects.
+        for effect in self.coordinator.handle(Event::Annotate {
+            choice,
+            uuid,
+            now_ms,
+        }) {
+            if let Effect::SubmitWrite { kind, request } = effect {
+                self.submit_write(kind, request, runtime);
+            }
+        }
+    }
+    fn submit_write(
+        &mut self,
+        kind: WriteKind,
+        request: crate::persistence::dispatch::WriteRequest,
+        runtime: &CoreRuntime,
+    ) {
         match runtime.writes().submit(request) {
-            Ok(reply) => self.annotation_reply = Some(PendingAnnotation { period, reply }),
-            Err(error) => tracing::warn!(kind = ?error.kind, "could not admit tray annotation"),
+            Ok(reply) => match kind {
+                WriteKind::Annotation => self.annotation_reply = Some(reply),
+                WriteKind::Chain => self.chain_reply = Some(reply),
+            },
+            Err(error) => {
+                match kind {
+                    WriteKind::Annotation => {
+                        tracing::warn!(kind = ?error.kind, "could not admit tray annotation")
+                    }
+                    WriteKind::Chain => {
+                        tracing::warn!(kind = ?error.kind, "could not admit tray hotkey chain change")
+                    }
+                }
+                self.coordinator.handle(Event::WriteFinished {
+                    kind,
+                    succeeded: false,
+                });
+            }
         }
     }
     fn poll_annotation(&mut self) {
-        let Some(pending) = &mut self.annotation_reply else {
+        let Some(reply) = &mut self.annotation_reply else {
             return;
         };
-        match pending.reply.try_recv() {
-            Ok(Ok(_)) => self.annotation.completed(pending.period),
-            Ok(Err(error)) => tracing::warn!(kind = ?error.kind, "could not save tray annotation"),
+        let succeeded = match reply.try_recv() {
+            Ok(Ok(_)) => true,
+            Ok(Err(error)) => {
+                tracing::warn!(kind = ?error.kind, "could not save tray annotation");
+                false
+            }
             Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                tracing::warn!("tray annotation writer stopped before replying")
+                tracing::warn!("tray annotation writer stopped before replying");
+                false
             }
             Err(tokio::sync::oneshot::error::TryRecvError::Empty) => return,
-        }
+        };
+        self.coordinator.handle(Event::WriteFinished {
+            kind: WriteKind::Annotation,
+            succeeded,
+        });
         self.annotation_reply = None;
+    }
+    fn coordinate(
+        &mut self,
+        event: Event,
+        tray: &mut Tray,
+        status: &StatusPublisher,
+        runtime: &CoreRuntime,
+    ) {
+        for effect in self.coordinator.handle(event) {
+            match effect {
+                Effect::SubmitWrite { kind, request } => self.submit_write(kind, request, runtime),
+                Effect::SubmitTray(target) => match quartz_protocol::Uuid::new_v4() {
+                    Ok(uuid) => {
+                        let request = crate::core::app::selfreg::tray::TrayRequest {
+                            target,
+                            uuid: uuid.into(),
+                        };
+                        if let Err(error) = runtime
+                            .selfreg()
+                            .submit(crate::core::app::SelfregAction::Tray(Box::new(request)))
+                        {
+                            tracing::warn!(%error, "tray selfreg request was not admitted");
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "could not create tray request identity")
+                    }
+                },
+                Effect::PublishCapture { foreground, timed } => {
+                    status.publish_capture(
+                        self.coordinator.capture(),
+                        self.coordinator.persistence(),
+                        foreground,
+                        timed,
+                    );
+                }
+                Effect::PublishStatus => {
+                    status.publish(self.coordinator.capture(), self.coordinator.persistence())
+                }
+                Effect::PublishSelfreg => {
+                    if let (Some(port), Some(publication)) =
+                        (&self.hotkey_port, self.coordinator.selfreg())
+                    {
+                        port.record_hotkeys(
+                            tray.sync_hotkeys(
+                                &publication.settings,
+                                publication.snapshot.as_deref(),
+                            ),
+                        );
+                        self.toasts
+                            .publish(publication, status.ui_settings().ui_language, port);
+                    }
+                }
+                Effect::RefreshTray => self.refresh_tray(tray, status, TrayRefresh::Capture),
+                Effect::OpenUi => self.open_ui(tray, status, runtime),
+                Effect::PurgeTitles => runtime.writes().request_title_purge(),
+                Effect::ResetTimeZone | Effect::RefreshVersions | Effect::RequestLogicalDay(_) => {
+                    unreachable!("handled by logical day executor")
+                }
+            }
+        }
     }
     fn refresh_tray(&self, tray: &mut Tray, status: &StatusPublisher, refresh: TrayRefresh) {
         let snapshot = status.subscribe().borrow().snapshot();
+        let presentation = self
+            .coordinator
+            .tray(crate::core::app::coordinator::TrayInput {
+                now_ms: jiff::Timestamp::now().as_millisecond(),
+                opening: self.ui.opening(),
+                hooks_degraded: self.hooks == foreground::HookHealth::Degraded,
+                stop_reason: status.stop_reason(),
+                timed: status.timed_policies(),
+                locale: status.ui_settings().locale,
+            });
         tray.set_content(tray::TrayContent {
-            selfreg: self.selfreg.clone().filter(|p| {
-                p.settings.enabled == quartz_protocol::settings::SelfregEnabled::Enabled
-            }),
+            selfreg: presentation.selfreg,
             summary: self.summary.as_ref().and_then(|summary| summary.latest()),
             foreground: snapshot.foreground,
             browser_count: snapshot.browser_streams.len(),
-            idle: if self.annotation_reply.is_none() {
-                self.annotation
-                    .visible(jiff::Timestamp::now().as_millisecond())
-            } else {
-                None
-            },
+            idle: presentation.idle,
         });
-        let tooltip = if self.ui.opening() {
-            TrayTooltip::Opening
-        } else {
-            TrayTooltip::Ready
-        };
-        let mut state = TrayState::from_status(status.stop_reason(), tooltip)
-            .with_timed(status.timed_policies(), status.ui_settings().locale);
-        if self.hooks == foreground::HookHealth::Degraded {
-            state.icon = TrayIconState::Warning;
-        }
-        state.badge = tray::selfreg_menu::indicator(self.selfreg.as_ref()).badge();
+        let state = presentation.state;
         if let Err(error) = tray.update(state) {
             match refresh {
                 TrayRefresh::Startup => tracing::error!(?error, "could not update tray state"),
@@ -1058,7 +1024,7 @@ impl CoreProcess {
         if let Err(error) = permission {
             tracing::warn!(%error, pid = %control.pid, "could not grant UI foreground permission");
         }
-        if let Some(review) = self.pending_review.take() {
+        if let Some(review) = self.coordinator.take_review() {
             runtime.target_ui_review(control.connection, control.op, review);
         } else {
             runtime.target_ui(control.connection, control.op);
@@ -1090,79 +1056,11 @@ impl CoreProcess {
     }
 }
 
-impl TrayState {
-    fn with_timed(
-        mut self,
-        timed: quartz_protocol::timed::TimedPolicies,
-        locale: Option<quartz_protocol::state::LocaleSettings>,
-    ) -> Self {
-        self.timed = timed;
-        if self.icon != TrayIconState::Warning {
-            if let Some(until_utc_ms) = timed.pause_until_utc_ms {
-                self.tooltip = TrayTooltip::Paused {
-                    until_utc_ms,
-                    hour_cycle: locale.map(|value| value.hour_cycle),
-                };
-                self.icon = TrayIconState::Grey;
-            } else if self.icon != TrayIconState::Grey && timed.privacy_mode.is_some() {
-                self.icon = TrayIconState::Private;
-            }
-        }
-        self
-    }
-
-    fn from_status(
-        reason: Option<quartz_protocol::status::StopReason>,
-        normal: TrayTooltip,
-    ) -> Self {
-        use quartz_protocol::status::StopReason;
-        let tooltip = match reason {
-            Some(StopReason::PersistenceFailed) => TrayTooltip::PersistenceFailed,
-            Some(StopReason::SessionUnavailable) => TrayTooltip::SessionUnavailable,
-            Some(StopReason::CaptureGap) => TrayTooltip::CaptureGap,
-            None
-            | Some(
-                StopReason::Starting
-                | StopReason::Locked
-                | StopReason::Disconnected
-                | StopReason::Suspended
-                | StopReason::Paused
-                | StopReason::NoForeground
-                | StopReason::Ended,
-            ) => {
-                return Self {
-                    badge: Default::default(),
-                    icon: if matches!(
-                        reason,
-                        Some(
-                            StopReason::Paused
-                                | StopReason::Locked
-                                | StopReason::Suspended
-                                | StopReason::Disconnected
-                        )
-                    ) {
-                        TrayIconState::Grey
-                    } else {
-                        TrayIconState::Normal
-                    },
-                    tooltip: normal,
-                    timed: quartz_protocol::timed::TimedPolicies::default(),
-                };
-            }
-        };
-        Self {
-            badge: Default::default(),
-            icon: TrayIconState::Warning,
-            tooltip,
-            timed: quartz_protocol::timed::TimedPolicies::default(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::error::Error;
+    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
 
     #[test]
     fn settled_session_preempts_a_concurrent_native_wake_failure() {
@@ -1251,59 +1149,6 @@ mod tests {
             assert!(!logged.contains("offline browser secret"));
         }
     }
-
-    #[test]
-    fn published_stop_reasons_preserve_tray_appearance() {
-        use quartz_protocol::status::StopReason;
-        for reason in [
-            None,
-            Some(StopReason::Starting),
-            Some(StopReason::Locked),
-            Some(StopReason::Disconnected),
-            Some(StopReason::Suspended),
-            Some(StopReason::Paused),
-            Some(StopReason::NoForeground),
-            Some(StopReason::Ended),
-        ] {
-            for tooltip in [TrayTooltip::Ready, TrayTooltip::Opening] {
-                let state = TrayState::from_status(reason, tooltip);
-                assert_eq!(
-                    state.icon,
-                    if matches!(
-                        reason,
-                        Some(
-                            StopReason::Paused
-                                | StopReason::Locked
-                                | StopReason::Suspended
-                                | StopReason::Disconnected
-                        )
-                    ) {
-                        TrayIconState::Grey
-                    } else {
-                        TrayIconState::Normal
-                    }
-                );
-                assert_eq!(state.tooltip, tooltip);
-            }
-        }
-        for reason in [
-            StopReason::PersistenceFailed,
-            StopReason::SessionUnavailable,
-            StopReason::CaptureGap,
-        ] {
-            let state = TrayState::from_status(Some(reason), TrayTooltip::Opening);
-            assert_eq!(state.icon, TrayIconState::Warning);
-            let expected = match reason {
-                StopReason::PersistenceFailed => TrayTooltip::PersistenceFailed,
-                StopReason::SessionUnavailable => TrayTooltip::SessionUnavailable,
-                StopReason::CaptureGap => TrayTooltip::CaptureGap,
-                _ => unreachable!("warning fixtures"),
-            };
-            assert_eq!(state.tooltip, expected);
-        }
-    }
-
-    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
 
     #[test]
     fn message_loop_failure_settles_at_current_time_and_preserves_error() {
@@ -1455,111 +1300,51 @@ mod tests {
         let mut process = CoreProcess::new();
         let id = RowId::from_persisted(1);
         process
-            .annotation
-            .observe(IdleAvailability::Opened { id, start: at(0) });
-        process.annotation.observe(IdleAvailability::Closed {
-            id,
-            at: at(u64::try_from(MIN_ANNOTATION_IDLE_MS).expect("idle duration")),
-            reason: AvailabilityEndReason::Resumed,
-        });
+            .coordinator
+            .handle(Event::Idle(IdleAvailability::Opened { id, start: at(0) }));
+        process
+            .coordinator
+            .handle(Event::Idle(IdleAvailability::Closed {
+                id,
+                at: at(u64::try_from(MIN_ANNOTATION_IDLE_MS).expect("idle duration")),
+                reason: AvailabilityEndReason::Resumed,
+            }));
         let period = process
-            .annotation
-            .visible(MIN_ANNOTATION_IDLE_MS)
+            .coordinator
+            .idle(MIN_ANNOTATION_IDLE_MS)
             .expect("idle prompt");
-        let (reply, received) = tokio::sync::oneshot::channel();
-        process.annotation_reply = Some(PendingAnnotation {
-            period,
-            reply: received,
-        });
-        process.poll_annotation();
-        assert!(
-            process.annotation_reply.is_some(),
-            "pending writer never blocks polling"
-        );
-        reply
-            .send(Err(quartz_protocol::ProtocolError::new(
-                quartz_protocol::ErrorKind::Busy,
-            )))
-            .expect("error reply");
-        process.poll_annotation();
-        assert!(process.annotation_reply.is_none());
-        assert_eq!(
-            process.annotation.visible(MIN_ANNOTATION_IDLE_MS),
-            Some(period)
-        );
-        let (reply, received) = tokio::sync::oneshot::channel();
-        process.annotation_reply = Some(PendingAnnotation {
-            period,
-            reply: received,
-        });
-        reply
-            .send(Ok(
-                crate::persistence::dispatch::WriteResponse::Annotations(
+        for succeeded in [false, true] {
+            process.coordinator.handle(Event::Annotate {
+                choice: crate::core::app::annotation::AnnotationChoice::Rest,
+                uuid: quartz_protocol::annotations::AnnotationId(
+                    "abcdef00-0000-4000-8000-000000000001"
+                        .parse()
+                        .expect("uuid"),
+                ),
+                now_ms: MIN_ANNOTATION_IDLE_MS,
+            });
+            let (reply, received) = tokio::sync::oneshot::channel();
+            process.annotation_reply = Some(received);
+            process.poll_annotation();
+            assert!(process.annotation_reply.is_some());
+            let response = if succeeded {
+                Ok(crate::persistence::dispatch::WriteResponse::Annotations(
                     quartz_protocol::annotations::AnnotationsResponse {
                         entities: Vec::new(),
                     },
-                ),
-            ))
-            .expect("committed reply");
-        process.poll_annotation();
-        assert!(process.annotation_reply.is_none());
-        assert!(process.annotation.visible(MIN_ANNOTATION_IDLE_MS).is_none());
-    }
-
-    #[test]
-    fn timed_tray_mapping_prioritizes_warning_then_grey_then_privacy() {
-        use quartz_protocol::{
-            state::{HourCycle, LocaleSettings, Weekday},
-            status::StopReason,
-            timed::{PrivacyMode, TimedPolicies, TimedPrivacyMode},
-        };
-        let locale = Some(LocaleSettings {
-            hour_cycle: HourCycle::H12,
-            first_day_of_week: Weekday::Monday,
-        });
-        let private = TimedPolicies {
-            privacy_mode: Some(TimedPrivacyMode {
-                mode: PrivacyMode::Private,
-                until_utc_ms: 200,
-            }),
-            ..Default::default()
-        };
-        let paused = TimedPolicies {
-            pause_until_utc_ms: Some(100),
-            ..private
-        };
-        assert_eq!(
-            TrayState::from_status(None, TrayTooltip::Ready)
-                .with_timed(private, locale)
-                .icon,
-            TrayIconState::Private
-        );
-        assert_eq!(
-            TrayState::from_status(Some(StopReason::Locked), TrayTooltip::Ready)
-                .with_timed(private, locale)
-                .icon,
-            TrayIconState::Grey
-        );
-        let state = TrayState::from_status(Some(StopReason::Paused), TrayTooltip::Ready)
-            .with_timed(paused, locale);
-        assert_eq!(state.icon, TrayIconState::Grey);
-        assert_eq!(
-            state.tooltip,
-            TrayTooltip::Paused {
-                until_utc_ms: 100,
-                hour_cycle: Some(HourCycle::H12)
-            }
-        );
-        for reason in [
-            StopReason::PersistenceFailed,
-            StopReason::SessionUnavailable,
-            StopReason::CaptureGap,
-        ] {
-            let state =
-                TrayState::from_status(Some(reason), TrayTooltip::Ready).with_timed(paused, locale);
-            assert_eq!(state.icon, TrayIconState::Warning);
-            assert!(!matches!(state.tooltip, TrayTooltip::Paused { .. }));
-            assert_eq!(state.timed, paused);
+                ))
+            } else {
+                Err(quartz_protocol::ProtocolError::new(
+                    quartz_protocol::ErrorKind::Busy,
+                ))
+            };
+            reply.send(response).expect("write outcome");
+            process.poll_annotation();
+            assert!(process.annotation_reply.is_none());
+            assert_eq!(
+                process.coordinator.idle(MIN_ANNOTATION_IDLE_MS),
+                if succeeded { None } else { Some(period) }
+            );
         }
     }
 

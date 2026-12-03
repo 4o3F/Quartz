@@ -41,6 +41,12 @@ pub(super) enum PolicyPanel {
     Extinguish(wire::selfreg::ProtocolObjectId),
     Settle(wire::selfreg::ProtocolObjectId),
 }
+#[derive(Debug)]
+pub(super) struct AbandonConfirmation {
+    pub object: wire::selfreg::ProtocolObjectId,
+    pub generation: wire::selfreg::ChainGeneration,
+    pub version: wire::selfreg::SelfregVersion,
+}
 #[derive(Debug, Default)]
 pub(super) struct View {
     pub tab: Tab,
@@ -94,6 +100,7 @@ pub(super) struct View {
     pub generation: u64,
     pub reload_pending: bool,
     pub leave: Option<Page>,
+    pub abandon: Option<AbandonConfirmation>,
     pub dirty: bool,
 }
 impl View {
@@ -213,6 +220,48 @@ impl<F> AppShell<F> {
         }
         self.selfreg_screen
             .focus_write(object, action, request_uuid)
+    }
+    pub(super) fn abandon_ready(&self) -> bool {
+        self.selfreg_write_ready()
+            && self
+                .selfreg_screen
+                .selfreg_view
+                .abandon
+                .as_ref()
+                .is_some_and(|confirmation| {
+                    self.selfreg_screen
+                        .selfreg
+                        .snapshot
+                        .as_ref()
+                        .is_some_and(|snapshot| snapshot.version == confirmation.version)
+                        && self.selfreg_screen.selfreg.chains.iter().any(|state| {
+                            object_id(state) == &confirmation.object
+                                && state.generation == confirmation.generation
+                                && focus_available(
+                                    state,
+                                    FocusAction::Abandon,
+                                    self.selfreg_screen.selfreg_view.display_at,
+                                )
+                        })
+                })
+    }
+    pub(super) fn abandon_write(
+        &mut self,
+        request_uuid: wire::selfreg::SelfregRequestUuid,
+    ) -> Option<Write> {
+        if !self.abandon_ready() {
+            return None;
+        }
+        let confirmation = self.selfreg_screen.selfreg_view.abandon.as_ref()?;
+        let Write::Abandon(mut request) =
+            self.focus_write(&confirmation.object, FocusAction::Abandon, request_uuid)?
+        else {
+            return None;
+        };
+        request.tray_confirmation = true;
+        let write = Write::Abandon(request);
+        self.selfreg_screen.selfreg_view.abandon = None;
+        Some(write)
     }
     pub(super) fn light_write(
         &self,

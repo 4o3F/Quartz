@@ -1560,3 +1560,46 @@ fn pure_decide_external_heartbeat_has_no_events_or_state_change() {
     assert_eq!(change.receipt.state_version, initial.last_event_id);
     assert!(change.reset_notices.is_empty());
 }
+
+#[test]
+fn coordinator_tray_confirmation_preserves_abandon_source() {
+    use crate::ipc::selfreg::focus::WriteRequest;
+    use quartz_protocol as wire;
+    let mut fixture = Fixture::new();
+    fixture.enable();
+    fixture.send(ctdp::UserAction::CreateChain(chain(1)), 1);
+    fixture.send(
+        ctdp::UserAction::Start {
+            object: object(1),
+            goal: None,
+            unit_type: None,
+        },
+        2,
+    );
+    let snapshot = fixture.service.snapshot().expect("snapshot");
+    let state = &snapshot.ctdp.chains()[&object(1)];
+    let ctdp::ChainPhase::Running(session) = &state.phase else {
+        panic!("running task");
+    };
+    let request = wire::selfreg::FocusAbandonRequest {
+        request_uuid: wire::selfreg::SelfregRequestUuid(uuid(950).into()),
+        expected_version: wire::selfreg::SelfregVersion(
+            u64::try_from(snapshot.last_event_id).expect("version"),
+        ),
+        target: wire::selfreg::FocusActivityRef::Task {
+            object: wire::selfreg::ProtocolObjectId(object(1).into()),
+            generation: wire::selfreg::ChainGeneration(state.generation),
+            session_uuid: wire::selfreg::SelfregRequestUuid(session.request_uuid.clone().into()),
+        },
+        tray_confirmation: true,
+    };
+    let request = Selfreg::wire_request(WriteRequest::Abandon(request)).expect("confirmed request");
+    fixture.handle(request, 3).expect("abandon");
+    let snapshot = fixture.service.snapshot().expect("snapshot");
+    assert_eq!(
+        snapshot.ctdp.pending(&object(1)).expect("pending")[0]
+            .metadata
+            .source,
+        SignalSource::Tray
+    );
+}

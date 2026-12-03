@@ -360,3 +360,34 @@ fn ui_open_and_settings_wire_snapshots_pin_client_bodies() {
     snapshot::<settings::SettingsResponse>(&wire["settings_response"]);
     snapshot::<settings::SettingsResponse>(&wire["settings_response_disabled"]);
 }
+
+#[test]
+fn ui_open_abandon_confirmation_route_round_trips() {
+    let review = SelfregOpenReview::Abandon {
+        object: "20000000-0000-0000-0000-000000000001"
+            .parse()
+            .expect("object"),
+        generation: selfreg::ChainGeneration(4),
+        version: selfreg::SelfregVersion(9),
+    };
+    let body = ControlBody::with_selfreg_review(quartz_protocol::ControlOp::UiShow, review.clone())
+        .expect("control");
+    assert_eq!(body.selfreg_review().expect("review"), Some(review));
+    snapshot::<ControlBody>(
+        &serde_json::json!({"op":"ui.show", "selfreg_review":{"kind":"abandon","object":"20000000-0000-0000-0000-000000000001","generation":4,"version":9}}),
+    );
+}
+
+#[test]
+fn tray_confirmation_preserves_existing_abandon_request_bytes() {
+    let existing = serde_json::json!({"request_uuid":"10000000-0000-0000-0000-000000000001","expected_version":9,"target":{"kind":"task","object":"20000000-0000-0000-0000-000000000001","generation":4,"session_uuid":"10000000-0000-0000-0000-000000000002"}});
+    let mut request: FocusAbandonRequest =
+        serde_json::from_value(existing.clone()).expect("existing request");
+    assert!(!request.tray_confirmation);
+    assert_eq!(serde_json::to_value(&request).expect("wire"), existing);
+    request.tray_confirmation = true;
+    assert_eq!(
+        serde_json::to_value(request).expect("tray confirmation")["tray_confirmation"],
+        true
+    );
+}

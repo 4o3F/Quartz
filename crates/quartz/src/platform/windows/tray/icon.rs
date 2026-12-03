@@ -157,17 +157,6 @@ impl TrayMenuItem {
     }
 }
 
-impl From<super::TrayIconState> for crate::tray_mark::TrayBase {
-    fn from(state: super::TrayIconState) -> Self {
-        match state {
-            super::TrayIconState::Normal => Self::Recording,
-            super::TrayIconState::Grey => Self::Paused,
-            super::TrayIconState::Private => Self::Privacy,
-            super::TrayIconState::Warning => Self::Error,
-        }
-    }
-}
-
 #[derive(Clone, PartialEq, Eq)]
 struct Presentation {
     badge: crate::tray_tooltip::SelfregBadge,

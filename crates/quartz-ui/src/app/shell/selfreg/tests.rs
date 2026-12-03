@@ -532,3 +532,56 @@ fn incomplete_chain_blocks_task_actions_until_user_confirmation() {
     state.requires_confirmation = false;
     assert!(focus_available(&state, FocusAction::Start, 0));
 }
+
+#[test]
+fn abandon_confirmation_requires_current_generation_and_explicit_confirmation() {
+    let mut shell = enabled();
+    let mut state = chain();
+    state.phase = wire::selfreg::FocusPhase::Running {
+        task: wire::selfreg::FocusTaskState {
+            session_uuid: uuid(),
+            started_at: 0,
+            deadline: None,
+            goal: None,
+            unit_type: None,
+            task: wire::selfreg::FocusTaskSpecView::Open,
+        },
+    };
+    shell.selfreg_screen.selfreg.chains.push(state);
+    shell.selfreg_screen.selfreg_view.abandon = Some(AbandonConfirmation {
+        object: id(1),
+        generation: wire::selfreg::ChainGeneration(1),
+        version: wire::selfreg::SelfregVersion(1),
+    });
+    assert!(!shell.abandon_ready());
+    assert!(shell.abandon_write(uuid()).is_none());
+    shell.selfreg_screen.selfreg_view.abandon = Some(AbandonConfirmation {
+        object: id(1),
+        generation: wire::selfreg::ChainGeneration(2),
+        version: wire::selfreg::SelfregVersion(1),
+    });
+    shell
+        .selfreg_screen
+        .selfreg_view
+        .abandon
+        .as_mut()
+        .expect("confirmation")
+        .version = wire::selfreg::SelfregVersion(0);
+    assert!(!shell.abandon_ready());
+    assert!(shell.abandon_write(uuid()).is_none());
+    shell
+        .selfreg_screen
+        .selfreg_view
+        .abandon
+        .as_mut()
+        .expect("confirmation")
+        .version = wire::selfreg::SelfregVersion(1);
+    assert!(shell.abandon_ready());
+    let Some(Write::Abandon(request)) = shell.abandon_write(uuid()) else {
+        panic!("confirmed abandonment");
+    };
+    assert!(request.tray_confirmation);
+    assert_eq!(request.expected_version, wire::selfreg::SelfregVersion(1));
+    assert!(shell.selfreg_screen.selfreg_view.abandon.is_none());
+    assert!(shell.abandon_write(uuid()).is_none());
+}
