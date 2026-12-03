@@ -3,46 +3,25 @@
 use std::time::Duration;
 
 use jiff::civil::{Date, Weekday};
-use quartz_i18n::Language;
+use quartz_i18n::{
+    Language,
+    duration::{DurationFormatter, DurationParts, seconds_text},
+};
 
 use super::message::{Arg, ArgValue, Msg};
 #[cfg(windows)]
 use crate::model::RankingKind;
 use crate::model::{
     BuiltinCategory, CategoryCatalog, CategoryName, ClassificationSource, ConditionItem,
-    ConditionPolarity, Day, DiagnosticCodeKind, EntryConditionSummary, MINUTES_PER_HOUR,
-    PrivacyEffectSummary, QueryProgress, RankLabel, ResolvedCategory, RuleCondition,
-    RuleEntryLabel, SECONDS_PER_MINUTE, Share, StateKind, Tendency, UnclassifiedEntityLabel,
+    ConditionPolarity, Day, DiagnosticCodeKind, EntryConditionSummary, PrivacyEffectSummary,
+    QueryProgress, RankLabel, ResolvedCategory, RuleCondition, RuleEntryLabel, Share, StateKind,
+    Tendency, UnclassifiedEntityLabel,
 };
 
 /// Looks up translations and formats values for one interface language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Formatter {
     language: Language,
-}
-
-/// A duration rounded to whole minutes and split for rendering numbers and units in different
-/// type sizes; zero parts are left out unless the whole duration is zero.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum DurationParts {
-    Minutes(u64),
-    Hours(u64),
-    HoursMinutes { hours: u64, minutes: u64 },
-}
-
-impl DurationParts {
-    /// Splits `duration`, rounded to the nearest minute.
-    #[must_use]
-    pub(crate) fn from_duration(duration: Duration) -> Self {
-        let seconds_per_minute = u64::from(SECONDS_PER_MINUTE);
-        let minutes_per_hour = u64::from(MINUTES_PER_HOUR);
-        let total = (duration.as_secs() + seconds_per_minute / 2) / seconds_per_minute;
-        match (total / minutes_per_hour, total % minutes_per_hour) {
-            (0, minutes) => Self::Minutes(minutes),
-            (hours, 0) => Self::Hours(hours),
-            (hours, minutes) => Self::HoursMinutes { hours, minutes },
-        }
-    }
 }
 
 /// How much a classification description says.
@@ -107,22 +86,7 @@ impl Formatter {
         if value.is_empty() {
             return None;
         }
-        let seconds = |ms: u64| {
-            if ms.is_multiple_of(1000) {
-                (ms / 1000).to_string()
-            } else {
-                format!("{}.{:03}", ms / 1000, ms % 1000)
-                    .trim_end_matches('0')
-                    .to_owned()
-            }
-        };
-        let duration = self.text_with(
-            Msg::FocusEventDuration,
-            &[
-                Arg::Minutes.with(&(observed / 60_000).to_string()),
-                Arg::Value.with(&seconds(observed % 60_000)),
-            ],
-        );
+        let duration = DurationFormatter::new(self.language).event(Duration::from_millis(observed));
         Some(self.text_with(
             message,
             &[
@@ -130,58 +94,14 @@ impl Formatter {
                 Arg::Minutes.with(&minute.to_string()),
                 Arg::Value.with(value),
                 Arg::Duration.with(&duration),
-                Arg::Count.with(&seconds(grace)),
+                Arg::Count.with(&seconds_text(Duration::from_millis(grace))),
             ],
         ))
     }
 
     /// Raw intervals retain seconds and milliseconds instead of rounding short facts to minutes.
     pub(crate) fn detail_duration(self, duration: Duration) -> String {
-        let seconds_per_minute = u64::from(crate::model::SECONDS_PER_MINUTE);
-        let seconds = duration.as_secs();
-        let millis = duration.subsec_millis();
-        if seconds == 0 && millis > 0 {
-            return self.text_with(
-                Msg::DetailsDurationMillis,
-                &[Arg::Value.with(&duration.as_millis().to_string())],
-            );
-        }
-        if millis == 0 && seconds.is_multiple_of(seconds_per_minute) {
-            return self.duration(duration);
-        }
-        let remainder = seconds % seconds_per_minute;
-        let second_text = if millis == 0 {
-            remainder.to_string()
-        } else {
-            format!("{remainder}.{millis:03}")
-                .trim_end_matches('0')
-                .to_owned()
-        };
-        let hours = seconds / Duration::from_hours(1).as_secs();
-        let minutes = (seconds / seconds_per_minute) % u64::from(crate::model::MINUTES_PER_HOUR);
-        if hours > 0 {
-            self.text_with(
-                Msg::DetailsDurationHoursMinutesSeconds,
-                &[
-                    Arg::Hours.with(&hours.to_string()),
-                    Arg::Minutes.with(&minutes.to_string()),
-                    Arg::Value.with(&second_text),
-                ],
-            )
-        } else if minutes > 0 {
-            self.text_with(
-                Msg::DetailsDurationMinutesSeconds,
-                &[
-                    Arg::Minutes.with(&minutes.to_string()),
-                    Arg::Value.with(&second_text),
-                ],
-            )
-        } else {
-            self.text_with(
-                Msg::DetailsDurationSeconds,
-                &[Arg::Value.with(&second_text)],
-            )
-        }
+        DurationFormatter::new(self.language).long(duration)
     }
     pub(crate) fn rule_label(self, label: &crate::model::live_details::RuleLabel) -> String {
         use crate::model::live_details::RuleLabel;
@@ -240,28 +160,13 @@ impl Formatter {
     /// Short duration such as `3 小时 25 分` or `3h 25m`.
     #[must_use]
     pub(crate) fn duration(self, duration: Duration) -> String {
-        match DurationParts::from_duration(duration) {
-            DurationParts::HoursMinutes { hours, minutes } => self.text_with(
-                Msg::DurationHoursMinutes,
-                &[
-                    Arg::Hours.with(&hours.to_string()),
-                    Arg::Minutes.with(&minutes.to_string()),
-                ],
-            ),
-            DurationParts::Hours(hours) => {
-                self.text_with(Msg::DurationHours, &[Arg::Hours.with(&hours.to_string())])
-            }
-            DurationParts::Minutes(minutes) => self.whole_minutes(minutes),
-        }
+        DurationFormatter::new(self.language).short(duration)
     }
 
     /// A count of minutes such as `60 分`, without converting to hours.
     #[must_use]
     pub(crate) fn whole_minutes(self, minutes: u64) -> String {
-        self.text_with(
-            Msg::DurationMinutes,
-            &[Arg::Minutes.with(&minutes.to_string())],
-        )
+        DurationFormatter::new(self.language).whole_minutes(minutes)
     }
 
     /// Whole percent such as `64%`.
@@ -811,13 +716,9 @@ impl Formatter {
     #[must_use]
     pub(crate) fn deleted_foreground_summary(self, deleted_ms: i64) -> String {
         let millis = u64::try_from(deleted_ms).unwrap_or(0);
-        let millis_per_second = u64::from(crate::model::MILLIS_PER_SECOND);
-        let seconds_per_minute = u64::from(SECONDS_PER_MINUTE);
-        let minutes_per_hour = u64::from(MINUTES_PER_HOUR);
-        let total_seconds = (millis + millis_per_second / 2) / millis_per_second;
-        let total_minutes = (total_seconds + seconds_per_minute / 2) / seconds_per_minute;
-        let hours = total_minutes / minutes_per_hour;
-        let minutes = total_minutes % minutes_per_hour;
+        // This confirmation rounds to seconds before rounding to minutes.
+        let rounded_seconds = Duration::from_secs((millis + 500) / 1_000);
+        let (hours, minutes) = DurationParts::from_duration(rounded_seconds).hours_minutes();
         self.text_with(
             Msg::SettingsDataDeleteSuccess,
             &[
@@ -954,25 +855,6 @@ mod tests {
         assert_eq!(ZH.duration(Duration::from_secs(29)), "0 分");
         assert_eq!(ZH.duration(Duration::from_secs(89)), "1 分");
         assert_eq!(ZH.whole_minutes(60), "60 分");
-    }
-
-    #[test]
-    fn duration_parts_leave_out_zero_parts() {
-        assert_eq!(
-            DurationParts::from_duration(Duration::ZERO),
-            DurationParts::Minutes(0)
-        );
-        assert_eq!(
-            DurationParts::from_duration(minutes(120)),
-            DurationParts::Hours(2)
-        );
-        assert_eq!(
-            DurationParts::from_duration(minutes(61)),
-            DurationParts::HoursMinutes {
-                hours: 1,
-                minutes: 1
-            }
-        );
     }
 
     #[test]
@@ -1370,6 +1252,14 @@ mod tests {
 
     #[test]
     fn deleted_foreground_and_backup_timestamp_format_in_both_languages() {
+        assert_eq!(
+            EN.deleted_foreground_summary(29_499),
+            "Deleted 0 h 0 min of foreground records"
+        );
+        assert_eq!(
+            EN.deleted_foreground_summary(29_500),
+            "Deleted 0 h 1 min of foreground records"
+        );
         assert_eq!(
             ZH.deleted_foreground_summary(5_400_000),
             "已删除 1 小时 30 分钟的前台记录"

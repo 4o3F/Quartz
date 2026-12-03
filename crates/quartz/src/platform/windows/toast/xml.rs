@@ -1,6 +1,7 @@
 use super::activation::{Action, Activation};
 use crate::store::selfreg::notice::Observation;
-use quartz_i18n::{Language, MessageArgument, MessageKey};
+use quartz_i18n::{Language, MessageArgument, MessageKey, duration::DurationFormatter};
+use std::time::Duration;
 
 fn escape(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
@@ -26,20 +27,6 @@ pub(super) struct Content<'a> {
     pub observation: Option<&'a Observation>,
 }
 
-fn duration(seconds: u64, language: Language) -> String {
-    MessageKey::new(if seconds < 60 {
-        "toast.duration_seconds"
-    } else {
-        "toast.duration_minutes_seconds"
-    })
-    .format(
-        language,
-        &[
-            MessageArgument::new("minutes", &(seconds / 60).to_string()),
-            MessageArgument::new("seconds", &(seconds % 60).to_string()),
-        ],
-    )
-}
 impl Content<'_> {
     fn minute(&self, at: i64) -> Option<u64> {
         self.task_started
@@ -64,7 +51,11 @@ impl Content<'_> {
                             &self.minute(start).unwrap_or(1).to_string(),
                         ),
                         MessageArgument::new("domain", host),
-                        MessageArgument::new("duration", &duration(seconds, language)),
+                        MessageArgument::new(
+                            "duration",
+                            &DurationFormatter::new(language)
+                                .notification(Duration::from_secs(seconds)),
+                        ),
                     ],
                 )
             }
@@ -92,7 +83,8 @@ impl Content<'_> {
                     language,
                     &[MessageArgument::new(
                         "duration",
-                        &duration(elapsed / 1000, language),
+                        &DurationFormatter::new(language)
+                            .notification(Duration::from_millis(elapsed)),
                     )],
                 ),
                 None => MessageKey::new("toast.selfreg.violation.summary")

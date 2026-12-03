@@ -1,5 +1,9 @@
 //! Chart examples from `docs/design/redesign/src/quartz/{charts.tsx,data.ts}`.
 
+use std::time::Duration;
+
+use quartz_i18n::{Language, duration::DurationFormatter};
+
 use super::super::RampExt as _;
 use super::{ProgressWeight, RingSize, RingTone, Widgets};
 use gpui_kit::{
@@ -57,7 +61,10 @@ impl Widgets<'_> {
                         div()
                             .tabular_figures()
                             .text_color(self.palette.text_secondary)
-                            .child(duration(minutes)),
+                            .child(
+                                DurationFormatter::new(Language::SimplifiedChinese)
+                                    .short(Duration::from_mins(u64::from(minutes))),
+                            ),
                     )
             }));
         let mut columns = self
@@ -380,13 +387,5 @@ fn paint_line(
     }
     if let Ok(path) = path.build() {
         window.paint_path(path, color);
-    }
-}
-
-fn duration(minutes: u16) -> String {
-    if minutes >= 60 {
-        format!("{} 小时 {} 分", minutes / 60, minutes % 60)
-    } else {
-        format!("{minutes} 分")
     }
 }

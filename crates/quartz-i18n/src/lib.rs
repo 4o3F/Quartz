@@ -4,6 +4,8 @@ use std::borrow::Cow;
 
 use snafu::{OptionExt as _, Snafu};
 
+pub mod duration;
+
 #[cfg(debug_assertions)]
 mod pseudo;
 
@@ -204,7 +206,7 @@ mod tests {
     };
 
     // Backend initialization can touch the global locale as well as set_locale.
-    static LOCALE_TEST_LOCK: Mutex<()> = Mutex::new(());
+    pub(super) static LOCALE_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     use super::translations::_rust_i18n_backend;
     use super::*;

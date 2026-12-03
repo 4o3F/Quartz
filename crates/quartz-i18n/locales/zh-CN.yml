@@ -305,11 +305,11 @@ tray.browsers:
   zh-CN: "浏览器扩展：已连接 %{count} 个"
 tray.settings:
   zh-CN: "设置…"
-tray.duration_hm:
+duration.compact.hm:
   zh-CN: "%{hours}h%{minutes}m"
-tray.duration_h:
+duration.compact.h:
   zh-CN: "%{hours}h"
-tray.duration_m:
+duration.compact.m:
   zh-CN: "%{minutes}m"
 ui.link.connecting:
   zh-CN: "正在连接 Quartz 核心…"
@@ -483,16 +483,16 @@ details.action.delete:
 details.failed_message:
   zh-CN: "无法读取所选项目的详情，请重试。"
 
-details.duration.milliseconds:
+duration.long.milliseconds:
   zh-CN: "%{value} 毫秒"
 
-details.duration.seconds:
+duration.long.seconds:
   zh-CN: "%{value} 秒"
 
-details.duration.minutes_seconds:
+duration.long.minutes_seconds:
   zh-CN: "%{minutes} 分 %{value} 秒"
 
-details.duration.hours_minutes_seconds:
+duration.long.hours_minutes_seconds:
   zh-CN: "%{hours} 小时 %{minutes} 分 %{value} 秒"
 
 details.clock.twelve:
@@ -1978,7 +1978,7 @@ selfreg.focus.elapsed:
 
 selfreg.focus.send_signal:
   zh-CN: "发出即时信号"
-selfreg.focus.duration_minutes:
+duration.minutes:
   zh-CN: "%{minutes} 分钟"
 selfreg.focus.more_actions:
   zh-CN: "更多操作"
@@ -2141,10 +2141,10 @@ tray.selfreg.reservation_stage:
 tray.selfreg.reservation_stage_open:
   zh-CN: "%{name} · 预约阶段 %{stage}/%{total}"
 
-toast.duration_seconds:
+duration.notification.seconds:
   zh-CN: "%{seconds} 秒"
 
-toast.duration_minutes_seconds:
+duration.notification.minutes_seconds:
   zh-CN: "%{minutes} 分 %{seconds} 秒"
 
 toast.selfreg.violation.domain:
@@ -2183,7 +2183,7 @@ selfreg.focus.event.title:
   zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，打开了“%{value}”，持续 %{duration}，超过 %{count} 秒宽限期。"
 selfreg.focus.event.external:
   zh-CN: "“%{name}”进行到第 %{minutes} 分钟时，收到来自 %{value} 的信号，持续 %{duration}，超过 %{count} 秒宽限期。"
-selfreg.focus.event.duration:
+duration.event.minutes_seconds:
   zh-CN: "%{minutes} 分 %{value} 秒"
 
 tray.selfreg.abandon:

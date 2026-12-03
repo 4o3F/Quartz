@@ -99,9 +99,7 @@ pub(crate) use state::{AwayLabel, ClockAnomaly, StateBlock, StateKind};
 #[cfg(feature = "preview")]
 pub(crate) use summary::CategoryTotal;
 pub(crate) use summary::{DaySummary, HourlyBar, Share};
-pub(crate) use time::{
-    MILLIS_PER_SECOND, MINUTES_PER_HOUR, SECONDS_PER_MINUTE, TimeOfDay, TimeSpan,
-};
+pub(crate) use time::{MILLIS_PER_SECOND, SECONDS_PER_MINUTE, TimeOfDay, TimeSpan};
 #[cfg(windows)]
 pub(crate) use track::Lane;
 pub(crate) use track::MainBlock;

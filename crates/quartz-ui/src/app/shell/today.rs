@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use quartz_i18n::duration::DurationParts;
+
 use gpui_kit::{
     Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, assets::IconName, div,
@@ -15,7 +17,7 @@ use crate::{
         metrics::{Density, Ramp},
         widgets::{ButtonContent, RampExt as _, Widgets},
     },
-    format::{DurationParts, Formatter, Msg},
+    format::{Formatter, Msg},
     layout::ChartArrangement,
     model::{DaySummary, Share},
 };

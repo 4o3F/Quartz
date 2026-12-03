@@ -453,12 +453,18 @@ fn editing_preserves_subsecond_durations() {
     let mut form = ChainForm::new(id(1), id(2));
     form.name = "Research".into();
     form.marker = "Desk".into();
-    let mut definition = form.definition().expect("chain");
-    definition.task = wire::selfreg::FocusTaskSpec::Fixed {
-        duration_ms: std::num::NonZeroU64::new(90001).expect("duration"),
-    };
-    let edited = ChainForm::edit(definition.clone(), None, id(2));
-    assert_eq!(edited.definition().expect("roundtrip"), definition);
+    for millis in [1, 75, 1_500, 60_000, 90_001, 3_600_000] {
+        let mut definition = form.definition().expect("chain");
+        definition.task = wire::selfreg::FocusTaskSpec::Fixed {
+            duration_ms: std::num::NonZeroU64::new(millis).expect("duration"),
+        };
+        let edited = ChainForm::edit(definition.clone(), None, id(2));
+        assert_eq!(
+            edited.definition().expect("roundtrip"),
+            definition,
+            "{millis} ms"
+        );
+    }
 }
 
 #[test]

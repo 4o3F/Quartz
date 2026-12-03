@@ -1,6 +1,10 @@
 use crate::format::Msg;
+use quartz_i18n::duration::input;
 use quartz_protocol as wire;
-use std::num::{NonZeroU32, NonZeroU64};
+use std::{
+    num::{NonZeroU32, NonZeroU64},
+    time::Duration,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::app::shell) enum Field {
@@ -98,7 +102,7 @@ impl ChainForm {
         match definition.task {
             wire::selfreg::FocusTaskSpec::Fixed { duration_ms } => {
                 form.task = TaskMode::Fixed;
-                form.duration = duration_text(duration_ms.get());
+                form.duration = input(Duration::from_millis(duration_ms.get()));
             }
             wire::selfreg::FocusTaskSpec::Open {} => form.task = TaskMode::Open,
         }
@@ -126,17 +130,17 @@ impl ChainForm {
                 .stages
                 .first()
                 .and_then(|s| s.within_ms)
-                .map(|v| duration_text(v.get()))
+                .map(|v| input(Duration::from_millis(v.get())))
                 .unwrap_or_default();
             form.stage_two = reservation
                 .stages
                 .get(1)
                 .and_then(|s| s.within_ms)
-                .map(|v| duration_text(v.get()))
+                .map(|v| input(Duration::from_millis(v.get())))
                 .unwrap_or_default();
             form.per_count = reservation
                 .per_count_ms
-                .map(|v| duration_text(v.get()))
+                .map(|v| input(Duration::from_millis(v.get())))
                 .unwrap_or_default();
         }
         form.original = Some(definition);
@@ -427,22 +431,6 @@ pub(in crate::app::shell) fn minutes(value: &str) -> Option<NonZeroU64> {
         value.parse::<u64>().ok()?.checked_mul(60_000)?
     };
     NonZeroU64::new(millis)
-}
-fn duration_text(ms: u64) -> String {
-    if ms.is_multiple_of(60_000) {
-        (ms / 60_000).to_string()
-    } else {
-        if ms.is_multiple_of(1_000) {
-            format!("{}:{:02}", ms / 60_000, (ms % 60_000) / 1_000)
-        } else {
-            format!(
-                "{}:{:02}.{:03}",
-                ms / 60_000,
-                (ms % 60_000) / 1_000,
-                ms % 1_000
-            )
-        }
-    }
 }
 fn nonempty(s: &str) -> Option<String> {
     (!s.trim().is_empty()).then(|| s.trim().to_owned())

@@ -1,15 +1,16 @@
 //! Cached tray aggregates and localized presentation without database access.
 
+use std::time::Duration;
+
 use crate::tray_tooltip::TOOLTIP_TEXT_UNITS;
 pub use quartz_domain::time::MINUTE_MS;
-use quartz_i18n::{Language, MessageArgument, MessageKey};
+use quartz_i18n::{Language, MessageArgument, MessageKey, duration::DurationFormatter};
 use quartz_protocol::{
     BuiltinCategory,
     query::{ApplicationRank, CategoryDuration, CategoryRef, DayMetrics, QueryDayResponse},
     state::ForegroundState,
 };
 
-const MINUTES_PER_HOUR: i64 = 60;
 /// 07 §1.3 keeps the four leading categories in the compact menu.
 const TOP_CATEGORY_COUNT: usize = 4;
 const PERCENT: f64 = 100.0;
@@ -53,7 +54,9 @@ impl TraySummary {
             &[
                 MessageArgument::new(
                     "duration",
-                    &TrayText::duration(self.metrics.active_ms, language),
+                    &DurationFormatter::new(language).compact(Duration::from_millis(
+                        u64::try_from(self.metrics.active_ms).unwrap_or(0),
+                    )),
                 ),
                 MessageArgument::new(
                     "focus",
@@ -82,7 +85,9 @@ impl TraySummary {
                         MessageArgument::new("name", &TrayText::category(&row.category, language)),
                         MessageArgument::new(
                             "duration",
-                            &TrayText::duration(row.duration_ms, language),
+                            &DurationFormatter::new(language).compact(Duration::from_millis(
+                                u64::try_from(row.duration_ms).unwrap_or(0),
+                            )),
                         ),
                     ],
                 )
@@ -159,25 +164,6 @@ impl TraySummary {
 #[derive(Debug)]
 pub struct TrayText;
 impl TrayText {
-    pub fn duration(milliseconds: i64, language: Language) -> String {
-        let minutes = milliseconds.max(0) / MINUTE_MS;
-        let hours = minutes / MINUTES_PER_HOUR;
-        let minutes = minutes % MINUTES_PER_HOUR;
-        let key = if hours == 0 {
-            "tray.duration_m"
-        } else if minutes == 0 {
-            "tray.duration_h"
-        } else {
-            "tray.duration_hm"
-        };
-        MessageKey::new(key).format(
-            language,
-            &[
-                MessageArgument::new("hours", &hours.to_string()),
-                MessageArgument::new("minutes", &minutes.to_string()),
-            ],
-        )
-    }
     fn category(category: &CategoryRef, language: Language) -> String {
         let key = match category {
             CategoryRef::Unclassified => "category.builtin.uncategorized",
@@ -379,6 +365,39 @@ mod tests {
         );
     }
     #[test]
+    fn tray_durations_round_half_up_for_summaries_and_categories() {
+        for language in [Language::English, Language::SimplifiedChinese] {
+            for (milliseconds, expected) in [
+                (-1, "0m"),
+                (29_999, "0m"),
+                (30_000, "1m"),
+                (59 * MINUTE_MS + 29_999, "59m"),
+                (59 * MINUTE_MS + 30_000, "1h"),
+                (59 * MINUTE_MS + 59_000, "1h"),
+                (65 * MINUTE_MS, "1h5m"),
+            ] {
+                let mut summary = summary();
+                summary.metrics.active_ms = milliseconds;
+                summary.categories = vec![CategoryDuration {
+                    category: CategoryRef::Unclassified,
+                    duration_ms: milliseconds,
+                }];
+                assert_eq!(
+                    summary.summary_text("tray.today_duration", language),
+                    MessageKey::new("tray.today_duration")
+                        .format(language, &[MessageArgument::new("duration", expected)]),
+                    "{milliseconds} ms in {language}"
+                );
+                assert!(summary.categories_text(language).ends_with(expected));
+                crate::tray_tooltip::TrayTooltipText::try_from(
+                    summary.tooltip(None, 0, language).as_str(),
+                )
+                .expect("rounded tooltip fits shell buffer");
+            }
+        }
+    }
+
+    #[test]
     fn maximum_formatted_tooltips_fit_shell_buffer_in_every_language() {
         use quartz_domain::capture::limits;
         let mut maximum = summary();
@@ -387,8 +406,10 @@ mod tests {
         maximum.metrics.distract_ratio = 1.0;
         let maximum_minutes = i64::MAX / MINUTE_MS;
         for &language in Language::ALL {
-            let duration = TrayText::duration(i64::MAX, language);
-            assert!(duration.contains(&(maximum_minutes / MINUTES_PER_HOUR).to_string()));
+            let duration = DurationFormatter::new(language).compact(Duration::from_millis(
+                u64::try_from(i64::MAX).expect("positive duration"),
+            ));
+            assert!(duration.contains(&(maximum_minutes / 60).to_string()));
             let summary = maximum.tooltip(None, i64::MAX, language);
             assert!(summary.contains(&duration));
             assert_eq!(summary.matches("100%").count(), 2);

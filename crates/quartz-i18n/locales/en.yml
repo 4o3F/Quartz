@@ -305,11 +305,11 @@ tray.browsers:
   en: "Browser extensions: %{count} connected"
 tray.settings:
   en: "Settings…"
-tray.duration_hm:
+duration.compact.hm:
   en: "%{hours}h%{minutes}m"
-tray.duration_h:
+duration.compact.h:
   en: "%{hours}h"
-tray.duration_m:
+duration.compact.m:
   en: "%{minutes}m"
 ui.link.connecting:
   en: "Connecting to the Quartz core…"
@@ -483,16 +483,16 @@ details.action.delete:
 details.failed_message:
   en: "Could not read details for this selection. Try again."
 
-details.duration.milliseconds:
+duration.long.milliseconds:
   en: "%{value} ms"
 
-details.duration.seconds:
+duration.long.seconds:
   en: "%{value} s"
 
-details.duration.minutes_seconds:
+duration.long.minutes_seconds:
   en: "%{minutes} min %{value} s"
 
-details.duration.hours_minutes_seconds:
+duration.long.hours_minutes_seconds:
   en: "%{hours} h %{minutes} min %{value} s"
 
 details.clock.twelve:
@@ -1978,7 +1978,7 @@ selfreg.focus.elapsed:
 
 selfreg.focus.send_signal:
   en: "Send instant signal"
-selfreg.focus.duration_minutes:
+duration.minutes:
   en: "%{minutes} min"
 selfreg.focus.more_actions:
   en: "More actions"
@@ -2141,10 +2141,10 @@ tray.selfreg.reservation_stage:
 tray.selfreg.reservation_stage_open:
   en: "%{name} · Reservation stage %{stage}/%{total}"
 
-toast.duration_seconds:
+duration.notification.seconds:
   en: "%{seconds} sec"
 
-toast.duration_minutes_seconds:
+duration.notification.minutes_seconds:
   en: "%{minutes} min %{seconds} sec"
 
 toast.selfreg.violation.domain:
@@ -2183,7 +2183,7 @@ selfreg.focus.event.title:
   en: "At minute %{minutes} of “%{name}”, “%{value}” was open for %{duration} — past the %{count}-second grace period."
 selfreg.focus.event.external:
   en: "At minute %{minutes} of “%{name}”, %{value} reported activity for %{duration} — past the %{count}-second grace period."
-selfreg.focus.event.duration:
+duration.event.minutes_seconds:
   en: "%{minutes}m %{value}s"
 
 tray.selfreg.abandon:

@@ -11,6 +11,7 @@ use gpui_kit::{
     AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _,
     component::input::Input, div, prelude::FluentBuilder as _, px,
 };
+use quartz_i18n::duration::DurationFormatter;
 use quartz_protocol as wire;
 
 impl AppShell {
@@ -187,14 +188,12 @@ impl AppShell {
         definition: &wire::selfreg::FocusChainDefinitionView,
         reservation: Option<&wire::selfreg::FocusObjectState>,
     ) -> AnyElement {
+        let durations = DurationFormatter::new(self.formatter.language());
         let task = match definition.task {
             wire::selfreg::FocusTaskSpecView::Fixed { duration_ms } => format!(
                 "{} {}",
                 self.formatter.text(Msg::FocusFixed),
-                self.formatter.text_with(
-                    Msg::FocusDurationMinutes,
-                    &[Arg::Minutes.with(&(duration_ms.get() / 60_000).to_string())]
-                )
+                durations.minute_count(duration_ms.get() / 60_000)
             ),
             wire::selfreg::FocusTaskSpecView::Open => self.formatter.text(Msg::FocusTaskOpen),
         };
@@ -211,12 +210,7 @@ impl AppShell {
             let duration = definition
                 .per_count_ms
                 .or_else(|| definition.stages.first().and_then(|s| s.within_ms))
-                .map(|d| {
-                    self.formatter.text_with(
-                        Msg::FocusDurationMinutes,
-                        &[Arg::Minutes.with(&d.get().div_ceil(60_000).to_string())],
-                    )
-                })
+                .map(|d| durations.minute_count(d.get().div_ceil(60_000)))
                 .unwrap_or_default();
             let reservation = self.formatter.text_with(
                 if definition.stages.len() == 1 {
