@@ -757,7 +757,11 @@ impl<'path> BenchQuery<'path> {
             for page in &last_pages {
                 digest.update(page);
             }
-            let hex: String = digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+            let hex: String = digest
+                .finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
             writeln!(output, "{name} response_sha256={hex}").context(OutputSnafu)?;
         }
         stages.write(name, output).context(OutputSnafu)?;
