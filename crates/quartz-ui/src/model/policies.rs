@@ -24,17 +24,12 @@ impl PoliciesPage {
     ) -> Option<&wire::selfreg::SelfregEventRecord> {
         self.history.as_ref()?.events.iter().rev().find(|event| {
             event.object == *policy
-                && event
-                    .payload
-                    .data
-                    .pointer("/event/kind")
-                    .and_then(serde_json::Value::as_str)
-                    .is_some_and(|kind| {
-                        matches!(
-                            kind,
-                            "policy_lit" | "policy_group_created" | "policy_group_member_relit"
-                        )
-                    })
+                && matches!(
+                    event.payload.kind(),
+                    wire::selfreg::SelfregEventKind::PolicyLit
+                        | wire::selfreg::SelfregEventKind::PolicyGroupCreated
+                        | wire::selfreg::SelfregEventKind::PolicyGroupMemberRelit
+                )
         })
     }
     pub fn result_on(
@@ -46,36 +41,23 @@ impl PoliciesPage {
             event.object == *policy
                 && event.logical_day.date == date
                 && matches!(
-                    event
-                        .payload
-                        .data
-                        .pointer("/event/kind")
-                        .and_then(serde_json::Value::as_str),
-                    Some(
-                        "policy_settled"
-                            | "policy_strength_reset"
-                            | "policy_group_member_failed"
-                            | "settlement_deferred"
-                    )
+                    event.payload.kind(),
+                    wire::selfreg::SelfregEventKind::PolicySettled
+                        | wire::selfreg::SelfregEventKind::PolicyStrengthReset
+                        | wire::selfreg::SelfregEventKind::PolicyGroupMemberFailed
+                        | wire::selfreg::SelfregEventKind::SettlementDeferred
                 )
         })?;
         if matches!(
-            event.kind.as_str(),
-            "policy_strength_reset" | "policy_group_member_failed"
+            event.payload.kind(),
+            wire::selfreg::SelfregEventKind::PolicyStrengthReset
+                | wire::selfreg::SelfregEventKind::PolicyGroupMemberFailed
         ) {
             return Some(wire::selfreg::PolicyCheckResult::Unsatisfied);
         }
-        match event
-            .payload
-            .data
-            .pointer("/event/result")
-            .and_then(serde_json::Value::as_str)
-        {
-            Some("satisfied") => Some(wire::selfreg::PolicyCheckResult::Satisfied),
-            Some("unsatisfied") => Some(wire::selfreg::PolicyCheckResult::Unsatisfied),
-            _ => Some(wire::selfreg::PolicyCheckResult::Unknown),
-        }
+        Some(event.payload.policy_result())
     }
+
     pub fn recent_results(
         &self,
         policy: &wire::selfreg::ProtocolObjectId,
@@ -233,6 +215,48 @@ mod tests {
                 .take(13)
                 .all(|state| *state == 2)
         );
+    }
+    #[test]
+    fn policies_history_reads_activation_and_results_from_wire_fixture() {
+        use wire::selfreg::{PolicyCheckResult, SelfregEventKind};
+        let history: wire::selfreg::SelfregHistoryResponse = serde_json::from_str(include_str!(
+            "../../../quartz-protocol/tests/fixtures/selfreg-history.json"
+        ))
+        .expect("history fixture");
+        for event in history.events {
+            let kind = event.payload.kind();
+            let expected_result = match kind {
+                SelfregEventKind::PolicyStrengthReset
+                | SelfregEventKind::PolicyGroupMemberFailed => Some(PolicyCheckResult::Unsatisfied),
+                SelfregEventKind::PolicySettled => Some(event.payload.policy_result()),
+                SelfregEventKind::SettlementDeferred => Some(PolicyCheckResult::Unknown),
+                _ => None,
+            };
+            let activation = matches!(
+                kind,
+                SelfregEventKind::PolicyLit
+                    | SelfregEventKind::PolicyGroupCreated
+                    | SelfregEventKind::PolicyGroupMemberRelit
+            );
+            let object = event.object.clone();
+            let date = event.logical_day.date;
+            let id = event.id;
+            let page = PoliciesPage {
+                history: Some(wire::selfreg::SelfregHistoryResponse {
+                    events: vec![event],
+                    next: None,
+                    version: wire::selfreg::SelfregVersion(1),
+                    history_complete: true,
+                }),
+                ..Default::default()
+            };
+            assert_eq!(
+                page.latest_activation(&object).map(|event| event.id),
+                activation.then_some(id),
+                "{kind:?}"
+            );
+            assert_eq!(page.result_on(&object, date), expected_result, "{kind:?}");
+        }
     }
     #[test]
     fn extinguish_preview_expires_at_five_minutes_and_rejects_clock_rollback() {

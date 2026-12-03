@@ -535,12 +535,13 @@ impl AppShell {
                 })
                 .enumerate()
             {
-                let kind = if event.kind.contains("complet") {
-                    Msg::SelfregHistoryComplete
-                } else if event.kind.contains("adjudicat") || event.kind.contains("judg") {
-                    Msg::SelfregHistoryJudgment
-                } else {
-                    Msg::SelfregHistoryRecord
+                let kind = match event.payload.kind() {
+                    wire::selfreg::SelfregEventKind::SessionCompleted => {
+                        Msg::SelfregHistoryComplete
+                    }
+                    wire::selfreg::SelfregEventKind::JudgedAllow
+                    | wire::selfreg::SelfregEventKind::JudgedFail => Msg::SelfregHistoryJudgment,
+                    _ => Msg::SelfregHistoryRecord,
                 };
                 card = card.child(
                     div()

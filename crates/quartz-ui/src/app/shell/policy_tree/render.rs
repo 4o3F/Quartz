@@ -498,7 +498,8 @@ impl AppShell {
                     .is_some_and(|h| {
                         h.events.iter().any(|e| {
                             e.object == policy.definition.id
-                                && e.kind == "policy_strength_reset"
+                                && e.payload.kind()
+                                    == wire::selfreg::SelfregEventKind::PolicyStrengthReset
                                 && e.logical_day.date == day.date
                         })
                     })

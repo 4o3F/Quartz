@@ -476,3 +476,60 @@ fn pending_event_summary_is_optional_and_round_trips() {
     let partial: FocusEventSummary = serde_json::from_value(json!({})).expect("partial facts");
     assert!(partial.trigger.is_none());
 }
+
+#[test]
+fn selfreg_payload_accessors_preserve_wire_data_and_handle_unknown_values() {
+    let history: SelfregHistoryResponse =
+        serde_json::from_str(include_str!("../../tests/fixtures/selfreg-history.json"))
+            .expect("history fixture");
+    for record in history.events {
+        let before = serde_json::to_vec(&record.payload).expect("payload bytes");
+        assert_ne!(
+            record.payload.kind(),
+            SelfregEventKind::Unknown,
+            "{}",
+            record.kind
+        );
+        let _ = record.payload.policy_result();
+        let _ = record.payload.request_uuid();
+        assert_eq!(
+            serde_json::to_vec(&record.payload).expect("payload bytes"),
+            before
+        );
+    }
+    for data in [
+        json!(null),
+        json!({}),
+        json!({"event":{"kind":"future_event"}}),
+        json!({"event":{"kind":7}}),
+    ] {
+        let payload = SelfregEventPayload { version: 1, data };
+        assert_eq!(payload.kind(), SelfregEventKind::Unknown);
+        assert_eq!(payload.policy_result(), PolicyCheckResult::Unknown);
+        assert_eq!(payload.request_uuid(), None);
+    }
+    for (value, expected) in [
+        (json!("satisfied"), PolicyCheckResult::Satisfied),
+        (json!("unsatisfied"), PolicyCheckResult::Unsatisfied),
+        (json!("unknown"), PolicyCheckResult::Unknown),
+        (json!("pending"), PolicyCheckResult::Unknown),
+        (json!("future_result"), PolicyCheckResult::Unknown),
+        (json!(false), PolicyCheckResult::Unknown),
+    ] {
+        let payload = SelfregEventPayload {
+            version: 1,
+            data: json!({"event":{"result":value}}),
+        };
+        assert_eq!(payload.policy_result(), expected);
+    }
+    let payload = SelfregEventPayload {
+        version: 1,
+        data: json!({"metadata":{"request_uuid":ID}}),
+    };
+    assert_eq!(payload.request_uuid(), Some(ID));
+    let payload = SelfregEventPayload {
+        version: 1,
+        data: json!({"metadata":{"request_uuid":7}}),
+    };
+    assert_eq!(payload.request_uuid(), None);
+}

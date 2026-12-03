@@ -275,3 +275,78 @@ fn selfreg_stored_evidence_round_trips_max_id_and_rejects_overflow_as_invalid_re
         }
     }
 }
+
+#[test]
+fn selfreg_event_kind_covers_every_stored_domain_variant() {
+    use quartz_protocol::selfreg::{
+        SelfregEventKind as K, SelfregEventPayload, SelfregHistoryResponse,
+    };
+    use std::collections::HashSet;
+    use strum::VariantArray;
+
+    // Exhaustive matches make new domain variants require a protocol coverage update.
+    fn expected(event: &Event) -> K {
+        match event {
+            Event::Ctdp(event) => match event {
+                ctdp::Event::ChainCreated { .. } => K::ChainCreated,
+                ctdp::Event::ChainUpdated { .. } => K::ChainUpdated,
+                ctdp::Event::ChainArchived { .. } => K::ChainArchived,
+                ctdp::Event::ReservationCreated { .. } => K::ReservationCreated,
+                ctdp::Event::ReservationUpdated { .. } => K::ReservationUpdated,
+                ctdp::Event::ReservationArchived { .. } => K::ReservationArchived,
+                ctdp::Event::SessionStarted { .. } => K::SessionStarted,
+                ctdp::Event::SessionCompleted { .. } => K::SessionCompleted,
+                ctdp::Event::SessionAbandoned { .. } => K::SessionAbandoned,
+                ctdp::Event::ReservationMade { .. } => K::ReservationMade,
+                ctdp::Event::ReservationAdvanced { .. } => K::ReservationAdvanced,
+                ctdp::Event::ReservationFulfilled { .. } => K::ReservationFulfilled,
+                ctdp::Event::ReservationExpired { .. } => K::ReservationExpired,
+                ctdp::Event::ViolationSuspected { .. } => K::ViolationSuspected,
+                ctdp::Event::JudgedFail { .. } => K::JudgedFail,
+                ctdp::Event::JudgedAllow { .. } => K::JudgedAllow,
+                ctdp::Event::ChainReset { .. } => K::ChainReset,
+            },
+            Event::Rsip(event) => match event {
+                rsip::Event::PolicyGroupCreated { .. } => K::PolicyGroupCreated,
+                rsip::Event::PolicyGroupMemberFailed { .. } => K::PolicyGroupMemberFailed,
+                rsip::Event::PolicyGroupMemberRelit { .. } => K::PolicyGroupMemberRelit,
+                rsip::Event::PolicyStrengthened { .. } => K::PolicyStrengthened,
+                rsip::Event::PolicyFrozen { .. } => K::PolicyFrozen,
+                rsip::Event::PolicyUnfrozen { .. } => K::PolicyUnfrozen,
+                rsip::Event::PolicyStrengthReset { .. } => K::PolicyStrengthReset,
+                rsip::Event::PolicyCreated { .. } => K::PolicyCreated,
+                rsip::Event::PolicyUpdated { .. } => K::PolicyUpdated,
+                rsip::Event::PolicyLit { .. } => K::PolicyLit,
+                rsip::Event::PoliciesExtinguished { .. } => K::PoliciesExtinguished,
+                rsip::Event::EvidenceRecorded { .. } => K::EvidenceRecorded,
+                rsip::Event::SettlementDeferred { .. } => K::SettlementDeferred,
+                rsip::Event::PolicySettled { .. } => K::PolicySettled,
+            },
+            Event::HistoryRedacted { .. } => K::HistoryRedacted,
+        }
+    }
+
+    let history: SelfregHistoryResponse = serde_json::from_str(include_str!(
+        "../../../../quartz-protocol/tests/fixtures/selfreg-history.json"
+    ))
+    .expect("history fixture");
+    let mut covered = HashSet::new();
+    for record in history.events {
+        let event: Event =
+            serde_json::from_value(record.payload.data).expect("stored domain event");
+        let payload: SelfregEventPayload =
+            serde_json::from_str(&encode(&event).expect("serialize stored event"))
+                .expect("protocol payload");
+        assert_eq!(payload.kind(), expected(&event), "{}", record.kind);
+        assert_ne!(payload.kind(), K::Unknown, "{}", record.kind);
+        covered.insert(<&str>::from(event.kind()));
+    }
+    assert_eq!(
+        covered,
+        ProtocolEventKind::VARIANTS
+            .iter()
+            .map(|kind| <&str>::from(*kind))
+            .collect(),
+        "fixture must exercise every stored event kind"
+    );
+}

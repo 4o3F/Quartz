@@ -7,6 +7,7 @@
 //! - [`SelfregEvidence`] / [`SelfregEvidenceView`].
 
 use super::{
+    event::SelfregEventPayload,
     policy::PolicyCheckResult,
     signal::{ExternalObservation, ExternalObservationView},
 };
@@ -251,13 +252,6 @@ pub struct SelfregSnapshot {
 pub enum ToastFeedback {
     Handled,
     Expired,
-}
-
-/// Versioned JSON payload carried by a recorded self-regulation event.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SelfregEventPayload {
-    pub version: u32,
-    pub data: crate::JsonValue,
 }
 
 /// Requested destination and optional selection for opening self-regulation review.

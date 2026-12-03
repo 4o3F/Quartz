@@ -64,13 +64,7 @@ pub(super) fn locate(
         }) => {
             let event = history.events.iter().find(|event| {
                 event.object == *object
-                    && event
-                        .payload
-                        .data
-                        .get("metadata")
-                        .and_then(|m| m.get("request_uuid"))
-                        .and_then(|v| v.as_str())
-                        == Some(event_uuid.to_string().as_str())
+                    && event.payload.request_uuid() == Some(event_uuid.0.as_str())
             })?;
             state
                 .pending

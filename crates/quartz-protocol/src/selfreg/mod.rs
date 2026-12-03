@@ -3,6 +3,7 @@
 //! Per `docs/design/04-ipc.md` §35, request bodies reject unknown fields, including nested bodies; responses ignore them.
 
 mod common;
+mod event;
 mod focus;
 mod policy;
 mod signal;
@@ -10,13 +11,13 @@ mod signal;
 pub use common::{
     ChainGeneration, ExternalSourceGeneration, ExternalSourceId, IncompleteHistoryChoice,
     PrecedentId, ProtocolObjectId, SELFREG_CREATE_VERSION, SelfregCondition, SelfregEventId,
-    SelfregEventPayload, SelfregEventRecord, SelfregEvidence, SelfregEvidenceSegment,
-    SelfregEvidenceView, SelfregFactKind, SelfregFocusSummary, SelfregHistoryResponse,
-    SelfregLogicalDay, SelfregLogicalDayView, SelfregOpenReview, SelfregPolicySummary,
-    SelfregPreviewToken, SelfregReceipt, SelfregRequestUuid, SelfregRuleReference,
-    SelfregRuleReferenceView, SelfregSignalSource, SelfregSnapshot, SelfregVersion, ToastFeedback,
-    UserConfirmation,
+    SelfregEventRecord, SelfregEvidence, SelfregEvidenceSegment, SelfregEvidenceView,
+    SelfregFactKind, SelfregFocusSummary, SelfregHistoryResponse, SelfregLogicalDay,
+    SelfregLogicalDayView, SelfregOpenReview, SelfregPolicySummary, SelfregPreviewToken,
+    SelfregReceipt, SelfregRequestUuid, SelfregRuleReference, SelfregRuleReferenceView,
+    SelfregSignalSource, SelfregSnapshot, SelfregVersion, ToastFeedback, UserConfirmation,
 };
+pub use event::{SelfregEventKind, SelfregEventPayload};
 pub use focus::{
     FOCUS_PREVIEW_DAYS, FocusAbandonRequest, FocusActivity, FocusActivityRef, FocusArchiveFilter,
     FocusArchiveRequest, FocusChainDefinition, FocusChainDefinitionView, FocusChainsRequest,
