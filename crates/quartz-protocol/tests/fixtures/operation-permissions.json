@@ -46,6 +46,7 @@
   ["data.delete_subject", [true, false, false, false]],
   ["browser.state", [false, false, true, false]],
   ["browser_hosts.status", [true, false, false, false]],
+  ["selfreg.page", [true, true, false, false]],
   ["focus.chains", [true, true, false, false]],
   ["focus.get", [true, true, false, false]],
   ["focus.evidence", [true, true, false, false]],

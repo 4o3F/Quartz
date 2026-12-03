@@ -38,6 +38,27 @@ impl Link {
         }
         result.map_err(LoadDataError::from)
     }
+    #[cfg(test)]
+    pub(crate) fn scripted_selfreg_for_test(
+        responses: Vec<(wire::Op, wire::JsonValue, wire::JsonValue)>,
+    ) -> (Self, tokio::task::JoinHandle<()>) {
+        let (commands, mut receiver) = tokio::sync::mpsc::channel(4);
+        let task = tokio::spawn(async move {
+            for (expected_op, expected_body, response) in responses {
+                let Some(super::Command::Request {
+                    op, body, reply, ..
+                }) = receiver.recv().await
+                else {
+                    panic!("scripted self-regulation request")
+                };
+                assert_eq!(op, expected_op);
+                assert_eq!(body, expected_body);
+                reply.send(Ok(response)).expect("scripted response");
+            }
+        });
+        (Self { commands }, task)
+    }
+
     pub(crate) async fn subscribe_selfreg(&self) -> Result<(), LoadDataError> {
         self.subscribe(vec![wire::topic::Topic::Selfreg])
             .await
@@ -50,6 +71,7 @@ impl Link {
     }
 }
 requests! {
+    selfreg_page:SelfregPageRequest,
     focus_chains:FocusChainsRequest,
     focus_evidence:FocusEvidenceRequest,
     focus_history:FocusHistoryRequest,
@@ -64,9 +86,7 @@ requests! {
     focus_preview_allow:FocusPreviewAllowRequest,
     focus_judge_allow:FocusJudgeAllowRequest,
     policy_library:PolicyLibraryRequest,
-    policy_tree:PolicyTreeRequest,
     policy_history:PolicyHistoryRequest,
-    policy_review:PolicyReviewRequest,
     policy_create:PolicyCreateRequest,
     policy_update:PolicyUpdateRequest,
     policy_group_create:PolicyGroupCreateRequest,
@@ -138,6 +158,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn page_request_sends_one_operation_and_decodes_all_sections() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../quartz-protocol/tests/fixtures/selfreg-page.json"
+        ))
+        .expect("page fixture");
+        let request: wire::selfreg::SelfregPageRequest = serde_json::from_value(
+            fixture
+                .get("request")
+                .expect("request")
+                .get("body")
+                .expect("body")
+                .clone(),
+        )
+        .expect("request");
+        let (commands, mut receiver) = mpsc::channel(4);
+        let link = Link { commands };
+        let send = tokio::spawn(async move { link.selfreg_page(request).await });
+        let Some(Command::Request {
+            op, body, reply, ..
+        }) = receiver.recv().await
+        else {
+            panic!("page request")
+        };
+        assert_eq!(op, wire::Op::SelfregPage);
+        assert_eq!(
+            &body,
+            fixture
+                .get("request")
+                .expect("request")
+                .get("body")
+                .expect("body")
+        );
+        reply
+            .send(Ok(fixture.get("response").expect("response").clone()))
+            .expect("reply");
+        let actual = send.await.expect("task").expect("page");
+        assert_eq!(
+            &serde_json::to_value(actual).expect("response"),
+            fixture.get("response").expect("response")
+        );
+        assert!(receiver.try_recv().is_err(), "one request for the page");
+    }
+    #[tokio::test]
     async fn request_preserves_uuid_and_expected_version_without_a_pipe() {
         let (commands, mut receiver) = mpsc::channel(4);
         let link = Link { commands };
@@ -175,10 +238,14 @@ mod tests {
         ] {
             let (commands, mut receiver) = mpsc::channel(4);
             let link = Link { commands };
-            let send =
-                tokio::spawn(
-                    async move { link.policy_tree(wire::selfreg::PolicyTreeRequest {}).await },
-                );
+            let send = tokio::spawn(async move {
+                link.focus_chains(wire::selfreg::FocusChainsRequest {
+                    archived: None,
+                    after: None,
+                    limit: None,
+                })
+                .await
+            });
             let Some(Command::Request { reply, .. }) = receiver.recv().await else {
                 panic!("request")
             };

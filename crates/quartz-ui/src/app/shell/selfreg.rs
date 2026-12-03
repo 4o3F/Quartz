@@ -9,7 +9,7 @@ mod tests;
 use super::{AppShell, Page, SelfRegScreen};
 use crate::{
     format::Msg,
-    link::{Link, LoadDataError, RequestCoreError},
+    link::{Link, LoadDataError},
     model::policies::PoliciesPage,
 };
 pub(super) use forms::{ChainForm, Evaluation, Field, Form, PolicyForm, ReservationMode, TaskMode};
@@ -803,19 +803,10 @@ pub(super) fn day(
         end_utc_ms: value.end_utc_ms,
     }
 }
-struct Data {
-    chains: wire::selfreg::FocusChainsResponse,
-    history: wire::selfreg::SelfregHistoryResponse,
-    tree: wire::selfreg::PolicyTreeResponse,
-    library: wire::selfreg::PolicyLibraryResponse,
-    review: wire::selfreg::PolicyReviewResponse,
-    policy_history: wire::selfreg::SelfregHistoryResponse,
-    day: wire::selfreg::SelfregLogicalDayView,
-}
 impl SelfRegScreen {
     fn apply_selfreg_page(
         &mut self,
-        data: Data,
+        data: wire::selfreg::SelfregPageResponse,
         after: Option<wire::selfreg::SelfregEventId>,
         policy_after: Option<wire::selfreg::SelfregEventId>,
     ) {
@@ -823,11 +814,11 @@ impl SelfRegScreen {
             .selfreg
             .snapshot
             .as_ref()
-            .is_some_and(|s| s.version > data.chains.version)
+            .is_some_and(|s| s.version > data.version)
         {
             self.selfreg_view.reload_pending = true;
         } else {
-            self.selfreg_view.loaded_version = Some(data.chains.version);
+            self.selfreg_view.loaded_version = Some(data.version);
             self.selfreg.apply_chains(data.chains);
             if after.is_some()
                 && let Some(history) = &mut self.selfreg.history
@@ -847,12 +838,12 @@ impl SelfRegScreen {
             } else {
                 self.selfreg_view.policies.history = Some(data.policy_history);
             }
+            self.selfreg_view.review_day = Some(data.review.logical_day.clone());
             self.selfreg.review = Some(data.review);
             self.finish_review_target();
             self.selfreg_view.policies.apply_tree(data.tree);
             self.selfreg_view.policies.apply_library(data.library);
             self.selfreg_view.display_at = now();
-            self.selfreg_view.review_day = Some(data.day);
         }
     }
 }
@@ -861,60 +852,15 @@ async fn load_page(
     day_value: wire::selfreg::SelfregLogicalDayView,
     after: Option<wire::selfreg::SelfregEventId>,
     policy_after: Option<wire::selfreg::SelfregEventId>,
-) -> Result<Data, LoadDataError> {
-    let mut chains = link
-        .focus_chains(wire::selfreg::FocusChainsRequest {
-            archived: Some(wire::selfreg::FocusArchiveFilter::Active),
-            after: None,
-            limit: None,
-        })
-        .await?;
-    while let Some(after) = chains.next.take() {
-        let next = link
-            .focus_chains(wire::selfreg::FocusChainsRequest {
-                archived: Some(wire::selfreg::FocusArchiveFilter::Active),
-                after: Some(after),
-                limit: None,
-            })
-            .await?;
-        if next.version != chains.version {
-            return Err(LoadDataError::Stale);
-        }
-        chains.chains.extend(next.chains);
-        chains.next = next.next;
-    }
-    let tree = link
-        .policy_tree(wire::selfreg::PolicyTreeRequest {})
-        .await?;
-    let mut library = link
-        .policy_library(wire::selfreg::PolicyLibraryRequest {
-            archived: Some(wire::selfreg::FocusArchiveFilter::Active),
-            after: None,
-            limit: None,
-        })
-        .await?;
-    while let Some(after) = library.next.take() {
-        let next = link
-            .policy_library(wire::selfreg::PolicyLibraryRequest {
-                archived: Some(wire::selfreg::FocusArchiveFilter::Active),
-                after: Some(after),
-                limit: None,
-            })
-            .await?;
-        if next.version != library.version {
-            return Err(LoadDataError::Stale);
-        }
-        library.policies.extend(next.policies);
-        library.next = next.next;
-    }
-    let mut history = link
-        .focus_history(wire::selfreg::FocusHistoryRequest {
-            object: None,
+) -> Result<wire::selfreg::SelfregPageResponse, LoadDataError> {
+    let mut page = link
+        .selfreg_page(wire::selfreg::SelfregPageRequest {
+            logical_day: day(&day_value),
             after,
-            limit: None,
+            policy_after,
         })
         .await?;
-    while let Some(after) = history.next.take() {
+    while let Some(after) = page.history.next.take() {
         let next = link
             .focus_history(wire::selfreg::FocusHistoryRequest {
                 object: None,
@@ -922,20 +868,11 @@ async fn load_page(
                 limit: None,
             })
             .await?;
-        if next.version != history.version {
-            return Err(LoadDataError::Stale);
-        }
-        history.events.extend(next.events);
-        history.next = next.next;
+        page.history.events.extend(next.events);
+        page.history.history_complete &= next.history_complete;
+        page.history.next = next.next;
     }
-    let mut policy_history = link
-        .policy_history(wire::selfreg::PolicyHistoryRequest {
-            object: None,
-            after: policy_after,
-            limit: None,
-        })
-        .await?;
-    while let Some(after) = policy_history.next.take() {
+    while let Some(after) = page.policy_history.next.take() {
         let next = link
             .policy_history(wire::selfreg::PolicyHistoryRequest {
                 object: None,
@@ -943,37 +880,9 @@ async fn load_page(
                 limit: None,
             })
             .await?;
-        if next.version != policy_history.version {
-            return Err(LoadDataError::Stale);
-        }
-        policy_history.events.extend(next.events);
-        policy_history.history_complete &= next.history_complete;
-        policy_history.next = next.next;
+        page.policy_history.events.extend(next.events);
+        page.policy_history.history_complete &= next.history_complete;
+        page.policy_history.next = next.next;
     }
-    let review = link
-        .policy_review(wire::selfreg::PolicyReviewRequest {
-            logical_day: day(&day_value),
-        })
-        .await?;
-    if [
-        tree.version,
-        library.version,
-        history.version,
-        review.version,
-        policy_history.version,
-    ]
-    .iter()
-    .any(|v| *v != chains.version)
-    {
-        return Err(RequestCoreError::Busy.into());
-    }
-    Ok(Data {
-        chains,
-        history,
-        tree,
-        library,
-        review,
-        policy_history,
-        day: day_value,
-    })
+    Ok(page)
 }

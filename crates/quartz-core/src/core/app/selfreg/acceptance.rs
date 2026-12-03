@@ -1547,3 +1547,159 @@ fn selfreg_evidence_resolves_numeric_uuid_and_list_targets_and_rejects_stale_ite
         .is_none()
     );
 }
+
+#[test]
+fn selfreg_page_matches_complete_lists_and_first_history_pages() {
+    fn read_all(
+        h: &mut Harness,
+        op: wire::Op,
+        mut body: serde_json::Value,
+        items: &str,
+    ) -> serde_json::Value {
+        let mut result = h.read(ReadRequest::decode(op, body.clone()).expect("read request"));
+        while !result.get("next").expect("next cursor").is_null() {
+            let cursor = result.get_mut("next").expect("next cursor").take();
+            body.as_object_mut()
+                .expect("request object")
+                .insert("after".to_owned(), cursor);
+            let mut next = h.read(ReadRequest::decode(op, body.clone()).expect("next request"));
+            assert_eq!(
+                result.get("version").expect("version"),
+                next.get("version").expect("next version")
+            );
+            result
+                .get_mut(items)
+                .expect("items field")
+                .as_array_mut()
+                .expect("items")
+                .append(
+                    next.get_mut(items)
+                        .expect("next items field")
+                        .as_array_mut()
+                        .expect("next items"),
+                );
+            let cursor = next.get_mut("next").expect("next cursor").take();
+            result
+                .as_object_mut()
+                .expect("response object")
+                .insert("next".to_owned(), cursor);
+            if let Some(complete) = next
+                .get("history_complete")
+                .and_then(serde_json::Value::as_bool)
+            {
+                let complete = result
+                    .get("history_complete")
+                    .expect("history completeness")
+                    .as_bool()
+                    .expect("history completeness")
+                    && complete;
+                result
+                    .as_object_mut()
+                    .expect("response object")
+                    .insert("history_complete".to_owned(), json!(complete));
+            }
+        }
+        result
+    }
+    fn compare(h: &mut Harness, after: Option<u64>, policy_after: Option<u64>) {
+        let logical_day = ctx(h.at).logical_day;
+        let day = wire::selfreg::SelfregLogicalDay {
+            date: logical_day.date,
+            start_utc_ms: logical_day.start.get(),
+            end_utc_ms: logical_day.end.get(),
+        };
+        let body = json!({"logical_day":day,"after":after,"policy_after":policy_after});
+        let actual =
+            h.read(ReadRequest::decode(wire::Op::SelfregPage, body).expect("page request"));
+        let expected = json!({
+            "chains": read_all(h, wire::Op::FocusChains, json!({"archived":"active"}), "chains"),
+            "history": h.read(ReadRequest::decode(wire::Op::FocusHistory, json!({"after":after})).expect("focus history request")),
+            "tree": h.read(ReadRequest::Tree(wire::selfreg::PolicyTreeRequest {})),
+            "library": read_all(h, wire::Op::PolicyLibrary, json!({"archived":"active"}), "policies"),
+            "review": h.read(ReadRequest::decode(wire::Op::PolicyReview, json!({"logical_day":day})).expect("review request")),
+            "policy_history": h.read(ReadRequest::decode(wire::Op::PolicyHistory, json!({"after":policy_after})).expect("policy history request")),
+            "version": h.version(),
+        });
+        assert_eq!(
+            actual, expected,
+            "history cursors {after:?}, {policy_after:?}"
+        );
+    }
+
+    let mut h = Harness::new(Enablement::Enabled);
+    compare(&mut h, None, None);
+    // Each list and history exceeds the default 100-item page.
+    for n in 1..=104 {
+        let uuid = h.next();
+        let expected_version = h.version();
+        h.handle(Request {
+            uuid: uuid.clone(),
+            expected_version,
+            command: Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+                request_uuid: uuid,
+                action: ctdp::UserAction::CreateChain(chain(n)),
+            })),
+        })
+        .expect("chain committed");
+        let uuid = h.next();
+        let snapshot = h.service.snapshot().expect("snapshot");
+        h.handle(Request {
+            uuid: uuid.clone(),
+            expected_version: snapshot.last_event_id,
+            command: Command::Rsip(rsip::Command::User(rsip::UserCommand {
+                request_uuid: uuid,
+                base_version: snapshot.rsip.version(),
+                action: rsip::UserAction::Create(definition(n + 200)),
+            })),
+        })
+        .expect("policy committed");
+    }
+    h.user(ctdp::UserAction::ArchiveChain(object(104)));
+    h.policy(rsip::UserAction::Archive(object(304)));
+    h.policy(rsip::UserAction::Light {
+        policy: object(201),
+        parent: None,
+    });
+    compare(&mut h, None, None);
+    let logical_day = ctx(h.at).logical_day;
+    let first = h.read(ReadRequest::decode(wire::Op::SelfregPage, json!({
+        "logical_day": {"date": logical_day.date, "start_utc_ms":logical_day.start.get(), "end_utc_ms":logical_day.end.get()},
+    })).expect("first page request"));
+    for history in ["history", "policy_history"] {
+        let events = first
+            .get(history)
+            .expect("history section")
+            .get("events")
+            .expect("events")
+            .as_array()
+            .expect("first history page");
+        assert_eq!(events.len(), 100);
+        assert_eq!(
+            first
+                .get(history)
+                .expect("history section")
+                .get("next")
+                .expect("next"),
+            events.last().expect("last event").get("id").expect("id")
+        );
+    }
+    assert!(
+        first
+            .get("chains")
+            .expect("chains")
+            .get("next")
+            .expect("next")
+            .is_null()
+    );
+    assert!(
+        first
+            .get("library")
+            .expect("library")
+            .get("next")
+            .expect("next")
+            .is_null()
+    );
+    compare(&mut h, Some(1), Some(2));
+    let last = h.version().try_into().expect("version");
+    compare(&mut h, Some(last), Some(last));
+}

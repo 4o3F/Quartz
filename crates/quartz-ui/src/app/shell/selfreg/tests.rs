@@ -590,3 +590,311 @@ fn abandon_confirmation_requires_current_generation_and_explicit_confirmation() 
     assert!(shell.selfreg_screen.selfreg_view.abandon.is_none());
     assert!(shell.abandon_write(uuid()).is_none());
 }
+
+#[test]
+fn page_response_maps_all_sections_and_appends_history_updates() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../quartz-protocol/tests/fixtures/selfreg-page.json"
+    ))
+    .expect("page fixture");
+    let response: wire::selfreg::SelfregPageResponse =
+        serde_json::from_value(fixture.get("response").expect("response").clone())
+            .expect("page response");
+    let mut screen = SelfRegScreen::new();
+    screen.apply_selfreg_page(response.clone(), None, None);
+    assert_eq!(screen.selfreg_view.loaded_version, Some(response.version));
+    assert_eq!(screen.selfreg.chains, response.chains.chains);
+    assert_eq!(screen.selfreg.history.as_ref(), Some(&response.history));
+    assert_eq!(screen.selfreg.review.as_ref(), Some(&response.review));
+    assert_eq!(
+        screen.selfreg_view.review_day.as_ref(),
+        Some(&response.review.logical_day)
+    );
+    assert_eq!(screen.selfreg_view.policies.rows, response.tree.nodes);
+    assert_eq!(
+        screen.selfreg_view.policies.library,
+        response.library.policies
+    );
+    assert_eq!(
+        screen.selfreg_view.policies.lit_today,
+        response.tree.lit_today
+    );
+    assert_eq!(
+        screen.selfreg_view.policies.history.as_ref(),
+        Some(&response.policy_history)
+    );
+
+    let mut update = response.clone();
+    update.version.0 += 1;
+    for version in [
+        &mut update.chains.version,
+        &mut update.history.version,
+        &mut update.tree.version,
+        &mut update.library.version,
+        &mut update.review.version,
+        &mut update.policy_history.version,
+    ] {
+        *version = update.version;
+    }
+    update.history.events.first_mut().expect("first item").id = wire::selfreg::SelfregEventId(43);
+    update.history.history_complete = false;
+    update
+        .policy_history
+        .events
+        .first_mut()
+        .expect("first item")
+        .id = wire::selfreg::SelfregEventId(44);
+    let mut history = response.history.clone();
+    history.events.extend(update.history.events.clone());
+    history.version = update.version;
+    history.history_complete = false;
+    let mut policy_history = response.policy_history.clone();
+    policy_history
+        .events
+        .extend(update.policy_history.events.clone());
+    policy_history.version = update.version;
+    screen.apply_selfreg_page(
+        update,
+        Some(wire::selfreg::SelfregEventId(1)),
+        Some(wire::selfreg::SelfregEventId(2)),
+    );
+    assert_eq!(screen.selfreg.history.as_ref(), Some(&history));
+    assert_eq!(
+        screen.selfreg_view.policies.history.as_ref(),
+        Some(&policy_history)
+    );
+}
+
+#[test]
+fn page_older_than_subscription_requests_reload_without_applying() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../quartz-protocol/tests/fixtures/selfreg-page.json"
+    ))
+    .expect("page fixture");
+    let response: wire::selfreg::SelfregPageResponse =
+        serde_json::from_value(fixture.get("response").expect("response").clone())
+            .expect("page response");
+    let mut shell = enabled();
+    let screen = &mut shell.selfreg_screen;
+    screen.selfreg.snapshot.as_mut().expect("snapshot").version =
+        wire::selfreg::SelfregVersion(response.version.0 + 1);
+    screen.apply_selfreg_page(response, None, None);
+    assert!(screen.selfreg_view.reload_pending);
+    assert!(screen.selfreg.chains.is_empty());
+    assert!(screen.selfreg.history.is_none());
+}
+
+#[tokio::test]
+async fn page_loader_continues_both_histories_without_changing_snapshot_version() {
+    fn history(
+        events: &[wire::selfreg::SelfregEventRecord],
+        next: Option<wire::selfreg::SelfregEventId>,
+        version: u64,
+        complete: bool,
+    ) -> wire::selfreg::SelfregHistoryResponse {
+        wire::selfreg::SelfregHistoryResponse {
+            events: events.to_vec(),
+            next,
+            version: wire::selfreg::SelfregVersion(version),
+            history_complete: complete,
+        }
+    }
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../quartz-protocol/tests/fixtures/selfreg-page.json"
+    ))
+    .expect("page fixture");
+    let mut page: wire::selfreg::SelfregPageResponse =
+        serde_json::from_value(fixture.get("response").expect("response").clone())
+            .expect("page response");
+    page.version = wire::selfreg::SelfregVersion(500);
+    for version in [
+        &mut page.chains.version,
+        &mut page.tree.version,
+        &mut page.library.version,
+        &mut page.review.version,
+    ] {
+        *version = page.version;
+    }
+    let focus: Vec<_> = (1..=205)
+        .map(|n| {
+            let mut event = page.history.events.first().expect("first item").clone();
+            event.id = wire::selfreg::SelfregEventId(n * 2 - 1);
+            event
+                .payload
+                .data
+                .as_object_mut()
+                .expect("event payload object")
+                .insert("padding".to_owned(), serde_json::json!("x".repeat(4096)));
+            event
+        })
+        .collect();
+    let policies: Vec<_> = (1..=203)
+        .map(|n| {
+            let mut event = page
+                .policy_history
+                .events
+                .first()
+                .expect("first item")
+                .clone();
+            event.id = wire::selfreg::SelfregEventId(n * 2);
+            event
+                .payload
+                .data
+                .as_object_mut()
+                .expect("event payload object")
+                .insert("padding".to_owned(), serde_json::json!("x".repeat(4096)));
+            event
+        })
+        .collect();
+    page.history = history(
+        focus.get(..50).expect("history page range"),
+        Some(focus.get(49).expect("item 49").id),
+        500,
+        true,
+    );
+    page.policy_history = history(
+        policies.get(..50).expect("history page range"),
+        Some(policies.get(49).expect("item 49").id),
+        500,
+        false,
+    );
+    let focus_second = history(
+        focus.get(50..150).expect("history page range"),
+        Some(focus.get(149).expect("item 149").id),
+        501,
+        true,
+    );
+    let focus_third = history(
+        focus.get(150..).expect("history page range"),
+        None,
+        502,
+        false,
+    );
+    let policy_second = history(
+        policies.get(50..150).expect("history page range"),
+        Some(policies.get(149).expect("item 149").id),
+        503,
+        true,
+    );
+    let policy_third = history(
+        policies.get(150..).expect("history page range"),
+        None,
+        504,
+        true,
+    );
+    let day = page.review.logical_day.clone();
+    let responses = vec![
+        (
+            wire::Op::SelfregPage,
+            serde_json::json!({"logical_day":day,"after":null,"policy_after":null}),
+            serde_json::to_value(&page).expect("page"),
+        ),
+        (
+            wire::Op::FocusHistory,
+            serde_json::json!({"object":null,"after":focus.get(49).expect("item 49").id,"limit":null}),
+            serde_json::to_value(focus_second).expect("focus second"),
+        ),
+        (
+            wire::Op::FocusHistory,
+            serde_json::json!({"object":null,"after":focus.get(149).expect("item 149").id,"limit":null}),
+            serde_json::to_value(focus_third).expect("focus third"),
+        ),
+        (
+            wire::Op::PolicyHistory,
+            serde_json::json!({"object":null,"after":policies.get(49).expect("item 49").id,"limit":null}),
+            serde_json::to_value(policy_second).expect("policy second"),
+        ),
+        (
+            wire::Op::PolicyHistory,
+            serde_json::json!({"object":null,"after":policies.get(149).expect("item 149").id,"limit":null}),
+            serde_json::to_value(policy_third).expect("policy third"),
+        ),
+    ];
+    for (_, _, body) in &responses {
+        let response = wire::Envelope::Response(wire::Response {
+            id: Some(wire::RequestId(u64::MAX)),
+            outcome: wire::ResponseOutcome::Ok { body: body.clone() },
+        });
+        wire::encode_json(&response).expect("each response fits a frame");
+    }
+    let (link, requests) = Link::scripted_selfreg_for_test(responses);
+    let actual = load_page(&link, day, None, None)
+        .await
+        .expect("page with newer history versions");
+    drop(link);
+    requests.await.expect("request script");
+    page.history.events = focus;
+    page.history.next = None;
+    page.history.history_complete = false;
+    page.policy_history.events = policies;
+    page.policy_history.next = None;
+    assert!(serde_json::to_vec(&actual).expect("assembled page").len() > wire::MAX_FRAME_LEN);
+    assert_eq!(actual, page);
+}
+
+#[tokio::test]
+async fn page_loader_stops_when_neither_history_has_a_cursor() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../quartz-protocol/tests/fixtures/selfreg-page.json"
+    ))
+    .expect("page fixture");
+    let mut page: wire::selfreg::SelfregPageResponse =
+        serde_json::from_value(fixture.get("response").expect("response").clone())
+            .expect("page response");
+    page.history.events.clear();
+    page.history.next = None;
+    page.policy_history.events.clear();
+    page.policy_history.next = None;
+    let day = page.review.logical_day.clone();
+    let after = Some(wire::selfreg::SelfregEventId(7));
+    let policy_after = Some(wire::selfreg::SelfregEventId(9));
+    let (link, requests) = Link::scripted_selfreg_for_test(vec![(
+        wire::Op::SelfregPage,
+        serde_json::json!({"logical_day":day,"after":after,"policy_after":policy_after}),
+        serde_json::to_value(&page).expect("page"),
+    )]);
+    let actual = load_page(&link, day, after, policy_after)
+        .await
+        .expect("single response");
+    drop(link);
+    requests.await.expect("request script");
+    assert_eq!(actual, page);
+}
+
+#[tokio::test]
+async fn page_loader_resumes_an_empty_initial_history_page() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../quartz-protocol/tests/fixtures/selfreg-page.json"
+    ))
+    .expect("page fixture");
+    let mut page: wire::selfreg::SelfregPageResponse =
+        serde_json::from_value(fixture.get("response").expect("response").clone())
+            .expect("page response");
+    let mut history = page.history.clone();
+    history.next = None;
+    history.version.0 += 1;
+    page.history.events.clear();
+    page.history.next = Some(wire::selfreg::SelfregEventId(0));
+    page.policy_history.next = None;
+    let day = page.review.logical_day.clone();
+    let (link, requests) = Link::scripted_selfreg_for_test(vec![
+        (
+            wire::Op::SelfregPage,
+            serde_json::json!({"logical_day":day,"after":null,"policy_after":null}),
+            serde_json::to_value(&page).expect("page"),
+        ),
+        (
+            wire::Op::FocusHistory,
+            serde_json::json!({"object":null,"after":0,"limit":null}),
+            serde_json::to_value(&history).expect("history"),
+        ),
+    ]);
+    let actual = load_page(&link, day, None, None)
+        .await
+        .expect("deferred history");
+    drop(link);
+    requests.await.expect("request script");
+    page.history.events = history.events;
+    page.history.next = None;
+    assert_eq!(actual, page);
+}

@@ -1,6 +1,7 @@
 use quartz_domain::selfreg::common;
 pub(crate) mod evidence;
 pub mod focus;
+mod page;
 pub mod policy;
 pub mod signal;
 pub mod view;
@@ -102,112 +103,12 @@ fn execute_read(
         ReadRequest::Sources(request) => crate::selfreg_external::list_sources(store, &request)
             .map_err(|e| e.protocol_error())
             .map(ReadResponse::Sources),
-        ReadRequest::Library(request) => {
-            let mut policies = snapshot
-                .rsip
-                .library()
-                .into_iter()
-                .map(|policy| view::policy(&snapshot.rsip, policy))
-                .collect::<Result<Vec<_>, _>>()?;
-            policies.retain(|p| {
-                view::include(request.archived, p.archived)
-                    && request
-                        .after
-                        .as_ref()
-                        .is_none_or(|after| p.definition.id > *after)
-            });
-            let next = if policies.len() > view::limit(request.limit) {
-                policies.truncate(view::limit(request.limit));
-                policies.last().map(|p| p.definition.id.clone())
-            } else {
-                None
-            };
-            Ok(ReadResponse::Library(
-                wire::selfreg::PolicyLibraryResponse {
-                    policies,
-                    next,
-                    version,
-                },
-            ))
-        }
-        ReadRequest::Tree(_) => Ok(ReadResponse::Tree(wire::selfreg::PolicyTreeResponse {
-            nodes: snapshot
-                .rsip
-                .tree()
-                .into_iter()
-                .map(|row| {
-                    Ok(wire::selfreg::PolicyTreeRow {
-                        policy: view::policy(&snapshot.rsip, row.policy)?,
-                        depth: row.depth.try_into().map_err(internal)?,
-                    })
-                })
-                .collect::<Result<_, wire::ProtocolError>>()?,
-            lit_today: snapshot
-                .rsip
-                .lit_today(&common::Context {
-                    at: context.at,
-                    logical_day: view::rsip_day(&context.logical_day),
-                })
-                .map_err(bad)?,
-            logical_day: view::day(&context.logical_day)?,
-            version,
-        })),
-        ReadRequest::Review(request) => {
-            let day = view::parse_day(request.logical_day)?;
-            let mut policies: Vec<wire::selfreg::PolicyReviewEntry> = snapshot
-                .rsip
-                .settlements_on(&day)
-                .map_err(bad)?
-                .into_iter()
-                .map(|entry| {
-                    Ok(wire::selfreg::PolicyReviewEntry {
-                        strength_reset: snapshot
-                            .rsip
-                            .strength_reset_on(&entry.policy.definition.id, &day.date),
-                        policy: view::policy(&snapshot.rsip, entry.policy)?,
-                        result: if !snapshot.operable(&entry.policy.definition.id) {
-                            wire::selfreg::PolicyCheckResult::Unknown
-                        } else {
-                            view::result(entry.result)
-                        },
-                        suggestions: snapshot
-                            .rsip
-                            .suggestions(&entry.policy.definition.id, &day)
-                            .map_err(bad)?
-                            .into_iter()
-                            .map(|suggestion| view::suggestion(entry.policy, suggestion))
-                            .collect::<Result<_, wire::ProtocolError>>()?,
-                    })
-                })
-                .collect::<Result<_, wire::ProtocolError>>()?;
-            for policy in snapshot
-                .rsip
-                .policies()
-                .values()
-                .filter(|p| snapshot.incomplete.contains(&p.definition.id))
-            {
-                if !policies.iter().any(|entry| {
-                    entry.policy.definition.id.to_string() == policy.definition.id.as_str()
-                }) {
-                    policies.push(wire::selfreg::PolicyReviewEntry {
-                        strength_reset: false,
-                        policy: view::policy(&snapshot.rsip, policy)?,
-                        result: wire::selfreg::PolicyCheckResult::Unknown,
-                        suggestions: Vec::new(),
-                    });
-                }
-            }
-            Ok(ReadResponse::Review(wire::selfreg::PolicyReviewResponse {
-                logical_day: view::policy_day(&day)?,
-                policies,
-                version,
-                history_complete: snapshot
-                    .rsip
-                    .policies()
-                    .keys()
-                    .all(|id| !snapshot.incomplete.contains(id)),
-            }))
-        }
+        ReadRequest::Library(request) => library(&snapshot, request).map(ReadResponse::Library),
+        ReadRequest::Tree(_) => tree(&snapshot, context).map(ReadResponse::Tree),
+        ReadRequest::Review(request) => review(&snapshot, request).map(ReadResponse::Review),
+        ReadRequest::Page(request) => page::read(store, &snapshot, context, request)
+            .map(Box::new)
+            .map(ReadResponse::Page),
         ReadRequest::Evidence(_) => Err(error(wire::ErrorKind::Internal)),
         ReadRequest::Preview(_) => Err(error(wire::ErrorKind::BadRequest)),
         ReadRequest::Snapshot(_) => Err(error(wire::ErrorKind::Internal)),
@@ -241,5 +142,124 @@ pub fn receipt(
         state_version: wire::selfreg::SelfregVersion(
             receipt.state_version.try_into().map_err(internal)?,
         ),
+    })
+}
+
+fn library(
+    snapshot: &Snapshot,
+    request: wire::selfreg::PolicyLibraryRequest,
+) -> Result<wire::selfreg::PolicyLibraryResponse, wire::ProtocolError> {
+    let mut policies = snapshot
+        .rsip
+        .library()
+        .into_iter()
+        .map(|policy| view::policy(&snapshot.rsip, policy))
+        .collect::<Result<Vec<_>, _>>()?;
+    policies.retain(|p| {
+        view::include(request.archived, p.archived)
+            && request
+                .after
+                .as_ref()
+                .is_none_or(|after| p.definition.id > *after)
+    });
+    let next = if policies.len() > view::limit(request.limit) {
+        policies.truncate(view::limit(request.limit));
+        policies.last().map(|p| p.definition.id.clone())
+    } else {
+        None
+    };
+    Ok(wire::selfreg::PolicyLibraryResponse {
+        policies,
+        next,
+        version: view::version(snapshot)?,
+    })
+}
+
+fn tree(
+    snapshot: &Snapshot,
+    context: &common::Context,
+) -> Result<wire::selfreg::PolicyTreeResponse, wire::ProtocolError> {
+    Ok(wire::selfreg::PolicyTreeResponse {
+        nodes: snapshot
+            .rsip
+            .tree()
+            .into_iter()
+            .map(|row| {
+                Ok(wire::selfreg::PolicyTreeRow {
+                    policy: view::policy(&snapshot.rsip, row.policy)?,
+                    depth: row.depth.try_into().map_err(internal)?,
+                })
+            })
+            .collect::<Result<_, wire::ProtocolError>>()?,
+        lit_today: snapshot
+            .rsip
+            .lit_today(&common::Context {
+                at: context.at,
+                logical_day: view::rsip_day(&context.logical_day),
+            })
+            .map_err(bad)?,
+        logical_day: view::day(&context.logical_day)?,
+        version: view::version(snapshot)?,
+    })
+}
+
+fn review(
+    snapshot: &Snapshot,
+    request: wire::selfreg::PolicyReviewRequest,
+) -> Result<wire::selfreg::PolicyReviewResponse, wire::ProtocolError> {
+    let day = view::parse_day(request.logical_day)?;
+    let mut policies: Vec<wire::selfreg::PolicyReviewEntry> = snapshot
+        .rsip
+        .settlements_on(&day)
+        .map_err(bad)?
+        .into_iter()
+        .map(|entry| {
+            Ok(wire::selfreg::PolicyReviewEntry {
+                strength_reset: snapshot
+                    .rsip
+                    .strength_reset_on(&entry.policy.definition.id, &day.date),
+                policy: view::policy(&snapshot.rsip, entry.policy)?,
+                result: if !snapshot.operable(&entry.policy.definition.id) {
+                    wire::selfreg::PolicyCheckResult::Unknown
+                } else {
+                    view::result(entry.result)
+                },
+                suggestions: snapshot
+                    .rsip
+                    .suggestions(&entry.policy.definition.id, &day)
+                    .map_err(bad)?
+                    .into_iter()
+                    .map(|suggestion| view::suggestion(entry.policy, suggestion))
+                    .collect::<Result<_, wire::ProtocolError>>()?,
+            })
+        })
+        .collect::<Result<_, wire::ProtocolError>>()?;
+    for policy in snapshot
+        .rsip
+        .policies()
+        .values()
+        .filter(|p| snapshot.incomplete.contains(&p.definition.id))
+    {
+        if !policies
+            .iter()
+            .any(|entry| entry.policy.definition.id.to_string() == policy.definition.id.as_str())
+        {
+            policies.push(wire::selfreg::PolicyReviewEntry {
+                strength_reset: false,
+                policy: view::policy(&snapshot.rsip, policy)?,
+                result: wire::selfreg::PolicyCheckResult::Unknown,
+                suggestions: Vec::new(),
+            });
+        }
+    }
+    Ok(wire::selfreg::PolicyReviewResponse {
+        logical_day: view::policy_day(&day)?,
+        policies,
+        version: view::version(snapshot)?,
+        history_complete: snapshot
+            .rsip
+            .policies()
+            .keys()
+            .all(|id| !snapshot.incomplete.contains(id)),
     })
 }

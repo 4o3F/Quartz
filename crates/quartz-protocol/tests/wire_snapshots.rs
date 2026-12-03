@@ -525,6 +525,63 @@ fn history_payload_request_uuid_reads_ctdp_and_rsip_event_metadata() {
 }
 
 #[test]
+fn selfreg_page_wire_snapshot_reuses_existing_response_parts() {
+    use quartz_protocol::{Op, client_request::CoreRequest};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/selfreg-page.json")).expect("page fixture");
+    snapshot::<Request>(fixture.get("request").expect("request"));
+    snapshot::<selfreg::SelfregPageRequest>(
+        fixture
+            .get("request")
+            .expect("request")
+            .get("body")
+            .expect("body"),
+    );
+    snapshot::<selfreg::SelfregPageResponse>(fixture.get("response").expect("response"));
+    assert_eq!(selfreg::SelfregPageRequest::OP, Op::SelfregPage);
+    let mut body = fixture
+        .get("request")
+        .expect("request")
+        .get("body")
+        .expect("body")
+        .clone();
+    body.as_object_mut()
+        .expect("object")
+        .insert("extra".to_owned(), Value::Bool(true));
+    assert!(serde_json::from_value::<selfreg::SelfregPageRequest>(body).is_err());
+    let mut body = fixture
+        .get("request")
+        .expect("request")
+        .get("body")
+        .expect("body")
+        .clone();
+    body.pointer_mut("/logical_day")
+        .expect("nested object")
+        .as_object_mut()
+        .expect("object")
+        .insert("extra".to_owned(), Value::Bool(true));
+    assert!(serde_json::from_value::<selfreg::SelfregPageRequest>(body).is_err());
+    let mut response = fixture.get("response").expect("response").clone();
+    response
+        .as_object_mut()
+        .expect("object")
+        .insert("extra".to_owned(), Value::Bool(true));
+    response
+        .pointer_mut("/chains")
+        .expect("nested object")
+        .as_object_mut()
+        .expect("object")
+        .insert("extra".to_owned(), Value::Bool(true));
+    assert_eq!(
+        serde_json::from_value::<selfreg::SelfregPageResponse>(response).expect("future fields"),
+        serde_json::from_value::<selfreg::SelfregPageResponse>(
+            fixture.get("response").expect("response").clone()
+        )
+        .expect("response")
+    );
+}
+
+#[test]
 fn ui_open_abandon_confirmation_route_round_trips() {
     let review = SelfregOpenReview::Abandon {
         object: "20000000-0000-0000-0000-000000000001"

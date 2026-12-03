@@ -5,6 +5,7 @@
 mod common;
 mod event;
 mod focus;
+mod page;
 mod policy;
 mod signal;
 
@@ -38,6 +39,7 @@ pub use focus::{
     InvalidSelfregText, PrecedentCaps, PrecedentChoice, PrecedentEntitySummary,
     PrecedentMachineRule, PrecedentScope, PrecedentText,
 };
+pub use page::{SelfregPageRequest, SelfregPageResponse};
 pub use policy::{
     PolicyArchiveRequest, PolicyCheckEvidence, PolicyCheckResult, PolicyCreateRequest,
     PolicyDefinition, PolicyDefinitionView, PolicyEvaluateRequest, PolicyEvaluateResponse,

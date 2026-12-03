@@ -466,7 +466,8 @@ impl ConnectionSession {
                         Action::BrowserHostsStatus { id }
                     }
                     Op::Hello => Action::error(Some(id), ErrorKind::BadRequest),
-                    Op::FocusChains
+                    Op::SelfregPage
+                    | Op::FocusChains
                     | Op::FocusEvidence
                     | Op::FocusGet
                     | Op::FocusHistory
@@ -570,6 +571,56 @@ mod tests {
         ConnectionSession {
             state: State::Ready(role),
             allowed: AllowedRoles::Quartz,
+        }
+    }
+    #[test]
+    fn selfreg_page_dispatches_to_reads_for_ui_and_cli() {
+        let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("page".into()));
+        let status = status.subscribe();
+        let body = serde_json::json!({
+            "logical_day":{"date":"2026-11-28","start_utc_ms":0,"end_utc_ms":86400000},
+            "after":4,"policy_after":9,
+        });
+        for role in [
+            ReadyRole::Ui {
+                state: UiState::Visible,
+            },
+            ReadyRole::Cli,
+        ] {
+            let action = ready(role).receive(
+                request(18, Op::SelfregPage, body.clone()),
+                &status.borrow().status,
+            );
+            let Action::Selfreg {
+                id,
+                request: super::super::selfreg::ReadRequest::Page(page),
+            } = action
+            else {
+                panic!("self-regulation page read")
+            };
+            assert_eq!(id, RequestId(18));
+            assert_eq!(
+                page.after,
+                Some(quartz_protocol::selfreg::SelfregEventId(4))
+            );
+            assert_eq!(
+                page.policy_after,
+                Some(quartz_protocol::selfreg::SelfregEventId(9))
+            );
+        }
+        for role in [ReadyRole::Browser, ReadyRole::External] {
+            assert_eq!(
+                ready(role)
+                    .receive(
+                        request(18, Op::SelfregPage, body.clone()),
+                        &status.borrow().status
+                    )
+                    .reply()
+                    .outcome,
+                ResponseOutcome::Err {
+                    error: ProtocolError::new(ErrorKind::Forbidden)
+                }
+            );
         }
     }
     #[test]

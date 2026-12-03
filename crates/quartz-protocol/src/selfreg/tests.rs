@@ -55,6 +55,11 @@ fn every_new_operation_has_a_typed_round_trip_request_and_response_binding() {
             tested.insert(Op::$op);
         }};
     }
+    request!(
+        SelfregPageRequest,
+        SelfregPage,
+        json!({"logical_day":day(),"after":1,"policy_after":2})
+    );
     request!(FocusChainsRequest, FocusChains, json!({}));
     request!(FocusGetRequest, FocusGet, json!({"object":ID}));
     request!(
@@ -70,7 +75,9 @@ fn every_new_operation_has_a_typed_round_trip_request_and_response_binding() {
     request!(
         FocusSaveChainRequest,
         FocusSaveChain,
-        write(json!({"chain":chain()["definition"], "booking":null, "archive_booking":null}))
+        write(
+            json!({"chain":chain().get("definition").expect("definition"), "booking":null, "archive_booking":null})
+        )
     );
     request!(
         FocusCreateRequest,
@@ -249,7 +256,8 @@ fn every_new_operation_has_a_typed_round_trip_request_and_response_binding() {
         .filter(|op| {
             matches!(
                 op.family(),
-                crate::OpFamily::Focus
+                crate::OpFamily::Selfreg
+                    | crate::OpFamily::Focus
                     | crate::OpFamily::Policy
                     | crate::OpFamily::Signal
                     | crate::OpFamily::SignalSources
@@ -265,6 +273,7 @@ fn every_new_operation_has_a_typed_round_trip_request_and_response_binding() {
 fn roles_cover_each_selfreg_prefix_and_sources_never_authorize_external() {
     for role in [Role::Ui, Role::Cli, Role::External, Role::Browser] {
         for (op, ui, cli, external) in [
+            (Op::SelfregPage, true, true, false),
             (Op::FocusGet, true, true, false),
             (Op::FocusStart, true, true, false),
             (Op::FocusJudgeFail, true, true, false),
@@ -301,7 +310,12 @@ fn roles_cover_each_selfreg_prefix_and_sources_never_authorize_external() {
 #[test]
 fn signed_body_keeps_every_byte_and_debug_output_redacts_credentials() {
     let input = signed();
-    let expected = input["body"].as_str().expect("text").to_owned();
+    let expected = input
+        .get("body")
+        .expect("body")
+        .as_str()
+        .expect("text")
+        .to_owned();
     let request = round_trip::<SignalStartRequest>(input);
     assert_eq!(request.0.body.as_bytes(), expected.as_bytes());
     assert!(!format!("{request:?}").contains(&expected));
@@ -336,16 +350,42 @@ fn external_signal_kinds_exclude_adjudication_and_evidence_excludes_titles() {
         let mut value = json!({"kind":kind,"source_id":ID,"request_uuid":ID,"expected_version":0,"object":ID,"at":1,"evidence":{"kind":"present"}});
         match kind {
             "immediate" => {
-                value["generation"] = json!(0);
-                value["stage"] = json!(0);
+                value
+                    .as_object_mut()
+                    .expect("object")
+                    .insert("generation".to_owned(), json!(0));
+                value
+                    .as_object_mut()
+                    .expect("object")
+                    .insert("stage".to_owned(), json!(0));
             }
-            "report" => value["target"] = target(),
-            "policy_evidence" => value["suggestion"] = json!("unsatisfied"),
-            "heartbeat" => value["object"] = Value::Null,
+            "report" => {
+                value
+                    .as_object_mut()
+                    .expect("signal object")
+                    .insert("target".to_owned(), target());
+            }
+            "policy_evidence" => {
+                value
+                    .as_object_mut()
+                    .expect("signal object")
+                    .insert("suggestion".to_owned(), json!("unsatisfied"));
+            }
+            "heartbeat" => {
+                value
+                    .as_object_mut()
+                    .expect("signal object")
+                    .insert("object".to_owned(), Value::Null);
+            }
             _ => {}
         }
         round_trip::<ExternalSignal>(value.clone());
-        value["evidence"]["title"] = json!("not allowed");
+        value
+            .pointer_mut("/evidence")
+            .expect("nested object")
+            .as_object_mut()
+            .expect("object")
+            .insert("title".to_owned(), json!("not allowed"));
         assert!(serde_json::from_value::<ExternalSignal>(value).is_err());
     }
     for kind in ["judge_fail", "judge_allow", "complete", "extinguish"] {
@@ -371,10 +411,18 @@ fn additive(value: &mut Value) {
 #[test]
 fn requests_are_strict_and_response_views_accept_nested_additive_fields() {
     let mut request = write(json!({"definition":chain()}));
-    request["future_field"] = json!(true);
+    request
+        .as_object_mut()
+        .expect("object")
+        .insert("future_field".to_owned(), json!(true));
     assert!(serde_json::from_value::<FocusCreateRequest>(request).is_err());
     let mut request = write(json!({"definition":chain()}));
-    request["definition"]["definition"]["future_field"] = json!(true);
+    request
+        .pointer_mut("/definition/definition")
+        .expect("nested object")
+        .as_object_mut()
+        .expect("object")
+        .insert("future_field".to_owned(), json!(true));
     assert!(serde_json::from_value::<FocusCreateRequest>(request).is_err());
     for text in ["", "  ", "\n\t"] {
         assert!(serde_json::from_value::<PrecedentText>(json!(text)).is_err());
@@ -416,7 +464,7 @@ fn new_error_codes_round_trip_without_disclosing_source_state() {
     ] {
         let code = kind.code();
         let value = serde_json::to_value(&kind).expect("error");
-        assert_eq!(value["code"], code);
+        assert_eq!(value.get("code").expect("code"), code);
         round_trip::<ErrorKind>(value);
     }
     assert_eq!(
@@ -446,9 +494,18 @@ fn policy_settlement_defaults_preserve_old_requests_and_early_extinguish_round_t
     assert_eq!(request.unmet_action, PolicyUnmetAction::Keep);
     assert!(request.preview_token.is_none());
     let mut early = value;
-    early["timing"] = json!("manual_early");
-    early["unmet_action"] = json!("extinguish");
-    early["preview_token"] = json!("preview");
+    early
+        .as_object_mut()
+        .expect("object")
+        .insert("timing".to_owned(), json!("manual_early"));
+    early
+        .as_object_mut()
+        .expect("object")
+        .insert("unmet_action".to_owned(), json!("extinguish"));
+    early
+        .as_object_mut()
+        .expect("object")
+        .insert("preview_token".to_owned(), json!("preview"));
     let request = round_trip::<PolicySettleRequest>(early.clone());
     assert_eq!(request.timing, PolicySettlementTiming::ManualEarly);
     assert_eq!(request.unmet_action, PolicyUnmetAction::Extinguish);
@@ -465,7 +522,7 @@ fn pending_event_summary_is_optional_and_round_trips() {
     let pending = round_trip::<FocusPendingSuspect>(old.clone());
     assert!(pending.summary.is_none());
     let mut value = old;
-    value["summary"] = json!({"task_elapsed_minute":31,"trigger":{"kind":"domain","host":"bilibili.com"},"observed_ms":135000,"grace_ms":15000});
+    value.as_object_mut().expect("object").insert("summary".to_owned(), json!({"task_elapsed_minute":31,"trigger":{"kind":"domain","host":"bilibili.com"},"observed_ms":135000,"grace_ms":15000}));
     let pending = round_trip::<FocusPendingSuspect>(value);
     let summary = pending.summary.expect("summary");
     assert_eq!(summary.task_elapsed_minute, Some(31));

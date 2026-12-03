@@ -43,6 +43,8 @@ pub enum OpFamily {
     Browser,
     /// The `browser_hosts` operation family.
     BrowserHosts,
+    /// The self-regulation page read family.
+    Selfreg,
     Focus,
     Policy,
     Signal,
@@ -150,6 +152,8 @@ pub enum Op {
     BrowserState,
     /// The `browser_hosts.status` request.
     BrowserHostsStatus,
+    /// Reads page state and first history pages from one committed state.
+    SelfregPage,
     FocusChains,
     FocusGet,
     FocusEvidence,
@@ -250,6 +254,7 @@ const OPERATIONS: [(Op, &str, OpFamily, &[Role]); Op::Unknown as usize + 1] = [
     (Op::DataDeleteSubject, "data.delete_subject", OpFamily::Data, &[]),
     (Op::BrowserState, "browser.state", OpFamily::Browser, &[]),
     (Op::BrowserHostsStatus, "browser_hosts.status", OpFamily::BrowserHosts, &[]),
+    (Op::SelfregPage, "selfreg.page", OpFamily::Selfreg, &[Role::Cli]),
     (Op::FocusChains, "focus.chains", OpFamily::Focus, &[Role::Cli]),
     (Op::FocusGet, "focus.get", OpFamily::Focus, &[Role::Cli]),
     (Op::FocusEvidence, "focus.evidence", OpFamily::Focus, &[Role::Cli]),
@@ -299,24 +304,31 @@ const OPERATIONS: [(Op, &str, OpFamily, &[Role]); Op::Unknown as usize + 1] = [
 ];
 
 impl Op {
+    const fn entry(self) -> (Self, &'static str, OpFamily, &'static [Role]) {
+        match OPERATIONS.split_at_checked(self as usize) {
+            Some((_, [entry, ..])) => *entry,
+            _ => (Self::Unknown, "", OpFamily::Unknown, &[]),
+        }
+    }
+
     /// Returns the wire name, or `None` for an unrecognized operation.
     #[must_use]
     pub const fn name(self) -> Option<&'static str> {
         if matches!(self, Self::Unknown) {
             None
         } else {
-            Some(OPERATIONS[self as usize].1)
+            Some(self.entry().1)
         }
     }
 
     /// Returns the prefix family used for authorization.
     #[must_use]
     pub const fn family(self) -> OpFamily {
-        OPERATIONS[self as usize].2
+        self.entry().2
     }
 
     pub(crate) fn additional_roles(self) -> &'static [Role] {
-        OPERATIONS[self as usize].3
+        self.entry().3
     }
 
     pub const fn signal_path(self) -> Option<&'static str> {

@@ -96,6 +96,9 @@ impl PendingReply {
                     .unwrap_or_else(|_| Err(ProtocolError::new(ErrorKind::Internal)))
                 {
                     Ok(body) => match body {
+                        ReadResponse::Page(body) => {
+                            Action::respond::<wire::SelfregPageRequest>(id, *body)
+                        }
                         ReadResponse::Chains(body) => {
                             Action::respond::<wire::FocusChainsRequest>(id, body)
                         }
@@ -1491,6 +1494,35 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn selfreg_page_typed_reply_preserves_every_section() {
+        use crate::query::selfreg_reads::ReadResponse;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../quartz-protocol/tests/fixtures/selfreg-page.json"
+        ))
+        .expect("page fixture");
+        let body = serde_json::from_value(fixture.get("response").expect("response").clone())
+            .expect("page response");
+        let (reply, received) = oneshot::channel();
+        reply.send(Ok(ReadResponse::Page(body))).expect("reply");
+        let id = quartz_protocol::RequestId(u64::MAX);
+        let actual = PendingReply::Selfreg(received)
+            .receive(id)
+            .await
+            .expect("receive")
+            .expect("response");
+        let expected = quartz_protocol::Response {
+            id: Some(id),
+            outcome: quartz_protocol::ResponseOutcome::Ok {
+                body: fixture.get("response").expect("response").clone(),
+            },
+        };
+        assert_eq!(
+            serde_json::to_vec(&actual).expect("actual bytes"),
+            serde_json::to_vec(&expected).expect("expected bytes")
+        );
+    }
+
+    #[tokio::test]
     async fn selfreg_typed_replies_preserve_wire_bytes() {
         use crate::{core::app::selfreg::calls, query::selfreg_reads::ReadResponse};
         let fixtures: serde_json::Value = serde_json::from_str(include_str!(
@@ -1506,150 +1538,233 @@ pub(crate) mod tests {
             (
                 "focus_chains",
                 PendingReply::Selfreg(received(ReadResponse::Chains(
-                    serde_json::from_value(fixtures["focus_chains"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures.get("focus_chains").expect("focus_chains").clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "focus_get",
                 PendingReply::Selfreg(received(ReadResponse::Get(
-                    serde_json::from_value(fixtures["focus_get"].clone()).expect("typed fixture"),
+                    serde_json::from_value(fixtures.get("focus_get").expect("focus_get").clone())
+                        .expect("typed fixture"),
                 ))),
             ),
             (
                 "focus_get_reservation",
                 PendingReply::Selfreg(received(ReadResponse::Get(
-                    serde_json::from_value(fixtures["focus_get_reservation"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("focus_get_reservation")
+                            .expect("focus_get_reservation")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "policy_library",
                 PendingReply::Selfreg(received(ReadResponse::Library(
-                    serde_json::from_value(fixtures["policy_library"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("policy_library")
+                            .expect("policy_library")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "policy_tree",
                 PendingReply::Selfreg(received(ReadResponse::Tree(
-                    serde_json::from_value(fixtures["policy_tree"].clone()).expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures.get("policy_tree").expect("policy_tree").clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "policy_review",
                 PendingReply::Selfreg(received(ReadResponse::Review(
-                    serde_json::from_value(fixtures["policy_review"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("policy_review")
+                            .expect("policy_review")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "policy_preview_extinguish",
                 PendingReply::Selfreg(received(ReadResponse::Preview(
-                    serde_json::from_value(fixtures["policy_preview_extinguish"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("policy_preview_extinguish")
+                            .expect("policy_preview_extinguish")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "signal_sources_list",
                 PendingReply::Selfreg(received(ReadResponse::Sources(
-                    serde_json::from_value(fixtures["signal_sources_list"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("signal_sources_list")
+                            .expect("signal_sources_list")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "focus_chains_empty",
                 PendingReply::Selfreg(received(ReadResponse::Chains(
-                    serde_json::from_value(fixtures["focus_chains_empty"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("focus_chains_empty")
+                            .expect("focus_chains_empty")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "policy_library_empty",
                 PendingReply::Selfreg(received(ReadResponse::Library(
-                    serde_json::from_value(fixtures["policy_library_empty"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("policy_library_empty")
+                            .expect("policy_library_empty")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "signal_sources_list_empty",
                 PendingReply::Selfreg(received(ReadResponse::Sources(
-                    serde_json::from_value(fixtures["signal_sources_list_empty"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("signal_sources_list_empty")
+                            .expect("signal_sources_list_empty")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "receipt",
                 PendingReply::Focus(received(calls::focus::Response::Receipt(
-                    serde_json::from_value(fixtures["receipt"].clone()).expect("typed fixture"),
+                    serde_json::from_value(fixtures.get("receipt").expect("receipt").clone())
+                        .expect("typed fixture"),
                 ))),
             ),
             (
                 "focus_report",
                 PendingReply::Focus(received(calls::focus::Response::Report(
-                    serde_json::from_value(fixtures["focus_report"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures.get("focus_report").expect("focus_report").clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "receipt",
                 PendingReply::External(received(calls::signal::Response::Receipt(
-                    serde_json::from_value(fixtures["receipt"].clone()).expect("typed fixture"),
+                    serde_json::from_value(fixtures.get("receipt").expect("receipt").clone())
+                        .expect("typed fixture"),
                 ))),
             ),
             (
                 "focus_report",
                 PendingReply::External(received(calls::signal::Response::Report(
-                    serde_json::from_value(fixtures["focus_report"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures.get("focus_report").expect("focus_report").clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "signal_sources_secret",
                 PendingReply::External(received(calls::signal::Response::Secret(
-                    serde_json::from_value(fixtures["signal_sources_secret"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("signal_sources_secret")
+                            .expect("signal_sources_secret")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "signal_sources_secret_replayed",
                 PendingReply::External(received(calls::signal::Response::Secret(
-                    serde_json::from_value(fixtures["signal_sources_secret_replayed"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("signal_sources_secret_replayed")
+                            .expect("signal_sources_secret_replayed")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "signal_sources_update",
                 PendingReply::External(received(calls::signal::Response::Update(
-                    serde_json::from_value(fixtures["signal_sources_update"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("signal_sources_update")
+                            .expect("signal_sources_update")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 ))),
             ),
             (
                 "receipt",
                 PendingReply::Policy(received(
-                    serde_json::from_value(fixtures["receipt"].clone()).expect("typed fixture"),
+                    serde_json::from_value(fixtures.get("receipt").expect("receipt").clone())
+                        .expect("typed fixture"),
                 )),
             ),
             (
                 "policy_evaluate",
                 PendingReply::PolicyEvaluate(received(
-                    serde_json::from_value(fixtures["policy_evaluate"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("policy_evaluate")
+                            .expect("policy_evaluate")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 )),
             ),
             (
                 "policy_evaluate_empty",
                 PendingReply::PolicyEvaluate(received(
-                    serde_json::from_value(fixtures["policy_evaluate_empty"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("policy_evaluate_empty")
+                            .expect("policy_evaluate_empty")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 )),
             ),
             (
                 "focus_preview_allow",
                 PendingReply::FocusPreview(received(
-                    serde_json::from_value(fixtures["focus_preview_allow"].clone())
-                        .expect("typed fixture"),
+                    serde_json::from_value(
+                        fixtures
+                            .get("focus_preview_allow")
+                            .expect("focus_preview_allow")
+                            .clone(),
+                    )
+                    .expect("typed fixture"),
                 )),
             ),
         ];
@@ -1659,7 +1774,7 @@ pub(crate) mod tests {
             let expected = quartz_protocol::Response {
                 id: Some(id),
                 outcome: quartz_protocol::ResponseOutcome::Ok {
-                    body: fixtures[name].clone(),
+                    body: fixtures.get(name).expect("response fixture").clone(),
                 },
             };
             assert_eq!(

@@ -37,6 +37,7 @@ const FAMILY_GRANTS: &[(OpFamily, &[Role])] = &[
     (OpFamily::Data, &[Role::Ui]),
     (OpFamily::Browser, &[Role::Browser]),
     (OpFamily::BrowserHosts, &[Role::Ui]),
+    (OpFamily::Selfreg, &[Role::Ui]),
     (OpFamily::Focus, &[Role::Ui]),
     (OpFamily::Policy, &[Role::Ui]),
     (OpFamily::Signal, &[Role::Ui, Role::External]),
