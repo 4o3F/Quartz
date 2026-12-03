@@ -131,7 +131,10 @@ mod selfreg_wiring {
                 .expect("admit")
                 .blocking_recv()
                 .expect("reply")
-                .and_then(crate::core::app::selfreg::calls::json)
+                .and_then(|response| {
+                    serde_json::to_value(response)
+                        .map_err(crate::core::app::selfreg::calls::internal)
+                })
                 .expect("write")
         };
         call(
@@ -147,14 +150,17 @@ mod selfreg_wiring {
             json!({"request_uuid":uuid(503),"expected_version":2,"target":{"kind":"task","object":object(1),"generation":0,"session_uuid":uuid(502)}}),
         );
         let precedent = json!({"kind":"new","id":object(50),"text":"Allowed","machine_condition":{"id":"allowed","label":"Allowed","mode":"all","when":[{"field":"app.exe_name","op":"equals","value":"code.exe"}]}});
-        let preview=port.preview_focus(serde_json::from_value(json!({"expected_version":3,"suspect":report["suspect"],"precedent":precedent,"scope":"application"})).expect("preview request")).expect("admit preview").blocking_recv().expect("preview reply").expect("preview");
+        let preview=port.preview_focus(serde_json::from_value(json!({"expected_version":3,"suspect":report.get("suspect").expect("suspect field"),"precedent":precedent,"scope":"application"})).expect("preview request")).expect("admit preview").blocking_recv().expect("preview reply").expect("preview");
         let preview = serde_json::to_value(preview).expect("preview JSON");
-        assert_eq!(preview["days"], 30);
+        assert_eq!(preview.get("days").expect("days field"), 30);
         let receipt = call(
             wire::Op::FocusJudgeAllow,
-            json!({"request_uuid":uuid(504),"expected_version":3,"suspect":report["suspect"],"precedent":precedent,"scope":"application","preview_token":preview["token"]}),
+            json!({"request_uuid":uuid(504),"expected_version":3,"suspect":report.get("suspect").expect("suspect field"),"precedent":precedent,"scope":"application","preview_token":preview.get("token").expect("token field")}),
         );
-        assert_eq!(receipt["state_version"], 4);
+        assert_eq!(
+            receipt.get("state_version").expect("state_version field"),
+            4
+        );
         let publication = publication(&runtime);
         assert_eq!(publication.version, 4);
         assert_eq!(publication.pending_count, 0);
@@ -173,7 +179,9 @@ mod selfreg_wiring {
             .expect("admit")
             .blocking_recv()
             .expect("reply")
-            .and_then(crate::core::app::selfreg::calls::json)
+            .and_then(|response| {
+                serde_json::to_value(response).map_err(crate::core::app::selfreg::calls::internal)
+            })
             .expect("write")
         };
         call(
@@ -196,8 +204,10 @@ mod selfreg_wiring {
         let snapshot = serde_json::to_value(snapshot).expect("snapshot JSON");
         let result = port
             .evaluate_policy(
-                serde_json::from_value(json!({"logical_day":snapshot["logical_day"]}))
-                    .expect("evaluate request"),
+                serde_json::from_value(
+                    json!({"logical_day":snapshot.get("logical_day").expect("logical_day field")}),
+                )
+                .expect("evaluate request"),
             )
             .expect("admit evaluation")
             .blocking_recv()
@@ -215,9 +225,12 @@ mod selfreg_wiring {
             .expect("reply")
             .expect("preview");
         let preview = serde_json::to_value(preview).expect("preview JSON");
-        let body = json!({"request_uuid":uuid(603),"expected_version":2,"object":object(10),"preview_token":preview["token"],"confirmation":"confirmed"});
+        let body = json!({"request_uuid":uuid(603),"expected_version":2,"object":object(10),"preview_token":preview.get("token").expect("token field"),"confirmation":"confirmed"});
         let receipt = call(wire::Op::PolicyExtinguish, body.clone());
-        assert_eq!(receipt["state_version"], 3);
+        assert_eq!(
+            receipt.get("state_version").expect("state_version field"),
+            3
+        );
         assert_eq!(publication(&runtime).version, 3);
         assert_eq!(call(wire::Op::PolicyExtinguish, body), receipt);
     }
@@ -239,7 +252,10 @@ mod selfreg_wiring {
                 .expect("admit")
                 .blocking_recv()
                 .expect("reply")
-                .and_then(crate::core::app::selfreg::calls::json)
+                .and_then(|response| {
+                    serde_json::to_value(response)
+                        .map_err(crate::core::app::selfreg::calls::internal)
+                })
         };
         let source = call(wire::Op::SignalSourcesCreate,json!({"request_uuid":uuid(7001),"expected_version":0,"name":"Core test","scopes":{"kinds":["start","heartbeat"],"objects":[object(1)]},"rate":{"max_requests":100,"window_seconds":60}})).expect("source");
         let snapshot = port
@@ -258,22 +274,29 @@ mod selfreg_wiring {
             .utc
             .get()
             .as_millisecond();
-        let payload:wire::selfreg::ExternalSignal=serde_json::from_value(json!({"kind":"start","source_id":source["source"]["id"],"request_uuid":uuid(7002),"expected_version":1,"object":object(1),"at":now,"evidence":{"kind":"present"},"unit_type":"practice"})).expect("payload");
+        let payload:wire::selfreg::ExternalSignal=serde_json::from_value(json!({"kind":"start","source_id":source.pointer("/source/id").expect("/source/id field"),"request_uuid":uuid(7002),"expected_version":1,"object":object(1),"at":now,"evidence":{"kind":"present"},"unit_type":"practice"})).expect("payload");
         let key = crate::selfreg_external::crypto::SecretKey::from_hex(
-            source["secret"].as_str().expect("key"),
+            source
+                .get("secret")
+                .expect("secret field")
+                .as_str()
+                .expect("key"),
         )
         .expect("secret");
         let envelope = crate::commands::signal::sign(wire::Op::SignalStart, &payload, now, &key)
             .expect("signed");
         let receipt = call(wire::Op::SignalStart, json!(envelope)).expect("start");
-        assert_eq!(receipt["state_version"], 2);
+        assert_eq!(
+            receipt.get("state_version").expect("state_version field"),
+            2
+        );
         assert_eq!(publication(&runtime).version, 2);
         assert_eq!(
             call(wire::Op::SignalStart, json!(envelope)).expect("retry"),
             receipt
         );
         send(&runtime, SelfregAction::SetEnabled(Enablement::Disabled)).expect("disable");
-        let heartbeat:wire::selfreg::ExternalSignal=serde_json::from_value(json!({"kind":"heartbeat","source_id":source["source"]["id"],"request_uuid":uuid(7003),"expected_version":2,"at":now,"evidence":{"kind":"present"}})).expect("heartbeat");
+        let heartbeat:wire::selfreg::ExternalSignal=serde_json::from_value(json!({"kind":"heartbeat","source_id":source.pointer("/source/id").expect("/source/id field"),"request_uuid":uuid(7003),"expected_version":2,"at":now,"evidence":{"kind":"present"}})).expect("heartbeat");
         let mut envelope =
             crate::commands::signal::sign(wire::Op::SignalHeartbeat, &heartbeat, now, &key)
                 .expect("signed");
@@ -286,7 +309,7 @@ mod selfreg_wiring {
             call(wire::Op::SignalHeartbeat, json!(envelope)).expect_err("auth first"),
             wire::ProtocolError::new(wire::ErrorKind::SignalRejected)
         );
-        assert_eq!(snapshot["version"], 1);
+        assert_eq!(snapshot.get("version").expect("version field"), 1);
     }
 
     fn hotkey_runtime(chain: Option<quartz_protocol::selfreg::ProtocolObjectId>) -> RuntimeFixture {
@@ -369,7 +392,9 @@ mod selfreg_wiring {
             .expect("read")
             .blocking_recv()
             .expect("reply")
-            .and_then(crate::core::app::selfreg::calls::json)
+            .and_then(|response| {
+                serde_json::to_value(response).map_err(crate::core::app::selfreg::calls::internal)
+            })
             .expect("snapshot")
     }
     #[test]
@@ -419,7 +444,10 @@ mod selfreg_wiring {
         let failed = publication(&runtime);
         assert_eq!(failed.pending_count, 0);
         assert_eq!(failed.reset_notices.len(), 1);
-        assert_eq!(failed.reset_notices[0].generation, 1);
+        assert_eq!(
+            failed.reset_notices.first().expect("first item").generation,
+            1
+        );
         assert_eq!(
             failed
                 .snapshot
@@ -441,7 +469,12 @@ mod selfreg_wiring {
             .expect("accepted");
         assert_eq!(count(&runtime.directory, "protocol_events"), events);
         assert_eq!(count(&runtime.directory, "protocol_requests"), requests);
-        assert_eq!(toast_snapshot(&runtime)["toast_feedback"], "handled");
+        assert_eq!(
+            toast_snapshot(&runtime)
+                .get("toast_feedback")
+                .expect("toast_feedback field"),
+            "handled"
+        );
         let history = runtime
             .workers
             .selfreg
@@ -481,7 +514,12 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("ignored");
-        assert_eq!(toast_snapshot(&runtime)["toast_feedback"], "expired");
+        assert_eq!(
+            toast_snapshot(&runtime)
+                .get("toast_feedback")
+                .expect("toast_feedback field"),
+            "expired"
+        );
         send(
             &runtime,
             command(9003, 3, ctdp::UserAction::CreateChain(definition(2))),
@@ -496,7 +534,12 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("ignored");
-        assert_eq!(toast_snapshot(&runtime)["pending_count"], 1);
+        assert_eq!(
+            toast_snapshot(&runtime)
+                .get("pending_count")
+                .expect("pending_count field"),
+            1
+        );
         assert_eq!(count(&runtime.directory, "protocol_events"), events);
         send(&runtime, SelfregAction::SetEnabled(Enablement::Disabled)).expect("disable");
         runtime
@@ -508,7 +551,12 @@ mod selfreg_wiring {
             .expect("reply")
             .expect("ignored");
         assert_eq!(count(&runtime.directory, "protocol_events"), events);
-        assert_eq!(toast_snapshot(&runtime)["enabled"], false);
+        assert_eq!(
+            toast_snapshot(&runtime)
+                .get("enabled")
+                .expect("enabled field"),
+            false
+        );
     }
     #[test]
     fn hotkey_settings_updates_refresh_the_main_thread_configuration() {
@@ -757,7 +805,7 @@ mod selfreg_wiring {
             panic!("snapshot response")
         };
         assert!(matches!(
-            snapshot.hotkey_status[0].result,
+            snapshot.hotkey_status.first().expect("first item").result,
             quartz_protocol::settings::HotkeyRegistrationResult::Failed { code: 1409 }
         ));
     }
@@ -1123,7 +1171,11 @@ mod selfreg_wiring {
     #[test]
     fn overdue_reservation_is_processed_at_startup_and_not_repeated_after_restart() {
         let mut reservation = ctdp::ReservationDefinition::new(object(2), object(1));
-        reservation.stages[0].within = Some(Duration::from_millis(10));
+        reservation
+            .stages
+            .first_mut()
+            .expect("reservation stage")
+            .within = Some(Duration::from_millis(10));
         let directory = seed_deadlines(vec![
             user(101, ctdp::UserAction::CreateChain(definition(1))),
             user(102, ctdp::UserAction::CreateReservation(reservation)),
@@ -1188,7 +1240,12 @@ mod selfreg_wiring {
                 let snapshot = latest.snapshot.expect("snapshot");
                 assert_eq!(snapshot.ctdp.nodes(&object(1)).expect("nodes"), 0);
                 assert!(matches!(
-                    snapshot.ctdp.chains()[&object(1)].phase,
+                    snapshot
+                        .ctdp
+                        .chains()
+                        .get(&object(1))
+                        .expect("indexed item")
+                        .phase,
                     ctdp::ChainPhase::Running(_)
                 ));
                 break;
@@ -2005,8 +2062,14 @@ fn io_write_replies_publish_committed_versions_and_rollback_keeps_versions() {
             "versions must be published before success reply"
         );
         assert_ne!(
-            versions.updates.borrow().days[&date].versions,
-            before.days[&date].versions
+            versions
+                .updates
+                .borrow()
+                .days
+                .get(&date)
+                .expect("indexed item")
+                .versions,
+            before.days.get(&date).expect("indexed item").versions
         );
         assert_eq!(
             reader
@@ -2175,16 +2238,16 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
         ui.send(4, Op::CategoriesUpdate, body.clone()).await;
         assert_eq!(ui.success(4).await, created);
         let mut invalid = body.clone();
-        invalid["entity"]["color"] = serde_json::json!("invalid");
+        *invalid.pointer_mut("/entity/color").expect("category color") = serde_json::json!("invalid");
         ui.send(5, Op::CategoriesUpdate, invalid).await;
         assert_eq!(ui.response(5).await, ResponseOutcome::Err { error: ProtocolError::new(ErrorKind::BadRequest) });
         // Observe beyond the existing per-day throttle to detect delayed duplicate events.
         let quiet = crate::ipc::outbox::DAY_PUSH_INTERVAL + crate::ipc::outbox::STATE_PUSH_INTERVAL;
         assert!(tokio::time::timeout(quiet, subscriber.frames.next()).await.is_err());
         let mut renamed = body;
-        renamed["entity"]["name"] = serde_json::json!("阅读");
+        *renamed.pointer_mut("/entity/name").expect("category name") = serde_json::json!("阅读");
         ui.send(6, Op::CategoriesUpdate, renamed).await;
-        assert_eq!(ui.success(6).await["entity"]["name"], "阅读");
+        assert_eq!(ui.success(6).await.pointer("/entity/name").expect("/entity/name field"), "阅读");
         let Envelope::Event(renamed) = subscriber.receive().await else { panic!("renamed day event") };
         assert_eq!(renamed.topic, quartz_protocol::topic::Topic::Day(date));
         assert_ne!(renamed.body, changed.body);
@@ -2291,14 +2354,39 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         let entities: quartz_protocol::annotations::AnnotationsResponse =
             serde_json::from_value(created.clone()).expect("typed annotation response");
         assert_eq!(entities.entities.len(), 1);
-        assert_eq!(entities.entities[0].uuid.0.to_string(), uuid);
         assert_eq!(
-            entities.entities[0].created_utc_ms,
-            entities.entities[0].updated_utc_ms
+            entities
+                .entities
+                .first()
+                .expect("first item")
+                .uuid
+                .0
+                .to_string(),
+            uuid
         );
-        assert_eq!(entities.entities[0].values.label, None);
         assert_eq!(
-            entities.entities[0].values.label_preset,
+            entities
+                .entities
+                .first()
+                .expect("first item")
+                .created_utc_ms,
+            entities
+                .entities
+                .first()
+                .expect("first item")
+                .updated_utc_ms
+        );
+        assert_eq!(
+            entities.entities.first().expect("first item").values.label,
+            None
+        );
+        assert_eq!(
+            entities
+                .entities
+                .first()
+                .expect("first item")
+                .values
+                .label_preset,
             Some(quartz_protocol::annotations::AnnotationLabelPreset::Rest)
         );
         let quartz_protocol::Envelope::Event(changed) = subscriber.receive().await else {
@@ -2325,12 +2413,25 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         )
         .await;
         let updated = ui.success(4).await;
-        assert!(updated["entities"][0]["label"].is_null());
+        assert!(
+            updated
+                .pointer("/entities/0/label")
+                .expect("/entities/0/label field")
+                .is_null()
+        );
         assert_eq!(
-            updated["entities"][0].get("label_preset"),
+            updated
+                .pointer("/entities/0")
+                .expect("/entities/0 field")
+                .get("label_preset"),
             Some(&serde_json::Value::Null)
         );
-        assert_eq!(updated["entities"][0]["note"], "text");
+        assert_eq!(
+            updated
+                .pointer("/entities/0/note")
+                .expect("/entities/0/note field"),
+            "text"
+        );
         ui.send(
             5,
             Op::AnnotationsUpdate,
@@ -2473,7 +2574,7 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         subscriber.send(2, Op::Subscribe, serde_json::json!({"topics":["state"]})).await;
         subscriber.success(2).await;
         let quartz_protocol::Envelope::Event(initial) = subscriber.receive().await else { panic!("initial state event"); };
-        assert_eq!(initial.body["ui_language"], "en");
+        assert_eq!(initial.body.get("ui_language").expect("ui_language field"), "en");
         ui.send(2, Op::SettingsGet, serde_json::json!({})).await;
         let initial: SettingsResponse = serde_json::from_value(ui.success(2).await).expect("typed defaults");
         assert_eq!(initial.ui, quartz_protocol::settings::UiSettings::default());
@@ -2775,14 +2876,23 @@ fn annotations_lost_response_retries_after_core_restart_without_duplicate_or_sec
                     let response: AnnotationsResponse =
                         serde_json::from_value(ui.success(3).await).expect("retry entity");
                     assert_eq!(response.entities.len(), 1);
-                    assert_eq!(response.entities[0].uuid, writer.uuid);
-                    assert_eq!(response.entities[0].kind, writer.kind);
-                    assert_eq!(response.entities[0].values, writer.values);
+                    assert_eq!(
+                        response.entities.first().expect("first item").uuid,
+                        writer.uuid
+                    );
+                    assert_eq!(
+                        response.entities.first().expect("first item").kind,
+                        writer.kind
+                    );
+                    assert_eq!(
+                        response.entities.first().expect("first item").values,
+                        writer.values
+                    );
                     let after = RestartAnnotations::read(&directory);
                     let before = before.as_ref().expect("committed pre-restart snapshot");
                     assert_eq!(after.rows.len(), expected_count);
                     for (index, old) in before.rows.iter().enumerate() {
-                        let new = &after.rows[index];
+                        let new = after.rows.get(index).expect("row after edit");
                         assert_eq!(old.id, new.id, "remainder identity survives retry");
                         assert_eq!(old.range, new.range, "retry preserves clipped ranges");
                         assert_eq!(old.kind, new.kind);
@@ -3146,8 +3256,11 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
             })
             .collect();
         assert_eq!(expired_intervals.len(), 1);
-        assert_eq!(expired_intervals[0].title_status, FactTitleStatus::Purged);
-        assert_eq!(expired_intervals[0].title, None);
+        assert_eq!(
+            expired_intervals.first().expect("first item").title_status,
+            FactTitleStatus::Purged
+        );
+        assert_eq!(expired_intervals.first().expect("first item").title, None);
         assert_eq!(
             reader.row_counts().expect("counts").titles,
             1,
@@ -3727,7 +3840,7 @@ fn browser_state_and_matching_foreground_persist_web_interval_end_to_end() {
     let mut inspection = Inspection::open(directory.path());
     let web_rows = inspection.web_intervals();
     assert_eq!(web_rows.len(), 1);
-    let row = &web_rows[0];
+    let row = web_rows.first().expect("web row");
     assert_eq!(row.stream_id, stream_id.get());
     assert_eq!(row.domain.as_deref(), Some("docs.rs"));
     assert_eq!(row.tab_title.as_deref(), Some("Rust Docs"));

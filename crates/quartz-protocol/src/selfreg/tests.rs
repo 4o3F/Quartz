@@ -529,12 +529,17 @@ fn selfreg_payload_accessors_preserve_wire_data_and_handle_unknown_values() {
     }
     let payload = SelfregEventPayload {
         version: 1,
-        data: json!({"metadata":{"request_uuid":ID}}),
+        data: json!({"event":{"metadata":{"request_uuid":ID}}}),
     };
     assert_eq!(payload.request_uuid(), Some(ID));
     let payload = SelfregEventPayload {
         version: 1,
-        data: json!({"metadata":{"request_uuid":7}}),
+        data: json!({"metadata":{"request_uuid":ID}}),
+    };
+    assert_eq!(payload.request_uuid(), None);
+    let payload = SelfregEventPayload {
+        version: 1,
+        data: json!({"event":{"metadata":{"request_uuid":7}}}),
     };
     assert_eq!(payload.request_uuid(), None);
 }

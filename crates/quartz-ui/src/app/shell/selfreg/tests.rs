@@ -1,5 +1,10 @@
 use super::super::timeline::tests::shell;
 use super::*;
+fn decode<T: serde::de::DeserializeOwned>(
+    value: &impl serde::Serialize,
+) -> Result<T, serde_json::Error> {
+    serde_json::from_value(serde_json::to_value(value)?)
+}
 fn id(number: u8) -> wire::selfreg::ProtocolObjectId {
     format!("00000000-0000-4000-8000-{number:012}")
         .parse()

@@ -1,4 +1,4 @@
-use super::{bad, error, internal, json};
+use super::{bad, error, internal};
 use crate::{
     core::app::selfreg::Snapshot,
     store::selfreg::{
@@ -12,7 +12,6 @@ use quartz_domain::selfreg::{
     signal::{Evidence, ObjectId, Observation, SignalSource},
 };
 use quartz_protocol as wire;
-use serde::{Serialize, de::DeserializeOwned};
 use std::{
     num::{NonZeroU32, NonZeroU64},
     time::Duration,
@@ -90,9 +89,6 @@ pub(super) fn chains(
     })
 }
 
-fn convert<T: DeserializeOwned>(value: &impl Serialize) -> Result<T, wire::ProtocolError> {
-    serde_json::from_value(json(value)?).map_err(internal)
-}
 pub(super) fn object(
     value: &ObjectId,
 ) -> Result<wire::selfreg::ProtocolObjectId, wire::ProtocolError> {
@@ -174,12 +170,38 @@ fn chain_definition(
     let hierarchy = value
         .hierarchy
         .as_ref()
-        .map(|v| {
-            let mut value = json(v)?;
-            value["version"] = 1.into();
-            serde_json::from_value(value).map_err(internal)
-        })
-        .transpose()?;
+        .map(|value| wire::selfreg::FocusHierarchyView {
+            version: 1,
+            arities: value.arities.clone(),
+            requirements: value
+                .requirements
+                .iter()
+                .map(|level| wire::selfreg::FocusLevelRequirementsView {
+                    level: level.level,
+                    requirements: level
+                        .requirements
+                        .iter()
+                        .map(|requirement| match requirement {
+                            ctdp::GroupRequirement::ReservationAfterUnits { positions } => {
+                                wire::selfreg::FocusGroupRequirementView::ReservationAfterUnits {
+                                    positions: positions
+                                        .iter()
+                                        .copied()
+                                        .map(NonZeroU64::from)
+                                        .collect(),
+                                }
+                            }
+                            ctdp::GroupRequirement::UnitTypeTarget { unit_type, count } => {
+                                wire::selfreg::FocusGroupRequirementView::UnitTypeTarget {
+                                    unit_type: unit_type.clone(),
+                                    count: (*count).into(),
+                                }
+                            }
+                        })
+                        .collect(),
+                })
+                .collect(),
+        });
     Ok(wire::selfreg::FocusDefinitionView::Chain {
         definition: wire::selfreg::FocusChainDefinitionView {
             version: value.version,
@@ -187,7 +209,7 @@ fn chain_definition(
             name: value.name.clone(),
             marker: value.marker.clone(),
             task: task(&value.task)?,
-            observability: convert(&value.observability)?,
+            observability: value.observability,
             default_unit_type: value.default_unit_type.clone(),
             hierarchy,
             monitor: wire::selfreg::FocusMonitorSettingsView {
@@ -232,7 +254,7 @@ fn reservation_definition(
                 .iter()
                 .map(|stage| {
                     Ok(wire::selfreg::FocusReservationStageView {
-                        signal: convert(&stage.signal)?,
+                        signal: stage.signal,
                         within_ms: stage.within.map(positive).transpose()?,
                     })
                 })
@@ -446,7 +468,7 @@ pub fn focus(
                     .precedent
                     .machine_condition
                     .as_ref()
-                    .map(convert)
+                    .map(|reference| rule_reference(&reference.full_name, reference.version))
                     .transpose()?,
                 reuse_count: p.reuse_count,
                 generation: wire::selfreg::ChainGeneration(p.generation),
@@ -516,12 +538,55 @@ pub fn focus(
         history_complete: !snapshot.incomplete.contains(id),
     })
 }
+fn rule_reference(
+    full_name: &str,
+    version: u32,
+) -> Result<wire::selfreg::SelfregRuleReferenceView, wire::ProtocolError> {
+    Ok(wire::selfreg::SelfregRuleReferenceView {
+        full_name: full_name.to_owned(),
+        version: NonZeroU32::new(version).ok_or_else(|| error(wire::ErrorKind::Internal))?,
+    })
+}
+fn policy_definition(
+    value: &rsip::PolicyDefinition,
+) -> Result<wire::selfreg::PolicyDefinitionView, wire::ProtocolError> {
+    Ok(wire::selfreg::PolicyDefinitionView {
+        version: value.version,
+        id: object(&value.id)?,
+        name: value.name.clone(),
+        description: value.description.clone(),
+        kind: value.kind,
+        evaluation: match &value.evaluation {
+            rsip::EvaluationMode::Manual => wire::selfreg::PolicyEvaluationModeView::Manual,
+            rsip::EvaluationMode::Automatic { check } => {
+                wire::selfreg::PolicyEvaluationModeView::Automatic {
+                    check: rule_reference(&check.full_name, check.version)?,
+                }
+            }
+            rsip::EvaluationMode::AutomaticSuggestion { check } => {
+                wire::selfreg::PolicyEvaluationModeView::AutomaticSuggestion {
+                    check: rule_reference(&check.full_name, check.version)?,
+                }
+            }
+        },
+        strengthenable: value.strengthenable.clone(),
+    })
+}
+fn frozen_range(value: &rsip::FrozenRange) -> wire::selfreg::PolicyFrozenRange {
+    wire::selfreg::PolicyFrozenRange {
+        generation: value.generation,
+        from: value.from.to_string(),
+        until: value.until.to_string(),
+        reason: value.reason.clone(),
+        ended_early: value.ended_early,
+    }
+}
 pub fn policy(
     state: &rsip::State,
     value: &rsip::PolicyState,
 ) -> Result<wire::selfreg::PolicyState, wire::ProtocolError> {
     Ok(wire::selfreg::PolicyState {
-        definition: convert(&value.definition)?,
+        definition: policy_definition(&value.definition)?,
         configuration_version: value.configuration_version,
         generation: value.generation,
         parent: match &value.placement {
@@ -533,7 +598,7 @@ pub fn policy(
         internalized_days: value.internalized_days,
         strength: value.strength,
         last_strengthened: value.last_strengthened.clone(),
-        frozen_ranges: convert(&value.frozen_ranges)?,
+        frozen_ranges: value.frozen_ranges.iter().map(frozen_range).collect(),
         latest_satisfied: state.latest_satisfied(&value.definition.id),
         member_of: value.member_of.as_ref().map(object).transpose()?,
         failed: value.failed,
@@ -579,7 +644,9 @@ pub(super) fn suggestion(
     let check = match &policy.definition.evaluation {
         rsip::EvaluationMode::Manual => None,
         rsip::EvaluationMode::Automatic { check }
-        | rsip::EvaluationMode::AutomaticSuggestion { check } => Some(convert(check)?),
+        | rsip::EvaluationMode::AutomaticSuggestion { check } => {
+            Some(rule_reference(&check.full_name, check.version)?)
+        }
     };
     Ok(wire::selfreg::PolicySuggestion {
         policy: object(&policy.definition.id)?,
@@ -620,10 +687,20 @@ pub fn summary(
             .keys()
             .chain(snapshot.ctdp.reservations().keys())
         {
-            let archived = snapshot.ctdp.chains().get(id).map_or_else(
-                || snapshot.ctdp.reservations()[id].status,
-                |chain| chain.status,
-            ) == ctdp::DefinitionStatus::Archived;
+            let status = snapshot
+                .ctdp
+                .chains()
+                .get(id)
+                .map(|chain| chain.status)
+                .or_else(|| {
+                    snapshot
+                        .ctdp
+                        .reservations()
+                        .get(id)
+                        .map(|reservation| reservation.status)
+                })
+                .ok_or_else(|| error(wire::ErrorKind::Internal))?;
+            let archived = status == ctdp::DefinitionStatus::Archived;
             if archived {
                 continue;
             }
@@ -686,6 +763,14 @@ pub fn summary(
     }
     Ok(summary)
 }
+fn event_evidence(value: &storage::Event) -> Evidence {
+    match value {
+        storage::Event::Ctdp(ctdp::Event::ViolationSuspected { evidence, .. })
+        | storage::Event::Rsip(rsip::Event::EvidenceRecorded { evidence, .. }) => evidence.clone(),
+        _ => Evidence::None,
+    }
+}
+
 pub fn history(
     store: &mut SelfregRead<'_>,
     snapshot: &Snapshot,
@@ -728,17 +813,12 @@ pub fn history(
     let evidence_inputs = rows
         .iter()
         .map(|row| {
-            let value = json(&row.event)?;
-            let evidence: Evidence = value["event"]
-                .get("evidence")
-                .cloned()
-                .map(serde_json::from_value)
-                .transpose()
-                .map_err(internal)?
-                .unwrap_or(Evidence::None);
-            Ok((row.event.metadata().request_uuid.clone(), evidence))
+            (
+                row.event.metadata().request_uuid.clone(),
+                event_evidence(&row.event),
+            )
         })
-        .collect::<Result<Vec<_>, wire::ProtocolError>>()?;
+        .collect::<Vec<_>>();
     let availability = store
         .evidence_availability(&evidence_inputs)
         .map_err(internal)?;
@@ -752,7 +832,7 @@ pub fn history(
             more = true;
             break;
         }
-        let value = json(&row.event)?;
+        let value = serde_json::to_value(&row.event).map_err(internal)?;
         let metadata = row.event.metadata();
         let (context, configuration_version, generation) = match &row.event {
             storage::Event::HistoryRedacted {
@@ -836,4 +916,155 @@ pub fn history(
         version: version(snapshot)?,
         history_complete,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn old_convert<T: serde::de::DeserializeOwned>(value: &impl serde::Serialize) -> T {
+        serde_json::from_value(serde_json::to_value(value).expect("serialize source"))
+            .expect("old conversion")
+    }
+
+    #[test]
+    fn history_conversions_match_old_json_fields() {
+        let fixture: wire::selfreg::SelfregHistoryResponse =
+            serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../quartz-protocol/tests/fixtures/selfreg-history.json"
+            )))
+            .expect("history");
+        for row in fixture.events {
+            let event: storage::Event =
+                serde_json::from_value(row.payload.data.clone()).expect("stored event");
+            let old_evidence: Evidence = row
+                .payload
+                .data
+                .get("event")
+                .expect("event field")
+                .get("evidence")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .expect("old evidence")
+                .unwrap_or(Evidence::None);
+            assert_eq!(event_evidence(&event), old_evidence);
+            match event {
+                storage::Event::Ctdp(
+                    ctdp::Event::ChainCreated { definition, .. }
+                    | ctdp::Event::ChainUpdated { definition, .. },
+                ) => {
+                    let wire::selfreg::FocusDefinitionView::Chain { definition: actual } =
+                        chain_definition(&definition).expect("chain view")
+                    else {
+                        panic!("chain");
+                    };
+                    assert_eq!(
+                        actual.observability,
+                        old_convert::<wire::selfreg::FocusObservability>(&definition.observability)
+                    );
+                    let expected = definition.hierarchy.as_ref().map(|hierarchy| {
+                        let mut value = serde_json::to_value(hierarchy).expect("hierarchy");
+                        value
+                            .as_object_mut()
+                            .expect("hierarchy object")
+                            .insert("version".into(), 1.into());
+                        serde_json::from_value::<wire::selfreg::FocusHierarchyView>(value)
+                            .expect("old hierarchy")
+                    });
+                    assert_eq!(actual.hierarchy, expected);
+                }
+                storage::Event::Ctdp(
+                    ctdp::Event::ReservationCreated { definition, .. }
+                    | ctdp::Event::ReservationUpdated { definition, .. },
+                ) => {
+                    let wire::selfreg::FocusDefinitionView::Reservation { definition: actual } =
+                        reservation_definition(&definition).expect("reservation view")
+                    else {
+                        panic!("reservation");
+                    };
+                    for (actual, source) in actual.stages.iter().zip(&definition.stages) {
+                        assert_eq!(
+                            actual.signal,
+                            old_convert::<wire::selfreg::FocusStageSignal>(&source.signal)
+                        );
+                    }
+                }
+                storage::Event::Rsip(
+                    rsip::Event::PolicyCreated { definition, .. }
+                    | rsip::Event::PolicyUpdated { definition, .. },
+                ) => {
+                    let actual = policy_definition(&definition).expect("policy view");
+                    let expected: wire::selfreg::PolicyDefinitionView = old_convert(&definition);
+                    assert_eq!(actual, expected);
+                    assert_eq!(
+                        serde_json::to_vec(&actual).expect("actual bytes"),
+                        serde_json::to_vec(&expected).expect("old bytes")
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn reference_and_freeze_conversions_match_json_and_reject_zero_versions() {
+        let reference = ctdp::MachineConditionRef {
+            full_name: "user.precedent/one".into(),
+            version: 2,
+        };
+        assert_eq!(
+            rule_reference(&reference.full_name, reference.version).expect("reference"),
+            old_convert::<wire::selfreg::SelfregRuleReferenceView>(&reference)
+        );
+        let invalid = rsip::PolicyCheckRef {
+            full_name: reference.full_name,
+            version: 0,
+        };
+        assert!(
+            serde_json::from_value::<wire::selfreg::SelfregRuleReferenceView>(
+                serde_json::to_value(&invalid).expect("JSON")
+            )
+            .is_err()
+        );
+        assert_eq!(
+            rule_reference(&invalid.full_name, invalid.version)
+                .expect_err("zero version")
+                .kind,
+            wire::ErrorKind::Internal
+        );
+        let definition = rsip::PolicyDefinition {
+            version: 1,
+            id: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
+            name: "Read".into(),
+            description: "Read daily".into(),
+            kind: rsip::PolicyKind::Active,
+            evaluation: rsip::EvaluationMode::Automatic { check: invalid },
+            strengthenable: None,
+        };
+        assert!(
+            serde_json::from_value::<wire::selfreg::PolicyDefinitionView>(
+                serde_json::to_value(&definition).expect("JSON")
+            )
+            .is_err()
+        );
+        assert_eq!(
+            policy_definition(&definition)
+                .expect_err("zero version")
+                .kind,
+            wire::ErrorKind::Internal
+        );
+        let range = rsip::FrozenRange {
+            generation: 3,
+            from: "2026-11-26".parse().expect("date"),
+            until: "2026-11-27".parse().expect("date"),
+            reason: "Travel".into(),
+            ended_early: true,
+        };
+        assert_eq!(
+            frozen_range(&range),
+            old_convert::<wire::selfreg::PolicyFrozenRange>(&range)
+        );
+    }
 }

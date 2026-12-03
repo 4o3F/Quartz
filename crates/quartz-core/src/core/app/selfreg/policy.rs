@@ -32,12 +32,38 @@ fn object(value: &wire::selfreg::ProtocolObjectId) -> ObjectId {
 fn uuid(value: &wire::selfreg::SelfregRequestUuid) -> RequestId {
     value.0.clone().into()
 }
+fn policy_definition(value: wire::selfreg::PolicyDefinition) -> rsip::PolicyDefinition {
+    let check = |value: wire::selfreg::SelfregRuleReference| rsip::PolicyCheckRef {
+        full_name: value.full_name,
+        version: value.version.get(),
+    };
+    rsip::PolicyDefinition {
+        version: value.version,
+        id: value.id.0.into(),
+        name: value.name,
+        description: value.description,
+        kind: value.kind,
+        evaluation: match value.evaluation {
+            wire::selfreg::PolicyEvaluationMode::Manual {} => rsip::EvaluationMode::Manual,
+            wire::selfreg::PolicyEvaluationMode::Automatic { check: value } => {
+                rsip::EvaluationMode::Automatic {
+                    check: check(value),
+                }
+            }
+            wire::selfreg::PolicyEvaluationMode::AutomaticSuggestion { check: value } => {
+                rsip::EvaluationMode::AutomaticSuggestion {
+                    check: check(value),
+                }
+            }
+        },
+        strengthenable: value.strengthenable,
+    }
+}
 fn definition(
     value: wire::selfreg::PolicyDefinition,
     snapshot: &RuleSnapshot,
 ) -> Result<rsip::PolicyDefinition, Error> {
-    let definition: rsip::PolicyDefinition =
-        serde_json::from_value(serde_json::to_value(value)?).map_err(|_| reject())?;
+    let definition = policy_definition(value);
     definition
         .validate()
         .map_err(|source| Error::Rsip { source })?;
@@ -498,6 +524,60 @@ mod tests {
         },
     };
     use quartz_domain::selfreg::{common::LogicalDay, rsip::SettlementResult};
+
+    #[test]
+    fn policy_definition_conversion_matches_json_and_keeps_validation_errors() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../quartz-protocol/tests/fixtures/selfreg-responses.json"
+        )))
+        .expect("responses");
+        let rules = RuleRegistry::from_state(Default::default())
+            .expect("registry")
+            .snapshots()
+            .load();
+        for entry in fixture
+            .pointer("/policy_library/policies")
+            .expect("/policy_library/policies field")
+            .as_array()
+            .expect("policies")
+        {
+            let value: wire::selfreg::PolicyDefinition =
+                serde_json::from_value(entry.get("definition").expect("definition field").clone())
+                    .expect("definition");
+            let expected: rsip::PolicyDefinition =
+                serde_json::from_value(serde_json::to_value(&value).expect("serialize"))
+                    .expect("old conversion");
+            assert_eq!(policy_definition(value.clone()), expected);
+            let mut invalid = value;
+            invalid.name.clear();
+            assert!(matches!(
+                definition(invalid, &rules),
+                Err(Error::Rsip {
+                    source: rsip::Error::InvalidDefinition
+                })
+            ));
+        }
+        let mut value: wire::selfreg::PolicyDefinition = serde_json::from_value(
+            fixture
+                .pointer("/policy_library/policies/0/definition")
+                .expect("/policy_library/policies/0/definition field")
+                .clone(),
+        )
+        .expect("definition");
+        value.evaluation = wire::selfreg::PolicyEvaluationMode::Automatic {
+            check: wire::selfreg::SelfregRuleReference {
+                full_name: "missing.check/one".into(),
+                version: std::num::NonZeroU32::new(1).expect("positive"),
+            },
+        };
+        assert!(matches!(
+            definition(value, &rules),
+            Err(Error::Focus {
+                kind: wire::ErrorKind::BadRequest
+            })
+        ));
+    }
 
     const CATEGORY: &str = "00000000-0000-0000-0000-000000000099";
     fn object(n: u64) -> ObjectId {

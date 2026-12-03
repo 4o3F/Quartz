@@ -74,11 +74,11 @@ impl SelfregEventPayload {
             .unwrap_or(PolicyCheckResult::Unknown)
     }
 
-    /// Reads request UUID text from payload-level metadata used by review links.
+    /// Reads request UUID text from stored event metadata used by review links.
     #[must_use]
     pub fn request_uuid(&self) -> Option<&str> {
         self.data
-            .pointer("/metadata/request_uuid")
+            .pointer("/event/metadata/request_uuid")
             .and_then(crate::JsonValue::as_str)
     }
 }

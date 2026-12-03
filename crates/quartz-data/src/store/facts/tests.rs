@@ -29,9 +29,13 @@ fn decoding_rejects_missing_ids_and_ambiguous_endpoints() {
     assert_eq!(closed.end, FactEnd::Closed(2));
     assert_eq!(open.end, FactEnd::Open { confirmed: 2 });
     let json = serde_json::to_value(open).expect("serialize typed endpoint");
-    assert!(json["end_utc_ms"].is_null());
-    assert_eq!(json["confirmed_utc_ms"], 2);
-    assert_eq!(json["kind"], "foreground");
+    assert!(json.get("end_utc_ms").expect("end_utc_ms field").is_null());
+    assert_eq!(
+        json.get("confirmed_utc_ms")
+            .expect("confirmed_utc_ms field"),
+        2
+    );
+    assert_eq!(json.get("kind").expect("kind field"), "foreground");
     assert_eq!(
         serde_json::to_value(enums::AvailabilityReason::Locked).expect("strum label"),
         "locked"
@@ -269,4 +273,263 @@ fn persisted_extreme_endpoints_return_typed_errors() {
             id: 1
         })
     ));
+}
+
+fn assert_record_matches_json(fact: &Fact) {
+    let expected: quartz_protocol::facts::FactRecord =
+        serde_json::from_value(serde_json::to_value(fact).expect("fact JSON"))
+            .expect("old record conversion");
+    let actual = fact.record().expect("direct record");
+    assert_eq!(actual, expected);
+    assert_eq!(
+        serde_json::to_vec(&actual).expect("actual bytes"),
+        serde_json::to_vec(&expected).expect("old bytes")
+    );
+}
+
+#[test]
+fn direct_records_match_json_for_every_kind_and_endpoint() {
+    for kind in [
+        FactKind::Run,
+        FactKind::ClockSegment,
+        FactKind::Foreground,
+        FactKind::NoForeground,
+        FactKind::Availability,
+        FactKind::CaptureGap,
+        FactKind::TimedPolicy,
+    ] {
+        let mut fact = Fact::new(kind, Some(7), 10, Some(20), None).expect("fact");
+        fact.run_id = Some(8);
+        fact.segment_id = Some(9);
+        fact.start_mono_ms = Some(100);
+        fact.end_mono_ms = Some(110);
+        match kind {
+            FactKind::Run => {
+                fact.details = Some(FactDetails::Run {
+                    device_id: "device".into(),
+                    win_session_id: 3,
+                    app_version: "1.0".into(),
+                });
+                fact.end_reason = Some(FactEndReason::Run(enums::RunEndReason::Shutdown));
+            }
+            FactKind::ClockSegment => {
+                fact.end_reason = Some(FactEndReason::Clock(enums::ClockEndReason::TimeChange))
+            }
+            FactKind::Foreground | FactKind::NoForeground => {
+                fact.details = Some(FactDetails::Interval {
+                    sequence: 4,
+                    session_key: 5,
+                    app_id: Some(6),
+                    window_instance_id: Some(7),
+                    privacy_rule_id: Some("user.privacy/one@1".into()),
+                    privacy_label_key: Some("private".into()),
+                    privacy_label: Some("Private".into()),
+                });
+                fact.capture_level = Some(enums::CaptureLevel::Full);
+                fact.title_status = Some(enums::TitleStatus::Ok);
+                fact.no_foreground_reason = matches!(kind, FactKind::NoForeground)
+                    .then_some(enums::NoForegroundReason::UnknownDesktop);
+                fact.end_reason = Some(FactEndReason::Interval(enums::IntervalEndReason::Switch));
+                fact.window = Some(WindowDetails {
+                    display_name: Some("Editor".into()),
+                    exe_path: Some("C:/editor.exe".into()),
+                    exe_name: Some("editor.exe".into()),
+                    title: Some("Notes".into()),
+                    hwnd: Some(11),
+                    generation: Some(12),
+                    pid: Some(13),
+                    window_class: Some("EditorWindow".into()),
+                });
+            }
+            FactKind::Availability => {
+                fact.details = Some(FactDetails::Availability {
+                    last_input_utc_ms: Some(1),
+                    detected_utc_ms: Some(2),
+                    threshold_ms: Some(3),
+                    policy_version: 4,
+                });
+                fact.reason = Some(FactReason::Availability(enums::AvailabilityReason::Idle));
+                fact.exception = Some(enums::IdleException::KeepAlive);
+                fact.end_reason = Some(FactEndReason::Availability(
+                    enums::AvailabilityEndReason::Resumed,
+                ));
+            }
+            FactKind::CaptureGap => {
+                fact.reason = Some(FactReason::Gap(enums::GapReason::DatabaseError))
+            }
+            FactKind::TimedPolicy => {
+                fact.details = Some(FactDetails::TimedPolicy {
+                    application_id: Some(5),
+                });
+                fact.policy_kind = Some(enums::TimedPolicyKind::Privacy);
+                fact.privacy_mode = Some(enums::PrivacyMode::Private);
+            }
+        }
+        assert_record_matches_json(&fact);
+        fact.end = FactEnd::Open { confirmed: 20 };
+        fact.end_mono_ms = None;
+        fact.confirmed_mono_ms = Some(110);
+        fact.end_reason = None;
+        fact.window = None;
+        assert_record_matches_json(&fact);
+        if let Some(FactDetails::Interval {
+            app_id,
+            window_instance_id,
+            privacy_rule_id,
+            privacy_label_key,
+            privacy_label,
+            ..
+        }) = &mut fact.details
+        {
+            *app_id = None;
+            *window_instance_id = None;
+            *privacy_rule_id = None;
+            *privacy_label_key = None;
+            *privacy_label = None;
+            assert_record_matches_json(&fact);
+        }
+    }
+}
+
+#[test]
+fn direct_records_reject_the_same_missing_required_fields_as_json() {
+    for kind in [
+        FactKind::Run,
+        FactKind::Foreground,
+        FactKind::NoForeground,
+        FactKind::Availability,
+        FactKind::CaptureGap,
+        FactKind::TimedPolicy,
+    ] {
+        let fact = Fact::new(kind, Some(7), 10, Some(20), None).expect("fact");
+        assert!(
+            serde_json::from_value::<quartz_protocol::facts::FactRecord>(
+                serde_json::to_value(&fact).expect("JSON")
+            )
+            .is_err()
+        );
+        let error = fact.record().expect_err("missing required fields");
+        assert!(matches!(error, ReadFactsError::InvalidRecord { .. }));
+        let query_error = crate::query::RunQueryError::Read {
+            source: error.into(),
+        };
+        assert_eq!(query_error.kind(), quartz_protocol::ErrorKind::Internal);
+    }
+    let mut fact = Fact::new(FactKind::Foreground, Some(7), 10, Some(20), None).expect("fact");
+    fact.details = Some(FactDetails::Interval {
+        sequence: 1,
+        session_key: 2,
+        app_id: None,
+        window_instance_id: None,
+        privacy_rule_id: None,
+        privacy_label_key: None,
+        privacy_label: None,
+    });
+    for (capture, title) in [
+        (None, Some(enums::TitleStatus::Ok)),
+        (Some(enums::CaptureLevel::Full), None),
+    ] {
+        fact.capture_level = capture;
+        fact.title_status = title;
+        assert!(
+            serde_json::from_value::<quartz_protocol::facts::FactRecord>(
+                serde_json::to_value(&fact).expect("JSON")
+            )
+            .is_err()
+        );
+        assert!(matches!(
+            fact.record(),
+            Err(ReadFactsError::InvalidRecord { .. })
+        ));
+    }
+}
+
+#[test]
+fn direct_fact_enum_conversions_preserve_every_stored_label() {
+    use strum::VariantArray;
+    for value in enums::AvailabilityReason::VARIANTS {
+        let actual: quartz_protocol::facts::FactAvailabilityReason = (*value).into();
+        let expected: quartz_protocol::facts::FactAvailabilityReason =
+            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
+                .expect("wire enum");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::GapReason::VARIANTS {
+        let actual: quartz_protocol::facts::FactGapReason = (*value).into();
+        let expected: quartz_protocol::facts::FactGapReason =
+            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
+                .expect("wire enum");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::NoForegroundReason::VARIANTS {
+        let actual: quartz_protocol::facts::FactNoForegroundReason = (*value).into();
+        let expected: quartz_protocol::facts::FactNoForegroundReason =
+            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
+                .expect("wire enum");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::CaptureLevel::VARIANTS {
+        let actual: quartz_protocol::facts::FactCaptureLevel = (*value).into();
+        let expected: quartz_protocol::facts::FactCaptureLevel =
+            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
+                .expect("wire enum");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::TitleStatus::VARIANTS {
+        let actual: quartz_protocol::facts::FactTitleStatus = (*value).into();
+        let expected: quartz_protocol::facts::FactTitleStatus =
+            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
+                .expect("wire enum");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::IdleException::VARIANTS {
+        let actual: quartz_protocol::facts::FactIdleException = (*value).into();
+        let expected: quartz_protocol::facts::FactIdleException =
+            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
+                .expect("wire enum");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::TimedPolicyKind::VARIANTS {
+        let actual: quartz_protocol::facts::FactTimedPolicyKind = (*value).into();
+        let expected: quartz_protocol::facts::FactTimedPolicyKind =
+            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
+                .expect("wire enum");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::PrivacyMode::VARIANTS {
+        let actual: quartz_protocol::facts::FactPrivacyMode = (*value).into();
+        let expected: quartz_protocol::facts::FactPrivacyMode =
+            serde_json::from_value(serde_json::to_value(value).expect("stored enum"))
+                .expect("wire enum");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::RunEndReason::VARIANTS {
+        let actual: quartz_protocol::facts::FactEndReason = FactEndReason::Run(*value).into();
+        let expected: quartz_protocol::facts::FactEndReason =
+            serde_json::from_value(serde_json::to_value(value).expect("stored reason"))
+                .expect("wire reason");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::ClockEndReason::VARIANTS {
+        let actual: quartz_protocol::facts::FactEndReason = FactEndReason::Clock(*value).into();
+        let expected: quartz_protocol::facts::FactEndReason =
+            serde_json::from_value(serde_json::to_value(value).expect("stored reason"))
+                .expect("wire reason");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::IntervalEndReason::VARIANTS {
+        let actual: quartz_protocol::facts::FactEndReason = FactEndReason::Interval(*value).into();
+        let expected: quartz_protocol::facts::FactEndReason =
+            serde_json::from_value(serde_json::to_value(value).expect("stored reason"))
+                .expect("wire reason");
+        assert_eq!(actual, expected);
+    }
+    for value in enums::AvailabilityEndReason::VARIANTS {
+        let actual: quartz_protocol::facts::FactEndReason =
+            FactEndReason::Availability(*value).into();
+        let expected: quartz_protocol::facts::FactEndReason =
+            serde_json::from_value(serde_json::to_value(value).expect("stored reason"))
+                .expect("wire reason");
+        assert_eq!(actual, expected);
+    }
 }

@@ -26,9 +26,12 @@ fn loaded() -> Loaded {
     Loaded {
         state: wire::selfreg::FocusObjectState {
             requires_confirmation: false,
-            definition: selfreg::decode(&wire::selfreg::FocusDefinition::Chain {
-                definition: form.definition().expect("definition"),
-            })
+            definition: serde_json::from_value(
+                serde_json::to_value(wire::selfreg::FocusDefinition::Chain {
+                    definition: form.definition().expect("definition"),
+                })
+                .expect("definition JSON"),
+            )
             .expect("view"),
             generation: wire::selfreg::ChainGeneration(2),
             node_number: 3,

@@ -95,7 +95,9 @@ impl FinalizeFacts {
                 return Ok(FinalizeProgress::Complete);
             };
             // Drop the stored representation before retaining its wire replacement.
-            let record = fact.record()?;
+            let record = fact.record().map_err(|source| RunQueryError::Read {
+                source: source.into(),
+            })?;
             drop(fact);
             let record_bytes = JsonBytes::measure(&record)? + 1;
             if self.used_bytes.saturating_add(record_bytes) > self.max_bytes {

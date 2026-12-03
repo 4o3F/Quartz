@@ -3,6 +3,7 @@
 mod consistency;
 mod dump;
 mod read;
+mod record;
 #[cfg(any(test, feature = "simulation"))]
 mod simulation;
 
@@ -41,6 +42,8 @@ pub enum ReadFactsError {
     InvalidDuration { kind: FactKind, id: i64 },
     #[snafu(display("invalid reason for coverage in {kind}"))]
     InvalidCoverage { kind: FactKind },
+    #[snafu(display("stored {kind} {id} has incomplete wire fields"))]
+    InvalidRecord { kind: FactKind, id: i64 },
     #[snafu(display("incomplete closed-run extent"))]
     InvalidExtent,
     #[snafu(display("duration conservation failed: {detail}"))]
@@ -171,11 +174,14 @@ pub(crate) mod work {
     std::thread_local! { pub static RECORDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 }
 impl Fact {
-    /// Reuses the existing stored-fact representation for the typed wire record.
-    pub fn record(&self) -> Result<quartz_protocol::facts::FactRecord, serde_json::Error> {
+    /// Maps stored fields directly into the typed wire record.
+    ///
+    /// # Errors
+    /// Returns an error when required stored fields for this fact kind are missing.
+    pub fn record(&self) -> Result<quartz_protocol::facts::FactRecord, ReadFactsError> {
         #[cfg(test)]
         work::RECORDS.update(|count| count + 1);
-        serde_json::from_value(serde_json::to_value(self)?)
+        self.try_into()
     }
 
     pub(crate) fn chronological_cmp(&self, other: &Self) -> std::cmp::Ordering {

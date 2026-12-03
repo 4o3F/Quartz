@@ -133,15 +133,15 @@ impl<'date> DumpDay<'date> {
             .timestamp()
             .as_millisecond();
         for fact in store.dump_range(from, to).context(ReadSnafu)? {
-            self.write_fact(&fact.record().context(JsonSnafu)?, zone, output)?;
+            self.write_fact(&fact.record().context(ReadSnafu)?, zone, output)?;
         }
         Ok(())
     }
     fn local_date(&self) -> Result<Date, DumpDayError> {
         snafu::ensure!(
             self.date.len() == DATE_BYTES
-                && self.date.as_bytes()[YEAR_SEPARATOR] == b'-'
-                && self.date.as_bytes()[MONTH_SEPARATOR] == b'-'
+                && self.date.as_bytes().get(YEAR_SEPARATOR) == Some(&b'-')
+                && self.date.as_bytes().get(MONTH_SEPARATOR) == Some(&b'-')
                 && self
                     .date
                     .bytes()
@@ -231,17 +231,24 @@ impl<'date> DumpDay<'date> {
         let mut value = serde_json::to_value(fact).context(JsonSnafu)?;
         match self.format {
             DumpFormat::Json => {
-                value["start_local"] = start.into();
-                value["end_local"] = if fact.end_utc_ms.is_some() {
-                    end.clone().into()
-                } else {
-                    serde_json::Value::Null
-                };
-                value["confirmed_local"] = if fact.confirmed_utc_ms.is_some() {
-                    end.into()
-                } else {
-                    serde_json::Value::Null
-                };
+                let fields = value.as_object_mut().context(InvalidShapeSnafu)?;
+                fields.insert("start_local".into(), start.into());
+                fields.insert(
+                    "end_local".into(),
+                    if fact.end_utc_ms.is_some() {
+                        end.clone().into()
+                    } else {
+                        serde_json::Value::Null
+                    },
+                );
+                fields.insert(
+                    "confirmed_local".into(),
+                    if fact.confirmed_utc_ms.is_some() {
+                        end.into()
+                    } else {
+                        serde_json::Value::Null
+                    },
+                );
                 serde_json::to_writer(&mut *output, &value).context(JsonSnafu)?;
                 writeln!(output).context(OutputSnafu)?;
             }
@@ -523,12 +530,14 @@ mod tests {
             },
         ];
         // Production's capture core emits explicit foreground pieces at UTC midnight.
-        let CaptureWrite::OpenInterval(mut second_piece) = writes[2].clone() else {
+        let CaptureWrite::OpenInterval(mut second_piece) =
+            writes.get(2).expect("indexed item").clone()
+        else {
             panic!("fixture foreground");
         };
         second_piece.id = RowId::from_persisted(4);
         second_piece.start = midnight;
-        writes[3] = CaptureWrite::CloseInterval {
+        *writes.get_mut(3).expect("fixture close interval") = CaptureWrite::CloseInterval {
             id,
             at: midnight,
             reason: IntervalEndReason::MidnightSplit,
@@ -657,12 +666,12 @@ mod tests {
             .collect();
         let locked = rows
             .iter()
-            .find(|row| row["reason"] == "locked")
+            .find(|row| row.get("reason").and_then(serde_json::Value::as_str) == Some("locked"))
             .expect("locked availability");
         assert_eq!(locked.get("exception"), Some(&serde_json::Value::Null));
         let policy = rows
             .iter()
-            .find(|row| row["kind"] == "timed_policy")
+            .find(|row| row.get("kind").expect("kind field") == "timed_policy")
             .expect("timed policy");
         assert_eq!(policy.get("privacy_mode"), Some(&serde_json::Value::Null));
         assert_eq!(
@@ -672,24 +681,40 @@ mod tests {
         );
         assert!(
             rows.iter()
-                .any(|row| row["title"] == "文档\n\"quoted\"" && row["hwnd"] == 42),
+                .any(|row| row.get("title").and_then(serde_json::Value::as_str)
+                    == Some("文档\n\"quoted\"")
+                    && row.get("hwnd").and_then(serde_json::Value::as_i64) == Some(42)),
             "stored Unicode title and window details"
         );
         assert!(
             rows.iter()
-                .filter(|row| row["capture_level"] == "title_hidden")
+                .filter(
+                    |row| row.get("capture_level").and_then(serde_json::Value::as_str)
+                        == Some("title_hidden")
+                )
                 .all(|row| row.get("title").is_none()),
             "redacted titles are absent"
         );
         assert!(
-            rows.windows(2)
-                .all(|rows| rows[0]["start_utc_ms"].as_i64() <= rows[1]["start_utc_ms"].as_i64()),
+            rows.windows(2).all(|rows| rows
+                .first()
+                .expect("first item")
+                .get("start_utc_ms")
+                .expect("start_utc_ms field")
+                .as_i64()
+                <= rows
+                    .get(1)
+                    .expect("indexed item")
+                    .get("start_utc_ms")
+                    .expect("start_utc_ms field")
+                    .as_i64()),
             "chronological order"
         );
         assert!(
             rows.iter().any(
-                |row| row["confirmed_utc_ms"] == confirmed.utc.get().as_millisecond()
-                    && row["end_utc_ms"].is_null()
+                |row| row.get("confirmed_utc_ms").expect("confirmed_utc_ms field")
+                    == confirmed.utc.get().as_millisecond()
+                    && row.get("end_utc_ms").expect("end_utc_ms field").is_null()
             ),
             "open confirmation"
         );

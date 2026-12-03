@@ -363,7 +363,7 @@ impl SelfRegScreen {
             let wire::selfreg::FocusDefinitionView::Chain { definition } = &state.definition else {
                 return None;
             };
-            let definition = selfreg::decode(definition).ok()?;
+            let definition = selfreg::conversions::chain(definition);
             let reservation = self
                 .selfreg
                 .chains
@@ -372,7 +372,7 @@ impl SelfRegScreen {
                     wire::selfreg::FocusDefinitionView::Reservation { definition }
                         if definition.target_chain == *id && !s.archived =>
                     {
-                        selfreg::decode(definition).ok()
+                        Some(selfreg::conversions::reservation(definition))
                     }
                     _ => None,
                 });
@@ -399,7 +399,7 @@ impl SelfRegScreen {
             if policy.group.is_some() || policy.member_of.is_some() {
                 return None;
             }
-            let definition = selfreg::decode(&policy.definition).ok()?;
+            let definition = selfreg::conversions::policy(&policy.definition);
             PolicyForm::edit(definition)
         } else {
             let id = selfreg::object_uuid()?;

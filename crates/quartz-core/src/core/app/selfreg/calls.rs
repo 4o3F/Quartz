@@ -14,7 +14,6 @@ use crate::{
 };
 use quartz_domain::selfreg::signal::ObjectId;
 use quartz_protocol as wire;
-use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
@@ -28,9 +27,6 @@ pub fn internal(_: impl std::fmt::Debug) -> wire::ProtocolError {
 }
 pub fn bad(_: impl std::fmt::Debug) -> wire::ProtocolError {
     error(wire::ErrorKind::BadRequest)
-}
-pub fn json(value: impl serde::Serialize) -> Result<Value, wire::ProtocolError> {
-    serde_json::to_value(value).map_err(internal)
 }
 pub(crate) fn read_snapshot(
     store: &mut SelfregRead<'_>,

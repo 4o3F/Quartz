@@ -1,5 +1,6 @@
 mod chain_card;
 mod chain_panel;
+pub(super) mod conversions;
 mod forms;
 mod render;
 #[cfg(test)]
@@ -792,11 +793,6 @@ pub(super) fn request_uuid() -> Option<wire::selfreg::SelfregRequestUuid> {
 }
 pub(super) fn object_uuid() -> Option<wire::selfreg::ProtocolObjectId> {
     request_uuid().map(|id| wire::selfreg::ProtocolObjectId(id.0))
-}
-pub(super) fn decode<T: serde::de::DeserializeOwned>(
-    value: &impl serde::Serialize,
-) -> Result<T, serde_json::Error> {
-    serde_json::from_value(serde_json::to_value(value)?)
 }
 pub(super) fn day(
     value: &wire::selfreg::SelfregLogicalDayView,

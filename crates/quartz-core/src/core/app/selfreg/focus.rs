@@ -59,8 +59,45 @@ fn stale() -> Error {
         kind: wire::ErrorKind::SelfregPreviewStale,
     }
 }
-fn decode<T: serde::de::DeserializeOwned>(value: &impl serde::Serialize) -> Result<T, Error> {
-    serde_json::from_value(serde_json::to_value(value)?).map_err(|_| reject())
+fn hierarchy(value: wire::selfreg::FocusHierarchy) -> Result<ctdp::Hierarchy, Error> {
+    if value.version != 1 {
+        return Err(reject());
+    }
+    Ok(ctdp::Hierarchy {
+        arities: value.arities,
+        requirements: value
+            .requirements
+            .into_iter()
+            .map(|level| {
+                Ok(ctdp::LevelRequirements {
+                    level: level.level,
+                    requirements: level
+                        .requirements
+                        .into_iter()
+                        .map(|requirement| {
+                            Ok(match requirement {
+                                wire::selfreg::FocusGroupRequirement::ReservationAfterUnits {
+                                    positions,
+                                } => ctdp::GroupRequirement::ReservationAfterUnits {
+                                    positions: positions
+                                        .into_iter()
+                                        .map(|position| position.try_into().map_err(|_| reject()))
+                                        .collect::<Result<_, Error>>()?,
+                                },
+                                wire::selfreg::FocusGroupRequirement::UnitTypeTarget {
+                                    unit_type,
+                                    count,
+                                } => ctdp::GroupRequirement::UnitTypeTarget {
+                                    unit_type,
+                                    count: count.try_into().map_err(|_| reject())?,
+                                },
+                            })
+                        })
+                        .collect::<Result<_, Error>>()?,
+                })
+            })
+            .collect::<Result<_, Error>>()?,
+    })
 }
 fn object(value: &wire::selfreg::ProtocolObjectId) -> ObjectId {
     value.0.clone().into()
@@ -91,17 +128,9 @@ fn definition(
                 name: d.name,
                 marker: d.marker,
                 task: task(&d.task),
-                observability: decode(&d.observability)?,
+                observability: d.observability,
                 default_unit_type: d.default_unit_type,
-                hierarchy: d
-                    .hierarchy
-                    .map(|h| {
-                        if h.version != 1 {
-                            return Err(reject());
-                        }
-                        decode(&h)
-                    })
-                    .transpose()?,
+                hierarchy: d.hierarchy.map(hierarchy).transpose()?,
                 monitor: ctdp::MonitorSettings {
                     version: d.monitor.version,
                     grace: duration(d.monitor.grace_ms),
@@ -140,13 +169,11 @@ fn definition(
                 stages: d
                     .stages
                     .into_iter()
-                    .map(|s| {
-                        Ok(ctdp::ReservationStage {
-                            signal: decode(&s.signal)?,
-                            within: s.within_ms.map(duration),
-                        })
+                    .map(|s| ctdp::ReservationStage {
+                        signal: s.signal,
+                        within: s.within_ms.map(duration),
                     })
-                    .collect::<Result<_, Error>>()?,
+                    .collect(),
                 per_count: d.per_count_ms.map(duration),
             };
             match operation {
@@ -232,28 +259,30 @@ pub(crate) fn machine(
         body: RuleBody::Precedent {
             caps: value
                 .caps
-                .as_ref()
-                .map(decode::<rules::PrecedentCaps>)
-                .transpose()?
+                .map(|caps| rules::PrecedentCaps {
+                    continuous_ms: caps.continuous_ms,
+                    cumulative_ms: caps.cumulative_ms,
+                })
                 .filter(|caps| !caps.is_empty()),
-            mode: decode(&value.mode)?,
+            mode: match value.mode {
+                wire::rules::RuleMatch::All => rules::MatchMode::All,
+                wire::rules::RuleMatch::Any => rules::MatchMode::Any,
+            },
             when: value
                 .when
                 .iter()
-                .map(|c| {
-                    Ok(rules::Condition {
-                        field: decode(&c.field)?,
-                        op: decode(&c.op)?,
-                        value: c.value.clone(),
-                        case: if c.case_sensitive {
-                            rules::CaseSensitivity::Sensitive
-                        } else {
-                            rules::CaseSensitivity::Folded
-                        },
-                        negate: c.negate,
-                    })
+                .map(|c| rules::Condition {
+                    field: c.field,
+                    op: c.op,
+                    value: c.value.clone(),
+                    case: if c.case_sensitive {
+                        rules::CaseSensitivity::Sensitive
+                    } else {
+                        rules::CaseSensitivity::Folded
+                    },
+                    negate: c.negate,
                 })
-                .collect::<Result<_, Error>>()?,
+                .collect(),
         },
     };
     let set = RuleSet {
@@ -784,4 +813,140 @@ pub(super) fn save_chain_events(
         }
     }
     Ok(events)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::num::NonZeroU64;
+
+    fn old_decode<T: serde::de::DeserializeOwned>(value: &impl serde::Serialize) -> T {
+        serde_json::from_value(serde_json::to_value(value).expect("serialize source"))
+            .expect("old conversion")
+    }
+
+    #[test]
+    fn hierarchy_conversion_matches_json_and_rejects_wide_requirements() {
+        let mut value: wire::selfreg::FocusHierarchy = serde_json::from_value(serde_json::json!({
+            "version":1,"arities":[3,3],"requirements":[{"level":1,"requirements":[
+                {"kind":"reservation_after_units","positions":[1,2]},
+                {"kind":"unit_type_target","unit_type":"chapter","count":2}
+            ]}]
+        }))
+        .expect("hierarchy");
+        assert_eq!(
+            hierarchy(value.clone()).expect("converted"),
+            old_decode::<ctdp::Hierarchy>(&value)
+        );
+        for requirement in [
+            wire::selfreg::FocusGroupRequirement::ReservationAfterUnits {
+                positions: vec![NonZeroU64::new(u64::from(u32::MAX) + 1).expect("positive")],
+            },
+            wire::selfreg::FocusGroupRequirement::UnitTypeTarget {
+                unit_type: "chapter".into(),
+                count: NonZeroU64::new(u64::from(u32::MAX) + 1).expect("positive"),
+            },
+        ] {
+            value
+                .requirements
+                .first_mut()
+                .expect("hierarchy level")
+                .requirements = vec![requirement];
+            assert!(
+                serde_json::from_value::<ctdp::Hierarchy>(
+                    serde_json::to_value(&value).expect("JSON")
+                )
+                .is_err()
+            );
+            assert!(matches!(
+                hierarchy(value.clone()),
+                Err(Error::Focus {
+                    kind: wire::ErrorKind::BadRequest
+                })
+            ));
+        }
+        value.version = 2;
+        value.requirements.clear();
+        assert!(matches!(
+            hierarchy(value),
+            Err(Error::Focus {
+                kind: wire::ErrorKind::BadRequest
+            })
+        ));
+    }
+
+    #[test]
+    fn focus_definitions_keep_leaf_and_machine_rule_values() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../quartz-protocol/tests/fixtures/selfreg-requests.json"
+        )))
+        .expect("requests");
+        for key in ["focus_create", "focus_update"] {
+            let value: wire::selfreg::FocusDefinition = serde_json::from_value(
+                fixture
+                    .get(key)
+                    .expect("indexed item")
+                    .get("definition")
+                    .expect("definition field")
+                    .clone(),
+            )
+            .expect("definition");
+            let action = definition(value.clone(), DefinitionOperation::Create).expect("action");
+            match (value, action) {
+                (
+                    wire::selfreg::FocusDefinition::Chain { definition: source },
+                    ctdp::UserAction::CreateChain(actual),
+                ) => {
+                    assert_eq!(
+                        actual.observability,
+                        old_decode::<ctdp::Observability>(&source.observability)
+                    );
+                    assert_eq!(
+                        actual.hierarchy,
+                        source.hierarchy.as_ref().map(old_decode::<ctdp::Hierarchy>)
+                    );
+                }
+                (
+                    wire::selfreg::FocusDefinition::Reservation { definition: source },
+                    ctdp::UserAction::CreateReservation(actual),
+                ) => {
+                    for (actual, source) in actual.stages.iter().zip(source.stages) {
+                        assert_eq!(
+                            actual.signal,
+                            old_decode::<ctdp::StageSignal>(&source.signal)
+                        );
+                        assert_eq!(actual.within, source.within_ms.map(duration));
+                    }
+                }
+                _ => panic!("definition kind changed"),
+            }
+        }
+        let snapshot = quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
+            .expect("registry")
+            .snapshots()
+            .load();
+        for mode in [wire::rules::RuleMatch::All, wire::rules::RuleMatch::Any] {
+            let value: wire::selfreg::PrecedentMachineRule = serde_json::from_value(serde_json::json!({
+                "id":"lookup","label":"Lookup","priority":500,"mode":mode,
+                "caps":{"continuous_ms":60000,"cumulative_ms":120000},
+                "when":[{"field":"app.exe_name","op":"equals","value":"editor.exe","case_sensitive":true,"negate":true}]
+            })).expect("machine rule");
+            let actual = machine(&value, &snapshot, 1).expect("rule");
+            let RuleBody::Precedent { caps, mode, when } = actual.body else {
+                panic!("precedent rule");
+            };
+            assert_eq!(
+                caps,
+                value.caps.as_ref().map(old_decode::<rules::PrecedentCaps>)
+            );
+            assert_eq!(mode, old_decode::<rules::MatchMode>(&value.mode));
+            let condition = when.first().expect("converted condition");
+            let source = value.when.first().expect("source condition");
+            assert_eq!(condition.field, old_decode::<rules::Field>(&source.field));
+            assert_eq!(condition.op, old_decode::<rules::Operator>(&source.op));
+            assert_eq!(condition.case, rules::CaseSensitivity::Sensitive);
+            assert!(condition.negate);
+        }
+    }
 }

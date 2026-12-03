@@ -155,7 +155,9 @@ impl Harness {
             .expect("snapshot")
             .ctdp
             .pending(&object(n))
-            .expect("pending")[0]
+            .expect("pending")
+            .first()
+            .expect("first item")
             .target()
     }
     fn read(&mut self, request: ReadRequest) -> serde_json::Value {
@@ -165,7 +167,7 @@ impl Harness {
             Some(self.service.snapshot().expect("snapshot")),
             &ctx(self.at),
         )
-        .and_then(super::calls::json)
+        .and_then(|response| serde_json::to_value(response).map_err(super::calls::internal))
         .expect("IPC view")
     }
     fn views(&mut self) -> Vec<serde_json::Value> {
@@ -201,7 +203,7 @@ impl Harness {
         assert_eq!(incremental.rsip, rsip);
         let views = self.views();
         let chains: wire::selfreg::FocusChainsResponse =
-            serde_json::from_value(views[0].clone()).expect("chains");
+            serde_json::from_value(views.first().expect("first item").clone()).expect("chains");
         for row in chains.chains {
             let id: ObjectId = match row.definition {
                 wire::selfreg::FocusDefinitionView::Chain { definition } => {
@@ -228,7 +230,7 @@ impl Harness {
             );
         }
         let tree: wire::selfreg::PolicyTreeResponse =
-            serde_json::from_value(views[1].clone()).expect("tree");
+            serde_json::from_value(views.get(1).expect("indexed item").clone()).expect("tree");
         assert_eq!(
             tree.nodes
                 .iter()
@@ -386,7 +388,11 @@ fn scripted_ctdp_rsip_views_match_incremental_replay_and_discarded_cache_after_e
     off_computer.observability = ctdp::Observability::OffComputer;
     h.user(ctdp::UserAction::CreateChain(off_computer));
     let mut reservation = ctdp::ReservationDefinition::two_stage(object(3), object(1));
-    reservation.stages[0].within = Some(Duration::from_millis(50));
+    reservation
+        .stages
+        .first_mut()
+        .expect("reservation stage")
+        .within = Some(Duration::from_millis(50));
     reservation.per_count = Some(Duration::from_millis(5));
     h.user(ctdp::UserAction::CreateReservation(reservation));
     h.start(2);
@@ -406,7 +412,13 @@ fn scripted_ctdp_rsip_views_match_incremental_replay_and_discarded_cache_after_e
         Evidence::None,
     );
     let snapshot = h.service.snapshot().expect("running");
-    let ctdp::ChainPhase::Running(session) = &snapshot.ctdp.chains()[&object(1)].phase else {
+    let ctdp::ChainPhase::Running(session) = &snapshot
+        .ctdp
+        .chains()
+        .get(&object(1))
+        .expect("indexed item")
+        .phase
+    else {
         panic!("running");
     };
     assert_eq!(
@@ -443,7 +455,9 @@ fn scripted_ctdp_rsip_views_match_incremental_replay_and_discarded_cache_after_e
             .expect("snapshot")
             .ctdp
             .precedents(&object(1))
-            .expect("precedents")[0]
+            .expect("precedents")
+            .first()
+            .expect("first item")
             .reuse_count,
         1
     );
@@ -466,7 +480,12 @@ fn scripted_ctdp_rsip_views_match_incremental_replay_and_discarded_cache_after_e
     let snapshot = h.service.snapshot().expect("nodes");
     let groups = snapshot.ctdp.current_groups(&object(1)).expect("groups");
     assert!(matches!(
-        &groups[0].requirements[0],
+        groups
+            .first()
+            .expect("group")
+            .requirements
+            .first()
+            .expect("group requirement"),
         ctdp::RequirementProgress::UnitTypeTarget { completed: 1, .. }
     ));
     h.policy(rsip::UserAction::Create(self::definition(10)));
@@ -578,7 +597,13 @@ impl External {
     fn signed(&self, h: &Harness, uuid: &RequestId, kind: &str) -> wire::selfreg::SignedSignal {
         use hmac::{KeyInit, Mac};
         let snapshot = h.service.snapshot().expect("snapshot");
-        let session = match &snapshot.ctdp.chains()[&object(1)].phase {
+        let session = match &snapshot
+            .ctdp
+            .chains()
+            .get(&object(1))
+            .expect("indexed item")
+            .phase
+        {
             ctdp::ChainPhase::Running(s) | ctdp::ChainPhase::AwaitingJudgment(s) => s,
             _ => panic!("session"),
         };
@@ -819,7 +844,7 @@ fn authenticated_external_replay_is_idempotent_and_cannot_confirm_a_judgment() {
     let pending = snapshot.ctdp.pending(&object(1)).expect("pending");
     assert_eq!(pending.len(), 1);
     assert!(matches!(
-        pending[0].metadata.source,
+        pending.first().expect("first item").metadata.source,
         SignalSource::External(_)
     ));
     assert_eq!(snapshot.ctdp.generation(&object(1)).expect("generation"), 0);
@@ -877,8 +902,16 @@ fn deleting_or_clipping_evidence_keeps_judgments_and_marks_ipc_evidence_deleted(
         let view = h.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
             object: wire::selfreg::ProtocolObjectId(object(1).into()),
         }));
-        assert_eq!(view["state"]["pending"][0]["evidence"]["kind"], "deleted");
-        assert_eq!(view["state"]["precedents"][0]["text"], "一次允许");
+        assert_eq!(
+            view.pointer("/state/pending/0/evidence/kind")
+                .expect("/state/pending/0/evidence/kind field"),
+            "deleted"
+        );
+        assert_eq!(
+            view.pointer("/state/precedents/0/text")
+                .expect("/state/precedents/0/text field"),
+            "一次允许"
+        );
         let history = h.read(ReadRequest::FocusHistory(
             wire::selfreg::FocusHistoryRequest {
                 object: Some(wire::selfreg::ProtocolObjectId(object(1).into())),
@@ -887,20 +920,32 @@ fn deleting_or_clipping_evidence_keeps_judgments_and_marks_ipc_evidence_deleted(
             },
         ));
         assert!(
-            history["events"]
+            history
+                .get("events")
+                .expect("events field")
                 .as_array()
                 .expect("events")
                 .iter()
-                .any(|e| e["kind"] == "judged_allow")
+                .any(|e| e.get("kind").expect("kind field") == "judged_allow")
         );
         assert!(
-            history["events"]
+            history
+                .get("events")
+                .expect("events field")
                 .as_array()
                 .expect("events")
                 .iter()
-                .any(|e| e["kind"] == "violation_suspected" && e["evidence"]["kind"] == "deleted")
+                .any(
+                    |e| e.get("kind").expect("kind field") == "violation_suspected"
+                        && e.pointer("/evidence/kind").expect("/evidence/kind field") == "deleted"
+                )
         );
-        assert_eq!(history["history_complete"], true);
+        assert_eq!(
+            history
+                .get("history_complete")
+                .expect("history_complete field"),
+            true
+        );
     }
 }
 
@@ -946,8 +991,16 @@ fn protocol_event_deletion_keeps_definitions_tombstones_receipts_and_rebuilds_pa
     let view = h.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
         object: wire::selfreg::ProtocolObjectId(object(1).into()),
     }));
-    assert_eq!(view["state"]["history_complete"], false);
-    assert_eq!(view["state"]["node_number"], 0);
+    assert_eq!(
+        view.pointer("/state/history_complete")
+            .expect("/state/history_complete field"),
+        false
+    );
+    assert_eq!(
+        view.pointer("/state/node_number")
+            .expect("/state/node_number field"),
+        0
+    );
     let uuid = h.next();
     let command = Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
         request_uuid: uuid.clone(),
@@ -1036,14 +1089,33 @@ fn missing_creation_and_definition_events_keep_latest_configuration_and_archived
         .expect("retained config rebuild");
     let snapshot = h.service.snapshot().expect("snapshot");
     assert_eq!(
-        snapshot.ctdp.chains()[&object(1)].definition.name,
+        snapshot
+            .ctdp
+            .chains()
+            .get(&object(1))
+            .expect("indexed item")
+            .definition
+            .name,
         "Retained definition"
     );
     assert_eq!(
-        snapshot.ctdp.chains()[&object(1)].status,
+        snapshot
+            .ctdp
+            .chains()
+            .get(&object(1))
+            .expect("indexed item")
+            .status,
         ctdp::DefinitionStatus::Archived
     );
-    assert_eq!(snapshot.ctdp.chains()[&object(1)].configuration_version, 3);
+    assert_eq!(
+        snapshot
+            .ctdp
+            .chains()
+            .get(&object(1))
+            .expect("indexed item")
+            .configuration_version,
+        3
+    );
     assert!(snapshot.incomplete.contains(&object(1)));
 }
 
@@ -1075,7 +1147,12 @@ fn deleted_reservation_creation_recovers_under_an_archived_chain() {
     let rebuilt = h.service.snapshot().expect("rebuilt");
     assert_eq!(rebuilt.ctdp, before.ctdp);
     assert_eq!(
-        rebuilt.ctdp.chains()[&object(1)].status,
+        rebuilt
+            .ctdp
+            .chains()
+            .get(&object(1))
+            .expect("indexed item")
+            .status,
         ctdp::DefinitionStatus::Archived
     );
     assert!(rebuilt.incomplete.contains(&object(2)));
@@ -1190,10 +1267,25 @@ fn deleted_policy_activation_is_unknown_while_other_policy_definitions_survive()
     let review = h.read(ReadRequest::Review(wire::selfreg::PolicyReviewRequest {
         logical_day: day,
     }));
-    assert_eq!(review["history_complete"], false);
-    assert!(review["policies"].as_array().expect("policies").iter().any(
-        |p| p["policy"]["definition"]["id"] == object(10).as_str() && p["result"] == "unknown"
-    ));
+    assert_eq!(
+        review
+            .get("history_complete")
+            .expect("history_complete field"),
+        false
+    );
+    assert!(
+        review
+            .get("policies")
+            .expect("policies field")
+            .as_array()
+            .expect("policies")
+            .iter()
+            .any(|p| p
+                .pointer("/policy/definition/id")
+                .expect("/policy/definition/id field")
+                == object(10).as_str()
+                && p.get("result").expect("result field") == "unknown")
+    );
     let before = h.service.snapshot().expect("before");
     h.service
         .rebuild(&mut h.data.store.selfreg())
@@ -1302,11 +1394,15 @@ fn deleting_a_reset_keeps_the_generation_floor_and_does_not_reuse_old_precedents
         },
     ));
     assert_eq!(
-        history["events"]
+        history
+            .get("events")
+            .expect("events field")
             .as_array()
             .expect("events")
             .last()
-            .expect("edit")["generation"],
+            .expect("edit")
+            .get("generation")
+            .expect("generation field"),
         1
     );
     let snapshot = h.service.snapshot().expect("edited snapshot");
@@ -1337,7 +1433,11 @@ fn selfreg_many_chains_use_five_queries_and_match_individual_reads() {
         5,
         "chain count must not increase SQL statements"
     );
-    let chains = response["chains"].as_array().expect("chains");
+    let chains = response
+        .get("chains")
+        .expect("chains field")
+        .as_array()
+        .expect("chains");
     assert_eq!(chains.len(), 24);
     for (index, listed) in chains.iter().enumerate() {
         let state = h.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
@@ -1345,10 +1445,21 @@ fn selfreg_many_chains_use_five_queries_and_match_individual_reads() {
         }));
         assert_eq!(
             serde_json::to_vec(listed).expect("listed bytes"),
-            serde_json::to_vec(&state["state"]).expect("get bytes")
+            serde_json::to_vec(state.get("state").expect("state field")).expect("get bytes")
         );
-        assert_eq!(state["version"], response["version"]);
-        assert_eq!(listed["pending"].as_array().expect("pending").len(), 1);
+        assert_eq!(
+            state.get("version").expect("version field"),
+            response.get("version").expect("version field")
+        );
+        assert_eq!(
+            listed
+                .get("pending")
+                .expect("pending field")
+                .as_array()
+                .expect("pending")
+                .len(),
+            1
+        );
     }
 }
 

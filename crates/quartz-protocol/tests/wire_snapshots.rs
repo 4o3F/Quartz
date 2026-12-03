@@ -48,7 +48,7 @@ fn assert_key_sets(actual: &Value, expected: &Value) {
                 expected.keys().collect::<std::collections::BTreeSet<_>>()
             );
             for (key, value) in expected {
-                assert_key_sets(&actual[key], value);
+                assert_key_sets(actual.get(key).expect("indexed item"), value);
             }
         }
         (Value::Array(actual), Value::Array(expected)) => {
@@ -65,10 +65,17 @@ fn assert_key_sets(actual: &Value, expected: &Value) {
 fn category_wire_snapshots_pin_all_builtin_tendency_and_palette_values() {
     let wire: Value = serde_json::from_str(include_str!("fixtures/category-variants.json"))
         .expect("category fixture");
-    snapshot::<CategoriesListResponse>(&wire["list_response"]);
-    snapshot::<Vec<Category>>(&wire["query_categories"]);
-    let builtins: Vec<BuiltinCategory> =
-        serde_json::from_value(wire["builtin_categories"].clone()).expect("builtin categories");
+    snapshot::<CategoriesListResponse>(wire.get("list_response").expect("list_response field"));
+    snapshot::<Vec<Category>>(
+        wire.get("query_categories")
+            .expect("query_categories field"),
+    );
+    let builtins: Vec<BuiltinCategory> = serde_json::from_value(
+        wire.get("builtin_categories")
+            .expect("builtin_categories field")
+            .clone(),
+    )
+    .expect("builtin categories");
     assert_eq!(
         builtins,
         [
@@ -80,7 +87,8 @@ fn category_wire_snapshots_pin_all_builtin_tendency_and_palette_values() {
         ]
     );
     let tendencies: Vec<CategoryTendency> =
-        serde_json::from_value(wire["tendencies"].clone()).expect("tendencies");
+        serde_json::from_value(wire.get("tendencies").expect("tendencies field").clone())
+            .expect("tendencies");
     assert_eq!(
         tendencies,
         [
@@ -89,19 +97,24 @@ fn category_wire_snapshots_pin_all_builtin_tendency_and_palette_values() {
             CategoryTendency::Distraction
         ]
     );
-    snapshot::<Vec<BuiltinCategory>>(&wire["builtin_categories"]);
-    snapshot::<Vec<CategoryTendency>>(&wire["tendencies"]);
-    for entity in wire["list_response"]["entities"]
+    snapshot::<Vec<BuiltinCategory>>(
+        wire.get("builtin_categories")
+            .expect("builtin_categories field"),
+    );
+    snapshot::<Vec<CategoryTendency>>(wire.get("tendencies").expect("tendencies field"));
+    for entity in wire
+        .pointer("/list_response/entities")
+        .expect("/list_response/entities field")
         .as_array()
         .expect("category entities")
     {
         snapshot::<CategoriesCreateRequest>(&serde_json::json!({"entity": {
-            "uuid": entity["uuid"], "parent_uuid": entity["parent_uuid"], "name": entity["name"],
-            "color": entity["color"], "tendency": entity["tendency"]
+            "uuid": entity.get("uuid").expect("uuid field"), "parent_uuid": entity.get("parent_uuid").expect("parent_uuid field"), "name": entity.get("name").expect("name field"),
+            "color": entity.get("color").expect("color field"), "tendency": entity.get("tendency").expect("tendency field")
         }}));
         snapshot::<CategoriesUpdateRequest>(&serde_json::json!({"entity": {
-            "uuid": entity["uuid"], "parent_uuid": entity["parent_uuid"], "name": entity["name"],
-            "color": entity["color"], "tendency": entity["tendency"]
+            "uuid": entity.get("uuid").expect("uuid field"), "parent_uuid": entity.get("parent_uuid").expect("parent_uuid field"), "name": entity.get("name").expect("name field"),
+            "color": entity.get("color").expect("color field"), "tendency": entity.get("tendency").expect("tendency field")
         }}));
     }
 }
@@ -111,7 +124,8 @@ fn rule_wire_snapshots_pin_every_field_and_operator() {
     let wire: Value =
         serde_json::from_str(include_str!("fixtures/rule-conditions.json")).expect("rule fixture");
     let fields: Vec<RuleField> =
-        serde_json::from_value(wire["fields"].clone()).expect("rule fields");
+        serde_json::from_value(wire.get("fields").expect("fields field").clone())
+            .expect("rule fields");
     assert_eq!(
         fields,
         [
@@ -133,7 +147,8 @@ fn rule_wire_snapshots_pin_every_field_and_operator() {
         ]
     );
     let operators: Vec<RuleOperator> =
-        serde_json::from_value(wire["operators"].clone()).expect("rule operators");
+        serde_json::from_value(wire.get("operators").expect("operators field").clone())
+            .expect("rule operators");
     assert_eq!(
         operators,
         [
@@ -145,9 +160,14 @@ fn rule_wire_snapshots_pin_every_field_and_operator() {
             RuleOperator::DomainSuffix
         ]
     );
-    snapshot::<Vec<RuleField>>(&wire["fields"]);
-    snapshot::<Vec<RuleOperator>>(&wire["operators"]);
-    for condition in wire["conditions"].as_array().expect("conditions") {
+    snapshot::<Vec<RuleField>>(wire.get("fields").expect("fields field"));
+    snapshot::<Vec<RuleOperator>>(wire.get("operators").expect("operators field"));
+    for condition in wire
+        .get("conditions")
+        .expect("conditions field")
+        .as_array()
+        .expect("conditions")
+    {
         snapshot::<RuleCondition>(condition);
         snapshot::<SelfregCondition>(condition);
     }
@@ -157,50 +177,101 @@ fn rule_wire_snapshots_pin_every_field_and_operator() {
 fn selfreg_wire_snapshots_pin_uuid_requests() {
     let wire: Value = serde_json::from_str(include_str!("fixtures/selfreg-requests.json"))
         .expect("selfreg requests");
-    snapshot::<FocusChainsRequest>(&wire["focus_chains"]);
-    snapshot::<FocusGetRequest>(&wire["focus_get"]);
-    snapshot::<FocusHistoryRequest>(&wire["focus_history"]);
-    snapshot::<FocusSaveChainRequest>(&wire["focus_save_chain"]);
-    snapshot::<FocusCreateRequest>(&wire["focus_create"]);
-    snapshot::<FocusUpdateRequest>(&wire["focus_update"]);
-    snapshot::<FocusArchiveRequest>(&wire["focus_archive"]);
-    snapshot::<FocusStartRequest>(&wire["focus_start"]);
-    snapshot::<FocusReserveRequest>(&wire["focus_reserve"]);
-    snapshot::<FocusImmediateRequest>(&wire["focus_immediate"]);
-    snapshot::<FocusCompleteRequest>(&wire["focus_complete"]);
-    snapshot::<FocusAbandonRequest>(&wire["focus_abandon"]);
-    snapshot::<FocusReportRequest>(&wire["focus_report"]);
-    snapshot::<FocusJudgeFailRequest>(&wire["focus_judge_fail"]);
-    snapshot::<FocusPreviewAllowRequest>(&wire["focus_preview_allow"]);
-    snapshot::<FocusJudgeAllowRequest>(&wire["focus_judge_allow"]);
-    snapshot::<PolicyLibraryRequest>(&wire["policy_library"]);
-    snapshot::<PolicyTreeRequest>(&wire["policy_tree"]);
-    snapshot::<PolicyHistoryRequest>(&wire["policy_history"]);
-    snapshot::<PolicyReviewRequest>(&wire["policy_review"]);
-    snapshot::<PolicyCreateRequest>(&wire["policy_create"]);
-    snapshot::<PolicyUpdateRequest>(&wire["policy_update"]);
-    snapshot::<PolicyArchiveRequest>(&wire["policy_archive"]);
-    snapshot::<PolicyLightRequest>(&wire["policy_light"]);
-    snapshot::<PolicyPreviewExtinguishRequest>(&wire["policy_preview_extinguish"]);
-    snapshot::<PolicyExtinguishRequest>(&wire["policy_extinguish"]);
-    snapshot::<PolicyEvaluateRequest>(&wire["policy_evaluate"]);
-    snapshot::<PolicySettleRequest>(&wire["policy_settle"]);
-    snapshot::<PolicyStrengthenRequest>(&wire["policy_strengthen"]);
-    snapshot::<PolicyFreezeRequest>(&wire["policy_freeze"]);
-    snapshot::<PolicyUnfreezeRequest>(&wire["policy_unfreeze"]);
-    snapshot::<PolicyGroupCreateRequest>(&wire["policy_group_create"]);
-    snapshot::<PolicyGroupRelightMemberRequest>(&wire["policy_group_relight_member"]);
-    snapshot::<SignalSourcesListRequest>(&wire["signal_sources_list"]);
-    snapshot::<SignalSourcesCreateRequest>(&wire["signal_sources_create"]);
-    snapshot::<SignalSourcesUpdateRequest>(&wire["signal_sources_update"]);
-    snapshot::<SignalSourcesRotateRequest>(&wire["signal_sources_rotate"]);
-    snapshot::<SignalSourcesDeleteRequest>(&wire["signal_sources_delete"]);
-    snapshot::<SignalStartRequest>(&wire["signal_start"]);
-    snapshot::<SignalReserveRequest>(&wire["signal_reserve"]);
-    snapshot::<SignalImmediateRequest>(&wire["signal_immediate"]);
-    snapshot::<SignalReportRequest>(&wire["signal_report"]);
-    snapshot::<SignalPolicyEvidenceRequest>(&wire["signal_policy_evidence"]);
-    snapshot::<SignalHeartbeatRequest>(&wire["signal_heartbeat"]);
+    snapshot::<FocusChainsRequest>(wire.get("focus_chains").expect("focus_chains field"));
+    snapshot::<FocusGetRequest>(wire.get("focus_get").expect("focus_get field"));
+    snapshot::<FocusHistoryRequest>(wire.get("focus_history").expect("focus_history field"));
+    snapshot::<FocusSaveChainRequest>(
+        wire.get("focus_save_chain")
+            .expect("focus_save_chain field"),
+    );
+    snapshot::<FocusCreateRequest>(wire.get("focus_create").expect("focus_create field"));
+    snapshot::<FocusUpdateRequest>(wire.get("focus_update").expect("focus_update field"));
+    snapshot::<FocusArchiveRequest>(wire.get("focus_archive").expect("focus_archive field"));
+    snapshot::<FocusStartRequest>(wire.get("focus_start").expect("focus_start field"));
+    snapshot::<FocusReserveRequest>(wire.get("focus_reserve").expect("focus_reserve field"));
+    snapshot::<FocusImmediateRequest>(wire.get("focus_immediate").expect("focus_immediate field"));
+    snapshot::<FocusCompleteRequest>(wire.get("focus_complete").expect("focus_complete field"));
+    snapshot::<FocusAbandonRequest>(wire.get("focus_abandon").expect("focus_abandon field"));
+    snapshot::<FocusReportRequest>(wire.get("focus_report").expect("focus_report field"));
+    snapshot::<FocusJudgeFailRequest>(
+        wire.get("focus_judge_fail")
+            .expect("focus_judge_fail field"),
+    );
+    snapshot::<FocusPreviewAllowRequest>(
+        wire.get("focus_preview_allow")
+            .expect("focus_preview_allow field"),
+    );
+    snapshot::<FocusJudgeAllowRequest>(
+        wire.get("focus_judge_allow")
+            .expect("focus_judge_allow field"),
+    );
+    snapshot::<PolicyLibraryRequest>(wire.get("policy_library").expect("policy_library field"));
+    snapshot::<PolicyTreeRequest>(wire.get("policy_tree").expect("policy_tree field"));
+    snapshot::<PolicyHistoryRequest>(wire.get("policy_history").expect("policy_history field"));
+    snapshot::<PolicyReviewRequest>(wire.get("policy_review").expect("policy_review field"));
+    snapshot::<PolicyCreateRequest>(wire.get("policy_create").expect("policy_create field"));
+    snapshot::<PolicyUpdateRequest>(wire.get("policy_update").expect("policy_update field"));
+    snapshot::<PolicyArchiveRequest>(wire.get("policy_archive").expect("policy_archive field"));
+    snapshot::<PolicyLightRequest>(wire.get("policy_light").expect("policy_light field"));
+    snapshot::<PolicyPreviewExtinguishRequest>(
+        wire.get("policy_preview_extinguish")
+            .expect("policy_preview_extinguish field"),
+    );
+    snapshot::<PolicyExtinguishRequest>(
+        wire.get("policy_extinguish")
+            .expect("policy_extinguish field"),
+    );
+    snapshot::<PolicyEvaluateRequest>(wire.get("policy_evaluate").expect("policy_evaluate field"));
+    snapshot::<PolicySettleRequest>(wire.get("policy_settle").expect("policy_settle field"));
+    snapshot::<PolicyStrengthenRequest>(
+        wire.get("policy_strengthen")
+            .expect("policy_strengthen field"),
+    );
+    snapshot::<PolicyFreezeRequest>(wire.get("policy_freeze").expect("policy_freeze field"));
+    snapshot::<PolicyUnfreezeRequest>(wire.get("policy_unfreeze").expect("policy_unfreeze field"));
+    snapshot::<PolicyGroupCreateRequest>(
+        wire.get("policy_group_create")
+            .expect("policy_group_create field"),
+    );
+    snapshot::<PolicyGroupRelightMemberRequest>(
+        wire.get("policy_group_relight_member")
+            .expect("policy_group_relight_member field"),
+    );
+    snapshot::<SignalSourcesListRequest>(
+        wire.get("signal_sources_list")
+            .expect("signal_sources_list field"),
+    );
+    snapshot::<SignalSourcesCreateRequest>(
+        wire.get("signal_sources_create")
+            .expect("signal_sources_create field"),
+    );
+    snapshot::<SignalSourcesUpdateRequest>(
+        wire.get("signal_sources_update")
+            .expect("signal_sources_update field"),
+    );
+    snapshot::<SignalSourcesRotateRequest>(
+        wire.get("signal_sources_rotate")
+            .expect("signal_sources_rotate field"),
+    );
+    snapshot::<SignalSourcesDeleteRequest>(
+        wire.get("signal_sources_delete")
+            .expect("signal_sources_delete field"),
+    );
+    snapshot::<SignalStartRequest>(wire.get("signal_start").expect("signal_start field"));
+    snapshot::<SignalReserveRequest>(wire.get("signal_reserve").expect("signal_reserve field"));
+    snapshot::<SignalImmediateRequest>(
+        wire.get("signal_immediate")
+            .expect("signal_immediate field"),
+    );
+    snapshot::<SignalReportRequest>(wire.get("signal_report").expect("signal_report field"));
+    snapshot::<SignalPolicyEvidenceRequest>(
+        wire.get("signal_policy_evidence")
+            .expect("signal_policy_evidence field"),
+    );
+    snapshot::<SignalHeartbeatRequest>(
+        wire.get("signal_heartbeat")
+            .expect("signal_heartbeat field"),
+    );
 }
 
 #[test]
@@ -214,7 +285,7 @@ fn selfreg_wire_snapshots_pin_read_response_and_review_control() {
         .expect("review controls");
     for value in controls {
         snapshot::<ControlBody>(&value);
-        snapshot::<SelfregOpenReview>(&value["selfreg_review"]);
+        snapshot::<SelfregOpenReview>(value.get("selfreg_review").expect("selfreg_review field"));
     }
 }
 
@@ -222,13 +293,19 @@ fn selfreg_wire_snapshots_pin_read_response_and_review_control() {
 fn browser_wire_snapshots_accept_shared_extension_contract_vectors() {
     let wire: Value = serde_json::from_str(include_str!("fixtures/browser_contract.json"))
         .expect("shared browser contract");
-    for vector in wire["cases"].as_array().expect("browser cases") {
+    for vector in wire
+        .get("cases")
+        .expect("cases field")
+        .as_array()
+        .expect("browser cases")
+    {
         let state: BrowserStateRequest =
-            serde_json::from_value(vector["expected"].clone()).expect("decode extension state");
+            serde_json::from_value(vector.get("expected").expect("expected field").clone())
+                .expect("decode extension state");
         state
             .validate()
             .expect("extension state passes Rust validation");
-        snapshot::<BrowserStateRequest>(&vector["expected"]);
+        snapshot::<BrowserStateRequest>(vector.get("expected").expect("expected field"));
     }
 }
 
@@ -244,7 +321,7 @@ fn rule_sets_get_wire_snapshots_pin_every_entry_and_body_kind() {
         "precedent",
     ] {
         // Policy checks expose their predicate and precedents their non-empty caps.
-        snapshot::<RuleSetsGetResponse>(&wire[kind]);
+        snapshot::<RuleSetsGetResponse>(wire.get(kind).expect("indexed item"));
     }
 }
 
@@ -252,25 +329,64 @@ fn rule_sets_get_wire_snapshots_pin_every_entry_and_body_kind() {
 fn selfreg_wire_snapshots_pin_read_responses_and_nested_views() {
     let wire: Value = serde_json::from_str(include_str!("fixtures/selfreg-responses.json"))
         .expect("selfreg responses");
-    snapshot::<selfreg::FocusChainsResponse>(&wire["focus_chains"]);
-    snapshot::<selfreg::FocusChainsResponse>(&wire["focus_chains_empty"]);
-    snapshot::<selfreg::FocusGetResponse>(&wire["focus_get"]);
-    snapshot::<selfreg::FocusGetResponse>(&wire["focus_get_reservation"]);
-    snapshot::<selfreg::FocusReportResponse>(&wire["focus_report"]);
-    snapshot::<selfreg::FocusPreviewAllowResponse>(&wire["focus_preview_allow"]);
-    snapshot::<selfreg::PolicyLibraryResponse>(&wire["policy_library"]);
-    snapshot::<selfreg::PolicyLibraryResponse>(&wire["policy_library_empty"]);
-    snapshot::<selfreg::PolicyTreeResponse>(&wire["policy_tree"]);
-    snapshot::<selfreg::PolicyPreviewExtinguishResponse>(&wire["policy_preview_extinguish"]);
-    snapshot::<selfreg::PolicyEvaluateResponse>(&wire["policy_evaluate"]);
-    snapshot::<selfreg::PolicyEvaluateResponse>(&wire["policy_evaluate_empty"]);
-    snapshot::<selfreg::PolicyReviewResponse>(&wire["policy_review"]);
-    snapshot::<selfreg::SignalSourcesListResponse>(&wire["signal_sources_list"]);
-    snapshot::<selfreg::SignalSourcesListResponse>(&wire["signal_sources_list_empty"]);
-    snapshot::<selfreg::SignalSourcesSecretResponse>(&wire["signal_sources_secret"]);
-    snapshot::<selfreg::SignalSourcesSecretResponse>(&wire["signal_sources_secret_replayed"]);
-    snapshot::<selfreg::SignalSourcesUpdateResponse>(&wire["signal_sources_update"]);
-    snapshot::<selfreg::SelfregReceipt>(&wire["receipt"]);
+    snapshot::<selfreg::FocusChainsResponse>(wire.get("focus_chains").expect("focus_chains field"));
+    snapshot::<selfreg::FocusChainsResponse>(
+        wire.get("focus_chains_empty")
+            .expect("focus_chains_empty field"),
+    );
+    snapshot::<selfreg::FocusGetResponse>(wire.get("focus_get").expect("focus_get field"));
+    snapshot::<selfreg::FocusGetResponse>(
+        wire.get("focus_get_reservation")
+            .expect("focus_get_reservation field"),
+    );
+    snapshot::<selfreg::FocusReportResponse>(wire.get("focus_report").expect("focus_report field"));
+    snapshot::<selfreg::FocusPreviewAllowResponse>(
+        wire.get("focus_preview_allow")
+            .expect("focus_preview_allow field"),
+    );
+    snapshot::<selfreg::PolicyLibraryResponse>(
+        wire.get("policy_library").expect("policy_library field"),
+    );
+    snapshot::<selfreg::PolicyLibraryResponse>(
+        wire.get("policy_library_empty")
+            .expect("policy_library_empty field"),
+    );
+    snapshot::<selfreg::PolicyTreeResponse>(wire.get("policy_tree").expect("policy_tree field"));
+    snapshot::<selfreg::PolicyPreviewExtinguishResponse>(
+        wire.get("policy_preview_extinguish")
+            .expect("policy_preview_extinguish field"),
+    );
+    snapshot::<selfreg::PolicyEvaluateResponse>(
+        wire.get("policy_evaluate").expect("policy_evaluate field"),
+    );
+    snapshot::<selfreg::PolicyEvaluateResponse>(
+        wire.get("policy_evaluate_empty")
+            .expect("policy_evaluate_empty field"),
+    );
+    snapshot::<selfreg::PolicyReviewResponse>(
+        wire.get("policy_review").expect("policy_review field"),
+    );
+    snapshot::<selfreg::SignalSourcesListResponse>(
+        wire.get("signal_sources_list")
+            .expect("signal_sources_list field"),
+    );
+    snapshot::<selfreg::SignalSourcesListResponse>(
+        wire.get("signal_sources_list_empty")
+            .expect("signal_sources_list_empty field"),
+    );
+    snapshot::<selfreg::SignalSourcesSecretResponse>(
+        wire.get("signal_sources_secret")
+            .expect("signal_sources_secret field"),
+    );
+    snapshot::<selfreg::SignalSourcesSecretResponse>(
+        wire.get("signal_sources_secret_replayed")
+            .expect("signal_sources_secret_replayed field"),
+    );
+    snapshot::<selfreg::SignalSourcesUpdateResponse>(
+        wire.get("signal_sources_update")
+            .expect("signal_sources_update field"),
+    );
+    snapshot::<selfreg::SelfregReceipt>(wire.get("receipt").expect("receipt field"));
 }
 
 #[test]
@@ -279,10 +395,20 @@ fn selfreg_history_wire_snapshots_pin_domain_event_payloads() {
     let wire: Value = serde_json::from_str(include_str!("fixtures/selfreg-history.json"))
         .expect("selfreg history");
     snapshot::<selfreg::SelfregHistoryResponse>(&wire);
-    let events = wire["events"].as_array().expect("history events");
+    let events = wire
+        .get("events")
+        .expect("events field")
+        .as_array()
+        .expect("history events");
     let kinds: std::collections::BTreeSet<_> = events
         .iter()
-        .map(|event| event["kind"].as_str().expect("event kind"))
+        .map(|event| {
+            event
+                .get("kind")
+                .expect("kind field")
+                .as_str()
+                .expect("event kind")
+        })
         .collect();
     // CTDP, RSIP and the storage redaction marker all reach history responses.
     assert_eq!(
@@ -324,7 +450,7 @@ fn selfreg_history_wire_snapshots_pin_domain_event_payloads() {
     );
     for event in events {
         snapshot::<selfreg::SelfregEventRecord>(event);
-        snapshot::<selfreg::SelfregEventPayload>(&event["payload"]);
+        snapshot::<selfreg::SelfregEventPayload>(event.get("payload").expect("payload field"));
     }
     snapshot::<selfreg::SelfregHistoryResponse>(&serde_json::json!({
         "events": [], "next": null, "version": 100, "history_complete": true
@@ -335,8 +461,10 @@ fn selfreg_history_wire_snapshots_pin_domain_event_payloads() {
 fn ui_open_and_settings_wire_snapshots_pin_client_bodies() {
     let wire: Value = serde_json::from_str(include_str!("fixtures/ui-settings.json"))
         .expect("ui and settings fixture");
-    snapshot::<status::UiOpenRequest>(&wire["ui_open"]["open"]);
-    for body in wire["ui_open"]
+    snapshot::<status::UiOpenRequest>(wire.pointer("/ui_open/open").expect("/ui_open/open field"));
+    for body in wire
+        .get("ui_open")
+        .expect("ui_open field")
         .as_object()
         .expect("ui open bodies")
         .values()
@@ -347,8 +475,10 @@ fn ui_open_and_settings_wire_snapshots_pin_client_bodies() {
             snapshot::<std::collections::BTreeMap<String, String>>(body);
         }
     }
-    snapshot::<settings::SettingsGetRequest>(&wire["settings_get"]);
-    for body in wire["settings_set"]
+    snapshot::<settings::SettingsGetRequest>(wire.get("settings_get").expect("settings_get field"));
+    for body in wire
+        .get("settings_set")
+        .expect("settings_set field")
         .as_object()
         .expect("settings updates")
         .values()
@@ -357,8 +487,41 @@ fn ui_open_and_settings_wire_snapshots_pin_client_bodies() {
         snapshot::<settings::SettingsSetRequest>(body);
         snapshot::<Request>(&serde_json::json!({"id": 2, "op": "settings.set", "body": body}));
     }
-    snapshot::<settings::SettingsResponse>(&wire["settings_response"]);
-    snapshot::<settings::SettingsResponse>(&wire["settings_response_disabled"]);
+    snapshot::<settings::SettingsResponse>(
+        wire.get("settings_response")
+            .expect("settings_response field"),
+    );
+    snapshot::<settings::SettingsResponse>(
+        wire.get("settings_response_disabled")
+            .expect("settings_response_disabled field"),
+    );
+}
+
+#[test]
+fn history_payload_request_uuid_reads_ctdp_and_rsip_event_metadata() {
+    let history: selfreg::SelfregHistoryResponse =
+        serde_json::from_str(include_str!("fixtures/selfreg-history.json"))
+            .expect("history fixture");
+    for protocol in ["ctdp", "rsip"] {
+        let event = history
+            .events
+            .iter()
+            .find(|event| {
+                event
+                    .payload
+                    .data
+                    .get("protocol")
+                    .expect("protocol field")
+                    .as_str()
+                    == Some(protocol)
+            })
+            .expect("event for protocol");
+        assert_eq!(
+            event.payload.request_uuid(),
+            Some("00000000-0000-4000-8000-000000000001"),
+            "{protocol}"
+        );
+    }
 }
 
 #[test]
