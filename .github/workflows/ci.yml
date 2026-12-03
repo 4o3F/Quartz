@@ -82,9 +82,15 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
+      - name: Run UI Clippy without preview
+        run: cargo clippy -p quartz-ui --all-targets --locked -- -D warnings
+
       # Tests do not open windows. GUI preview is never run in CI.
       - name: Run workspace tests
         run: cargo test --workspace --locked
+
+      - name: Run UI tests with preview
+        run: cargo test -p quartz-ui --features preview --locked
 
       - name: Build release binaries
         run: cargo build --release --locked -p quartz -p quartz-host

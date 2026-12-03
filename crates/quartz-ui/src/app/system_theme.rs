@@ -826,56 +826,6 @@ mod tests {
     }
 
     #[test]
-    fn injected_theme_reads_apply_only_changed_resolved_states() {
-        let theme = ThemeBundle::embedded().expect("theme");
-        let base = theme.tokens();
-        let mut state = SystemTheme {
-            base: Rc::clone(&base),
-            tokens: Rc::clone(&base),
-            mapping: theme.mapping,
-            material: Material::Solid,
-            applied_mode: Some(ThemeMode::Light),
-            support: BackdropSupport::Supported,
-            subscriptions: None,
-            notifications: None,
-            listener: None,
-            #[cfg(feature = "preview")]
-            preview_colors: PreviewTheme::load_colors(),
-        };
-        let reads = Cell::new(0);
-        let component_updates = Cell::new(0);
-        let window_updates = Cell::new(0);
-        let mut refresh = |material, mode, colors: Option<&SystemColors>| {
-            reads.set(reads.get() + 1);
-            let resolved = base.resolved(None, material, colors);
-            if state.replace_resolved(resolved, material, mode) == ThemeUpdate::Changed {
-                component_updates.set(component_updates.get() + 1);
-                window_updates.set(window_updates.get() + 1);
-            }
-        };
-        refresh(Material::Solid, ThemeMode::Light, None);
-        refresh(Material::Solid, ThemeMode::Light, None);
-        assert_eq!(component_updates.get(), 0);
-        let colors = PreviewTheme::load_colors();
-        refresh(Material::Solid, ThemeMode::Light, Some(&colors));
-        refresh(Material::Solid, ThemeMode::Light, Some(&colors));
-        assert_eq!(component_updates.get(), 1);
-        refresh(Material::Mica, ThemeMode::Light, None);
-        refresh(Material::Mica, ThemeMode::Light, None);
-        assert_eq!(reads.get(), 6);
-        assert_eq!(component_updates.get(), 2);
-        assert_eq!(window_updates.get(), 2);
-        refresh(Material::Mica, ThemeMode::Dark, None);
-        refresh(Material::Mica, ThemeMode::Dark, None);
-        assert_eq!(
-            component_updates.get(),
-            3,
-            "mode changes must update DWM even with identical light/dark token bundles"
-        );
-        assert_eq!(window_updates.get(), 3);
-    }
-
-    #[test]
     fn system_events_wake_the_foreground_future_and_coalesce() {
         let events = ThemeEvents::default();
         let counter = Arc::new(WakeCounter::default());
@@ -947,21 +897,76 @@ mod tests {
         assert_eq!(theme.tokens.palette(ThemeMode::Light), light);
     }
     #[test]
-    fn high_contrast_fields_are_opaque_and_ignore_previous_accent_and_material() {
-        let colors = PreviewTheme::load_colors();
-        let high = super::super::tokens::Palette::high_contrast(&colors);
-        for token in super::super::tokens::PaletteToken::ALL {
-            assert_eq!(token.color(&high).a, 1., "{token:?}");
-        }
-        for slot in crate::model::PaletteSlot::ALL {
-            assert_eq!(high.categories.get(slot).a, 1.);
-        }
-        assert_eq!(high.window_background, colors.window);
-        assert_eq!(high.stroke_card, colors.window_text);
-        assert_eq!(high.accent_fill, colors.highlight);
-    }
-    #[test]
     fn production_theme_contains_no_preview_palette() {
         assert!(!include_str!("../../themes/fluent.json").contains("preview_high_contrast"));
+    }
+
+    #[cfg(feature = "preview")]
+    mod preview {
+        use super::*;
+
+        #[test]
+        fn injected_theme_reads_apply_only_changed_resolved_states() {
+            let theme = ThemeBundle::embedded().expect("theme");
+            let base = theme.tokens();
+            let mut state = SystemTheme {
+                base: Rc::clone(&base),
+                tokens: Rc::clone(&base),
+                mapping: theme.mapping,
+                material: Material::Solid,
+                applied_mode: Some(ThemeMode::Light),
+                support: BackdropSupport::Supported,
+                subscriptions: None,
+                notifications: None,
+                listener: None,
+                preview_colors: PreviewTheme::load_colors(),
+            };
+            let reads = Cell::new(0);
+            let component_updates = Cell::new(0);
+            let window_updates = Cell::new(0);
+            let mut refresh = |material, mode, colors: Option<&SystemColors>| {
+                reads.set(reads.get() + 1);
+                let resolved = base.resolved(None, material, colors);
+                if state.replace_resolved(resolved, material, mode) == ThemeUpdate::Changed {
+                    component_updates.set(component_updates.get() + 1);
+                    window_updates.set(window_updates.get() + 1);
+                }
+            };
+            refresh(Material::Solid, ThemeMode::Light, None);
+            refresh(Material::Solid, ThemeMode::Light, None);
+            assert_eq!(component_updates.get(), 0);
+            let colors = PreviewTheme::load_colors();
+            refresh(Material::Solid, ThemeMode::Light, Some(&colors));
+            refresh(Material::Solid, ThemeMode::Light, Some(&colors));
+            assert_eq!(component_updates.get(), 1);
+            refresh(Material::Mica, ThemeMode::Light, None);
+            refresh(Material::Mica, ThemeMode::Light, None);
+            assert_eq!(reads.get(), 6);
+            assert_eq!(component_updates.get(), 2);
+            assert_eq!(window_updates.get(), 2);
+            refresh(Material::Mica, ThemeMode::Dark, None);
+            refresh(Material::Mica, ThemeMode::Dark, None);
+            assert_eq!(
+                component_updates.get(),
+                3,
+                "mode changes must update DWM even with identical light/dark token bundles"
+            );
+            assert_eq!(window_updates.get(), 3);
+        }
+
+        #[test]
+        fn high_contrast_fields_are_opaque_and_ignore_previous_accent_and_material() {
+            let colors = PreviewTheme::load_colors();
+            let high = crate::app::tokens::Palette::high_contrast(&colors);
+            for token in crate::app::tokens::PaletteToken::ALL {
+                assert_eq!(token.color(&high).a, 1., "{token:?}");
+            }
+            for slot in crate::model::PaletteSlot::ALL {
+                assert_eq!(high.categories.get(slot).a, 1.);
+            }
+            assert_eq!(high.window_background, colors.window);
+            assert_eq!(high.stroke_card, colors.window_text);
+            assert_eq!(high.accent_fill, colors.highlight);
+        }
     }
 }

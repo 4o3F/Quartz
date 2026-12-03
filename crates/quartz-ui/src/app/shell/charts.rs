@@ -231,15 +231,14 @@ impl AppShell {
     /// 100% stacked category bar with legend; sits on the status card.
     pub(super) fn render_share_bar(&self, ui: &Widgets<'_>) -> impl IntoElement {
         let space = &ui.metrics.space;
-        let active: Duration = self
-            .today_screen
-            .today_category_totals(
-                #[cfg(feature = "preview")]
-                self.preview.as_ref(),
-            )
-            .iter()
-            .map(|entry| entry.total)
-            .sum();
+        let categories = self.today_screen.day.category_totals();
+        #[cfg(feature = "preview")]
+        let categories = self
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.overview.as_ref())
+            .map_or(categories, |overview| overview.categories.as_slice());
+        let active: Duration = categories.iter().map(|entry| entry.total).sum();
         let mut bar = div()
             .flex()
             .flex_row()
@@ -254,10 +253,7 @@ impl AppShell {
             .flex_wrap()
             .gap_x(space.l)
             .gap_y(space.xs);
-        for entry in self.today_screen.today_category_totals(
-            #[cfg(feature = "preview")]
-            self.preview.as_ref(),
-        ) {
+        for entry in categories {
             let category = self.today_screen.day.category(entry.category);
             bar = bar.child(
                 ui.category_mark(

@@ -480,7 +480,9 @@ impl From<Glyph> for IconName {
         match glyph {
             Glyph::Editor => IconName::Code,
             Glyph::Browser => IconName::Globe,
+            #[cfg(feature = "preview")]
             Glyph::Chat => IconName::MessageCircle,
+            #[cfg(feature = "preview")]
             Glyph::Messenger => IconName::Send,
             Glyph::Terminal => IconName::SquareTerminal,
         }

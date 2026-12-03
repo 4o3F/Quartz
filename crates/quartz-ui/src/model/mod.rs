@@ -39,11 +39,13 @@ pub(crate) use annotation_editor::{
 };
 pub(crate) use application::{AppId, AppInfo, Glyph};
 pub(crate) use category::{BuiltinCategory, Category, CategoryId, CategoryName, Tendency};
+#[cfg(feature = "preview")]
+pub(crate) use day::EARLIER_DAYS;
 #[cfg(windows)]
 pub(crate) use day::PendingAwaySpan;
 pub(crate) use day::{Day, DaySource};
 #[cfg(any(test, feature = "preview"))]
-pub(crate) use day::{DayParts, EARLIER_DAYS, EarlierDays};
+pub(crate) use day::{DayParts, EarlierDays};
 pub(crate) use details::DetailsSubject;
 #[cfg(windows)]
 pub(crate) use details::{BarDay, Details};
@@ -94,7 +96,9 @@ pub(crate) use settings::{
     browser_host_presentation, max_deletable_date,
 };
 pub(crate) use state::{AwayLabel, ClockAnomaly, StateBlock, StateKind};
-pub(crate) use summary::{CategoryTotal, DaySummary, HourlyBar, Share};
+#[cfg(feature = "preview")]
+pub(crate) use summary::CategoryTotal;
+pub(crate) use summary::{DaySummary, HourlyBar, Share};
 pub(crate) use time::{
     MILLIS_PER_SECOND, MINUTES_PER_HOUR, SECONDS_PER_MINUTE, TimeOfDay, TimeSpan,
 };

@@ -17,8 +17,8 @@ use super::{
 use crate::{
     link::{DetailData, DetailGeneration, DetailRequest, LoadDataError, UtcRange},
     model::{
-        AnnotationEditor, CategoryTotal, Day, DaySummary, DetailsSubject, Lane, LoadProgress,
-        QueryProgress, RankLabel, RankRow, RankingKind, unclassified::real_domain,
+        AnnotationEditor, Day, DaySummary, DetailsSubject, Lane, LoadProgress, QueryProgress,
+        RankLabel, RankRow, RankingKind, unclassified::real_domain,
     },
 };
 
@@ -127,17 +127,6 @@ impl TodayScreen {
             return overview.summary;
         }
         *self.day.summary()
-    }
-
-    pub(super) fn today_category_totals<'a>(
-        &'a self,
-        #[cfg(feature = "preview")] preview: Option<&'a super::preview::PreviewDay>,
-    ) -> &'a [CategoryTotal] {
-        #[cfg(feature = "preview")]
-        if let Some(overview) = preview.and_then(|preview| preview.overview.as_ref()) {
-            return &overview.categories;
-        }
-        self.day.category_totals()
     }
 
     pub(super) fn open_live_details(&mut self, subject: DetailsSubject) -> Option<DetailRequest> {

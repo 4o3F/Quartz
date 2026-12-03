@@ -13,15 +13,9 @@ pub(crate) enum Glyph {
         expect(dead_code, reason = "used by preview fixtures and their model tests")
     )]
     Browser,
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(feature = "preview")]
     Chat,
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(feature = "preview")]
     Messenger,
     Terminal,
 }

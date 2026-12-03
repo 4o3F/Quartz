@@ -362,10 +362,7 @@ impl AppShell {
     }
 
     /// Shows the tooltip of `segment` as if the pointer were at `position`.
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(feature = "preview")]
     pub(crate) fn show_tooltip(&mut self, segment: SegmentId, position: Point<Pixels>) {
         self.today_screen.hover = Some(Hover {
             target: HoverTarget::Segment(segment),

@@ -5202,7 +5202,6 @@ dependencies = [
  "quartz-pipe",
  "quartz-protocol",
  "quartz-types",
- "quartz-ui",
  "raw-window-handle",
  "serde",
  "serde_json",

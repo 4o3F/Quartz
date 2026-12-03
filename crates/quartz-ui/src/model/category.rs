@@ -58,10 +58,7 @@ impl Category {
 
     /// A user category.
     #[must_use]
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(feature = "preview")]
     pub(crate) const fn custom(
         id: CategoryId,
         name: String,
