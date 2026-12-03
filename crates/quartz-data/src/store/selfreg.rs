@@ -408,6 +408,11 @@ impl SelfregTx<'_> {
         redaction::contains(self.connection, at)
     }
 
+    /// Loads time ranges that reject new protocol events.
+    pub fn redaction_ranges(&mut self) -> Result<Vec<QueryRange>, Error> {
+        redaction::ranges(self.connection)?.collect()
+    }
+
     /// Loads definitions retained after history redaction.
     pub fn redaction_objects(&mut self) -> Result<Vec<StoredDefinition>, Error> {
         redaction::objects(self.connection)

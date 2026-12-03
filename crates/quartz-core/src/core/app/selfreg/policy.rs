@@ -4,10 +4,9 @@ use super::{
 };
 use crate::{
     query::{RunQueryError, runner::QueryRunner},
-    rules::registry::RegistryShell,
     store::Store,
 };
-use quartz_domain::rules::{self, RuleBody, RuleKind, RuleTarget};
+use quartz_domain::rules::{self, RuleBody, RuleKind, RuleTarget, registry::RuleSnapshot};
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     rsip,
@@ -35,7 +34,7 @@ fn uuid(value: &wire::selfreg::SelfregRequestUuid) -> RequestId {
 }
 fn definition(
     value: wire::selfreg::PolicyDefinition,
-    registry: &RegistryShell,
+    snapshot: &RuleSnapshot,
 ) -> Result<rsip::PolicyDefinition, Error> {
     let definition: rsip::PolicyDefinition =
         serde_json::from_value(serde_json::to_value(value)?).map_err(|_| reject())?;
@@ -49,7 +48,6 @@ fn definition(
             .full_name
             .parse::<RuleTarget>()
             .map_err(|_| reject())?;
-        let snapshot = registry.snapshots().load();
         let set = snapshot
             .state()
             .sets
@@ -222,7 +220,7 @@ impl Selfreg {
     }
     pub(super) fn prepare_policy(
         &self,
-        registry: &RegistryShell,
+        rules: &RuleSnapshot,
         request: WriteRequest,
         current: &Snapshot,
         context: &common::Context,
@@ -247,12 +245,8 @@ impl Selfreg {
                 group: object(&r.object),
                 member: object(&r.member),
             },
-            WriteRequest::Create(r) => {
-                rsip::UserAction::Create(definition(r.definition, registry)?)
-            }
-            WriteRequest::Update(r) => {
-                rsip::UserAction::Update(definition(r.definition, registry)?)
-            }
+            WriteRequest::Create(r) => rsip::UserAction::Create(definition(r.definition, rules)?),
+            WriteRequest::Update(r) => rsip::UserAction::Update(definition(r.definition, rules)?),
             WriteRequest::Archive(r) => rsip::UserAction::Archive(object(&r.object)),
             WriteRequest::Strengthen(r) => rsip::UserAction::Strengthen(object(&r.object)),
             WriteRequest::Freeze(r) => rsip::UserAction::Freeze {

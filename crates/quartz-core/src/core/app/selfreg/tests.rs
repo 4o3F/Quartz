@@ -1288,3 +1288,275 @@ fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
     assert_eq!(state.ctdp.chains().len(), 1);
     assert_eq!(state.ctdp.reservations().len(), 1);
 }
+
+fn pure_service() -> Selfreg {
+    Selfreg {
+        cache: None,
+        previews: Default::default(),
+        policy_previews: Default::default(),
+    }
+}
+
+fn pure_rules() -> Arc<quartz_domain::rules::registry::RuleSnapshot> {
+    quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
+        .expect("empty registry")
+        .snapshots()
+        .load()
+}
+
+fn pure_loaded(current: &Snapshot) -> LoadedRequest {
+    LoadedRequest::Fresh(Box::new(LoadedState {
+        current: Arc::new(current.clone()),
+        persisted_version: current.last_event_id,
+        redactions: Vec::new(),
+        focus: None,
+        monitor_evidence: None,
+        rule_object: None,
+        external_source: None,
+    }))
+}
+
+fn pure_change(current: &Snapshot, command: Command, at: i64) -> Change {
+    let request = Request {
+        uuid: command.identity().0,
+        expected_version: current.last_event_id,
+        command,
+    };
+    match pure_service()
+        .decide(
+            request,
+            "hash".to_owned(),
+            pure_loaded(current),
+            &pure_rules(),
+            &context(at),
+        )
+        .expect("pure decision")
+    {
+        Decision::Apply(change) => *change,
+        _ => panic!("expected a state transition"),
+    }
+}
+
+#[test]
+fn pure_decide_replays_receipt_before_loading_state_or_checking_version() {
+    let receipt = Receipt {
+        request_uuid: uuid(501),
+        event_ids: vec![8, 9],
+        state_version: 9,
+    };
+    let request = Request {
+        uuid: receipt.request_uuid.clone(),
+        expected_version: 999,
+        command: Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+            request_uuid: receipt.request_uuid.clone(),
+            action: ctdp::UserAction::CreateChain(chain(1)),
+        })),
+    };
+    let stored = storage::StoredRequest {
+        deleted: false,
+        hash: "hash".to_owned(),
+        receipt: storage::encode(&receipt).expect("encode receipt"),
+    };
+    for (hash, deleted) in [("hash", false), ("different", false), ("hash", true)] {
+        let loaded = LoadedRequest::Replay(storage::StoredRequest {
+            deleted,
+            ..stored.clone()
+        });
+        let result = pure_service().decide(
+            request.clone(),
+            hash.to_owned(),
+            loaded,
+            &pure_rules(),
+            &context(10),
+        );
+        match (hash, deleted, result) {
+            ("hash", false, Ok(Decision::Replay(actual))) => assert_eq!(actual, receipt),
+            ("different", false, Err(Error::RequestConflict))
+            | ("hash", true, Err(Error::RequestDeleted)) => {}
+            _ => panic!("unexpected replay decision for hash {hash}, deleted {deleted}"),
+        }
+    }
+}
+
+#[test]
+fn pure_decide_rejects_stale_versions_and_invalid_commands_without_mutating_inputs() {
+    let current = Snapshot::default();
+    let request = Request {
+        uuid: uuid(502),
+        expected_version: 1,
+        command: Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+            request_uuid: uuid(502),
+            action: ctdp::UserAction::Start {
+                object: object(1),
+                goal: None,
+                unit_type: None,
+            },
+        })),
+    };
+    assert!(matches!(
+        pure_service().decide(
+            request.clone(),
+            "hash".to_owned(),
+            pure_loaded(&current),
+            &pure_rules(),
+            &context(1)
+        ),
+        Err(Error::VersionConflict {
+            expected: 1,
+            actual: 0
+        })
+    ));
+    let request = Request {
+        expected_version: 0,
+        ..request
+    };
+    assert!(matches!(
+        pure_service().decide(
+            request,
+            "hash".to_owned(),
+            pure_loaded(&current),
+            &pure_rules(),
+            &context(1)
+        ),
+        Err(Error::Ctdp { .. })
+    ));
+    assert_eq!(current, Snapshot::default());
+}
+
+#[test]
+fn pure_decide_ctdp_creates_starts_and_completes_a_chain() {
+    let initial = Snapshot::default();
+    let created = pure_change(
+        &initial,
+        Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+            request_uuid: uuid(510),
+            action: ctdp::UserAction::CreateChain(chain(1)),
+        })),
+        1,
+    );
+    assert_eq!(created.events.len(), 1);
+    assert_eq!(created.receipt.request_uuid, uuid(510));
+    assert!(initial.ctdp.chains().is_empty());
+    let started = pure_change(
+        &created.candidate,
+        Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+            request_uuid: uuid(511),
+            action: ctdp::UserAction::Start {
+                object: object(1),
+                goal: None,
+                unit_type: None,
+            },
+        })),
+        2,
+    );
+    assert!(matches!(
+        started.candidate.ctdp.chains()[&object(1)].phase,
+        ctdp::ChainPhase::Running(_)
+    ));
+    let completed = pure_change(
+        &started.candidate,
+        Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+            request_uuid: uuid(512),
+            action: ctdp::UserAction::Complete(object(1)),
+        })),
+        3,
+    );
+    assert_eq!(
+        completed.candidate.ctdp.nodes(&object(1)).expect("nodes"),
+        1
+    );
+    assert!(matches!(
+        completed.candidate.ctdp.chains()[&object(1)].phase,
+        ctdp::ChainPhase::Ready
+    ));
+    assert!(completed.reset_notices.is_empty());
+}
+
+#[test]
+fn pure_decide_rsip_creates_and_lights_a_policy() {
+    let initial = Snapshot::default();
+    let created = pure_change(
+        &initial,
+        Command::Rsip(rsip::Command::User(rsip::UserCommand {
+            request_uuid: uuid(520),
+            base_version: 0,
+            action: rsip::UserAction::Create(rsip::PolicyDefinition {
+                version: 1,
+                id: object(7),
+                name: "Walk".to_owned(),
+                description: "Daily walk".to_owned(),
+                kind: rsip::PolicyKind::Active,
+                evaluation: rsip::EvaluationMode::Manual,
+                strengthenable: None,
+            }),
+        })),
+        1,
+    );
+    let lit = pure_change(
+        &created.candidate,
+        Command::Rsip(rsip::Command::User(rsip::UserCommand {
+            request_uuid: uuid(521),
+            base_version: created.candidate.rsip.version(),
+            action: rsip::UserAction::Light {
+                policy: object(7),
+                parent: None,
+            },
+        })),
+        2,
+    );
+    assert!(initial.rsip.policies().is_empty());
+    assert!(matches!(
+        lit.candidate.rsip.policies()[&object(7)].placement,
+        rsip::Placement::Lit { .. }
+    ));
+    assert_eq!(lit.events.len(), 1);
+    assert!(lit.reset_notices.is_empty());
+}
+
+#[test]
+fn pure_decide_external_heartbeat_has_no_events_or_state_change() {
+    use quartz_protocol::selfreg as wire;
+    let initial = pure_change(
+        &Snapshot::default(),
+        Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
+            request_uuid: uuid(530),
+            action: ctdp::UserAction::CreateChain(chain(1)),
+        })),
+        1,
+    )
+    .candidate;
+    let payload = wire::ExternalSignal::Heartbeat {
+        source_id: wire::ExternalSourceId(uuid(900).into()),
+        request_uuid: wire::SelfregRequestUuid(uuid(531).into()),
+        expected_version: wire::SelfregVersion(0),
+        object: None,
+        at: 2,
+        evidence: wire::ExternalObservation::None {},
+    };
+    let decision = external::decide(
+        &initial,
+        &payload,
+        SignalSource::External(uuid(900).as_str().parse().expect("source uuid")),
+        uuid(531),
+        &context(2),
+    )
+    .expect("heartbeat decision");
+    let change = DecisionState {
+        current: Arc::new(initial.clone()),
+        redactions: Vec::new(),
+        request_uuid: uuid(531),
+        hash: "heartbeat".to_owned(),
+        external_source: Some(1),
+        explanation: None,
+        light_explanation: None,
+        publish: decision.publish,
+    }
+    .finish(decision.events, None)
+    .expect("heartbeat projection");
+    assert!(change.events.is_empty());
+    assert!(!change.publish);
+    assert_eq!(change.candidate, initial);
+    assert!(change.receipt.event_ids.is_empty());
+    assert_eq!(change.receipt.state_version, initial.last_event_id);
+    assert!(change.reset_notices.is_empty());
+}

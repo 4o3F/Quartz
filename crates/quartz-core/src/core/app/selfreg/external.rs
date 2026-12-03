@@ -3,7 +3,9 @@ use crate::selfreg_external::VerifiedSignal;
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp, rsip,
-    signal::{Evidence, ObjectId, Observation, Signal, SignalKind, UtcMillis},
+    signal::{
+        Evidence, ObjectId, Observation, RequestId, Signal, SignalKind, SignalSource, UtcMillis,
+    },
 };
 use quartz_protocol as wire;
 use std::time::Duration;
@@ -41,13 +43,20 @@ fn evidence(value: &wire::selfreg::ExternalObservation) -> Evidence {
         },
     }
 }
-pub(super) fn events(
+pub(super) struct Decision {
+    pub events: Vec<Event>,
+    pub publish: bool,
+}
+
+pub(super) fn decide(
     current: &Snapshot,
-    verified: &VerifiedSignal,
+    payload: &wire::selfreg::ExternalSignal,
+    source: SignalSource,
+    request_uuid: RequestId,
     context: &common::Context,
-) -> Result<Vec<Event>, Error> {
+) -> Result<Decision, Error> {
     let mut unit_type = None;
-    let (object, at, observation, kind) = match verified.payload() {
+    let (object, at, observation, kind) = match payload {
         wire::selfreg::ExternalSignal::Start {
             object,
             at,
@@ -132,21 +141,26 @@ pub(super) fn events(
                 },
             },
         ),
-        wire::selfreg::ExternalSignal::Heartbeat { .. } => return Ok(Vec::new()),
+        wire::selfreg::ExternalSignal::Heartbeat { .. } => {
+            return Ok(Decision {
+                events: Vec::new(),
+                publish: false,
+            });
+        }
     };
     let signal = Signal {
-        source: verified.source(),
+        source,
         kind,
         object: Some(object.0.clone().into()),
         at: UtcMillis::new(*at),
-        request_uuid: verified.request_uuid().0.clone().into(),
+        request_uuid,
         evidence: evidence(observation),
     };
     if let wire::selfreg::ExternalSignal::PolicyEvidence {
         logical_day,
         anchor,
         ..
-    } = verified.payload()
+    } = payload
     {
         let context = common::Context {
             at: context.at,
@@ -166,7 +180,10 @@ pub(super) fn events(
             anchor: anchor.clone(),
         };
         let events = rsip::decide(&current.rsip, &command, &context).map_err(|_| rejected())?;
-        return Ok(events.into_iter().map(Event::Rsip).collect());
+        return Ok(Decision {
+            events: events.into_iter().map(Event::Rsip).collect(),
+            publish: true,
+        });
     }
     let mut events = ctdp::decide(&current.ctdp, &ctdp::Command::Signal(signal), context)
         .map_err(|_| rejected())?;
@@ -177,5 +194,8 @@ pub(super) fn events(
             }
         }
     }
-    Ok(events.into_iter().map(Event::Ctdp).collect())
+    Ok(Decision {
+        events: events.into_iter().map(Event::Ctdp).collect(),
+        publish: true,
+    })
 }

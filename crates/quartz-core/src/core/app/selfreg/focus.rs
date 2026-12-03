@@ -302,6 +302,43 @@ pub(crate) struct Tickets {
     entries: BTreeMap<String, Ticket>,
     sequence: u64,
 }
+// Lookup failures are checked when the decision reaches that dependency,
+// preserving the command validation order.
+pub(super) struct Loaded {
+    target: Option<Result<ctdp::JudgmentTarget, Error>>,
+    dependencies: Option<Result<String, storage::Error>>,
+    ready: bool,
+}
+impl Loaded {
+    pub(super) fn load(
+        service: &Selfreg,
+        connection: &mut storage::SelfregTx<'_>,
+        request: &WriteRequest,
+    ) -> Self {
+        let suspect = match request {
+            WriteRequest::JudgeFail(r) => Some(&r.suspect),
+            WriteRequest::JudgeAllow(r) => Some(&r.suspect),
+            _ => None,
+        };
+        let machine = matches!(request, WriteRequest::JudgeAllow(r) if matches!(&r.precedent, wire::selfreg::PrecedentChoice::New { machine_condition: Some(_), .. }));
+        let ready = match request {
+            WriteRequest::JudgeAllow(r) if machine => r
+                .preview_token
+                .as_ref()
+                .and_then(|token| service.previews.entries.get(&token.0))
+                .is_some_and(|ticket| ticket.ready.load(Ordering::Acquire)),
+            _ => false,
+        };
+        Self {
+            target: suspect.map(|suspect| target(connection, suspect)),
+            dependencies: machine.then(|| connection.preview_dependencies()),
+            ready,
+        }
+    }
+    fn target(&mut self) -> Result<ctdp::JudgmentTarget, Error> {
+        self.target.take().ok_or_else(stale)?
+    }
+}
 impl Selfreg {
     /// Drops every outstanding allow preview after a committed user write that may rewrite facts
     /// inside a preview window; the next confirmation then fails as stale and the UI re-previews.
@@ -336,8 +373,8 @@ impl Selfreg {
     }
     fn check_ticket(
         &self,
-        connection: &mut storage::SelfregTx<'_>,
-        registry: &crate::rules::registry::RegistryShell,
+        loaded: &mut Loaded,
+        rules: &RuleSnapshot,
         request: &wire::selfreg::FocusJudgeAllowRequest,
         context: &common::Context,
     ) -> Result<(), Error> {
@@ -349,12 +386,12 @@ impl Selfreg {
             &request.precedent,
             request.scope,
         )?;
-        if !ticket.ready.load(Ordering::Acquire)
+        if !loaded.ready
             || binding != ticket.binding
             || context.at.get() < ticket.issued
             || context.at.get().saturating_sub(ticket.issued) > 600_000
-            || registry.snapshots().load().epoch().get() != ticket.epoch
-            || connection.preview_dependencies()? != ticket.dependencies
+            || rules.epoch().get() != ticket.epoch
+            || loaded.dependencies.take().ok_or_else(stale)?? != ticket.dependencies
         {
             return Err(stale());
         }
@@ -362,8 +399,8 @@ impl Selfreg {
     }
     pub(super) fn prepare_focus(
         &self,
-        connection: &mut storage::SelfregTx<'_>,
-        registry: &crate::rules::registry::RegistryShell,
+        mut loaded: Loaded,
+        rules: &RuleSnapshot,
         request: WriteRequest,
         current: &Snapshot,
         context: &common::Context,
@@ -461,11 +498,9 @@ impl Selfreg {
                     evidence,
                 ));
             }
-            WriteRequest::JudgeFail(r) => {
-                ctdp::UserAction::JudgeFail(target(connection, &r.suspect)?)
-            }
+            WriteRequest::JudgeFail(_) => ctdp::UserAction::JudgeFail(loaded.target()?),
             WriteRequest::JudgeAllow(r) => {
-                let target = target(connection, &r.suspect)?;
+                let target = loaded.target()?;
                 let precedent = match &r.precedent {
                     wire::selfreg::PrecedentChoice::Existing { id } => {
                         ctdp::PrecedentChoice::Existing(ctdp::PrecedentId::new(id.0.clone().into()))
@@ -482,17 +517,13 @@ impl Selfreg {
                             machine_condition: None,
                         });
                         if let Some(candidate) = machine_condition {
-                            self.check_ticket(connection, registry, &r, context)?;
+                            self.check_ticket(&mut loaded, rules, &r, context)?;
                             return Ok(Command::AllowWithRule {
                                 command: ctdp::UserCommand {
                                     request_uuid,
                                     action: ctdp::UserAction::JudgeAllow { target, precedent },
                                 },
-                                rule: Box::new(machine(
-                                    candidate,
-                                    &registry.snapshots().load(),
-                                    r.suspect.generation.0,
-                                )?),
+                                rule: Box::new(machine(candidate, rules, r.suspect.generation.0)?),
                             });
                         }
                         precedent

@@ -142,23 +142,35 @@ pub(crate) fn delete_range(
 }
 
 pub(crate) fn contains(connection: &mut SqliteConnection, at: UtcMillis) -> Result<bool, Error> {
-    let rows = protocol_events::table
-        .filter(protocol_events::kind.eq(ProtocolEventKind::HistoryRedacted))
-        .select(protocol_events::payload)
-        .load::<String>(connection)?;
-    for row in rows {
-        let payload: serde_json::Value = serde_json::from_str(&row)?;
-        if payload.get("subject_redaction").and_then(|v| v.as_bool()) == Some(true) {
-            continue;
-        }
-        if let Event::HistoryRedacted { start, end, .. } = decode(&row)?
-            && start <= at.get()
-            && at.get() < end
-        {
+    for range in ranges(connection)? {
+        let range = range?;
+        if range.start <= at.get() && at.get() < range.end {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+pub(crate) fn ranges(
+    connection: &mut SqliteConnection,
+) -> Result<impl Iterator<Item = Result<QueryRange, Error>>, Error> {
+    let rows = protocol_events::table
+        .filter(protocol_events::kind.eq(ProtocolEventKind::HistoryRedacted))
+        .select(protocol_events::payload)
+        .load::<String>(connection)?;
+    Ok(rows.into_iter().filter_map(|row| {
+        let range = || -> Result<Option<QueryRange>, Error> {
+            let payload: serde_json::Value = serde_json::from_str(&row)?;
+            if payload.get("subject_redaction").and_then(|v| v.as_bool()) == Some(true) {
+                return Ok(None);
+            }
+            match decode(&row)? {
+                Event::HistoryRedacted { start, end, .. } => Ok(Some(QueryRange { start, end })),
+                _ => Ok(None),
+            }
+        };
+        range().transpose()
+    }))
 }
 
 pub(crate) fn evidence_exists(
