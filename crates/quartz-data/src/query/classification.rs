@@ -1,6 +1,6 @@
 //! Per-query classification using the retained rule and SQLite snapshots.
 
-use super::pipeline::CategorySource;
+use super::{documents::DocumentIdentity, pipeline::CategorySource};
 use quartz_domain::{
     categories::{Category, CategoryUuid},
     domain_name::DomainName,
@@ -9,17 +9,30 @@ use quartz_domain::{
 };
 use quartz_protocol::query::CategoryRef;
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
 
 pub(super) use quartz_domain::rules::ExtractedTitle;
+
+/// Daily memo tables retain space for a typical day after releasing their entries.
+const RETAINED_DAILY_ENTRIES: usize = 2048;
+/// Prepared application plans are shared across days up to this application count.
+const MAX_APPLICATION_PLANS: usize = 128;
 #[derive(Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(test, derive(Clone))]
 struct ExtractionKey {
     app: ApplicationId,
     title: Option<TitleId>,
     level: CaptureLevel,
+}
+
+#[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
+struct ExtractedInput {
+    title: Arc<ExtractedTitle>,
+    document: Option<Arc<DocumentIdentity>>,
 }
 
 struct QueryCategory {
@@ -65,14 +78,14 @@ impl QueryCategoryRef for CategoryRef {
 
 #[derive(PartialEq, Eq, Hash)]
 #[cfg_attr(test, derive(Clone))]
-struct MatchKey {
+struct MatchKey<'key> {
     app: Option<ApplicationId>,
     title: Option<TitleId>,
-    window_class: Option<String>,
-    domain: Option<DomainName>,
+    window_class: Option<Cow<'key, str>>,
+    domain: Option<Cow<'key, DomainName>>,
     level: CaptureLevel,
 }
-impl std::fmt::Debug for MatchKey {
+impl std::fmt::Debug for MatchKey<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("MatchKey")
@@ -84,6 +97,62 @@ impl std::fmt::Debug for MatchKey {
             .finish()
     }
 }
+impl MatchKey<'_> {
+    fn into_owned(self) -> MatchKey<'static> {
+        MatchKey {
+            app: self.app,
+            title: self.title,
+            level: self.level,
+            window_class: self.window_class.map(|text| Cow::Owned(text.into_owned())),
+            domain: self.domain.map(|domain| Cow::Owned(domain.into_owned())),
+        }
+    }
+}
+
+#[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
+struct ClassificationPlan {
+    classifier: PreparedClassifier,
+    title: bool,
+    window_class: bool,
+    domain: bool,
+}
+impl ClassificationPlan {
+    fn new(classifier: PreparedClassifier) -> Self {
+        let mut plan = Self {
+            classifier,
+            title: false,
+            window_class: false,
+            domain: false,
+        };
+        for field in plan.classifier.fields() {
+            match field {
+                Field::RawTitle
+                | Field::NormalizedTitle
+                | Field::Document
+                | Field::Project
+                | Field::Profile => plan.title = true,
+                Field::WindowClass => plan.window_class = true,
+                Field::Domain => plan.domain = true,
+                _ => {}
+            }
+        }
+        plan
+    }
+}
+
+#[derive(Default)]
+#[cfg_attr(test, derive(Clone))]
+struct ParsedDomains(HashMap<Arc<str>, Option<Arc<DomainName>>>);
+impl std::fmt::Debug for ParsedDomains {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ParsedDomains")
+            .field("count", &self.0.len())
+            .finish()
+    }
+}
+
 /// Index into the immutable results retained by one query's classifier.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ClassificationId(usize);
@@ -111,16 +180,30 @@ pub struct Classifier {
     categories: BTreeMap<CategoryUuid, Arc<quartz_protocol::query::Category>>,
     required_fields: BTreeSet<Field>,
     extraction_fields: BTreeSet<Field>,
-    extractions: HashMap<ExtractionKey, Arc<ExtractedTitle>>,
+    extractions: HashMap<ExtractionKey, ExtractedInput>,
     extractors: HashMap<ApplicationId, PreparedExtractor>,
-    classifiers: HashMap<Option<ApplicationId>, PreparedClassifier>,
+    classifiers: HashMap<Option<ApplicationId>, ClassificationPlan>,
+    key_app: bool,
+    domains: ParsedDomains,
     // The retained rule and database snapshots fix rule hashes and metadata for both caches.
-    cache: HashMap<MatchKey, ClassificationId>,
+    cache: HashMap<MatchKey<'static>, ClassificationId>,
     results: Vec<Classification>,
 }
 impl Classifier {
     pub fn new(rules: Arc<RuleSnapshot>, categories: Vec<Category>) -> Self {
-        let required_fields = rules.classification().fields().collect();
+        let required_fields: BTreeSet<_> = rules.classification().fields().collect();
+        let key_app = required_fields.iter().any(|field| {
+            matches!(
+                field,
+                Field::IdentityKey
+                    | Field::ExeName
+                    | Field::DisplayName
+                    | Field::NormalizedTitle
+                    | Field::Document
+                    | Field::Project
+                    | Field::Profile
+            )
+        });
         let extraction_fields = rules
             .extraction()
             .fields()
@@ -134,6 +217,8 @@ impl Classifier {
                 .map(|category| (category.uuid, category.wire))
                 .collect(),
             required_fields,
+            key_app,
+            domains: ParsedDomains::default(),
             extraction_fields,
             extractions: HashMap::new(),
             extractors: HashMap::new(),
@@ -145,10 +230,37 @@ impl Classifier {
     /// Called only after the previous day's segments and classification IDs are released.
     pub(super) fn reset_day(&mut self) {
         self.extractions.clear();
-        self.extractors.clear();
-        self.classifiers.clear();
         self.cache.clear();
         self.results.truncate(1);
+        self.domains.0.clear();
+        self.extractions.shrink_to(RETAINED_DAILY_ENTRIES);
+        self.cache.shrink_to(RETAINED_DAILY_ENTRIES);
+        self.results.shrink_to(RETAINED_DAILY_ENTRIES);
+        self.domains.0.shrink_to(RETAINED_DAILY_ENTRIES);
+        if self.extractors.len() > MAX_APPLICATION_PLANS {
+            self.extractors.clear();
+            self.extractors.shrink_to(MAX_APPLICATION_PLANS);
+        }
+        if self.classifiers.len() > MAX_APPLICATION_PLANS {
+            self.classifiers.clear();
+            self.classifiers.shrink_to(MAX_APPLICATION_PLANS);
+        }
+    }
+    pub(super) fn parse_domain(&mut self, host: &Arc<str>) -> Option<Arc<DomainName>> {
+        if let Some(domain) = self.domains.0.get(host.as_ref()) {
+            return domain.clone();
+        }
+        let domain = if matches!(
+            host.as_ref(),
+            quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN
+                | quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN
+        ) {
+            None
+        } else {
+            DomainName::parse(host).ok().map(Arc::new)
+        };
+        self.domains.0.insert(host.clone(), domain.clone());
+        domain
     }
     pub(super) fn annotation(
         &mut self,
@@ -211,7 +323,14 @@ impl Classifier {
             && matches!(row.kind, ForegroundKind::Window)
             && row.visible_app().is_some()
     }
+    #[cfg(test)]
     pub(super) fn extract(&mut self, row: &Foreground) -> Option<Arc<ExtractedTitle>> {
+        self.extract_input(row).map(|(title, _)| title)
+    }
+    pub(super) fn extract_input(
+        &mut self,
+        row: &Foreground,
+    ) -> Option<(Arc<ExtractedTitle>, Option<Arc<DocumentIdentity>>)> {
         if !Self::accepts_extraction(row) {
             return None;
         }
@@ -221,22 +340,24 @@ impl Classifier {
             title: row.visible_title_id(),
             level: row.capture_level(),
         };
-        Some(
-            self.extractions
-                .entry(key)
-                .or_insert_with(|| {
-                    let extractor = self.extractors.entry(app).or_insert_with(|| {
-                        let fields = FieldSnapshot::from_foreground(
-                            row,
-                            self.extraction_fields.iter().copied(),
-                            None,
-                        );
-                        self.rules.extraction().prepare_extractor(&fields)
-                    });
-                    Arc::new(extractor.extract(row.visible_title()))
-                })
-                .clone(),
-        )
+        let extracted = self.extractions.entry(key).or_insert_with(|| {
+            let extractor = self.extractors.entry(app).or_insert_with(|| {
+                let fields = FieldSnapshot::from_foreground(
+                    row,
+                    self.extraction_fields.iter().copied(),
+                    None,
+                );
+                self.rules.extraction().prepare_extractor(&fields)
+            });
+            let title = Arc::new(extractor.extract(row.visible_title()));
+            let document = DocumentIdentity::from_extraction(
+                quartz_protocol::query::ApplicationId(app.0),
+                &title.fields,
+            )
+            .map(Arc::new);
+            ExtractedInput { title, document }
+        });
+        Some((extracted.title.clone(), extracted.document.clone()))
     }
     pub(super) fn classify(
         &mut self,
@@ -256,46 +377,22 @@ impl Classifier {
                 )
             });
             let fields = FieldSnapshot::from_foreground(row, app_fields, None);
-            self.rules.classification().prepare_classifier(&fields)
+            ClassificationPlan::new(self.rules.classification().prepare_classifier(&fields))
         });
         let key = MatchKey {
-            app: if self.required_fields.iter().any(|field| {
-                matches!(
-                    field,
-                    Field::IdentityKey
-                        | Field::ExeName
-                        | Field::DisplayName
-                        | Field::NormalizedTitle
-                        | Field::Document
-                        | Field::Project
-                        | Field::Profile
-                )
-            }) {
-                row.visible_app().map(|app| app.id)
-            } else {
-                None
-            },
-            title: if plan.fields().any(|field| {
-                matches!(
-                    field,
-                    Field::RawTitle
-                        | Field::NormalizedTitle
-                        | Field::Document
-                        | Field::Project
-                        | Field::Profile
-                )
-            }) {
+            app: if self.key_app { app } else { None },
+            title: if plan.title {
                 row.visible_title_id()
             } else {
                 None
             },
-            window_class: if plan.fields().any(|field| field == Field::WindowClass) {
-                row.visible_window_class().map(str::to_owned)
+            window_class: if plan.window_class {
+                row.visible_window_class().map(Cow::Borrowed)
             } else {
                 None
             },
-            domain: if plan.fields().any(|field| field == Field::Domain) {
-                domain.cloned()
+            domain: if plan.domain {
+                domain.map(Cow::Borrowed)
             } else {
                 None
             },
@@ -312,7 +409,7 @@ impl Classifier {
             self.results.push(result);
             id
         };
-        self.cache.insert(key, id);
+        self.cache.insert(key.into_owned(), id);
         id
     }
     pub(super) fn active_category(
@@ -332,6 +429,7 @@ impl Classifier {
             .classifiers
             .get(&app)
             .expect("application classification is prepared before evaluation")
+            .classifier
             .classify_foreground_with_domain(row, extraction.map(|value| &value.fields), domain)
         {
             None => Classification::unclassified(),

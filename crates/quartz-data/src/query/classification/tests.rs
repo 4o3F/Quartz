@@ -240,6 +240,7 @@ fn builtin_application_results_reuse_classification_while_every_title_is_extract
     assert!(!Arc::ptr_eq(&first, &second));
     assert!(
         classifier.classifiers[&Some(ApplicationId(1))]
+            .classifier
             .fields()
             .next()
             .is_none()
@@ -247,8 +248,8 @@ fn builtin_application_results_reuse_classification_while_every_title_is_extract
 }
 
 #[test]
-fn daily_reset_releases_memos_plans_and_result_ids_without_changing_matches() {
-    const TITLES_PER_DAY: i64 = 1100;
+fn daily_reset_releases_results_and_retains_application_plans() {
+    const TITLES_PER_DAY: i64 = 4100;
     const DAYS: i64 = 3;
     let mut classifier = isolated_classifier(Field::RawTitle);
     let mut row = foreground();
@@ -256,7 +257,7 @@ fn daily_reset_releases_memos_plans_and_result_ids_without_changing_matches() {
         for title in 0..TITLES_PER_DAY {
             edit_foreground(&mut row, CaptureLevel::Full, |content| {
                 content.title_id = Some(TitleId(day * TITLES_PER_DAY + title));
-                content.title = Some(format!("document {day} {title}"));
+                content.title = Some(format!("document {day} {title}").into());
             });
             let extraction = classifier.extract(&row).expect("visible extraction");
             let id = classifier.classify(&row, Some(&extraction), None);
@@ -272,8 +273,12 @@ fn daily_reset_releases_memos_plans_and_result_ids_without_changing_matches() {
         assert!(!classifier.cache.is_empty());
         classifier.reset_day();
         assert!(classifier.extractions.is_empty());
-        assert!(classifier.extractors.is_empty());
-        assert!(classifier.classifiers.is_empty());
+        let daily_titles = usize::try_from(TITLES_PER_DAY).expect("title count");
+        assert!(classifier.extractions.capacity() < daily_titles);
+        assert!(classifier.cache.capacity() < daily_titles);
+        assert!(classifier.results.capacity() < daily_titles);
+        assert_eq!(classifier.extractors.len(), 1);
+        assert_eq!(classifier.classifiers.len(), 1);
         assert!(classifier.cache.is_empty());
         assert_eq!(classifier.results.len(), 1);
     }
@@ -312,8 +317,89 @@ fn domain_cache_resets_daily_and_reuses_foreground_extraction() {
         classifier.reset_day();
         assert!(classifier.cache.is_empty());
         assert!(classifier.extractions.is_empty());
-        assert!(classifier.extractors.is_empty());
-        assert!(classifier.classifiers.is_empty());
+        assert_eq!(classifier.extractors.len(), 1);
+        assert_eq!(classifier.classifiers.len(), 1);
         assert_eq!(classifier.results.len(), 1);
     }
+}
+
+#[test]
+fn parsed_domains_share_normalized_values_within_a_day_and_reset_between_days() {
+    let mut classifier = isolated_classifier(Field::Domain);
+    let host: Arc<str> = "DOCUMENT.example.".into();
+    let first = classifier.parse_domain(&host).expect("valid domain");
+    assert_eq!(first.as_ascii(), "document.example");
+    for host in [
+        "invalid domain",
+        quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN,
+        quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN,
+    ] {
+        assert!(classifier.parse_domain(&Arc::from(host)).is_none());
+        assert!(classifier.parse_domain(&Arc::from(host)).is_none());
+    }
+    let second = classifier
+        .parse_domain(&Arc::from(host.as_ref()))
+        .expect("cached domain");
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(classifier.domains.0.len(), 4);
+    classifier.reset_day();
+    assert!(classifier.domains.0.is_empty());
+    assert_eq!(
+        classifier.parse_domain(&host).as_deref(),
+        Some(first.as_ref())
+    );
+    let debug = format!("{classifier:?}");
+    assert!(!debug.contains(host.as_ref()));
+    assert!(!debug.contains(first.as_ascii()));
+}
+
+#[test]
+#[ignore = "offline classification micro-measurement"]
+fn classification_micro_measurement() {
+    use std::{hint::black_box, time::Instant};
+    const ROWS: i64 = 200_000;
+    let mut row = foreground();
+    let mut classifier = classifier(&[]);
+    let start = Instant::now();
+    for _ in 0..ROWS {
+        black_box(classifier.classify(black_box(&row), None, None));
+    }
+    eprintln!(
+        "micro classification_hit_ms={:.3}",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    let start = Instant::now();
+    for _ in 0..ROWS {
+        black_box(classifier.extract(black_box(&row)));
+    }
+    eprintln!(
+        "micro extraction_hit_ms={:.3}",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    let extraction = classifier.extract(&row).expect("extracted title");
+    let start = Instant::now();
+    for _ in 0..ROWS {
+        black_box(crate::query::documents::DocumentIdentity::from_extraction(
+            quartz_protocol::query::ApplicationId(1),
+            black_box(&extraction.fields),
+        ));
+    }
+    eprintln!(
+        "micro document_identity_ms={:.3}",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    let start = Instant::now();
+    for id in 0..ROWS {
+        edit_foreground(&mut row, CaptureLevel::Full, |content| {
+            content.title_id = Some(TitleId(id))
+        });
+        black_box(classifier.extract(black_box(&row)));
+        if id % 1000 == 0 {
+            classifier.reset_day();
+        }
+    }
+    eprintln!(
+        "micro extraction_miss_ms={:.3}",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
 }

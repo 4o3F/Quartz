@@ -82,7 +82,7 @@ impl Store {
             path: path.to_path_buf(),
             directory,
             writer,
-            reader: Some(ReadOnlyStore::connect(path)?),
+            reader: Some(ReadOnlyStore::connect_query(path)?),
             pending_effects: TxEffects::default(),
         })
     }
@@ -199,7 +199,7 @@ impl ReadOnlyStore {
                 interval_id: quartz_domain::facts::FactId(row.interval_id),
                 start_utc_ms: row.start_utc_ms,
                 end_utc_ms: end,
-                domain: domain.clone(),
+                domain: domain.clone().into(),
             });
         }
         Ok(result)

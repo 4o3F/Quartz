@@ -247,7 +247,8 @@ enum Stage {
     ReadWeb(Pipeline),
     Sweep(Pipeline),
     Aggregate {
-        segments: std::vec::IntoIter<DerivedSegment>,
+        segments: Vec<DerivedSegment>,
+        cursor: usize,
         facts: pipeline::SegmentFacts,
         output: Aggregation,
     },
@@ -801,8 +802,7 @@ impl QueryJob {
                 })? {
                     Some(rows) => {
                         let rows = timer.measure(QueryStage::Classify, || {
-                            pipeline
-                                .classify_rows(rows.into_iter().map(input::InputRow::Web).collect())
+                            pipeline.classify_rows(rows.into_iter().map(input::InputRow::Web))
                         });
                         timer.measure(QueryStage::Slice, || {
                             for row in rows {
@@ -856,37 +856,40 @@ impl QueryJob {
                 };
                 let derived = timer.measure(QueryStage::Slice, || pipeline.into_segments());
                 self.stage = Stage::Aggregate {
-                    segments: derived.segments.into_iter(),
+                    segments: derived.segments,
+                    cursor: 0,
                     facts: derived.facts,
                     output,
                 };
                 Ok(None)
             }
             Stage::Aggregate {
-                mut segments,
+                segments,
+                mut cursor,
                 mut output,
                 facts,
             } => {
                 timer.measure(QueryStage::Aggregate, || {
-                    for segment in segments.by_ref().take(QUERY_BATCH_ROWS) {
+                    let end = (cursor + QUERY_BATCH_ROWS).min(segments.len());
+                    for segment in &segments[cursor..end] {
                         match &mut output {
-                            Aggregation::Range(range) => range.push(&segment, &facts),
-                            Aggregation::Day(day) => day.push(&segment, &facts),
-                            Aggregation::Unclassified(groups) => groups.push(&segment, &facts),
-                            Aggregation::PendingAway(away) => away.push(&segment),
+                            Aggregation::Range(range) => range.push(segment, &facts),
+                            Aggregation::Day(day) => day.push(segment, &facts),
+                            Aggregation::Unclassified(groups) => groups.push(segment, &facts),
+                            Aggregation::PendingAway(away) => away.push(segment),
                             Aggregation::SegmentDetail(detail) => {
                                 let QueryRequest::SegmentDetail(request) = &self.request else {
                                     unreachable!("segment detail aggregation")
                                 };
-                                detail.push(&segment, &facts, request);
+                                detail.push(segment, &facts, request);
                             }
-                            Aggregation::EntityDetail(detail) => detail.push(&segment, &facts),
+                            Aggregation::EntityDetail(detail) => detail.push(segment, &facts),
                             Aggregation::Timeline(timeline) => {
                                 let QueryRequest::Timeline(request) = &self.request else {
                                     unreachable!("timeline aggregation")
                                 };
                                 timeline.push(
-                                    &segment,
+                                    segment,
                                     &facts,
                                     request.detail,
                                     request.ms_per_pixel.0.get(),
@@ -894,13 +897,15 @@ impl QueryJob {
                             }
                         }
                     }
+                    cursor = end;
                 });
-                if segments.len() > 0 {
+                if cursor < segments.len() {
                     if let Aggregation::EntityDetail(detail) = &output {
                         self.report_progress(detail.completed_days(), detail.total_days());
                     }
                     self.stage = Stage::Aggregate {
                         segments,
+                        cursor,
                         facts,
                         output,
                     };
@@ -923,7 +928,7 @@ impl QueryJob {
                     }
                     self.scan_range = range;
                     self.snapshot.restart_scan();
-                    self.stage = Stage::Read(Pipeline::new(range, facts.into_classifier()));
+                    self.stage = Stage::Read(facts.into_pipeline(range, segments));
                     self.report_progress(done, total);
                     return Ok(None);
                 }

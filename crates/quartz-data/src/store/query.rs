@@ -5,8 +5,8 @@ use super::{
     enums::{self, IntegerCode},
     query_error::ReadQueryError,
     rows::{
-        AnnotationsRow, ApplicationsRow, AvailabilityIntervalsRow, CaptureGapsRow,
-        ClockSegmentsRow, IntervalsRow,
+        AvailabilityIntervalsRow, CaptureGapsRow, ClockSegmentsRow, QueryAnnotationRow,
+        QueryApplicationRow, QueryForegroundRow,
     },
     schema::{
         annotations, applications, availability_intervals, capture_gaps, capture_runs,
@@ -22,7 +22,7 @@ use quartz_domain::{
     },
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
 
@@ -35,13 +35,26 @@ pub(crate) use saved_annotations::AnnotationScan;
 use web::WebScanCursor;
 
 /// Bounds each SQLite fact scan before the database loop services pending writes.
-pub(crate) const READ_BATCH_ROWS: usize = 256;
+pub(crate) const READ_BATCH_ROWS: usize = 1024;
+/// Reuses ordinary daily dictionaries without retaining an oversized day allocation.
+const RETAINED_TEXT_ENTRIES: usize = 2048;
+/// Reuses application metadata across days until this count is exceeded.
+const MAX_RETAINED_APPLICATIONS: usize = 128;
 use diesel::{
-    BoolExpressionMethods, ExpressionMethods, JoinOnDsl, NullableExpressionMethods, QueryDsl,
-    RunQueryDsl, SelectableHelper,
+    BoolExpressionMethods, ExpressionMethods, NullableExpressionMethods, QueryDsl, RunQueryDsl,
+    SelectableHelper,
     connection::{AnsiTransactionManager, TransactionManager},
 };
 impl ReadOnlyStore {
+    pub(super) fn connect_query(path: &std::path::Path) -> Result<Self, super::OpenStoreError> {
+        use diesel::connection::SimpleConnection as _;
+        let mut reader = Self::connect(path)?;
+        reader
+            .connection
+            .batch_execute("PRAGMA cache_size = -8192;")
+            .map_err(|source| super::OpenStoreError::Configure { source })?;
+        Ok(reader)
+    }
     pub fn snapshot(self) -> ReadSnapshot {
         ReadSnapshot {
             reader: Some(self),
@@ -49,6 +62,9 @@ impl ReadOnlyStore {
             cursor: ScanCursor::initial(),
             web_cursor: WebScanCursor::initial(),
             applications: BTreeMap::new(),
+            titles: TextDictionary::default(),
+            window_classes: TextDictionary::default(),
+            domains: TextDictionary::default(),
             clocks: BTreeSet::new(),
         }
     }
@@ -62,7 +78,7 @@ impl Store {
     }
     pub(crate) fn reopen_query_reader(&mut self) -> Result<(), ReadQueryError> {
         self.reader = Some(
-            ReadOnlyStore::connect(&self.path)
+            ReadOnlyStore::connect_query(&self.path)
                 .map_err(|source| ReadQueryError::Reopen { source })?,
         );
         Ok(())
@@ -76,6 +92,9 @@ pub struct ReadSnapshot {
     web_cursor: WebScanCursor,
     applications: BTreeMap<ApplicationId, Arc<ApplicationRef>>,
     clocks: BTreeSet<ClockSegmentId>,
+    titles: TextDictionary,
+    window_classes: TextDictionary,
+    domains: TextDictionary,
 }
 impl std::fmt::Debug for ReadSnapshot {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -162,11 +181,37 @@ impl ScanCursor {
         }
     }
 }
-#[derive(Debug, diesel::Queryable)]
-struct ForegroundDetails {
-    fact: IntervalsRow,
-    title: Option<String>,
-    window_class: Option<String>,
+/// Text dictionaries share values within a logical day, including missing rows.
+#[derive(Default)]
+struct TextDictionary(HashMap<i64, Option<Arc<str>>>);
+impl TextDictionary {
+    fn load(
+        &mut self,
+        ids: impl Iterator<Item = i64>,
+        connection: &mut diesel::SqliteConnection,
+        mut read: impl FnMut(
+            &mut diesel::SqliteConnection,
+            &[i64],
+        ) -> diesel::QueryResult<Vec<(Option<i64>, Option<String>)>>,
+    ) -> diesel::QueryResult<()> {
+        let missing: BTreeSet<_> = ids.filter(|id| !self.0.contains_key(id)).collect();
+        let missing: Vec<_> = missing.into_iter().collect();
+        for chunk in missing.chunks(READ_BATCH_ROWS) {
+            let rows = read(connection, chunk)?;
+            for &id in chunk {
+                self.0.insert(id, None);
+            }
+            for (id, text) in rows {
+                if let Some(id) = id {
+                    self.0.insert(id, text.map(Arc::from));
+                }
+            }
+        }
+        Ok(())
+    }
+    fn get(&self, id: Option<i64>) -> Option<Arc<str>> {
+        self.0.get(&id?).cloned().flatten()
+    }
 }
 
 /// Eight predicates share one prepared statement; padding repeats an existing ID.
@@ -185,7 +230,7 @@ impl ApplicationLookup {
     fn load(
         &self,
         connection: &mut diesel::SqliteConnection,
-    ) -> diesel::QueryResult<Vec<ApplicationsRow>> {
+    ) -> diesel::QueryResult<Vec<QueryApplicationRow>> {
         applications::table
             .filter(
                 applications::id
@@ -198,7 +243,7 @@ impl ApplicationLookup {
                     .or(applications::id.eq(self.ids[6].0))
                     .or(applications::id.eq(self.ids[7].0)),
             )
-            .select(ApplicationsRow::as_select())
+            .select(QueryApplicationRow::as_select())
             .load(connection)
     }
 }
@@ -238,10 +283,10 @@ impl ClockLookup {
 }
 
 impl ReadSnapshot {
-    fn read_applications(&mut self, rows: &[ForegroundDetails]) -> Result<(), ReadQueryError> {
+    fn read_applications(&mut self, rows: &[QueryForegroundRow]) -> Result<(), ReadQueryError> {
         let missing: BTreeSet<ApplicationId> = rows
             .iter()
-            .filter_map(|row| row.fact.app_id.map(ApplicationId))
+            .filter_map(|row| row.app_id.map(ApplicationId))
             .filter(|id| !self.applications.contains_key(id))
             .collect();
         if missing.is_empty() {
@@ -308,9 +353,16 @@ impl ReadSnapshot {
     pub(crate) fn restart_scan(&mut self) {
         self.cursor = ScanCursor::initial();
         self.web_cursor = WebScanCursor::initial();
-        // This dictionary belongs to the snapshot, not the resident read connection.
-        self.applications.clear();
         self.clocks.clear();
+        if self.applications.len() > MAX_RETAINED_APPLICATIONS {
+            self.applications.clear();
+        }
+        self.titles.0.clear();
+        self.window_classes.0.clear();
+        self.domains.0.clear();
+        self.titles.0.shrink_to(RETAINED_TEXT_ENTRIES);
+        self.window_classes.0.shrink_to(RETAINED_TEXT_ENTRIES);
+        self.domains.0.shrink_to(RETAINED_TEXT_ENTRIES);
     }
     /// Every SQL fact scan returns at most READ_BATCH_ROWS rows before yielding to writes.
     pub fn read_batch(
@@ -422,8 +474,8 @@ impl ReadSnapshot {
             .order(annotations::start_utc_ms)
             .then_order_by(annotations::id)
             .limit(i64::try_from(READ_BATCH_ROWS).expect("batch limit fits i64"))
-            .select(AnnotationsRow::as_select())
-            .load::<AnnotationsRow>(self.connection())?;
+            .select(QueryAnnotationRow::as_select())
+            .load::<QueryAnnotationRow>(self.connection())?;
         let mut result = Vec::with_capacity(rows.len());
         for row in rows {
             if row.end_utc_ms <= row.start_utc_ms
@@ -470,12 +522,36 @@ impl ReadSnapshot {
 
     fn decode_foreground(
         &mut self,
-        rows: Vec<ForegroundDetails>,
+        rows: Vec<QueryForegroundRow>,
     ) -> Result<Vec<InputRow>, ReadQueryError> {
         self.read_applications(&rows)?;
+        let connection = &mut self
+            .reader
+            .as_mut()
+            .expect("live snapshot reader")
+            .connection;
+        self.titles.load(
+            rows.iter().filter_map(|row| row.title_id),
+            connection,
+            |connection, ids| {
+                titles::table
+                    .filter(titles::id.eq_any(ids))
+                    .select((titles::id, titles::text.nullable()))
+                    .load(connection)
+            },
+        )?;
+        self.window_classes.load(
+            rows.iter().filter_map(|row| row.window_instance_id),
+            connection,
+            |connection, ids| {
+                window_instances::table
+                    .filter(window_instances::id.eq_any(ids))
+                    .select((window_instances::id, window_instances::window_class))
+                    .load(connection)
+            },
+        )?;
         let mut result = Vec::with_capacity(rows.len());
-        for details in rows {
-            let row = details.fact;
+        for row in rows {
             let id = row.id.ok_or(ReadQueryError::InvalidFacts)?;
             let level: CaptureLevel = row.capture_level.into();
             let app_id = row.app_id;
@@ -498,9 +574,9 @@ impl ReadSnapshot {
                     window_instance: row
                         .window_instance_id
                         .map(quartz_domain::facts::WindowInstanceId),
-                    window_class: details.window_class,
+                    window_class: self.window_classes.get(row.window_instance_id),
                     app,
-                    title: details.title,
+                    title: self.titles.get(row.title_id),
                     title_id: row.title_id.map(quartz_domain::facts::TitleId),
                 },
             );
@@ -627,16 +703,12 @@ impl ScanCursor {
         connection: &mut diesel::SqliteConnection,
         range: QueryRange,
         cursor: StartCursor<FactId>,
-    ) -> Result<Vec<ForegroundDetails>, super::facts::ReadFactsError> {
+    ) -> Result<Vec<QueryForegroundRow>, super::facts::ReadFactsError> {
         let limit = i64::try_from(READ_BATCH_ROWS).expect("batch limit fits i64");
         let after_start = cursor.start_utc_ms;
         let after_id = cursor.id.0;
 
         let rows = intervals::table
-            .left_join(titles::table.on(intervals::title_id.eq(titles::id)))
-            .left_join(
-                window_instances::table.on(intervals::window_instance_id.eq(window_instances::id)),
-            )
             .filter(
                 intervals::start_utc_ms.ge(range.start.saturating_sub(UTC_DAY_MS).max(after_start)),
             )
@@ -651,16 +723,12 @@ impl ScanCursor {
             .order((intervals::start_utc_ms, intervals::id))
             .filter(intervals::start_utc_ms.lt(range.end))
             .limit(limit)
-            .select((
-                IntervalsRow::as_select(),
-                titles::text.nullable(),
-                window_instances::window_class.nullable(),
-            ))
-            .load::<ForegroundDetails>(connection)?;
+            .select(QueryForegroundRow::as_select())
+            .load::<QueryForegroundRow>(connection)?;
         if let Some(row) = rows.last() {
             *self = ScanCursor::ForegroundClosed(StartCursor {
-                start_utc_ms: row.fact.start_utc_ms,
-                id: FactId(row.fact.id.ok_or(super::facts::ReadFactsError::MissingId {
+                start_utc_ms: row.start_utc_ms,
+                id: FactId(row.id.ok_or(super::facts::ReadFactsError::MissingId {
                     kind: super::facts::FactKind::Foreground,
                 })?),
             });
@@ -672,29 +740,21 @@ impl ScanCursor {
         connection: &mut diesel::SqliteConnection,
         range: QueryRange,
         cursor: StoredRunId,
-    ) -> Result<Vec<ForegroundDetails>, super::facts::ReadFactsError> {
+    ) -> Result<Vec<QueryForegroundRow>, super::facts::ReadFactsError> {
         let limit = i64::try_from(READ_BATCH_ROWS).expect("batch limit fits i64");
         let after_id = cursor.0;
 
         let rows = intervals::table
-            .left_join(titles::table.on(intervals::title_id.eq(titles::id)))
-            .left_join(
-                window_instances::table.on(intervals::window_instance_id.eq(window_instances::id)),
-            )
             .filter(intervals::end_utc_ms.is_null())
             .filter(intervals::confirmed_utc_ms.gt(range.start))
             .filter(intervals::run_id.gt(after_id))
             .order(intervals::run_id)
             .filter(intervals::start_utc_ms.lt(range.end))
             .limit(limit)
-            .select((
-                IntervalsRow::as_select(),
-                titles::text.nullable(),
-                window_instances::window_class.nullable(),
-            ))
-            .load::<ForegroundDetails>(connection)?;
+            .select(QueryForegroundRow::as_select())
+            .load::<QueryForegroundRow>(connection)?;
         if let Some(row) = rows.last() {
-            *self = ScanCursor::ForegroundOpen(StoredRunId(row.fact.run_id));
+            *self = ScanCursor::ForegroundOpen(StoredRunId(row.run_id));
         }
         Ok(rows)
     }

@@ -348,3 +348,47 @@ pub(super) struct RuleSetChainRow {
     pub chain_id: Option<i64>,
     pub chain_generation: Option<i64>,
 }
+
+/// Foreground columns consumed by the day and range decoder and its scan cursors.
+#[derive(Debug, Queryable, Selectable)]
+#[diesel(table_name = intervals)]
+#[diesel(check_for_backend(Sqlite))]
+pub(super) struct QueryForegroundRow {
+    pub id: Option<i64>,
+    pub run_id: i64,
+    pub clock_segment_id: i64,
+    pub kind: IntervalKind,
+    pub app_id: Option<i64>,
+    pub window_instance_id: Option<i64>,
+    pub title_id: Option<i64>,
+    pub capture_level: CaptureLevel,
+    pub start_utc_ms: i64,
+    pub start_mono_ms: i64,
+    pub end_utc_ms: Option<i64>,
+    pub end_mono_ms: Option<i64>,
+    pub confirmed_utc_ms: Option<i64>,
+    pub confirmed_mono_ms: Option<i64>,
+}
+
+#[derive(Debug, Queryable, Selectable)]
+#[diesel(table_name = applications)]
+#[diesel(check_for_backend(Sqlite))]
+pub(super) struct QueryApplicationRow {
+    pub id: Option<i64>,
+    pub identity_key: String,
+    pub exe_name: Option<String>,
+    pub display_name: String,
+    pub aumid: Option<String>,
+}
+
+#[derive(Debug, Queryable, Selectable)]
+#[diesel(table_name = annotations)]
+#[diesel(check_for_backend(Sqlite))]
+pub(super) struct QueryAnnotationRow {
+    pub id: Option<i64>,
+    pub uuid: String,
+    pub kind: AnnotationKind,
+    pub start_utc_ms: i64,
+    pub end_utc_ms: i64,
+    pub category_id: Option<i64>,
+}

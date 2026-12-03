@@ -590,7 +590,7 @@ impl PolicyCheckJob {
                     self.snapshot.read_web_batch(self.day.range)?;
                 match batch {
                     Some(rows) => {
-                        let rows = rows.into_iter().map(InputRow::Web).collect();
+                        let rows = rows.into_iter().map(InputRow::Web);
                         for row in pipeline.classify_rows(rows) {
                             pipeline.ingest_classified(row)?;
                         }

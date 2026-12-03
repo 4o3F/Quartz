@@ -148,7 +148,7 @@ impl Job {
             },
             Stage::Web(mut pipeline) => match self.snapshot.read_web_batch(self.scan)? {
                 Some(rows) => {
-                    let rows = rows.into_iter().map(InputRow::Web).collect();
+                    let rows = rows.into_iter().map(InputRow::Web);
                     for row in pipeline.classify_rows(rows) {
                         pipeline.ingest_classified(row)?;
                     }

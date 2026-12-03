@@ -296,7 +296,7 @@ impl Store {
             }
             directory.prune_backups();
         }
-        let reader = ReadOnlyStore::connect(&path)?;
+        let reader = ReadOnlyStore::connect_query(&path)?;
         Ok(Self {
             path,
             directory: directory.clone(),

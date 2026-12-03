@@ -12,7 +12,7 @@ pub struct WebInterval {
     pub interval_id: FactId,
     pub start_utc_ms: i64,
     pub end_utc_ms: i64,
-    pub domain: String,
+    pub domain: std::sync::Arc<str>,
 }
 impl std::fmt::Debug for WebInterval {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

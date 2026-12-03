@@ -11,7 +11,7 @@ use crate::store::{
         ApplicationKind, ClockEndReason, DataSource, IntervalEndReason, IntervalKind, RunEndReason,
         TitleStatus,
     },
-    rows::{ApplicationsRow, CaptureRunsRow, TitlesRow, WebIntervalsRow},
+    rows::{ApplicationsRow, CaptureRunsRow, IntervalsRow, TitlesRow, WebIntervalsRow},
 };
 use crate::{
     data_directory::DataDirectory,

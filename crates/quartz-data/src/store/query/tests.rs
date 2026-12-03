@@ -174,11 +174,11 @@ fn query_holds_one_snapshot_while_writer_commits_and_next_query_sees_change() {
     let QueryResponse::Day(old) = response else {
         panic!("day")
     };
-    assert_eq!(old.applications.len(), READ_BATCH_ROWS + 10);
+    assert_eq!(old.metrics.active_ms, count * test_support::FACT_MS);
     let QueryResponse::Day(new) = fixture.run(request).expect("new snapshot") else {
         panic!("day")
     };
-    assert_eq!(new.applications.len(), READ_BATCH_ROWS + 11);
+    assert_eq!(new.metrics.active_ms, (count + 1) * test_support::FACT_MS);
     assert_ne!(old.versions, new.versions);
 }
 #[test]
@@ -704,8 +704,20 @@ fn annotation_scan_pages_by_start_and_id_and_reads_full_intersections() {
     for id in 1..=u32::try_from(READ_BATCH_ROWS + 1).expect("batch count") {
         fixture.annotate(id, AnnotationKind::Note, -1000, 2000, None);
     }
-    fixture.annotate(1000, AnnotationKind::Note, -2000, 0, None);
-    fixture.annotate(1001, AnnotationKind::Note, 1000, 2000, None);
+    fixture.annotate(
+        u32::try_from(READ_BATCH_ROWS + 2).expect("edge id"),
+        AnnotationKind::Note,
+        -2000,
+        0,
+        None,
+    );
+    fixture.annotate(
+        u32::try_from(READ_BATCH_ROWS + 3).expect("edge id"),
+        AnnotationKind::Note,
+        1000,
+        2000,
+        None,
+    );
     let mut snapshot = fixture
         .store
         .take_query_reader()
@@ -3085,6 +3097,16 @@ fn web_read_paging_restarts_each_day_without_accumulating_display_rows() {
     use quartz_protocol::query::{RangeBucket, UnclassifiedGroupBy};
     use test_support::WebIntervalEnd;
     let mut fixture = QueryFixture::new(2);
+    let web_rows = i64::try_from(READ_BATCH_ROWS + 44).expect("web row count");
+    let foreground_end = web_rows * 2 + 400;
+    diesel::update(intervals::table.filter(intervals::id.eq(1_i64)))
+        .set((
+            intervals::end_utc_ms.eq(Some(fixture.start + foreground_end)),
+            intervals::end_mono_ms.eq(Some(foreground_end)),
+            intervals::duration_ms.eq(Some(foreground_end)),
+        ))
+        .execute(&mut fixture.store.writer)
+        .expect("foreground covers every web batch");
     let tomorrow = fixture.start + UTC_DAY_MS;
     diesel::update(capture_runs::table)
         .set(capture_runs::ended_utc_ms.eq(Some(tomorrow + UTC_DAY_MS)))
@@ -3107,7 +3129,7 @@ fn web_read_paging_restarts_each_day_without_accumulating_display_rows() {
         ))
         .execute(&mut fixture.store.writer)
         .expect("next-day foreground");
-    for index in 0..300 {
+    for index in 0..web_rows {
         fixture.insert_web_interval(
             1,
             1,
@@ -3131,8 +3153,8 @@ fn web_read_paging_restarts_each_day_without_accumulating_display_rows() {
     let mut range = fixture.range_request(RangeBucket::Day);
     range.end_date = range.end_date.tomorrow().expect("two days");
     let (response, batches) = run_web_read_query(&mut fixture, QueryRequest::Range(range));
-    assert!(batches >= 7, "both days read their own paged web input");
-    assert_eq!(learning_duration(&response), 1_300);
+    assert!(batches >= 7, "both days restart their web scan");
+    assert_eq!(learning_duration(&response), web_rows + 1_000);
     let mut unclassified = fixture.unclassified_request(UnclassifiedGroupBy::App);
     unclassified.end_date = unclassified.end_date.tomorrow().expect("two days");
     let (QueryResponse::Unclassified(page), batches) =
@@ -3143,7 +3165,7 @@ fn web_read_paging_restarts_each_day_without_accumulating_display_rows() {
     assert!(batches >= 7);
     assert_eq!(
         page.items.iter().map(|item| item.active_ms).sum::<i64>(),
-        700
+        web_rows + 400
     );
 }
 
@@ -3239,7 +3261,7 @@ fn website_display_pages_share_classification_ranking_timeline_and_detail_pieces
     install_web_read_rule(&mut fixture);
     let request = fixture.request_day();
     let (response, batches) = run_web_read_query(&mut fixture, request);
-    assert!(batches >= 4);
+    assert!(batches >= 3 + 300 / READ_BATCH_ROWS);
     let classified_ms = learning_duration(&response);
     let QueryResponse::Day(day) = response else {
         panic!("day")
@@ -3454,4 +3476,150 @@ fn websites_sort_by_duration_desc_domain_asc_cap_at_limit_and_invalidate_on_web_
         panic!("day response");
     };
     assert_ne!(day.versions, refreshed.versions);
+}
+
+#[test]
+fn snapshot_shares_text_within_each_day_and_releases_dictionaries_between_days() {
+    let mut fixture = QueryFixture::new(3);
+    diesel::insert_into(window_instances::table)
+        .values(crate::store::rows::WindowInstancesRow {
+            id: Some(1),
+            run_id: 1,
+            app_id: 1,
+            pid: 1,
+            process_created_utc_ms: None,
+            hwnd: 1,
+            generation: 1,
+            retired_utc_ms: None,
+            window_class: Some("SharedClass".into()),
+            first_seen_utc_ms: fixture.start,
+            last_seen_utc_ms: fixture.start,
+        })
+        .execute(&mut fixture.store.writer)
+        .expect("window dictionary");
+    diesel::update(intervals::table)
+        .set(intervals::window_instance_id.eq(Some(1_i64)))
+        .execute(&mut fixture.store.writer)
+        .expect("shared window");
+    for id in 1..=3 {
+        fixture.insert_web_interval(
+            1,
+            id,
+            (id - 1) * 1000,
+            test_support::WebIntervalEnd::Closed(id * 1000),
+            Some("shared.example"),
+        );
+    }
+    let range = QueryRange {
+        start: fixture.start,
+        end: fixture.start + 3000,
+    };
+    let mut snapshot = fixture
+        .store
+        .take_query_reader()
+        .expect("reader")
+        .snapshot();
+    snapshot.begin().expect("snapshot");
+    let mut foregrounds = Vec::new();
+    let mut web = Vec::new();
+    for _ in 0..2 {
+        while let Some(rows) = snapshot.read_batch(range).expect("facts") {
+            foregrounds.extend(rows.into_iter().filter_map(|row| match row {
+                InputRow::Foreground(row) => Some(row),
+                _ => None,
+            }));
+        }
+        while let Some(rows) = snapshot.read_web_batch(range).expect("web facts") {
+            web.extend(rows);
+        }
+        snapshot.restart_scan();
+        assert!(snapshot.titles.0.is_empty());
+        assert!(snapshot.window_classes.0.is_empty());
+        assert!(snapshot.domains.0.is_empty());
+        assert!(snapshot.applications.len() <= MAX_RETAINED_APPLICATIONS);
+    }
+    assert_eq!(foregrounds.len(), 6);
+    assert_eq!(web.len(), 6);
+    for day in foregrounds.chunks(3) {
+        for row in day {
+            assert!(std::ptr::eq(
+                row.visible_title().expect("title"),
+                day[0].visible_title().expect("first title")
+            ));
+            assert!(std::ptr::eq(
+                row.visible_window_class().expect("class"),
+                day[0].visible_window_class().expect("first class")
+            ));
+        }
+    }
+    for day in web.chunks(3) {
+        assert!(
+            day.iter()
+                .all(|row| Arc::ptr_eq(&row.domain, &day[0].domain))
+        );
+    }
+    assert_eq!(
+        foregrounds[0].visible_title(),
+        foregrounds[3].visible_title()
+    );
+    assert_eq!(web[0].domain, web[3].domain);
+    fixture
+        .store
+        .return_query_reader(snapshot.finish().expect("finish"));
+}
+
+#[test]
+fn only_query_readers_use_the_eight_mib_page_cache_including_reopens() {
+    #[derive(diesel::QueryableByName)]
+    struct CacheSize {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        cache_size: i64,
+    }
+    fn cache_size(connection: &mut diesel::SqliteConnection) -> i64 {
+        diesel::sql_query("PRAGMA cache_size")
+            .get_result::<CacheSize>(connection)
+            .expect("cache size")
+            .cache_size
+    }
+    let mut fixture = QueryFixture::new(1);
+    assert_eq!(cache_size(&mut fixture.store.writer), -2048);
+    let mut reader = fixture.store.take_query_reader().expect("query reader");
+    assert_eq!(cache_size(&mut reader.connection), -8192);
+    fixture.store.return_query_reader(reader);
+    fixture
+        .store
+        .reopen_query_reader()
+        .expect("reopen query reader");
+    let mut reader = fixture.store.take_query_reader().expect("reopened reader");
+    assert_eq!(cache_size(&mut reader.connection), -8192);
+    fixture.store.return_query_reader(reader);
+    let mut facts = ReadOnlyStore::open_facts(&fixture.store.path).expect("fact reader");
+    assert_eq!(cache_size(&mut facts.connection), -2048);
+}
+
+#[test]
+fn restart_keeps_snapshot_applications_and_resets_owning_clocks() {
+    let mut fixture = QueryFixture::new(1);
+    let range = QueryRange {
+        start: fixture.start,
+        end: fixture.start + 1000,
+    };
+    let mut snapshot = fixture
+        .store
+        .take_query_reader()
+        .expect("reader")
+        .snapshot();
+    snapshot.begin().expect("begin");
+    while snapshot.read_batch(range).expect("facts").is_some() {}
+    let app = snapshot.applications[&ApplicationId(1)].clone();
+    assert!(!snapshot.clocks.is_empty());
+    snapshot.restart_scan();
+    assert!(snapshot.clocks.is_empty());
+    assert!(Arc::ptr_eq(&app, &snapshot.applications[&ApplicationId(1)]));
+    while snapshot.read_batch(range).expect("next scan").is_some() {}
+    assert!(Arc::ptr_eq(&app, &snapshot.applications[&ApplicationId(1)]));
+    assert!(!snapshot.clocks.is_empty());
+    fixture
+        .store
+        .return_query_reader(snapshot.finish().expect("finish"));
 }

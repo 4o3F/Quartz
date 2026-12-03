@@ -67,7 +67,7 @@ fn active(id: i64, start: i64, end: i64, day: &Day) -> InputRow {
                 display_name: "Editor".to_owned(),
                 aumid: None,
             })),
-            title: Some("SECRET TITLE".to_owned()),
+            title: Some("SECRET TITLE".into()),
             title_id: Some(TitleId(1)),
             ..Default::default()
         },
@@ -290,7 +290,7 @@ fn first_active_anchor_uses_an_unfiltered_first_activity_and_half_open_window() 
         let mut later = active(4, start + offset, start + 61_000, &day);
         if let InputRow::Foreground(row) = &mut later {
             let content = ForegroundContent {
-                title: Some("later".to_owned()),
+                title: Some("later".into()),
                 ..Default::default()
             };
             *row = Foreground::new(

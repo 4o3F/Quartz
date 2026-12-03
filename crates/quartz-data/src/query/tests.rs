@@ -59,9 +59,9 @@ pub(super) fn edit_foreground(
 ) {
     let mut content = quartz_domain::facts::ForegroundContent {
         window_instance: row.visible_window_instance(),
-        window_class: row.visible_window_class().map(str::to_owned),
+        window_class: row.visible_window_class().map(std::sync::Arc::from),
         app: row.visible_app().cloned(),
-        title: row.visible_title().map(str::to_owned),
+        title: row.visible_title().map(std::sync::Arc::from),
         title_id: row.visible_title_id(),
     };
     edit(&mut content);
@@ -1790,7 +1790,7 @@ fn entity_details_use_seven_offset_days_across_dst_and_rank_titles() {
         let mut row = window(1, boundary.range.start, boundary.range.end);
         if let InputRow::Foreground(foreground) = &mut row {
             edit_foreground(foreground, CaptureLevel::Full, |content| {
-                content.title = Some(format!("title-{index}"));
+                content.title = Some(format!("title-{index}").into());
                 content.title_id = Some(quartz_domain::facts::TitleId(
                     i64::try_from(index).expect("title id"),
                 ));
@@ -2148,7 +2148,7 @@ fn extraction_projection_hides_private_fields_and_preserves_missing_and_empty() 
                 panic!("foreground")
             };
             edit_foreground(foreground, level, |content| {
-                content.title = title.map(str::to_owned)
+                content.title = title.map(std::sync::Arc::from)
             });
             let derived = derive(
                 vec![clock(1, 0, 0, 10), row],
@@ -2662,15 +2662,13 @@ pattern='\A(?P<document>[^|]+)(?:\|(?P<project>[^|]+))?(?:\|(?P<profile>[^|]+))?
         project: Some("Répo".into()),
         profile: Some("Pérson".into()),
     };
-    let extracted = quartz_domain::rules::Extraction {
-        document: Some("Cafe\u{301}".into()),
-        project: Some("Re\u{301}po".into()),
-        profile: Some("Pe\u{301}rson".into()),
-        dirty: false,
-        normalized_title: None,
-        status: quartz_domain::rules::ExtractionStatus::Extracted,
-    };
-    assert!(selected.matches_extraction(selected.app, &extracted));
+    assert_eq!(
+        DocumentIdentity::new(
+            selected.app,
+            &derived.facts.extraction(&derived.segments[0])
+        ),
+        Some(selected.clone())
+    );
     struct Case {
         identity: DocumentIdentity,
         expected_segments: usize,
@@ -3474,4 +3472,43 @@ fn web_read_predicate_distinguishes_classification_and_website_output() {
         WebPurpose::ClassificationOnly
     ));
     assert!(needs_web_rows([], WebPurpose::WebsiteOutput));
+}
+
+#[test]
+fn repeated_extracted_titles_share_normalized_document_identity() {
+    let range = QueryRange { start: 0, end: 30 };
+    let mut rows = vec![clock(1, 0, 0, 30)];
+    for id in 1..=3 {
+        let mut input = classified_window(id, (id - 1) * 10, id * 10, "unknown.exe");
+        if let InputRow::Foreground(row) = &mut input {
+            edit_foreground(row, CaptureLevel::Full, |content| {
+                std::sync::Arc::make_mut(content.app.as_mut().expect("app")).id = ApplicationId(1);
+                content.title_id = Some(quartz_domain::facts::TitleId(1));
+                content.title = Some("Cafe\u{301}".into());
+            });
+        }
+        rows.push(input);
+    }
+    let derived = derive_classified(rows, range, classifier(&[]));
+    let identities: Vec<_> = derived
+        .segments
+        .iter()
+        .filter_map(|segment| derived.facts.cached_document_identity(segment))
+        .collect();
+    assert_eq!(identities.len(), 3);
+    assert_eq!(identities[0].document, "Café");
+    assert!(
+        identities
+            .iter()
+            .all(|identity| std::sync::Arc::ptr_eq(identities[0], identity))
+    );
+    for segment in &derived.segments {
+        assert_eq!(
+            derived.facts.document_identity(segment),
+            documents::DocumentIdentity::new(
+                quartz_protocol::query::ApplicationId(1),
+                &derived.facts.extraction(segment)
+            )
+        );
+    }
 }

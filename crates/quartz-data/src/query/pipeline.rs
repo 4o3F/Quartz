@@ -13,15 +13,22 @@ use quartz_protocol::query::{
     ApplicationId, ApplicationRank, CategoryRef, DayMetrics, QueryStopReason, TimelineDetail,
     TimelineSegment, WebsiteRank,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    sync::Arc,
+};
 
 /// Bounds each compute turn independently of the size of the query range.
-pub(crate) use crate::store::query::READ_BATCH_ROWS as QUERY_BATCH_ROWS;
+pub(crate) const QUERY_BATCH_ROWS: usize = 256;
 use quartz_domain::{
     capture::{GapReason, StopReason},
     domain_name::DomainName,
     facts::{ClockSegmentId, Foreground, SpanDuration},
 };
+/// Reuses typical daily buffers while releasing allocations from oversized days.
+const RETAINED_DAILY_ROWS: usize = 4096;
+/// Annotation and offline buffers normally contain much fewer entries than facts.
+const RETAINED_DAILY_ANNOTATIONS: usize = 256;
 const HOUR_MS: f64 = 3_600_000.0;
 /// Minimum continuous active dwell required to count an application switch.
 const SWITCH_MIN_DWELL_MS: i64 = 2_000;
@@ -90,6 +97,7 @@ pub struct DerivedSegment {
 pub struct SegmentFacts {
     rows: Vec<ClassifiedInput>,
     classifier: Classifier,
+    scratch: PipelineScratch,
 }
 impl SegmentFacts {
     /// Releases daily facts before resetting the classifier for the next logical day.
@@ -97,10 +105,40 @@ impl SegmentFacts {
         let Self {
             rows,
             mut classifier,
+            scratch,
         } = self;
         drop(rows);
+        drop(scratch);
         classifier.reset_day();
         classifier
+    }
+
+    pub(super) fn into_pipeline(
+        self,
+        range: QueryRange,
+        mut segments: Vec<DerivedSegment>,
+    ) -> Pipeline {
+        let Self {
+            mut rows,
+            mut classifier,
+            mut scratch,
+        } = self;
+        rows.clear();
+        scratch.foregrounds.clear();
+        scratch.annotations.clear();
+        scratch.offline.clear();
+        segments.clear();
+        rows.shrink_to(RETAINED_DAILY_ROWS);
+        segments.shrink_to(RETAINED_DAILY_ROWS);
+        scratch.foregrounds.shrink_to(RETAINED_DAILY_ROWS);
+        scratch.annotations.shrink_to(RETAINED_DAILY_ANNOTATIONS);
+        scratch.offline.shrink_to(RETAINED_DAILY_ANNOTATIONS);
+        classifier.reset_day();
+        let mut pipeline = Pipeline::new(range, classifier);
+        pipeline.rows = rows;
+        pipeline.scratch = scratch;
+        pipeline.segments = segments;
+        pipeline
     }
 
     #[cfg(test)]
@@ -165,7 +203,7 @@ impl SegmentFacts {
         if !self.retained_foreground(segment)?.is_retained_window() {
             return None;
         }
-        self.rows[segment.web?.0].web.as_ref()?.domain.as_ref()
+        self.rows[segment.web?.0].web.as_ref()?.domain.as_deref()
     }
     pub(super) fn display_domain(&self, segment: &DerivedSegment) -> Option<&str> {
         if !segment.activity.is_captured_active() || !self.foreground(segment)?.is_retained_window()
@@ -235,27 +273,19 @@ impl SegmentFacts {
         segment: &DerivedSegment,
         identity: &DocumentIdentity,
     ) -> bool {
-        let Some(app) = self.app(segment) else {
-            return false;
-        };
-        if app.id.0 != identity.app.0 {
-            return false;
-        }
-        let Some(index) = segment.foreground else {
-            return false;
-        };
-        self.rows[index.0]
-            .extraction
-            .as_ref()
-            .is_some_and(|extracted| {
-                identity.matches_extraction(ApplicationId(app.id.0), &extracted.fields)
-            })
+        self.cached_document_identity(segment)
+            .is_some_and(|cached| cached.as_ref() == identity)
+    }
+    pub(super) fn cached_document_identity(
+        &self,
+        segment: &DerivedSegment,
+    ) -> Option<&Arc<DocumentIdentity>> {
+        self.app(segment)?;
+        self.rows[segment.foreground?.0].document_identity.as_ref()
     }
     pub(super) fn document_identity(&self, segment: &DerivedSegment) -> Option<DocumentIdentity> {
-        DocumentIdentity::new(
-            ApplicationId(self.app(segment)?.id.0),
-            &self.extraction(segment),
-        )
+        self.cached_document_identity(segment)
+            .map(|identity| identity.as_ref().clone())
     }
     fn project_app(
         app: &quartz_domain::facts::ApplicationRef,
@@ -279,6 +309,7 @@ pub struct DerivedSegments {
 pub(super) struct ClassifiedInput {
     input: InputRow,
     extraction: Option<std::sync::Arc<ExtractedTitle>>,
+    document_identity: Option<Arc<DocumentIdentity>>,
     classification: ClassificationId,
     source: CategorySource,
     web: Option<WebContext>,
@@ -286,7 +317,7 @@ pub(super) struct ClassifiedInput {
 #[derive(Clone)]
 struct WebContext {
     foreground: ForegroundIndex,
-    domain: Option<DomainName>,
+    domain: Option<Arc<DomainName>>,
 }
 impl std::fmt::Debug for WebContext {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -334,17 +365,23 @@ impl Sweep {
         }
     }
 }
+#[derive(Debug, Default)]
+#[cfg_attr(test, derive(Clone))]
+struct PipelineScratch {
+    foregrounds: HashMap<FactId, ForegroundIndex>,
+    annotations: Vec<usize>,
+    offline: VecDeque<QueryRange>,
+}
+
 #[derive(Debug)]
 pub struct Pipeline {
     range: QueryRange,
     rows: Vec<ClassifiedInput>,
-    foregrounds: HashMap<FactId, ForegroundIndex>,
-    annotations: Vec<usize>,
+    scratch: PipelineScratch,
     clocks: BTreeMap<ClockSegmentId, Sweep>,
     clock_order: BTreeSet<ClockOrder>,
     segments: Vec<DerivedSegment>,
     coverage: BTreeMap<i64, i64>,
-    offline: VecDeque<QueryRange>,
     classifier: Classifier,
 }
 impl Pipeline {
@@ -353,16 +390,17 @@ impl Pipeline {
             range,
             classifier,
             rows: Vec::new(),
-            foregrounds: HashMap::new(),
-            annotations: Vec::new(),
+            scratch: PipelineScratch::default(),
             clocks: BTreeMap::new(),
             clock_order: BTreeSet::new(),
             segments: Vec::new(),
             coverage: BTreeMap::new(),
-            offline: VecDeque::new(),
         }
     }
-    pub(super) fn classify_rows(&mut self, rows: Vec<InputRow>) -> Vec<ClassifiedInput> {
+    pub(super) fn classify_rows(
+        &mut self,
+        rows: impl IntoIterator<Item = InputRow>,
+    ) -> Vec<ClassifiedInput> {
         rows.into_iter()
             .map(|input| self.classified(input))
             .collect()
@@ -370,33 +408,32 @@ impl Pipeline {
     pub(super) fn classified(&mut self, input: InputRow) -> ClassifiedInput {
         let web = match &input {
             InputRow::Web(row) => {
-                self.foregrounds
+                self.scratch
+                    .foregrounds
                     .get(&row.interval_id)
                     .copied()
                     .map(|foreground| {
-                        let domain = if matches!(
-                            row.domain.as_str(),
-                            quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN
-                                | quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN
-                        ) {
-                            None
-                        } else {
-                            DomainName::parse(&row.domain).ok()
-                        };
+                        let domain = self.classifier.parse_domain(&row.domain);
                         WebContext { foreground, domain }
                     })
             }
             _ => None,
         };
-        let extraction = match &input {
-            InputRow::Foreground(row) => self.classifier.extract(row),
-            InputRow::Web(_) => web
-                .as_ref()
-                .and_then(|web| self.rows[web.foreground.0].extraction.clone()),
-            _ => None,
+        let (extraction, document_identity) = match &input {
+            InputRow::Foreground(row) => self
+                .classifier
+                .extract_input(row)
+                .map_or((None, None), |(title, document)| (Some(title), document)),
+            InputRow::Web(_) => (
+                web.as_ref()
+                    .and_then(|web| self.rows[web.foreground.0].extraction.clone()),
+                None,
+            ),
+            _ => (None, None),
         };
         let mut staged = ClassifiedInput {
             input,
+            document_identity,
             extraction,
             classification: ClassificationId::UNCLASSIFIED,
             source: CategorySource::Unclassified,
@@ -415,8 +452,11 @@ impl Pipeline {
                     let InputRow::Foreground(row) = &self.rows[web.foreground.0].input else {
                         unreachable!("web context references a foreground fact")
                     };
-                    self.classifier
-                        .classify(row, staged.extraction.as_deref(), web.domain.as_ref())
+                    self.classifier.classify(
+                        row,
+                        staged.extraction.as_deref(),
+                        web.domain.as_deref(),
+                    )
                 }),
             _ => ClassificationId::UNCLASSIFIED,
         };
@@ -486,7 +526,7 @@ impl Pipeline {
                     sweep.insert(end, index, BoundaryEdge::End);
                 }
             }
-            self.annotations.push(index);
+            self.scratch.annotations.push(index);
             self.rows.push(row);
             return Ok(());
         }
@@ -567,7 +607,8 @@ impl Pipeline {
             sweep.insert(start, index, BoundaryEdge::Start);
             sweep.insert(end, index, BoundaryEdge::End);
             if let InputRow::Foreground(foreground) = &row.input {
-                self.foregrounds
+                self.scratch
+                    .foregrounds
                     .insert(foreground.span.id, ForegroundIndex(index));
             }
             self.rows.push(row);
@@ -578,7 +619,7 @@ impl Pipeline {
         let mut at = self.range.start;
         for (&start, &end) in &self.coverage {
             if start > at {
-                self.offline.push_back(QueryRange {
+                self.scratch.offline.push_back(QueryRange {
                     start: at,
                     end: start,
                 });
@@ -586,7 +627,7 @@ impl Pipeline {
             at = at.max(end);
         }
         if at < self.range.end {
-            self.offline.push_back(QueryRange {
+            self.scratch.offline.push_back(QueryRange {
                 start: at,
                 end: self.range.end,
             });
@@ -609,7 +650,7 @@ impl Pipeline {
             interval_id: None,
             pending_idle: None,
         };
-        for &index in &self.annotations {
+        for &index in &self.scratch.annotations {
             let row = &self.rows[index];
             if let InputRow::Annotation(annotation) = &row.input
                 && annotation.kind == quartz_protocol::annotations::AnnotationKind::OfflineActivity
@@ -626,10 +667,12 @@ impl Pipeline {
         for _ in 0..QUERY_BATCH_ROWS {
             let order = self.clock_order.first().copied();
             if let Some(range) = self
+                .scratch
                 .offline
                 .pop_front_if(|range| order.is_none_or(|clock| range.start < clock.start))
             {
                 let boundary = self
+                    .scratch
                     .annotations
                     .iter()
                     .filter_map(|&index| {
@@ -648,7 +691,7 @@ impl Pipeline {
                     .min();
                 let end = boundary.unwrap_or(range.end);
                 if end < range.end {
-                    self.offline.push_front(QueryRange {
+                    self.scratch.offline.push_front(QueryRange {
                         start: end,
                         end: range.end,
                     });
@@ -838,6 +881,7 @@ impl Pipeline {
             facts: SegmentFacts {
                 rows: self.rows,
                 classifier: self.classifier,
+                scratch: self.scratch,
             },
         }
     }
@@ -898,7 +942,7 @@ pub(crate) struct DayAccumulator {
     active_ms: i64,
     switches: u32,
     ranking: BTreeMap<ApplicationId, ApplicationRank>,
-    documents: BTreeMap<DocumentIdentity, DocumentDuration>,
+    documents: BTreeMap<Arc<DocumentIdentity>, DocumentDuration>,
     websites: WebsiteTotals,
     previous: Option<PreviousActive>,
     focus_ms: i64,
@@ -979,11 +1023,11 @@ impl DayAccumulator {
                 })
                 .active_ms += current.duration_ms;
         }
-        if let Some(identity) = facts.document_identity(segment) {
+        if let Some(identity) = facts.cached_document_identity(segment) {
             self.documents
                 .entry(identity.clone())
-                .or_insert(DocumentDuration {
-                    identity,
+                .or_insert_with(|| DocumentDuration {
+                    identity: identity.as_ref().clone(),
                     active_ms: 0,
                 })
                 .active_ms += current.duration_ms;
@@ -1295,5 +1339,62 @@ impl TimelineProjection {
     }
     pub(crate) fn into_segments(self) -> Vec<TimelineSegment> {
         self.segments
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn next_day_reuses_allocations_and_releases_previous_facts() {
+        let mut pipeline = Pipeline::new(
+            QueryRange { start: 0, end: 10 },
+            crate::query::tests::classifier(&[]),
+        );
+        pipeline
+            .ingest(InputRow::Clock(ClockSegment {
+                id: ClockSegmentId(1),
+                start_utc_ms: 0,
+                end_utc_ms: 10,
+                start_mono_ms: 0,
+                end_mono_ms: 10,
+            }))
+            .expect("clock");
+        pipeline
+            .ingest(crate::query::tests::classified_window(
+                1,
+                0,
+                10,
+                "editor.exe",
+            ))
+            .expect("foreground");
+        pipeline.finish_input();
+        while !pipeline.advance() {}
+        let rows_capacity = pipeline.rows.capacity();
+        let segments_capacity = pipeline.segments.capacity();
+        let foreground_capacity = pipeline.scratch.foregrounds.capacity();
+        let witness = Arc::downgrade(
+            pipeline.rows[0]
+                .document_identity
+                .as_ref()
+                .expect("document"),
+        );
+        let derived = pipeline.into_segments();
+        let mut next = derived
+            .facts
+            .into_pipeline(QueryRange { start: 10, end: 20 }, derived.segments);
+        assert!(witness.upgrade().is_none());
+        assert!(next.rows.is_empty());
+        assert!(next.segments.is_empty());
+        assert!(next.scratch.foregrounds.is_empty());
+        assert_eq!(next.rows.capacity(), rows_capacity);
+        assert_eq!(next.segments.capacity(), segments_capacity);
+        assert_eq!(next.scratch.foregrounds.capacity(), foreground_capacity);
+        next.finish_input();
+        while !next.advance() {}
+        let next = next.into_segments();
+        assert_eq!(next.segments.len(), 1);
+        assert!(matches!(next.segments[0].activity, Activity::CoreOffline));
     }
 }

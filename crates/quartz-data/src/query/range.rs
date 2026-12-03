@@ -63,10 +63,17 @@ enum GroupIdentity {
     App(ApplicationId),
     Document(Arc<DocumentIdentity>),
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+struct VisibleApplication {
+    id: ApplicationId,
+    exe_name: Option<String>,
+    display_name: String,
+}
+
+#[derive(Debug, Clone)]
 enum VisibleEntity {
     Category(CategoryRef),
-    App(WorkEntity),
+    App(Arc<VisibleApplication>),
     Document(Arc<DocumentIdentity>),
 }
 impl VisibleEntity {
@@ -79,7 +86,18 @@ impl VisibleEntity {
             Self::Category(category) => {
                 RangeEntity::Category(CategoryEntity::Category { category })
             }
-            Self::App(app) => RangeEntity::Work(app),
+            Self::App(app) => {
+                let VisibleApplication {
+                    id,
+                    exe_name,
+                    display_name,
+                } = Arc::unwrap_or_clone(app);
+                RangeEntity::Work(WorkEntity::App {
+                    id,
+                    exe_name,
+                    display_name,
+                })
+            }
             Self::Document(identity) => RangeEntity::Work(WorkEntity::Document {
                 document_ref: DocumentReference::issue(
                     (*identity).clone(),
@@ -119,39 +137,47 @@ impl Bucket {
         }
         self.active_ms += segment.span.duration_ms;
         for dimension in dimensions {
-            let entity = match dimension {
-                RangeDimension::Category => {
-                    VisibleEntity::Category(facts.category(segment).clone())
-                }
+            let identity = match dimension {
+                RangeDimension::Category => GroupIdentity::Category(facts.category(segment).id()),
                 RangeDimension::App => {
                     let Some(app) = facts.app(segment) else {
                         continue;
                     };
-                    VisibleEntity::App(WorkEntity::App {
-                        id: ApplicationId(app.id.0),
-                        exe_name: app.exe_name.clone(),
-                        display_name: app.display_name.clone(),
-                    })
+                    GroupIdentity::App(ApplicationId(app.id.0))
                 }
                 RangeDimension::Document => {
-                    let Some(identity) = facts.document_identity(segment) else {
+                    let Some(identity) = facts.cached_document_identity(segment) else {
                         continue;
                     };
-                    VisibleEntity::Document(Arc::new(identity))
+                    GroupIdentity::Document(identity.clone())
                 }
-            };
-            let identity = match &entity {
-                VisibleEntity::Category(category) => GroupIdentity::Category(category.id()),
-                VisibleEntity::App(WorkEntity::App { id, .. }) => GroupIdentity::App(*id),
-                VisibleEntity::App(_) => unreachable!("application entity"),
-                VisibleEntity::Document(identity) => GroupIdentity::Document(identity.clone()),
             };
             self.groups
                 .entry(identity.clone())
-                .or_insert(Group {
-                    identity,
-                    entity,
-                    active_ms: 0,
+                .or_insert_with(|| {
+                    let entity = match &identity {
+                        GroupIdentity::Category(_) => {
+                            VisibleEntity::Category(facts.category(segment).clone())
+                        }
+                        GroupIdentity::App(id) => {
+                            let app = facts
+                                .app(segment)
+                                .expect("application group has a visible application");
+                            VisibleEntity::App(Arc::new(VisibleApplication {
+                                id: *id,
+                                exe_name: app.exe_name.clone(),
+                                display_name: app.display_name.clone(),
+                            }))
+                        }
+                        GroupIdentity::Document(identity) => {
+                            VisibleEntity::Document(identity.clone())
+                        }
+                    };
+                    Group {
+                        identity,
+                        entity,
+                        active_ms: 0,
+                    }
                 })
                 .active_ms += segment.span.duration_ms;
         }
@@ -168,10 +194,19 @@ impl GroupIdentity {
 }
 
 #[derive(Debug)]
+struct SizedGroup {
+    dimension: RangeDimension,
+    entity: VisibleEntity,
+    active_ms: i64,
+    bytes: usize,
+}
+
+#[derive(Debug)]
 struct RangeOutput {
     response: QueryRangeResponse,
     range: ReferenceRange,
     reference_versions: QueryVersions,
+    groups: Vec<Vec<SizedGroup>>,
 }
 
 #[derive(Debug)]
@@ -234,6 +269,7 @@ impl RangeAccumulator {
             response,
             range,
             reference_versions,
+            groups: Vec::new(),
         });
     }
     pub(super) fn next_day(&mut self, date: LocalDate) -> Result<(), RunQueryError> {
@@ -267,7 +303,7 @@ impl RangeAccumulator {
                 .then_with(|| left.identity.cmp(&right.identity))
         });
         let mut per_dimension = [0_usize; 3];
-        let mut wire_groups = Vec::new();
+        let mut retained = Vec::new();
         for group in groups {
             let dimension = group.identity.dimension();
             let slot = match dimension {
@@ -280,19 +316,30 @@ impl RangeAccumulator {
                 continue;
             }
             per_dimension[slot] += 1;
-            wire_groups.push(RangeGroup {
+            // Measure one wire group at a time; document references are retained only
+            // after the response size limit selects the final groups.
+            let wire = RangeGroup {
                 dimension,
                 entity: group
                     .entity
+                    .clone()
                     .into_wire(output.range, &output.reference_versions)?,
                 active_ms: group.active_ms,
+            };
+            retained.push(SizedGroup {
+                dimension,
+                entity: group.entity,
+                active_ms: group.active_ms,
+                bytes: super::JsonBytes::measure(&wire)?,
             });
         }
+        retained.shrink_to_fit();
+        output.groups.push(retained);
         output.response.buckets.push(RangeSummaryBucket {
             start_date: bucket.start_date,
             end_date: bucket.end_date,
             active_ms: bucket.active_ms,
-            groups: wire_groups,
+            groups: Vec::new(),
         });
         Ok(())
     }
@@ -301,16 +348,163 @@ impl RangeAccumulator {
             self.finish_bucket()?;
             self.current += 1;
         }
-        Ok(self
-            .output
+        self.output
             .expect("range output configured before scanning")
-            .response)
+            .finish(super::QUERY_MAX_RESPONSE_BYTES)
+    }
+}
+
+impl RangeOutput {
+    fn finish(mut self, max_bytes: usize) -> Result<QueryRangeResponse, RunQueryError> {
+        let mut counts: Vec<_> = self.groups.iter().map(Vec::len).collect();
+        let size = |base: usize, counts: &[usize]| {
+            base + self
+                .groups
+                .iter()
+                .zip(counts)
+                .map(|(groups, &count)| {
+                    groups[..count]
+                        .iter()
+                        .map(|group| group.bytes)
+                        .sum::<usize>()
+                        + count.saturating_sub(1)
+                })
+                .sum::<usize>()
+        };
+        let base = super::JsonBytes::measure(&self.response)?;
+        if size(base, &counts) > max_bytes {
+            self.response.truncated = true;
+            let base = super::JsonBytes::measure(&self.response)?;
+            let mut max_len = counts.iter().copied().max().unwrap_or(0);
+            // Match fit_range_response using cached sizes instead of full wire groups.
+            while max_len > 0 {
+                let next_cap = max_len / 2;
+                let previous = counts.clone();
+                for count in &mut counts {
+                    *count = (*count).min(next_cap);
+                }
+                let mut used = size(base, &counts);
+                if used <= max_bytes {
+                    'restore: for (index, &previous_count) in previous.iter().enumerate() {
+                        while counts[index] < previous_count {
+                            let bytes = self.groups[index][counts[index]].bytes + 1;
+                            if used.saturating_add(bytes) > max_bytes {
+                                break 'restore;
+                            }
+                            used += bytes;
+                            counts[index] += 1;
+                        }
+                    }
+                    break;
+                }
+                max_len = next_cap;
+            }
+        }
+        for ((bucket, groups), count) in self
+            .response
+            .buckets
+            .iter_mut()
+            .zip(self.groups)
+            .zip(counts)
+        {
+            for sized in groups.into_iter().take(count) {
+                bucket.groups.push(RangeGroup {
+                    dimension: sized.dimension,
+                    entity: sized
+                        .entity
+                        .into_wire(self.range, &self.reference_versions)?,
+                    active_ms: sized.active_ms,
+                });
+            }
+        }
+        Ok(self.response)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compact_groups_match_wire_paging_at_size_boundaries() {
+        fn output(truncated: bool) -> RangeOutput {
+            let mut output = RangeOutput {
+                response: QueryRangeResponse {
+                    time_zone: "UTC".into(),
+                    day_start_offset_min: 0,
+                    reference_range: None,
+                    buckets: Vec::new(),
+                    versions: QueryVersions("test".into()),
+                    truncated,
+                },
+                range: ReferenceRange {
+                    start_utc_ms: 0,
+                    end_utc_ms: 100,
+                },
+                reference_versions: QueryVersions("test".into()),
+                groups: Vec::new(),
+            };
+            for count in [0, 1, 17, 8, 33] {
+                let mut groups = Vec::new();
+                for index in 0..count {
+                    let identity = Arc::new(DocumentIdentity {
+                        app: ApplicationId(1),
+                        document: format!("文档\"\\ {index}"),
+                        project: Some("project".repeat(index)),
+                        profile: None,
+                    });
+                    let group = Group {
+                        identity: GroupIdentity::Document(identity.clone()),
+                        entity: VisibleEntity::Document(identity),
+                        active_ms: i64::try_from(index + 1).expect("duration"),
+                    };
+                    let wire = RangeGroup {
+                        dimension: group.identity.dimension(),
+                        entity: group
+                            .entity
+                            .clone()
+                            .into_wire(output.range, &output.reference_versions)
+                            .expect("reference"),
+                        active_ms: group.active_ms,
+                    };
+                    groups.push(SizedGroup {
+                        dimension: group.identity.dimension(),
+                        entity: group.entity,
+                        active_ms: group.active_ms,
+                        bytes: super::super::JsonBytes::measure(&wire).expect("size"),
+                    });
+                }
+                output.groups.push(groups);
+                output.response.buckets.push(RangeSummaryBucket {
+                    start_date: "2025-01-01".parse().expect("date"),
+                    end_date: "2025-01-02".parse().expect("date"),
+                    active_ms: 100,
+                    groups: Vec::new(),
+                });
+            }
+            output
+        }
+        for truncated in [false, true] {
+            let full = output(truncated).finish(usize::MAX).expect("full response");
+            let full_bytes = super::super::JsonBytes::measure(&full).expect("size");
+            for limit in
+                (0..=full_bytes + 1)
+                    .step_by(37)
+                    .chain([full_bytes - 1, full_bytes, full_bytes + 1])
+            {
+                let expected =
+                    super::super::fit_range_response(full.clone(), limit).expect("wire paging");
+                let compact = output(truncated).finish(limit).expect("compact paging");
+                let actual =
+                    super::super::fit_range_response(compact, limit).expect("metadata paging");
+                assert_eq!(
+                    serde_json::to_value(actual).expect("actual"),
+                    serde_json::to_value(expected).expect("expected"),
+                    "limit={limit}, truncated={truncated}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn auto_uses_injected_first_weekday_once_per_resolution() {
         let reads = std::cell::Cell::new(0);
@@ -416,7 +610,7 @@ mod tests {
         }
     }
     #[test]
-    fn completed_bucket_identities_are_released_during_a_year_walk() {
+    fn completed_buckets_release_unselected_identities_during_a_year_walk() {
         const DOCUMENTS_PER_BUCKET: usize = RANGE_MAX_GROUPS_PER_DIMENSION + 5;
         let mut request = request();
         request.start_date = "2025-01-01".parse().expect("start");
@@ -478,7 +672,7 @@ mod tests {
                 accumulator.next_day(next).expect("flush bucket");
                 assert!(
                     witness.upgrade().is_none(),
-                    "completed bucket releases visible identities"
+                    "completed bucket releases identities beyond its group limit"
                 );
                 assert!(
                     accumulator.buckets[..=current]

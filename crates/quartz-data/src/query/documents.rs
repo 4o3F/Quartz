@@ -51,36 +51,25 @@ impl DocumentIdentity {
                 .map(|text| NfcText::new(text).into_string()),
         })
     }
-    pub(super) fn matches_extraction(
-        &self,
+    /// Extraction captures and fallback slices come from an NFC-normalized title.
+    pub(super) fn from_extraction(
         app: ApplicationId,
         fields: &quartz_domain::rules::Extraction,
-    ) -> bool {
+    ) -> Option<Self> {
         use quartz_domain::rules::ExtractionStatus;
-        self.app == app
-            && matches!(
-                fields.status,
-                ExtractionStatus::Extracted | ExtractionStatus::Fallback
-            )
-            && fields
-                .document
-                .as_deref()
-                .filter(|text| !text.is_empty())
-                .is_some_and(|text| NfcText::new(text).as_str() == self.document)
-            && fields
-                .project
-                .as_deref()
-                .map(NfcText::new)
-                .as_ref()
-                .map(NfcText::as_str)
-                == self.project.as_deref()
-            && fields
-                .profile
-                .as_deref()
-                .map(NfcText::new)
-                .as_ref()
-                .map(NfcText::as_str)
-                == self.profile.as_deref()
+        if !matches!(
+            fields.status,
+            ExtractionStatus::Extracted | ExtractionStatus::Fallback
+        ) {
+            return None;
+        }
+        let document = fields.document.as_deref().filter(|text| !text.is_empty())?;
+        Some(Self {
+            app,
+            document: document.to_owned(),
+            project: fields.project.clone(),
+            profile: fields.profile.clone(),
+        })
     }
     fn is_canonical(&self) -> bool {
         !self.document.is_empty()
@@ -400,6 +389,41 @@ mod tests {
         ] {
             display.status = status;
             assert!(DocumentIdentity::new(ApplicationId(1), &display).is_none());
+        }
+    }
+    #[test]
+    fn cached_identity_matches_wire_extraction_for_every_status_and_optional_component() {
+        use quartz_domain::rules::{Extraction, ExtractionStatus as DomainStatus};
+        for (status, wire_status) in [
+            (DomainStatus::Extracted, ExtractionStatus::Extracted),
+            (DomainStatus::Fallback, ExtractionStatus::Fallback),
+            (DomainStatus::Empty, ExtractionStatus::Empty),
+            (DomainStatus::Unknown, ExtractionStatus::Unknown),
+        ] {
+            for document in [None, Some(""), Some("Cafe\u{301}"), Some("Café")] {
+                for optional in [None, Some(""), Some("Re\u{301}po")] {
+                    let fields = Extraction {
+                        document: document.map(|text| NfcText::new(text).into_string()),
+                        project: optional.map(|text| NfcText::new(text).into_string()),
+                        profile: optional.map(|text| NfcText::new(text).into_string()),
+                        dirty: true,
+                        normalized_title: Some("display title".into()),
+                        status,
+                    };
+                    let wire = TitleExtraction {
+                        document: fields.document.clone(),
+                        project: fields.project.clone(),
+                        profile: fields.profile.clone(),
+                        status: Some(wire_status),
+                        ..Default::default()
+                    };
+                    assert_eq!(
+                        DocumentIdentity::from_extraction(ApplicationId(1), &fields),
+                        DocumentIdentity::new(ApplicationId(1), &wire),
+                        "{fields:?}"
+                    );
+                }
+            }
         }
     }
     #[test]

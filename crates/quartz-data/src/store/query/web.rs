@@ -5,7 +5,9 @@ use crate::store::{
     query_error::ReadQueryError,
     schema::{domains, web_intervals},
 };
-use diesel::{BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
+use diesel::{
+    BoolExpressionMethods, ExpressionMethods, NullableExpressionMethods, QueryDsl, RunQueryDsl,
+};
 use quartz_domain::{
     capture::limits::UTC_DAY_MS,
     facts::{FactId, QueryRange},
@@ -30,14 +32,12 @@ impl WebScanCursor {
 }
 
 #[derive(diesel::Queryable)]
-struct WebDetails {
-    id: Option<i64>,
-    stream_id: i64,
+struct QueryWebRow {
+    cursor_id: Option<i64>,
     interval_id: i64,
     start_utc_ms: i64,
     end_utc_ms: Option<i64>,
-    confirmed_utc_ms: Option<i64>,
-    domain: String,
+    domain_id: Option<i64>,
 }
 
 impl ReadSnapshot {
@@ -52,7 +52,7 @@ impl ReadSnapshot {
                 if rows.len() < READ_BATCH_ROWS {
                     self.web_cursor = WebScanCursor::Open(StoredStreamId(i64::MIN));
                 } else if let Some(last) = rows.last() {
-                    let id = last.id.ok_or(ReadQueryError::InvalidFacts)?;
+                    let id = last.cursor_id.ok_or(ReadQueryError::InvalidFacts)?;
                     self.web_cursor = WebScanCursor::Closed(StartCursor {
                         start_utc_ms: last.start_utc_ms,
                         id: FactId(id),
@@ -65,16 +65,35 @@ impl ReadSnapshot {
                 if rows.len() < READ_BATCH_ROWS {
                     self.web_cursor = WebScanCursor::Done;
                 } else if let Some(last) = rows.last() {
-                    self.web_cursor = WebScanCursor::Open(StoredStreamId(last.stream_id));
+                    self.web_cursor = WebScanCursor::Open(StoredStreamId(
+                        last.cursor_id.ok_or(ReadQueryError::InvalidFacts)?,
+                    ));
                 }
                 rows
             }
             WebScanCursor::Done => return Ok(None),
         };
+        let connection = &mut self
+            .reader
+            .as_mut()
+            .expect("live snapshot reader")
+            .connection;
+        self.domains.load(
+            raw.iter().filter_map(|row| row.domain_id),
+            connection,
+            |connection, ids| {
+                domains::table
+                    .filter(domains::id.eq_any(ids))
+                    .select((domains::id, domains::host.nullable()))
+                    .load(connection)
+            },
+        )?;
         let mut result = Vec::with_capacity(raw.len());
         for row in raw {
-            let _id = row.id.ok_or(ReadQueryError::InvalidFacts)?;
-            let end_utc_ms = Self::endpoint(row.end_utc_ms, row.confirmed_utc_ms)?;
+            let end_utc_ms = row.end_utc_ms.ok_or(ReadQueryError::InvalidFacts)?;
+            let Some(domain) = self.domains.get(row.domain_id) else {
+                continue;
+            };
             if end_utc_ms < row.start_utc_ms {
                 return Err(ReadQueryError::InvalidFacts);
             }
@@ -85,7 +104,7 @@ impl ReadSnapshot {
                 interval_id: FactId(row.interval_id),
                 start_utc_ms: row.start_utc_ms,
                 end_utc_ms,
-                domain: row.domain,
+                domain,
             });
         }
         Ok(Some(result))
@@ -96,12 +115,11 @@ fn load_web_closed(
     connection: &mut diesel::SqliteConnection,
     range: QueryRange,
     cursor: StartCursor<FactId>,
-) -> diesel::QueryResult<Vec<WebDetails>> {
+) -> diesel::QueryResult<Vec<QueryWebRow>> {
     let limit = i64::try_from(READ_BATCH_ROWS).expect("batch limit fits i64");
     let after_start = cursor.start_utc_ms;
     let after_id = cursor.id.0;
     web_intervals::table
-        .inner_join(domains::table.on(web_intervals::domain_id.eq(domains::id)))
         .filter(web_intervals::link_status.eq(LINK_STATUS_LINKED))
         .filter(web_intervals::domain_id.is_not_null())
         .filter(
@@ -120,25 +138,22 @@ fn load_web_closed(
         .limit(limit)
         .select((
             web_intervals::id,
-            web_intervals::stream_id,
             web_intervals::interval_id,
             web_intervals::start_utc_ms,
             web_intervals::end_utc_ms,
-            web_intervals::confirmed_utc_ms,
-            domains::host,
+            web_intervals::domain_id,
         ))
-        .load::<WebDetails>(connection)
+        .load::<QueryWebRow>(connection)
 }
 
 fn load_web_open(
     connection: &mut diesel::SqliteConnection,
     range: QueryRange,
     cursor: StoredStreamId,
-) -> diesel::QueryResult<Vec<WebDetails>> {
+) -> diesel::QueryResult<Vec<QueryWebRow>> {
     let limit = i64::try_from(READ_BATCH_ROWS).expect("batch limit fits i64");
     let after_stream = cursor.0;
     web_intervals::table
-        .inner_join(domains::table.on(web_intervals::domain_id.eq(domains::id)))
         .filter(web_intervals::link_status.eq(LINK_STATUS_LINKED))
         .filter(web_intervals::domain_id.is_not_null())
         .filter(web_intervals::end_utc_ms.is_null())
@@ -148,13 +163,11 @@ fn load_web_open(
         .order(web_intervals::stream_id)
         .limit(limit)
         .select((
-            web_intervals::id,
-            web_intervals::stream_id,
+            web_intervals::stream_id.nullable(),
             web_intervals::interval_id,
             web_intervals::start_utc_ms,
-            web_intervals::end_utc_ms,
             web_intervals::confirmed_utc_ms,
-            domains::host,
+            web_intervals::domain_id,
         ))
-        .load::<WebDetails>(connection)
+        .load::<QueryWebRow>(connection)
 }

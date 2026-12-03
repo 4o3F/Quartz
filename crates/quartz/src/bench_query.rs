@@ -700,7 +700,10 @@ impl<'path> BenchQuery<'path> {
                 memory.observe(memory::PrivateBytes::sample()?);
             }
         }
+        let hash_enabled = std::env::var_os("QUARTZ_RANGE_BENCH_HASH").is_some();
+        let mut last_pages: Vec<Vec<u8>> = Vec::new();
         for _ in 0..self.runs {
+            last_pages.clear();
             memory.observe(memory::PrivateBytes::sample()?);
             let started = Instant::now();
             let mut combined = crate::query::timing::QueryTimings::default();
@@ -719,10 +722,13 @@ impl<'path> BenchQuery<'path> {
                 let mut completed = job.run_measured().context(QuerySnafu)?;
                 completed.timings.read += prepare;
                 let encode = Instant::now();
-                encoded_bytes += serde_json::to_vec(&completed.response)
+                let bytes = serde_json::to_vec(&completed.response)
                     .map_err(crate::query::RunQueryError::from)
-                    .context(QuerySnafu)?
-                    .len();
+                    .context(QuerySnafu)?;
+                encoded_bytes += bytes.len();
+                if hash_enabled {
+                    last_pages.push(bytes);
+                }
                 completed.timings.page_encode += encode.elapsed();
                 hint::black_box(&completed.response);
                 combined.accumulate(completed.timings);
@@ -745,6 +751,15 @@ impl<'path> BenchQuery<'path> {
             samples[samples.len() - 1].as_secs_f64() * MILLISECONDS_PER_SECOND
         )
         .context(OutputSnafu)?;
+        if hash_enabled {
+            use sha2::Digest as _;
+            let mut digest = sha2::Sha256::new();
+            for page in &last_pages {
+                digest.update(page);
+            }
+            let hex: String = digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+            writeln!(output, "{name} response_sha256={hex}").context(OutputSnafu)?;
+        }
         stages.write(name, output).context(OutputSnafu)?;
         memory.write(name, output).context(OutputSnafu)?;
         Ok(reader)

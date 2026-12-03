@@ -150,7 +150,7 @@ fn extraction_cache_matches_direct_computation() {
                 app.id = ApplicationId(spec.app_id);
                 app.display_name = spec.display_name.into();
                 content.title_id = spec.title_id.map(TitleId);
-                content.title = spec.title.map(str::to_owned);
+                content.title = spec.title.map(Arc::from);
             });
             row
         })

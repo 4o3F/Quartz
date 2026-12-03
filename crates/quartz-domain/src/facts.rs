@@ -96,9 +96,9 @@ pub enum ForegroundKind {
 #[derive(Debug, Clone, Default)]
 pub struct ForegroundContent {
     pub window_instance: Option<WindowInstanceId>,
-    pub window_class: Option<String>,
+    pub window_class: Option<std::sync::Arc<str>>,
     pub app: Option<std::sync::Arc<ApplicationRef>>,
-    pub title: Option<String>,
+    pub title: Option<std::sync::Arc<str>>,
     pub title_id: Option<TitleId>,
 }
 /// A foreground fact whose visible fields obey its persisted capture level.
