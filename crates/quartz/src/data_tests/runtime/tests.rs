@@ -1,6 +1,7 @@
 //! Real worker-thread integration tests use isolated SQLite fixtures.
 #[cfg(test)]
 use crate::data_tests::capture_fixture::Fixture;
+use crate::store::selfreg::test_support::SelfregTestSupport;
 use crate::{
     core::app::MainCommand,
     data_directory::DataDirectory,
@@ -20,7 +21,7 @@ mod selfreg_wiring {
         self, MainCommand, SelfregAction, SelfregIntent, SelfregResponse, selfreg,
     };
     use crate::store::selfreg::Enablement;
-    use diesel::{QueryableByName, RunQueryDsl, sql_types::BigInt};
+
     use quartz_domain::selfreg::{
         ctdp,
         signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis},
@@ -111,24 +112,10 @@ mod selfreg_wiring {
             }
         }
     }
-    #[derive(QueryableByName)]
-    struct Count {
-        #[diesel(sql_type = BigInt)]
-        count: i64,
-    }
     fn count(directory: &tempfile::TempDir, table: &str) -> i64 {
-        use diesel::Connection;
-        let mut connection = diesel::SqliteConnection::establish(
-            DataDirectory::new(directory.path())
-                .database()
-                .to_str()
-                .expect("path"),
-        )
-        .expect("inspection");
-        diesel::sql_query(format!("SELECT count(*) AS count FROM {table}"))
-            .get_result::<Count>(&mut connection)
-            .expect("row count")
-            .count
+        let mut store =
+            crate::store::Store::open(&DataDirectory::new(directory.path())).expect("inspection");
+        crate::store::selfreg::test_support::count(&mut store.selfreg(), table).expect("row count")
     }
 
     #[test]
@@ -961,11 +948,12 @@ mod selfreg_wiring {
         store
             .set_selfreg_enabled(Enablement::Disabled)
             .expect("disable");
-        store.with_selfreg_writer(|connection| {
-            diesel::sql_query("UPDATE protocol_events SET payload=json_set(payload,'$.version',2)")
-                .execute(connection)
+        {
+            let connection = &mut store.selfreg();
+            connection
+                .test_execute("UPDATE protocol_events SET payload=json_set(payload,'$.version',2)")
                 .expect("future payload");
-        });
+        };
         drop(store);
         let runtime = start(directory);
         assert!(matches!(
@@ -1055,9 +1043,7 @@ mod selfreg_wiring {
         store
             .set_selfreg_enabled(Enablement::Enabled)
             .expect("enable");
-        let mut service = store
-            .with_selfreg_writer(selfreg::Selfreg::load)
-            .expect("load");
+        let mut service = selfreg::Selfreg::load(&mut store.selfreg()).expect("load");
         for (index, command) in actions.into_iter().enumerate() {
             let id = match &command {
                 ctdp::Command::TrayComplete { request_uuid, .. }
@@ -1079,10 +1065,8 @@ mod selfreg_wiring {
                     end: UtcMillis::new(86_400_000),
                 },
             };
-            store
-                .with_selfreg_writer(|connection| {
-                    service.handle(connection, &mut registry, request, &context)
-                })
+            service
+                .handle(&mut store.selfreg(), &mut registry, request, &context)
                 .expect("seed event");
         }
         directory

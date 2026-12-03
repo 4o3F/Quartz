@@ -93,10 +93,11 @@ impl ReadRequest {
                 (request.object, request.after, request.limit),
                 storage::HistoryProtocol::Policy,
             ),
-            Self::Sources(request) => store
-                .with_selfreg_writer(|conn| crate::selfreg_external::list_sources(conn, &request))
-                .map_err(|e| e.protocol_error())
-                .and_then(json),
+            Self::Sources(request) => {
+                crate::selfreg_external::list_sources(&mut store.selfreg(), &request)
+                    .map_err(|e| e.protocol_error())
+                    .and_then(json)
+            }
             Self::Library(request) => {
                 let mut policies = snapshot
                     .rsip

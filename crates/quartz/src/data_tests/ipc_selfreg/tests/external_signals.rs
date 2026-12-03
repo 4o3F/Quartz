@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::selfreg::test_support::SelfregTestSupport;
 use crate::{
     ipc::selfreg::{focus::protocol_error, signal::Request as ExternalRequest},
     selfreg_external::{self as external, crypto::SecretKey},
@@ -40,25 +41,20 @@ impl Harness {
                 if !self.data.enabled {
                     return Err(error(wire::ErrorKind::SelfregDisabled));
                 }
-                self.data
-                    .store
-                    .with_selfreg_writer(|conn| source.execute(conn, &mut self.registry, self.now))
+                source.execute(&mut self.data.store.selfreg(), &mut self.registry, self.now)
             }
             ExternalRequest::Signal { op, envelope } => {
                 let verified = self
-                    .data
-                    .store
-                    .with_selfreg_writer(|conn| {
-                        self.registry.verify(
-                            conn,
-                            *op,
-                            envelope,
-                            external::AuthTime {
-                                utc_ms: self.now,
-                                mono: MonoInstant::from_millis(self.now as u64),
-                            },
-                        )
-                    })
+                    .registry
+                    .verify(
+                        &mut self.data.store.selfreg(),
+                        *op,
+                        envelope,
+                        external::AuthTime {
+                            utc_ms: self.now,
+                            mono: MonoInstant::from_millis(self.now as u64),
+                        },
+                    )
                     .map_err(|e| e.protocol_error())?;
                 if !self.data.enabled {
                     return Err(error(wire::ErrorKind::SelfregDisabled));
@@ -69,12 +65,13 @@ impl Harness {
                 context.at = UtcMillis::new(self.now);
                 let result = self
                     .data
-                    .store
-                    .with_selfreg_writer(|conn| {
-                        self.data
-                            .service
-                            .handle(conn, &mut self.data.rules, command, &context)
-                    })
+                    .service
+                    .handle(
+                        &mut self.data.store.selfreg(),
+                        &mut self.data.rules,
+                        command,
+                        &context,
+                    )
                     .map_err(protocol_error)?;
                 crate::ipc::selfreg::signal::response(&request, &result.receipt)
             }
@@ -87,12 +84,13 @@ impl Harness {
         let command = Selfreg::wire_request(request.clone()).map_err(protocol_error)?;
         let result = self
             .data
-            .store
-            .with_selfreg_writer(|conn| {
-                self.data
-                    .service
-                    .handle(conn, &mut self.data.rules, command, &context())
-            })
+            .service
+            .handle(
+                &mut self.data.store.selfreg(),
+                &mut self.data.rules,
+                command,
+                &context(),
+            )
             .map_err(protocol_error)?;
         crate::core::app::selfreg::focus::response(&request, &result.receipt)
     }
@@ -226,11 +224,7 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
     assert_eq!(snapshot.ctdp.generation(&id(3)).expect("generation"), 1);
     assert_eq!(snapshot.rsip.tree().len(), 1);
     assert_eq!(snapshot.rsip.internalized_days(&id(10)).expect("days"), 0);
-    let events = data
-        .data
-        .store
-        .with_selfreg_writer(storage::load_events)
-        .expect("events");
+    let events = data.data.store.selfreg().load_events().expect("events");
     let expected = quartz_domain::selfreg::signal::SignalSource::External(
         source["source"]["id"]
             .as_str()
@@ -247,9 +241,8 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
     let row = data
         .data
         .store
-        .with_selfreg_writer(|conn| {
-            storage::load_external_source(conn, source["source"]["id"].as_str().expect("id"))
-        })
+        .selfreg()
+        .load_external_source(source["source"]["id"].as_str().expect("id"))
         .expect("source")
         .expect("row");
     assert_eq!(row.last_seen, Some(2000));
@@ -449,7 +442,7 @@ fn a_failed_last_seen_write_rolls_back_signal_events_receipt_and_cache() {
         json!({"kind":"start","object":id(3),"expected_version":harness.version()}),
     );
     let before = harness.data.service.snapshot().expect("snapshot");
-    harness.data.store.with_selfreg_writer(|conn| conn.batch_execute("CREATE TRIGGER fail_last_seen BEFORE UPDATE ON external_sources BEGIN SELECT RAISE(ABORT,'fail last seen'); END;")).expect("trigger");
+    harness.data.store.selfreg().test_execute("CREATE TRIGGER fail_last_seen BEFORE UPDATE ON external_sources BEGIN SELECT RAISE(ABORT,'fail last seen'); END;").expect("trigger");
     let command = ExternalRequest::decode(wire::Op::SignalStart, json!(signed)).expect("signal");
     assert_eq!(
         harness.receive(command.clone()).expect_err("rollback"),
@@ -463,7 +456,8 @@ fn a_failed_last_seen_write_rolls_back_signal_events_receipt_and_cache() {
         harness
             .data
             .store
-            .with_selfreg_writer(|conn| storage::request(conn, &request(3301)))
+            .selfreg()
+            .request(&request(3301))
             .expect("request lookup")
             .is_none()
     );
@@ -471,14 +465,16 @@ fn a_failed_last_seen_write_rolls_back_signal_events_receipt_and_cache() {
         harness
             .data
             .store
-            .with_selfreg_writer(storage::last_event_id)
+            .selfreg()
+            .last_event_id()
             .expect("event version"),
         before.last_event_id
     );
     harness
         .data
         .store
-        .with_selfreg_writer(|conn| conn.batch_execute("DROP TRIGGER fail_last_seen;"))
+        .selfreg()
+        .test_execute("DROP TRIGGER fail_last_seen;")
         .expect("remove trigger");
     harness.receive(command).expect("retry succeeds");
 }

@@ -79,12 +79,18 @@ impl SelfregRuntime {
                 command: selfreg::Command::Deadline(deadline.clone()),
             };
             database.store.limit_write_wait(COMMIT_HEADROOM);
-            let result = database.store.with_selfreg_writer(|connection| {
-                self.selfreg
-                    .as_mut()
-                    .ok_or(selfreg::Error::Disabled)?
-                    .handle(connection, database.registry, request, &context)
-            });
+            let result = self
+                .selfreg
+                .as_mut()
+                .ok_or(selfreg::Error::Disabled)
+                .and_then(|service| {
+                    service.handle(
+                        &mut database.store.selfreg(),
+                        database.registry,
+                        request,
+                        &context,
+                    )
+                });
             database.store.limit_write_wait(Duration::MAX);
             let intent = match deadline.occurrence {
                 app::deadlines::DeadlineOccurrence::Task { .. } => SelfregIntent::TaskReady,
@@ -170,12 +176,13 @@ impl SelfregRuntime {
         }
         let deadlines = if publication.snapshot.is_some() {
             match &self.selfreg {
-                Some(service) => database
-                    .store
-                    .with_selfreg_writer(|connection| service.deadlines(connection))
-                    .map_err(|source| RunDatabaseLoopError::Selfreg {
-                        source: Box::new(source),
-                    })?,
+                Some(service) => {
+                    service
+                        .deadlines(&mut database.store.selfreg())
+                        .map_err(|source| RunDatabaseLoopError::Selfreg {
+                            source: Box::new(source),
+                        })?
+                }
                 None => Vec::new(),
             }
         } else {
@@ -243,9 +250,7 @@ impl SelfregRuntime {
     ) -> Result<Option<app::SelfregPublication>, app::selfreg::Error> {
         if database.store.selfreg_enabled()? {
             if self.selfreg.is_none() {
-                let service = database
-                    .store
-                    .with_selfreg_writer(app::selfreg::Selfreg::load)?;
+                let service = app::selfreg::Selfreg::load(&mut database.store.selfreg())?;
                 let snapshot = service.snapshot()?;
                 let mut publication =
                     app::SelfregPublication::enabled(snapshot, app::SelfregIntent::Snapshot)?;
@@ -335,9 +340,8 @@ impl SelfregRuntime {
         database: &mut DatabaseContext<'_>,
     ) -> Result<(), quartz_protocol::ProtocolError> {
         if let Some(service) = &mut self.selfreg {
-            database
-                .store
-                .with_selfreg_writer(|conn| service.rebuild(conn))
+            service
+                .rebuild(&mut database.store.selfreg())
                 .map_err(calls::focus::protocol_error)?;
             let publication = app::SelfregPublication::enabled(
                 service.snapshot().map_err(calls::focus::protocol_error)?,

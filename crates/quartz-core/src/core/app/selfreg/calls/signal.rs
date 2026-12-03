@@ -37,12 +37,12 @@ impl SelfregPort {
 impl Sources {
     pub fn execute<C: SecretProvider>(
         &self,
-        conn: &mut diesel::SqliteConnection,
+        conn: &mut storage::SelfregDb<'_>,
         registry: &mut external::Registry<C>,
         now: i64,
     ) -> Result<serde_json::Value, wire::ProtocolError> {
-        let source = |conn: &mut diesel::SqliteConnection, id: &wire::selfreg::ExternalSourceId| {
-            storage::load_external_source(conn, &id.to_string())
+        let source = |conn: &mut storage::SelfregTx<'_>, id: &wire::selfreg::ExternalSourceId| {
+            conn.load_external_source(&id.to_string())
                 .map_err(internal)?
                 .filter(|s| s.deleted.is_none())
                 .ok_or_else(|| error(wire::ErrorKind::RequestDeleted))

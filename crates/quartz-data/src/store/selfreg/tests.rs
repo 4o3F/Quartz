@@ -150,3 +150,72 @@ fn selfreg_handle_maps_commit_failures_and_rolls_back_the_request() {
             .is_none()
     );
 }
+
+#[test]
+fn policy_group_migration_preserves_event_foreign_keys_and_the_autoincrement_high_water_mark() {
+    use diesel::{Connection, connection::SimpleConnection};
+    let mut conn = SqliteConnection::establish(":memory:").expect("legacy database");
+    conn.batch_execute("PRAGMA foreign_keys=ON;")
+        .expect("foreign keys");
+    for sql in [
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/migrations/20261116000000_schema_v1/up.sql"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/migrations/20261123000000_annotation_label_preset/up.sql"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/migrations/20261128000000_selfreg/up.sql"
+        )),
+    ] {
+        conn.batch_execute(sql).expect("released migration");
+    }
+    conn.batch_execute("INSERT INTO protocol_objects(id,uuid,kind,name,config,created_utc_ms) VALUES(1,'00000000-0000-4000-8000-000000000001',1,'Chain','{\"version\":1}',0);
+        INSERT INTO protocol_requests(uuid,request_hash,receipt,created_utc_ms) VALUES('10000000-0000-4000-8000-000000000001','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{\"version\":1}',0);
+        INSERT INTO protocol_events(id,uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,payload) VALUES(1,'20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',1,14,0,0,1,'{\"version\":1}');
+        INSERT INTO protocol_events(id,uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,ref_event_id,payload) VALUES(2,'20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001',1,16,1,1,1,1,'{\"version\":1}');
+        INSERT INTO protocol_events(id,uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,payload) VALUES(9,'20000000-0000-4000-8000-000000000009','10000000-0000-4000-8000-000000000001',1,14,2,2,1,'{\"version\":1}'); DELETE FROM protocol_events WHERE id=9;").expect("legacy events");
+    conn.batch_execute(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/migrations/20261129000000_selfreg_redaction/up.sql"
+    )))
+    .expect("redaction migration");
+    conn.batch_execute(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/migrations/20261130000000_policy_protection/up.sql"
+    )))
+    .expect("protection migration");
+    conn.batch_execute(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/migrations/20261130010000_policy_groups/up.sql"
+    )))
+    .expect("group migration");
+    let refs = diesel::sql_query(
+        "SELECT count(*) AS count FROM protocol_events WHERE id=2 AND ref_event_id=1",
+    )
+    .get_result::<Count>(&mut conn)
+    .expect("reference");
+    assert_eq!(refs.count, 1);
+    conn.batch_execute("INSERT INTO protocol_events(uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,payload) VALUES('20000000-0000-4000-8000-000000000010','10000000-0000-4000-8000-000000000001',1,25,3,3,1,'{\"version\":1}');").expect("history redaction kind");
+    let max = diesel::sql_query("SELECT max(id) AS count FROM protocol_events")
+        .get_result::<Count>(&mut conn)
+        .expect("high water mark");
+    assert!(max.count > 9);
+    conn.batch_execute("DELETE FROM protocol_events WHERE id=1;")
+        .expect("delete old suspect");
+    let refs = diesel::sql_query(
+        "SELECT count(*) AS count FROM protocol_events WHERE id=2 AND ref_event_id IS NULL",
+    )
+    .get_result::<Count>(&mut conn)
+    .expect("null reference");
+    assert_eq!(refs.count, 1);
+}
+
+#[derive(diesel::QueryableByName)]
+struct Count {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    count: i64,
+}

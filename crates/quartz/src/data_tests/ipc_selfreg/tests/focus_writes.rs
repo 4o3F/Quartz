@@ -11,8 +11,8 @@ fn write(
     ctx.at = UtcMillis::new(at);
     let prepared = Selfreg::wire_request(request.clone()).map_err(protocol_error)?;
     let outcome = data
-        .store
-        .with_selfreg_writer(|conn| data.service.handle(conn, &mut data.rules, prepared, &ctx))
+        .service
+        .handle(&mut data.store.selfreg(), &mut data.rules, prepared, &ctx)
         .map_err(protocol_error)?;
     crate::core::app::selfreg::focus::response(&request, &outcome.receipt)
 }
@@ -557,7 +557,8 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
     }
     let windows = data
         .store
-        .with_selfreg_writer(|conn| storage::task_windows(conn, &id(3), 0, 7000))
+        .selfreg()
+        .task_windows(&id(3), 0, 7000)
         .expect("windows");
     assert_eq!(
         windows
@@ -568,7 +569,8 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
     );
     let other = data
         .store
-        .with_selfreg_writer(|conn| storage::task_windows(conn, &id(1), 0, 7000))
+        .selfreg()
+        .task_windows(&id(1), 0, 7000)
         .expect("other chain");
     assert_eq!((other[0].start, other[0].end), (1000, 7000));
     let current = data.service.snapshot().expect("snapshot").last_event_id;
@@ -577,7 +579,8 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
     write(&mut data,WriteRequest::decode(wire::Op::FocusJudgeFail,json!({"request_uuid":request(955),"expected_version":current,"suspect":report["suspect"]})).expect("judgment request"),8000).expect("reset");
     assert!(
         data.store
-            .with_selfreg_writer(|conn| storage::task_windows(conn, &id(3), 0, 9000))
+            .selfreg()
+            .task_windows(&id(3), 0, 9000)
             .expect("new generation")
             .is_empty()
     );

@@ -1,9 +1,10 @@
 use super::*;
+use crate::store::selfreg::test_support::SelfregTestSupport;
 use crate::{
     ipc::selfreg::ReadRequest,
     store::{Store, query::test_support::QueryFixture, selfreg::Enablement},
 };
-use diesel::{QueryableByName, RunQueryDsl, connection::SimpleConnection, sql_types::BigInt};
+
 use quartz_domain::capture::{CaptureCore, CaptureEvent, CaptureInput, MonoInstant, Timestamp};
 use quartz_domain::selfreg::signal::{ObjectId, Signal, UtcMillis};
 use quartz_protocol as wire;
@@ -67,7 +68,7 @@ impl Harness {
             UtcInstant::try_from(data.start).expect("UTC"),
         )
         .expect("rules");
-        let service = data.store.with_selfreg_writer(Selfreg::load).expect("load");
+        let service = Selfreg::load(&mut data.store.selfreg()).expect("load");
         let at = data.start;
         Self {
             data,
@@ -85,10 +86,12 @@ impl Harness {
         request(self.seq)
     }
     fn handle(&mut self, request: Request) -> Result<Outcome, Error> {
-        self.data.store.with_selfreg_writer(|conn| {
-            self.service
-                .handle(conn, &mut self.registry, request, &ctx(self.at))
-        })
+        self.service.handle(
+            &mut self.data.store.selfreg(),
+            &mut self.registry,
+            request,
+            &ctx(self.at),
+        )
     }
     fn commit(&mut self, uuid: RequestId, command: Command) -> Outcome {
         let request = Request {
@@ -181,11 +184,7 @@ impl Harness {
     }
     fn check(&mut self) {
         let incremental = self.service.snapshot().expect("incremental");
-        let mut stored = self
-            .data
-            .store
-            .with_selfreg_writer(storage::load_events)
-            .expect("events");
+        let mut stored = self.data.store.selfreg().load_events().expect("events");
         stored.sort_by_key(|e| e.id);
         let ctdp = ctdp::replay(stored.iter().filter_map(|e| match &e.event {
             Event::Ctdp(e) => Some(e),
@@ -249,9 +248,8 @@ impl Harness {
                 ))
                 .collect::<Vec<_>>()
         );
-        self.data
-            .store
-            .with_selfreg_writer(|conn| self.service.rebuild(conn))
+        self.service
+            .rebuild(&mut self.data.store.selfreg())
             .expect("cache discarded and rebuilt");
         let rebuilt = self.service.snapshot().expect("rebuilt");
         assert_eq!(incremental, rebuilt);
@@ -297,9 +295,8 @@ impl Harness {
         let id = self
             .data
             .store
-            .with_selfreg_writer(|conn| {
-                storage::suspect_event_id(conn, &suspect.object, suspect.suspect.as_str())
-            })
+            .selfreg()
+            .suspect_event_id(&suspect.object, suspect.suspect.as_str())
             .expect("event id");
         let request: wire::selfreg::FocusPreviewAllowRequest = serde_json::from_value(json!({"expected_version":self.version(),"suspect":{"object":object(n),"generation":suspect.generation,"event_id":id},"scope":"application","precedent":{"kind":"new","id":object(901),"text":"资料核对","machine_condition":{"id":"lookup","label":"Lookup","mode":"all","when":[{"field":"app.exe_name","op":"equals","value":"app-1.exe"}],"caps":{"continuous_ms":60000,"cumulative_ms":120000}}}})).expect("preview request");
         let input = self
@@ -570,10 +567,8 @@ impl External {
                 window_seconds: NonZeroU32::new(60).expect("window"),
             },
         };
-        let source = h
-            .data
-            .store
-            .with_selfreg_writer(|conn| registry.create(conn, &create, h.at))
+        let source = registry
+            .create(&mut h.data.store.selfreg(), &create, h.at)
             .expect("source")
             .receipt
             .source_id;
@@ -607,17 +602,15 @@ impl External {
         h: &mut Harness,
         signed: &wire::selfreg::SignedSignal,
     ) -> Result<crate::selfreg_external::VerifiedSignal, crate::selfreg_external::Error> {
-        h.data.store.with_selfreg_writer(|conn| {
-            self.registry.verify(
-                conn,
-                wire::Op::SignalReport,
-                signed,
-                crate::selfreg_external::AuthTime {
-                    utc_ms: h.at,
-                    mono: MonoInstant::from_millis(h.at.saturating_sub(h.data.start) as u64),
-                },
-            )
-        })
+        self.registry.verify(
+            &mut h.data.store.selfreg(),
+            wire::Op::SignalReport,
+            signed,
+            crate::selfreg_external::AuthTime {
+                utc_ms: h.at,
+                mono: MonoInstant::from_millis(h.at.saturating_sub(h.data.start) as u64),
+            },
+        )
     }
     fn report(&mut self, h: &mut Harness) -> (wire::selfreg::SignedSignal, Receipt) {
         h.at += 1;
@@ -630,18 +623,8 @@ impl External {
         (signed, receipt)
     }
 }
-#[derive(QueryableByName)]
-struct Count {
-    #[diesel(sql_type = BigInt)]
-    count: i64,
-}
 fn count(store: &mut Store, table: &str) -> i64 {
-    store.with_selfreg_writer(|conn| {
-        diesel::sql_query(format!("SELECT count(*) AS count FROM {table}"))
-            .get_result::<Count>(conn)
-            .expect("count")
-            .count
-    })
+    storage::test_support::count(&mut store.selfreg(), table).expect("count")
 }
 
 #[test]
@@ -686,9 +669,8 @@ fn disabled_simulated_capture_has_no_protocol_data_deadlines_or_notification_int
         assert_eq!(count(&mut h.data.store, table), 0, "{table}");
     }
     assert!(
-        h.data
-            .store
-            .with_selfreg_writer(|conn| h.service.deadlines(conn))
+        h.service
+            .deadlines(&mut h.data.store.selfreg())
             .expect("deadlines")
             .is_empty()
     );
@@ -722,9 +704,8 @@ fn running_task_and_monitor_grace_only_schedule_one_shot_deadlines() {
     h.user(ctdp::UserAction::CreateChain(definition));
     h.start(1);
     let original = h
-        .data
-        .store
-        .with_selfreg_writer(|conn| h.service.deadlines(conn))
+        .service
+        .deadlines(&mut h.data.store.selfreg())
         .expect("deadline");
     assert_eq!(original.len(), 1);
     let base = h.data.start;
@@ -884,9 +865,8 @@ fn deleting_or_clipping_evidence_keeps_judgments_and_marks_ipc_evidence_deleted(
                 UtcInstant::try_from(h.at + 86400000).expect("now"),
             )
             .expect("delete facts");
-        h.data
-            .store
-            .with_selfreg_writer(|conn| h.service.rebuild(conn))
+        h.service
+            .rebuild(&mut h.data.store.selfreg())
             .expect("rebuild");
         let after = h.service.snapshot().expect("snapshot");
         assert_eq!(before.ctdp, after.ctdp);
@@ -955,9 +935,8 @@ fn protocol_event_deletion_keeps_definitions_tombstones_receipts_and_rebuilds_pa
             UtcInstant::try_from(h.at + 86400000).expect("now"),
         )
         .expect("delete event");
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("partial rebuild");
     let snapshot = h.service.snapshot().expect("snapshot");
     assert!(snapshot.incomplete.contains(&object(1)));
@@ -986,9 +965,8 @@ fn protocol_event_deletion_keeps_definitions_tombstones_receipts_and_rebuilds_pa
         Err(Error::HistoryIncomplete)
     ));
     let before = h.service.snapshot().expect("before");
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("again");
     assert_eq!(before, h.service.snapshot().expect("same"));
 }
@@ -1005,7 +983,7 @@ fn deletion_failure_rolls_back_facts_protocol_receipts_and_redaction_markers() {
         count(&mut h.data.store, "protocol_events"),
         count(&mut h.data.store, "protocol_requests"),
     ];
-    h.data.store.with_selfreg_writer(|conn| conn.batch_execute("CREATE TRIGGER fail_redaction BEFORE INSERT ON protocol_events WHEN NEW.kind=25 BEGIN SELECT RAISE(ABORT,'acceptance rollback'); END;")).expect("trigger");
+    h.data.store.selfreg().test_execute("CREATE TRIGGER fail_redaction BEFORE INSERT ON protocol_events WHEN NEW.kind=25 BEGIN SELECT RAISE(ABORT,'acceptance rollback'); END;").expect("trigger");
     assert!(
         h.data
             .store
@@ -1026,9 +1004,8 @@ fn deletion_failure_rolls_back_facts_protocol_receipts_and_redaction_markers() {
             count(&mut h.data.store, "protocol_requests")
         ]
     );
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("unchanged");
     assert_eq!(before, h.service.snapshot().expect("snapshot"));
 }
@@ -1053,9 +1030,8 @@ fn missing_creation_and_definition_events_keep_latest_configuration_and_archived
             UtcInstant::try_from(h.at + 86400000).expect("now"),
         )
         .expect("delete creation and update");
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("retained config rebuild");
     let snapshot = h.service.snapshot().expect("snapshot");
     assert_eq!(
@@ -1092,9 +1068,8 @@ fn deleted_reservation_creation_recovers_under_an_archived_chain() {
             UtcInstant::try_from(h.at).expect("now"),
         )
         .expect("delete reservation creation day");
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("rebuild under archived parent");
     let rebuilt = h.service.snapshot().expect("rebuilt");
     assert_eq!(rebuilt.ctdp, before.ctdp);
@@ -1103,11 +1078,7 @@ fn deleted_reservation_creation_recovers_under_an_archived_chain() {
         ctdp::DefinitionStatus::Archived
     );
     assert!(rebuilt.incomplete.contains(&object(2)));
-    let reloaded = h
-        .data
-        .store
-        .with_selfreg_writer(Selfreg::load)
-        .expect("startup load");
+    let reloaded = Selfreg::load(&mut h.data.store.selfreg()).expect("startup load");
     assert_eq!(rebuilt, reloaded.snapshot().expect("reloaded"));
 }
 
@@ -1164,9 +1135,8 @@ fn deleted_extinguish_events_mark_all_descendants_history_incomplete() {
                 UtcInstant::try_from(day.end.get()).expect("now"),
             )
             .expect("delete extinguish day");
-        h.data
-            .store
-            .with_selfreg_writer(|conn| h.service.rebuild(conn))
+        h.service
+            .rebuild(&mut h.data.store.selfreg())
             .expect("rebuild");
         let snapshot = h.service.snapshot().expect("snapshot");
         assert_eq!(
@@ -1181,9 +1151,8 @@ fn deleted_extinguish_events_mark_all_descendants_history_incomplete() {
             );
         }
         assert!(snapshot.operable(&object(13)));
-        h.data
-            .store
-            .with_selfreg_writer(|conn| h.service.rebuild(conn))
+        h.service
+            .rebuild(&mut h.data.store.selfreg())
             .expect("repeat rebuild");
         assert_eq!(snapshot, h.service.snapshot().expect("same snapshot"));
     }
@@ -1210,9 +1179,8 @@ fn deleted_policy_activation_is_unknown_while_other_policy_definitions_survive()
             UtcInstant::try_from(h.at + 86400000).expect("now"),
         )
         .expect("delete activation");
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("rebuild");
     let snapshot = h.service.snapshot().expect("snapshot");
     assert_eq!(snapshot.rsip.policies().len(), 2);
@@ -1226,9 +1194,8 @@ fn deleted_policy_activation_is_unknown_while_other_policy_definitions_survive()
         |p| p["policy"]["definition"]["id"] == object(10).as_str() && p["result"] == "unknown"
     ));
     let before = h.service.snapshot().expect("before");
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("repeat");
     assert_eq!(before, h.service.snapshot().expect("after"));
 }
@@ -1251,11 +1218,10 @@ fn deleting_a_referenced_suspect_nulls_foreign_keys_and_rejects_late_signals() {
             UtcInstant::try_from(h.at + 86400000).expect("now"),
         )
         .expect("delete report");
-    let refs = h.data.store.with_selfreg_writer(|conn| diesel::sql_query("SELECT count(*) AS count FROM protocol_events WHERE kind IN (15,17) AND ref_event_id IS NOT NULL").get_result::<Count>(conn)).expect("refs");
-    assert_eq!(refs.count, 0);
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    let refs = h.data.store.selfreg().test_scalar("SELECT count(*) AS count FROM protocol_events WHERE kind IN (15,17) AND ref_event_id IS NOT NULL").expect("refs");
+    assert_eq!(refs, 0);
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("replay without target");
     let uuid = h.next();
     let signal = Signal {
@@ -1274,69 +1240,6 @@ fn deleting_a_referenced_suspect_nulls_foreign_keys_and_rejects_late_signals() {
         })
         .is_err()
     );
-}
-
-#[test]
-fn policy_group_migration_preserves_event_foreign_keys_and_the_autoincrement_high_water_mark() {
-    use diesel::Connection;
-    let mut conn = SqliteConnection::establish(":memory:").expect("legacy database");
-    conn.batch_execute("PRAGMA foreign_keys=ON;")
-        .expect("foreign keys");
-    for sql in [
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../quartz-data/migrations/20261116000000_schema_v1/up.sql"
-        )),
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../quartz-data/migrations/20261123000000_annotation_label_preset/up.sql"
-        )),
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../quartz-data/migrations/20261128000000_selfreg/up.sql"
-        )),
-    ] {
-        conn.batch_execute(sql).expect("released migration");
-    }
-    conn.batch_execute("INSERT INTO protocol_objects(id,uuid,kind,name,config,created_utc_ms) VALUES(1,'00000000-0000-4000-8000-000000000001',1,'Chain','{\"version\":1}',0);
-        INSERT INTO protocol_requests(uuid,request_hash,receipt,created_utc_ms) VALUES('10000000-0000-4000-8000-000000000001','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','{\"version\":1}',0);
-        INSERT INTO protocol_events(id,uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,payload) VALUES(1,'20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',1,14,0,0,1,'{\"version\":1}');
-        INSERT INTO protocol_events(id,uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,ref_event_id,payload) VALUES(2,'20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001',1,16,1,1,1,1,'{\"version\":1}');
-        INSERT INTO protocol_events(id,uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,payload) VALUES(9,'20000000-0000-4000-8000-000000000009','10000000-0000-4000-8000-000000000001',1,14,2,2,1,'{\"version\":1}'); DELETE FROM protocol_events WHERE id=9;").expect("legacy events");
-    conn.batch_execute(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../quartz-data/migrations/20261129000000_selfreg_redaction/up.sql"
-    )))
-    .expect("redaction migration");
-    conn.batch_execute(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../quartz-data/migrations/20261130000000_policy_protection/up.sql"
-    )))
-    .expect("protection migration");
-    conn.batch_execute(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../quartz-data/migrations/20261130010000_policy_groups/up.sql"
-    )))
-    .expect("group migration");
-    let refs = diesel::sql_query(
-        "SELECT count(*) AS count FROM protocol_events WHERE id=2 AND ref_event_id=1",
-    )
-    .get_result::<Count>(&mut conn)
-    .expect("reference");
-    assert_eq!(refs.count, 1);
-    conn.batch_execute("INSERT INTO protocol_events(uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,payload) VALUES('20000000-0000-4000-8000-000000000010','10000000-0000-4000-8000-000000000001',1,25,3,3,1,'{\"version\":1}');").expect("history redaction kind");
-    let max = diesel::sql_query("SELECT max(id) AS count FROM protocol_events")
-        .get_result::<Count>(&mut conn)
-        .expect("high water mark");
-    assert!(max.count > 9);
-    conn.batch_execute("DELETE FROM protocol_events WHERE id=1;")
-        .expect("delete old suspect");
-    let refs = diesel::sql_query(
-        "SELECT count(*) AS count FROM protocol_events WHERE id=2 AND ref_event_id IS NULL",
-    )
-    .get_result::<Count>(&mut conn)
-    .expect("null reference");
-    assert_eq!(refs.count, 1);
 }
 
 #[test]
@@ -1359,9 +1262,8 @@ fn deleting_a_reset_keeps_the_generation_floor_and_does_not_reuse_old_precedents
             UtcInstant::try_from(reset_at + 86400000).expect("now"),
         )
         .expect("delete reset");
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("rebuild");
     let snapshot = h.service.snapshot().expect("snapshot");
     assert_eq!(
@@ -1407,9 +1309,8 @@ fn deleting_a_reset_keeps_the_generation_floor_and_does_not_reuse_old_precedents
         1
     );
     let snapshot = h.service.snapshot().expect("edited snapshot");
-    h.data
-        .store
-        .with_selfreg_writer(|conn| h.service.rebuild(conn))
+    h.service
+        .rebuild(&mut h.data.store.selfreg())
         .expect("repeat rebuild");
     assert_eq!(snapshot, h.service.snapshot().expect("same"));
 }

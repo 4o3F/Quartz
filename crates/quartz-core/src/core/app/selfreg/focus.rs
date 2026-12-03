@@ -203,14 +203,12 @@ pub(super) fn active(
     }
 }
 fn target(
-    connection: &mut diesel::SqliteConnection,
+    connection: &mut storage::SelfregTx<'_>,
     value: &wire::selfreg::FocusSuspectRef,
 ) -> Result<ctdp::JudgmentTarget, Error> {
-    let target = storage::suspect_target(
-        connection,
-        value.event_id.0.try_into().map_err(|_| reject())?,
-    )
-    .map_err(|_| stale())?;
+    let target = connection
+        .suspect_target(value.event_id.0.try_into().map_err(|_| reject())?)
+        .map_err(|_| stale())?;
     if target.object != object(&value.object) || target.generation != value.generation.0 {
         return Err(stale());
     }
@@ -337,7 +335,7 @@ impl Selfreg {
     }
     fn check_ticket(
         &self,
-        connection: &mut diesel::SqliteConnection,
+        connection: &mut storage::SelfregTx<'_>,
         registry: &crate::rules::registry::RegistryShell,
         request: &wire::selfreg::FocusJudgeAllowRequest,
         context: &ctdp::Context,
@@ -355,7 +353,7 @@ impl Selfreg {
             || context.at.get() < ticket.issued
             || context.at.get().saturating_sub(ticket.issued) > 600_000
             || registry.snapshots().load().epoch().get() != ticket.epoch
-            || storage::preview_dependencies(connection)? != ticket.dependencies
+            || connection.preview_dependencies()? != ticket.dependencies
         {
             return Err(stale());
         }
@@ -363,7 +361,7 @@ impl Selfreg {
     }
     pub(super) fn prepare_focus(
         &self,
-        connection: &mut diesel::SqliteConnection,
+        connection: &mut storage::SelfregTx<'_>,
         registry: &crate::rules::registry::RegistryShell,
         request: WriteRequest,
         current: &Snapshot,
@@ -525,7 +523,7 @@ impl Selfreg {
                 actual: current.last_event_id,
             });
         }
-        let target = store.with_selfreg_writer(|conn| target(conn, &request.suspect))?;
+        let target = target(&mut store.selfreg(), &request.suspect)?;
         if !current
             .ctdp
             .pending(&target.object)
@@ -574,10 +572,10 @@ impl Selfreg {
                 .ok_or_else(reject)?,
             end: context.at.get(),
         };
-        let windows = store.with_selfreg_writer(|conn| {
-            storage::task_windows(conn, &target.object, range.start, range.end)
-        })?;
-        let dependencies = store.with_selfreg_writer(storage::preview_dependencies)?;
+        let windows = store
+            .selfreg()
+            .task_windows(&target.object, range.start, range.end)?;
+        let dependencies = store.selfreg().preview_dependencies()?;
         let binding = binding(
             request.expected_version,
             &request.suspect,

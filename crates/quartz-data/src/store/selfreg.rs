@@ -18,6 +18,8 @@ use snafu::Snafu;
 
 pub mod notice;
 pub mod redaction;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 use quartz_domain::{capture::UtcInstant, facts::QueryRange};
 use redaction::StoredDefinition;
@@ -422,7 +424,7 @@ impl SelfregTx<'_> {
 
 pub const PAYLOAD_VERSION: u32 = 1;
 
-pub fn availability_evidence(
+pub(crate) fn availability_evidence(
     connection: &mut SqliteConnection,
     run: quartz_domain::capture::RunId,
     first: u64,
@@ -453,7 +455,7 @@ pub fn availability_evidence(
     )
 }
 
-pub fn capture_evidence(
+pub(crate) fn capture_evidence(
     connection: &mut SqliteConnection,
     run: quartz_domain::capture::RunId,
     first: quartz_domain::capture::RowId,
@@ -499,13 +501,6 @@ impl super::Store {
                 connection: &mut self.writer,
             },
         }
-    }
-
-    pub fn with_selfreg_writer<T>(
-        &mut self,
-        execute: impl FnOnce(&mut SqliteConnection) -> T,
-    ) -> T {
-        execute(&mut self.writer)
     }
 
     pub fn selfreg_enabled(&mut self) -> Result<bool, Error> {
@@ -593,7 +588,7 @@ pub fn decode<T: DeserializeOwned>(json: &str) -> Result<T, Error> {
     Ok(serde_json::from_str::<Envelope<T>>(json)?.data)
 }
 
-pub fn enabled(connection: &mut SqliteConnection) -> Result<bool, Error> {
+pub(crate) fn enabled(connection: &mut SqliteConnection) -> Result<bool, Error> {
     Settings::new(connection)
         .selfreg_enabled()
         .map_err(|source| Error::Setting { source })
@@ -737,7 +732,7 @@ pub struct StoredEvent {
     pub event: Event,
 }
 
-pub fn load_events(connection: &mut SqliteConnection) -> Result<Vec<StoredEvent>, Error> {
+pub(crate) fn load_events(connection: &mut SqliteConnection) -> Result<Vec<StoredEvent>, Error> {
     let rows = protocol_events::table
         .order((protocol_events::object_id.asc(), protocol_events::id.asc()))
         .select(ProtocolEventsRow::as_select())
@@ -768,21 +763,21 @@ pub fn load_events(connection: &mut SqliteConnection) -> Result<Vec<StoredEvent>
         .collect()
 }
 
-pub fn last_event_id(connection: &mut SqliteConnection) -> Result<i64, Error> {
+pub(crate) fn last_event_id(connection: &mut SqliteConnection) -> Result<i64, Error> {
     Ok(protocol_events::table
         .select(diesel::dsl::max(protocol_events::id))
         .first::<Option<i64>>(connection)?
         .unwrap_or(0))
 }
 
-pub fn object_id(connection: &mut SqliteConnection, uuid: &ObjectId) -> Result<i64, Error> {
+pub(crate) fn object_id(connection: &mut SqliteConnection, uuid: &ObjectId) -> Result<i64, Error> {
     Ok(protocol_objects::table
         .filter(protocol_objects::uuid.eq(uuid.as_str()))
         .select(protocol_objects::id.assume_not_null())
         .first(connection)?)
 }
 
-pub fn external_source_id(
+pub(crate) fn external_source_id(
     connection: &mut SqliteConnection,
     source: &SignalSource,
 ) -> Result<Option<i64>, Error> {
@@ -807,7 +802,7 @@ pub struct StoredRequest {
     pub receipt: String,
 }
 
-pub fn request(
+pub(crate) fn request(
     connection: &mut SqliteConnection,
     uuid: &RequestId,
 ) -> Result<Option<StoredRequest>, Error> {
@@ -826,7 +821,7 @@ pub fn request(
         }))
 }
 
-pub fn insert_request(
+pub(crate) fn insert_request(
     connection: &mut SqliteConnection,
     uuid: &RequestId,
     hash: &str,
@@ -846,7 +841,7 @@ pub fn insert_request(
     Ok(())
 }
 
-pub fn save_receipt<T: Serialize>(
+pub(crate) fn save_receipt<T: Serialize>(
     connection: &mut SqliteConnection,
     uuid: &RequestId,
     receipt: &T,
@@ -857,7 +852,7 @@ pub fn save_receipt<T: Serialize>(
     Ok(())
 }
 
-pub fn insert_event(
+pub(crate) fn insert_event(
     connection: &mut SqliteConnection,
     event: &Event,
     index: usize,
@@ -918,7 +913,7 @@ pub fn insert_event(
         .first(connection)?)
 }
 
-pub fn save_objects(
+pub(crate) fn save_objects(
     connection: &mut SqliteConnection,
     ctdp: &ctdp::State,
     rsip: &rsip::State,
@@ -1077,7 +1072,7 @@ fn external_record(row: super::rows::ExternalSourcesRow) -> Result<ExternalSourc
         deleted: row.deleted_utc_ms,
     })
 }
-pub fn load_external_source(
+pub(crate) fn load_external_source(
     connection: &mut SqliteConnection,
     uuid: &str,
 ) -> Result<Option<ExternalSourceRecord>, Error> {
@@ -1089,7 +1084,7 @@ pub fn load_external_source(
         .map(external_record)
         .transpose()
 }
-pub fn list_external_sources(
+pub(crate) fn list_external_sources(
     connection: &mut SqliteConnection,
     after: Option<&str>,
     limit: u32,
@@ -1105,7 +1100,7 @@ pub fn list_external_sources(
         .map(external_record)
         .collect()
 }
-pub fn insert_external_source(
+pub(crate) fn insert_external_source(
     connection: &mut SqliteConnection,
     record: &ExternalSourceRecord,
 ) -> Result<(), Error> {
@@ -1128,7 +1123,7 @@ pub fn insert_external_source(
         .execute(connection)?;
     Ok(())
 }
-pub fn update_external_source(
+pub(crate) fn update_external_source(
     connection: &mut SqliteConnection,
     record: &ExternalSourceRecord,
 ) -> Result<(), Error> {
@@ -1163,7 +1158,7 @@ pub fn update_external_source(
     }
     Ok(())
 }
-pub fn touch_external_source(
+pub(crate) fn touch_external_source(
     connection: &mut SqliteConnection,
     id: i64,
     at: i64,
@@ -1196,7 +1191,7 @@ pub struct HistoryEvent {
     pub source_uuid: Option<String>,
 }
 
-pub fn suspect_event_id(
+pub(crate) fn suspect_event_id(
     connection: &mut SqliteConnection,
     object: &ObjectId,
     request: &str,
@@ -1220,7 +1215,7 @@ pub struct TaskWindow {
     pub end: i64,
     pub task: String,
 }
-pub fn task_windows(
+pub(crate) fn task_windows(
     connection: &mut SqliteConnection,
     object: &ObjectId,
     start: i64,
@@ -1275,7 +1270,7 @@ pub fn task_windows(
     }
     Ok(windows)
 }
-pub fn suspect_target(
+pub(crate) fn suspect_target(
     connection: &mut SqliteConnection,
     id: i64,
 ) -> Result<ctdp::JudgmentTarget, Error> {
@@ -1308,7 +1303,7 @@ pub fn suspect_target(
 /// other metadata. Fact edits (annotations, range deletion, title purge) invalidate outstanding
 /// previews in the database loop instead, because per-day fact versions also advance on every
 /// capture append and would expire a preview within a minute.
-pub fn preview_dependencies(connection: &mut SqliteConnection) -> Result<String, Error> {
+pub(crate) fn preview_dependencies(connection: &mut SqliteConnection) -> Result<String, Error> {
     let metadata = Settings::new(connection)
         .metadata_version()
         .map_err(|source| Error::Setting { source })?;

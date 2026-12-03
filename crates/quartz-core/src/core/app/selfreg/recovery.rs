@@ -77,7 +77,7 @@ fn bootstrap(snapshot: &mut Snapshot, row: &StoredDefinition) -> Result<(), Erro
     Ok(())
 }
 pub(super) fn replay(
-    connection: &mut SqliteConnection,
+    connection: &mut storage::SelfregTx<'_>,
     mut events: Vec<storage::StoredEvent>,
 ) -> Result<Snapshot, Error> {
     events.sort_by_key(|e| e.id);
@@ -103,7 +103,7 @@ pub(super) fn replay(
         })
         .collect();
     let rows = if partial {
-        storage::redaction::objects(connection)?
+        connection.redaction_objects()?
     } else {
         Vec::new()
     };

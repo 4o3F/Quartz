@@ -602,10 +602,7 @@ mod tests {
             quartz_domain::capture::UtcInstant::try_from(0).expect("clock"),
         )
         .expect("registry");
-        let mut service = fixture
-            .store
-            .with_selfreg_writer(Selfreg::load)
-            .expect("load");
+        let mut service = Selfreg::load(&mut fixture.store.selfreg()).expect("load");
         let (day, zone) = fixture_day(&fixture);
         let check = rsip::PolicyCheckRef {
             full_name: "user.check/one".to_owned(),
@@ -681,11 +678,13 @@ mod tests {
                         action,
                     })),
                 };
-                fixture
-                    .store
-                    .with_selfreg_writer(|conn| {
-                        service.handle(conn, &mut registry, request, &context)
-                    })
+                service
+                    .handle(
+                        &mut fixture.store.selfreg(),
+                        &mut registry,
+                        request,
+                        &context,
+                    )
                     .expect("policy command");
             }
         }

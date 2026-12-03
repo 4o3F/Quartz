@@ -42,12 +42,13 @@ impl VerifiedSignal {
     pub(crate) fn hash(&self) -> &str {
         &self.hash
     }
-    pub(crate) fn touch(&self, connection: &mut diesel::SqliteConnection) -> Result<(), Error> {
-        storage::touch_external_source(connection, self.source_id, self.accepted_at)?;
+    pub(crate) fn touch(&self, connection: &mut storage::SelfregTx<'_>) -> Result<(), Error> {
+        connection.touch_external_source(self.source_id, self.accepted_at)?;
         Ok(())
     }
-    pub(crate) fn validate(&self, connection: &mut diesel::SqliteConnection) -> Result<(), Error> {
-        let source = storage::load_external_source(connection, &self.source_uuid.to_string())?
+    pub(crate) fn validate(&self, connection: &mut storage::SelfregTx<'_>) -> Result<(), Error> {
+        let source = connection
+            .load_external_source(&self.source_uuid.to_string())?
             .filter(|source| {
                 source.enabled && source.deleted.is_none() && source.generation == self.generation
             })
@@ -89,20 +90,21 @@ impl VerifiedSignal {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn previous_receipt(
         &self,
-        connection: &mut diesel::SqliteConnection,
+        connection: &mut storage::SelfregTx<'_>,
     ) -> Result<Option<wire::selfreg::SelfregReceipt>, Error> {
         super::previous(connection, &self.request_uuid, &self.hash)
     }
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn record(
         &self,
-        connection: &mut diesel::SqliteConnection,
+        connection: &mut storage::SelfregTx<'_>,
         receipt: &wire::selfreg::SelfregReceipt,
     ) -> Result<(), Error> {
         if receipt.request_uuid != self.request_uuid {
             return Err(Error::InvalidRequest);
         }
-        let source = storage::load_external_source(connection, &self.source_uuid.to_string())?
+        let source = connection
+            .load_external_source(&self.source_uuid.to_string())?
             .filter(|source| {
                 source.enabled && source.deleted.is_none() && source.generation == self.generation
             })
@@ -114,15 +116,14 @@ impl VerifiedSignal {
         {
             return Err(Error::Rejected);
         }
-        storage::insert_request(
-            connection,
+        connection.insert_request(
             &uuid(&self.request_uuid),
             &self.hash,
             UtcMillis::new(self.accepted_at),
             Some(self.source_id),
         )?;
-        storage::save_receipt(connection, &uuid(&self.request_uuid), receipt)?;
-        storage::touch_external_source(connection, self.source_id, self.accepted_at)?;
+        connection.save_receipt(&uuid(&self.request_uuid), receipt)?;
+        connection.touch_external_source(self.source_id, self.accepted_at)?;
         Ok(())
     }
 }
@@ -212,7 +213,7 @@ impl std::io::Write for FrameBudget {
 impl<C: SecretProvider> Registry<C> {
     pub fn verify(
         &mut self,
-        connection: &mut diesel::SqliteConnection,
+        connection: &mut storage::SelfregTx<'_>,
         op: wire::Op,
         envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,
@@ -227,7 +228,8 @@ impl<C: SecretProvider> Registry<C> {
         if skew.abs() > 300_000 {
             return Err(Error::Rejected);
         }
-        let source = storage::load_external_source(connection, &envelope.source_id.to_string())
+        let source = connection
+            .load_external_source(&envelope.source_id.to_string())
             .map_err(|_| Error::Rejected)?;
         let protected = source
             .as_ref()

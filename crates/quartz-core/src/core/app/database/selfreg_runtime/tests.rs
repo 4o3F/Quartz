@@ -124,6 +124,7 @@ mod monitors {
         self, AdmittedSelfregAction,
         database::tests::{Fixture, TestClock},
     };
+    use crate::store::selfreg::test_support::SelfregTestSupport;
     use crossbeam_channel::bounded;
     use quartz_domain::capture::{MonoInstant, Timestamp, UtcInstant};
     use std::sync::Arc;
@@ -131,7 +132,7 @@ mod monitors {
     #[test]
     fn monitor_barrier_defers_until_committed_and_resolves_database_fact_ids() {
         use app::{SelfregAction, SelfregRequest, selfreg};
-        use diesel::connection::SimpleConnection;
+
         use quartz_domain::capture::{RowId, RunId};
         use quartz_domain::selfreg::{
             ctdp,
@@ -213,11 +214,11 @@ mod monitors {
             response.try_recv(),
             Err(crossbeam_channel::TryRecvError::Empty)
         ));
-        db.store.with_selfreg_writer(|connection| connection.batch_execute(
+        db.store.selfreg().test_execute(
             "INSERT INTO capture_runs(id,device_id,win_session_id,app_version,started_utc_ms,confirmed_utc_ms) VALUES(1,'test',7,'test',0,0);
              INSERT INTO clock_segments(id,run_id,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(1,1,0,0,0,0);
              INSERT INTO intervals(id,run_id,sequence,clock_segment_id,kind,no_foreground_reason,title_status,capture_level,session_key,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(41,1,7,1,2,1,2,1,7,0,0,0,0);"
-        )).expect("committed evidence");
+        ).expect("committed evidence");
         db.selfreg.capture_committed.sequence = 1;
         db.release_monitors().expect("still below barrier");
         assert_eq!(db.selfreg.deferred_monitors.len(), 1);
@@ -322,9 +323,8 @@ mod monitors {
         })))
         .expect("reserve");
         let service = db.selfreg.selfreg.as_ref().expect("service");
-        let queued = db
-            .store
-            .with_selfreg_writer(|connection| service.deadlines(connection))
+        let queued = service
+            .deadlines(&mut db.store.selfreg())
             .expect("queued deadlines");
         assert_eq!(queued.len(), 1);
         let expiry = queued[0].clone();
@@ -339,9 +339,7 @@ mod monitors {
             )
             .expect("delete reservation creation day");
         let service = db.selfreg.selfreg.as_mut().expect("service");
-        db.store
-            .with_selfreg_writer(|connection| service.rebuild(connection))
-            .expect("rebuild");
+        service.rebuild(&mut db.store.selfreg()).expect("rebuild");
         let before = service.snapshot().expect("before callback");
         assert!(expiry.is_current(&before.ctdp));
         assert!(!before.operable(&reservation));
@@ -368,10 +366,8 @@ mod monitors {
         );
         assert!(
             db.store
-                .with_selfreg_writer(|connection| crate::store::selfreg::request(
-                    connection,
-                    &expiry.request_uuid()
-                ))
+                .selfreg()
+                .request(&expiry.request_uuid())
                 .expect("receipt lookup")
                 .is_none()
         );
@@ -401,7 +397,7 @@ mod monitors {
             deadlines::{DeadlineOccurrence, ProtocolDeadline},
             selfreg,
         };
-        use diesel::connection::SimpleConnection;
+
         use quartz_domain::selfreg::{
             ctdp,
             signal::{Evidence, FactId, ObjectId, RequestId, UtcMillis},
@@ -503,11 +499,11 @@ mod monitors {
         db.deadline_commands(vec![ticket(due.clone())])
             .expect("defer until commit");
         assert_eq!(db.selfreg.deferred_monitors.len(), 1);
-        db.store.with_selfreg_writer(|connection| connection.batch_execute(
+        db.store.selfreg().test_execute(
             "INSERT INTO capture_runs(id,device_id,win_session_id,app_version,started_utc_ms,confirmed_utc_ms) VALUES(1,'test',7,'test',0,0);
              INSERT INTO clock_segments(id,run_id,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(1,1,0,0,0,0);
              INSERT INTO intervals(id,run_id,sequence,clock_segment_id,kind,no_foreground_reason,title_status,capture_level,session_key,start_utc_ms,start_mono_ms,confirmed_utc_ms,confirmed_mono_ms) VALUES(41,1,7,1,2,1,2,1,7,0,0,0,0);"
-        )).expect("committed fact");
+        ).expect("committed fact");
         db.selfreg.capture_committed.sequence = 2;
         db.release_monitors().expect("write suspicion");
         let snapshot = db
@@ -622,15 +618,11 @@ mod writes {
             })),
         };
         let db = &mut fixture.database;
-        db.store
-            .with_selfreg_writer(|conn| {
-                db.selfreg.selfreg.as_mut().expect("service").handle(
-                    conn,
-                    &mut db.registry,
-                    request,
-                    &context,
-                )
-            })
+        db.selfreg
+            .selfreg
+            .as_mut()
+            .expect("service")
+            .handle(&mut db.store.selfreg(), &mut db.registry, request, &context)
             .expect("create");
         let before = db
             .selfreg

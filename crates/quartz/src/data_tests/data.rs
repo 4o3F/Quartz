@@ -1,4 +1,5 @@
-use diesel::connection::SimpleConnection;
+use crate::store::selfreg::test_support::SelfregTestSupport;
+
 use quartz_data::store::data::test_support::{
     insert_closed_interval, open_test_store, seed_parents,
 };
@@ -31,11 +32,11 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
         10..50,
         CaptureLevel::Full,
     );
-    store.writer.batch_execute("INSERT INTO settings(key,value) VALUES('selfreg.enabled','true') ON CONFLICT(key) DO UPDATE SET value='true';").expect("enable");
+    store.selfreg().test_execute("INSERT INTO settings(key,value) VALUES('selfreg.enabled','true') ON CONFLICT(key) DO UPDATE SET value='true';").expect("enable");
     let now = UtcInstant::try_from(UTC_DAY_MS).expect("now");
     store.seed_categories().expect("categories");
     let mut registry = RegistryShell::open(&mut store, now).expect("registry");
-    let mut service = store.with_selfreg_writer(Selfreg::load).expect("selfreg");
+    let mut service = Selfreg::load(&mut store.selfreg()).expect("selfreg");
     let object: ObjectId = "00000000-0000-4000-8000-000000000001"
         .parse()
         .expect("object");
@@ -77,8 +78,8 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
                 action,
             })),
         };
-        store
-            .with_selfreg_writer(|conn| service.handle(conn, &mut registry, request, &context))
+        service
+            .handle(&mut store.selfreg(), &mut registry, request, &context)
             .expect("command");
     }
     let uuid: RequestId = "00000000-0000-4000-8000-000000000020"
@@ -100,11 +101,13 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
             evidence: evidence.clone(),
         })),
     };
-    store
-        .with_selfreg_writer(|conn| service.handle(conn, &mut registry, request, &context))
+    service
+        .handle(&mut store.selfreg(), &mut registry, request, &context)
         .expect("report");
     assert!(
-        storage::redaction::evidence_available(&mut store.writer, &uuid, &evidence)
+        store
+            .selfreg()
+            .redaction_evidence_available(&uuid, &evidence)
             .expect("available")
     );
     store
@@ -117,11 +120,15 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
         )
         .expect("delete");
     assert!(
-        !storage::redaction::evidence_available(&mut store.writer, &uuid, &evidence)
+        !store
+            .selfreg()
+            .redaction_evidence_available(&uuid, &evidence)
             .expect("redacted despite retained fact id")
     );
     assert!(
-        storage::load_events(&mut store.writer)
+        store
+            .selfreg()
+            .load_events()
             .expect("events")
             .iter()
             .any(|row| matches!(
@@ -132,8 +139,6 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
                 }
             ))
     );
-    store
-        .with_selfreg_writer(|conn| service.rebuild(conn))
-        .expect("replay");
+    service.rebuild(&mut store.selfreg()).expect("replay");
     assert!(service.snapshot().expect("state").incomplete.is_empty());
 }

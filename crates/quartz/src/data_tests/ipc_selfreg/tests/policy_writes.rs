@@ -27,11 +27,13 @@ fn write(
 ) -> Result<serde_json::Value, wire::ProtocolError> {
     let prepared = Selfreg::policy_request(request).map_err(protocol_error)?;
     let result = data
-        .store
-        .with_selfreg_writer(|conn| {
-            data.service
-                .handle(conn, &mut data.rules, prepared, &now(at))
-        })
+        .service
+        .handle(
+            &mut data.store.selfreg(),
+            &mut data.rules,
+            prepared,
+            &now(at),
+        )
         .map_err(protocol_error)?;
     crate::core::app::selfreg::policy::response(&result.receipt)
 }
@@ -206,18 +208,14 @@ async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
     assert!(policies.iter().all(|p| p["lit"] == false));
     let mut data = data.lock().expect("data");
     let snapshot = data.service.snapshot().expect("snapshot");
-    data.store
-        .with_selfreg_writer(Selfreg::load)
+    Selfreg::load(&mut data.store.selfreg())
         .map(|service| assert_eq!(service.snapshot().expect("replayed"), snapshot))
         .expect("replay");
     assert_eq!(
         snapshot.rsip.policy(&id(12)).expect("archived").status,
         rsip::PolicyStatus::Archived
     );
-    let events = data
-        .store
-        .with_selfreg_writer(storage::load_events)
-        .expect("events");
+    let events = data.store.selfreg().load_events().expect("events");
     assert!(events.iter().any(|stored| matches!(&stored.event, storage::Event::Rsip(rsip::Event::PolicyLit { explanation: Some(text), .. }) if text == "A daily habit")));
 }
 #[tokio::test]
@@ -607,7 +605,8 @@ async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
         data.lock()
             .expect("data")
             .store
-            .with_selfreg_writer(storage::last_event_id)
+            .selfreg()
+            .last_event_id()
             .expect("version"),
         before as i64
     );
@@ -759,10 +758,7 @@ async fn protection_commands_persist_idempotently_and_recover() {
             .expect("policy")
             .thaw_on("1970-01-04")
     );
-    let mut events = data
-        .store
-        .with_selfreg_writer(storage::load_events)
-        .expect("events");
+    let mut events = data.store.selfreg().load_events().expect("events");
     assert!(events.iter().any(|stored| matches!(&stored.event, storage::Event::Rsip(rsip::Event::PolicyFrozen { reason, .. }) if reason == "Travel")));
     events.sort_by_key(|stored| stored.id);
     let rsip_events: Vec<_> = events
@@ -773,10 +769,7 @@ async fn protection_commands_persist_idempotently_and_recover() {
         })
         .collect();
     assert_eq!(rsip::replay(rsip_events).expect("replay"), before);
-    let recovered = data
-        .store
-        .with_selfreg_writer(Selfreg::load)
-        .expect("reload persisted events");
+    let recovered = Selfreg::load(&mut data.store.selfreg()).expect("reload persisted events");
     assert_eq!(
         recovered.snapshot().expect("recovered snapshot").rsip,
         before
@@ -844,10 +837,7 @@ async fn group_commands_snapshot_and_replay_preserve_members_and_daily_join() {
     .await;
     let mut data = data.lock().expect("data");
     let before = data.service.snapshot().expect("snapshot").rsip.clone();
-    let recovered = data
-        .store
-        .with_selfreg_writer(Selfreg::load)
-        .expect("reload groups");
+    let recovered = Selfreg::load(&mut data.store.selfreg()).expect("reload groups");
     assert_eq!(
         recovered.snapshot().expect("recovered snapshot").rsip,
         before

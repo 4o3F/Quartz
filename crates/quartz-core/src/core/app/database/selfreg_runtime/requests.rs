@@ -255,19 +255,16 @@ impl SelfregRuntime {
             .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?;
         match request {
             calls::signal::Request::Signal { op, envelope } => {
-                let verified = database
-                    .store
-                    .with_selfreg_writer(|conn| {
-                        registry.verify(
-                            conn,
-                            *op,
-                            envelope,
-                            crate::selfreg_external::AuthTime {
-                                utc_ms: now.utc.get().as_millisecond(),
-                                mono: now.mono,
-                            },
-                        )
-                    })
+                let verified = registry
+                    .verify(
+                        &mut database.store.selfreg(),
+                        *op,
+                        envelope,
+                        crate::selfreg_external::AuthTime {
+                            utc_ms: now.utc.get().as_millisecond(),
+                            mono: now.mono,
+                        },
+                    )
                     .map_err(|e| e.protocol_error())?;
                 if self.selfreg.is_none() {
                     return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
@@ -280,11 +277,12 @@ impl SelfregRuntime {
                 if self.selfreg.is_none() {
                     return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
                 }
-                database
-                    .store
-                    .with_selfreg_writer(|conn| {
-                        request.execute(conn, registry, now.utc.get().as_millisecond())
-                    })
+                request
+                    .execute(
+                        &mut database.store.selfreg(),
+                        registry,
+                        now.utc.get().as_millisecond(),
+                    )
                     .map(ExternalAdmission::Reply)
             }
         }

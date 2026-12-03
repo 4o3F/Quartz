@@ -7,7 +7,6 @@ mod tests;
 use crate::store::selfreg::{self as storage, ExternalSourceRecord};
 pub use auth::{AuthTime, VerifiedSignal};
 use crypto::{CryptoError, SecretProvider};
-use diesel::SqliteConnection;
 use quartz_domain::selfreg::signal::{RequestId, UtcMillis};
 use quartz_protocol as wire;
 use serde::{Deserialize, Serialize};
@@ -38,19 +37,12 @@ pub enum Error {
     VersionExhausted,
     #[snafu(display("external source storage failed"))]
     Storage { source: storage::Error },
-    #[snafu(display("external source transaction failed"))]
-    Database { source: diesel::result::Error },
     #[snafu(display("credential protection failed"))]
     Crypto { source: CryptoError },
 }
 impl From<storage::Error> for Error {
     fn from(source: storage::Error) -> Self {
         Self::Storage { source }
-    }
-}
-impl From<diesel::result::Error> for Error {
-    fn from(source: diesel::result::Error) -> Self {
-        Self::Database { source }
     }
 }
 impl From<CryptoError> for Error {
@@ -75,7 +67,7 @@ impl Error {
             },
             Self::NotFound | Self::InvalidRequest => K::BadRequest,
             Self::VersionExhausted => K::VersionExhausted,
-            Self::Storage { .. } | Self::Database { .. } | Self::Crypto { .. } => K::Internal,
+            Self::Storage { .. } | Self::Crypto { .. } => K::Internal,
         })
     }
 }
@@ -110,11 +102,11 @@ fn hash(op: wire::Op, body: &impl Serialize) -> Result<String, Error> {
         .map_err(|source| storage::Error::Json { source })?;
     Ok(quartz_domain::text::encode_hex(&Sha256::digest(bytes)))
 }
-fn version(connection: &mut SqliteConnection) -> Result<u64, Error> {
-    u64::try_from(storage::last_event_id(connection)?).map_err(|_| Error::InvalidRequest)
+fn version(connection: &mut storage::SelfregTx<'_>) -> Result<u64, Error> {
+    u64::try_from(connection.last_event_id()?).map_err(|_| Error::InvalidRequest)
 }
 fn check_version(
-    connection: &mut SqliteConnection,
+    connection: &mut storage::SelfregTx<'_>,
     expected: wire::selfreg::SelfregVersion,
 ) -> Result<(), Error> {
     let current = version(connection)?;
@@ -127,11 +119,11 @@ fn check_version(
     Ok(())
 }
 fn previous<T: serde::de::DeserializeOwned>(
-    connection: &mut SqliteConnection,
+    connection: &mut storage::SelfregTx<'_>,
     request: &wire::selfreg::SelfregRequestUuid,
     hash: &str,
 ) -> Result<Option<T>, Error> {
-    let Some(previous) = storage::request(connection, &uuid(request))? else {
+    let Some(previous) = connection.request(&uuid(request))? else {
         return Ok(None);
     };
     if previous.hash != hash {
@@ -142,7 +134,7 @@ fn previous<T: serde::de::DeserializeOwned>(
         .map_err(|_| Error::RequestDeleted)
 }
 fn receipt(
-    connection: &mut SqliteConnection,
+    connection: &mut storage::SelfregTx<'_>,
     id: wire::selfreg::ExternalSourceId,
     generation: i64,
     request: wire::selfreg::SelfregRequestUuid,
@@ -160,16 +152,17 @@ fn receipt(
             state_version: wire::selfreg::SelfregVersion(version(connection)?),
         },
     };
-    storage::insert_request(connection, &uuid(&request), hash, UtcMillis::new(now), None)?;
-    storage::save_receipt(connection, &uuid(&request), &value)?;
+    connection.insert_request(&uuid(&request), hash, UtcMillis::new(now), None)?;
+    connection.save_receipt(&uuid(&request), &value)?;
     Ok(value)
 }
 fn load(
-    connection: &mut SqliteConnection,
+    connection: &mut storage::SelfregTx<'_>,
     id: &wire::selfreg::ExternalSourceId,
     expected: wire::selfreg::ExternalSourceGeneration,
 ) -> Result<ExternalSourceRecord, Error> {
-    let source = storage::load_external_source(connection, &id.to_string())?
+    let source = connection
+        .load_external_source(&id.to_string())?
         .filter(|source| source.deleted.is_none())
         .ok_or(Error::NotFound)?;
     let current = u64::try_from(source.generation).map_err(|_| Error::InvalidRequest)?;
@@ -206,19 +199,19 @@ impl<C: SecretProvider> Registry<C> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn list(
         &self,
-        connection: &mut SqliteConnection,
+        connection: &mut storage::SelfregTx<'_>,
         request: &wire::selfreg::SignalSourcesListRequest,
     ) -> Result<wire::selfreg::SignalSourcesListResponse, Error> {
         list_sources(connection, request)
     }
     pub fn create(
         &mut self,
-        connection: &mut SqliteConnection,
+        connection: &mut storage::SelfregDb<'_>,
         request: &wire::selfreg::SignalSourcesCreateRequest,
         now: i64,
     ) -> Result<SecretOutcome, Error> {
         let hash = hash(wire::Op::SignalSourcesCreate, request)?;
-        connection.immediate_transaction(|connection| {
+        connection.immediate(|connection| {
             if let Some(receipt) = previous(connection, &request.request_uuid, &hash)? {
                 return Ok(SecretOutcome {
                     receipt,
@@ -247,23 +240,20 @@ impl<C: SecretProvider> Registry<C> {
             .parse()
             .expect("random uuid");
             let key = self.crypto.generate()?;
-            storage::insert_external_source(
-                connection,
-                &ExternalSourceRecord {
-                    id: 0,
-                    uuid: id.to_string(),
-                    name: request.name.clone(),
-                    protected: Some(self.crypto.protect(&key)?),
-                    generation: 1,
-                    scopes: storage::encode(&request.scopes)?,
-                    rate: storage::encode(&request.rate)?,
-                    enabled: true,
-                    created: now,
-                    rotated: None,
-                    last_seen: None,
-                    deleted: None,
-                },
-            )?;
+            connection.insert_external_source(&ExternalSourceRecord {
+                id: 0,
+                uuid: id.to_string(),
+                name: request.name.clone(),
+                protected: Some(self.crypto.protect(&key)?),
+                generation: 1,
+                scopes: storage::encode(&request.scopes)?,
+                rate: storage::encode(&request.rate)?,
+                enabled: true,
+                created: now,
+                rotated: None,
+                last_seen: None,
+                deleted: None,
+            })?;
             let receipt = receipt(connection, id, 1, request.request_uuid.clone(), &hash, now)?;
             Ok(SecretOutcome {
                 receipt,
@@ -273,12 +263,12 @@ impl<C: SecretProvider> Registry<C> {
     }
     pub fn update(
         &mut self,
-        connection: &mut SqliteConnection,
+        connection: &mut storage::SelfregDb<'_>,
         request: &wire::selfreg::SignalSourcesUpdateRequest,
         now: i64,
     ) -> Result<SourceReceipt, Error> {
         let hash = hash(wire::Op::SignalSourcesUpdate, request)?;
-        connection.immediate_transaction(|connection| {
+        connection.immediate(|connection| {
             if let Some(receipt) = previous(connection, &request.request_uuid, &hash)? {
                 return Ok(receipt);
             }
@@ -299,7 +289,7 @@ impl<C: SecretProvider> Registry<C> {
             if let Some(rate) = &request.rate {
                 source.rate = storage::encode(rate)?;
             }
-            storage::update_external_source(connection, &source)?;
+            connection.update_external_source(&source)?;
             receipt(
                 connection,
                 request.source_id.clone(),
@@ -312,12 +302,12 @@ impl<C: SecretProvider> Registry<C> {
     }
     pub fn rotate(
         &mut self,
-        connection: &mut SqliteConnection,
+        connection: &mut storage::SelfregDb<'_>,
         request: &wire::selfreg::SignalSourcesRotateRequest,
         now: i64,
     ) -> Result<SecretOutcome, Error> {
         let hash = hash(wire::Op::SignalSourcesRotate, request)?;
-        connection.immediate_transaction(|connection| {
+        connection.immediate(|connection| {
             if let Some(receipt) = previous(connection, &request.request_uuid, &hash)? {
                 return Ok(SecretOutcome {
                     receipt,
@@ -333,7 +323,7 @@ impl<C: SecretProvider> Registry<C> {
                 .checked_add(1)
                 .ok_or(Error::VersionExhausted)?;
             source.rotated = Some(now);
-            storage::update_external_source(connection, &source)?;
+            connection.update_external_source(&source)?;
             Ok(SecretOutcome {
                 receipt: receipt(
                     connection,
@@ -349,12 +339,12 @@ impl<C: SecretProvider> Registry<C> {
     }
     pub fn delete(
         &mut self,
-        connection: &mut SqliteConnection,
+        connection: &mut storage::SelfregDb<'_>,
         request: &wire::selfreg::SignalSourcesDeleteRequest,
         now: i64,
     ) -> Result<SourceReceipt, Error> {
         let hash = hash(wire::Op::SignalSourcesDelete, request)?;
-        let outcome = connection.immediate_transaction(|connection| {
+        let outcome = connection.immediate(|connection| {
             if let Some(receipt) = previous(connection, &request.request_uuid, &hash)? {
                 return Ok(receipt);
             }
@@ -371,7 +361,7 @@ impl<C: SecretProvider> Registry<C> {
             source.rate = "{\"version\":1,\"data\":null}".to_owned();
             source.rotated = None;
             source.last_seen = None;
-            storage::update_external_source(connection, &source)?;
+            connection.update_external_source(&source)?;
             receipt(
                 connection,
                 request.source_id.clone(),
@@ -387,11 +377,11 @@ impl<C: SecretProvider> Registry<C> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn heartbeat(
         &mut self,
-        connection: &mut SqliteConnection,
+        connection: &mut storage::SelfregDb<'_>,
         envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,
     ) -> Result<wire::selfreg::SelfregReceipt, Error> {
-        connection.immediate_transaction(|connection| {
+        connection.immediate(|connection| {
             let verified: VerifiedSignal =
                 self.verify(connection, wire::Op::SignalHeartbeat, envelope, now)?;
             if let Some(receipt) = verified.previous_receipt(connection)? {
@@ -409,12 +399,13 @@ impl<C: SecretProvider> Registry<C> {
 }
 
 pub(crate) fn list_sources(
-    connection: &mut SqliteConnection,
+    connection: &mut storage::SelfregTx<'_>,
     request: &wire::selfreg::SignalSourcesListRequest,
 ) -> Result<wire::selfreg::SignalSourcesListResponse, Error> {
     let limit = request.limit.map_or(100, |limit| limit.get().min(1000));
     let after = request.after.as_ref().map(ToString::to_string);
-    let mut sources = storage::list_external_sources(connection, after.as_deref(), limit + 1)?
+    let mut sources = connection
+        .list_external_sources(after.as_deref(), limit + 1)?
         .into_iter()
         .map(public)
         .collect::<Result<Vec<_>, _>>()?;

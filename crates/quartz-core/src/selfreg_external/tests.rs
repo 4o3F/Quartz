@@ -1,7 +1,8 @@
 use super::auth::mac;
 use super::crypto::SecretKey;
 use super::*;
-use diesel::{RunQueryDsl, connection::SimpleConnection};
+use crate::store::selfreg::test_support::SelfregTestSupport;
+
 use hmac::Mac;
 use quartz_domain::capture::MonoInstant;
 use serde_json::json;
@@ -151,8 +152,8 @@ impl Fixture {
                 .expect("store");
         let mut registry = Registry::new(Secrets::default()).expect("registry");
         let create = create_request(max);
-        let result = store
-            .with_selfreg_writer(|conn| registry.create(conn, &create, 1_000_000))
+        let result = registry
+            .create(&mut store.selfreg(), &create, 1_000_000)
             .expect("source");
         Self {
             source: result.receipt.source_id,
@@ -168,16 +169,16 @@ impl Fixture {
         envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,
     ) -> Result<VerifiedSignal, Error> {
-        self.store
-            .with_selfreg_writer(|conn| self.registry.verify(conn, op, envelope, now))
+        self.registry
+            .verify(&mut self.store.selfreg(), op, envelope, now)
     }
     fn heartbeat(
         &mut self,
         envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,
     ) -> Result<wire::selfreg::SelfregReceipt, Error> {
-        self.store
-            .with_selfreg_writer(|conn| self.registry.heartbeat(conn, envelope, now))
+        self.registry
+            .heartbeat(&mut self.store.selfreg(), envelope, now)
     }
     fn update(
         &mut self,
@@ -194,8 +195,8 @@ impl Fixture {
             scopes,
             rate: None,
         };
-        self.store
-            .with_selfreg_writer(|conn| self.registry.update(conn, &update, 1_001_000))
+        self.registry
+            .update(&mut self.store.selfreg(), &update, 1_001_000)
             .expect("update")
     }
 }
@@ -310,16 +311,16 @@ fn rotation_invalidates_old_keys_and_retries_never_return_a_secret() {
         expected_generation: wire::selfreg::ExternalSourceGeneration(1),
     };
     let result = fixture
-        .store
-        .with_selfreg_writer(|conn| fixture.registry.rotate(conn, &rotate, 1_001_000))
+        .registry
+        .rotate(&mut fixture.store.selfreg(), &rotate, 1_001_000)
         .expect("rotate");
     assert_eq!(result.receipt.generation.0, 2);
     let secret = result.secret.expect("new secret").0;
     assert_ne!(secret, fixture.secret);
     assert!(
         fixture
-            .store
-            .with_selfreg_writer(|conn| fixture.registry.rotate(conn, &rotate, 1_002_000))
+            .registry
+            .rotate(&mut fixture.store.selfreg(), &rotate, 1_002_000)
             .expect("retry")
             .secret
             .is_none()
@@ -364,8 +365,8 @@ fn disabled_deleted_unknown_and_corrupted_credentials_share_the_same_error() {
         expected_generation: wire::selfreg::ExternalSourceGeneration(1),
     };
     fixture
-        .store
-        .with_selfreg_writer(|conn| fixture.registry.delete(conn, &delete, 1_001_000))
+        .registry
+        .delete(&mut fixture.store.selfreg(), &delete, 1_001_000)
         .expect("delete");
     assert_eq!(
         fixture
@@ -390,13 +391,16 @@ fn disabled_deleted_unknown_and_corrupted_credentials_share_the_same_error() {
         json!({"code":"signal_rejected"})
     );
     let mut corrupt = Fixture::new(100);
-    corrupt.store.with_selfreg_writer(|conn| {
-        let mut source = storage::load_external_source(conn, &corrupt.source.to_string())
+    {
+        let conn = &mut corrupt.store.selfreg();
+        let mut source = conn
+            .load_external_source(&corrupt.source.to_string())
             .expect("load")
             .expect("source");
         source.protected = Some(vec![1, 2, 3]);
-        storage::update_external_source(conn, &source).expect("corrupt ciphertext");
-    });
+        conn.update_external_source(&source)
+            .expect("corrupt ciphertext");
+    };
     let message = signed(
         &corrupt.source,
         &corrupt.secret,
@@ -501,9 +505,8 @@ fn heartbeat_replay_does_not_advance_last_seen_and_auth_is_checked_again() {
     );
     let source = fixture
         .store
-        .with_selfreg_writer(|conn| {
-            storage::load_external_source(conn, &fixture.source.to_string())
-        })
+        .selfreg()
+        .load_external_source(&fixture.source.to_string())
         .expect("load")
         .expect("row");
     assert_eq!(source.last_seen, Some(1_000_000));
@@ -562,40 +565,48 @@ fn hmac_matches_independent_framing_vector_and_rejects_wrong_signed_path() {
 
 #[test]
 fn database_rows_and_public_views_never_contain_plaintext_keys() {
-    #[derive(diesel::QueryableByName)]
-    struct TextRow {
-        #[diesel(sql_type = diesel::sql_types::Text)]
-        value: String,
-    }
     let mut fixture = Fixture::new(100);
     let raw = key(&fixture.secret);
-    fixture.store.with_selfreg_writer(|conn| {
-        let record = storage::load_external_source(conn, &fixture.source.to_string())
-            .expect("load").expect("row");
+    {
+        let conn = &mut fixture.store.selfreg();
+        let record = conn
+            .load_external_source(&fixture.source.to_string())
+            .expect("load")
+            .expect("row");
         let cipher = record.protected.as_ref().expect("ciphertext");
         assert!(!cipher.windows(32).any(|bytes| bytes == raw.bytes()));
-        assert!(!cipher.windows(64).any(|bytes| bytes == fixture.secret.as_bytes()));
-        let rows = diesel::sql_query("SELECT uuid || name || scopes || rate_limit AS value FROM external_sources UNION ALL SELECT uuid || request_hash || receipt AS value FROM protocol_requests")
-            .load::<TextRow>(conn).expect("scan stored rows");
+        assert!(
+            !cipher
+                .windows(64)
+                .any(|bytes| bytes == fixture.secret.as_bytes())
+        );
+        let rows = conn.test_texts("SELECT uuid || name || scopes || rate_limit AS value FROM external_sources UNION ALL SELECT uuid || request_hash || receipt AS value FROM protocol_requests").expect("scan stored rows");
         for row in rows {
-            assert!(!row.value.contains(&fixture.secret));
-            assert!(!row.value.as_bytes().windows(32).any(|bytes| bytes == raw.bytes()));
+            assert!(!row.contains(&fixture.secret));
+            assert!(!row.as_bytes().windows(32).any(|bytes| bytes == raw.bytes()));
         }
-        let list = fixture.registry.list(conn, &wire::selfreg::SignalSourcesListRequest {
-            after: None, limit: None,
-        }).expect("list");
+        let list = fixture
+            .registry
+            .list(
+                conn,
+                &wire::selfreg::SignalSourcesListRequest {
+                    after: None,
+                    limit: None,
+                },
+            )
+            .expect("list");
         let view = serde_json::to_string(&list).expect("view");
         assert!(!view.contains(&fixture.secret));
         assert!(!view.contains("secret_protected"));
         assert!(!format!("{record:?}").contains(&fixture.secret));
-    });
+    };
     let repeated = fixture
-        .store
-        .with_selfreg_writer(|conn| {
-            fixture
-                .registry
-                .create(conn, &create_request(100), 1_001_000)
-        })
+        .registry
+        .create(
+            &mut fixture.store.selfreg(),
+            &create_request(100),
+            1_001_000,
+        )
         .expect("retry create");
     assert_eq!(repeated.receipt.source_id, fixture.source);
     assert!(repeated.secret.is_none());
@@ -603,8 +614,8 @@ fn database_rows_and_public_views_never_contain_plaintext_keys() {
     changed.name = "Changed".to_owned();
     assert!(matches!(
         fixture
-            .store
-            .with_selfreg_writer(|conn| fixture.registry.create(conn, &changed, 1_001_000)),
+            .registry
+            .create(&mut fixture.store.selfreg(), &changed, 1_001_000),
         Err(Error::RequestConflict)
     ));
 }
@@ -612,15 +623,15 @@ fn database_rows_and_public_views_never_contain_plaintext_keys() {
 #[test]
 fn failed_receipts_roll_back_registration_rotation_and_heartbeat() {
     let mut fixture = Fixture::new(100);
-    fixture.store.with_selfreg_writer(|conn| conn.batch_execute(
+    fixture.store.selfreg().test_execute(
         "CREATE TRIGGER reject_external_receipts BEFORE INSERT ON protocol_requests BEGIN SELECT RAISE(ABORT, 'receipt failure'); END;"
-    ).expect("inject failure"));
+    ).expect("inject failure");
     let mut create = create_request(100);
     create.request_uuid = request(5);
     assert!(
         fixture
-            .store
-            .with_selfreg_writer(|conn| fixture.registry.create(conn, &create, 1_001_000))
+            .registry
+            .create(&mut fixture.store.selfreg(), &create, 1_001_000)
             .is_err()
     );
     let rotate = wire::selfreg::SignalSourcesRotateRequest {
@@ -631,27 +642,28 @@ fn failed_receipts_roll_back_registration_rotation_and_heartbeat() {
     };
     assert!(
         fixture
-            .store
-            .with_selfreg_writer(|conn| fixture.registry.rotate(conn, &rotate, 1_001_000))
+            .registry
+            .rotate(&mut fixture.store.selfreg(), &rotate, 1_001_000)
             .is_err()
     );
     let message = signed(&fixture.source, &fixture.secret, 2, "heartbeat", 1000, None);
     assert!(fixture.heartbeat(&message, time(1000)).is_err());
-    fixture.store.with_selfreg_writer(|conn| {
-        let sources = storage::list_external_sources(conn, None, 100).expect("sources");
+    {
+        let conn = &mut fixture.store.selfreg();
+        let sources = conn.list_external_sources(None, 100).expect("sources");
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0].generation, 1);
         assert_eq!(sources[0].last_seen, None);
         for id in [2, 3, 5] {
             assert!(
-                storage::request(conn, &uuid(&request(id)))
+                conn.request(&uuid(&request(id)))
                     .expect("request")
                     .is_none()
             );
         }
-        conn.batch_execute("DROP TRIGGER reject_external_receipts")
+        conn.test_execute("DROP TRIGGER reject_external_receipts")
             .expect("remove failure");
-    });
+    };
     fixture
         .heartbeat(&message, time(1000))
         .expect("old key still works after rollback");
@@ -684,9 +696,7 @@ fn authenticated_proofs_cannot_be_used_after_rotation_or_scope_revocation() {
         state_version: wire::selfreg::SelfregVersion(0),
     };
     assert!(matches!(
-        fixture
-            .store
-            .with_selfreg_writer(|conn| verified.record(conn, &receipt)),
+        verified.record(&mut fixture.store.selfreg(), &receipt),
         Err(Error::Rejected)
     ));
     let mut fixture = Fixture::new(100);
@@ -708,13 +718,11 @@ fn authenticated_proofs_cannot_be_used_after_rotation_or_scope_revocation() {
         expected_generation: wire::selfreg::ExternalSourceGeneration(1),
     };
     fixture
-        .store
-        .with_selfreg_writer(|conn| fixture.registry.rotate(conn, &rotate, 1_001_000))
+        .registry
+        .rotate(&mut fixture.store.selfreg(), &rotate, 1_001_000)
         .expect("rotate");
     assert!(matches!(
-        fixture
-            .store
-            .with_selfreg_writer(|conn| verified.record(conn, &receipt)),
+        verified.record(&mut fixture.store.selfreg(), &receipt),
         Err(Error::Rejected)
     ));
 }
@@ -769,8 +777,8 @@ fn management_version_conflicts_and_deletion_preserve_tombstones() {
         expected_generation: wire::selfreg::ExternalSourceGeneration(1),
     };
     let error = fixture
-        .store
-        .with_selfreg_writer(|conn| fixture.registry.delete(conn, &delete, 1_001_000))
+        .registry
+        .delete(&mut fixture.store.selfreg(), &delete, 1_001_000)
         .expect_err("stale version");
     assert_eq!(
         serde_json::to_value(error.protocol_error()).expect("error"),
@@ -780,19 +788,21 @@ fn management_version_conflicts_and_deletion_preserve_tombstones() {
     delete.expected_generation = wire::selfreg::ExternalSourceGeneration(2);
     assert!(matches!(
         fixture
-            .store
-            .with_selfreg_writer(|conn| fixture.registry.delete(conn, &delete, 1_001_000)),
+            .registry
+            .delete(&mut fixture.store.selfreg(), &delete, 1_001_000),
         Err(Error::GenerationConflict { current: 1 })
     ));
     delete.expected_generation = wire::selfreg::ExternalSourceGeneration(1);
     let message = signed(&fixture.source, &fixture.secret, 2, "heartbeat", 1000, None);
     fixture.heartbeat(&message, time(1000)).expect("heartbeat");
-    fixture.store.with_selfreg_writer(|conn| {
+    {
+        let conn = &mut fixture.store.selfreg();
         fixture
             .registry
             .delete(conn, &delete, 1_001_000)
             .expect("delete");
-        let record = storage::load_external_source(conn, &fixture.source.to_string())
+        let record = conn
+            .load_external_source(&fixture.source.to_string())
             .expect("load")
             .expect("tombstone");
         assert!(record.protected.is_none());
@@ -813,16 +823,9 @@ fn management_version_conflicts_and_deletion_preserve_tombstones() {
             )
             .expect("list");
         assert!(list.sources.is_empty());
-        #[derive(diesel::QueryableByName)]
-        struct Reference {
-            #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::BigInt>)]
-            external_source_id: Option<i64>,
-        }
-        let reference =
-            diesel::sql_query("SELECT external_source_id FROM protocol_requests WHERE uuid = ?")
-                .bind::<diesel::sql_types::Text, _>(request(2).to_string())
-                .get_result::<Reference>(conn)
-                .expect("source reference");
-        assert!(reference.external_source_id.is_none());
-    });
+        let reference = conn
+            .test_request_source(&request(2).to_string())
+            .expect("source reference");
+        assert!(reference.is_none());
+    };
 }

@@ -10,11 +10,10 @@ use crate::{
         selfreg::PreparePrecedentError,
     },
     store::{
-        rules::{ExecutePrecedentWritesError, RuleSetTransaction},
+        rules::ExecutePrecedentWritesError,
         selfreg::{self as storage, Event},
     },
 };
-use diesel::{Connection, SqliteConnection};
 use quartz_domain::capture::{RowId, RunId};
 use quartz_domain::selfreg::signal::{Evidence, Signal, SignalKind};
 use quartz_domain::selfreg::{
@@ -282,8 +281,6 @@ pub enum Error {
     NotLoaded,
     #[snafu(display("protocol storage failed"))]
     Storage { source: storage::Error },
-    #[snafu(display("protocol transaction failed"))]
-    Database { source: diesel::result::Error },
     #[snafu(display("ctdp command or replay failed"))]
     Ctdp { source: ctdp::Error },
     #[snafu(display("rsip command or replay failed"))]
@@ -318,11 +315,6 @@ pub enum Error {
         source: RunRegistryCommandError,
     },
 }
-impl From<diesel::result::Error> for Error {
-    fn from(source: diesel::result::Error) -> Self {
-        Self::Database { source }
-    }
-}
 impl From<storage::Error> for Error {
     fn from(source: storage::Error) -> Self {
         Self::Storage { source }
@@ -344,7 +336,7 @@ pub struct Selfreg {
 impl Selfreg {
     pub(super) fn deadlines(
         &self,
-        connection: &mut SqliteConnection,
+        connection: &mut storage::SelfregTx<'_>,
     ) -> Result<Vec<ProtocolDeadline>, Error> {
         let snapshot = self.snapshot()?;
         let mut deadlines = Vec::new();
@@ -359,7 +351,7 @@ impl Selfreg {
             };
             if let Some(at) = session.deadline {
                 deadlines.push(ProtocolDeadline::new(
-                    storage::object_id(connection, id)?,
+                    connection.object_id(id)?,
                     id.clone(),
                     chain.generation,
                     at,
@@ -384,7 +376,7 @@ impl Selfreg {
                 });
                 if !expired {
                     deadlines.push(ProtocolDeadline::new(
-                        storage::object_id(connection, id)?,
+                        connection.object_id(id)?,
                         id.clone(),
                         active.generation,
                         at,
@@ -398,16 +390,16 @@ impl Selfreg {
         }
         let mut pending = Vec::new();
         for deadline in deadlines {
-            if storage::request(connection, &deadline.request_uuid())?.is_none() {
+            if connection.request(&deadline.request_uuid())?.is_none() {
                 pending.push(deadline);
             }
         }
         pending.sort_by(ProtocolDeadline::order);
         Ok(pending)
     }
-    pub fn load(connection: &mut SqliteConnection) -> Result<Self, Error> {
-        let cache = connection.transaction::<_, Error, _>(|connection| {
-            let events = storage::load_events(connection)?;
+    pub fn load(connection: &mut storage::SelfregDb<'_>) -> Result<Self, Error> {
+        let cache = connection.transaction::<_, Error>(|connection| {
+            let events = connection.load_events()?;
             recovery::replay(connection, events)
         })?;
         Ok(Self {
@@ -421,7 +413,7 @@ impl Selfreg {
         self.cache.clone().ok_or(Error::NotLoaded)
     }
 
-    pub fn rebuild(&mut self, connection: &mut SqliteConnection) -> Result<(), Error> {
+    pub fn rebuild(&mut self, connection: &mut storage::SelfregDb<'_>) -> Result<(), Error> {
         self.cache = None;
         *self = Self::load(connection)?;
         Ok(())
@@ -429,7 +421,7 @@ impl Selfreg {
 
     pub fn handle(
         &mut self,
-        connection: &mut SqliteConnection,
+        connection: &mut storage::SelfregDb<'_>,
         registry: &mut RegistryShell,
         request: Request,
         context: &ctdp::Context,
@@ -441,14 +433,14 @@ impl Selfreg {
             Command::External(verified) => verified.hash().to_owned(),
             _ => quartz_domain::text::encode_hex(&Sha256::digest(fingerprint::encode(&request)?)),
         };
-        let transaction = connection.immediate_transaction::<_, Error, _>(|connection| {
-            if !storage::enabled(connection)? {
+        let transaction = connection.immediate::<_, Error>(|connection| {
+            if !connection.enabled()? {
                 return Err(Error::Disabled);
             }
             if let Command::External(verified) = &request.command { verified.validate(connection).map_err(|source| Error::External { source })?; }
             let (_, source) = request.command.identity();
-            let external_source = storage::external_source_id(connection, &source)?;
-            if let Some(stored) = storage::request(connection, &request.uuid)? {
+            let external_source = connection.external_source_id(&source)?;
+            if let Some(stored) = connection.request(&request.uuid)? {
                 if stored.hash != hash {
                     return Err(Error::RequestConflict);
                 }
@@ -457,7 +449,7 @@ impl Selfreg {
                 return Ok((receipt, None));
             }
             let current = self.snapshot()?;
-            let persisted_version = storage::last_event_id(connection)?;
+            let persisted_version = connection.last_event_id()?;
             if current.last_event_id != persisted_version {
                 return Err(Error::VersionConflict {
                     expected: current.last_event_id,
@@ -478,7 +470,7 @@ impl Selfreg {
                     actual: persisted_version,
                 });
             }
-            if storage::redaction::contains(connection, context.at)? { return Err(Error::RequestDeleted); }
+            if connection.redaction_contains(context.at)? { return Err(Error::RequestDeleted); }
             let explanation = match &request.command {
                 Command::Focus(request) => match request.as_ref() {
                     calls::focus::WriteRequest::Report(report) => report.explanation.clone(),
@@ -525,9 +517,9 @@ impl Selfreg {
                     candidate.validate()?;
                     let mut signal = candidate.signal;
                     signal.evidence = match candidate.kind {
-                        CaptureFactKind::Interval => storage::capture_evidence(connection, candidate.barrier.run, candidate.first, candidate.last)?,
+                        CaptureFactKind::Interval => connection.capture_evidence(candidate.barrier.run, candidate.first, candidate.last)?,
                         CaptureFactKind::Availability => match candidate.committed_ids {
-                            Some((first, last)) => storage::availability_evidence(connection, candidate.barrier.run, first, last)?,
+                            Some((first, last)) => connection.availability_evidence(candidate.barrier.run, first, last)?,
                             None => None,
                         },
                     }.ok_or(Error::BarrierPending)?;
@@ -569,7 +561,7 @@ impl Selfreg {
                     if precedent.machine_condition.is_some() {
                         return Err(Error::MachineCondition);
                     }
-                    let object = storage::object_id(connection, &target.object)?;
+                    let object = connection.object_id(&target.object)?;
                     let generation =
                         i64::try_from(target.generation).map_err(|_| Error::Generation)?;
                     let append = registry
@@ -629,7 +621,7 @@ impl Selfreg {
                     Event::Rsip(e) => e.metadata().signal_at,
                     Event::HistoryRedacted { .. } => None,
                 };
-                if storage::redaction::contains(connection, signal_at.unwrap_or(metadata.at))? {
+                if connection.redaction_contains(signal_at.unwrap_or(metadata.at))? {
                     return Err(Error::RequestDeleted);
                 }
                 let explicit_policy = matches!(event, Event::Rsip(rsip::Event::PolicyGroupCreated { .. } | rsip::Event::PolicyGroupMemberFailed { .. } | rsip::Event::PolicyGroupMemberRelit { .. } | rsip::Event::PolicyLit { .. } | rsip::Event::PolicyStrengthReset { .. } | rsip::Event::PolicySettled { .. } | rsip::Event::SettlementDeferred { .. } | rsip::Event::PoliciesExtinguished { .. } | rsip::Event::PolicyUpdated { .. }));
@@ -642,11 +634,9 @@ impl Selfreg {
             if !events.is_empty() {
                 let touched: std::collections::BTreeSet<_> = events.iter().map(|e| e.metadata().object.clone()).collect();
                 let excluded = candidate.incomplete.iter().filter(|id| !candidate.operable(id) && !touched.contains(*id)).cloned().collect();
-                storage::save_objects(connection, &candidate.ctdp, &candidate.rsip, context.at, &excluded)?;
+                connection.save_objects(&candidate.ctdp, &candidate.rsip, context.at, &excluded)?;
             }
-            storage::insert_request(
-                connection,
-                &request.uuid,
+            connection.insert_request(&request.uuid,
                 &hash,
                 context.at,
                 external_source,
@@ -656,7 +646,7 @@ impl Selfreg {
                     let at = UtcInstant::try_from(context.at.get())
                         .map_err(|source| Error::Clock { source })?;
                     prepared
-                        .execute(&mut RuleSetTransaction::new(connection), at)
+                        .execute(&mut connection.rules(), at)
                         .map_err(|source| Error::ExecuteRule { source })
                 })
                 .transpose()?;
@@ -664,7 +654,7 @@ impl Selfreg {
                 .iter()
                 .enumerate()
                 .map(|(index, event)| {
-                    storage::insert_event(connection, event, index, external_source)
+                    connection.insert_event(event, index, external_source)
                 })
                 .collect::<Result<_, _>>()?;
             candidate.last_event_id = event_ids.last().copied().unwrap_or(current.last_event_id);
@@ -673,7 +663,7 @@ impl Selfreg {
                 event_ids,
                 state_version: candidate.last_event_id,
             };
-            storage::save_receipt(connection, &receipt.request_uuid, &receipt)?;
+            connection.save_receipt(&receipt.request_uuid, &receipt)?;
             if let Some(verified) = &external { verified.touch(connection).map_err(|source| Error::External { source })?; }
             if external.as_ref().is_some_and(|v| matches!(v.payload(), quartz_protocol::selfreg::ExternalSignal::Heartbeat { .. })) { return Ok((receipt, None)); }
             let reset_notices = toast::ResetNotice::from_events(&events, &candidate);

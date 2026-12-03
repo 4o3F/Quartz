@@ -1,3 +1,4 @@
+use crate::store::selfreg::test_support::SelfregTestSupport;
 #[cfg(windows)]
 mod external_signals;
 mod focus_writes;
@@ -10,7 +11,7 @@ use crate::{
         connection::{Connection, ConnectionTimeouts, tests::MemoryClient},
     },
 };
-use diesel::connection::SimpleConnection;
+
 use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{ObjectId, RequestId, UtcMillis},
@@ -75,7 +76,7 @@ impl Data {
             quartz_domain::capture::UtcInstant::try_from(0).expect("clock"),
         )
         .expect("rules");
-        let service = store.with_selfreg_writer(Selfreg::load).expect("load");
+        let service = Selfreg::load(&mut store.selfreg()).expect("load");
         let mut data = Self {
             store,
             service,
@@ -109,32 +110,28 @@ impl Data {
             parent: None,
         });
         data.store
-            .with_selfreg_writer(|conn| {
-                storage::insert_external_source(
-                    conn,
-                    &storage::ExternalSourceRecord {
-                        id: 0,
-                        uuid: id(20).to_string(),
-                        name: "Sensor".to_owned(),
-                        protected: Some(vec![7; 32]),
-                        generation: 1,
-                        scopes: storage::encode(&wire::selfreg::ExternalSourceScope {
-                            kinds: vec![wire::selfreg::ExternalSignalKind::Heartbeat],
-                            objects: vec![],
-                        })
-                        .expect("scopes"),
-                        rate: storage::encode(&wire::selfreg::ExternalSourceRate {
-                            max_requests: 10.try_into().expect("rate"),
-                            window_seconds: 60.try_into().expect("window"),
-                        })
-                        .expect("rate"),
-                        enabled: true,
-                        created: 0,
-                        rotated: None,
-                        last_seen: None,
-                        deleted: None,
-                    },
-                )
+            .selfreg()
+            .insert_external_source(&storage::ExternalSourceRecord {
+                id: 0,
+                uuid: id(20).to_string(),
+                name: "Sensor".to_owned(),
+                protected: Some(vec![7; 32]),
+                generation: 1,
+                scopes: storage::encode(&wire::selfreg::ExternalSourceScope {
+                    kinds: vec![wire::selfreg::ExternalSignalKind::Heartbeat],
+                    objects: vec![],
+                })
+                .expect("scopes"),
+                rate: storage::encode(&wire::selfreg::ExternalSourceRate {
+                    max_requests: 10.try_into().expect("rate"),
+                    window_seconds: 60.try_into().expect("window"),
+                })
+                .expect("rate"),
+                enabled: true,
+                created: 0,
+                rotated: None,
+                last_seen: None,
+                deleted: None,
             })
             .expect("source");
         data
@@ -146,11 +143,13 @@ impl Data {
             expected_version: self.service.snapshot().expect("snapshot").last_event_id,
             command,
         };
-        self.store
-            .with_selfreg_writer(|conn| {
-                self.service
-                    .handle(conn, &mut self.rules, request, &context())
-            })
+        self.service
+            .handle(
+                &mut self.store.selfreg(),
+                &mut self.rules,
+                request,
+                &context(),
+            )
             .expect("command");
     }
     fn ctdp(&mut self, action: ctdp::UserAction) {
@@ -182,13 +181,19 @@ impl Data {
         request.execute(&mut self.store, snapshot, &context())
     }
     fn forbid_writes(&mut self) {
-        self.store.with_selfreg_writer(|conn| {
-            for table in ["protocol_objects","protocol_events","protocol_requests","external_sources"] {
-                for action in ["INSERT","UPDATE","DELETE"] {
-                    conn.batch_execute(&format!("CREATE TRIGGER readonly_{table}_{action} BEFORE {action} ON {table} BEGIN SELECT RAISE(ABORT, 'read mutated storage'); END;")).expect("readonly guard");
+        {
+            let conn = &mut self.store.selfreg();
+            for table in [
+                "protocol_objects",
+                "protocol_events",
+                "protocol_requests",
+                "external_sources",
+            ] {
+                for action in ["INSERT", "UPDATE", "DELETE"] {
+                    conn.test_execute(&format!("CREATE TRIGGER readonly_{table}_{action} BEFORE {action} ON {table} BEGIN SELECT RAISE(ABORT, 'read mutated storage'); END;")).expect("readonly guard");
                 }
             }
-        });
+        };
     }
 }
 fn port(data: Arc<Mutex<Data>>) -> SelfregPort {

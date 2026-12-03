@@ -343,7 +343,7 @@ impl SelfregRuntime {
                 let publication = match mode {
                     Enablement::Enabled => {
                         let loaded = if self.selfreg.is_none() {
-                            Some(database.store.with_selfreg_writer(selfreg::Selfreg::load)?)
+                            Some(selfreg::Selfreg::load(&mut database.store.selfreg())?)
                         } else {
                             None
                         };
@@ -388,9 +388,12 @@ impl SelfregRuntime {
                 }
                 let context = self.selfreg_context(database)?;
                 let service = self.selfreg.as_mut().ok_or(selfreg::Error::Disabled)?;
-                let outcome = database.store.with_selfreg_writer(|connection| {
-                    service.handle(connection, database.registry, *request, &context)
-                })?;
+                let outcome = service.handle(
+                    &mut database.store.selfreg(),
+                    database.registry,
+                    *request,
+                    &context,
+                )?;
                 let publication = outcome
                     .publication
                     .map(|committed| {

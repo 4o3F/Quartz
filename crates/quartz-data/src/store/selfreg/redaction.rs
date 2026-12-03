@@ -7,7 +7,7 @@ use crate::store::{
 use quartz_domain::{capture::UtcInstant, facts::QueryRange};
 use std::collections::BTreeSet;
 
-pub fn delete_range(
+pub(crate) fn delete_range(
     connection: &mut SqliteConnection,
     range: QueryRange,
     now: UtcInstant,
@@ -144,7 +144,7 @@ pub fn delete_range(
     Ok(())
 }
 
-pub fn contains(connection: &mut SqliteConnection, at: UtcMillis) -> Result<bool, Error> {
+pub(crate) fn contains(connection: &mut SqliteConnection, at: UtcMillis) -> Result<bool, Error> {
     let rows = protocol_events::table
         .filter(protocol_events::kind.eq(ProtocolEventKind::HistoryRedacted))
         .select(protocol_events::payload)
@@ -229,7 +229,7 @@ pub struct StoredDefinition {
     pub revision: u64,
     pub generation: u64,
 }
-pub fn objects(connection: &mut SqliteConnection) -> Result<Vec<StoredDefinition>, Error> {
+pub(crate) fn objects(connection: &mut SqliteConnection) -> Result<Vec<StoredDefinition>, Error> {
     let mut revisions = std::collections::BTreeMap::<ObjectId, u64>::new();
     let mut generations = std::collections::BTreeMap::<ObjectId, u64>::new();
     for stored in load_events(connection)? {
@@ -329,7 +329,7 @@ pub(crate) fn redact_evidence(
     Ok(())
 }
 
-pub fn evidence_available(
+pub(crate) fn evidence_available(
     connection: &mut SqliteConnection,
     request: &RequestId,
     evidence: &quartz_domain::selfreg::signal::Evidence,

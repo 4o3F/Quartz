@@ -1,6 +1,7 @@
 use super::*;
+use crate::store::selfreg::test_support::SelfregTestSupport;
 use crate::{data_directory::DataDirectory, store::Store};
-use diesel::{QueryableByName, RunQueryDsl, connection::SimpleConnection, sql_types::BigInt};
+
 use quartz_domain::rules::{self, ParseContext, RuleOrigin, RuleSet};
 use quartz_domain::selfreg::signal::{Evidence, ObjectId, Signal, SignalKind, UtcMillis};
 
@@ -65,7 +66,7 @@ fn fixed_deadline_records_one_receipt_without_completing_or_resetting_the_task()
     );
     let deadline = fixture
         .service
-        .deadlines(&mut fixture.connection)
+        .deadlines(&mut fixture.store.selfreg())
         .expect("deadlines")
         .remove(0);
     assert_eq!(deadline.at, UtcMillis::new(12));
@@ -78,12 +79,12 @@ fn fixed_deadline_records_one_receipt_without_completing_or_resetting_the_task()
     let outcome = fixture.handle(request.clone(), 12).expect("deadline");
     assert!(outcome.receipt.event_ids.is_empty());
     assert_eq!(before, fixture.service.snapshot().expect("no transition"));
-    assert_eq!(count(&mut fixture.connection, "protocol_events"), 2);
-    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 3);
+    assert_eq!(count(&mut fixture.store, "protocol_events"), 2);
+    assert_eq!(count(&mut fixture.store, "protocol_requests"), 3);
     assert!(
         fixture
             .service
-            .deadlines(&mut fixture.connection)
+            .deadlines(&mut fixture.store.selfreg())
             .expect("handled")
             .is_empty()
     );
@@ -94,12 +95,12 @@ fn fixed_deadline_records_one_receipt_without_completing_or_resetting_the_task()
     assert!(replay.publication.is_none());
     fixture
         .service
-        .rebuild(&mut fixture.connection)
+        .rebuild(&mut fixture.store.selfreg())
         .expect("restart");
     assert!(
         fixture
             .service
-            .deadlines(&mut fixture.connection)
+            .deadlines(&mut fixture.store.selfreg())
             .expect("handled after restart")
             .is_empty()
     );
@@ -130,17 +131,17 @@ fn reservation_deadline_is_rebuilt_and_expires_once_into_pending_judgment() {
     fixture.handle(request, 3).expect("reserve");
     let deadlines = fixture
         .service
-        .deadlines(&mut fixture.connection)
+        .deadlines(&mut fixture.store.selfreg())
         .expect("deadlines");
     fixture
         .service
-        .rebuild(&mut fixture.connection)
+        .rebuild(&mut fixture.store.selfreg())
         .expect("restart");
     assert_eq!(
         deadlines,
         fixture
             .service
-            .deadlines(&mut fixture.connection)
+            .deadlines(&mut fixture.store.selfreg())
             .expect("rebuilt")
     );
     let deadline = deadlines[0].clone();
@@ -172,7 +173,7 @@ fn reservation_deadline_is_rebuilt_and_expires_once_into_pending_judgment() {
     assert!(
         fixture
             .service
-            .deadlines(&mut fixture.connection)
+            .deadlines(&mut fixture.store.selfreg())
             .expect("handled")
             .is_empty()
     );
@@ -183,7 +184,7 @@ fn reservation_deadline_is_rebuilt_and_expires_once_into_pending_judgment() {
             .publication
             .is_none()
     );
-    assert_eq!(count(&mut fixture.connection, "protocol_events"), 4);
+    assert_eq!(count(&mut fixture.store, "protocol_events"), 4);
 }
 
 #[test]
@@ -205,7 +206,7 @@ fn reset_cancels_deadlines_and_rejects_callbacks_from_an_old_generation() {
     );
     let deadline = fixture
         .service
-        .deadlines(&mut fixture.connection)
+        .deadlines(&mut fixture.store.selfreg())
         .expect("deadline")
         .remove(0);
     let target = fixture.report(3);
@@ -213,17 +214,17 @@ fn reset_cancels_deadlines_and_rejects_callbacks_from_an_old_generation() {
     assert!(
         fixture
             .service
-            .deadlines(&mut fixture.connection)
+            .deadlines(&mut fixture.store.selfreg())
             .expect("reset")
             .is_empty()
     );
     let request = deadline_request(&fixture, deadline);
-    let events = count(&mut fixture.connection, "protocol_events");
+    let events = count(&mut fixture.store, "protocol_events");
     assert!(matches!(
         fixture.handle(request, 20),
         Err(Error::StaleDeadline)
     ));
-    assert_eq!(count(&mut fixture.connection, "protocol_events"), events);
+    assert_eq!(count(&mut fixture.store, "protocol_events"), events);
 }
 
 #[test]
@@ -263,7 +264,7 @@ fn capture_barrier_is_run_scoped_and_monitor_reports_cannot_bypass_it() {
         fixture.handle(request, 3),
         Err(Error::BarrierRequired)
     ));
-    assert_eq!(count(&mut fixture.connection, "protocol_events"), 2);
+    assert_eq!(count(&mut fixture.store, "protocol_events"), 2);
 }
 
 #[test]
@@ -290,7 +291,7 @@ fn advancing_a_reservation_stage_replaces_the_deadline_and_rejects_the_old_callb
     fixture.handle(reserve, 3).expect("reserve");
     let old = fixture
         .service
-        .deadlines(&mut fixture.connection)
+        .deadlines(&mut fixture.store.selfreg())
         .expect("first deadline")
         .remove(0);
     let advance = Request {
@@ -308,7 +309,7 @@ fn advancing_a_reservation_stage_replaces_the_deadline_and_rejects_the_old_callb
     fixture.handle(advance, 5).expect("advance");
     let current = fixture
         .service
-        .deadlines(&mut fixture.connection)
+        .deadlines(&mut fixture.store.selfreg())
         .expect("new deadline")
         .remove(0);
     assert_eq!(old.at, UtcMillis::new(13));
@@ -334,20 +335,12 @@ fn machine_rule() -> Rule {
     .rule
     .remove(0)
 }
-#[derive(QueryableByName)]
-struct Count {
-    #[diesel(sql_type = BigInt)]
-    count: i64,
-}
-fn count(connection: &mut SqliteConnection, table: &str) -> i64 {
-    diesel::sql_query(format!("SELECT count(*) AS count FROM {table}"))
-        .get_result::<Count>(connection)
-        .expect("count")
-        .count
+fn count(store: &mut Store, table: &str) -> i64 {
+    crate::store::selfreg::test_support::count(&mut store.selfreg(), table).expect("count")
 }
 struct Fixture {
     _directory: tempfile::TempDir,
-    connection: SqliteConnection,
+    store: Store,
     registry: RegistryShell,
     service: Selfreg,
     sequence: u64,
@@ -360,22 +353,17 @@ impl Fixture {
         store.seed_categories().expect("categories");
         let registry = RegistryShell::open(&mut store, UtcInstant::try_from(0).expect("clock"))
             .expect("registry");
-        let mut connection = SqliteConnection::establish(data.database().to_str().expect("path"))
-            .expect("connection");
-        connection
-            .batch_execute("PRAGMA foreign_keys=ON;")
-            .expect("foreign keys");
-        let service = Selfreg::load(&mut connection).expect("load empty");
+        let service = Selfreg::load(&mut store.selfreg()).expect("load empty");
         Self {
             _directory: directory,
-            connection,
+            store,
             registry,
             service,
             sequence: 100,
         }
     }
     fn enable(&mut self) {
-        self.connection.batch_execute("INSERT INTO settings(key,value) VALUES('selfreg.enabled','true') ON CONFLICT(key) DO UPDATE SET value='true';").expect("enable");
+        self.store.selfreg().test_execute("INSERT INTO settings(key,value) VALUES('selfreg.enabled','true') ON CONFLICT(key) DO UPDATE SET value='true';").expect("enable");
     }
     fn request(&mut self, action: ctdp::UserAction) -> Request {
         self.sequence += 1;
@@ -391,7 +379,7 @@ impl Fixture {
     }
     fn handle(&mut self, request: Request, at: i64) -> Result<Outcome, Error> {
         self.service.handle(
-            &mut self.connection,
+            &mut self.store.selfreg(),
             &mut self.registry,
             request,
             &context(at),
@@ -460,10 +448,11 @@ impl Fixture {
 #[test]
 fn enabled_by_default_and_disabled_does_not_create_protocol_data() {
     let mut fixture = Fixture::new();
-    assert!(crate::store::selfreg::enabled(&mut fixture.connection).expect("default"));
+    assert!(fixture.store.selfreg().enabled().expect("default"));
     fixture
-        .connection
-        .batch_execute("INSERT INTO settings(key,value) VALUES('selfreg.enabled','false');")
+        .store
+        .selfreg()
+        .test_execute("INSERT INTO settings(key,value) VALUES('selfreg.enabled','false');")
         .expect("disable");
     let request = fixture.request(ctdp::UserAction::CreateChain(chain(1)));
     let before = fixture.service.snapshot().expect("snapshot");
@@ -477,7 +466,7 @@ fn enabled_by_default_and_disabled_does_not_create_protocol_data() {
         "protocol_requests",
         "external_sources",
     ] {
-        assert_eq!(count(&mut fixture.connection, table), 0);
+        assert_eq!(count(&mut fixture.store, table), 0);
     }
     assert!(Arc::ptr_eq(
         &before,
@@ -486,8 +475,9 @@ fn enabled_by_default_and_disabled_does_not_create_protocol_data() {
     fixture.enable();
     fixture.handle(request.clone(), 1).expect("enabled");
     fixture
-        .connection
-        .batch_execute("UPDATE settings SET value='false' WHERE key='selfreg.enabled';")
+        .store
+        .selfreg()
+        .test_execute("UPDATE settings SET value='false' WHERE key='selfreg.enabled';")
         .expect("disable");
     assert!(matches!(fixture.handle(request, 2), Err(Error::Disabled)));
 }
@@ -519,8 +509,8 @@ fn retry_returns_original_receipt_without_publication_and_different_content_conf
         fixture.handle(changed, 1000),
         Err(Error::RequestConflict)
     ));
-    assert_eq!(count(&mut fixture.connection, "protocol_events"), 1);
-    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 1);
+    assert_eq!(count(&mut fixture.store, "protocol_events"), 1);
+    assert_eq!(count(&mut fixture.store, "protocol_requests"), 1);
 }
 
 #[test]
@@ -544,14 +534,14 @@ fn version_conflict_and_invalid_command_leave_cache_and_database_unchanged() {
         &before,
         &fixture.service.snapshot().expect("unchanged")
     ));
-    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 1);
+    assert_eq!(count(&mut fixture.store, "protocol_requests"), 1);
 }
 
 #[test]
 fn transaction_failure_rolls_back_objects_events_requests_and_cache() {
     let mut fixture = Fixture::new();
     fixture.enable();
-    fixture.connection.batch_execute("CREATE TRIGGER reject_event BEFORE INSERT ON protocol_events BEGIN SELECT RAISE(ABORT,'injected event failure'); END;").expect("trigger");
+    fixture.store.selfreg().test_execute("CREATE TRIGGER reject_event BEFORE INSERT ON protocol_events BEGIN SELECT RAISE(ABORT,'injected event failure'); END;").expect("trigger");
     let before = fixture.service.snapshot().expect("snapshot");
     let request = fixture.request(ctdp::UserAction::CreateChain(chain(1)));
     assert!(matches!(
@@ -559,15 +549,16 @@ fn transaction_failure_rolls_back_objects_events_requests_and_cache() {
         Err(Error::Storage { .. })
     ));
     for table in ["protocol_objects", "protocol_events", "protocol_requests"] {
-        assert_eq!(count(&mut fixture.connection, table), 0);
+        assert_eq!(count(&mut fixture.store, table), 0);
     }
     assert!(Arc::ptr_eq(
         &before,
         &fixture.service.snapshot().expect("unchanged")
     ));
     fixture
-        .connection
-        .batch_execute("DROP TRIGGER reject_event;")
+        .store
+        .selfreg()
+        .test_execute("DROP TRIGGER reject_event;")
         .expect("remove trigger");
     fixture
         .handle(request, 2)
@@ -599,7 +590,7 @@ fn precedent_text_limit_applies_to_text_and_machine_writes() {
         }
         let before = fixture.service.snapshot().expect("before");
         let tables = ["protocol_events", "protocol_requests", "rule_set_versions"];
-        let counts = tables.map(|table| count(&mut fixture.connection, table));
+        let counts = tables.map(|table| count(&mut fixture.store, table));
         let error = fixture
             .handle(request.clone(), 4)
             .expect_err("overlong text");
@@ -608,10 +599,7 @@ fn precedent_text_limit_applies_to_text_and_machine_writes() {
             quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::BadRequest)
         );
         assert_eq!(before, fixture.service.snapshot().expect("unchanged"));
-        assert_eq!(
-            counts,
-            tables.map(|table| count(&mut fixture.connection, table))
-        );
+        assert_eq!(counts, tables.map(|table| count(&mut fixture.store, table)));
         let command = match &mut request.command {
             Command::Ctdp(ctdp::Command::User(command))
             | Command::AllowWithRule { command, .. } => command,
@@ -635,7 +623,7 @@ fn precedent_text_limit_applies_to_text_and_machine_writes() {
         );
         fixture
             .service
-            .rebuild(&mut fixture.connection)
+            .rebuild(&mut fixture.store.selfreg())
             .expect("rebuild");
         assert_eq!(after, fixture.service.snapshot().expect("rebuilt"));
     }
@@ -790,31 +778,26 @@ fn machine_precedent_and_judgment_commit_and_rollback_together() {
     let before = fixture.service.snapshot().expect("snapshot");
     let snapshots = fixture.registry.snapshots();
     let rules_before = snapshots.load();
-    let versions = count(&mut fixture.connection, "rule_set_versions");
-    let events = count(&mut fixture.connection, "protocol_events");
-    let requests = count(&mut fixture.connection, "protocol_requests");
-    fixture.connection.batch_execute("CREATE TRIGGER reject_receipt BEFORE UPDATE OF receipt ON protocol_requests BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END;").expect("trigger");
+    let versions = count(&mut fixture.store, "rule_set_versions");
+    let events = count(&mut fixture.store, "protocol_events");
+    let requests = count(&mut fixture.store, "protocol_requests");
+    fixture.store.selfreg().test_execute("CREATE TRIGGER reject_receipt BEFORE UPDATE OF receipt ON protocol_requests BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END;").expect("trigger");
     assert!(matches!(
         fixture.handle(request.clone(), 4),
         Err(Error::Storage { .. })
     ));
-    assert_eq!(
-        count(&mut fixture.connection, "rule_set_versions"),
-        versions
-    );
-    assert_eq!(count(&mut fixture.connection, "protocol_events"), events);
-    assert_eq!(
-        count(&mut fixture.connection, "protocol_requests"),
-        requests
-    );
+    assert_eq!(count(&mut fixture.store, "rule_set_versions"), versions);
+    assert_eq!(count(&mut fixture.store, "protocol_events"), events);
+    assert_eq!(count(&mut fixture.store, "protocol_requests"), requests);
     assert!(Arc::ptr_eq(
         &before,
         &fixture.service.snapshot().expect("unchanged")
     ));
     assert!(Arc::ptr_eq(&rules_before, &snapshots.load()));
     fixture
-        .connection
-        .batch_execute("DROP TRIGGER reject_receipt;")
+        .store
+        .selfreg()
+        .test_execute("DROP TRIGGER reject_receipt;")
         .expect("remove trigger");
     let outcome = fixture.handle(request.clone(), 5).expect("commit allow");
     assert!(
@@ -826,10 +809,7 @@ fn machine_precedent_and_judgment_commit_and_rollback_together() {
             .event
             .is_some()
     );
-    assert_eq!(
-        count(&mut fixture.connection, "rule_set_versions"),
-        versions + 1
-    );
+    assert_eq!(count(&mut fixture.store, "rule_set_versions"), versions + 1);
     let after = fixture.service.snapshot().expect("snapshot");
     let precedents = after.ctdp.precedents(&object(1)).expect("precedents");
     let reference = precedents[0]
@@ -849,7 +829,7 @@ fn machine_precedent_and_judgment_commit_and_rollback_together() {
     assert!(retry.publication.is_none());
     fixture
         .service
-        .rebuild(&mut fixture.connection)
+        .rebuild(&mut fixture.store.selfreg())
         .expect("rebuild");
     assert_eq!(after, fixture.service.snapshot().expect("rebuilt"));
 }
@@ -874,7 +854,7 @@ fn forged_machine_reference_cannot_bypass_rule_transaction() {
         fixture.handle(request, 4),
         Err(Error::MachineCondition)
     ));
-    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 3);
+    assert_eq!(count(&mut fixture.store, "protocol_requests"), 3);
 }
 
 #[test]
@@ -893,19 +873,19 @@ fn rebuild_matches_incremental_state_across_objects_and_definition_revisions() {
     fixture.send(ctdp::UserAction::ArchiveReservation(object(3)), 7);
     fixture.send(ctdp::UserAction::ArchiveChain(object(2)), 8);
     let snapshot = fixture.service.snapshot().expect("snapshot");
-    let rows = storage::load_events(&mut fixture.connection).expect("events");
+    let rows = &mut fixture.store.selfreg().load_events().expect("events");
     assert!(
         rows.windows(2)
             .all(|pair| (pair[0].object_id, pair[0].id) < (pair[1].object_id, pair[1].id))
     );
     fixture
         .service
-        .rebuild(&mut fixture.connection)
+        .rebuild(&mut fixture.store.selfreg())
         .expect("rebuild");
     assert_eq!(snapshot, fixture.service.snapshot().expect("rebuilt"));
     assert_eq!(
         snapshot,
-        Selfreg::load(&mut fixture.connection)
+        Selfreg::load(&mut fixture.store.selfreg())
             .expect("restart")
             .snapshot()
             .expect("restart snapshot")
@@ -923,11 +903,12 @@ fn unknown_payload_version_invalidates_rebuild_and_blocks_further_writes() {
     fixture.enable();
     fixture.send(ctdp::UserAction::CreateChain(chain(1)), 1);
     fixture
-        .connection
-        .batch_execute("UPDATE protocol_events SET payload=json_set(payload,'$.version',2);")
+        .store
+        .selfreg()
+        .test_execute("UPDATE protocol_events SET payload=json_set(payload,'$.version',2);")
         .expect("future payload");
     assert!(matches!(
-        fixture.service.rebuild(&mut fixture.connection),
+        fixture.service.rebuild(&mut fixture.store.selfreg()),
         Err(Error::Storage {
             source: storage::Error::UnsupportedVersion { version: 2 }
         })
@@ -1006,7 +987,7 @@ fn rsip_events_and_backdated_settlement_replay_with_global_event_order() {
     fixture
         .service
         .handle(
-            &mut fixture.connection,
+            &mut fixture.store.selfreg(),
             &mut fixture.registry,
             request,
             &tomorrow,
@@ -1016,7 +997,7 @@ fn rsip_events_and_backdated_settlement_replay_with_global_event_order() {
     assert_eq!(before.rsip.internalized_days(&object(7)).expect("days"), 1);
     fixture
         .service
-        .rebuild(&mut fixture.connection)
+        .rebuild(&mut fixture.store.selfreg())
         .expect("rebuild");
     assert_eq!(before, fixture.service.snapshot().expect("rebuilt"));
 }
@@ -1025,7 +1006,7 @@ fn rsip_events_and_backdated_settlement_replay_with_global_event_order() {
 fn stale_service_cannot_overwrite_committed_events() {
     let mut fixture = Fixture::new();
     fixture.enable();
-    let mut stale = Selfreg::load(&mut fixture.connection).expect("second service");
+    let mut stale = Selfreg::load(&mut fixture.store.selfreg()).expect("second service");
     fixture.send(ctdp::UserAction::CreateChain(chain(1)), 1);
     let request = Request {
         uuid: uuid(901),
@@ -1037,14 +1018,14 @@ fn stale_service_cannot_overwrite_committed_events() {
     };
     assert!(matches!(
         stale.handle(
-            &mut fixture.connection,
+            &mut fixture.store.selfreg(),
             &mut fixture.registry,
             request,
             &context(2)
         ),
         Err(Error::VersionConflict { .. })
     ));
-    assert_eq!(count(&mut fixture.connection, "protocol_objects"), 1);
+    assert_eq!(count(&mut fixture.store, "protocol_objects"), 1);
 }
 
 #[test]
@@ -1056,23 +1037,19 @@ fn commit_failure_discards_protocol_and_rule_publication() {
     let before = fixture.service.snapshot().expect("snapshot");
     let snapshots = fixture.registry.snapshots();
     let rules_before = snapshots.load();
-    let versions = count(&mut fixture.connection, "rule_set_versions");
-    let events = count(&mut fixture.connection, "protocol_events");
-    let requests = count(&mut fixture.connection, "protocol_requests");
-    fixture.connection.batch_execute("CREATE TRIGGER invalid_request_source AFTER UPDATE OF receipt ON protocol_requests BEGIN UPDATE protocol_requests SET external_source_id=999 WHERE uuid=NEW.uuid; END; PRAGMA defer_foreign_keys=ON;").expect("deferred failure");
+    let versions = count(&mut fixture.store, "rule_set_versions");
+    let events = count(&mut fixture.store, "protocol_events");
+    let requests = count(&mut fixture.store, "protocol_requests");
+    fixture.store.selfreg().test_execute("CREATE TRIGGER invalid_request_source AFTER UPDATE OF receipt ON protocol_requests BEGIN UPDATE protocol_requests SET external_source_id=999 WHERE uuid=NEW.uuid; END; PRAGMA defer_foreign_keys=ON;").expect("deferred failure");
     assert!(matches!(
         fixture.handle(request, 4),
-        Err(Error::Database { .. })
+        Err(Error::Storage {
+            source: storage::Error::Database { .. }
+        })
     ));
-    assert_eq!(
-        count(&mut fixture.connection, "rule_set_versions"),
-        versions
-    );
-    assert_eq!(count(&mut fixture.connection, "protocol_events"), events);
-    assert_eq!(
-        count(&mut fixture.connection, "protocol_requests"),
-        requests
-    );
+    assert_eq!(count(&mut fixture.store, "rule_set_versions"), versions);
+    assert_eq!(count(&mut fixture.store, "protocol_events"), events);
+    assert_eq!(count(&mut fixture.store, "protocol_requests"), requests);
     assert!(Arc::ptr_eq(
         &before,
         &fixture.service.snapshot().expect("unchanged")
@@ -1087,20 +1064,20 @@ fn nested_transaction_cannot_publish_before_outer_commit() {
     let request = fixture.request(ctdp::UserAction::CreateChain(chain(1)));
     let before = fixture.service.snapshot().expect("snapshot");
     fixture
-        .connection
-        .transaction::<_, diesel::result::Error, _>(|connection| {
+        .store
+        .selfreg()
+        .test_transaction(|connection| {
             assert!(matches!(
                 fixture
                     .service
                     .handle(connection, &mut fixture.registry, request, &context(1)),
-                Err(Error::Database {
-                    source: diesel::result::Error::AlreadyInTransaction
+                Err(Error::Storage {
+                    source: storage::Error::Database { .. }
                 })
             ));
-            Ok(())
         })
         .expect("outer transaction");
-    assert_eq!(count(&mut fixture.connection, "protocol_objects"), 0);
+    assert_eq!(count(&mut fixture.store, "protocol_objects"), 0);
     assert!(Arc::ptr_eq(
         &before,
         &fixture.service.snapshot().expect("unchanged")
@@ -1136,8 +1113,8 @@ fn object_uuid_cannot_be_reused_by_another_protocol() {
             source: storage::Error::InvalidRecord
         })
     ));
-    assert_eq!(count(&mut fixture.connection, "protocol_objects"), 1);
-    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 1);
+    assert_eq!(count(&mut fixture.store, "protocol_objects"), 1);
+    assert_eq!(count(&mut fixture.store, "protocol_requests"), 1);
     assert!(Arc::ptr_eq(
         &before,
         &fixture.service.snapshot().expect("unchanged")
@@ -1275,8 +1252,8 @@ fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
     };
     let invalid = Selfreg::wire_request(WriteRequest::Save(request.clone())).expect("wire");
     assert!(fixture.handle(invalid, 1).is_err());
-    assert_eq!(count(&mut fixture.connection, "protocol_events"), 0);
-    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 0);
+    assert_eq!(count(&mut fixture.store, "protocol_events"), 0);
+    assert_eq!(count(&mut fixture.store, "protocol_requests"), 0);
     assert!(
         fixture
             .service
@@ -1300,11 +1277,11 @@ fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
     let receipt = fixture.handle(request.clone(), 2).expect("save").receipt;
     assert_eq!(receipt.event_ids.len(), 2);
     assert_eq!(fixture.handle(request, 3).expect("retry").receipt, receipt);
-    assert_eq!(count(&mut fixture.connection, "protocol_events"), 2);
-    assert_eq!(count(&mut fixture.connection, "protocol_requests"), 1);
+    assert_eq!(count(&mut fixture.store, "protocol_events"), 2);
+    assert_eq!(count(&mut fixture.store, "protocol_requests"), 1);
     fixture
         .service
-        .rebuild(&mut fixture.connection)
+        .rebuild(&mut fixture.store.selfreg())
         .expect("replay");
     let state = fixture.service.snapshot().expect("state");
     assert_eq!(state.ctdp.chains().len(), 1);

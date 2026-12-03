@@ -198,8 +198,8 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
     let mut registry =
         external::Registry::new(external::PlatformSecrets::default()).expect("registry");
     let create:wire::selfreg::SignalSourcesCreateRequest=serde_json::from_value(json!({"request_uuid":UUID,"expected_version":0,"name":"CLI","scopes":{"kinds":["start"],"objects":[OBJECT]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
-    let outcome = store
-        .with_selfreg_writer(|conn| registry.create(conn, &create, 1000))
+    let outcome = registry
+        .create(&mut store.selfreg(), &create, 1000)
         .expect("source");
     let mut command = parse("start", &["--chain", OBJECT]);
     command.source = outcome.receipt.source_id;
@@ -216,17 +216,12 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
         utc_ms: 1000,
         mono: MonoInstant::from_millis(1000),
     };
-    store
-        .with_selfreg_writer(|conn| registry.verify(conn, wire::Op::SignalStart, &envelope, now))
+    registry
+        .verify(&mut store.selfreg(), wire::Op::SignalStart, &envelope, now)
         .expect("E1 accepts CLI signature");
     envelope.body.push(' ');
     assert!(matches!(
-        store.with_selfreg_writer(|conn| registry.verify(
-            conn,
-            wire::Op::SignalStart,
-            &envelope,
-            now
-        )),
+        registry.verify(&mut store.selfreg(), wire::Op::SignalStart, &envelope, now),
         Err(external::Error::Rejected)
     ));
 }

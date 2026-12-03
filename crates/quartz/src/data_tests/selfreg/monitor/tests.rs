@@ -1,6 +1,5 @@
 use super::*;
 use crate::core::app::selfreg::{CaptureBarrier, CaptureFactKind};
-use crate::store::selfreg as storage;
 use quartz_domain::{
     capture::{AvailabilityReason, MonoInstant, RunId, StopReason, Timestamp, UtcInstant},
     selfreg::{
@@ -42,10 +41,7 @@ fn running_fixture(
         .expect("enable");
     let mut registry = crate::rules::registry::RegistryShell::open(&mut fixture.store, at(0).utc)
         .expect("registry");
-    let mut service = fixture
-        .store
-        .with_selfreg_writer(Selfreg::load)
-        .expect("service");
+    let mut service = Selfreg::load(&mut fixture.store.selfreg()).expect("service");
     let definition = ctdp::ChainDefinition {
         version: 1,
         id: object(1),
@@ -76,11 +72,13 @@ fn running_fixture(
                 action,
             })),
         };
-        fixture
-            .store
-            .with_selfreg_writer(|connection| {
-                service.handle(connection, &mut registry, command, &context(0))
-            })
+        service
+            .handle(
+                &mut fixture.store.selfreg(),
+                &mut registry,
+                command,
+                &context(0),
+            )
             .expect("start task");
     }
     (fixture, registry, service)
@@ -119,20 +117,17 @@ fn plan_builder_ignores_off_computer_and_awaiting_judgment_tasks() {
             request_uuid: request(12),
             evidence: quartz_domain::selfreg::signal::Evidence::None,
         };
-        fixture
-            .store
-            .with_selfreg_writer(|connection| {
-                service.handle(
-                    connection,
-                    &mut registry,
-                    Request {
-                        uuid: request(12),
-                        expected_version: snapshot.last_event_id,
-                        command: Command::Ctdp(ctdp::Command::Signal(report)),
-                    },
-                    &context(1),
-                )
-            })
+        service
+            .handle(
+                &mut fixture.store.selfreg(),
+                &mut registry,
+                Request {
+                    uuid: request(12),
+                    expected_version: snapshot.last_event_id,
+                    command: Command::Ctdp(ctdp::Command::Signal(report)),
+                },
+                &context(1),
+            )
             .expect("report");
         assert!(
             !Plan::build(
@@ -185,12 +180,8 @@ fn availability_evidence_survives_close_and_is_stored_as_fact_ids() {
     assert!(
         fixture
             .store
-            .with_selfreg_writer(|connection| storage::availability_evidence(
-                connection,
-                RunId::new(99),
-                ids.0,
-                ids.1
-            ))
+            .selfreg()
+            .availability_evidence(RunId::new(99), ids.0, ids.1)
             .expect("wrong run")
             .is_none()
     );
@@ -211,20 +202,17 @@ fn availability_evidence_survives_close_and_is_stored_as_fact_ids() {
         },
         expected_version: 2,
     };
-    fixture
-        .store
-        .with_selfreg_writer(|connection| {
-            service.handle(
-                connection,
-                &mut registry,
-                Request {
-                    uuid: request(20),
-                    expected_version: 2,
-                    command: Command::Monitor(Box::new(candidate)),
-                },
-                &context(2),
-            )
-        })
+    service
+        .handle(
+            &mut fixture.store.selfreg(),
+            &mut registry,
+            Request {
+                uuid: request(20),
+                expected_version: 2,
+                command: Command::Monitor(Box::new(candidate)),
+            },
+            &context(2),
+        )
         .expect("monitor report");
     let snapshot = service.snapshot().expect("reported");
     let evidence = &snapshot.ctdp.pending(&object(1)).expect("pending")[0].evidence;
