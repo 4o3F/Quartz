@@ -31,7 +31,7 @@
 - 隐私策略框架、字段动作、`builtin.browser_private`、`builtin.credential_ui`、`builtin.password_manager` 与用户规则求值（06）。M1 验证用户在用的 Edge、Chrome、Firefox 无痕模式与语言样本；标题无法识别的浏览器记为已知缺口，M5 起以扩展关联为准（06 第 3.4 节）。规则集基础设施在 M1 完成：`quartz-rules/1` 解析与校验、规则集树解析（rule / override / disable、冲突检测）、版本存储、生效规则哈希、内置规则集 `builtin.privacy` 及其升级流程（03 第 8.5 节）。用户隐私规则先通过规则文件编辑，`quartz rules check` 在 M1 提供；界面在 M4 提供。
 - `quartz dump --date <YYYY-MM-DD> [--format text|json]`：M1 经数据目录直接只读打开生产数据库，不取得核心实例锁，在一个 WAL 快照中读取本地日历日相交的运行、时钟段、前台与无前台事实、可用状态、采集缺口及限时策略。默认文本每行一条，按开始 UTC 毫秒、类型和主键排序，包含本地起止时间、UTC 毫秒、时长、结束原因及已存储字段；开放行显示 `open (confirmed …)`。字符串使用 JSON 转义；`--format json` 每行一个对象，字段包含 `kind`、`id`、`start_utc_ms`、`end_utc_ms`、`confirmed_utc_ms`、`duration_ms`、`end_reason` 和相应事实字段，以及 `start_local`、`end_local`、`confirmed_local`。端点保留完整存储范围，标题仅在数据库有对应文本时出现。
 - 规则匹配的文本比较（NFC、NFKC 与大小写折叠、IDN 转换）及多语言测试用例（10 第 4.1、7 节）；内置识别规则按语言列出变体，验证 zh-CN 与 en 浏览器样本（10 第 4.2 节）。
-- `quartz gen-data --db <新文件> [--profile light|typical|heavy] [--seed N] [--days N]`：默认一年，复现 03 第 4.6 节的三档前台与标题参数，包含高频标题和长标题。网页行待采集写入器支持后生成，当前输出跳过说明及目标切片数。`quartz bench-query --db <模拟库> [--runs N]`：默认每种范围 100 次，M1 先跑前台、可用状态和缺口的事实范围读取。
+- `quartz-dev gen-data --db <新文件> [--profile light|typical|heavy] [--seed N] [--days N]`：默认一年，复现 03 第 4.6 节的三档前台与标题参数，包含高频标题和长标题。网页行待采集写入器支持后生成，当前输出跳过说明及目标切片数。`quartz-dev bench-query --db <模拟库> [--runs N]`：默认每种范围 100 次，M1 先跑前台、可用状态和缺口的事实范围读取。
 - capture_gaps、deletion_barriers、统一确认点与数据库写入故障处理。
 
 **验收**
@@ -51,9 +51,9 @@
 - `query.day`、`query.timeline`、`query.pending_away`、`query.facts`、`core.status`、订阅 `state`。
 - 最小查询管线：裁剪、保留空闲掩码、可用状态、规则分类与人工覆盖语义，暂不做文档提取。交付默认分类与基于已有事实字段的预置规则。
 - 标注存储、UUID 去重、同类重叠覆盖裁剪、dismissed_away；供托盘快速标注使用。 M2-D2 提供创建、最终值更新、删除及其原子事务、字段校验和日版本更新；四种覆盖类型裁剪同类旧标注，note 保留重叠。M2-D3 在同一只读快照内读取标注，按边界切片应用分类覆盖、有效活动覆盖与离线活动，接入日指标、小时堆叠、时间轴和版本化 `query.pending_away`。托盘入口在 M2-E 实现。
-- 数据库写连接与只读快照连接、版本化分页；bench-query 接入最小查询管线。
+- 数据库写连接与只读快照连接、版本化分页；`quartz-dev bench-query` 接入最小查询管线。
 - 托盘：通过 `quartz-i18n` 本地化（zh-CN、en），语言设置切换后立即生效；提示文字、摘要菜单、暂停、保持计时、隐私模式、空闲结束后的快速标注。
-- 生产数据的命令行查询默认通过管道；`quartz dump --offline` 显式直接只读打开数据库，供核心停止或挂起时导出；gen-data 与 bench-query 保持独立模拟库的离线测试入口。
+- 生产数据的命令行查询默认通过管道；`quartz dump --offline` 显式直接只读打开数据库，供核心停止或挂起时导出；`quartz-dev gen-data` 与 `quartz-dev bench-query` 保持独立模拟库的离线测试入口。
 
 **验收**
 
@@ -126,7 +126,7 @@
 
 - 本周页、设置页其余部分。
 - 自启、保留期清理、按范围删除、压缩数据库、备份。
-- 完善 M1 的 `gen-data` 与 `bench-query` 工具；依赖审计（确认没有网络请求代码）。
+- 完善 M1 的 `quartz-dev gen-data` 与 `quartz-dev bench-query` 工具；依赖审计（确认没有网络请求代码）。
 - 安装说明：解压即用，在设置里启用自启和浏览器扩展。
 
 **验收**

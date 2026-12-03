@@ -1,5 +1,7 @@
 # 资源测量
 
+当前开发工具的构建命令为 `cargo.exe build -p quartz-dev --release --locked --target-dir target/windows`；生成数据使用 `quartz-dev gen-data`，查询基准使用 `quartz-dev bench-query`。以下历史记录保留当时的程序名称与命令。
+
 ## 2026-11-16 M0-B2：无系统标题栏的空白 GPUI 窗口与独立 UI 进程
 
 构建基于 `55dfa4f1fa218cad5e97787394900e0d7b659163`（HEAD）加 `uncommitted M0-B2 working tree`。使用 Rust 1.100.0、`gpui-kit = "=0.10.0"`，关闭默认功能，启用 `component` 与 `assets`，通过 `icon_assets!` 仅嵌入最小化、最大化、还原和关闭四个图标；使用仓库的 release 配置和静态 C 运行库。没有引入 spike 的 WARP 补丁。

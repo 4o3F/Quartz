@@ -17,6 +17,13 @@ export const dependencyWhitelist: Readonly<Record<string, readonly string[]>> =
     "quartz-protocol": ["quartz-types"],
     "quartz-pipe": ["quartz-protocol"],
     "quartz-host": ["quartz-pipe", "quartz-protocol"],
+    "quartz-dev": [
+      "quartz-core",
+      "quartz-data",
+      "quartz-domain",
+      "quartz-protocol",
+      "quartz-types",
+    ],
     "quartz-data": ["quartz-domain", "quartz-protocol"],
     "quartz-core": [
       "quartz-data",
@@ -71,6 +78,23 @@ export function dependencyViolations(metadata: CargoMetadata): string[] {
     }
     for (const dependency of pkg.dependencies) {
       if (!dependency.name.startsWith("quartz")) continue;
+      if (
+        dependency.name === "quartz-data" &&
+        dependency.features.includes("simulation") &&
+        pkg.name !== "quartz-dev" && dependency.kind !== "dev"
+      ) {
+        violations.push(
+          `${pkg.name}: simulation feature is only allowed for quartz-dev or dev dependencies`,
+        );
+      }
+      if (dependency.name === "quartz-dev") {
+        violations.push(
+          `${pkg.name}: forbidden ${
+            dependency.kind ?? "normal"
+          } dependency on quartz-dev`,
+        );
+        continue;
+      }
       // Self dev-dependencies enable features for tests and examples (quartz-ui).
       if (dependency.kind === "dev" && dependency.name === pkg.name) continue;
       if (!allowed.includes(dependency.name)) {

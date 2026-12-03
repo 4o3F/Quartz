@@ -62,11 +62,11 @@
 - `EmptyWorkingSet` 不作为优化手段，也不在验收时调用。
 - 模块检查：测量任务通过 `EnumProcessModulesEx` 列出核心与界面加载的模块，检查核心没有 `nv*.dll`。
 - 唤醒和线程活动：用 WPR 的 CPU 和 Generic Events profile 录制 10 分钟空闲，在 WPA 里看各线程的唤醒次数和原因。
-- 模拟数据：`quartz gen-data --db <新文件> [--profile light|typical|heavy] [--seed N] [--days N]` 生成固定种子的模拟库，参数见 03 第 4.6 节。浏览器前台包含关联网页行，按档位和周末比例生成，网页起止点限制在所属前台事实内；输出实际网页行数。
-- 查询负载：`quartz bench-query --db <模拟库> [--runs N]` 默认在计时前准备两份相同事实的独立副本，安装内置规则并将模拟应用映射为 `code.exe`、`windowsterminal.exe`、`vlc.exe`、`msedge.exe`。`without_website_rules` 使用应用分类，`with_website_rules` 额外安装固定网站分类规则；输出负载标签、实际网页行数和是否存在网页数据，网站规则对比拒绝空网页负载。副本准备、应用映射和规则安装不计入查询耗时。`--input prepared` 只读复用已准备的模拟库，供版本间比较。
+- 模拟数据：`quartz-dev gen-data --db <新文件> [--profile light|typical|heavy] [--seed N] [--days N]` 生成固定种子的模拟库，参数见 03 第 4.6 节。浏览器前台包含关联网页行，按档位和周末比例生成，网页起止点限制在所属前台事实内；输出实际网页行数。
+- 查询负载：`quartz-dev bench-query --db <模拟库> [--runs N]` 默认在计时前准备两份相同事实的独立副本，安装内置规则并将模拟应用映射为 `code.exe`、`windowsterminal.exe`、`vlc.exe`、`msedge.exe`。`without_website_rules` 使用应用分类，`with_website_rules` 额外安装固定网站分类规则；输出负载标签、实际网页行数和是否存在网页数据，网站规则对比拒绝空网页负载。副本准备、应用映射和规则安装不计入查询耗时。`--input prepared` 只读复用已准备的模拟库，供版本间比较。
 - 查询计时：默认每种请求 100 次，包含首次读取，输出按排序后第 `ceil(次数 × 百分位)` 个样本计算的 P50、P95 与最大耗时。原始事实读取覆盖 1、7、365 天的前台、可用状态和缺口；`--scope pipeline` 测量 `query.day`、应用细节的日与七日时间轴、待确认离开及七次日查询折叠对照 `pipeline.week.fold`，时间轴采用 60,000 毫秒/像素。`--scope range` 测量 7 日与 365 日的日桶、周桶，分别请求 `[category]` 和 `[category, app, document]`；计时包含完整范围的逐日读取、切片、分类、聚合和响应编码。逻辑日沿用当前系统时区与 `day.start_offset_min`，每次查询使用一致只读快照。各负载分别输出 `read`、`classification`、`slice`、`aggregate_merge`、`paging_encode` 阶段耗时。
 - 查询内存：每组负载在首次查询前采样 `PrivateUsage` 作为空闲基线，查询前后使用 `GetProcessMemoryInfo` 输出采样峰值与增量。范围查询另用一次不计时查询，在有界步骤后采样峰值；外部同时采样进程 PrivateUsage，以场景内最大增量验收。其他平台输出 `not_measured`。
-- Windows 范围基准：release 测试 `bench_query::tests::range_benchmark_from_simulation` 使用同一测量函数，`QUARTZ_RANGE_BENCH_DB` 指向模拟库，`QUARTZ_RANGE_BENCH_SCENARIO` 选择单个场景，`QUARTZ_RANGE_BENCH_WORKLOAD` 选择 `without_website_rules` 或 `with_website_rules`（默认后者），`QUARTZ_RANGE_BENCH_RUNS` 指定正整数样本数（默认七日 100 次、年度 10 次）。每个场景、每组负载、每轮启动新测试进程并固定逻辑处理器 0，共 3 轮，记录各轮 P95 及其中位数。历史 typical 档 30 日实测结果见 [2026-11-18 测量记录](../measurements.md)。
+- Windows 范围基准：quartz-dev 的 release 测试 `bench_query::tests::range_benchmark_from_simulation` 使用同一测量函数，`QUARTZ_RANGE_BENCH_DB` 指向模拟库，`QUARTZ_RANGE_BENCH_SCENARIO` 选择单个场景，`QUARTZ_RANGE_BENCH_WORKLOAD` 选择 `without_website_rules` 或 `with_website_rules`（默认后者），`QUARTZ_RANGE_BENCH_RUNS` 指定正整数样本数（默认七日 100 次、年度 10 次）。每个场景、每组负载、每轮启动新测试进程并固定逻辑处理器 0，共 3 轮，记录各轮 P95 及其中位数。历史 typical 档 30 日实测结果见 [2026-11-18 测量记录](../measurements.md)。
 
 网页读取统一由 `needs_web_rows` 决定：规则依赖 `web.domain` 或结果需要展示网站时才读取；规则预览合并修改前后的字段依赖，自律检查还纳入策略条件。网站排行、非分类细节时间轴、片段详情和按网站分组的未分类队列需要网页数据；范围汇总与按应用、按文档分组的未分类查询在没有域名分类依赖时跳过网页读取。多日汇总按逻辑日释放网页数据与当日分类缓存，网站展示直接使用公共切片，不再逐片段重扫网页列表。
 

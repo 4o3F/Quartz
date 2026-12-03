@@ -39,7 +39,6 @@ quartz-host.exe（console 子系统，M5，由浏览器启动，不链接 GPUI�
 | `dump --date <日> [--format text\|json] [--offline]` | 命令行 | 默认经管道走 `query.facts` 先写临时文件再输出；核心停止时可用 `--offline` 只读直出 |
 | `status` | 命令行 | 经管道查询 `core.status` |
 | `settings get \| set ...` | 命令行 | 经管道读写语言、区域、常驻与预热设置 |
-| `gen-data` / `bench-query` | 命令行 | 在独立模拟库生成数据与运行查询基准（不触碰生产库） |
 | `restore-backup <文件> [--yes]` | 命令行 | 核心停止后用迁移备份原子替换生产库（无 `--yes` 仅提示并失败退出） |
 | `rules check <文件>...` | 命令行 | 离线校验规则文件及与已安装规则集组成的树（预览与导入在 UI 完成） |
 | 参数解析失败 | 报错退出 | 退出码 2，不进入核心，防止异常参数误拉起第二个核心 |
@@ -47,6 +46,8 @@ quartz-host.exe（console 子系统，M5，由浏览器启动，不链接 GPUI�
 **为什么界面必须使用显式 `ui` 子命令**：核心重启或崩溃恢复期间数据目录锁会短暂空出，不能靠“锁是否被占”推断应启动核心还是界面；显式子命令让进程角色仅由调用意图决定，并自然区分普通打开、预热与错误窗口。
 
 **控制台与早期诊断**：`quartz.exe` 为 `windows` 子系统，默认无控制台；仅在帮助/版本/参数错误及用户命令行子命令时调用 `AttachConsole(ATTACH_PARENT_PROCESS)`，核心和界面均不附加。日志初始化前的启动失败同时写入 stderr 与带 64 KiB 上限的 `logs/bootstrap.log`。`quartz-host.exe` 为独立 `console` 子系统入口，不链接 GPUI。
+
+`quartz-dev.exe` 是仅供开发使用的命令行程序，提供 `quartz-dev gen-data` 和 `quartz-dev bench-query`，在独立模拟库生成数据与测量查询，不随发布包交付。
 
 ## 3. 单实例
 
@@ -86,6 +87,7 @@ quartz-host.exe（console 子系统，M5，由浏览器启动，不链接 GPUI�
 ```text
 crates/
 ├─ quartz          exe 入口；核心装配、平台层、存储、查询、托盘
+├─ quartz-dev      开发工具入口：模拟数据生成与查询基准
 ├─ quartz-host     独立 Native Messaging 主机（M5），不链接 GPUI
 ├─ quartz-domain   纯逻辑：计时状态机、区间运算、可用状态裁剪、规则匹配、提取、隐私求值；selfreg 模块为 M7 自控协议（多链、预约、国策树、信号与事件回放）
 ├─ quartz-protocol 消息类型、分帧编解码、版本与错误码

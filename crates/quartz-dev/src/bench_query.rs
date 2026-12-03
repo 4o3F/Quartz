@@ -18,7 +18,7 @@ use std::{
 fn read_first_weekday() -> Result<quartz_protocol::state::Weekday, ()> {
     #[cfg(windows)]
     {
-        crate::platform::windows::locale::UserLocale::read()
+        quartz_core::os::locale::UserLocale::read()
             .map(|locale| locale.first_day_of_week)
             .map_err(|_| ())
     }

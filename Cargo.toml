@@ -3,6 +3,7 @@ members = [
     "crates/quartz",
     "crates/quartz-core",
     "crates/quartz-data",
+    "crates/quartz-dev",
     "crates/quartz-host",
     "crates/quartz-domain",
     "crates/quartz-types",

@@ -3,8 +3,10 @@
 mod consistency;
 mod dump;
 mod read;
+#[cfg(any(test, feature = "simulation"))]
 mod simulation;
 
+#[cfg(any(test, feature = "simulation"))]
 pub use simulation::PrepareClassificationWorkloadError;
 
 use super::{

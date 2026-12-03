@@ -5054,7 +5054,6 @@ dependencies = [
  "quartz-ui",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "snafu",
  "strum",
  "tempfile",
@@ -5115,6 +5114,24 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "quartz-dev"
+version = "0.2.0"
+dependencies = [
+ "clap",
+ "jiff",
+ "quartz-core",
+ "quartz-data",
+ "quartz-domain",
+ "quartz-protocol",
+ "serde_json",
+ "sha2 0.11.3",
+ "snafu",
+ "tempfile",
+ "tracing",
+ "windows 0.101.0",
 ]
 
 [[package]]

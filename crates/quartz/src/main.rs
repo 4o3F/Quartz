@@ -5,14 +5,11 @@
 #[cfg(windows)]
 use crate::logging::DataDirectoryLogExt;
 
-mod bench_query;
 #[cfg(windows)]
 mod commands;
 mod dump;
-mod generate_data;
 mod platform;
 mod rules_check;
-mod simulation;
 #[cfg(test)]
 pub(crate) use quartz_core::app_icons;
 pub(crate) use quartz_core::logging;
@@ -22,7 +19,9 @@ pub(crate) use quartz_core::{core, ipc, persistence};
 pub(crate) use quartz_core::{
     instance_name, process_id, selfreg_external, tray_mark, tray_summary, tray_tooltip, ui_state,
 };
-pub(crate) use quartz_data::{data_directory, query, rules, store};
+#[cfg(test)]
+pub(crate) use quartz_data::rules;
+pub(crate) use quartz_data::{data_directory, query, store};
 
 #[cfg(test)]
 mod data_tests;
@@ -106,28 +105,6 @@ enum CliCommand {
     Settings {
         #[command(subcommand)]
         command: SettingsCommand,
-    },
-    /// Generate a year of data in an independent simulation database.
-    GenData {
-        #[arg(long)]
-        db: PathBuf,
-        #[arg(long, value_enum, default_value_t = generate_data::Profile::Typical)]
-        profile: generate_data::Profile,
-        #[arg(long, default_value_t = generate_data::DEFAULT_SEED)]
-        seed: u64,
-        #[arg(long, default_value_t = generate_data::DEFAULT_DAYS, value_parser = clap::value_parser!(u32).range(1..))]
-        days: u32,
-    },
-    /// Benchmark queries against a simulation database.
-    BenchQuery {
-        #[arg(long)]
-        db: PathBuf,
-        #[arg(long, default_value_t = bench_query::DEFAULT_RUNS, value_parser = clap::value_parser!(u32).range(1..))]
-        runs: u32,
-        #[arg(long, value_enum, default_value_t = bench_query::BenchQueryScope::All)]
-        scope: bench_query::BenchQueryScope,
-        #[arg(long, value_enum, default_value_t = bench_query::BenchQueryInput::Isolated)]
-        input: bench_query::BenchQueryInput,
     },
     /// Restore a database backup while the core is stopped.
     RestoreBackup {
@@ -306,14 +283,6 @@ enum DispatchCommandError {
     #[snafu(display("{source}"))]
     Dump { source: dump::DumpDayError },
     #[snafu(display("{source}"))]
-    Generate {
-        source: generate_data::GenerateDataError,
-    },
-    #[snafu(display("{source}"))]
-    Bench {
-        source: bench_query::BenchQueryError,
-    },
-    #[snafu(display("{source}"))]
     CheckRules {
         source: rules_check::CheckRulesError,
     },
@@ -367,24 +336,6 @@ impl CliCommand {
                     .run(source)
                     .context(DumpSnafu)
             }
-            Self::GenData {
-                db,
-                profile,
-                seed,
-                days,
-            } => generate_data::GenerateData::new(&db, profile, seed, days)
-                .run()
-                .context(GenerateSnafu),
-            Self::BenchQuery {
-                db,
-                runs,
-                scope,
-                input,
-            } => bench_query::BenchQuery::new(&db, runs)
-                .with_scope(scope)
-                .with_input(input)
-                .run()
-                .context(BenchSnafu),
             Self::Rules(RulesCommand::Check { files }) => {
                 rules_check::CheckRulesCommand::new(&files)
                     .run()
@@ -678,48 +629,6 @@ mod tests {
                 },
             ),
             (
-                vec![
-                    "gen-data",
-                    "--db",
-                    "simulation.db",
-                    "--profile",
-                    "heavy",
-                    "--seed",
-                    "0",
-                    "--days",
-                    "3",
-                ],
-                Args {
-                    autostart: false,
-                    command: Some(Command::Cli(CliCommand::GenData {
-                        db: "simulation.db".into(),
-                        profile: generate_data::Profile::Heavy,
-                        seed: 0,
-                        days: 3,
-                    })),
-                },
-            ),
-            (
-                vec![
-                    "bench-query",
-                    "--db",
-                    "simulation.db",
-                    "--scope",
-                    "pipeline",
-                    "--input",
-                    "prepared",
-                ],
-                Args {
-                    autostart: false,
-                    command: Some(Command::Cli(CliCommand::BenchQuery {
-                        db: "simulation.db".into(),
-                        runs: bench_query::DEFAULT_RUNS,
-                        scope: bench_query::BenchQueryScope::Pipeline,
-                        input: bench_query::BenchQueryInput::Prepared,
-                    })),
-                },
-            ),
-            (
                 vec!["restore-backup", "backup.db", "--yes"],
                 Args {
                     autostart: false,
@@ -794,7 +703,8 @@ mod tests {
             vec!["ui", "--core-error", "migration_failed"],
             vec!["ui", "--core-error", "other_session", "--prewarm"],
             vec!["settings", "set", "--language", "fr"],
-            vec!["gen-data", "--db", "simulation.db", "--days", "0"],
+            vec!["gen-data", "--db", "simulation.db"],
+            vec!["bench-query", "--db", "simulation.db"],
             vec!["restore-backup", "--yes"],
         ] {
             let error = Args::try_parse_from(std::iter::once("quartz").chain(args.iter().copied()))
@@ -819,6 +729,14 @@ mod tests {
                 assert!(
                     !help.contains("native-host"),
                     "host command exposed in help: {help}"
+                );
+                assert!(
+                    !help.contains("gen-data"),
+                    "developer command in help: {help}"
+                );
+                assert!(
+                    !help.contains("bench-query"),
+                    "developer command in help: {help}"
                 );
                 assert!(!help.contains("prewarm"), "prewarm exposed in help: {help}");
                 assert!(!help.contains("  ui"), "UI command exposed in help: {help}");

@@ -2,6 +2,7 @@ import {
   type CargoDependency,
   type CargoMetadata,
   dependencyViolations,
+  dependencyWhitelist,
   readRustSources,
   sourceViolations,
 } from "./architecture.ts";
@@ -72,6 +73,76 @@ Deno.test("architecture allows existing edges, test features and self dev-depend
       features: [],
     }])),
     ["quartz-ui: forbidden normal dependency on quartz-ui"],
+  );
+});
+
+Deno.test("architecture allows developer tool dependencies", () => {
+  equal(
+    dependencyViolations(metadata(
+      "quartz-dev",
+      [
+        "quartz-core",
+        "quartz-data",
+        "quartz-domain",
+        "quartz-protocol",
+        "quartz-types",
+      ].map((name) => ({
+        name,
+        kind: null,
+        features: name === "quartz-data" ? ["simulation"] : [],
+      })),
+    )),
+    [],
+  );
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-dev/src/main.rs",
+      content: "use quartz_core::logging; use quartz_data::store;",
+    }]),
+    [],
+  );
+});
+
+Deno.test("architecture rejects every dependency kind on developer tools", () => {
+  for (const name of Object.keys(dependencyWhitelist)) {
+    for (const kind of [null, "build", "dev"] as const) {
+      equal(
+        dependencyViolations(metadata(name, [{
+          name: "quartz-dev",
+          kind,
+          features: [],
+        }])),
+        [`${name}: forbidden ${kind ?? "normal"} dependency on quartz-dev`],
+      );
+    }
+    equal(
+      sourceViolations([{
+        path: `crates/${name}/src/main.rs`,
+        content: "use quartz_dev::tool;",
+      }]),
+      [`crates/${name}/src/main.rs:1: ${name} references forbidden crate quartz-dev`],
+    );
+  }
+});
+
+Deno.test("architecture keeps simulation out of production dependencies", () => {
+  for (const kind of [null, "build"] as const) {
+    equal(
+      dependencyViolations(metadata("quartz", [{
+        name: "quartz-data",
+        kind,
+        features: ["simulation"],
+      }])),
+      ["quartz: simulation feature is only allowed for quartz-dev or dev dependencies"],
+    );
+  }
+  equal(
+    dependencyViolations(metadata("quartz-core", [{
+      name: "quartz-data",
+      kind: "dev",
+      features: ["simulation"],
+    }])),
+    [],
   );
 });
 

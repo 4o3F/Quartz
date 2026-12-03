@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+simulation = []
 test-support = ["dep:tempfile", "quartz-domain/test-support"]
 
 [dependencies]
