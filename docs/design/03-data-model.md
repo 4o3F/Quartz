@@ -2,7 +2,7 @@
 
 核心原则：**事实只记一次，不改写；派生结果都可以从事实与规则重建。**
 
-数据存放在单文件 SQLite 数据库 `%LOCALAPPDATA%\Quartz\quartz.db`，仅核心的数据库线程持有写连接。完整列定义、约束与索引以 `crates/quartz/migrations/` 和 `crates/quartz/src/store/schema.rs` 为准；本文只记录分层决策、非显而易见的语义与不变量。
+数据存放在单文件 SQLite 数据库 `%LOCALAPPDATA%\Quartz\quartz.db`，仅核心的数据库线程持有写连接。完整列定义、约束与索引以 `crates/quartz-data/migrations/` 和 `crates/quartz-data/src/store/schema.rs` 为准；本文只记录分层决策、非显而易见的语义与不变量。
 
 ## 1. 约定
 
@@ -16,7 +16,7 @@
 
 ## 2. 表结构
 
-所有表与外键见 `crates/quartz/src/store/schema.rs`，原始 DDL、CHECK 与部分索引见 `crates/quartz/migrations/`。下表仅说明各组表的职责与非显而易见的列语义：
+所有表与外键见 `crates/quartz-data/src/store/schema.rs`，原始 DDL、CHECK 与部分索引见 `crates/quartz-data/migrations/`。下表仅说明各组表的职责与非显而易见的列语义：
 
 ### 2.1 运行与时钟（`capture_runs`、`clock_segments`）
 
@@ -99,7 +99,7 @@
 
 ## 3. 索引与扫描边界
 
-完整索引定义见 `crates/quartz/migrations/`。核心不变量：
+完整索引定义见 `crates/quartz-data/migrations/`。核心不变量：
 
 - **单开放行约束**：`intervals`（按 `run_id`）、`availability_intervals`（按 `run_id, reason`）与 `web_intervals`（按 `stream_id`）均用 `WHERE end_utc_ms IS NULL` 部分唯一索引保证同一时刻至多一条开放记录。
 - **有界扫描**：已结束的前台与可用状态均在 UTC 午夜拆分（单行 ≤24 h），范围查询可使用 `start_utc_ms >= :from - 86_400_000 AND start_utc_ms < :to AND end_utc_ms > :from` 命中时间索引；开放行单独读取并截断至 `confirmed_utc_ms`。标注、删除屏障和采集缺口使用完整相交条件 `start_utc_ms < :to AND end_utc_ms > :from`。
@@ -131,7 +131,7 @@
 ### 4.5 访问层（diesel）
 
 - 使用 `diesel`（SQLite + `returning_clauses_for_sqlite_3_35`）与 `diesel_migrations`，静态链接 `libsqlite3-sys`（`bundled`），启动校验 `sqlite_version() >= 3.51.3`。
-- `store/schema.rs` 由 `diesel print-schema` + `crates/quartz/schema.patch` 生成提交，行模型标注 `#[diesel(check_for_backend(Sqlite))]`。
+- `store/schema.rs` 由 `diesel print-schema` + `crates/quartz-data/schema.patch` 生成提交，行模型标注 `#[diesel(check_for_backend(Sqlite))]`。
 - 写事务统一使用 `immediate_transaction` 避免升级写锁冲突；字典表用 `on_conflict().do_update()` + `RETURNING id`；原始 SQL 集中在 `store::raw` 并由测试校验。
 - diesel 仅限 `quartz::store` 模块，不泄漏到 `quartz-domain` / `quartz-protocol`。`store` 只负责持久化与类型转换（以及作为写入约束的 `store::annotations` 校验与裁剪），不持有业务规则判断；备份通过 `VACUUM INTO` 生成一致紧凑副本。
 
@@ -143,7 +143,7 @@
 
 ### 5.1 管线
 
-所有聚合、时间轴、详情、规则预览与自律历史检查共用同一查询管线（实现见 `crates/quartz/src/query/`）：
+所有聚合、时间轴、详情、规则预览与自律历史检查共用同一查询管线（实现见 `crates/quartz-data/src/query/`）：
 
 ```text
 1. 一致 WAL 读快照读取事实、可用状态、缺口、标注及所属时钟段，按需读取已关联网页（开放行止于确认点）
@@ -189,7 +189,7 @@
 
 ### 5.4 缓存与失效
 
-当前仅实现**单次查询内内存缓存**与**基于版本的失效通知**（实现见 `crates/quartz/src/query/classification.rs`、`versions.rs`）：
+当前仅实现**单次查询内内存缓存**与**基于版本的失效通知**（实现见 `crates/quartz-data/src/query/classification.rs`、`versions.rs`）：
 
 - **查询内缓存**：单次查询的 `Classifier` 持有固定的规则快照与数据库读快照（从而固定规则哈希与 `metadata_version`），在内存中维护：
   - 提取缓存 `HashMap<(app_id, title_id, capture_level), Arc<ExtractedTitle>>`；
@@ -245,8 +245,8 @@
 
 ### 8.1 迁移文件
 
-- 迁移位于 `crates/quartz/migrations/<时间戳>_<名称>/up.sql`，由 `crates/quartz/src/store/migrations.rs` 嵌入 exe；不提供 `down.sql`（不支持降级）。
-- 已发布迁移不可修改，`crates/quartz/migrations.lock` 记录 SHA-256 供 CI 校验；`store/schema.rs` 通过 `deno task check-schema` 校验与空库迁移后 `diesel print-schema` 逐字节一致。
+- 迁移位于 `crates/quartz-data/migrations/<时间戳>_<名称>/up.sql`，由 `crates/quartz-data/src/store/migrations.rs` 嵌入 exe；不提供 `down.sql`（不支持降级）。
+- 已发布迁移不可修改，`crates/quartz-data/migrations.lock` 记录 SHA-256 供 CI 校验；`store/schema.rs` 通过 `deno task check-schema` 校验与空库迁移后 `diesel print-schema` 逐字节一致。
 
 ### 8.2 启动流程
 

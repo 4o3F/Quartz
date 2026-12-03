@@ -57,12 +57,12 @@ pub(crate) enum AcquireInstance {
     OtherSession { session_id: Option<u32> },
 }
 
-impl DataDirectory {
+impl DataDirectoryInstanceExt for DataDirectory {
     /// Acquires the current user's session mutex and data directory lock.
     ///
     /// # Errors
     /// Returns token lookup, mutex creation, lock-file open, or file-lock failures.
-    pub(crate) fn acquire_instance(&self) -> Result<AcquireInstance, AcquireInstanceError> {
+    fn acquire_instance(&self) -> Result<AcquireInstance, AcquireInstanceError> {
         use std::os::windows::fs::OpenOptionsExt;
 
         let name = WideString::new(&UserSid::read()?.core_mutex_name());
@@ -197,6 +197,10 @@ impl UserSid {
         };
         Ok(Self::from_components(revision, authority, &subauthorities))
     }
+}
+
+pub(crate) trait DataDirectoryInstanceExt {
+    fn acquire_instance(&self) -> Result<AcquireInstance, AcquireInstanceError>;
 }
 
 #[cfg(test)]

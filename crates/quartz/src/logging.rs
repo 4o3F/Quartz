@@ -76,12 +76,9 @@ pub(crate) enum InitFileLogError {
 }
 
 #[cfg(any(windows, test))]
-impl DataDirectory {
+impl DataDirectoryLogExt for DataDirectory {
     /// Installs bounded log admission; a dedicated thread writes and rotates files.
-    pub(crate) fn init_file_log(
-        &self,
-        target: LogTarget,
-    ) -> Result<FileLogGuard, InitFileLogError> {
+    fn init_file_log(&self, target: LogTarget) -> Result<FileLogGuard, InitFileLogError> {
         let file = self.open_file_log(target)?;
         let log = rolling::RollingLog::new(self.logs().join(target.file_name()), file)
             .context(StartWriterSnafu { target })?;
@@ -96,10 +93,7 @@ impl DataDirectory {
             .context(InstallSubscriberSnafu { target })?;
         Ok(worker.guard)
     }
-}
 
-#[cfg(any(windows, test))]
-impl DataDirectory {
     fn open_file_log(&self, target: LogTarget) -> Result<File, InitFileLogError> {
         let logs = self.logs();
         fs::create_dir_all(&logs).context(CreateDirectorySnafu {
@@ -150,6 +144,12 @@ pub(crate) fn install_core_panic_log(log: PanicLog) {
             eprintln!("could not persist panic diagnostic before abort: {error}");
         }
     }));
+}
+
+#[cfg(any(windows, test))]
+pub(crate) trait DataDirectoryLogExt {
+    fn init_file_log(&self, target: LogTarget) -> Result<FileLogGuard, InitFileLogError>;
+    fn open_file_log(&self, target: LogTarget) -> Result<File, InitFileLogError>;
 }
 
 #[cfg(test)]

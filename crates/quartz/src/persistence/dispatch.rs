@@ -1,6 +1,7 @@
 //! Bounded I/O and main-thread admission to the database writer.
 
 use super::{categories::CategoryRequest, data::DataRequest, diagnostics::WriteFailure};
+use crate::persistence::diagnostics::WriteFailureExt;
 use crate::store::{Store, annotations::ExecuteAnnotationWritesError};
 use crossbeam_channel::{Receiver, Sender, bounded};
 use quartz_domain::capture::UtcInstant;

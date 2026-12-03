@@ -1,10 +1,12 @@
 //! Real worker-thread integration tests use isolated SQLite fixtures.
+#[cfg(test)]
+use crate::data_tests::capture_fixture::Fixture;
 use crate::{
     data_directory::DataDirectory,
     persistence::PersistenceState,
     store::{
         Store,
-        capture::test_support::{Fixture, Inspection, at, metadata},
+        capture::test_support::{Inspection, at, metadata},
     },
 };
 use quartz_domain::capture::*;

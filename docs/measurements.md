@@ -213,8 +213,8 @@ Q1 已按用户决策选定 jiff，查询到的最新发布版为 1.0.0。已核
 - 第 8.2 节的版本兼容性按已应用迁移的集合判断。任何程序不认识的迁移均拒绝启动，包括版本号更小但未知的迁移。
 - 初次创建的空库也先备份，旧版本标为 `0`。备份名使用 jiff 的 UTC 毫秒时间戳，成功迁移后仅清理程序生成的旧迁移备份，保留最近两份。
 - Diesel 的迁移接口使用擦除错误类型，且 SQL 迁移的具体运行错误未公开。自定义 SQL 迁移适配器保留内嵌迁移的名称与事务元数据，在 `store::raw` 执行 SQL，立即把接口返回的错误转换回具体类型；自有错误类型不保存 `Box<dyn Error>`。Rust 迁移与 SQL 迁移共用自定义来源和版本序列。
-- `store/schema.rs` 由 Diesel CLI 2.4.0 生成。`diesel.toml` 和 `crates/quartz/schema.patch` 将 SQLite `INTEGER` 的时间、时长、标识等字段映射为 `BigInt`，枚举与布尔标志保留整数类型。执行 `deno task check-schema` 会迁移临时空库、重新生成 schema 并比较，需要 Deno 2.9.8；Diesel CLI 安装命令为 `cargo install diesel_cli --version 2.4.0 --no-default-features --features sqlite-bundled --locked`。
-- `crates/quartz/migrations.lock` 校验迁移目录中每个文件的 SHA-256 和完整文件清单，增删或修改文件都会导致测试失败。`tests/fixtures/db/v1.db` 保存全部表的测试数据，覆盖开放记录、零时长、Unicode、隐藏标题和未知 JSON 字段。
+- `store/schema.rs` 由 Diesel CLI 2.4.0 生成。`diesel.toml` 和 `crates/quartz-data/schema.patch` 将 SQLite `INTEGER` 的时间、时长、标识等字段映射为 `BigInt`，枚举与布尔标志保留整数类型。执行 `deno task check-schema` 会迁移临时空库、重新生成 schema 并比较，需要 Deno 2.9.8；Diesel CLI 安装命令为 `cargo install diesel_cli --version 2.4.0 --no-default-features --features sqlite-bundled --locked`。
+- `crates/quartz-data/migrations.lock` 校验迁移目录中每个文件的 SHA-256 和完整文件清单，增删或修改文件都会导致测试失败。`tests/fixtures/db/v1.db` 保存全部表的测试数据，覆盖开放记录、零时长、Unicode、隐藏标题和未知 JSON 字段。
 
 ### 依赖版本与许可
 

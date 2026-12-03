@@ -24,8 +24,8 @@ use quartz_domain::{
     rules::registry::RegistryCommand,
 };
 pub(crate) use runtime::{
-    CallPlatformPortError, CorePipe, CoreRuntime, PipePorts, PlatformPorts, RuntimeExit,
-    StartCoreError, StopCoreError,
+    CallPlatformPortError, CorePipe, CoreRuntime, DataDirectoryCoreLogExt, PipePorts,
+    PlatformPorts, RuntimeExit, StartCoreError, StopCoreError,
 };
 use snafu::Snafu;
 use std::{

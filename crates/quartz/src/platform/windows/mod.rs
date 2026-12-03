@@ -1,5 +1,10 @@
 //! Windows core lifecycle and main-thread platform integration.
 
+#[cfg(any(windows, test))]
+use crate::core::app::DataDirectoryCoreLogExt;
+#[cfg(test)]
+use crate::data_tests::capture_fixture::Fixture;
+
 pub(crate) mod app_icon;
 
 mod autostart;
@@ -9,6 +14,7 @@ pub(crate) mod foreground;
 mod handle;
 mod hotkeys;
 mod instance;
+pub(crate) use instance::DataDirectoryInstanceExt;
 pub(crate) mod ipc;
 mod language;
 pub(crate) mod locale;
@@ -1206,7 +1212,7 @@ mod tests {
 
     #[test]
     fn offline_web_privacy_keeps_titles_out_of_database_state_logs_and_tray() {
-        use crate::store::capture::test_support::{Fixture, at, foreground};
+        use crate::store::capture::test_support::{at, foreground};
         use quartz_domain::{capture::*, rules::Field};
         for field in [Field::Domain, Field::TabTitle, Field::BrowserProfile] {
             let log = tempfile::NamedTempFile::new().expect("isolated log");

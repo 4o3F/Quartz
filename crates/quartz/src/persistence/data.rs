@@ -4,6 +4,8 @@ use super::{
     diagnostics::{DataFailure, WriteFailure},
     dispatch::WriteResponse,
 };
+#[cfg(test)]
+use crate::data_tests::capture_fixture::Fixture;
 use crate::{
     query::{
         RunQueryError,
@@ -409,7 +411,7 @@ mod tests {
     fn title_retention_forever_is_a_noop_and_configured_days_purges_expired_titles() {
         use crate::store::{
             ReadOnlyStore,
-            capture::test_support::{Fixture, at, foreground},
+            capture::test_support::{at, foreground},
         };
         use quartz_domain::capture::{CaptureEvent, limits::UTC_DAY_MS};
         use quartz_protocol::facts::{FactFields, FactTitleStatus};

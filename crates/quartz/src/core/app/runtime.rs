@@ -11,6 +11,8 @@ use super::{
         timed::TimedPolicyPort,
     },
 };
+#[cfg(any(windows, test))]
+use crate::logging::DataDirectoryLogExt;
 use crate::{
     core::{
         foreground::CreateForeground,
@@ -161,9 +163,9 @@ pub(crate) struct CoreRuntime {
     pub timed: TimedPolicyPort,
     pub ui_commands: UiCommands,
 }
-impl DataDirectory {
+impl DataDirectoryCoreLogExt for DataDirectory {
     /// Installs core logging before platform instance acquisition and tray creation.
-    pub(crate) fn initialize_core_logging(
+    fn initialize_core_logging(
         &self,
     ) -> Result<crate::logging::FileLogGuard, crate::logging::InitFileLogError> {
         let guard = self.init_file_log(crate::logging::LogTarget::Core)?;
@@ -386,6 +388,12 @@ impl Drop for CoreRuntime {
             tracing::error!(%error, "could not shut down core runtime");
         }
     }
+}
+
+pub(crate) trait DataDirectoryCoreLogExt {
+    fn initialize_core_logging(
+        &self,
+    ) -> Result<crate::logging::FileLogGuard, crate::logging::InitFileLogError>;
 }
 
 #[cfg(test)]

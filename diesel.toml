@@ -1,4 +1,4 @@
 [print_schema]
-file = "crates/quartz/src/store/schema.rs"
-patch_file = "crates/quartz/schema.patch"
+file = "crates/quartz-data/src/store/schema.rs"
+patch_file = "crates/quartz-data/schema.patch"
 sqlite_integer_primary_key_is_bigint = true

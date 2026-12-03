@@ -5039,15 +5039,14 @@ dependencies = [
  "clap",
  "crossbeam-channel",
  "diesel",
- "diesel_migrations",
  "embed-resource",
  "futures-util",
  "hmac 0.13.0",
  "jiff",
- "libsqlite3-sys",
  "num-traits",
  "num_enum",
  "png",
+ "quartz-data",
  "quartz-domain",
  "quartz-i18n",
  "quartz-pipe",
@@ -5065,6 +5064,30 @@ dependencies = [
  "tracing-subscriber",
  "windows 0.101.0",
  "windows-core 0.101.0",
+]
+
+[[package]]
+name = "quartz-data"
+version = "0.2.0"
+dependencies = [
+ "crossbeam-channel",
+ "diesel",
+ "diesel_migrations",
+ "jiff",
+ "libsqlite3-sys",
+ "num-traits",
+ "num_enum",
+ "quartz-domain",
+ "quartz-protocol",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "snafu",
+ "strum",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

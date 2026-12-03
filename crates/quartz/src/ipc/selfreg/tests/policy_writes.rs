@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::app::selfreg::policy::StartPolicyExt;
 use crate::ipc::selfreg::{focus::protocol_error, policy::WriteRequest};
 use std::sync::atomic::{AtomicI64, Ordering};
 

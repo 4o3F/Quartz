@@ -1285,15 +1285,15 @@ fn policy_group_migration_preserves_event_foreign_keys_and_the_autoincrement_hig
     for sql in [
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/migrations/20261116000000_schema_v1/up.sql"
+            "/../quartz-data/migrations/20261116000000_schema_v1/up.sql"
         )),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/migrations/20261123000000_annotation_label_preset/up.sql"
+            "/../quartz-data/migrations/20261123000000_annotation_label_preset/up.sql"
         )),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/migrations/20261128000000_selfreg/up.sql"
+            "/../quartz-data/migrations/20261128000000_selfreg/up.sql"
         )),
     ] {
         conn.batch_execute(sql).expect("released migration");
@@ -1305,16 +1305,18 @@ fn policy_group_migration_preserves_event_foreign_keys_and_the_autoincrement_hig
         INSERT INTO protocol_events(id,uuid,request_uuid,object_id,kind,at_utc_ms,created_utc_ms,source,payload) VALUES(9,'20000000-0000-4000-8000-000000000009','10000000-0000-4000-8000-000000000001',1,14,2,2,1,'{\"version\":1}'); DELETE FROM protocol_events WHERE id=9;").expect("legacy events");
     conn.batch_execute(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/migrations/20261129000000_selfreg_redaction/up.sql"
+        "/../quartz-data/migrations/20261129000000_selfreg_redaction/up.sql"
     )))
     .expect("redaction migration");
-    conn.batch_execute(include_str!(
-        "../../../../migrations/20261130000000_policy_protection/up.sql"
-    ))
+    conn.batch_execute(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../quartz-data/migrations/20261130000000_policy_protection/up.sql"
+    )))
     .expect("protection migration");
-    conn.batch_execute(include_str!(
-        "../../../../migrations/20261130010000_policy_groups/up.sql"
-    ))
+    conn.batch_execute(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../quartz-data/migrations/20261130010000_policy_groups/up.sql"
+    )))
     .expect("group migration");
     let refs = diesel::sql_query(
         "SELECT count(*) AS count FROM protocol_events WHERE id=2 AND ref_event_id=1",

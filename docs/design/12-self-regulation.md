@@ -96,7 +96,7 @@ quartz-ui
 
 `policy_strengthened` 提升一级；`policy_strength_reset` 包含结算逻辑日并同时记录未满足与归零；`policy_frozen` 保存 from、until 和原因；`policy_unfrozen` 将实际结束日缩短为操作当日。事件继续使用版本化 JSON payload，request UUID 与事件原子提交。数据库迁移扩展事件类型约束，并对普通结算和强化归零共用“每国策每天一次最终结算”的唯一索引，强化另设“每国策每天一次”的唯一索引。
 
-表结构与跨表约束见 03 第 2.10 节，迁移位于 `crates/quartz/migrations/`。固定列承担身份、排序、来源、关联与幂等；配置、信号证据和事件变体采用带 `version` 的 JSON，按版本校验结构。
+表结构与跨表约束见 03 第 2.10 节，迁移位于 `crates/quartz-data/migrations/`。固定列承担身份、排序、来源、关联与幂等；配置、信号证据和事件变体采用带 `version` 的 JSON，按版本校验结构。
 
 | 表 | 固定字段与约束 |
 |---|---|

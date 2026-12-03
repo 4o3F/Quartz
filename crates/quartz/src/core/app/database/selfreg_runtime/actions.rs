@@ -1,7 +1,7 @@
 use super::SelfregRuntime;
 use crate::core::app;
 use crate::core::app::database::context::DatabaseContext;
-use app::selfreg::calls;
+use app::selfreg::{calls, policy::StartPolicyExt};
 use quartz_domain::selfreg::signal::ObjectId;
 
 impl SelfregRuntime {

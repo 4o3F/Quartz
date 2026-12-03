@@ -414,12 +414,12 @@ fn untrusted_capture_cancels_grace_without_reporting() {
 fn running_fixture(
     observability: ctdp::Observability,
 ) -> (
-    crate::store::capture::test_support::Fixture,
+    crate::data_tests::capture_fixture::Fixture,
     crate::rules::registry::RegistryShell,
     super::super::Selfreg,
 ) {
     use super::super::{Command, Request, Selfreg};
-    let mut fixture = crate::store::capture::test_support::Fixture::new(at(0));
+    let mut fixture = crate::data_tests::capture_fixture::Fixture::new(at(0));
     fixture.store.seed_categories().expect("categories");
     fixture
         .store

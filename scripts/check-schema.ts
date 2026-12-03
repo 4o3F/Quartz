@@ -31,7 +31,7 @@ async function main(): Promise<void> {
       "--database-url",
       database,
       "--migration-dir",
-      "crates/quartz/migrations",
+      "crates/quartz-data/migrations",
       "--config-file",
       config,
     ]).output();
@@ -48,13 +48,13 @@ async function main(): Promise<void> {
     if (!generated.success) {
       throw new Error(`Diesel print-schema failed (exit ${generated.code})`);
     }
-    const tracked = join(repository, "crates/quartz/src/store/schema.rs");
+    const tracked = join(repository, "crates/quartz-data/src/store/schema.rs");
     const expected = await Deno.readFile(tracked);
     if (
       expected.length === generated.stdout.length &&
       expected.every((byte, i) => byte === generated.stdout[i])
     ) {
-      console.log("Schema matches crates/quartz/src/store/schema.rs");
+      console.log("Schema matches crates/quartz-data/src/store/schema.rs");
       return;
     }
     const actual = join(scratch, "schema.rs");
@@ -78,7 +78,7 @@ async function main(): Promise<void> {
       throw new Error(`Could not display schema diff (git exit ${diff.code})`);
     }
     throw new Error(
-      "Schema drift detected; regenerate crates/quartz/src/store/schema.rs with Diesel CLI 2.4.0",
+      "Schema drift detected; regenerate crates/quartz-data/src/store/schema.rs with Diesel CLI 2.4.0",
     );
   } catch (error) {
     if (

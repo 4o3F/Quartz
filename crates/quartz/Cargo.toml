@@ -12,6 +12,7 @@ name = "quartz"
 path = "src/main.rs"
 
 [dependencies]
+quartz-data.workspace = true
 quartz-pipe.workspace = true
 tempfile.workspace = true
 tokio-util.workspace = true
@@ -23,12 +24,10 @@ sha2.workspace = true
 png = "0.18.1"
 hmac.workspace = true
 num-traits.workspace = true
-tokio.workspace = true
 num_enum.workspace = true
+tokio.workspace = true
 strum.workspace = true
 diesel.workspace = true
-diesel_migrations.workspace = true
-libsqlite3-sys.workspace = true
 jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 clap.workspace = true
 quartz-protocol = { workspace = true, features = ["codec"] }
@@ -84,6 +83,7 @@ windows = { workspace = true, features = [
 embed-resource.workspace = true
 
 [dev-dependencies]
+quartz-data = { workspace = true, features = ["test-support"] }
 quartz-pipe = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["test-util"] }
 quartz-domain = { workspace = true, features = ["test-support"] }

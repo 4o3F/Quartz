@@ -434,8 +434,19 @@ pub(crate) fn evaluation_response(
     Ok(result)
 }
 
-impl QueryRunner {
-    pub(crate) fn start_policy(
+pub(crate) trait StartPolicyExt {
+    fn start_policy(
+        &mut self,
+        store: &mut Store,
+        service: &Selfreg,
+        input: EvaluationInput,
+        rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
+        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+    ) -> Result<(), RunQueryError>;
+}
+
+impl StartPolicyExt for QueryRunner {
+    fn start_policy(
         &mut self,
         store: &mut Store,
         service: &Selfreg,

@@ -1,5 +1,7 @@
 //! Offline backup restoration with confirmation and instance exclusion.
 
+#[cfg(windows)]
+use crate::platform::windows::DataDirectoryInstanceExt;
 pub(crate) mod signal;
 
 use crate::{

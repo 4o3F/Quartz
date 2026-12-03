@@ -1,0 +1,56 @@
+//! Identity-free gaps and policy deadlines.
+
+use super::{Capture, CaptureColumn, ExecuteCaptureBatchError};
+use crate::store::{
+    enums::DataSource,
+    rows::CaptureGapsRow,
+    schema::capture_gaps,
+    settings::{SettingKey, Settings},
+};
+use diesel::prelude::RunQueryDsl;
+use quartz_domain::capture::{CaptureGap, RunId, SchedulerKind, UtcInstant};
+
+impl Capture<'_> {
+    pub(super) fn record_gap(
+        &mut self,
+        run: RunId,
+        gap: &CaptureGap,
+    ) -> Result<(), ExecuteCaptureBatchError> {
+        let segment = self.segment(run, gap.segment)?;
+        CaptureColumn::new(capture_gaps::end_mono_ms).range(gap.range.start, gap.range.end)?;
+        let row = CaptureGapsRow {
+            id: None,
+            run_id: Self::run_id(run)?.get(),
+            clock_segment_id: segment.get(),
+            start_utc_ms: CaptureColumn::new(capture_gaps::start_utc_ms)
+                .utc(gap.range.start.utc)?,
+            end_utc_ms: CaptureColumn::new(capture_gaps::end_utc_ms).utc(gap.range.end.utc)?,
+            start_mono_ms: CaptureColumn::new(capture_gaps::start_mono_ms)
+                .mono(gap.range.start.mono)?,
+            end_mono_ms: CaptureColumn::new(capture_gaps::end_mono_ms).mono(gap.range.end.mono)?,
+            reason: gap.reason.into(),
+        };
+        diesel::insert_into(capture_gaps::table)
+            .values(&row)
+            .execute(self.connection)?;
+        self.bump_days(DataSource::Gaps, gap.range)
+    }
+    pub(super) fn set_deadline(
+        &mut self,
+        owner: SchedulerKind,
+        at: UtcInstant,
+    ) -> Result<(), ExecuteCaptureBatchError> {
+        Settings::new(self.connection).put_deadline(owner, at)?;
+        Ok(())
+    }
+    pub(super) fn clear_deadline(
+        &mut self,
+        owner: SchedulerKind,
+    ) -> Result<(), ExecuteCaptureBatchError> {
+        Settings::new(self.connection).remove(Self::deadline_key(owner))?;
+        Ok(())
+    }
+    pub fn deadline_key(owner: SchedulerKind) -> SettingKey {
+        SettingKey::deadline(owner)
+    }
+}

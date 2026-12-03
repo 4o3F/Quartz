@@ -2,6 +2,9 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(windows)]
+use crate::logging::DataDirectoryLogExt;
+
 #[cfg(any(windows, test))]
 mod app_icons;
 mod bench_query;
@@ -9,7 +12,6 @@ mod bench_query;
 mod commands;
 #[cfg(any(windows, test))]
 mod core;
-mod data_directory;
 mod dump;
 mod generate_data;
 #[cfg(any(windows, test))]
@@ -18,20 +20,14 @@ mod logging;
 #[cfg(any(windows, test))]
 mod persistence;
 mod platform;
-mod query;
-mod rules;
 mod rules_check;
 #[cfg(any(windows, test))]
 mod selfreg_external;
 mod simulation;
-#[cfg_attr(
-    not(windows),
-    expect(
-        dead_code,
-        reason = "core storage and recovery run on Windows; offline rule reads are cross-platform"
-    )
-)]
-mod store;
+pub(crate) use quartz_data::{data_directory, query, rules, store};
+
+#[cfg(test)]
+mod data_tests;
 
 #[cfg(any(windows, test))]
 mod instance_name;
