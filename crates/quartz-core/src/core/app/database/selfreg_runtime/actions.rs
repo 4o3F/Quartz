@@ -2,15 +2,16 @@ use super::SelfregRuntime;
 use crate::core::app;
 use crate::core::app::database::context::DatabaseContext;
 use app::selfreg::{calls, policy::StartPolicyExt};
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::ObjectId;
 
 impl SelfregRuntime {
     pub(super) fn selfreg_context(
         &mut self,
         database: &mut DatabaseContext<'_>,
-    ) -> Result<quartz_domain::selfreg::ctdp::Context, app::selfreg::Error> {
+    ) -> Result<common::Context, app::selfreg::Error> {
         use crate::query::{RunQueryError, calendar::DayCalendar};
-        use quartz_domain::selfreg::{ctdp, signal::UtcMillis};
+        use quartz_domain::selfreg::signal::UtcMillis;
         let at = database
             .now()
             .map_err(|source| app::selfreg::Error::ReadClock { source })?
@@ -29,10 +30,10 @@ impl SelfregRuntime {
             .map_err(|source| app::selfreg::Error::Context { source })?;
         let range = DayCalendar::range_in_zone(date, offset, zone)
             .map_err(|source| app::selfreg::Error::Context { source })?;
-        Ok(ctdp::Context {
+        Ok(common::Context {
             at: UtcMillis::new(at.as_millisecond()),
-            logical_day: ctdp::LogicalDay {
-                date: date.to_string(),
+            logical_day: common::LogicalDay {
+                date,
                 start: UtcMillis::new(range.start),
                 end: UtcMillis::new(range.end),
             },

@@ -15,6 +15,7 @@ use crate::{
     },
 };
 use quartz_domain::capture::{RowId, RunId};
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::{Evidence, Signal, SignalKind};
 use quartz_domain::selfreg::{
     ctdp, rsip,
@@ -207,7 +208,9 @@ impl Snapshot {
                         .map_err(|source| Error::Ctdp { source })?
                 }
                 Event::Rsip(event) => {
-                    if candidate.incomplete.contains(&event.metadata().object)
+                    if candidate
+                        .incomplete
+                        .contains(&event.metadata().common.object)
                         && matches!(
                             event,
                             rsip::Event::PolicyLit { .. }
@@ -215,7 +218,9 @@ impl Snapshot {
                                 | rsip::Event::PolicySettled { .. }
                         )
                     {
-                        candidate.confirmed.insert(event.metadata().object.clone());
+                        candidate
+                            .confirmed
+                            .insert(event.metadata().common.object.clone());
                     }
                     candidate.rsip = rsip::apply(&candidate.rsip, event)
                         .map_err(|source| Error::Rsip { source })?
@@ -424,7 +429,7 @@ impl Selfreg {
         connection: &mut storage::SelfregDb<'_>,
         registry: &mut RegistryShell,
         request: Request,
-        context: &ctdp::Context,
+        context: &common::Context,
     ) -> Result<Outcome, Error> {
         if request.command.identity().0 != request.uuid {
             return Err(Error::RequestIdentity);
@@ -579,10 +584,10 @@ impl Selfreg {
                     events.into_iter().map(Event::Ctdp).collect()
                 }
                 Command::Rsip(command) => {
-                    let context = rsip::Context {
+                    let context = common::Context {
                         at: context.at,
-                        logical_day: rsip::LogicalDay {
-                            date: context.logical_day.date.clone(),
+                        logical_day: common::LogicalDay {
+                            date: context.logical_day.date,
                             start: context.logical_day.start,
                             end: context.logical_day.end,
                         },
@@ -618,7 +623,7 @@ impl Selfreg {
                 let metadata = event.metadata();
                 let signal_at = match event {
                     Event::Ctdp(e) => e.metadata().signal_at,
-                    Event::Rsip(e) => e.metadata().signal_at,
+                    Event::Rsip(e) => e.metadata().common.signal_at,
                     Event::HistoryRedacted { .. } => None,
                 };
                 if connection.redaction_contains(signal_at.unwrap_or(metadata.at))? {

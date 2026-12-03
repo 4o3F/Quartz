@@ -7,6 +7,7 @@ use super::{
     adjudication::{self, Adjudications},
     hierarchy::{self, UnitHistory},
 };
+use crate::selfreg::common::{Context, EventMetadata};
 use crate::selfreg::signal::{
     Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis,
 };
@@ -85,35 +86,9 @@ pub enum Error {
     StaleGeneration { expected: u64, actual: u64 },
 }
 
-/// 外壳已经解析的逻辑日及 UTC 边界。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LogicalDay {
-    pub date: String,
-    pub start: UtcMillis,
-    pub end: UtcMillis,
-}
-
-/// 本次处理的时钟与逻辑日，不在回放时重新求值。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Context {
-    pub at: UtcMillis,
-    pub logical_day: LogicalDay,
-}
-
-impl Context {
-    fn validate(&self) -> Result<(), Error> {
-        let date = self
-            .logical_day
-            .date
-            .parse::<jiff::civil::Date>()
-            .map_err(|_| Error::InvalidContext)?;
-        if date.to_string() != self.logical_day.date
-            || self.at < self.logical_day.start
-            || self.at >= self.logical_day.end
-        {
-            return Err(Error::InvalidContext);
-        }
-        Ok(())
+impl From<crate::selfreg::common::ValidationError> for Error {
+    fn from(_: crate::selfreg::common::ValidationError) -> Self {
+        Self::InvalidContext
     }
 }
 
@@ -176,17 +151,6 @@ impl From<Signal> for Command {
     fn from(signal: Signal) -> Self {
         Self::Signal(signal)
     }
-}
-
-/// 已记录事件使用的时钟、来源与定义修订。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EventMetadata {
-    pub object: ObjectId,
-    pub context: Context,
-    pub request_uuid: RequestId,
-    pub source: SignalSource,
-    pub signal_at: Option<UtcMillis>,
-    pub configuration_version: u64,
 }
 
 /// 追加事件携带转换所需的数据，不依赖当前设置。

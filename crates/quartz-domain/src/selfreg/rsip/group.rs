@@ -1,9 +1,11 @@
 //! 国策组成员、容错与重新点亮。
 use super::{
-    Context, Error, Event, LogicalDay, Placement, PolicyStatus, SettlementResult, State,
-    UserAction, UserCommand, metadata, next, settlement, tree,
+    Error, Event, Placement, PolicyStatus, SettlementResult, State, UserAction, UserCommand,
+    metadata, next, settlement, tree,
 };
+use crate::selfreg::common::{Context, LogicalDay};
 use crate::selfreg::signal::{ObjectId, SignalSource};
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -17,8 +19,8 @@ pub struct PolicyGroup {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct FailedPeriod {
     generation: u64,
-    from: String,
-    until: Option<String>,
+    from: Date,
+    until: Option<Date>,
 }
 
 impl State {
@@ -79,12 +81,14 @@ pub(super) fn decide(
             parent,
         } => Ok(Event::PolicyGroupCreated {
             metadata: super::EventMetadata {
-                object: definition.id.clone(),
-                context: context.clone(),
-                request_uuid: command.request_uuid.clone(),
-                source: SignalSource::User,
-                signal_at: None,
-                configuration_version: 1,
+                common: crate::selfreg::common::EventMetadata {
+                    object: definition.id.clone(),
+                    context: context.clone(),
+                    request_uuid: command.request_uuid.clone(),
+                    source: SignalSource::User,
+                    signal_at: None,
+                    configuration_version: 1,
+                },
                 generation: 1,
                 state_version: next(state.version())?,
             },
@@ -152,7 +156,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             )?;
             state
                 .policies
-                .get_mut(&m.object)
+                .get_mut(&m.common.object)
                 .ok_or(Error::UnknownPolicy)?
                 .group = Some(PolicyGroup {
                 members: members.clone(),
@@ -160,33 +164,33 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             });
             for id in members {
                 let member = state.policies.get_mut(id).ok_or(Error::UnknownPolicy)?;
-                if m.context.at < member.created_at
+                if m.common.context.at < member.created_at
                     || member
                         .activations
                         .last()
                         .and_then(|a| a.ended_at)
-                        .is_some_and(|end| m.context.at < end)
+                        .is_some_and(|end| m.common.context.at < end)
                 {
                     return Err(Error::TimeOrder);
                 }
                 member.generation = next(member.generation)?;
-                member.member_of = Some(m.object.clone());
+                member.member_of = Some(m.common.object.clone());
                 member.placement = Placement::Lit { parent: None };
                 member.failed = false;
                 member.strength = 0;
                 member.activations.push(tree::Activation {
                     generation: member.generation,
-                    started_at: m.context.at,
+                    started_at: m.common.context.at,
                     ended_at: None,
                     order: m.state_version,
                 });
             }
         }
         Event::PolicyGroupMemberFailed { day, group, .. } => {
-            let member = state.policy(&m.object)?;
+            let member = state.policy(&m.common.object)?;
             if member.member_of.as_ref() != Some(group)
                 || member.failed
-                || state.active_generation(&m.object)? != m.generation
+                || state.active_generation(&m.common.object)? != m.generation
             {
                 return Err(Error::NotFailedMember);
             }
@@ -202,51 +206,51 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             )?;
             let member = state
                 .policies
-                .get_mut(&m.object)
+                .get_mut(&m.common.object)
                 .ok_or(Error::UnknownPolicy)?;
             member.failed = true;
             member.failed_periods.push(FailedPeriod {
                 generation: m.generation,
-                from: day.date.clone(),
+                from: day.date,
                 until: None,
             });
         }
         Event::PolicyGroupMemberRelit { member, .. } => {
-            let group = state.policy(&m.object)?;
-            if state.active_generation(&m.object)? != m.generation
-                || group.configuration_version != m.configuration_version
+            let group = state.policy(&m.common.object)?;
+            if state.active_generation(&m.common.object)? != m.generation
+                || group.configuration_version != m.common.configuration_version
                 || group.group.is_none()
             {
                 return Err(Error::InvalidEvent);
             }
             let policy = state.policy(member)?;
-            if policy.member_of.as_ref() != Some(&m.object) || !policy.failed {
+            if policy.member_of.as_ref() != Some(&m.common.object) || !policy.failed {
                 return Err(Error::NotFailedMember);
             }
-            if m.context.at < state.active_start(&m.object)?
+            if m.common.context.at < state.active_start(&m.common.object)?
                 || policy
                     .activations
                     .last()
-                    .is_some_and(|a| m.context.at < a.started_at)
+                    .is_some_and(|a| m.common.context.at < a.started_at)
             {
                 return Err(Error::TimeOrder);
             }
-            if state.lit_today(&m.context)? {
+            if state.lit_today(&m.common.context)? {
                 return Err(Error::DailyLightLimit);
             }
-            state.check_day(&m.context.logical_day)?;
+            state.check_day(&m.common.context.logical_day)?;
             let policy = state.policies.get_mut(member).ok_or(Error::UnknownPolicy)?;
             policy.failed = false;
             if let Some(period) = policy.failed_periods.last_mut() {
-                if m.context.logical_day.date < period.from {
+                if m.common.context.logical_day.date < period.from {
                     return Err(Error::TimeOrder);
                 }
-                period.until = Some(m.context.logical_day.date.clone());
+                period.until = Some(m.common.context.logical_day.date);
             }
-            state.lit_days.insert(m.context.logical_day.date.clone());
+            state.lit_days.insert(m.common.context.logical_day.date);
             state.days.insert(
-                m.context.logical_day.date.clone(),
-                m.context.logical_day.clone(),
+                m.common.context.logical_day.date,
+                m.common.context.logical_day.clone(),
             );
         }
         _ => return Err(Error::InvalidEvent),

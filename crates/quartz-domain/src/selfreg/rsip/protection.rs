@@ -1,16 +1,19 @@
 //! 强化等级与按逻辑日期记录的冻结区间。
 use super::{
-    Context, Error, Event, PolicyState, SettlementResult, State, UserAction, UserCommand, metadata,
-    next,
+    Error, Event, PolicyState, SettlementResult, State, UserAction, UserCommand, metadata, next,
 };
+use crate::selfreg::common::Context;
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
 /// 冻结只作用于本节点，并保留所属的点亮代次。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrozenRange {
     pub generation: u64,
-    pub from: String,
-    pub until: String,
+    #[serde(with = "crate::selfreg::common::date")]
+    pub from: Date,
+    #[serde(with = "crate::selfreg::common::date")]
+    pub until: Date,
     pub reason: String,
     pub ended_early: bool,
 }
@@ -18,22 +21,17 @@ pub struct FrozenRange {
 impl PolicyState {
     /// 判断指定逻辑日期是否在冻结闭区间内。
     #[must_use]
-    pub fn frozen_on(&self, date: &str) -> bool {
+    pub fn frozen_on(&self, date: &Date) -> bool {
         self.frozen_ranges
             .iter()
-            .any(|range| range.from.as_str() <= date && date <= range.until.as_str())
+            .any(|range| range.from <= *date && *date <= range.until)
     }
     /// 判断日期是否为当前点亮代次的解冻日。
     #[must_use]
-    pub fn thaw_on(&self, date: &str) -> bool {
+    pub fn thaw_on(&self, date: &Date) -> bool {
         self.frozen_ranges.iter().any(|range| {
             range.generation == self.generation
-                && range
-                    .until
-                    .parse::<jiff::civil::Date>()
-                    .ok()
-                    .and_then(|until| until.tomorrow().ok())
-                    .is_some_and(|next| next.to_string() == date)
+                && range.until.tomorrow().is_ok_and(|next| next == *date)
         }) && !self.frozen_on(date)
     }
 }
@@ -71,7 +69,7 @@ impl State {
         }
         if self
             .strengthened_days
-            .contains(&(object.clone(), context.logical_day.date.clone()))
+            .contains(&(object.clone(), context.logical_day.date))
         {
             return Err(Error::DailyStrengthLimit);
         }
@@ -82,9 +80,13 @@ impl State {
     }
     /// 返回已记录结算是否包含强化归零。
     #[must_use]
-    pub fn strength_reset_on(&self, object: &crate::selfreg::signal::ObjectId, date: &str) -> bool {
+    pub fn strength_reset_on(
+        &self,
+        object: &crate::selfreg::signal::ObjectId,
+        date: &Date,
+    ) -> bool {
         self.settlements
-            .get(&(object.clone(), date.to_owned()))
+            .get(&(object.clone(), *date))
             .is_some_and(|record| record.strength_reset)
     }
 }
@@ -118,29 +120,29 @@ pub(super) fn decide(
 
 pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
     let m = event.metadata();
-    let policy = state.policy(&m.object)?;
-    if m.generation != state.active_generation(&m.object)?
-        || m.configuration_version != policy.configuration_version
+    let policy = state.policy(&m.common.object)?;
+    if m.generation != state.active_generation(&m.common.object)?
+        || m.common.configuration_version != policy.configuration_version
     {
         return Err(Error::StaleActivation);
     }
-    if m.context.at < state.active_start(&m.object)? {
+    if m.common.context.at < state.active_start(&m.common.object)? {
         return Err(Error::TimeOrder);
     }
-    let date = &m.context.logical_day.date;
-    state.check_day(&m.context.logical_day)?;
+    let date = &m.common.context.logical_day.date;
+    state.check_day(&m.common.context.logical_day)?;
     match event {
         Event::PolicyStrengthened { .. } => {
-            state.can_strengthen(&m.object, &m.context)?;
+            state.can_strengthen(&m.common.object, &m.common.context)?;
             let policy = state
                 .policies
-                .get_mut(&m.object)
+                .get_mut(&m.common.object)
                 .ok_or(Error::UnknownPolicy)?;
             policy.strength = next(policy.strength)?;
-            policy.last_strengthened = Some(date.clone());
+            policy.last_strengthened = Some(date.to_string());
             state
                 .strengthened_days
-                .insert((m.object.clone(), date.clone()));
+                .insert((m.common.object.clone(), *date));
         }
         Event::PolicyFrozen {
             from,
@@ -148,12 +150,16 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             reason,
             ..
         } => {
-            if from != date
-                || until
-                    .parse::<jiff::civil::Date>()
-                    .ok()
-                    .is_none_or(|day| day.to_string() != *until)
-                || until < from
+            let from_date = from
+                .parse::<Date>()
+                .map_err(|_| Error::InvalidFreezeRange)?;
+            let until_date = until
+                .parse::<Date>()
+                .map_err(|_| Error::InvalidFreezeRange)?;
+            if from_date != *date
+                || from_date.to_string() != *from
+                || until_date.to_string() != *until
+                || until_date < from_date
             {
                 return Err(Error::InvalidFreezeRange);
             }
@@ -165,20 +171,20 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             }
             if state
                 .settlements
-                .get(&(m.object.clone(), date.clone()))
+                .get(&(m.common.object.clone(), *date))
                 .is_some_and(|record| record.result != SettlementResult::Pending)
             {
                 return Err(Error::AlreadySettled);
             }
             state
                 .policies
-                .get_mut(&m.object)
+                .get_mut(&m.common.object)
                 .ok_or(Error::UnknownPolicy)?
                 .frozen_ranges
                 .push(FrozenRange {
                     generation: m.generation,
-                    from: from.clone(),
-                    until: until.clone(),
+                    from: from_date,
+                    until: until_date,
                     reason: reason.clone(),
                     ended_early: false,
                 });
@@ -186,7 +192,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
         Event::PolicyUnfrozen { .. } => {
             let policy = state
                 .policies
-                .get_mut(&m.object)
+                .get_mut(&m.common.object)
                 .ok_or(Error::UnknownPolicy)?;
             let range = policy
                 .frozen_ranges
@@ -199,13 +205,13 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
                         && !range.ended_early
                 })
                 .ok_or(Error::NotFrozen)?;
-            range.until = date.clone();
+            range.until = *date;
             range.ended_early = true;
         }
         _ => return Err(Error::InvalidEvent),
     }
     state
         .days
-        .insert(date.clone(), m.context.logical_day.clone());
+        .insert(*date, m.common.context.logical_day.clone());
     Ok(())
 }

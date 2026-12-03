@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::app::selfreg::{self, Snapshot, tray::TrayRequest};
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::{RequestId, SignalSource, UtcMillis};
 use std::sync::Arc;
 
@@ -13,11 +14,11 @@ fn request(n: u64) -> RequestId {
         .parse()
         .expect("request")
 }
-fn context(at: i64) -> ctdp::Context {
-    ctdp::Context {
+fn context(at: i64) -> common::Context {
+    common::Context {
         at: UtcMillis::new(at),
-        logical_day: ctdp::LogicalDay {
-            date: "1970-01-01".into(),
+        logical_day: common::LogicalDay {
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(0),
             end: UtcMillis::new(86400000),
         },

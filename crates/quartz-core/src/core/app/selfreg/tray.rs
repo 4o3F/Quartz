@@ -1,4 +1,5 @@
 use super::{Command, Error, Request, Snapshot};
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp,
     signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource},
@@ -27,7 +28,7 @@ pub struct TrayRequest {
     pub uuid: RequestId,
 }
 impl TrayRequest {
-    pub fn prepare(self, snapshot: &Snapshot, context: &ctdp::Context) -> Result<Request, Error> {
+    pub fn prepare(self, snapshot: &Snapshot, context: &common::Context) -> Result<Request, Error> {
         let current = snapshot
             .ctdp
             .generation(&self.target.object)

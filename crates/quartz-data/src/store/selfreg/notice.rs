@@ -220,6 +220,7 @@ fn foreground_summary(
 mod tests {
     use super::*;
     use diesel::{Connection as _, connection::SimpleConnection as _};
+    use quartz_domain::selfreg::common;
     use quartz_domain::selfreg::{
         ctdp,
         signal::{FactId, RequestId, UtcMillis},
@@ -232,15 +233,15 @@ mod tests {
         PendingViolation {
             id: ctdp::SuspectId::new(request.clone()),
             generation: 0,
-            metadata: ctdp::EventMetadata {
+            metadata: common::EventMetadata {
                 object: "20000000-0000-0000-0000-000000000001"
                     .parse()
                     .expect("chain"),
                 request_uuid: request,
-                context: ctdp::Context {
+                context: common::Context {
                     at: UtcMillis::new(1935000),
-                    logical_day: ctdp::LogicalDay {
-                        date: "1970-01-01".into(),
+                    logical_day: common::LogicalDay {
+                        date: "1970-01-01".parse().expect("logical date"),
                         start: UtcMillis::new(0),
                         end: UtcMillis::new(86400000),
                     },

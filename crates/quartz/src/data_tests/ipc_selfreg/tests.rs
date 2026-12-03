@@ -1,4 +1,5 @@
 use crate::store::selfreg::test_support::SelfregTestSupport;
+use quartz_domain::selfreg::common;
 #[cfg(windows)]
 mod external_signals;
 mod focus_writes;
@@ -31,11 +32,11 @@ fn id(n: u64) -> ObjectId {
 fn request(n: u64) -> RequestId {
     wire::Uuid::from(id(n)).into()
 }
-fn context() -> ctdp::Context {
-    ctdp::Context {
+fn context() -> common::Context {
+    common::Context {
         at: UtcMillis::new(1000),
-        logical_day: ctdp::LogicalDay {
-            date: "1970-01-01".to_owned(),
+        logical_day: common::LogicalDay {
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(0),
             end: UtcMillis::new(86_400_000),
         },

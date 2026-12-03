@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::app::selfreg::{CaptureBarrier, CaptureFactKind};
+use quartz_domain::selfreg::common;
 use quartz_domain::{
     capture::{AvailabilityReason, MonoInstant, RunId, StopReason, Timestamp, UtcInstant},
     selfreg::{
@@ -83,11 +84,11 @@ fn running_fixture(
     }
     (fixture, registry, service)
 }
-fn context(ms: i64) -> ctdp::Context {
-    ctdp::Context {
+fn context(ms: i64) -> common::Context {
+    common::Context {
         at: UtcMillis::new(ms),
-        logical_day: ctdp::LogicalDay {
-            date: "1970-01-01".to_owned(),
+        logical_day: common::LogicalDay {
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(0),
             end: UtcMillis::new(86_400_000),
         },

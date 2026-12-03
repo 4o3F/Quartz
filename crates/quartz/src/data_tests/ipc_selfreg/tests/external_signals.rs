@@ -237,7 +237,7 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
         .filter(|e| e.event.metadata().source == &expected)
         .collect();
     assert_eq!(external.len(), 6);
-    assert!(external.iter().any(|e| matches!(&e.event,storage::Event::Rsip(rsip::Event::EvidenceRecorded { day:Some(day),anchor:Some(anchor),.. }) if day.date=="1970-01-01" && anchor=="first_active")));
+    assert!(external.iter().any(|e| matches!(&e.event,storage::Event::Rsip(rsip::Event::EvidenceRecorded { day:Some(day),anchor:Some(anchor),.. }) if day.date=="1970-01-01".parse::<jiff::civil::Date>().expect("logical date") && anchor=="first_active")));
     let row = data
         .data
         .store

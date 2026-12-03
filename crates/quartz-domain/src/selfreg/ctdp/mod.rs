@@ -23,8 +23,8 @@ pub use reservation::{
     StageSignal,
 };
 pub use state::{
-    ChainPhase, ChainState, Command, Context, DeadlineCommand, DefinitionStatus, Error, Event,
-    EventMetadata, LogicalDay, Session, State, UserAction, UserCommand, apply, decide,
+    ChainPhase, ChainState, Command, DeadlineCommand, DefinitionStatus, Error, Event, Session,
+    State, UserAction, UserCommand, apply, decide,
 };
 
 #[cfg(test)]

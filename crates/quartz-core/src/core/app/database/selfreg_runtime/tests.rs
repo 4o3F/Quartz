@@ -1,5 +1,6 @@
 use crate::core::app;
 use crate::core::app::database::{DatabaseLoop, error::RunDatabaseLoopError};
+use quartz_domain::selfreg::common;
 
 impl DatabaseLoop {
     fn execute_selfreg(
@@ -9,9 +10,7 @@ impl DatabaseLoop {
         let (selfreg, mut database) = self.selfreg_parts();
         selfreg.execute_selfreg(action, &mut database)
     }
-    fn selfreg_context(
-        &mut self,
-    ) -> Result<quartz_domain::selfreg::ctdp::Context, app::selfreg::Error> {
+    fn selfreg_context(&mut self) -> Result<common::Context, app::selfreg::Error> {
         let (selfreg, mut database) = self.selfreg_parts();
         selfreg.selfreg_context(&mut database)
     }
@@ -580,7 +579,7 @@ mod writes {
     #[test]
     fn selfreg_cache_and_publication_refresh_after_data_delete_commits() {
         use quartz_domain::selfreg::{
-            ctdp,
+            common, ctdp,
             signal::{ObjectId, RequestId, UtcMillis},
         };
         let mut fixture = Fixture::new();
@@ -601,10 +600,10 @@ mod writes {
             .parse()
             .expect("request");
         let definition: ctdp::ChainDefinition = serde_json::from_value(serde_json::json!({"version":1,"id":object,"name":"Retained","marker":"Desk","task":{"kind":"open"},"observability":"on_computer"})).expect("definition");
-        let context = ctdp::Context {
+        let context = common::Context {
             at: UtcMillis::new(0),
-            logical_day: ctdp::LogicalDay {
-                date: "1970-01-01".into(),
+            logical_day: common::LogicalDay {
+                date: "1970-01-01".parse().expect("logical date"),
                 start: UtcMillis::new(0),
                 end: UtcMillis::new(86_400_000),
             },

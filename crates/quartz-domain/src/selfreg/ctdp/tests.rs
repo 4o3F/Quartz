@@ -1,4 +1,5 @@
 use super::*;
+use crate::selfreg::common::{Context, LogicalDay};
 use crate::selfreg::signal::{
     Evidence, ObjectId, Observation, RequestId, Signal, SignalKind, SignalSource, SourceId,
     UtcMillis,
@@ -50,7 +51,7 @@ fn context(at: i64) -> Context {
     Context {
         at: UtcMillis::new(at),
         logical_day: LogicalDay {
-            date: "1970-01-01".to_owned(),
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(0),
             end: UtcMillis::new(86_400_000),
         },
@@ -613,7 +614,7 @@ fn timestamp_overflow_fails_without_mutation() {
     let near_limit = Context {
         at: UtcMillis::new(i64::MAX - 1),
         logical_day: LogicalDay {
-            date: "1970-01-01".to_owned(),
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(i64::MAX - 2),
             end: UtcMillis::new(i64::MAX),
         },
@@ -639,7 +640,7 @@ fn malformed_identifiers_and_logical_days_are_rejected() {
     let mut harness = Harness::default();
     let command = harness.command(UserAction::CreateChain(chain(1, TaskSpec::Open)));
     let mut invalid = context(0);
-    invalid.logical_day.date = "1970-02-30".to_owned();
+    invalid.logical_day.start = invalid.logical_day.end;
     assert_eq!(
         decide(&harness.state, &command, &invalid),
         Err(Error::InvalidContext)

@@ -1,4 +1,5 @@
 use super::*;
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::{Evidence, Signal, SignalKind, SignalSource, UtcMillis};
 use quartz_protocol::settings::SelfregSettings;
 use std::{collections::BTreeMap, sync::Arc};
@@ -48,10 +49,10 @@ fn publication() -> SelfregPublication {
         "marker": "private marker", "task": {"kind":"open"}, "observability":"on_computer"
     }))
     .expect("definition");
-    let mut context = ctdp::Context {
+    let mut context = common::Context {
         at: UtcMillis::new(0),
-        logical_day: ctdp::LogicalDay {
-            date: "1970-01-01".into(),
+        logical_day: common::LogicalDay {
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(0),
             end: UtcMillis::new(86400000),
         },

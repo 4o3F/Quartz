@@ -4,6 +4,7 @@ use quartz_data::store::data::test_support::{
     insert_closed_interval, open_test_store, seed_parents,
 };
 use quartz_data::store::enums::CaptureLevel;
+use quartz_domain::selfreg::common;
 use quartz_domain::{
     capture::{UtcInstant, limits::UTC_DAY_MS},
     facts::QueryRange,
@@ -40,10 +41,10 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
     let object: ObjectId = "00000000-0000-4000-8000-000000000001"
         .parse()
         .expect("object");
-    let context = ctdp::Context {
+    let context = common::Context {
         at: UtcMillis::new(25),
-        logical_day: ctdp::LogicalDay {
-            date: "1970-01-01".into(),
+        logical_day: common::LogicalDay {
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(0),
             end: UtcMillis::new(UTC_DAY_MS),
         },

@@ -3,6 +3,7 @@ use crate::{
     core::app::selfreg::Snapshot,
     store::{Store, selfreg as storage},
 };
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{Evidence, ObjectId, Observation, SignalSource},
@@ -96,35 +97,35 @@ pub(super) fn include(filter: Option<wire::selfreg::FocusArchiveFilter>, archive
     }
 }
 pub(super) fn day(
-    value: &ctdp::LogicalDay,
+    value: &common::LogicalDay,
 ) -> Result<wire::selfreg::SelfregLogicalDayView, wire::ProtocolError> {
     Ok(wire::selfreg::SelfregLogicalDayView {
-        date: value.date.parse().map_err(internal)?,
+        date: value.date,
         start_utc_ms: value.start.get(),
         end_utc_ms: value.end.get(),
     })
 }
-pub(super) fn rsip_day(value: &ctdp::LogicalDay) -> rsip::LogicalDay {
-    rsip::LogicalDay {
-        date: value.date.clone(),
+pub(super) fn rsip_day(value: &common::LogicalDay) -> common::LogicalDay {
+    common::LogicalDay {
+        date: value.date,
         start: value.start,
         end: value.end,
     }
 }
 pub(super) fn policy_day(
-    value: &rsip::LogicalDay,
+    value: &common::LogicalDay,
 ) -> Result<wire::selfreg::SelfregLogicalDayView, wire::ProtocolError> {
     Ok(wire::selfreg::SelfregLogicalDayView {
-        date: value.date.parse().map_err(internal)?,
+        date: value.date,
         start_utc_ms: value.start.get(),
         end_utc_ms: value.end.get(),
     })
 }
 pub(super) fn parse_day(
     value: wire::selfreg::SelfregLogicalDay,
-) -> Result<rsip::LogicalDay, wire::ProtocolError> {
-    let day = rsip::LogicalDay {
-        date: value.date.to_string(),
+) -> Result<common::LogicalDay, wire::ProtocolError> {
+    let day = common::LogicalDay {
+        date: value.date,
         start: quartz_domain::selfreg::signal::UtcMillis::new(value.start_utc_ms),
         end: quartz_domain::selfreg::signal::UtcMillis::new(value.end_utc_ms),
     };
@@ -560,7 +561,7 @@ pub(super) fn suggestion(
     };
     Ok(wire::selfreg::PolicySuggestion {
         policy: object(&policy.definition.id)?,
-        configuration_version: value.metadata.configuration_version,
+        configuration_version: value.metadata.common.configuration_version,
         check,
         logical_day: policy_day(&value.day)?,
         result: result(value.result),
@@ -575,7 +576,7 @@ pub(super) fn suggestion(
 }
 pub fn summary(
     snapshot: Option<&Snapshot>,
-    context: &ctdp::Context,
+    context: &common::Context,
     instance_id: wire::InstanceId,
 ) -> Result<wire::selfreg::SelfregSnapshot, wire::ProtocolError> {
     let mut summary = wire::selfreg::SelfregSnapshot {
@@ -741,9 +742,9 @@ pub fn history(
                         | rsip::Event::PolicyStrengthReset { day, .. }
                         | rsip::Event::PolicySettled { day, .. }
                         | rsip::Event::SettlementDeferred { day, .. } => day,
-                        _ => &m.context.logical_day,
+                        _ => &m.common.context.logical_day,
                     })?,
-                    m.configuration_version,
+                    m.common.configuration_version,
                     m.generation,
                 )
             }

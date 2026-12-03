@@ -6,6 +6,7 @@ use crate::{
 };
 
 use quartz_domain::capture::{CaptureCore, CaptureEvent, CaptureInput, MonoInstant, Timestamp};
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::{ObjectId, Signal, UtcMillis};
 use quartz_protocol as wire;
 use serde_json::json;
@@ -21,17 +22,16 @@ fn request(n: u64) -> RequestId {
         .parse()
         .expect("request")
 }
-fn ctx(at: i64) -> ctdp::Context {
+fn ctx(at: i64) -> common::Context {
     let stamp = UtcInstant::try_from(at).expect("UTC");
     let start = at.div_euclid(86_400_000) * 86_400_000;
-    ctdp::Context {
+    common::Context {
         at: UtcMillis::new(at),
-        logical_day: ctdp::LogicalDay {
+        logical_day: common::LogicalDay {
             date: stamp
                 .get()
                 .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-                .date()
-                .to_string(),
+                .date(),
             start: UtcMillis::new(start),
             end: UtcMillis::new(start + 86_400_000),
         },
@@ -357,9 +357,9 @@ fn definition(n: u64) -> rsip::PolicyDefinition {
         strengthenable: None,
     }
 }
-fn logical_day(context: &ctdp::Context) -> rsip::LogicalDay {
-    rsip::LogicalDay {
-        date: context.logical_day.date.clone(),
+fn logical_day(context: &common::Context) -> common::LogicalDay {
+    common::LogicalDay {
+        date: context.logical_day.date,
         start: context.logical_day.start,
         end: context.logical_day.end,
     }

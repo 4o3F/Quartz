@@ -1,5 +1,6 @@
 use super::*;
-use crate::selfreg::signal::{Observation, PolicySuggestion, SignalKind, SourceId};
+use crate::selfreg::common::{Context, LogicalDay};
+use crate::selfreg::signal::{Observation, PolicySuggestion, SignalKind, SourceId, UtcMillis};
 
 fn object(value: u64) -> ObjectId {
     format!("30000000-0000-0000-0000-{value:012x}")
@@ -17,7 +18,7 @@ fn context(day: i64, offset: i64) -> Context {
     Context {
         at: UtcMillis::new(day * 86_400_000 + offset),
         logical_day: LogicalDay {
-            date: format!("1970-01-{:02}", day + 1),
+            date: format!("1970-01-{:02}", day + 1).parse().expect("date"),
             start: UtcMillis::new(day * 86_400_000),
             end: UtcMillis::new((day + 1) * 86_400_000),
         },
@@ -203,7 +204,7 @@ fn daily_light_limit_uses_context_logical_days_and_survives_extinguishing() {
     let first = Context {
         at: UtcMillis::new(9_000),
         logical_day: LogicalDay {
-            date: "1970-01-01".to_owned(),
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(1_000),
             end: UtcMillis::new(10_000),
         },
@@ -242,7 +243,7 @@ fn daily_light_limit_uses_context_logical_days_and_survives_extinguishing() {
     let second = Context {
         at: UtcMillis::new(10_000),
         logical_day: LogicalDay {
-            date: "1970-01-02".to_owned(),
+            date: "1970-01-02".parse().expect("logical date"),
             start: UtcMillis::new(10_000),
             end: UtcMillis::new(19_000),
         },
@@ -449,7 +450,7 @@ fn automatic_and_external_suggestions_leave_tree_and_final_result_pending() {
         .suggestions(&object(2), &context(1, 0).logical_day)
         .expect("suggestions");
     assert_eq!(suggestions.len(), 1);
-    assert_eq!(suggestions[0].metadata.source, external());
+    assert_eq!(suggestions[0].metadata.common.source, external());
     harness.settle(1, 1, SettlementDecision::Satisfied, &context(1, 40));
     harness.settle(
         2,
@@ -528,7 +529,7 @@ fn external_signal_types_and_event_sources_cannot_extinguish_or_confirm() {
     let Event::PoliciesExtinguished { metadata, .. } = &mut events[0] else {
         panic!("extinguish event")
     };
-    metadata.source = external();
+    metadata.common.source = external();
     let before = harness.state.clone();
     assert_eq!(apply(&harness.state, &events[0]), Err(Error::InvalidEvent));
     assert_eq!(harness.state, before);
@@ -541,7 +542,7 @@ fn external_signal_types_and_event_sources_cannot_extinguish_or_confirm() {
     let Event::PolicySettled { metadata, .. } = &mut events[0] else {
         panic!("settlement event")
     };
-    metadata.source = external();
+    metadata.common.source = external();
     assert_eq!(apply(&harness.state, &events[0]), Err(Error::InvalidEvent));
     assert_eq!(harness.state, before);
 }
@@ -713,7 +714,7 @@ fn invalid_dates_future_days_and_changed_boundaries_are_rejected() {
         Err(Error::NotLitOnDay)
     );
     let mut invalid = context(0, 20);
-    invalid.logical_day.date = "1970-02-30".to_owned();
+    invalid.logical_day.end = invalid.logical_day.start;
     let command = harness.command(UserAction::Update(definition(1)));
     assert_eq!(
         decide(&harness.state, &command, &invalid),
@@ -1094,7 +1095,7 @@ fn freeze_inclusive_boundary_children_and_thaw_failure() {
         h.state
             .policy(&object(1))
             .expect("valid test state")
-            .thaw_on("1970-01-04")
+            .thaw_on(&"1970-01-04".parse().expect("date"))
     );
     let events = h.settle(
         1,
@@ -1154,9 +1155,9 @@ fn early_unfreeze_range_validation_and_daily_join() {
     assert!(!h.state.lit_today(&context(1, 0)).expect("valid test state"));
     h.user(UserAction::Unfreeze(object(1)), &context(2, 0));
     let p = h.state.policy(&object(1)).expect("valid test state");
-    assert!(p.frozen_on("1970-01-03"));
-    assert!(p.thaw_on("1970-01-04"));
-    assert!(!p.frozen_on("1970-01-04"));
+    assert!(p.frozen_on(&"1970-01-03".parse().expect("date")));
+    assert!(p.thaw_on(&"1970-01-04".parse().expect("date")));
+    assert!(!p.frozen_on(&"1970-01-04".parse().expect("date")));
     let command = h.command(UserAction::Unfreeze(object(1)));
     assert_eq!(
         decide(&h.state, &command, &context(2, 1)),
@@ -1194,8 +1195,8 @@ fn frozen_activation_ends_when_extinguished_and_relighting_starts_at_zero() {
     h.light(1, None, 3);
     let policy = h.state.policy(&object(1)).expect("valid test state");
     assert_eq!(policy.strength, 0);
-    assert!(!policy.frozen_on("1970-01-04"));
-    assert!(!policy.thaw_on("1970-01-04"));
+    assert!(!policy.frozen_on(&"1970-01-04".parse().expect("date")));
+    assert!(!policy.thaw_on(&"1970-01-04".parse().expect("date")));
     assert_eq!(replay(&h.events).expect("valid test state"), h.state);
 }
 
@@ -1440,8 +1441,8 @@ fn group_frozen_and_strengthened_members_keep_existing_protection() {
     h.user(
         UserAction::Freeze {
             policy: object(2),
-            from: context(1, 0).logical_day.date.clone(),
-            until: context(1, 0).logical_day.date.clone(),
+            from: context(1, 0).logical_day.date.to_string(),
+            until: context(1, 0).logical_day.date.to_string(),
             reason: "出差".into(),
         },
         &context(1, 20),

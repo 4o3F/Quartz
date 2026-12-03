@@ -3,6 +3,7 @@ use crate::store::{
     rows::ProtocolObjectsRow,
     schema::{availability_intervals, intervals},
 };
+use quartz_domain::selfreg::common;
 
 use quartz_domain::{capture::UtcInstant, facts::QueryRange};
 use std::collections::BTreeSet;
@@ -78,11 +79,7 @@ pub(crate) fn delete_range(
     )
     .execute(connection)?;
     let at = now.get().as_millisecond();
-    let date = now
-        .get()
-        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-        .date()
-        .to_string();
+    let date = now.get().to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
     let start = at.div_euclid(86_400_000) * 86_400_000;
     for id in objects {
         let object: ObjectId = protocol_objects::table
@@ -111,7 +108,7 @@ pub(crate) fn delete_range(
         .map_err(|_| Error::InvalidRecord)?;
         insert_request(connection, &uuid, &hash, UtcMillis::new(at), None)?;
         let event = Event::HistoryRedacted {
-            metadata: ctdp::EventMetadata {
+            metadata: common::EventMetadata {
                 object: object.clone(),
                 request_uuid: uuid.clone(),
                 source: SignalSource::User,
@@ -120,10 +117,10 @@ pub(crate) fn delete_range(
                     .iter()
                     .find(|d| d.definition.object() == &object)
                     .map_or(1, |d| d.revision),
-                context: ctdp::Context {
+                context: common::Context {
                     at: UtcMillis::new(at),
-                    logical_day: ctdp::LogicalDay {
-                        date: date.clone(),
+                    logical_day: common::LogicalDay {
+                        date,
                         start: UtcMillis::new(start),
                         end: UtcMillis::new(start.saturating_add(86_400_000)),
                     },
@@ -405,14 +402,10 @@ pub(crate) fn redact_subject_evidence(
         .map_err(|_| Error::InvalidRecord)?;
         let at = now.get().as_millisecond();
         let day_start = at.div_euclid(86_400_000) * 86_400_000;
-        let context = ctdp::Context {
+        let context = common::Context {
             at: UtcMillis::new(at),
-            logical_day: ctdp::LogicalDay {
-                date: now
-                    .get()
-                    .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-                    .date()
-                    .to_string(),
+            logical_day: common::LogicalDay {
+                date: now.get().to_zoned_datetime(jiff::tz::TimeZone::UTC).date(),
                 start: UtcMillis::new(day_start),
                 end: UtcMillis::new(day_start.saturating_add(86_400_000)),
             },
@@ -422,7 +415,7 @@ pub(crate) fn redact_subject_evidence(
             .find(|d| d.definition.object() == &object)
             .map_or(0, |d| d.generation);
         insert_request(connection, &uuid, &hash, context.at, None)?;
-        let metadata = ctdp::EventMetadata {
+        let metadata = common::EventMetadata {
             object,
             request_uuid: uuid.clone(),
             source: SignalSource::User,

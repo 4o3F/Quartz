@@ -1,4 +1,5 @@
 use super::*;
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{ctdp, signal::UtcMillis};
 use quartz_protocol::settings::{HotkeyBindings, SelfregEnabled};
 use std::{
@@ -47,10 +48,10 @@ fn snapshot() -> Snapshot {
         "observability": "on_computer"
     }))
     .expect("definition");
-    let context = ctdp::Context {
+    let context = common::Context {
         at: UtcMillis::new(0),
-        logical_day: ctdp::LogicalDay {
-            date: "1970-01-01".into(),
+        logical_day: common::LogicalDay {
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(0),
             end: UtcMillis::new(86400000),
         },
@@ -269,10 +270,10 @@ fn unset_or_archived_chain_produces_only_a_hint() {
         .expect("hint");
     settings.hotkey_chain = Some(object());
     let id = ObjectId::from(object().0);
-    let context = ctdp::Context {
+    let context = common::Context {
         at: UtcMillis::new(1),
-        logical_day: ctdp::LogicalDay {
-            date: "1970-01-01".into(),
+        logical_day: common::LogicalDay {
+            date: "1970-01-01".parse().expect("logical date"),
             start: UtcMillis::new(0),
             end: UtcMillis::new(86400000),
         },

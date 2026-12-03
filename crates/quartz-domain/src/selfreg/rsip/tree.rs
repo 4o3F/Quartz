@@ -1,10 +1,12 @@
 //! 国策库、点亮树与级联熄灭。
 
 use super::{
-    Context, Error, Event, LogicalDay, PolicyDefinition, SettlementRecord, Suggestion, UserAction,
-    UserCommand, metadata, next,
+    Error, Event, PolicyDefinition, SettlementRecord, Suggestion, UserAction, UserCommand,
+    metadata, next,
 };
+use crate::selfreg::common::{Context, LogicalDay};
 use crate::selfreg::signal::{ObjectId, RequestId, SignalSource, UtcMillis};
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -70,11 +72,11 @@ pub struct ExtinguishPreview {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     pub(super) policies: BTreeMap<ObjectId, PolicyState>,
-    pub(super) days: BTreeMap<String, LogicalDay>,
-    pub(super) lit_days: BTreeSet<String>,
-    pub(super) strengthened_days: BTreeSet<(ObjectId, String)>,
-    pub(super) settlements: BTreeMap<(ObjectId, String), SettlementRecord>,
-    pub(super) suggestions: BTreeMap<(ObjectId, String), Vec<Suggestion>>,
+    pub(super) days: BTreeMap<Date, LogicalDay>,
+    pub(super) lit_days: BTreeSet<Date>,
+    pub(super) strengthened_days: BTreeSet<(ObjectId, Date)>,
+    pub(super) settlements: BTreeMap<(ObjectId, Date), SettlementRecord>,
+    pub(super) suggestions: BTreeMap<(ObjectId, Date), Vec<Suggestion>>,
     pub(super) requests: BTreeSet<RequestId>,
     pub(super) revision: u64,
 }
@@ -241,12 +243,14 @@ pub(super) fn decide(
     match &command.action {
         UserAction::Create(definition) => Ok(Event::PolicyCreated {
             metadata: super::EventMetadata {
-                object: definition.id.clone(),
-                context: context.clone(),
-                request_uuid: command.request_uuid.clone(),
-                source: SignalSource::User,
-                signal_at: None,
-                configuration_version: 1,
+                common: crate::selfreg::common::EventMetadata {
+                    object: definition.id.clone(),
+                    context: context.clone(),
+                    request_uuid: command.request_uuid.clone(),
+                    source: SignalSource::User,
+                    signal_at: None,
+                    configuration_version: 1,
+                },
                 generation: 0,
                 state_version: next(state.version())?,
             },
@@ -254,7 +258,7 @@ pub(super) fn decide(
         }),
         UserAction::Update(definition) => {
             let mut metadata = metadata(state, &definition.id, command, context)?;
-            metadata.configuration_version = next(metadata.configuration_version)?;
+            metadata.common.configuration_version = next(metadata.common.configuration_version)?;
             Ok(Event::PolicyUpdated {
                 metadata,
                 definition: definition.clone(),
@@ -267,7 +271,7 @@ pub(super) fn decide(
                 return Err(Error::AlreadyLit);
             }
             let mut metadata = metadata(state, object, command, context)?;
-            metadata.configuration_version = next(metadata.configuration_version)?;
+            metadata.common.configuration_version = next(metadata.common.configuration_version)?;
             Ok(Event::PolicyUpdated {
                 metadata,
                 definition: policy.definition.clone(),
@@ -301,8 +305,8 @@ pub(super) fn decide(
 
 pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
     let metadata = event.metadata();
-    let object = &metadata.object;
-    let at = metadata.context.at;
+    let object = &metadata.common.object;
+    let at = metadata.common.context.at;
     match event {
         Event::PolicyCreated { definition, .. } => {
             if state.policies.contains_key(object) {
@@ -310,7 +314,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             }
             definition.validate()?;
             if definition.id != *object
-                || metadata.configuration_version != 1
+                || metadata.common.configuration_version != 1
                 || metadata.generation != 0
             {
                 return Err(Error::InvalidEvent);
@@ -355,7 +359,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             }
             definition.validate()?;
             if definition.id != *object
-                || metadata.configuration_version != next(policy.configuration_version)?
+                || metadata.common.configuration_version != next(policy.configuration_version)?
                 || metadata.generation != policy.generation
             {
                 return Err(Error::InvalidEvent);
@@ -368,7 +372,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             if definition.strengthenable.is_none() {
                 policy.strength = 0;
             }
-            policy.configuration_version = metadata.configuration_version;
+            policy.configuration_version = metadata.common.configuration_version;
             if let Some(status) = status {
                 policy.status = *status;
             }
@@ -381,7 +385,7 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             if !matches!(policy.placement, Placement::Library) {
                 return Err(Error::AlreadyLit);
             }
-            if metadata.configuration_version != policy.configuration_version
+            if metadata.common.configuration_version != policy.configuration_version
                 || metadata.generation != next(policy.generation)?
             {
                 return Err(Error::InvalidEvent);
@@ -402,10 +406,13 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
             {
                 return Err(Error::InvalidParent);
             }
-            if state.lit_days.contains(&metadata.context.logical_day.date) {
+            if state
+                .lit_days
+                .contains(&metadata.common.context.logical_day.date)
+            {
                 return Err(Error::DailyLightLimit);
             }
-            state.check_day(&metadata.context.logical_day)?;
+            state.check_day(&metadata.common.context.logical_day)?;
             let policy = state.policies.get_mut(object).ok_or(Error::UnknownPolicy)?;
             policy.strength = 0;
             policy.generation = metadata.generation;
@@ -418,18 +425,18 @@ pub(super) fn apply(state: &mut State, event: &Event) -> Result<(), Error> {
                 ended_at: None,
                 order: metadata.state_version,
             });
-            let day = &metadata.context.logical_day;
-            state.lit_days.insert(day.date.clone());
-            state.days.insert(day.date.clone(), day.clone());
+            let day = &metadata.common.context.logical_day;
+            state.lit_days.insert(day.date);
+            state.days.insert(day.date, day.clone());
         }
         Event::PoliciesExtinguished { policies, .. } => {
             let policy = state.policy(object)?;
-            if metadata.configuration_version != policy.configuration_version
+            if metadata.common.configuration_version != policy.configuration_version
                 || metadata.generation != state.active_generation(object)?
             {
                 return Err(Error::InvalidEvent);
             }
-            extinguish(state, object, policies, &metadata.context)?;
+            extinguish(state, object, policies, &metadata.common.context)?;
         }
         _ => return Err(Error::InvalidEvent),
     }
@@ -455,7 +462,7 @@ pub(super) fn extinguish(
         activation.ended_at = Some(at);
         for range in &mut policy.frozen_ranges {
             if range.generation == policy.generation && range.until > context.logical_day.date {
-                range.until = context.logical_day.date.clone();
+                range.until = context.logical_day.date;
             }
         }
         policy.placement = Placement::Library;
@@ -476,7 +483,7 @@ pub(super) fn extinguish(
                     if range.generation == member.generation
                         && range.until > context.logical_day.date
                     {
-                        range.until = context.logical_day.date.clone();
+                        range.until = context.logical_day.date;
                     }
                 }
             }

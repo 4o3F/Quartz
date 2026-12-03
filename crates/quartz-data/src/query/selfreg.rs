@@ -21,7 +21,8 @@ use quartz_domain::rules::{
     registry::{ActiveEdge, PolicyPredicate, RuleSnapshot, TimeComparison},
 };
 use quartz_domain::selfreg::{
-    rsip::{LogicalDay, PolicyCheckRef, SettlementResult},
+    common::LogicalDay,
+    rsip::{PolicyCheckRef, SettlementResult},
     signal::{ObjectId, UtcMillis},
 };
 use quartz_domain::text::NfcText;
@@ -100,7 +101,7 @@ impl Day {
         {
             return Err(RunQueryError::InvalidRange);
         }
-        let date = logical.date.parse::<Date>()?;
+        let date = logical.date;
         let start = jiff::Timestamp::from_millisecond(range.start)?.to_zoned_datetime(zone.clone());
         let end = jiff::Timestamp::from_millisecond(range.end)?.to_zoned_datetime(zone.clone());
         if start.date() != date || end.date() != date.tomorrow()? {

@@ -14,7 +14,8 @@ pub use settlement::{
 };
 pub use tree::{ExtinguishPreview, Placement, PolicyState, PolicyStatus, State, TreeEntry};
 
-use crate::selfreg::signal::{Evidence, ObjectId, RequestId, Signal, SignalSource, UtcMillis};
+use crate::selfreg::common::{Context, LogicalDay};
+use crate::selfreg::signal::{Evidence, ObjectId, RequestId, Signal, SignalSource};
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::borrow::Borrow;
@@ -108,41 +109,12 @@ pub enum Error {
     Overflow,
 }
 
-/// 外壳提供的逻辑日和 UTC 半开区间。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LogicalDay {
-    pub date: String,
-    pub start: UtcMillis,
-    pub end: UtcMillis,
-}
-
-impl LogicalDay {
-    pub(super) fn validate(&self) -> Result<(), Error> {
-        let date = self
-            .date
-            .parse::<jiff::civil::Date>()
-            .map_err(|_| Error::InvalidLogicalDay)?;
-        if date.to_string() != self.date || self.start >= self.end {
-            return Err(Error::InvalidLogicalDay);
+impl From<crate::selfreg::common::ValidationError> for Error {
+    fn from(error: crate::selfreg::common::ValidationError) -> Self {
+        match error {
+            crate::selfreg::common::ValidationError::InvalidLogicalDay => Self::InvalidLogicalDay,
+            crate::selfreg::common::ValidationError::InvalidContext => Self::InvalidContext,
         }
-        Ok(())
-    }
-}
-
-/// 事件处理时钟与逻辑日，回放时直接使用记录值。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Context {
-    pub at: UtcMillis,
-    pub logical_day: LogicalDay,
-}
-
-impl Context {
-    fn validate(&self) -> Result<(), Error> {
-        self.logical_day.validate()?;
-        if self.at < self.logical_day.start || self.at >= self.logical_day.end {
-            return Err(Error::InvalidContext);
-        }
-        Ok(())
     }
 }
 
@@ -218,12 +190,8 @@ impl From<Signal> for Command {
 /// 事件保存定义修订、点亮代次与提交后的状态版本。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventMetadata {
-    pub object: ObjectId,
-    pub context: Context,
-    pub request_uuid: RequestId,
-    pub source: SignalSource,
-    pub signal_at: Option<UtcMillis>,
-    pub configuration_version: u64,
+    #[serde(flatten)]
+    pub common: crate::selfreg::common::EventMetadata,
     pub generation: u64,
     pub state_version: u64,
 }
@@ -340,12 +308,14 @@ pub(super) fn metadata(
 ) -> Result<EventMetadata, Error> {
     let policy = state.policy(object)?;
     Ok(EventMetadata {
-        object: object.clone(),
-        context: context.clone(),
-        request_uuid: command.request_uuid.clone(),
-        source: SignalSource::User,
-        signal_at: None,
-        configuration_version: policy.configuration_version,
+        common: crate::selfreg::common::EventMetadata {
+            object: object.clone(),
+            context: context.clone(),
+            request_uuid: command.request_uuid.clone(),
+            source: SignalSource::User,
+            signal_at: None,
+            configuration_version: policy.configuration_version,
+        },
         generation: policy.generation,
         state_version: next(state.version())?,
     })
@@ -412,8 +382,8 @@ pub fn decide(state: &State, command: &Command, context: &Context) -> Result<Vec
 /// 事件来源、版本、树结构或结算条件不匹配时返回错误。
 pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
     let metadata = event.metadata();
-    metadata.context.validate()?;
-    if state.requests.contains(&metadata.request_uuid) {
+    metadata.common.context.validate()?;
+    if state.requests.contains(&metadata.common.request_uuid) {
         return Err(Error::DuplicateRequest);
     }
     let expected = next(state.version())?;
@@ -423,11 +393,11 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
             actual: metadata.state_version,
         });
     }
-    if metadata.configuration_version == 0 {
+    if metadata.common.configuration_version == 0 {
         return Err(Error::InvalidEvent);
     }
     if !matches!(event, Event::EvidenceRecorded { .. })
-        && (metadata.source != SignalSource::User || metadata.signal_at.is_some())
+        && (metadata.common.source != SignalSource::User || metadata.common.signal_at.is_some())
     {
         return Err(Error::InvalidEvent);
     }
@@ -446,7 +416,9 @@ pub fn apply(state: &State, event: &Event) -> Result<State, Error> {
         _ => settlement::apply(&mut updated, event)?,
     }
     updated.revision = expected;
-    updated.requests.insert(metadata.request_uuid.clone());
+    updated
+        .requests
+        .insert(metadata.common.request_uuid.clone());
     Ok(updated)
 }
 

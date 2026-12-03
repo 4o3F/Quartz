@@ -12,6 +12,7 @@ use crate::{
     },
 };
 use quartz_domain::capture::*;
+use quartz_domain::selfreg::common;
 use std::{collections::BTreeSet, time::Duration};
 
 #[cfg(test)]
@@ -1057,10 +1058,10 @@ mod selfreg_wiring {
                 expected_version: index as i64,
                 command: selfreg::Command::Ctdp(command),
             };
-            let context = ctdp::Context {
+            let context = common::Context {
                 at: UtcMillis::new(index as i64),
-                logical_day: ctdp::LogicalDay {
-                    date: "1970-01-01".to_owned(),
+                logical_day: common::LogicalDay {
+                    date: "1970-01-01".parse().expect("logical date"),
                     start: UtcMillis::new(0),
                     end: UtcMillis::new(86_400_000),
                 },

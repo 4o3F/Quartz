@@ -1,22 +1,22 @@
 use super::*;
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::UtcMillis;
 use quartz_protocol::Uuid;
 use std::collections::BTreeSet;
 use storage::redaction::{Definition, StoredDefinition};
 
-fn context(at: i64) -> Result<ctdp::Context, Error> {
+fn context(at: i64) -> Result<common::Context, Error> {
     let stamp = UtcInstant::try_from(at).map_err(|_| Error::Storage {
         source: storage::Error::InvalidRecord,
     })?;
     let start = at.div_euclid(86_400_000) * 86_400_000;
-    Ok(ctdp::Context {
+    Ok(common::Context {
         at: UtcMillis::new(at),
-        logical_day: ctdp::LogicalDay {
+        logical_day: common::LogicalDay {
             date: stamp
                 .get()
                 .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-                .date()
-                .to_string(),
+                .date(),
             start: UtcMillis::new(start),
             end: UtcMillis::new(start.saturating_add(86_400_000)),
         },
@@ -58,9 +58,9 @@ fn bootstrap(snapshot: &mut Snapshot, row: &StoredDefinition) -> Result<(), Erro
                     request_uuid: request,
                     action: rsip::UserAction::Create(definition.clone()),
                 }),
-                &rsip::Context {
+                &common::Context {
                     at: ctx.at,
-                    logical_day: rsip::LogicalDay {
+                    logical_day: common::LogicalDay {
                         date: ctx.logical_day.date,
                         start: ctx.logical_day.start,
                         end: ctx.logical_day.end,
@@ -98,7 +98,7 @@ pub(super) fn replay(
             Event::Rsip(
                 rsip::Event::PolicyCreated { metadata, .. }
                 | rsip::Event::PolicyGroupCreated { metadata, .. },
-            ) => Some(metadata.object.clone()),
+            ) => Some(metadata.common.object.clone()),
             _ => None,
         })
         .collect();

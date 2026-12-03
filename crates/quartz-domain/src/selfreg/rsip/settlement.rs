@@ -1,9 +1,9 @@
 //! 每日证据建议、待定与用户最终结算。
 
 use super::{
-    Context, Error, Event, EventMetadata, LogicalDay, PolicyState, State, UserAction, UserCommand,
-    metadata, next, tree,
+    Error, Event, EventMetadata, PolicyState, State, UserAction, UserCommand, metadata, next, tree,
 };
+use crate::selfreg::common::{Context, LogicalDay};
 use crate::selfreg::signal::{
     Evidence, ObjectId, PolicySuggestion, Signal, SignalKind, SignalSource,
 };
@@ -71,7 +71,7 @@ impl State {
         self.generation_on(policy, day)?;
         Ok(self
             .settlements
-            .get(&(policy.clone(), day.date.clone()))
+            .get(&(policy.clone(), day.date))
             .map_or(SettlementResult::Pending, |record| record.result))
     }
 
@@ -105,7 +105,7 @@ impl State {
         self.generation_on(policy, day)?;
         Ok(self
             .suggestions
-            .get(&(policy.clone(), day.date.clone()))
+            .get(&(policy.clone(), day.date))
             .into_iter()
             .flat_map(|suggestions| suggestions.iter())
             .collect())
@@ -114,15 +114,8 @@ impl State {
 
 fn check_day(state: &State, day: &LogicalDay, context: &Context) -> Result<(), Error> {
     state.check_day(day)?;
-    let date = day
-        .date
-        .parse::<jiff::civil::Date>()
-        .map_err(|_| Error::InvalidLogicalDay)?;
-    let current = context
-        .logical_day
-        .date
-        .parse::<jiff::civil::Date>()
-        .map_err(|_| Error::InvalidLogicalDay)?;
+    let date = day.date;
+    let current = context.logical_day.date;
     if date > current {
         return Err(Error::FutureDay);
     }
@@ -132,7 +125,7 @@ fn check_day(state: &State, day: &LogicalDay, context: &Context) -> Result<(), E
 fn check_open(state: &State, policy: &ObjectId, day: &LogicalDay) -> Result<(), Error> {
     if state
         .settlements
-        .get(&(policy.clone(), day.date.clone()))
+        .get(&(policy.clone(), day.date))
         .is_some_and(|record| record.result != SettlementResult::Pending)
     {
         return Err(Error::AlreadySettled);
@@ -254,12 +247,14 @@ pub(super) fn signal_event(
     };
     Ok(Event::EvidenceRecorded {
         metadata: EventMetadata {
-            object: object.clone(),
-            context: context.clone(),
-            request_uuid: signal.request_uuid.clone(),
-            source: signal.source.clone(),
-            signal_at: Some(signal.at),
-            configuration_version: policy.configuration_version,
+            common: crate::selfreg::common::EventMetadata {
+                object: object.clone(),
+                context: context.clone(),
+                request_uuid: signal.request_uuid.clone(),
+                source: signal.source.clone(),
+                signal_at: Some(signal.at),
+                configuration_version: policy.configuration_version,
+            },
             generation,
             state_version: next(state.version())?,
         },
@@ -280,19 +275,19 @@ pub(super) fn apply_member_failure(state: &mut State, event: &Event) -> Result<(
 
 fn apply_result(state: &mut State, event: &Event, member_failure: bool) -> Result<(), Error> {
     let metadata = event.metadata();
-    let object = &metadata.object;
+    let object = &metadata.common.object;
     let day = match event {
         Event::EvidenceRecorded { day, .. } => {
-            day.as_ref().unwrap_or(&metadata.context.logical_day)
+            day.as_ref().unwrap_or(&metadata.common.context.logical_day)
         }
         Event::SettlementDeferred { day, .. }
         | Event::PolicySettled { day, .. }
         | Event::PolicyStrengthReset { day, .. } => day,
         _ => return Err(Error::InvalidEvent),
     };
-    check_day(state, day, &metadata.context)?;
+    check_day(state, day, &metadata.common.context)?;
     let policy = state.policy(object)?;
-    if metadata.configuration_version != policy.configuration_version {
+    if metadata.common.configuration_version != policy.configuration_version {
         return Err(Error::InvalidEvent);
     }
     if metadata.generation != state.generation_on(object, day)? {
@@ -323,7 +318,7 @@ fn apply_result(state: &mut State, event: &Event, member_failure: bool) -> Resul
     {
         return Err(Error::InvalidEvent);
     }
-    let key = (object.clone(), day.date.clone());
+    let key = (object.clone(), day.date);
     match event {
         Event::EvidenceRecorded {
             result,
@@ -343,8 +338,8 @@ fn apply_result(state: &mut State, event: &Event, member_failure: bool) -> Resul
             if metadata.generation != state.active_generation(object)? {
                 return Err(Error::StaleActivation);
             }
-            let at = metadata.signal_at.ok_or(Error::InvalidSignal)?;
-            if at > metadata.context.at {
+            let at = metadata.common.signal_at.ok_or(Error::InvalidSignal)?;
+            if at > metadata.common.context.at {
                 return Err(Error::TimeOrder);
             }
             if at < state.active_start(object)? {
@@ -357,7 +352,7 @@ fn apply_result(state: &mut State, event: &Event, member_failure: bool) -> Resul
                 evidence
                 && (first.get() == 0
                     || first > last
-                    || matches!(metadata.source, SignalSource::External(_)))
+                    || matches!(metadata.common.source, SignalSource::External(_)))
             {
                 return Err(Error::InvalidSignal);
             }
@@ -429,7 +424,7 @@ fn apply_result(state: &mut State, event: &Event, member_failure: bool) -> Resul
                 if state.active_generation(object)? != metadata.generation {
                     return Err(Error::StaleActivation);
                 }
-                tree::extinguish(state, object, extinguished, &metadata.context)?;
+                tree::extinguish(state, object, extinguished, &metadata.common.context)?;
             }
             if *result == SettlementResult::Satisfied {
                 let policy = state.policies.get_mut(object).ok_or(Error::UnknownPolicy)?;
@@ -447,6 +442,6 @@ fn apply_result(state: &mut State, event: &Event, member_failure: bool) -> Resul
         }
         _ => return Err(Error::InvalidEvent),
     }
-    state.days.insert(day.date.clone(), day.clone());
+    state.days.insert(day.date, day.clone());
     Ok(())
 }

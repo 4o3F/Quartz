@@ -8,8 +8,9 @@ use crate::{
     store::Store,
 };
 use quartz_domain::rules::{self, RuleBody, RuleKind, RuleTarget};
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
-    ctdp, rsip,
+    rsip,
     signal::{ObjectId, RequestId, UtcMillis},
 };
 use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
@@ -69,9 +70,9 @@ fn definition(
     }
     Ok(definition)
 }
-fn day(value: &wire::selfreg::SelfregLogicalDay) -> rsip::LogicalDay {
-    rsip::LogicalDay {
-        date: value.date.to_string(),
+fn day(value: &wire::selfreg::SelfregLogicalDay) -> common::LogicalDay {
+    common::LogicalDay {
+        date: value.date,
         start: UtcMillis::new(value.start_utc_ms),
         end: UtcMillis::new(value.end_utc_ms),
     }
@@ -90,7 +91,7 @@ pub(crate) struct Tickets {
 #[derive(Debug)]
 pub struct EvaluationInput {
     pub request: wire::selfreg::PolicyEvaluateRequest,
-    pub day: rsip::LogicalDay,
+    pub day: common::LogicalDay,
     pub version: wire::selfreg::SelfregVersion,
     pub zone: jiff::tz::TimeZone,
 }
@@ -98,7 +99,7 @@ impl Selfreg {
     pub(crate) fn begin_policy_checks(
         &self,
         reader: &mut Option<crate::store::ReadOnlyStore>,
-        day: rsip::LogicalDay,
+        day: common::LogicalDay,
         zone: jiff::tz::TimeZone,
         rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
     ) -> Result<crate::query::selfreg::PolicyCheckJob, Error> {
@@ -140,7 +141,7 @@ impl Selfreg {
     pub fn preview_policy(
         &mut self,
         request: wire::selfreg::PolicyPreviewExtinguishRequest,
-        context: &ctdp::Context,
+        context: &common::Context,
     ) -> Result<wire::selfreg::PolicyPreviewExtinguishResponse, Error> {
         let current = self.snapshot()?;
         if request.expected_version.0 != current.last_event_id as u64 {
@@ -202,7 +203,7 @@ impl Selfreg {
         token: &wire::selfreg::SelfregPreviewToken,
         root: &ObjectId,
         current: &Snapshot,
-        context: &ctdp::Context,
+        context: &common::Context,
     ) -> Result<rsip::ExtinguishPreview, Error> {
         let ticket = self
             .policy_previews
@@ -224,7 +225,7 @@ impl Selfreg {
         registry: &RegistryShell,
         request: WriteRequest,
         current: &Snapshot,
-        context: &ctdp::Context,
+        context: &common::Context,
     ) -> Result<Command, Error> {
         let request_uuid = uuid(request.identity().0);
         let action = match request {
@@ -330,7 +331,7 @@ impl Selfreg {
     pub fn policy_evaluation(
         &self,
         request: wire::selfreg::PolicyEvaluateRequest,
-        context: &ctdp::Context,
+        context: &common::Context,
         zone: jiff::tz::TimeZone,
     ) -> Result<EvaluationInput, Error> {
         let current = self.snapshot()?;
@@ -357,7 +358,7 @@ pub(crate) fn evaluation_response(
     input: &EvaluationInput,
     suggestions: Vec<crate::query::selfreg::Suggestion>,
 ) -> Result<serde_json::Value, wire::ProtocolError> {
-    use calls::{bad, internal, json};
+    use calls::{internal, json};
     let limit = input.request.limit.map_or(100, |n| n.get().min(1000)) as usize;
     let after = input.request.after.as_ref().map(ToString::to_string);
     let mut suggestions = suggestions.into_iter().filter(|s| {
@@ -376,7 +377,7 @@ pub(crate) fn evaluation_response(
                     .ok_or_else(|| internal("zero rule version"))?,
             }),
             logical_day: wire::selfreg::SelfregLogicalDayView {
-                date: suggestion.day.date.parse().map_err(bad)?,
+                date: suggestion.day.date,
                 start_utc_ms: suggestion.day.start.get(),
                 end_utc_ms: suggestion.day.end.get(),
             },
@@ -493,7 +494,7 @@ impl StartPolicyExt for QueryRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::{civil::Date, tz::TimeZone};
+    use jiff::tz::TimeZone;
     use quartz_domain::rules::{
         Enablement, InstalledSet, ParseContext, RuleOrigin, RuleSet,
         registry::{
@@ -501,7 +502,7 @@ mod tests {
             RuleSnapshot,
         },
     };
-    use quartz_domain::selfreg::rsip::{LogicalDay, SettlementResult};
+    use quartz_domain::selfreg::{common::LogicalDay, rsip::SettlementResult};
 
     const CATEGORY: &str = "00000000-0000-0000-0000-000000000099";
     fn object(n: u64) -> ObjectId {
@@ -580,7 +581,7 @@ mod tests {
             .as_millisecond();
         (
             LogicalDay {
-                date: start.date().to_string(),
+                date: start.date(),
                 start: UtcMillis::new(fixture.start),
                 end: UtcMillis::new(end),
             },
@@ -622,8 +623,6 @@ mod tests {
             let offset = i64::try_from(index).expect("index") - 2;
             let date = day
                 .date
-                .parse::<Date>()
-                .expect("date")
                 .checked_add(jiff::Span::new().days(offset))
                 .expect("date offset");
             let start = date
@@ -640,10 +639,10 @@ mod tests {
                 .expect("end")
                 .timestamp()
                 .as_millisecond();
-            let context = quartz_domain::selfreg::ctdp::Context {
+            let context = common::Context {
                 at: UtcMillis::new(start),
-                logical_day: quartz_domain::selfreg::ctdp::LogicalDay {
-                    date: date.to_string(),
+                logical_day: common::LogicalDay {
+                    date,
                     start: UtcMillis::new(start),
                     end: UtcMillis::new(end),
                 },

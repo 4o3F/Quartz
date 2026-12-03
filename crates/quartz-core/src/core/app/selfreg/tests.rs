@@ -3,6 +3,7 @@ use crate::store::selfreg::test_support::SelfregTestSupport;
 use crate::{data_directory::DataDirectory, store::Store};
 
 use quartz_domain::rules::{self, ParseContext, RuleOrigin, RuleSet};
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::{Evidence, ObjectId, Signal, SignalKind, UtcMillis};
 
 fn object(id: u64) -> ObjectId {
@@ -15,11 +16,11 @@ fn uuid(id: u64) -> RequestId {
         .parse()
         .expect("request uuid")
 }
-fn context(at: i64) -> ctdp::Context {
-    ctdp::Context {
+fn context(at: i64) -> common::Context {
+    common::Context {
         at: UtcMillis::new(at),
-        logical_day: ctdp::LogicalDay {
-            date: "2026-11-28".to_owned(),
+        logical_day: common::LogicalDay {
+            date: "2026-11-28".parse().expect("logical date"),
             start: UtcMillis::new(0),
             end: UtcMillis::new(86_400_000),
         },
@@ -969,8 +970,8 @@ fn rsip_events_and_backdated_settlement_replay_with_global_event_order() {
             base_version: snapshot.rsip.version(),
             action: rsip::UserAction::Settle {
                 policy: object(7),
-                day: rsip::LogicalDay {
-                    date: "2026-11-28".to_owned(),
+                day: common::LogicalDay {
+                    date: "2026-11-28".parse().expect("logical date"),
                     start: UtcMillis::new(0),
                     end: UtcMillis::new(86_400_000),
                 },
@@ -979,8 +980,8 @@ fn rsip_events_and_backdated_settlement_replay_with_global_event_order() {
         })),
     };
     let mut tomorrow = context(86_400_001);
-    tomorrow.logical_day = ctdp::LogicalDay {
-        date: "2026-11-29".to_owned(),
+    tomorrow.logical_day = common::LogicalDay {
+        date: "2026-11-29".parse().expect("logical date"),
         start: UtcMillis::new(86_400_000),
         end: UtcMillis::new(172_800_000),
     };

@@ -1,14 +1,17 @@
 use super::*;
 use crate::core::app::selfreg::policy::StartPolicyExt;
 use crate::ipc::selfreg::{focus::protocol_error, policy::WriteRequest};
+use quartz_domain::selfreg::common;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-fn now(at: i64) -> ctdp::Context {
+fn now(at: i64) -> common::Context {
     let index = at / 86_400_000;
-    ctdp::Context {
+    common::Context {
         at: UtcMillis::new(at),
-        logical_day: ctdp::LogicalDay {
-            date: format!("1970-01-{:02}", index + 1),
+        logical_day: common::LogicalDay {
+            date: format!("1970-01-{:02}", index + 1)
+                .parse()
+                .expect("logical date"),
             start: UtcMillis::new(index * 86_400_000),
             end: UtcMillis::new((index + 1) * 86_400_000),
         },
@@ -756,7 +759,7 @@ async fn protection_commands_persist_idempotently_and_recover() {
         before
             .policy(&id(10))
             .expect("policy")
-            .thaw_on("1970-01-04")
+            .thaw_on(&"1970-01-04".parse().expect("logical date"))
     );
     let mut events = data.store.selfreg().load_events().expect("events");
     assert!(events.iter().any(|stored| matches!(&stored.event, storage::Event::Rsip(rsip::Event::PolicyFrozen { reason, .. }) if reason == "Travel")));

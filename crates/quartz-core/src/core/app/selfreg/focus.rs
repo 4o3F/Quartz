@@ -4,6 +4,7 @@ use quartz_domain::rules::{
     self, Content, ParseContext, Rule, RuleBody, RuleKind, RuleOrigin, RuleSet, SetHeader,
     registry::RuleSnapshot,
 };
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp,
     signal::{Evidence, FactId, ObjectId, RequestId, Signal, SignalKind, SignalSource},
@@ -338,7 +339,7 @@ impl Selfreg {
         connection: &mut storage::SelfregTx<'_>,
         registry: &crate::rules::registry::RegistryShell,
         request: &wire::selfreg::FocusJudgeAllowRequest,
-        context: &ctdp::Context,
+        context: &common::Context,
     ) -> Result<(), Error> {
         let token = request.preview_token.as_ref().ok_or_else(reject)?;
         let ticket = self.previews.entries.get(&token.0).ok_or_else(stale)?;
@@ -365,7 +366,7 @@ impl Selfreg {
         registry: &crate::rules::registry::RegistryShell,
         request: WriteRequest,
         current: &Snapshot,
-        context: &ctdp::Context,
+        context: &common::Context,
     ) -> Result<Command, Error> {
         let request_uuid = uuid(request.identity().0);
         let signal = |object, kind, evidence| {
@@ -510,7 +511,7 @@ impl Selfreg {
         store: &mut crate::store::Store,
         registry: &crate::rules::registry::RegistryShell,
         request: wire::selfreg::FocusPreviewAllowRequest,
-        context: &ctdp::Context,
+        context: &common::Context,
     ) -> Result<crate::query::selfreg_preview::Input, Error> {
         let current = self.snapshot()?;
         if request.expected_version.0 != current.last_event_id as u64 {
@@ -693,7 +694,7 @@ pub fn response(
 pub(super) fn save_chain_events(
     request: WriteRequest,
     current: &Snapshot,
-    context: &ctdp::Context,
+    context: &common::Context,
 ) -> Result<Vec<storage::Event>, Error> {
     let WriteRequest::Save(request) = request else {
         return Err(reject());

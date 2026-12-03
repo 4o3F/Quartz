@@ -27,7 +27,7 @@ fn day(offset: u8) -> Day {
     let start = utc(&format!("2025-01-02T{offset:02}:00:00Z"));
     Day::new(
         LogicalDay {
-            date: "2025-01-02".to_owned(),
+            date: "2025-01-02".parse().expect("logical date"),
             start: UtcMillis::new(start),
             end: UtcMillis::new(start + 86_400_000),
         },
@@ -418,7 +418,7 @@ fn fixture_day(
         .as_millisecond();
     (
         LogicalDay {
-            date: start.date().to_string(),
+            date: start.date(),
             start: UtcMillis::new(fixture.start),
             end: UtcMillis::new(end),
         },

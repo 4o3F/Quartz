@@ -8,6 +8,7 @@ use diesel::{
     ExpressionMethods, NullableExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl,
     SelectableHelper, SqliteConnection,
 };
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{ObjectId, RequestId, SignalSource, UtcMillis},
@@ -600,7 +601,7 @@ pub enum Event {
     Ctdp(ctdp::Event),
     Rsip(rsip::Event),
     HistoryRedacted {
-        metadata: ctdp::EventMetadata,
+        metadata: common::EventMetadata,
         start: i64,
         end: i64,
         affected: bool,
@@ -614,7 +615,7 @@ pub struct Metadata<'event> {
     pub request_uuid: &'event RequestId,
     pub source: &'event SignalSource,
     pub at: UtcMillis,
-    pub logical_date: &'event str,
+    pub logical_date: &'event jiff::civil::Date,
 }
 impl Event {
     pub fn metadata(&self) -> Metadata<'_> {
@@ -639,17 +640,17 @@ impl Event {
             Self::Rsip(event) => {
                 let metadata = event.metadata();
                 Metadata {
-                    object: &metadata.object,
-                    request_uuid: &metadata.request_uuid,
-                    source: &metadata.source,
-                    at: metadata.context.at,
+                    object: &metadata.common.object,
+                    request_uuid: &metadata.common.request_uuid,
+                    source: &metadata.common.source,
+                    at: metadata.common.context.at,
                     logical_date: match event {
                         rsip::Event::EvidenceRecorded { day: Some(day), .. }
                         | rsip::Event::PolicyGroupMemberFailed { day, .. }
                         | rsip::Event::PolicyStrengthReset { day, .. }
                         | rsip::Event::PolicySettled { day, .. }
                         | rsip::Event::SettlementDeferred { day, .. } => &day.date,
-                        _ => &metadata.context.logical_day.date,
+                        _ => &metadata.common.context.logical_day.date,
                     },
                 }
             }
@@ -699,7 +700,7 @@ impl Event {
     pub(crate) fn configuration_version(&self) -> u64 {
         match self {
             Self::Ctdp(e) => e.metadata().configuration_version,
-            Self::Rsip(e) => e.metadata().configuration_version,
+            Self::Rsip(e) => e.metadata().common.configuration_version,
             Self::HistoryRedacted { metadata, .. } => metadata.configuration_version,
         }
     }
@@ -750,7 +751,7 @@ pub(crate) fn load_events(connection: &mut SqliteConnection) -> Result<Vec<Store
                 || row.source != source_code(metadata.source)
                 || row.at_utc_ms != metadata.at.get()
                 || row.request_uuid != metadata.request_uuid.as_str()
-                || row.logical_date.as_deref() != Some(metadata.logical_date)
+                || row.logical_date.as_deref() != Some(metadata.logical_date.to_string().as_str())
             {
                 return Err(Error::InvalidRecord);
             }
@@ -901,7 +902,7 @@ pub(crate) fn insert_event(
         source: source_code(metadata.source),
         external_source_id: source,
         ref_event_id: reference,
-        logical_date: Some(metadata.logical_date.to_owned()),
+        logical_date: Some(metadata.logical_date.to_string()),
         payload: encode(event)?,
     };
     diesel::insert_into(protocol_events::table)

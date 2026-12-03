@@ -1,5 +1,6 @@
 use super::{Error, Event, Request, Snapshot};
 use crate::selfreg_external::VerifiedSignal;
+use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{Evidence, ObjectId, Observation, Signal, SignalKind, UtcMillis},
@@ -43,7 +44,7 @@ fn evidence(value: &wire::selfreg::ExternalObservation) -> Evidence {
 pub(super) fn events(
     current: &Snapshot,
     verified: &VerifiedSignal,
-    context: &ctdp::Context,
+    context: &common::Context,
 ) -> Result<Vec<Event>, Error> {
     let mut unit_type = None;
     let (object, at, observation, kind) = match verified.payload() {
@@ -147,18 +148,18 @@ pub(super) fn events(
         ..
     } = verified.payload()
     {
-        let context = rsip::Context {
+        let context = common::Context {
             at: context.at,
-            logical_day: rsip::LogicalDay {
-                date: context.logical_day.date.clone(),
+            logical_day: common::LogicalDay {
+                date: context.logical_day.date,
                 start: context.logical_day.start,
                 end: context.logical_day.end,
             },
         };
         let command = rsip::Command::Evidence {
             signal,
-            day: logical_day.as_ref().map(|d| rsip::LogicalDay {
-                date: d.date.to_string(),
+            day: logical_day.as_ref().map(|d| common::LogicalDay {
+                date: d.date,
                 start: UtcMillis::new(d.start_utc_ms),
                 end: UtcMillis::new(d.end_utc_ms),
             }),

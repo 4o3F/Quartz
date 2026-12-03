@@ -1,3 +1,4 @@
+use quartz_domain::selfreg::common;
 pub mod focus;
 pub mod policy;
 pub mod signal;
@@ -7,7 +8,7 @@ use crate::{
     core::app::{SelfregAction, SelfregPort, selfreg::Snapshot},
     store::{Store, selfreg as storage},
 };
-use quartz_domain::selfreg::{ctdp, signal::ObjectId};
+use quartz_domain::selfreg::signal::ObjectId;
 use quartz_protocol as wire;
 use serde_json::Value;
 use std::sync::Arc;
@@ -47,7 +48,7 @@ pub fn json(value: impl serde::Serialize) -> Result<Value, wire::ProtocolError> 
 pub(crate) fn read_snapshot(
     store: &mut Store,
     snapshot: Option<&Snapshot>,
-    context: &ctdp::Context,
+    context: &common::Context,
     instance_id: wire::InstanceId,
 ) -> Result<wire::selfreg::SelfregSnapshot, wire::ProtocolError> {
     let mut summary = view::summary(snapshot, context, instance_id)?;
@@ -68,7 +69,7 @@ impl ReadRequest {
         self,
         store: &mut Store,
         snapshot: Option<Arc<Snapshot>>,
-        context: &ctdp::Context,
+        context: &common::Context,
     ) -> Result<Value, wire::ProtocolError> {
         if let Self::Snapshot(instance_id) = self {
             return read_snapshot(store, snapshot.as_deref(), context, instance_id).and_then(json);
@@ -138,7 +139,7 @@ impl ReadRequest {
                     .collect::<Result<_, wire::ProtocolError>>()?,
                 lit_today: snapshot
                     .rsip
-                    .lit_today(&quartz_domain::selfreg::rsip::Context {
+                    .lit_today(&common::Context {
                         at: context.at,
                         logical_day: view::rsip_day(&context.logical_day),
                     })

@@ -1,10 +1,11 @@
 //! 待裁决队列、用户裁决与代次隔离。
 
 use super::{
-    ChainPhase, Context, Error, Event, EventMetadata, PrecedentChoice, PrecedentId,
-    PrecedentRecord, ReservationPhase, State, UserAction, UserCommand,
+    ChainPhase, Error, Event, PrecedentChoice, PrecedentId, PrecedentRecord, ReservationPhase,
+    State, UserAction, UserCommand,
     state::{metadata, next, user, version},
 };
+use crate::selfreg::common::{Context, EventMetadata};
 use crate::selfreg::signal::{Evidence, ObjectId, RequestId, SignalSource, UtcMillis};
 use serde::{Deserialize, Serialize};
 use std::fmt;
