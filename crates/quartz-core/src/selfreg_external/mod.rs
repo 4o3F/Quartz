@@ -229,19 +229,7 @@ impl<C: SecretProvider> Registry<C> {
             let random = self.crypto.generate()?;
             let mut bytes = [0u8; 16];
             bytes.copy_from_slice(&random.bytes()[..16]);
-            bytes[6] = (bytes[6] & 0x0f) | 0x40;
-            bytes[8] = (bytes[8] & 0x3f) | 0x80;
-            let id = quartz_domain::text::encode_hex(&bytes);
-            let id: wire::selfreg::ExternalSourceId = format!(
-                "{}-{}-{}-{}-{}",
-                &id[..8],
-                &id[8..12],
-                &id[12..16],
-                &id[16..20],
-                &id[20..]
-            )
-            .parse()
-            .expect("random uuid");
+            let id = wire::selfreg::ExternalSourceId(wire::Uuid::from_random_bytes(bytes));
             let key = self.crypto.generate()?;
             connection.insert_external_source(&ExternalSourceRecord {
                 id: 0,

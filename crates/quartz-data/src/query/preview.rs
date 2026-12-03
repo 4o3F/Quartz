@@ -570,7 +570,7 @@ impl PreviewJob {
                 let order = SampleOrder {
                     start: range.start,
                     clock: row.span.segment.0,
-                    fact: row.span.id.0,
+                    fact: row.span.id.get(),
                     rule: outcome.rule_id.clone(),
                 };
                 let inserted = self
@@ -622,7 +622,7 @@ impl PreviewJob {
             last.start
                 .cmp(&start)
                 .then(last.clock.cmp(&row.span.segment.0))
-                .then(last.fact.cmp(&row.span.id.0))
+                .then(last.fact.cmp(&row.span.id.get()))
                 .then(last.rule.as_str().cmp(rule))
                 .is_gt()
         })

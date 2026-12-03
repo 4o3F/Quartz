@@ -986,14 +986,8 @@ impl AppShell {
         if live.actions.contains(range) {
             return;
         }
-        let uuid = match windows::core::GUID::new().map(|id| format!("{id:?}")) {
-            Ok(text) => match text.parse() {
-                Ok(uuid) => quartz_protocol::annotations::AnnotationId(uuid),
-                Err(error) => {
-                    tracing::warn!(%error, "could not parse annotation identity");
-                    return;
-                }
-            },
+        let uuid = match quartz_protocol::Uuid::new_v4() {
+            Ok(uuid) => quartz_protocol::annotations::AnnotationId(uuid),
             Err(error) => {
                 tracing::warn!(%error, "could not create annotation identity");
                 return;

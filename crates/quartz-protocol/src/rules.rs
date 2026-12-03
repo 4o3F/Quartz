@@ -220,23 +220,8 @@ pub struct RuleSetsTreeResponse {
     pub versions: QueryVersions,
     pub truncated: bool,
 }
-/// Source section of a canonical entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleEntryKind {
-    Rule,
-    Override,
-    Disable,
-}
-/// Final participation of an authored entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleEntryState {
-    Effective,
-    Disabled,
-    Overridden,
-    TargetMissing,
-}
+pub use quartz_types::ResolvedEntryState as RuleEntryState;
+pub use quartz_types::RuleEntryKind;
 /// A defining or replacing revision, ordered from definition to latest overlay.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleProvenance {
@@ -294,20 +279,8 @@ pub enum PolicyPredicate {
         time: String,
     },
 }
-/// Edge of the day's active intervals used by a policy check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ActiveEdge {
-    First,
-    Last,
-}
-/// Required ordering relative to a policy check's clock boundary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TimeComparison {
-    Before,
-    After,
-}
+pub use quartz_types::ActiveEdge;
+pub use quartz_types::TimeComparison;
 /// Rule-format fields shared by definitions, overrides, and disable directives.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleEntryContent {

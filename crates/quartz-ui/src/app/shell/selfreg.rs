@@ -737,9 +737,9 @@ pub(super) fn now() -> i64 {
     jiff::Timestamp::now().as_millisecond()
 }
 pub(super) fn request_uuid() -> Option<wire::selfreg::SelfregRequestUuid> {
-    windows::core::GUID::new()
+    wire::Uuid::new_v4()
         .ok()
-        .and_then(|id| format!("{id:?}").parse().ok())
+        .map(wire::selfreg::SelfregRequestUuid)
 }
 pub(super) fn object_uuid() -> Option<wire::selfreg::ProtocolObjectId> {
     request_uuid().map(|id| wire::selfreg::ProtocolObjectId(id.0))

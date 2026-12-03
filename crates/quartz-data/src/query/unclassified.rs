@@ -281,7 +281,7 @@ mod tests {
     fn foreground(id: i64, app: Option<&str>, start: i64, end: i64) -> InputRow {
         InputRow::Foreground(facts::Foreground::new(
             facts::FactSpan {
-                id: facts::FactId(id),
+                id: facts::FactId::from(id),
                 segment: facts::ClockSegmentId(1),
                 start_utc_ms: start,
                 end_utc_ms: end,
@@ -306,7 +306,7 @@ mod tests {
     }
     fn web(id: i64, start: i64, end: i64, domain: &str) -> InputRow {
         InputRow::Web(WebInterval {
-            interval_id: facts::FactId(id),
+            interval_id: facts::FactId::from(id),
             start_utc_ms: start,
             end_utc_ms: end,
             domain: domain.into(),
@@ -440,7 +440,7 @@ mod tests {
                 web(1, 600, 1_000, "github.com"),
                 InputRow::Availability {
                     span: facts::FactSpan {
-                        id: facts::FactId(2),
+                        id: facts::FactId::from(2_i64),
                         segment: facts::ClockSegmentId(1),
                         start_utc_ms: 600,
                         end_utc_ms: 900,

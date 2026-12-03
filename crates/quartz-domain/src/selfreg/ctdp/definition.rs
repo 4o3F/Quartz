@@ -24,13 +24,7 @@ impl TaskSpec {
     }
 }
 
-/// 是否使用电脑事实进行自动监视。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Observability {
-    OnComputer,
-    OffComputer,
-}
+pub use quartz_types::Observability;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

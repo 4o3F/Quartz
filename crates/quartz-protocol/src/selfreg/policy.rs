@@ -18,14 +18,7 @@ use crate::{Op, client_request::CoreRequest, topic::LocalDate};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 
-/// Whether a policy is passive, semi-passive, or active.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PolicyKind {
-    Passive,
-    SemiPassive,
-    Active,
-}
+pub use quartz_types::PolicyKind;
 
 /// Outcome of checking whether a policy was satisfied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,8 +166,8 @@ pub struct PolicyPreviewExtinguishResponse {
 /// Fact range, duration, and active time supporting a policy check.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyCheckEvidence {
-    pub first_fact: Option<u64>,
-    pub last_fact: Option<u64>,
+    pub first_fact: Option<quartz_types::FactId>,
+    pub last_fact: Option<quartz_types::FactId>,
     pub duration_ms: u64,
     pub active_time: Option<i64>,
 }

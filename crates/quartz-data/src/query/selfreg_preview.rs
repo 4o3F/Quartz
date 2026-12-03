@@ -335,10 +335,8 @@ impl Job {
                 if self.input.response.samples.len() < 50 {
                     let id = segment
                         .interval_id
-                        .ok_or(RunQueryError::InvalidRuleEntry)?
-                        .0
-                        .try_into()
-                        .map_err(|_| RunQueryError::InvalidRuleEntry)?;
+                        .filter(|id| id.get() >= 0)
+                        .ok_or(RunQueryError::InvalidRuleEntry)?;
                     self.input
                         .response
                         .samples

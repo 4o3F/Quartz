@@ -342,14 +342,7 @@ impl ReadInputs {
                     id: source.id.clone(),
                 })
                 .collect(),
-            state: match entry.state {
-                domain::ResolvedEntryState::Effective => wire::rules::RuleEntryState::Effective,
-                domain::ResolvedEntryState::Disabled => wire::rules::RuleEntryState::Disabled,
-                domain::ResolvedEntryState::Overridden => wire::rules::RuleEntryState::Overridden,
-                domain::ResolvedEntryState::TargetMissing => {
-                    wire::rules::RuleEntryState::TargetMissing
-                }
-            },
+            state: entry.state,
         };
         if JsonBytes::measure(&result).map_err(|_| Self::internal())? > domain::MAX_ENTRY_BYTES {
             return Err(Self::internal());
@@ -472,7 +465,7 @@ fn rule_conditions(conditions: &[domain::Condition]) -> Vec<wire::rules::RuleCon
 }
 
 fn policy_predicate(predicate: &domain::registry::PolicyPredicate) -> wire::rules::PolicyPredicate {
-    use domain::registry::{ActiveEdge, PolicyPredicate, TimeComparison};
+    use domain::registry::PolicyPredicate;
     match predicate {
         PolicyPredicate::DurationLimit {
             start,
@@ -495,14 +488,8 @@ fn policy_predicate(predicate: &domain::registry::PolicyPredicate) -> wire::rule
             comparison,
             time,
         } => wire::rules::PolicyPredicate::ActiveTime {
-            edge: match edge {
-                ActiveEdge::First => wire::rules::ActiveEdge::First,
-                ActiveEdge::Last => wire::rules::ActiveEdge::Last,
-            },
-            comparison: match comparison {
-                TimeComparison::Before => wire::rules::TimeComparison::Before,
-                TimeComparison::After => wire::rules::TimeComparison::After,
-            },
+            edge: *edge,
+            comparison: *comparison,
             time: time.clone(),
         },
     }

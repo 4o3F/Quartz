@@ -371,13 +371,7 @@ impl CoreRequest for SignalHeartbeatRequest {
     const OP: Op = Op::SignalHeartbeat;
 }
 
-/// Satisfied or unsatisfied result suggested by an external source.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExternalPolicySuggestion {
-    Satisfied,
-    Unsatisfied,
-}
+pub use quartz_types::PolicySuggestion as ExternalPolicySuggestion;
 
 /// Authenticated external signal body for a permitted self-regulation operation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -41,8 +41,8 @@ impl SelfregTx<'_> {
         }
         match (&pending.evidence, &pending.metadata.source) {
             (Evidence::FactRange { first, last }, SignalSource::Monitor) => {
-                let first = i64::try_from(first.get()).map_err(|_| Error::InvalidRecord)?;
-                let last = i64::try_from(last.get()).map_err(|_| Error::InvalidRecord)?;
+                let first = first.get();
+                let last = last.get();
                 let rows = web_intervals::table
                     .inner_join(domains::table.on(web_intervals::domain_id.eq(domains::id)))
                     .filter(web_intervals::interval_id.between(first, last))
@@ -203,10 +203,7 @@ fn foreground_summary(
     let rows = intervals::table
         .left_join(applications::table.on(intervals::app_id.eq(applications::id)))
         .left_join(titles::table.on(intervals::title_id.eq(titles::id)))
-        .filter(intervals::id.between(
-            i64::try_from(first.get()).map_err(|_| Error::InvalidRecord)?,
-            i64::try_from(last.get()).map_err(|_| Error::InvalidRecord)?,
-        ))
+        .filter(intervals::id.between(first.get(), last.get()))
         .filter(intervals::start_utc_ms.le(pending.metadata.context.at.get()))
         .order(intervals::start_utc_ms)
         .select((

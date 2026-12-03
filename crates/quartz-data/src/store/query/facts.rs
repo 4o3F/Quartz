@@ -90,7 +90,7 @@ impl ScanCursor {
                             .gt(cursor.start_utc_ms)
                             .or(intervals::start_utc_ms
                                 .eq(cursor.start_utc_ms)
-                                .and(intervals::id.gt(cursor.id.0))),
+                                .and(intervals::id.gt(cursor.id.get()))),
                     )
                     .order(intervals::start_utc_ms)
                     .then_order_by(intervals::id);
@@ -124,7 +124,7 @@ impl ScanCursor {
             *self = match *self {
                 Self::ForegroundClosed(_) => Self::ForegroundClosed(StartCursor {
                     start_utc_ms: row.fact.start_utc_ms,
-                    id: FactId(row.fact.id.ok_or(ReadFactsError::MissingId {
+                    id: FactId::from(row.fact.id.ok_or(ReadFactsError::MissingId {
                         kind: FactKind::Foreground,
                     })?),
                 }),
@@ -155,7 +155,7 @@ impl ScanCursor {
                 capture_runs::started_utc_ms.gt(cursor.start_utc_ms).or(
                     capture_runs::started_utc_ms
                         .eq(cursor.start_utc_ms)
-                        .and(capture_runs::id.gt(cursor.id.0)),
+                        .and(capture_runs::id.gt(cursor.id.get())),
                 ),
             )
             .order(capture_runs::started_utc_ms)
@@ -166,7 +166,7 @@ impl ScanCursor {
         if let Some(row) = rows.last() {
             *self = Self::Runs(StartCursor {
                 start_utc_ms: row.started_utc_ms,
-                id: FactId(row.id.ok_or(ReadFactsError::MissingId {
+                id: FactId::from(row.id.ok_or(ReadFactsError::MissingId {
                     kind: FactKind::Run,
                 })?),
             });

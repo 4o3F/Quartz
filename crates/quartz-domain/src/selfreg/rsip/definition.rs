@@ -4,14 +4,7 @@ use super::Error;
 use crate::selfreg::signal::ObjectId;
 use serde::{Deserialize, Serialize};
 
-/// 国策对应的行为类型。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PolicyKind {
-    Passive,
-    SemiPassive,
-    Active,
-}
+pub use quartz_types::PolicyKind;
 
 /// 规则全名与已保存版本，由规则模块解释。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

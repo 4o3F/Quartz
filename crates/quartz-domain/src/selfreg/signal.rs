@@ -28,10 +28,9 @@ macro_rules! uuid_id {
             type Error = ParseIdError;
 
             fn try_from(value: String) -> Result<Self, Self::Error> {
-                if value.bytes().any(|byte| byte.is_ascii_uppercase()) {
-                    return Err(ParseIdError);
-                }
-                Uuid::try_from(value).map(Self).map_err(|_| ParseIdError)
+                Uuid::parse_canonical(&value)
+                    .map(Self)
+                    .map_err(|_| ParseIdError)
             }
         }
         impl FromStr for $name {
@@ -92,24 +91,7 @@ impl UtcMillis {
     }
 }
 
-/// 已提交电脑事实的整数主键。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct FactId(u64);
-
-impl FactId {
-    /// 包装持久化外壳提供的主键。
-    #[must_use]
-    pub fn new(value: u64) -> Self {
-        Self(value)
-    }
-
-    /// 返回事实主键。
-    #[must_use]
-    pub fn get(self) -> u64 {
-        self.0
-    }
-}
+pub use quartz_types::FactId;
 
 /// 信号来源由接入外壳确定。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,13 +125,7 @@ pub enum Evidence {
     External { observation: Observation },
 }
 
-/// 国策证据仅表达建议。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PolicySuggestion {
-    Satisfied,
-    Unsatisfied,
-}
+pub use quartz_types::PolicySuggestion;
 
 /// 外部信号中没有用户裁决变体。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,4 +156,43 @@ pub struct Signal {
     pub at: UtcMillis,
     pub request_uuid: RequestId,
     pub evidence: Evidence,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selfreg_id_parsers_keep_the_lowercase_boundary() {
+        let lower = "a286737e-3855-43cb-98ee-c366344372d0";
+        let upper = lower.to_ascii_uppercase();
+        assert!(lower.parse::<ObjectId>().is_ok());
+        assert!(upper.parse::<ObjectId>().is_err());
+        assert!(upper.parse::<SourceId>().is_err());
+        assert!(upper.parse::<RequestId>().is_err());
+        let canonical: ObjectId = upper.parse::<Uuid>().expect("shared parser").into();
+        assert_eq!(canonical.as_str(), lower);
+    }
+
+    #[test]
+    fn selfreg_evidence_round_trips_max_sqlite_id_and_rejects_overflow() {
+        for kind in ["fact_range", "availability_range"] {
+            let text = format!(
+                r#"{{"kind":"{kind}","first":9223372036854775807,"last":9223372036854775807}}"#
+            );
+            let evidence: Evidence = serde_json::from_str(&text).expect("stored evidence");
+            assert_eq!(
+                serde_json::to_string(&evidence).expect("encode evidence"),
+                text
+            );
+            for (first, last) in [
+                ("9223372036854775808", "9223372036854775808"),
+                ("1", "18446744073709551615"),
+                ("-1", "1"),
+            ] {
+                let text = format!(r#"{{"kind":"{kind}","first":{first},"last":{last}}}"#);
+                assert!(serde_json::from_str::<Evidence>(&text).is_err(), "{text}");
+            }
+        }
+    }
 }

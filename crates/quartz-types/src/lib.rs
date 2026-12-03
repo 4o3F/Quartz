@@ -1,9 +1,16 @@
-//! Shared category and rule vocabulary, validated palette values, and UUID identity.
+//! Shared leaf vocabulary, fact identities, validated palette values, and UUID identity.
 
+mod fact;
 mod rules;
 mod uuid;
+mod vocabulary;
+pub use fact::FactId;
 pub use rules::{RuleField, RuleOperator};
-pub use uuid::{ParseUuidError, Uuid};
+pub use uuid::{GenerateUuidError, ParseUuidError, Uuid};
+pub use vocabulary::{
+    ActiveEdge, Observability, PolicyKind, PolicySuggestion, ResolvedEntryState, RuleEntryKind,
+    StageSignal, TimeComparison,
+};
 
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};

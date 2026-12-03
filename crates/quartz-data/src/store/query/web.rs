@@ -27,7 +27,7 @@ pub(super) enum WebScanCursor {
 }
 impl WebScanCursor {
     pub(super) fn initial() -> Self {
-        Self::Closed(StartCursor::initial(FactId(i64::MIN)))
+        Self::Closed(StartCursor::initial(FactId::from(i64::MIN)))
     }
 }
 
@@ -55,7 +55,7 @@ impl ReadSnapshot {
                     let id = last.cursor_id.ok_or(ReadQueryError::InvalidFacts)?;
                     self.web_cursor = WebScanCursor::Closed(StartCursor {
                         start_utc_ms: last.start_utc_ms,
-                        id: FactId(id),
+                        id: FactId::from(id),
                     });
                 }
                 rows
@@ -101,7 +101,7 @@ impl ReadSnapshot {
                 continue;
             }
             result.push(WebInterval {
-                interval_id: FactId(row.interval_id),
+                interval_id: FactId::from(row.interval_id),
                 start_utc_ms: row.start_utc_ms,
                 end_utc_ms,
                 domain,
@@ -118,7 +118,7 @@ fn load_web_closed(
 ) -> diesel::QueryResult<Vec<QueryWebRow>> {
     let limit = i64::try_from(READ_BATCH_ROWS).expect("batch limit fits i64");
     let after_start = cursor.start_utc_ms;
-    let after_id = cursor.id.0;
+    let after_id = cursor.id.get();
     web_intervals::table
         .filter(web_intervals::link_status.eq(LINK_STATUS_LINKED))
         .filter(web_intervals::domain_id.is_not_null())

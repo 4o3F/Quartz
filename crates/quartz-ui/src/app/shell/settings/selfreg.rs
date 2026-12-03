@@ -1586,9 +1586,9 @@ fn kind_message(kind: wire::selfreg::ExternalSignalKind) -> Msg {
     }
 }
 fn request_uuid() -> Option<wire::selfreg::SelfregRequestUuid> {
-    windows::core::GUID::new()
+    wire::Uuid::new_v4()
         .ok()
-        .and_then(|id| format!("{id:?}").parse().ok())
+        .map(wire::selfreg::SelfregRequestUuid)
 }
 async fn load_catalogs(
     link: &Link,

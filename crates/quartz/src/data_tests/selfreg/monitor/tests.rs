@@ -220,8 +220,8 @@ fn availability_evidence_survives_close_and_is_stored_as_fact_ids() {
     assert_eq!(
         evidence,
         &Evidence::AvailabilityRange {
-            first: quartz_domain::selfreg::signal::FactId::new(ids.0),
-            last: quartz_domain::selfreg::signal::FactId::new(ids.1)
+            first: quartz_domain::selfreg::signal::FactId::try_from(ids.0).expect("SQLite ID"),
+            last: quartz_domain::selfreg::signal::FactId::try_from(ids.1).expect("SQLite ID")
         }
     );
     let plan = Plan::build(&mut fixture.store, &snapshot, registry.snapshots().load())

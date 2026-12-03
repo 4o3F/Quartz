@@ -196,7 +196,7 @@ impl ReadOnlyStore {
             }
             previous = Some((row.interval_id, end));
             result.push(crate::store::query::WebInterval {
-                interval_id: quartz_domain::facts::FactId(row.interval_id),
+                interval_id: quartz_domain::facts::FactId::from(row.interval_id),
                 start_utc_ms: row.start_utc_ms,
                 end_utc_ms: end,
                 domain: domain.clone().into(),

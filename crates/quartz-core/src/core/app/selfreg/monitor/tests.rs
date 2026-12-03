@@ -231,7 +231,7 @@ fn realtime_and_historical_domain_classification_agree_for_retained_fields() {
             );
             let foreground = facts::Foreground::new(
                 facts::FactSpan {
-                    id: facts::FactId(7),
+                    id: facts::FactId::from(7_i64),
                     segment: facts::ClockSegmentId(1),
                     start_utc_ms: 0,
                     end_utc_ms: 1_000,
@@ -267,7 +267,7 @@ fn realtime_and_historical_domain_classification_agree_for_retained_fields() {
             if let Some(domain) = domain {
                 pipeline
                     .ingest(InputRow::Web(crate::store::query::WebInterval {
-                        interval_id: facts::FactId(7),
+                        interval_id: facts::FactId::from(7_i64),
                         start_utc_ms: 0,
                         end_utc_ms: 1_000,
                         domain: domain.into(),

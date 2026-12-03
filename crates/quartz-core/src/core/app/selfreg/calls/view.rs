@@ -284,13 +284,13 @@ fn evidence(
         Evidence::None => wire::selfreg::SelfregEvidenceView::None,
         Evidence::FactRange { first, last } => wire::selfreg::SelfregEvidenceView::Facts {
             fact_kind: wire::selfreg::SelfregFactKind::Foreground,
-            first: first.get(),
-            last: last.get(),
+            first: *first,
+            last: *last,
         },
         Evidence::AvailabilityRange { first, last } => wire::selfreg::SelfregEvidenceView::Facts {
             fact_kind: wire::selfreg::SelfregFactKind::Availability,
-            first: first.get(),
-            last: last.get(),
+            first: *first,
+            last: *last,
         },
         Evidence::External { observation } => match source {
             SignalSource::External(id) => wire::selfreg::SelfregEvidenceView::External {
@@ -569,7 +569,7 @@ pub(super) fn suggestion(
 ) -> Result<wire::selfreg::PolicySuggestion, wire::ProtocolError> {
     let (first_fact, last_fact, duration_ms) = match &value.evidence {
         Evidence::FactRange { first, last } | Evidence::AvailabilityRange { first, last } => {
-            (Some(first.get()), Some(last.get()), 0)
+            (Some(*first), Some(*last), 0)
         }
         Evidence::External {
             observation: Observation::Duration(duration),

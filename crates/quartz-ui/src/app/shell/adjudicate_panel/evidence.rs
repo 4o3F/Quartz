@@ -221,7 +221,7 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
                     _ => continue,
                 };
                 if kind == *fact_kind
-                    && u64::try_from(fact.id.0).is_ok_and(|id| id >= *first && id <= *last)
+                    && (fact.id.0 >= first.get() && fact.id.0 <= last.get())
                     && let Some(end) = fact.endpoint().filter(|end| *end > fact.start_utc_ms)
                 {
                     spans.push((fact.start_utc_ms, end));
@@ -234,7 +234,11 @@ pub(super) async fn load(link: &Link, target: &Target) -> Result<Option<Loaded>,
         }
         evidence.deleted = spans.is_empty();
         evidence.incomplete = u64::try_from(spans.len()).ok()
-            != last.checked_sub(*first).and_then(|n| n.checked_add(1));
+            != last
+                .get()
+                .checked_sub(first.get())
+                .and_then(|n| u64::try_from(n).ok())
+                .and_then(|n| n.checked_add(1));
         evidence.duration_ms = spans
             .iter()
             .map(|(start, end)| u64::try_from(end.saturating_sub(*start)).unwrap_or(0))

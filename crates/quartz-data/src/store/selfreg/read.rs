@@ -207,8 +207,8 @@ impl SelfregRead<'_> {
                 };
                 Ok(
                     serde_json::json!({"request": request.as_str(), "kind": kind,
-                "first": i64::try_from(first).map_err(|_| Error::InvalidRecord)?,
-                "last": i64::try_from(last).map_err(|_| Error::InvalidRecord)?}),
+                "first": first,
+                "last": last}),
                 )
             })
             .collect::<Result<_, Error>>()?;
@@ -239,7 +239,7 @@ impl SelfregRead<'_> {
                             last.get()
                                 .checked_sub(first.get())
                                 .and_then(|v| v.checked_add(1))
-                                == u64::try_from(row.count).ok()
+                                == Some(row.count)
                         }
                         _ => true,
                     })
@@ -265,8 +265,8 @@ impl SelfregRead<'_> {
                 };
                 Ok(
                     serde_json::json!({"request": p.metadata.request_uuid.as_str(), "kind": kind,
-                "first": i64::try_from(first).map_err(|_| Error::InvalidRecord)?,
-                "last": i64::try_from(last).map_err(|_| Error::InvalidRecord)?,
+                "first": first,
+                "last": last,
                 "at": p.metadata.context.at.get()}),
                 )
             })
@@ -370,10 +370,8 @@ impl SelfregRead<'_> {
             let index = i64::try_from(index).map_err(|_| Error::InvalidRecord)?;
             let facts = fact_groups.remove(&index).unwrap_or_default();
             let count = match &p.evidence {
-                Evidence::FactRange { .. } => Some(facts.len() as u64),
-                Evidence::AvailabilityRange { .. } => {
-                    counts.get(&index).and_then(|v| u64::try_from(*v).ok())
-                }
+                Evidence::FactRange { .. } => i64::try_from(facts.len()).ok(),
+                Evidence::AvailabilityRange { .. } => counts.get(&index).copied(),
                 _ => None,
             };
             let available = !deleted.contains(p.metadata.request_uuid.as_str())

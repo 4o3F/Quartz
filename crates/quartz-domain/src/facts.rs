@@ -25,10 +25,8 @@ pub struct TitleId(pub i64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WindowInstanceId(pub i64);
 
-/// Persistent row identity, independent of capture's per-run row sequence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct FactId(pub i64);
 pub use crate::capture::CaptureLevel;
+pub use quartz_types::FactId;
 #[derive(Debug, Clone)]
 pub struct ClockSegment {
     pub id: ClockSegmentId,

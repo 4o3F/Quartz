@@ -1948,16 +1948,10 @@ const fn annotation_kind_msg(kind: wire::annotations::AnnotationKind) -> Msg {
 }
 
 fn generate_annotation_id() -> Option<wire::annotations::AnnotationId> {
-    match windows::core::GUID::new().map(|id| format!("{id:?}")) {
-        Ok(text) => match text.parse() {
-            Ok(uuid) => Some(wire::annotations::AnnotationId(uuid)),
-            Err(error) => {
-                tracing::warn!(%error, "could not parse annotation identity");
-                None
-            }
-        },
+    match quartz_protocol::Uuid::new_v4() {
+        Ok(uuid) => Some(wire::annotations::AnnotationId(uuid)),
         Err(error) => {
-            tracing::warn!(%error, "could not create annotation identity");
+            tracing::warn!(%error, "could not create identity");
             None
         }
     }

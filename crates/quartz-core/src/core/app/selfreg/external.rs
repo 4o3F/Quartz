@@ -131,14 +131,7 @@ pub(super) fn decide(
             at,
             evidence,
             SignalKind::PolicyEvidence {
-                suggestion: match suggestion {
-                    wire::selfreg::ExternalPolicySuggestion::Satisfied => {
-                        quartz_domain::selfreg::signal::PolicySuggestion::Satisfied
-                    }
-                    wire::selfreg::ExternalPolicySuggestion::Unsatisfied => {
-                        quartz_domain::selfreg::signal::PolicySuggestion::Unsatisfied
-                    }
-                },
+                suggestion: *suggestion,
             },
         ),
         wire::selfreg::ExternalSignal::Heartbeat { .. } => {

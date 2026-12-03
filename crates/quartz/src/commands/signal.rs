@@ -310,19 +310,9 @@ fn random_uuid() -> Result<wire::selfreg::SelfregRequestUuid, Error> {
         .map_err(|source| Error::Random { source })?;
     let mut bytes = [0; 16];
     bytes.copy_from_slice(&key.bytes()[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let s = quartz_domain::text::encode_hex(&bytes);
-    format!(
-        "{}-{}-{}-{}-{}",
-        &s[..8],
-        &s[8..12],
-        &s[12..16],
-        &s[16..20],
-        &s[20..]
-    )
-    .parse()
-    .map_err(|_| Error::Arguments)
+    Ok(wire::selfreg::SelfregRequestUuid(
+        wire::Uuid::from_random_bytes(bytes),
+    ))
 }
 fn activity(state: &wire::selfreg::FocusObjectState) -> Option<wire::selfreg::FocusActivityRef> {
     let object = match &state.definition {

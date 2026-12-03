@@ -41,8 +41,8 @@ pub use handshake::{
 };
 pub use op::{ControlBody, ControlOp, Op, OpFamily};
 pub use quartz_types::{
-    BuiltinCategory, CategoryColor, CategoryTendency, PaletteSlot, ParseUuidError, RuleField,
-    RuleOperator, Uuid,
+    BuiltinCategory, CategoryColor, CategoryTendency, GenerateUuidError, PaletteSlot,
+    ParseUuidError, RuleField, RuleOperator, Uuid,
 };
 pub use role::{AuthorizeOpError, AuthorizeTopicError, Role};
 /// Raw JSON at the protocol envelope boundary.

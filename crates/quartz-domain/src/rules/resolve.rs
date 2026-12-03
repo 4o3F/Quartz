@@ -186,15 +186,7 @@ pub struct Resolution {
     pub overlay_warnings: Vec<OverlayWarning>,
 }
 
-/// Participation of an authored entry after the shared resolver applies overlays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ResolvedEntryState {
-    Effective,
-    Disabled,
-    Overridden,
-    TargetMissing,
-}
+pub use quartz_types::ResolvedEntryState;
 /// Source entry and its resolved provenance, retained for rule editors.
 #[derive(Debug, Clone)]
 pub struct ResolvedEntry {

@@ -12,7 +12,7 @@ use quartz_protocol::query::{Activity, QueryStopReason};
 
 fn span(id: i64, start: i64, end: i64) -> FactSpan {
     FactSpan {
-        id: FactId(id),
+        id: FactId::from(id),
         segment: ClockSegmentId(1),
         start_utc_ms: start,
         end_utc_ms: end,
@@ -117,7 +117,7 @@ fn idle_masks_window_and_overlapping_stop_reasons_slice_boundaries() {
         .iter()
         .find(|segment| segments.project(segment).activity == Activity::Idle)
         .expect("idle slice");
-    assert_eq!(idle.interval_id, Some(FactId(1)));
+    assert_eq!(idle.interval_id, Some(FactId::from(1_i64)));
     assert_eq!(segments.project(idle).start_utc_ms, 20);
     assert_eq!(segments.project(idle).end_utc_ms, 40);
     assert!(segments.segments.iter().any(|segment| {
@@ -649,7 +649,7 @@ when=[{field='app.exe_name',op='equals',value='code.exe'},{field='web.domain',op
 
 fn website_row(interval: i64, start: i64, end: i64, domain: &str) -> InputRow {
     InputRow::Web(crate::store::query::WebInterval {
-        interval_id: FactId(interval),
+        interval_id: FactId::from(interval),
         start_utc_ms: start,
         end_utc_ms: end,
         domain: domain.into(),
@@ -2063,12 +2063,12 @@ fn document_app_merge_ignores_dirty_churn_and_preserves_raw_display_and_boundari
         let InputRow::Foreground(row) = input else {
             panic!("foreground")
         };
-        let title = if row.span.id == FactId(1) {
+        let title = if row.span.id == FactId::from(1_i64) {
             "main.rs - Quartz - Visual Studio Code"
         } else {
             "● main.rs - Quartz - Visual Studio Code"
         };
-        let id = row.span.id.0;
+        let id = row.span.id.get();
         edit_foreground(row, CaptureLevel::Full, |content| {
             content.window_instance = Some(WindowInstanceId(1));
             content.title_id = Some(TitleId(id));
@@ -3197,13 +3197,13 @@ fn adjudication_evidence_preserves_fact_identity_and_filters_hidden_application_
         detail.push(segment, &derived.facts, &request);
     }
     let (intervals, evidence) = detail.finish();
-    assert!(evidence.iter().any(|e| e.fact_id == 1
+    assert!(evidence.iter().any(|e| e.fact_id == FactId::new(1)
         && e.application_identity.is_some()
         && e.domain.as_deref() == Some("visible.example")));
     assert!(
         evidence
             .iter()
-            .filter(|e| e.fact_id == 2)
+            .filter(|e| e.fact_id == FactId::new(2))
             .all(|e| e.application_identity.is_none() && e.domain.is_none())
     );
     assert!(
@@ -3390,7 +3390,7 @@ fn website_display_preserves_special_pages_and_hides_idle_and_offline_sites() {
             .iter()
             .find(|interval| interval.start_utc_ms == item.start_utc_ms)
             .expect("evidence piece");
-        assert_eq!(item.fact_id, 1);
+        assert_eq!(item.fact_id, FactId::new(1));
         assert_eq!(item.end_utc_ms, interval.end_utc_ms);
         assert_eq!(item.domain, interval.domain);
     }

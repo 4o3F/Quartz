@@ -81,7 +81,7 @@ impl SegmentDetailProjection {
         {
             return;
         }
-        if let Some(id) = segment.interval_id.and_then(|id| u64::try_from(id.0).ok()) {
+        if let Some(id) = segment.interval_id.filter(|id| id.get() >= 0) {
             let application = interval
                 .app
                 .as_ref()

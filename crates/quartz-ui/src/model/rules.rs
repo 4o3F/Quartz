@@ -17,11 +17,6 @@ use crate::{
 const MAX_CATEGORY_NAME_SCALARS: usize = 256;
 /// Reserved prefix for canonical built-in category identifiers.
 const BUILTIN_IDENTIFIER_PREFIX: &str = "builtin:";
-/// Length of a canonical 8-4-4-4-12 UUID string.
-const UUID_TEXT_LEN: usize = 36;
-/// Byte positions of hyphens in a canonical UUID string.
-const UUID_HYPHENS: [usize; 4] = [8, 13, 18, 23];
-
 /// Monotonic generation counter for dropping late rule-set responses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) struct RulesGeneration(u64);
@@ -939,14 +934,7 @@ fn is_reserved_category_name(value: &str) -> bool {
     if value.starts_with(BUILTIN_IDENTIFIER_PREFIX) {
         return true;
     }
-    value.len() == UUID_TEXT_LEN
-        && value.bytes().enumerate().all(|(index, byte)| {
-            if UUID_HYPHENS.contains(&index) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
-            }
-        })
+    value.parse::<wire::Uuid>().is_ok()
 }
 
 fn validate_category_name(raw: &str) -> Result<String, ValidateCategoryNameError> {

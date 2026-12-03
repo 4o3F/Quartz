@@ -183,12 +183,8 @@ pub(crate) fn evidence_exists(
             first.get(),
             last.get(),
             intervals::table
-                .filter(
-                    intervals::id.ge(i64::try_from(first.get()).map_err(|_| Error::InvalidRecord)?),
-                )
-                .filter(
-                    intervals::id.le(i64::try_from(last.get()).map_err(|_| Error::InvalidRecord)?),
-                )
+                .filter(intervals::id.ge(first.get()))
+                .filter(intervals::id.le(last.get()))
                 .count()
                 .get_result::<i64>(connection)?,
         ),
@@ -196,20 +192,18 @@ pub(crate) fn evidence_exists(
             first.get(),
             last.get(),
             availability_intervals::table
-                .filter(
-                    availability_intervals::id
-                        .ge(i64::try_from(first.get()).map_err(|_| Error::InvalidRecord)?),
-                )
-                .filter(
-                    availability_intervals::id
-                        .le(i64::try_from(last.get()).map_err(|_| Error::InvalidRecord)?),
-                )
+                .filter(availability_intervals::id.ge(first.get()))
+                .filter(availability_intervals::id.le(last.get()))
                 .count()
                 .get_result::<i64>(connection)?,
         ),
         _ => return Ok(true),
     };
-    Ok(last.checked_sub(first).and_then(|v| v.checked_add(1)) == u64::try_from(count).ok())
+    let span = last
+        .checked_sub(first)
+        .and_then(|value| u64::try_from(value).ok())
+        .and_then(|value| value.checked_add(1));
+    Ok(span == u64::try_from(count).ok())
 }
 
 #[derive(Debug)]
@@ -299,8 +293,8 @@ pub(crate) fn redact_evidence(
         let overlaps = match evidence {
             quartz_domain::selfreg::signal::Evidence::FactRange { first, last } => {
                 intervals::table
-                    .filter(intervals::id.ge(first.get() as i64))
-                    .filter(intervals::id.le(last.get() as i64))
+                    .filter(intervals::id.ge(first.get()))
+                    .filter(intervals::id.le(last.get()))
                     .filter(intervals::start_utc_ms.lt(range.end))
                     .filter(
                         intervals::end_utc_ms
@@ -313,8 +307,8 @@ pub(crate) fn redact_evidence(
             }
             quartz_domain::selfreg::signal::Evidence::AvailabilityRange { first, last } => {
                 availability_intervals::table
-                    .filter(availability_intervals::id.ge(first.get() as i64))
-                    .filter(availability_intervals::id.le(last.get() as i64))
+                    .filter(availability_intervals::id.ge(first.get()))
+                    .filter(availability_intervals::id.le(last.get()))
                     .filter(availability_intervals::start_utc_ms.lt(range.end))
                     .filter(
                         availability_intervals::end_utc_ms
@@ -379,7 +373,7 @@ pub(crate) fn redact_subject_evidence(
         };
         if !facts
             .iter()
-            .any(|id| u64::try_from(*id).is_ok_and(|id| first.get() <= id && id <= last.get()))
+            .any(|id| first.get() <= *id && *id <= last.get())
         {
             continue;
         }

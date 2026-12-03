@@ -343,14 +343,7 @@ pub enum EntryPosition {
         usize,
     ),
 }
-/// Source table section of a canonical entry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleEntryKind {
-    Rule,
-    Override,
-    Disable,
-}
+pub use quartz_types::RuleEntryKind;
 impl EntryPosition {
     /// Returns the rule-format section for this source entry.
     pub fn kind(self) -> RuleEntryKind {
@@ -506,24 +499,8 @@ pub enum PolicyPredicate {
         time: String,
     },
 }
-/// Daily activity edge used by a clock-time predicate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ActiveEdge {
-    /// First active time in the logical day.
-    First,
-    /// Last active time in the logical day.
-    Last,
-}
-/// Ordering required by a clock-time predicate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TimeComparison {
-    /// Activity occurs before the boundary.
-    Before,
-    /// Activity occurs after the boundary.
-    After,
-}
+pub use quartz_types::ActiveEdge;
+pub use quartz_types::TimeComparison;
 impl PolicyPredicate {
     /// Checks the fixed clock and duration bounds of a daily predicate.
     ///

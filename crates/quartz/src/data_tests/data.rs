@@ -87,8 +87,8 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
         .parse()
         .expect("report");
     let evidence = Evidence::FactRange {
-        first: FactId::new(fact as u64),
-        last: FactId::new(fact as u64),
+        first: FactId::new(fact),
+        last: FactId::new(fact),
     };
     let request = Request {
         uuid: uuid.clone(),

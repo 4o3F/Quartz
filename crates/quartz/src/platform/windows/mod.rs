@@ -71,9 +71,13 @@ enum RunCoreError {
     #[snafu(display("could not resolve Windows session identity"))]
     ReadSessionId { source: windows::core::Error },
     #[snafu(display("could not create installation identity"))]
-    CreateDeviceId { source: windows::core::Error },
+    CreateDeviceId {
+        source: quartz_protocol::GenerateUuidError,
+    },
     #[snafu(display("could not create core instance identity"))]
-    CreateInstanceId { source: windows::core::Error },
+    CreateInstanceId {
+        source: quartz_protocol::GenerateUuidError,
+    },
     #[snafu(display("could not start core runtime"))]
     StartRuntime { source: StartCoreError },
     #[snafu(display("could not stop core runtime"))]
@@ -891,13 +895,11 @@ impl CoreProcess {
                                 return Ok(None);
                             }
                         }
-                        match windows::core::GUID::new()
-                            .map(|guid| format!("{guid:?}").to_ascii_lowercase())
-                        {
+                        match quartz_protocol::Uuid::new_v4() {
                             Ok(uuid) => {
                                 let request = crate::core::app::selfreg::tray::TrayRequest {
                                     target,
-                                    uuid: uuid.parse().expect("canonical request uuid"),
+                                    uuid: uuid.into(),
                                 };
                                 if let Err(error) =
                                     runtime
@@ -916,28 +918,16 @@ impl CoreProcess {
                     }
                 }
             }
-            TrayCommand::Hotkey(message) => {
-                match windows::core::GUID::new().and_then(|guid| {
-                    format!("{guid:?}")
-                        .to_ascii_lowercase()
-                        .parse()
-                        .map_err(|_| {
-                            windows::core::Error::from_hresult(windows::core::HRESULT(
-                                0x80070057u32 as i32,
-                            ))
-                        })
-                }) {
-                    Ok(uuid) => {
-                        if let Err(error) = tray.dispatch_hotkey(message, uuid, &runtime.selfreg())
-                        {
-                            tracing::warn!(%error, "hotkey request was not admitted");
-                        }
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "could not create hotkey request identity")
+            TrayCommand::Hotkey(message) => match quartz_protocol::Uuid::new_v4().map(Into::into) {
+                Ok(uuid) => {
+                    if let Err(error) = tray.dispatch_hotkey(message, uuid, &runtime.selfreg()) {
+                        tracing::warn!(%error, "hotkey request was not admitted");
                     }
                 }
-            }
+                Err(error) => {
+                    tracing::warn!(%error, "could not create hotkey request identity")
+                }
+            },
             TrayCommand::CalendarChanged => {
                 self.refresh_logical_day(status, RefreshLogicalDay::ResetZone)
             }
@@ -987,14 +977,8 @@ impl CoreProcess {
         else {
             return;
         };
-        let uuid = match windows::core::GUID::new() {
-            Ok(uuid) => match format!("{uuid:?}").parse() {
-                Ok(uuid) => quartz_protocol::annotations::AnnotationId(uuid),
-                Err(error) => {
-                    tracing::warn!(%error, "could not encode annotation identity");
-                    return;
-                }
-            },
+        let uuid = match quartz_protocol::Uuid::new_v4() {
+            Ok(uuid) => quartz_protocol::annotations::AnnotationId(uuid),
             Err(error) => {
                 tracing::warn!(%error, "could not create annotation identity");
                 return;

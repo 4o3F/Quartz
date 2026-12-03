@@ -983,7 +983,7 @@ fn browser_foreground(level: crate::facts::CaptureLevel) -> crate::facts::Foregr
     };
     Foreground::new(
         FactSpan {
-            id: FactId(1),
+            id: FactId::from(1_i64),
             segment: ClockSegmentId(1),
             start_utc_ms: 0,
             end_utc_ms: 1_000,

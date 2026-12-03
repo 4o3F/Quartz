@@ -342,22 +342,20 @@ pub(crate) fn availability_evidence(
     use super::schema::availability_intervals as rows;
     use quartz_domain::selfreg::signal::{Evidence, FactId};
     let run = i64::try_from(run.get()).map_err(|_| Error::InvalidRecord)?;
-    let mut exists = |id: u64| -> Result<bool, Error> {
-        let id = i64::try_from(id).map_err(|_| Error::InvalidRecord)?;
+    let first = FactId::try_from(first).map_err(|_| Error::InvalidRecord)?;
+    let last = FactId::try_from(last).map_err(|_| Error::InvalidRecord)?;
+    let mut exists = |id: FactId| -> Result<bool, Error> {
         Ok(rows::table
             .filter(rows::run_id.eq(run))
-            .filter(rows::id.eq(id))
+            .filter(rows::id.eq(id.get()))
             .select(rows::id.assume_not_null())
             .first::<i64>(connection)
             .optional()?
             .is_some())
     };
     Ok(
-        if first > 0 && first <= last && exists(first)? && exists(last)? {
-            Some(Evidence::AvailabilityRange {
-                first: FactId::new(first),
-                last: FactId::new(last),
-            })
+        if first.get() > 0 && first <= last && exists(first)? && exists(last)? {
+            Some(Evidence::AvailabilityRange { first, last })
         } else {
             None
         },
@@ -373,7 +371,7 @@ pub(crate) fn capture_evidence(
     use super::schema::intervals;
     use quartz_domain::selfreg::signal::{Evidence, FactId};
     let run = i64::try_from(run.get()).map_err(|_| Error::InvalidRecord)?;
-    let mut resolve = |sequence: u64| -> Result<Option<u64>, Error> {
+    let mut resolve = |sequence: u64| -> Result<Option<FactId>, Error> {
         let sequence = i64::try_from(sequence).map_err(|_| Error::InvalidRecord)?;
         let id = intervals::table
             .filter(intervals::run_id.eq(run))
@@ -381,17 +379,19 @@ pub(crate) fn capture_evidence(
             .select(intervals::id.assume_not_null())
             .first::<i64>(connection)
             .optional()?;
-        id.map(|id| u64::try_from(id).map_err(|_| Error::InvalidRecord))
-            .transpose()
+        id.map(|id| {
+            if id < 0 {
+                return Err(Error::InvalidRecord);
+            }
+            Ok(FactId::new(id))
+        })
+        .transpose()
     };
     if first.get() == 0 || first > last {
         return Err(Error::InvalidRecord);
     }
     Ok(match (resolve(first.get())?, resolve(last.get())?) {
-        (Some(first), Some(last)) if first <= last => Some(Evidence::FactRange {
-            first: FactId::new(first),
-            last: FactId::new(last),
-        }),
+        (Some(first), Some(last)) if first <= last => Some(Evidence::FactRange { first, last }),
         _ => None,
     })
 }
@@ -494,7 +494,32 @@ pub fn decode<T: DeserializeOwned>(json: &str) -> Result<T, Error> {
             version: header.version,
         });
     }
-    Ok(serde_json::from_str::<Envelope<T>>(json)?.data)
+    match serde_json::from_str::<Envelope<T>>(json) {
+        Ok(envelope) => Ok(envelope.data),
+        Err(source) => {
+            // Serde erases conversion error types. Inspect failed evidence values
+            // to distinguish an invalid SQLite identity from other JSON errors.
+            if source.is_data() {
+                let envelope: Envelope<serde_json::Value> = serde_json::from_str(json)?;
+                let evidence = envelope.data.pointer("/event/evidence");
+                if let Some(evidence) = evidence
+                    && matches!(
+                        evidence.get("kind").and_then(|kind| kind.as_str()),
+                        Some("fact_range" | "availability_range")
+                    )
+                    && ["first", "last"].into_iter().any(|field| {
+                        evidence
+                            .get(field)
+                            .and_then(|value| value.as_u64())
+                            .is_some_and(|id| quartz_domain::facts::FactId::try_from(id).is_err())
+                    })
+                {
+                    return Err(Error::InvalidRecord);
+                }
+            }
+            Err(Error::Json { source })
+        }
+    }
 }
 
 pub(crate) fn enabled(connection: &mut SqliteConnection) -> Result<bool, Error> {

@@ -122,9 +122,9 @@ impl PlatformPortsWindowsExt for PlatformPorts {
         wake: &MainWake,
         data_directory: &crate::data_directory::DataDirectory,
     ) -> Result<Self, RunCoreError> {
-        let proposed_device_id = windows::core::GUID::new().context(CreateDeviceIdSnafu)?;
+        let proposed_device_id = quartz_protocol::Uuid::new_v4().context(CreateDeviceIdSnafu)?;
         let session_id = sources::SystemMessage::session_id().context(ReadSessionIdSnafu)?;
-        let instance_id = windows::core::GUID::new().context(CreateInstanceIdSnafu)?;
+        let instance_id = quartz_protocol::Uuid::new_v4().context(CreateInstanceIdSnafu)?;
         let main_wake = wake.notifier();
         let ui_wake = Arc::clone(&main_wake);
         Ok(Self {
@@ -140,8 +140,8 @@ impl PlatformPortsWindowsExt for PlatformPorts {
             },
             icon_extractor: Box::new(super::app_icon::extract),
             session_id: WindowsSessionId::new(session_id),
-            proposed_device_id: format!("{proposed_device_id:?}"),
-            instance_id: quartz_protocol::InstanceId(format!("{instance_id:?}")),
+            proposed_device_id: proposed_device_id.to_string().to_ascii_uppercase(),
+            instance_id: quartz_protocol::InstanceId(instance_id.to_string().to_ascii_uppercase()),
             foreground: Box::new(foreground::create_resolver),
             pipe: Box::new(|ports: PipePorts| {
                 let config =

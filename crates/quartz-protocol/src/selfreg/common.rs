@@ -126,8 +126,8 @@ pub enum SelfregEvidence {
     None {},
     Facts {
         fact_kind: SelfregFactKind,
-        first: u64,
-        last: u64,
+        first: quartz_types::FactId,
+        last: quartz_types::FactId,
     },
     External {
         source_id: ExternalSourceId,
@@ -158,8 +158,8 @@ pub enum SelfregEvidenceView {
     Deleted,
     Facts {
         fact_kind: SelfregFactKind,
-        first: u64,
-        last: u64,
+        first: quartz_types::FactId,
+        last: quartz_types::FactId,
     },
     External {
         source_id: ExternalSourceId,
@@ -279,7 +279,7 @@ pub enum SelfregOpenReview {
 /// Fact interval and application or domain identity used as review evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelfregEvidenceSegment {
-    pub fact_id: u64,
+    pub fact_id: quartz_types::FactId,
     pub start_utc_ms: i64,
     pub end_utc_ms: i64,
     pub application_identity: Option<String>,

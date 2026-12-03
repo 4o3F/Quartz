@@ -66,8 +66,9 @@ impl Evidence {
             .checked_add(duration)
             .ok_or(RunQueryError::InvalidRange)?;
         if let Some(id) = segment.interval_id {
-            self.first_fact = Some(self.first_fact.map_or(id.0, |first| first.min(id.0)));
-            self.last_fact = Some(self.last_fact.map_or(id.0, |last| last.max(id.0)));
+            let id = id.get();
+            self.first_fact = Some(self.first_fact.map_or(id, |first| first.min(id)));
+            self.last_fact = Some(self.last_fact.map_or(id, |last| last.max(id)));
         }
         Ok(())
     }

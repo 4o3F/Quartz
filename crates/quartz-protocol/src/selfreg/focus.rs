@@ -71,21 +71,9 @@ impl fmt::Debug for PrecedentText {
     }
 }
 
-/// Whether a focus task takes place on or away from the computer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FocusObservability {
-    OnComputer,
-    OffComputer,
-}
+pub use quartz_types::Observability as FocusObservability;
 
-/// Signal that advances a focus reservation stage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FocusStageSignal {
-    Immediate,
-    StartTask,
-}
+pub use quartz_types::StageSignal as FocusStageSignal;
 
 /// Archive selection for listing focus chains or policies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

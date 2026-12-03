@@ -509,7 +509,7 @@ fn store_read_projects_private_fields_before_returning_foreground_facts() {
                     assert_eq!(
                         row.visible_window_instance(),
                         (level != enums::CaptureLevel::Excluded)
-                            .then_some(quartz_domain::facts::WindowInstanceId(row.span.id.0))
+                            .then_some(quartz_domain::facts::WindowInstanceId(row.span.id.get()))
                     );
                     assert_eq!(
                         row.visible_window_class(),
@@ -3325,7 +3325,7 @@ fn website_display_pages_share_classification_ranking_timeline_and_detail_pieces
     assert_eq!(detail.evidence.len(), 128);
     assert!(detail.truncated);
     for (evidence, interval) in detail.evidence.iter().zip(&detail.intervals) {
-        assert_eq!(evidence.fact_id, 1);
+        assert_eq!(evidence.fact_id, FactId::new(1));
         assert_eq!(evidence.start_utc_ms, interval.start_utc_ms);
         assert_eq!(evidence.end_utc_ms, interval.end_utc_ms);
         assert_eq!(evidence.domain, interval.domain);
@@ -3622,4 +3622,35 @@ fn restart_keeps_snapshot_applications_and_resets_owning_clocks() {
     fixture
         .store
         .return_query_reader(snapshot.finish().expect("finish"));
+}
+
+#[test]
+fn query_foreground_scan_continues_after_a_negative_fact_cursor() {
+    let mut fixture = QueryFixture::new(1);
+    let row = StartCursor {
+        start_utc_ms: fixture.start,
+        id: FactId::new(-1),
+    };
+    diesel::update(intervals::table)
+        .set(intervals::id.eq(Some(-1_i64)))
+        .execute(&mut fixture.store.writer)
+        .expect("negative SQLite row ID");
+    let range = QueryRange {
+        start: fixture.start,
+        end: fixture.start + 1000,
+    };
+    let mut scan = ScanCursor::ForegroundClosed(StartCursor::initial(FactId::new(i64::MIN)));
+    let first = scan
+        .load_foreground_closed(
+            &mut fixture.store.writer,
+            range,
+            StartCursor::initial(FactId::new(i64::MIN)),
+        )
+        .expect("initial scan");
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].id, Some(-1));
+    let after = scan
+        .load_foreground_closed(&mut fixture.store.writer, range, row)
+        .expect("negative cursor");
+    assert!(after.is_empty());
 }

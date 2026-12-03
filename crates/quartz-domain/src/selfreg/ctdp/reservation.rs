@@ -8,13 +8,7 @@ use crate::selfreg::signal::{ObjectId, UtcMillis};
 use serde::{Deserialize, Serialize};
 use std::{num::NonZeroU32, time::Duration};
 
-/// 当前预约阶段期待的下一个信号。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StageSignal {
-    Immediate,
-    StartTask,
-}
+pub use quartz_types::StageSignal;
 
 /// 阶段可有硬期限，也可等待用户尽快执行。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

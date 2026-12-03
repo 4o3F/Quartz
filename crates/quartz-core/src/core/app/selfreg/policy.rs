@@ -386,13 +386,13 @@ pub(crate) fn evaluation_response(
                 first_fact: suggestion
                     .evidence
                     .first_fact
-                    .map(|v| v.try_into())
+                    .map(|v| u64::try_from(v).and_then(quartz_domain::facts::FactId::try_from))
                     .transpose()
                     .map_err(internal)?,
                 last_fact: suggestion
                     .evidence
                     .last_fact
-                    .map(|v| v.try_into())
+                    .map(|v| u64::try_from(v).and_then(quartz_domain::facts::FactId::try_from))
                     .transpose()
                     .map_err(internal)?,
                 duration_ms: suggestion.evidence.duration_ms,

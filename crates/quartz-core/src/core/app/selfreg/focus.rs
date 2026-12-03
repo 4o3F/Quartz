@@ -7,7 +7,7 @@ use quartz_domain::rules::{
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp,
-    signal::{Evidence, FactId, ObjectId, RequestId, Signal, SignalKind, SignalSource},
+    signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource},
 };
 use quartz_protocol as wire;
 use sha2::{Digest, Sha256};
@@ -474,19 +474,15 @@ impl Selfreg {
                         first,
                         last,
                     }) => {
-                        if first == 0 || first > last {
+                        if first.get() == 0 || first > last {
                             return Err(reject());
                         }
                         match fact_kind {
-                            wire::selfreg::SelfregFactKind::Foreground => Evidence::FactRange {
-                                first: FactId::new(first),
-                                last: FactId::new(last),
-                            },
+                            wire::selfreg::SelfregFactKind::Foreground => {
+                                Evidence::FactRange { first, last }
+                            }
                             wire::selfreg::SelfregFactKind::Availability => {
-                                Evidence::AvailabilityRange {
-                                    first: FactId::new(first),
-                                    last: FactId::new(last),
-                                }
+                                Evidence::AvailabilityRange { first, last }
                             }
                         }
                     }

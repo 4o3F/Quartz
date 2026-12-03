@@ -46,7 +46,7 @@ fn clock(day: &Day) -> InputRow {
 }
 fn span(id: i64, start: i64, end: i64, day: &Day) -> FactSpan {
     FactSpan {
-        id: FactId(id),
+        id: FactId::from(id),
         segment: ClockSegmentId(1),
         start_utc_ms: start,
         end_utc_ms: end,

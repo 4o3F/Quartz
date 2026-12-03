@@ -219,3 +219,59 @@ struct Count {
     #[diesel(sql_type = diesel::sql_types::BigInt)]
     count: i64,
 }
+
+#[test]
+fn selfreg_stored_evidence_round_trips_max_id_and_rejects_overflow_as_invalid_record() {
+    use quartz_domain::selfreg::signal::{Evidence, FactId};
+    let metadata: common::EventMetadata = serde_json::from_value(serde_json::json!({
+        "object": "00000000-0000-4000-8000-000000000001",
+        "context": {"at": 1, "logical_day": {"date": "2026-12-03", "start": 0, "end": 86_400_000}},
+        "request_uuid": "00000000-0000-4000-8000-000000000002",
+        "source": {"kind": "monitor"}, "signal_at": null, "configuration_version": 1
+    }))
+    .expect("event metadata");
+    let maximum = FactId::new(i64::MAX);
+    for evidence in [
+        Evidence::FactRange {
+            first: maximum,
+            last: maximum,
+        },
+        Evidence::AvailabilityRange {
+            first: maximum,
+            last: maximum,
+        },
+    ] {
+        let event = Event::Ctdp(ctdp::Event::ViolationSuspected {
+            metadata: metadata.clone(),
+            evidence,
+            explanation: None,
+        });
+        let encoded = encode(&event).expect("encode stored event");
+        let decoded: Event = decode(&encoded).expect("max SQLite ID in stored event");
+        assert_eq!(decoded, event);
+        assert_eq!(encode(&decoded).expect("reencode stored event"), encoded);
+        for field in ["first", "last"] {
+            for invalid in [
+                serde_json::json!(9_223_372_036_854_775_808_u64),
+                serde_json::json!(u64::MAX),
+            ] {
+                let mut value: serde_json::Value =
+                    serde_json::from_str(&encoded).expect("stored JSON");
+                value["data"]["event"]["evidence"][field] = invalid;
+                assert!(matches!(
+                    decode::<Event>(&value.to_string()),
+                    Err(Error::InvalidRecord)
+                ));
+            }
+            for malformed in [serde_json::json!(-1), serde_json::json!("malformed")] {
+                let mut value: serde_json::Value =
+                    serde_json::from_str(&encoded).expect("stored JSON");
+                value["data"]["event"]["evidence"][field] = malformed;
+                assert!(matches!(
+                    decode::<Event>(&value.to_string()),
+                    Err(Error::Json { .. })
+                ));
+            }
+        }
+    }
+}

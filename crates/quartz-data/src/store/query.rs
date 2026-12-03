@@ -154,7 +154,7 @@ pub(super) enum ScanCursor {
 }
 impl ScanCursor {
     pub(super) fn initial() -> Self {
-        Self::Runs(StartCursor::initial(FactId(i64::MIN)))
+        Self::Runs(StartCursor::initial(FactId::from(i64::MIN)))
     }
 
     fn next(self) -> Self {
@@ -162,20 +162,20 @@ impl ScanCursor {
             Self::Runs(_) => Self::Clock(StartCursor::initial(ClockSegmentId(i64::MIN))),
             Self::TimedPolicies => Self::Done,
             Self::Clock(_) => {
-                Self::ForegroundClosed(StartCursor::initial(FactId(i64::from(i32::MIN))))
+                Self::ForegroundClosed(StartCursor::initial(FactId::from(i64::from(i32::MIN))))
             }
             Self::ForegroundClosed(_) => Self::ForegroundOpen(StoredRunId(i64::from(i32::MIN))),
             Self::ForegroundOpen(_) => {
-                Self::AvailabilityClosed(StartCursor::initial(FactId(i64::from(i32::MIN))))
+                Self::AvailabilityClosed(StartCursor::initial(FactId::from(i64::from(i32::MIN))))
             }
             Self::AvailabilityClosed(_) => Self::AvailabilityOpen(AvailabilityCursor {
                 run: StoredRunId(i64::MIN),
                 reason: None,
             }),
             Self::AvailabilityOpen(_) => {
-                Self::Gaps(StartCursor::initial(FactId(i64::from(i32::MIN))))
+                Self::Gaps(StartCursor::initial(FactId::from(i64::from(i32::MIN))))
             }
-            Self::Gaps(_) => Self::Annotations(StartCursor::initial(FactId(i64::MIN))),
+            Self::Gaps(_) => Self::Annotations(StartCursor::initial(FactId::from(i64::MIN))),
             Self::Annotations(_) => Self::TimedPolicies,
             Self::Done => Self::Done,
         }
@@ -469,7 +469,7 @@ impl ReadSnapshot {
                     .gt(cursor.start_utc_ms)
                     .or(annotations::start_utc_ms
                         .eq(cursor.start_utc_ms)
-                        .and(annotations::id.gt(cursor.id.0))),
+                        .and(annotations::id.gt(cursor.id.get()))),
             )
             .order(annotations::start_utc_ms)
             .then_order_by(annotations::id)
@@ -486,7 +486,7 @@ impl ReadSnapshot {
             }
             self.cursor = ScanCursor::Annotations(StartCursor {
                 start_utc_ms: row.start_utc_ms,
-                id: FactId(row.id.ok_or(ReadQueryError::InvalidFacts)?),
+                id: FactId::from(row.id.ok_or(ReadQueryError::InvalidFacts)?),
             });
             result.push(InputRow::Annotation(QueryAnnotation {
                 id: quartz_protocol::annotations::AnnotationId(
@@ -558,7 +558,7 @@ impl ReadSnapshot {
             let app = app_id.and_then(|id| self.applications.get(&ApplicationId(id)).cloned());
             let foreground = Foreground::new(
                 FactSpan {
-                    id: FactId(id),
+                    id: FactId::from(id),
                     segment: ClockSegmentId(row.clock_segment_id),
                     start_utc_ms: row.start_utc_ms,
                     end_utc_ms: Self::endpoint(row.end_utc_ms, row.confirmed_utc_ms)?,
@@ -612,7 +612,7 @@ impl ReadSnapshot {
             };
             result.push(InputRow::Availability {
                 span: FactSpan {
-                    id: FactId(id),
+                    id: FactId::from(id),
                     segment: ClockSegmentId(row.clock_segment_id),
                     start_utc_ms: row.start_utc_ms,
                     end_utc_ms: Self::endpoint(row.end_utc_ms, row.confirmed_utc_ms)?,
@@ -632,7 +632,7 @@ impl ReadSnapshot {
             let id = row.id.ok_or(ReadQueryError::InvalidFacts)?;
             result.push(InputRow::Gap {
                 span: FactSpan {
-                    id: FactId(id),
+                    id: FactId::from(id),
                     segment: ClockSegmentId(row.clock_segment_id),
                     start_utc_ms: row.start_utc_ms,
                     end_utc_ms: row.end_utc_ms,
@@ -706,7 +706,7 @@ impl ScanCursor {
     ) -> Result<Vec<QueryForegroundRow>, super::facts::ReadFactsError> {
         let limit = i64::try_from(READ_BATCH_ROWS).expect("batch limit fits i64");
         let after_start = cursor.start_utc_ms;
-        let after_id = cursor.id.0;
+        let after_id = cursor.id.get();
 
         let rows = intervals::table
             .filter(
@@ -728,7 +728,7 @@ impl ScanCursor {
         if let Some(row) = rows.last() {
             *self = ScanCursor::ForegroundClosed(StartCursor {
                 start_utc_ms: row.start_utc_ms,
-                id: FactId(row.id.ok_or(super::facts::ReadFactsError::MissingId {
+                id: FactId::from(row.id.ok_or(super::facts::ReadFactsError::MissingId {
                     kind: super::facts::FactKind::Foreground,
                 })?),
             });
@@ -766,7 +766,7 @@ impl ScanCursor {
     ) -> Result<Vec<AvailabilityIntervalsRow>, super::facts::ReadFactsError> {
         let limit = i64::try_from(READ_BATCH_ROWS).expect("batch limit fits i64");
         let after_start = cursor.start_utc_ms;
-        let after_id = cursor.id.0;
+        let after_id = cursor.id.get();
 
         let rows = availability_intervals::table
             .filter(
@@ -792,7 +792,7 @@ impl ScanCursor {
         if let Some(row) = rows.last() {
             *self = ScanCursor::AvailabilityClosed(StartCursor {
                 start_utc_ms: row.start_utc_ms,
-                id: FactId(row.id.ok_or(super::facts::ReadFactsError::MissingId {
+                id: FactId::from(row.id.ok_or(super::facts::ReadFactsError::MissingId {
                     kind: super::facts::FactKind::Availability,
                 })?),
             });
@@ -843,7 +843,7 @@ impl ScanCursor {
     ) -> Result<Vec<CaptureGapsRow>, super::facts::ReadFactsError> {
         let limit = i64::try_from(READ_BATCH_ROWS).expect("batch limit fits i64");
         let after_start = cursor.start_utc_ms;
-        let after_id = cursor.id.0;
+        let after_id = cursor.id.get();
 
         let rows = capture_gaps::table
             .filter(capture_gaps::start_utc_ms.lt(range.end))
@@ -862,7 +862,7 @@ impl ScanCursor {
         if let Some(row) = rows.last() {
             *self = Self::Gaps(StartCursor {
                 start_utc_ms: row.start_utc_ms,
-                id: FactId(row.id.ok_or(super::facts::ReadFactsError::MissingId {
+                id: FactId::from(row.id.ok_or(super::facts::ReadFactsError::MissingId {
                     kind: super::facts::FactKind::CaptureGap,
                 })?),
             });
