@@ -1,11 +1,12 @@
 //! Facts used in notification copy, read before publishing to the main thread.
 
 use super::{Error, SelfregTx, load_external_source, redaction};
-use crate::store::schema::{applications, domains, intervals, titles, web_intervals};
-use diesel::{
-    ExpressionMethods, JoinOnDsl, NullableExpressionMethods, QueryDsl, RunQueryDsl,
-    SqliteConnection,
-};
+#[cfg(test)]
+use crate::store::schema::{applications, intervals, titles};
+use crate::store::schema::{domains, web_intervals};
+use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl, RunQueryDsl};
+#[cfg(test)]
+use diesel::{NullableExpressionMethods, SqliteConnection};
 use quartz_domain::selfreg::{
     ctdp::PendingViolation,
     signal::{Evidence, Observation as ExternalObservation, SignalSource},
@@ -55,34 +56,7 @@ impl SelfregTx<'_> {
                         web_intervals::confirmed_utc_ms,
                     ))
                     .load::<(String, i64, Option<i64>, Option<i64>)>(connection)?;
-                let mut observation = None;
-                for (host, start, end, confirmed) in rows {
-                    let Some(end) = end
-                        .or(confirmed)
-                        .map(|end| end.min(pending.metadata.context.at.get()))
-                        .filter(|end| *end > start)
-                    else {
-                        continue;
-                    };
-                    match &mut observation {
-                        Some(Observation::Domain {
-                            host: current,
-                            end_utc_ms,
-                            ..
-                        }) if *current == host && start <= *end_utc_ms => {
-                            *end_utc_ms = (*end_utc_ms).max(end);
-                        }
-                        Some(_) => break,
-                        None => {
-                            observation = Some(Observation::Domain {
-                                host,
-                                start_utc_ms: start,
-                                end_utc_ms: end,
-                            })
-                        }
-                    }
-                }
-                Ok(observation)
+                Ok(domain_observation(rows, pending.metadata.context.at.get()))
             }
             (Evidence::External { observation }, SignalSource::External(id)) => {
                 Ok(load_external_source(connection, id.as_str())?
@@ -96,55 +70,114 @@ impl SelfregTx<'_> {
         }
     }
 
-    /// Summarizes the evidence using the same bounds as notification facts.
+    #[cfg(test)]
+    /// Reference query path used to check batch summary equivalence.
     pub fn notice_summary(
         &mut self,
         pending: &PendingViolation,
         task_start: Option<i64>,
         grace_ms: Option<u64>,
     ) -> Result<quartz_protocol::selfreg::FocusEventSummary, Error> {
-        use quartz_protocol::selfreg::FocusEventTrigger;
-        let mut start = pending
-            .metadata
-            .signal_at
-            .unwrap_or(pending.metadata.context.at)
-            .get();
         let observation = self.notice_read(pending)?;
-        let connection = &mut *self.connection;
-        let (trigger, observed_ms) = match observation {
-            Some(Observation::Domain {
-                host,
-                start_utc_ms,
-                end_utc_ms,
-            }) => {
-                start = start_utc_ms.max(task_start.unwrap_or(start_utc_ms));
-                (
-                    Some(FocusEventTrigger::Domain { host }),
-                    u64::try_from(end_utc_ms.saturating_sub(start)).ok(),
-                )
-            }
-            Some(Observation::External { name, .. }) => {
-                let duration = match &pending.evidence {
-                    Evidence::External {
-                        observation: ExternalObservation::Duration(duration),
-                    } => u64::try_from(duration.as_millis()).ok(),
-                    _ => None,
-                };
-                (Some(FocusEventTrigger::External { name }), duration)
-            }
-            None => foreground_summary(connection, pending, task_start, &mut start)?,
-        };
-        Ok(quartz_protocol::selfreg::FocusEventSummary {
-            task_elapsed_minute: task_start
-                .and_then(|task_start| u64::try_from(start.checked_sub(task_start)?).ok())
-                .map(|elapsed| elapsed / 60_000 + 1),
-            trigger,
-            observed_ms,
-            grace_ms,
+        summarize(pending, task_start, grace_ms, observation, |start| {
+            foreground_summary(self.connection, pending, task_start, start)
         })
     }
 }
 
+pub(super) fn domain_observation(
+    rows: impl IntoIterator<Item = (String, i64, Option<i64>, Option<i64>)>,
+    at: i64,
+) -> Option<Observation> {
+    let mut observation = None;
+    for (host, start, end, confirmed) in rows {
+        let Some(end) = end
+            .or(confirmed)
+            .map(|end| end.min(at))
+            .filter(|end| *end > start)
+        else {
+            continue;
+        };
+        match &mut observation {
+            Some(Observation::Domain {
+                host: current,
+                end_utc_ms,
+                ..
+            }) if *current == host && start <= *end_utc_ms => {
+                *end_utc_ms = (*end_utc_ms).max(end);
+            }
+            Some(_) => break,
+            None => {
+                observation = Some(Observation::Domain {
+                    host,
+                    start_utc_ms: start,
+                    end_utc_ms: end,
+                })
+            }
+        }
+    }
+    observation
+}
+
+type ForegroundRow = (
+    Option<String>,
+    Option<String>,
+    i64,
+    Option<i64>,
+    Option<i64>,
+);
+type ForegroundSummary = (
+    Option<quartz_protocol::selfreg::FocusEventTrigger>,
+    Option<u64>,
+);
+
+pub(super) fn summarize(
+    pending: &PendingViolation,
+    task_start: Option<i64>,
+    grace_ms: Option<u64>,
+    observation: Option<Observation>,
+    foreground: impl FnOnce(&mut i64) -> Result<ForegroundSummary, Error>,
+) -> Result<quartz_protocol::selfreg::FocusEventSummary, Error> {
+    use quartz_protocol::selfreg::FocusEventTrigger;
+    let mut start = pending
+        .metadata
+        .signal_at
+        .unwrap_or(pending.metadata.context.at)
+        .get();
+    let (trigger, observed_ms) = match observation {
+        Some(Observation::Domain {
+            host,
+            start_utc_ms,
+            end_utc_ms,
+        }) => {
+            start = start_utc_ms.max(task_start.unwrap_or(start_utc_ms));
+            (
+                Some(FocusEventTrigger::Domain { host }),
+                u64::try_from(end_utc_ms.saturating_sub(start)).ok(),
+            )
+        }
+        Some(Observation::External { name, .. }) => {
+            let duration = match &pending.evidence {
+                Evidence::External {
+                    observation: ExternalObservation::Duration(duration),
+                } => u64::try_from(duration.as_millis()).ok(),
+                _ => None,
+            };
+            (Some(FocusEventTrigger::External { name }), duration)
+        }
+        None => foreground(&mut start)?,
+    };
+    Ok(quartz_protocol::selfreg::FocusEventSummary {
+        task_elapsed_minute: task_start
+            .and_then(|task_start| u64::try_from(start.checked_sub(task_start)?).ok())
+            .map(|elapsed| elapsed / 60_000 + 1),
+        trigger,
+        observed_ms,
+        grace_ms,
+    })
+}
+
+#[cfg(test)]
 fn foreground_summary(
     connection: &mut SqliteConnection,
     pending: &PendingViolation,
@@ -157,7 +190,6 @@ fn foreground_summary(
     ),
     Error,
 > {
-    use quartz_protocol::selfreg::FocusEventTrigger;
     if !redaction::evidence_available(
         connection,
         &pending.metadata.request_uuid,
@@ -191,8 +223,18 @@ fn foreground_summary(
             Option<i64>,
             Option<i64>,
         )>(connection)?;
+    Ok(summarize_foreground(pending, task_start, start, &rows))
+}
+
+pub(super) fn summarize_foreground(
+    pending: &PendingViolation,
+    task_start: Option<i64>,
+    start: &mut i64,
+    rows: &[ForegroundRow],
+) -> ForegroundSummary {
+    use quartz_protocol::selfreg::FocusEventTrigger;
     let Some((app, title, first_start, _, _)) = rows.first() else {
-        return Ok((None, None));
+        return (None, None);
     };
     *start = (*first_start).max(task_start.unwrap_or(*first_start));
     let duration = rows
@@ -213,7 +255,7 @@ fn foreground_summary(
                 title: title.clone(),
             })
         });
-    Ok((trigger, (duration > 0).then_some(duration)))
+    (trigger, (duration > 0).then_some(duration))
 }
 
 #[cfg(test)]

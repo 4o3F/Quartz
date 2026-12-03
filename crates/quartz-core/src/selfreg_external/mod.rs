@@ -202,7 +202,10 @@ impl<C: SecretProvider> Registry<C> {
         connection: &mut storage::SelfregTx<'_>,
         request: &wire::selfreg::SignalSourcesListRequest,
     ) -> Result<wire::selfreg::SignalSourcesListResponse, Error> {
-        list_sources(connection, request)
+        let limit = request.limit.map_or(100, |limit| limit.get().min(1000));
+        let after = request.after.as_ref().map(ToString::to_string);
+        let sources = connection.list_external_sources(after.as_deref(), limit + 1)?;
+        source_page(sources, version(connection)?, limit)
     }
     pub fn create(
         &mut self,
@@ -399,13 +402,24 @@ impl<C: SecretProvider> Registry<C> {
 }
 
 pub(crate) fn list_sources(
-    connection: &mut storage::SelfregTx<'_>,
+    connection: &mut storage::read::SelfregRead<'_>,
     request: &wire::selfreg::SignalSourcesListRequest,
 ) -> Result<wire::selfreg::SignalSourcesListResponse, Error> {
     let limit = request.limit.map_or(100, |limit| limit.get().min(1000));
     let after = request.after.as_ref().map(ToString::to_string);
-    let mut sources = connection
-        .list_external_sources(after.as_deref(), limit + 1)?
+    let sources = connection.list_external_sources(after.as_deref(), limit + 1)?;
+    let version = connection
+        .last_event_id()?
+        .try_into()
+        .map_err(|_| Error::InvalidRequest)?;
+    source_page(sources, version, limit)
+}
+fn source_page(
+    sources: Vec<ExternalSourceRecord>,
+    version: u64,
+    limit: u32,
+) -> Result<wire::selfreg::SignalSourcesListResponse, Error> {
+    let mut sources = sources
         .into_iter()
         .map(public)
         .collect::<Result<Vec<_>, _>>()?;
@@ -418,6 +432,6 @@ pub(crate) fn list_sources(
     Ok(wire::selfreg::SignalSourcesListResponse {
         sources,
         next,
-        version: wire::selfreg::SelfregVersion(version(connection)?),
+        version: wire::selfreg::SelfregVersion(version),
     })
 }

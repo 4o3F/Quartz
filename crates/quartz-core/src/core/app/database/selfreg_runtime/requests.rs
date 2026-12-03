@@ -167,7 +167,6 @@ impl SelfregRuntime {
             SelfregAction::PolicyEvaluate(call) => AdmittedSelfregAction::PolicyEvaluate(call),
             SelfregAction::Hotkey(request) => AdmittedSelfregAction::Hotkey(request),
             SelfregAction::HotkeyHint => AdmittedSelfregAction::HotkeyHint,
-            SelfregAction::Read(call) => AdmittedSelfregAction::Read(call),
             SelfregAction::Execute(request) => AdmittedSelfregAction::Execute(request),
             SelfregAction::SetEnabled(mode) => AdmittedSelfregAction::SetEnabled(mode),
             SelfregAction::OpenReview => AdmittedSelfregAction::OpenReview,

@@ -69,3 +69,27 @@ impl SelfregDb<'_> {
         })
     }
 }
+
+impl crate::store::ReadOnlyStore {
+    /// Counts read statements on this reader until it is dropped or instrumented again.
+    pub fn selfreg_query_counter(&mut self) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+        use diesel::connection::InstrumentationEvent;
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        let counter = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&counter);
+        self.connection
+            .set_instrumentation(move |event: InstrumentationEvent<'_>| {
+                if let InstrumentationEvent::StartQuery { query, .. } = event
+                    && ["SELECT", "WITH"]
+                        .iter()
+                        .any(|prefix| query.to_string().trim_start().starts_with(prefix))
+                {
+                    observed.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        counter
+    }
+}

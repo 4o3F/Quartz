@@ -9,6 +9,10 @@ use tokio::sync::oneshot;
 pub(crate) const QUERY_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug)]
 pub enum QueryCommand {
+    Selfreg {
+        request: super::selfreg_reads::ReadRequest,
+        reply: oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+    },
     Read {
         request: super::read::ReadRequest,
         reply: oneshot::Sender<Result<super::read::ReadResponse, ProtocolError>>,
@@ -33,6 +37,7 @@ impl QueryCommand {
             Self::Query { reply, .. } | Self::Preview { reply, .. } => reply.is_closed(),
             Self::RuleInputs { reply } => reply.is_closed(),
             Self::Read { reply, .. } => reply.is_closed(),
+            Self::Selfreg { reply, .. } => reply.is_closed(),
         }
     }
 }
@@ -71,6 +76,14 @@ impl RuleReadReply {
     }
 }
 impl QueryPort {
+    pub fn submit_selfreg(
+        &self,
+        request: super::selfreg_reads::ReadRequest,
+    ) -> Result<oneshot::Receiver<Result<serde_json::Value, ProtocolError>>, ProtocolError> {
+        let (reply, received) = oneshot::channel();
+        self.send(QueryCommand::Selfreg { request, reply })?;
+        Ok(received)
+    }
     /// Admits small read-only operations without consuming a write-channel slot.
     pub fn submit_read(
         &self,

@@ -10,6 +10,7 @@ pub mod dispatch;
 pub(crate) mod documents;
 mod facts;
 pub mod preview;
+pub mod selfreg_reads;
 #[cfg(test)]
 pub(crate) use facts::FINALIZE_BATCH_RECORDS;
 pub mod input;

@@ -21,11 +21,11 @@ impl DatabaseLoop {
 }
 
 mod snapshots {
-    use crate::core::app::{self, database::tests::Fixture, selfreg::calls};
+    use crate::core::app::{database::tests::Fixture, selfreg::calls};
 
     #[test]
     fn selfreg_wire_snapshots_pin_patched_read_response() {
-        use calls::{ReadCall, ReadRequest};
+        use calls::ReadRequest;
         use quartz_protocol::{
             selfreg::ToastFeedback,
             settings::{HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult},
@@ -44,12 +44,14 @@ mod snapshots {
             ] {
                 let mut fixture = Fixture::new();
                 let db = &mut fixture.database;
-                if enabled {
-                    db.store
-                        .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
-                        .expect("enable selfreg");
-                    db.sync_selfreg().expect("load selfreg");
-                }
+                db.store
+                    .set_selfreg_enabled(if enabled {
+                        crate::store::selfreg::Enablement::Enabled
+                    } else {
+                        crate::store::selfreg::Enablement::Disabled
+                    })
+                    .expect("selfreg mode");
+                db.sync_selfreg().expect("load selfreg");
                 let hotkeys = if feedback.is_some() {
                     vec![
                         HotkeyRegistration {
@@ -75,17 +77,12 @@ mod snapshots {
                 *db.selfreg.hotkey_status.lock().expect("hotkey status") = hotkeys;
                 db.selfreg.toast_feedback = feedback;
                 let context = db.selfreg_context().expect("logical day");
-                let (reply, mut received) = tokio::sync::oneshot::channel();
-                db.execute_selfreg(app::AdmittedSelfregAction::Read(Box::new(ReadCall {
-                    request: ReadRequest::Snapshot(quartz_protocol::InstanceId(
-                        "snapshot-test".into(),
-                    )),
-                    reply,
-                })))
-                .expect("execute snapshot read");
-                let mut actual = received
-                    .try_recv()
-                    .expect("snapshot reply")
+                let (selfreg, mut database) = db.selfreg_parts();
+                let mut actual = selfreg
+                    .read(
+                        ReadRequest::Snapshot(quartz_protocol::InstanceId("snapshot-test".into())),
+                        &mut database,
+                    )
                     .expect("snapshot response");
                 let mut expected = cases.next().expect("snapshot case");
                 expected["logical_day"] = serde_json::json!({

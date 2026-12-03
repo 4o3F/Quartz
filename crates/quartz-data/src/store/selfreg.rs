@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use snafu::Snafu;
 
 pub mod notice;
+pub mod read;
 pub mod redaction;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -246,6 +247,7 @@ impl SelfregTx<'_> {
     }
 
     /// Loads a page of external sources ordered by UUID.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn list_external_sources(
         &mut self,
         after: Option<&str>,
@@ -269,109 +271,9 @@ impl SelfregTx<'_> {
         touch_external_source(self.connection, id, at)
     }
 
-    /// Loads a page of events with the existing protocol filters.
-    pub fn history_page(
-        &mut self,
-        protocol: HistoryProtocol,
-        object: Option<&str>,
-        after: Option<i64>,
-        limit: u32,
-    ) -> Result<Vec<HistoryEvent>, Error> {
-        let connection = &mut *self.connection;
-        let mut query = protocol_events::table
-            .inner_join(protocol_objects::table)
-            .filter(protocol_events::id.gt(after.unwrap_or(0)))
-            .into_boxed();
-        query = match protocol {
-            HistoryProtocol::Focus => query.filter(
-                protocol_objects::kind
-                    .eq_any([ProtocolObjectKind::Chain, ProtocolObjectKind::Reservation]),
-            ),
-            HistoryProtocol::Policy => {
-                query.filter(protocol_objects::kind.eq(ProtocolObjectKind::Policy))
-            }
-        };
-        if let Some(object) = object {
-            query = query.filter(protocol_objects::uuid.eq(object));
-        }
-        let rows = query
-            .order(protocol_events::id.asc())
-            .limit(i64::from(limit))
-            .select(ProtocolEventsRow::as_select())
-            .load::<ProtocolEventsRow>(connection)?;
-        rows.into_iter()
-            .map(|row| {
-                let id = row.id.ok_or(Error::InvalidRecord)?;
-                let event: Event = decode(&row.payload)?;
-                if event.kind() != row.kind {
-                    return Err(Error::InvalidRecord);
-                }
-                let generation = match &event {
-                    Event::Rsip(event) => event.metadata().generation,
-                    Event::HistoryRedacted { generation, .. } => *generation,
-                    Event::Ctdp(_) => {
-                        let payloads = protocol_events::table
-                            .filter(protocol_events::object_id.eq(row.object_id))
-                            .filter(protocol_events::id.le(id))
-                            .filter(protocol_events::kind.eq_any([
-                                ProtocolEventKind::ChainReset,
-                                ProtocolEventKind::HistoryRedacted,
-                            ]))
-                            .select(protocol_events::payload)
-                            .load::<String>(connection)?;
-                        let mut latest = 0;
-                        for payload in payloads {
-                            let event: Event = decode(&payload)?;
-                            if let Event::Ctdp(ctdp::Event::ChainReset { generation, .. })
-                            | Event::HistoryRedacted { generation, .. } = event
-                            {
-                                latest = latest.max(generation);
-                            }
-                        }
-                        latest
-                    }
-                };
-                let source_uuid = row
-                    .external_source_id
-                    .map(|source| {
-                        external_sources::table
-                            .filter(external_sources::id.eq(source))
-                            .filter(external_sources::deleted_utc_ms.is_null())
-                            .select(external_sources::uuid)
-                            .first::<String>(connection)
-                            .optional()
-                    })
-                    .transpose()?
-                    .flatten();
-                let kind = serde_json::to_value(row.kind)?
-                    .as_str()
-                    .ok_or(Error::InvalidRecord)?
-                    .to_owned();
-                Ok(HistoryEvent {
-                    id,
-                    event,
-                    kind,
-                    generation,
-                    source_uuid,
-                })
-            })
-            .collect()
-    }
-
     /// Resolves a suspected violation to its event identifier.
     pub fn suspect_event_id(&mut self, object: &ObjectId, request: &str) -> Result<i64, Error> {
         suspect_event_id(self.connection, object, request)
-    }
-
-    /// Finds the request that issued the active reservation.
-    pub fn reservation_request(&mut self, object: &ObjectId) -> Result<String, Error> {
-        let connection = &mut *self.connection;
-        Ok(protocol_events::table
-            .filter(protocol_events::object_id.eq(object_id(connection, object)?))
-            .filter(protocol_events::kind.eq(ProtocolEventKind::ReservationMade))
-            .order(protocol_events::id.desc())
-            .select(protocol_events::request_uuid)
-            .first(connection)?)
     }
 
     /// Loads task windows for an object and time range.
@@ -418,7 +320,8 @@ impl SelfregTx<'_> {
         redaction::objects(self.connection)
     }
 
-    /// Checks whether request evidence remains available.
+    /// Checks whether request evidence remains available in test fixtures.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn redaction_evidence_available(
         &mut self,
         request: &RequestId,

@@ -207,6 +207,13 @@ impl DatabaseLoop {
                         return Ok(());
                     }
                 }
+                DatabaseInput::Query(crate::query::dispatch::QueryCommand::Selfreg {
+                    request,
+                    reply,
+                }) => {
+                    let (selfreg, mut database) = self.selfreg_parts();
+                    let _ = reply.send(selfreg.read(request, &mut database));
+                }
                 DatabaseInput::Query(command) => self.query_command(command)?,
                 DatabaseInput::Versions(command) => self.version_command(command)?,
                 DatabaseInput::UserWrite(command) => self.write_command(command)?,

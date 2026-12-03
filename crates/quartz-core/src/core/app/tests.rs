@@ -190,7 +190,9 @@ mod selfreg_wiring {
     fn full_request_queue_and_stopped_port_return_busy_without_waiting() {
         let (sender, receiver) = crossbeam_channel::bounded(app::SELFREG_REQUEST_CAPACITY);
         let life = app::CaptureLife::default();
+        let queries = crate::query::dispatch::QueryChannel::new();
         let port = app::SelfregPort {
+            queries: queries.port,
             updates: tokio::sync::watch::channel(()).0,
             hotkey_status: Default::default(),
             sender,
@@ -204,6 +206,20 @@ mod selfreg_wiring {
             Err(app::SelfregAdmissionError::Busy)
         ));
         assert_eq!(receiver.len(), app::SELFREG_REQUEST_CAPACITY);
+        let read_reply = port
+            .read(app::selfreg::calls::ReadRequest::Chains(
+                quartz_protocol::selfreg::FocusChainsRequest {
+                    archived: None,
+                    after: None,
+                    limit: None,
+                },
+            ))
+            .expect("reads have independent admission");
+        assert!(matches!(
+            queries.receiver.try_recv().expect("query command"),
+            crate::query::dispatch::QueryCommand::Selfreg { .. }
+        ));
+        drop(read_reply);
         drop(receiver);
         assert!(matches!(
             port.submit(SelfregAction::OpenReview),

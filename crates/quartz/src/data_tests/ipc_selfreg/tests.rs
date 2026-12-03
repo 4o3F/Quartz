@@ -179,7 +179,7 @@ impl Data {
         let snapshot = self
             .enabled
             .then(|| self.service.snapshot().expect("snapshot"));
-        request.execute(&mut self.store, snapshot, &context())
+        crate::core::app::selfreg::calls::execute(request, &mut self.store, snapshot, &context())
     }
     fn forbid_writes(&mut self) {
         {
@@ -713,12 +713,16 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
     let mut seen = Vec::new();
     let mut pages = 0;
     loop {
-        let body = ReadRequest::Chains(wire::selfreg::FocusChainsRequest {
-            after: after.clone(),
-            limit: None,
-            archived: None,
-        })
-        .execute(&mut data.store, Some(snapshot.clone()), &context())
+        let body = crate::core::app::selfreg::calls::execute(
+            ReadRequest::Chains(wire::selfreg::FocusChainsRequest {
+                after: after.clone(),
+                limit: None,
+                archived: None,
+            }),
+            &mut data.store,
+            Some(snapshot.clone()),
+            &context(),
+        )
         .expect("page");
         assert!(serde_json::to_vec(&body).expect("encoded page").len() <= 768 * 1024);
         let page: wire::selfreg::FocusChainsResponse = serde_json::from_value(body).expect("page");
@@ -726,10 +730,14 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
         for chain in page.chains {
             assert_eq!(chain.precedents.len(), 131);
             let object = view::definition_id(&chain.definition).clone();
-            let body = ReadRequest::Get(wire::selfreg::FocusGetRequest {
-                object: object.clone(),
-            })
-            .execute(&mut data.store, Some(snapshot.clone()), &context())
+            let body = crate::core::app::selfreg::calls::execute(
+                ReadRequest::Get(wire::selfreg::FocusGetRequest {
+                    object: object.clone(),
+                }),
+                &mut data.store,
+                Some(snapshot.clone()),
+                &context(),
+            )
             .expect("single object");
             assert!(serde_json::to_vec(&body).expect("encoded object").len() < wire::MAX_FRAME_LEN);
             seen.push(object);

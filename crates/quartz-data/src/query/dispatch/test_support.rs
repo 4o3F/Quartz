@@ -56,7 +56,7 @@ impl TestDatabase {
                     },
                     recv(channel.receiver) -> query => match query {
                         Ok(QueryCommand::RuleInputs {reply}) => { let result = fixture.store.rule_read_metadata().map(|metadata_version| crate::rules::read::ReadInputs {snapshot: snapshots.load(), metadata_version}).map_err(|_| ProtocolError::new(ErrorKind::Internal)); let _ = reply.send(result); }
-                        Ok(command @ (QueryCommand::Query {..} | QueryCommand::Preview {..} | QueryCommand::Read {..})) => {
+                        Ok(command @ (QueryCommand::Query {..} | QueryCommand::Preview {..} | QueryCommand::Read {..} | QueryCommand::Selfreg {..})) => {
                             let mut runner = crate::query::runner::QueryRunner::default();
                             runner.start(&mut fixture.store, command, &registry, || Ok(quartz_protocol::state::Weekday::Monday)).expect("start query");
                             while runner.is_running() { runner.step(&mut fixture.store).expect("step query"); }

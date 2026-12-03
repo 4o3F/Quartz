@@ -268,7 +268,6 @@ pub enum SelfregAction {
     External(Box<selfreg::calls::signal::Call>),
     Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
     HotkeyHint,
-    Read(Box<selfreg::calls::ReadCall>),
     Execute(Box<selfreg::Request>),
     SetEnabled(crate::store::selfreg::Enablement),
     OpenReview,
@@ -282,7 +281,6 @@ enum AdmittedSelfregAction {
     PolicyEvaluate(Box<selfreg::calls::policy::EvaluateCall>),
     Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
     HotkeyHint,
-    Read(Box<selfreg::calls::ReadCall>),
     Execute(Box<selfreg::Request>),
     SetEnabled(crate::store::selfreg::Enablement),
     OpenReview,
@@ -321,6 +319,7 @@ pub(super) type HotkeyStatus =
 
 #[derive(Clone)]
 pub struct SelfregPort {
+    queries: crate::query::dispatch::QueryPort,
     sender: Sender<SelfregRequest>,
     life: CaptureLife,
     updates: tokio::sync::watch::Sender<()>,
@@ -363,12 +362,17 @@ impl SelfregPort {
     ) -> Self {
         let (sender, receiver) =
             crossbeam_channel::bounded::<SelfregRequest>(SELFREG_REQUEST_CAPACITY);
+        let queries = crate::query::dispatch::QueryChannel::new();
         std::thread::spawn(move || {
-            while let Ok(request) = receiver.recv() {
+            loop {
+                let request = crossbeam_channel::select! {
+                    recv(queries.receiver) -> command => match command {
+                        Ok(crate::query::dispatch::QueryCommand::Selfreg { request, reply }) => { let _ = reply.send(read(request)); continue; }
+                        _ => break,
+                    },
+                    recv(receiver) -> request => match request { Ok(request) => request, Err(_) => break },
+                };
                 match request.action {
-                    SelfregAction::Read(call) => {
-                        let _ = call.reply.send(read(call.request));
-                    }
                     SelfregAction::Focus(call) => {
                         let _ = call.reply.send(write(call.request));
                     }
@@ -380,6 +384,7 @@ impl SelfregPort {
             }
         });
         Self {
+            queries: queries.port,
             sender,
             life: CaptureLife::default(),
             updates: tokio::sync::watch::channel(()).0,
@@ -407,12 +412,17 @@ impl SelfregPort {
     ) -> Self {
         let (sender, receiver) =
             crossbeam_channel::bounded::<SelfregRequest>(SELFREG_REQUEST_CAPACITY);
+        let queries = crate::query::dispatch::QueryChannel::new();
         std::thread::spawn(move || {
-            while let Ok(request) = receiver.recv() {
+            loop {
+                let request = crossbeam_channel::select! {
+                    recv(queries.receiver) -> command => match command {
+                        Ok(crate::query::dispatch::QueryCommand::Selfreg { request, reply }) => { let _ = reply.send(read(request)); continue; }
+                        _ => break,
+                    },
+                    recv(receiver) -> request => match request { Ok(request) => request, Err(_) => break },
+                };
                 match request.action {
-                    SelfregAction::Read(call) => {
-                        let _ = call.reply.send(read(call.request));
-                    }
                     SelfregAction::Policy(call) => {
                         let _ = call.reply.send(write(call.request));
                     }
@@ -424,6 +434,7 @@ impl SelfregPort {
             }
         });
         Self {
+            queries: queries.port,
             sender,
             life: CaptureLife::default(),
             updates: tokio::sync::watch::channel(()).0,
@@ -451,12 +462,17 @@ impl SelfregPort {
     ) -> Self {
         let (sender, receiver) =
             crossbeam_channel::bounded::<SelfregRequest>(SELFREG_REQUEST_CAPACITY);
+        let queries = crate::query::dispatch::QueryChannel::new();
         std::thread::spawn(move || {
-            while let Ok(request) = receiver.recv() {
+            loop {
+                let request = crossbeam_channel::select! {
+                    recv(queries.receiver) -> command => match command {
+                        Ok(crate::query::dispatch::QueryCommand::Selfreg { request, reply }) => { let _ = reply.send(read(request)); continue; }
+                        _ => break,
+                    },
+                    recv(receiver) -> request => match request { Ok(request) => request, Err(_) => break },
+                };
                 match request.action {
-                    SelfregAction::Read(call) => {
-                        let _ = call.reply.send(read(call.request));
-                    }
                     SelfregAction::External(call) => {
                         let _ = call.reply.send(signal(call.request));
                     }
@@ -468,6 +484,7 @@ impl SelfregPort {
             }
         });
         Self {
+            queries: queries.port,
             sender,
             life: CaptureLife::default(),
             updates: tokio::sync::watch::channel(()).0,
@@ -485,14 +502,17 @@ impl SelfregPort {
     ) -> Self {
         let (sender, receiver) =
             crossbeam_channel::bounded::<SelfregRequest>(SELFREG_REQUEST_CAPACITY);
+        let queries = crate::query::dispatch::QueryChannel::new();
         std::thread::spawn(move || {
-            while let Ok(request) = receiver.recv() {
-                if let SelfregAction::Read(call) = request.action {
-                    let _ = call.reply.send(read(call.request));
-                }
+            let _receiver = receiver;
+            while let Ok(crate::query::dispatch::QueryCommand::Selfreg { request, reply }) =
+                queries.receiver.recv()
+            {
+                let _ = reply.send(read(request));
             }
         });
         Self {
+            queries: queries.port,
             sender,
             life: CaptureLife::default(),
             updates: tokio::sync::watch::channel(()).0,

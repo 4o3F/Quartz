@@ -159,13 +159,13 @@ impl Harness {
             .target()
     }
     fn read(&mut self, request: ReadRequest) -> serde_json::Value {
-        request
-            .execute(
-                &mut self.data.store,
-                Some(self.service.snapshot().expect("snapshot")),
-                &ctx(self.at),
-            )
-            .expect("IPC view")
+        super::calls::execute(
+            request,
+            &mut self.data.store,
+            Some(self.service.snapshot().expect("snapshot")),
+            &ctx(self.at),
+        )
+        .expect("IPC view")
     }
     fn views(&mut self) -> Vec<serde_json::Value> {
         vec![
@@ -1313,4 +1313,40 @@ fn deleting_a_reset_keeps_the_generation_floor_and_does_not_reuse_old_precedents
         .rebuild(&mut h.data.store.selfreg())
         .expect("repeat rebuild");
     assert_eq!(snapshot, h.service.snapshot().expect("same"));
+}
+
+#[test]
+fn selfreg_many_chains_use_five_queries_and_match_individual_reads() {
+    let mut h = Harness::new(Enablement::Enabled);
+    for n in 1..=24 {
+        h.user(ctdp::UserAction::CreateChain(chain(n)));
+        h.start(n);
+        h.signal(n, SignalKind::ReportSuspected, Evidence::None);
+    }
+    let mut reader = h.data.store.take_query_reader().expect("query reader");
+    let queries = reader.selfreg_query_counter();
+    h.data.store.return_query_reader(reader);
+    let response = h.read(ReadRequest::Chains(wire::selfreg::FocusChainsRequest {
+        after: None,
+        limit: None,
+        archived: Some(wire::selfreg::FocusArchiveFilter::All),
+    }));
+    assert_eq!(
+        queries.load(Ordering::Relaxed),
+        5,
+        "chain count must not increase SQL statements"
+    );
+    let chains = response["chains"].as_array().expect("chains");
+    assert_eq!(chains.len(), 24);
+    for (index, listed) in chains.iter().enumerate() {
+        let state = h.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
+            object: wire::selfreg::ProtocolObjectId(object(index as u64 + 1).into()),
+        }));
+        assert_eq!(
+            serde_json::to_vec(listed).expect("listed bytes"),
+            serde_json::to_vec(&state["state"]).expect("get bytes")
+        );
+        assert_eq!(state["version"], response["version"]);
+        assert_eq!(listed["pending"].as_array().expect("pending").len(), 1);
+    }
 }

@@ -1,7 +1,10 @@
 use super::{bad, error, internal, json};
 use crate::{
     core::app::selfreg::Snapshot,
-    store::{Store, selfreg as storage},
+    store::selfreg::{
+        self as storage,
+        read::{FocusInputs, PendingInput, SelfregRead},
+    },
 };
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
@@ -19,7 +22,7 @@ const MAX_FOCUS_PAGE_BYTES: usize = 768 * 1024;
 const FOCUS_PAGE_OVERHEAD_BYTES: usize = 256;
 
 pub(super) fn chains(
-    store: &mut Store,
+    store: &mut SelfregRead<'_>,
     snapshot: &Snapshot,
     request: wire::selfreg::FocusChainsRequest,
 ) -> Result<wire::selfreg::FocusChainsResponse, wire::ProtocolError> {
@@ -32,18 +35,34 @@ pub(super) fn chains(
         .keys()
         .chain(snapshot.ctdp.reservations().keys())
         .collect();
+    let ids: Vec<_> = ids
+        .into_iter()
+        .filter(|id| {
+            request
+                .after
+                .as_ref()
+                .is_none_or(|after| id.as_str() > after.to_string().as_str())
+                && include(
+                    request.archived,
+                    snapshot
+                        .ctdp
+                        .chains()
+                        .get(id)
+                        .is_some_and(|chain| chain.status == ctdp::DefinitionStatus::Archived)
+                        || snapshot
+                            .ctdp
+                            .reservations()
+                            .get(id)
+                            .is_some_and(|reservation| {
+                                reservation.status == ctdp::DefinitionStatus::Archived
+                            }),
+                )
+        })
+        .take(limit(request.limit) + 1)
+        .collect();
+    let inputs = focus_inputs(store, snapshot, &ids)?;
     for id in ids {
-        if request
-            .after
-            .as_ref()
-            .is_some_and(|after| id.as_str() <= after.to_string().as_str())
-        {
-            continue;
-        }
-        let state = focus(store, snapshot, id)?;
-        if !include(request.archived, state.archived) {
-            continue;
-        }
+        let state = focus(&inputs, snapshot, id)?;
         let bytes = crate::query::JsonBytes::measure(&state).map_err(internal)? + 1;
         if chains.len() >= limit(request.limit)
             || used_bytes.saturating_add(bytes) > MAX_FOCUS_PAGE_BYTES
@@ -254,16 +273,11 @@ fn reservation(
     })
 }
 fn evidence(
-    store: &mut Store,
-    request: &quartz_domain::selfreg::signal::RequestId,
+    available: bool,
     value: &Evidence,
     source: &SignalSource,
 ) -> Result<wire::selfreg::SelfregEvidenceView, wire::ProtocolError> {
-    if !store
-        .selfreg()
-        .redaction_evidence_available(request, value)
-        .map_err(internal)?
-    {
+    if !available {
         return Ok(wire::selfreg::SelfregEvidenceView::Deleted);
     }
     Ok(match value {
@@ -298,8 +312,41 @@ fn evidence(
         },
     })
 }
+pub(super) fn focus_inputs(
+    store: &mut SelfregRead<'_>,
+    snapshot: &Snapshot,
+    ids: &[&ObjectId],
+) -> Result<FocusInputs, wire::ProtocolError> {
+    let mut pending = Vec::new();
+    for id in ids {
+        let (task_start, grace_ms) = snapshot
+            .ctdp
+            .chains()
+            .get(id)
+            .map(|chain| {
+                let start = match &chain.phase {
+                    ctdp::ChainPhase::Running(session)
+                    | ctdp::ChainPhase::AwaitingJudgment(session) => Some(session.started_at.get()),
+                    ctdp::ChainPhase::Ready => None,
+                };
+                (
+                    start,
+                    u64::try_from(chain.definition.monitor.grace.as_millis()).ok(),
+                )
+            })
+            .unwrap_or((None, None));
+        for violation in snapshot.ctdp.pending(id).map_err(internal)? {
+            pending.push(PendingInput {
+                pending: violation,
+                task_start,
+                grace_ms,
+            });
+        }
+    }
+    store.focus_inputs(ids, &pending).map_err(internal)
+}
 pub fn focus(
-    store: &mut Store,
+    inputs: &FocusInputs,
     snapshot: &Snapshot,
     id: &ObjectId,
 ) -> Result<wire::selfreg::FocusObjectState, wire::ProtocolError> {
@@ -329,10 +376,10 @@ pub fn focus(
                 reservation: reservation(
                     value,
                     chain.generation,
-                    store
-                        .selfreg()
-                        .reservation_request(id)
-                        .map_err(internal)?
+                    inputs
+                        .reservations
+                        .get(id)
+                        .ok_or_else(|| error(wire::ErrorKind::Internal))?
                         .parse()
                         .map_err(internal)?,
                 )?,
@@ -343,10 +390,10 @@ pub fn focus(
                         reservation: reservation(
                             value,
                             chain.generation,
-                            store
-                                .selfreg()
-                                .reservation_request(id)
-                                .map_err(internal)?
+                            inputs
+                                .reservations
+                                .get(id)
+                                .ok_or_else(|| error(wire::ErrorKind::Internal))?
                                 .parse()
                                 .map_err(internal)?,
                         )?,
@@ -368,45 +415,20 @@ pub fn focus(
         .map_err(internal)?
         .into_iter()
         .map(|p| {
-            let event_id = store
-                .selfreg()
-                .suspect_event_id(id, p.id.as_str())
-                .map_err(internal)?;
-            let (task_start, grace_ms) = snapshot
-                .ctdp
-                .chains()
-                .get(id)
-                .map(|chain| {
-                    let start = match &chain.phase {
-                        ctdp::ChainPhase::Running(session)
-                        | ctdp::ChainPhase::AwaitingJudgment(session) => {
-                            Some(session.started_at.get())
-                        }
-                        ctdp::ChainPhase::Ready => None,
-                    };
-                    (
-                        start,
-                        u64::try_from(chain.definition.monitor.grace.as_millis()).ok(),
-                    )
-                })
-                .unwrap_or((None, None));
-            let summary = store
-                .selfreg()
-                .notice_summary(p, task_start, grace_ms)
-                .map_err(internal)?;
+            let stored = inputs
+                .pending
+                .get(&(id.clone(), p.metadata.request_uuid.clone()))
+                .ok_or_else(|| error(wire::ErrorKind::Internal))?;
             Ok(wire::selfreg::FocusPendingSuspect {
-                summary: Some(summary),
+                summary: Some(stored.summary.clone()),
                 target: wire::selfreg::FocusSuspectRefView {
                     object: object(id)?,
                     generation: wire::selfreg::ChainGeneration(p.generation),
-                    event_id: wire::selfreg::SelfregEventId(event_id.try_into().map_err(internal)?),
+                    event_id: wire::selfreg::SelfregEventId(
+                        stored.event_id.try_into().map_err(internal)?,
+                    ),
                 },
-                evidence: evidence(
-                    store,
-                    &p.metadata.request_uuid,
-                    &p.evidence,
-                    &p.metadata.source,
-                )?,
+                evidence: evidence(stored.available, &p.evidence, &p.metadata.source)?,
                 at: p.metadata.context.at.get(),
             })
         })
@@ -665,7 +687,7 @@ pub fn summary(
     Ok(summary)
 }
 pub fn history(
-    store: &mut Store,
+    store: &mut SelfregRead<'_>,
     snapshot: &Snapshot,
     request: (
         Option<wire::selfreg::ProtocolObjectId>,
@@ -696,7 +718,6 @@ pub fn history(
         .transpose()
         .map_err(bad)?;
     let rows = store
-        .selfreg()
         .history_page(
             protocol,
             id.as_ref().map(ToString::to_string).as_deref(),
@@ -704,16 +725,34 @@ pub fn history(
             limit(size) as u32 + 1,
         )
         .map_err(internal)?;
+    let evidence_inputs = rows
+        .iter()
+        .map(|row| {
+            let value = json(&row.event)?;
+            let evidence: Evidence = value["event"]
+                .get("evidence")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(internal)?
+                .unwrap_or(Evidence::None);
+            Ok((row.event.metadata().request_uuid.clone(), evidence))
+        })
+        .collect::<Result<Vec<_>, wire::ProtocolError>>()?;
+    let availability = store
+        .evidence_availability(&evidence_inputs)
+        .map_err(internal)?;
     let mut events = Vec::new();
     let mut used_bytes = FOCUS_PAGE_OVERHEAD_BYTES;
     let mut more = false;
-    for row in rows {
+    for ((row, (_, evidence_value)), available) in
+        rows.into_iter().zip(evidence_inputs).zip(availability)
+    {
         if events.len() >= limit(size) {
             more = true;
             break;
         }
         let value = json(&row.event)?;
-        let e = &value["event"];
         let metadata = row.event.metadata();
         let (context, configuration_version, generation) = match &row.event {
             storage::Event::HistoryRedacted {
@@ -749,13 +788,6 @@ pub fn history(
                 )
             }
         };
-        let evidence_value: Evidence = e
-            .get("evidence")
-            .cloned()
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(internal)?
-            .unwrap_or(Evidence::None);
         let source = match metadata.source {
             SignalSource::User => wire::selfreg::SelfregSignalSource::User,
             SignalSource::Hotkey => wire::selfreg::SelfregSignalSource::Hotkey,
@@ -780,12 +812,7 @@ pub fn history(
             configuration_version,
             generation: wire::selfreg::ChainGeneration(generation),
             source,
-            evidence: evidence(
-                store,
-                metadata.request_uuid,
-                &evidence_value,
-                metadata.source,
-            )?,
+            evidence: evidence(available, &evidence_value, metadata.source)?,
             payload: wire::selfreg::SelfregEventPayload {
                 version: storage::PAYLOAD_VERSION,
                 data: value,

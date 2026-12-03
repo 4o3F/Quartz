@@ -325,10 +325,11 @@ impl Workers {
                 overloaded: Arc::clone(&channels.overloaded),
             },
             commands: channels.main.receiver.clone(),
-            queries: queries.port,
+            queries: queries.port.clone(),
             writes: user_writes.port,
             versions: version_updates,
             selfreg: super::SelfregPort {
+                queries: queries.port,
                 updates: selfreg_updates,
                 hotkey_status,
                 sender: channels.selfreg.sender.clone(),

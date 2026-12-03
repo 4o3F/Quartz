@@ -5,8 +5,11 @@ pub mod signal;
 pub mod view;
 
 use crate::{
-    core::app::{SelfregAction, SelfregPort, selfreg::Snapshot},
-    store::{Store, selfreg as storage},
+    core::app::{SelfregPort, selfreg::Snapshot},
+    store::{
+        Store,
+        selfreg::{self as storage, read::SelfregRead},
+    },
 };
 use quartz_domain::selfreg::signal::ObjectId;
 use quartz_protocol as wire;
@@ -14,25 +17,8 @@ use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
-#[derive(Debug)]
-pub enum ReadRequest {
-    Chains(wire::selfreg::FocusChainsRequest),
-    Get(wire::selfreg::FocusGetRequest),
-    FocusHistory(wire::selfreg::FocusHistoryRequest),
-    Library(wire::selfreg::PolicyLibraryRequest),
-    Tree(wire::selfreg::PolicyTreeRequest),
-    PolicyHistory(wire::selfreg::PolicyHistoryRequest),
-    Review(wire::selfreg::PolicyReviewRequest),
-    Preview(wire::selfreg::PolicyPreviewExtinguishRequest),
-    Sources(wire::selfreg::SignalSourcesListRequest),
-    Snapshot(wire::InstanceId),
-}
+pub use crate::query::selfreg_reads::ReadRequest;
 pub type Reply = oneshot::Receiver<Result<Value, wire::ProtocolError>>;
-#[derive(Debug)]
-pub struct ReadCall {
-    pub request: ReadRequest,
-    pub reply: oneshot::Sender<Result<Value, wire::ProtocolError>>,
-}
 pub fn error(kind: wire::ErrorKind) -> wire::ProtocolError {
     wire::ProtocolError::new(kind)
 }
@@ -46,7 +32,7 @@ pub fn json(value: impl serde::Serialize) -> Result<Value, wire::ProtocolError> 
     serde_json::to_value(value).map_err(internal)
 }
 pub(crate) fn read_snapshot(
-    store: &mut Store,
+    store: &mut SelfregRead<'_>,
     snapshot: Option<&Snapshot>,
     context: &common::Context,
     instance_id: wire::InstanceId,
@@ -55,7 +41,6 @@ pub(crate) fn read_snapshot(
     if snapshot.is_none() {
         summary.version = wire::selfreg::SelfregVersion(
             store
-                .selfreg()
                 .last_event_id()
                 .map_err(internal)?
                 .try_into()
@@ -64,155 +49,170 @@ pub(crate) fn read_snapshot(
     }
     Ok(summary)
 }
-impl ReadRequest {
-    pub fn execute(
-        self,
-        store: &mut Store,
-        snapshot: Option<Arc<Snapshot>>,
-        context: &common::Context,
-    ) -> Result<Value, wire::ProtocolError> {
-        if let Self::Snapshot(instance_id) = self {
-            return read_snapshot(store, snapshot.as_deref(), context, instance_id).and_then(json);
+pub fn execute(
+    request: ReadRequest,
+    store: &mut Store,
+    snapshot: Option<Arc<Snapshot>>,
+    context: &common::Context,
+) -> Result<Value, wire::ProtocolError> {
+    store.read_selfreg(|read| execute_read(request, read, snapshot, context))
+}
+fn execute_read(
+    request: ReadRequest,
+    store: &mut SelfregRead<'_>,
+    snapshot: Option<Arc<Snapshot>>,
+    context: &common::Context,
+) -> Result<Value, wire::ProtocolError> {
+    if let ReadRequest::Snapshot(instance_id) = request {
+        return read_snapshot(store, snapshot.as_deref(), context, instance_id).and_then(json);
+    }
+    let snapshot = snapshot.ok_or_else(|| error(wire::ErrorKind::SelfregDisabled))?;
+    let version = view::version(&snapshot)?;
+    match request {
+        ReadRequest::Chains(request) => json(view::chains(store, &snapshot, request)?),
+        ReadRequest::Get(request) => {
+            let id = ObjectId::from(request.object.0);
+            if !snapshot.ctdp.chains().contains_key(&id)
+                && !snapshot.ctdp.reservations().contains_key(&id)
+            {
+                return Err(error(wire::ErrorKind::BadRequest));
+            }
+            let inputs = view::focus_inputs(store, &snapshot, &[&id])?;
+            json(wire::selfreg::FocusGetResponse {
+                state: view::focus(&inputs, &snapshot, &id)?,
+                version,
+            })
         }
-        let snapshot = snapshot.ok_or_else(|| error(wire::ErrorKind::SelfregDisabled))?;
-        let version = view::version(&snapshot)?;
-        match self {
-            Self::Chains(request) => json(view::chains(store, &snapshot, request)?),
-            Self::Get(request) => json(wire::selfreg::FocusGetResponse {
-                state: view::focus(store, &snapshot, &ObjectId::from(request.object.0))?,
+        ReadRequest::FocusHistory(request) => view::history(
+            store,
+            &snapshot,
+            (request.object, request.after, request.limit),
+            storage::HistoryProtocol::Focus,
+        ),
+        ReadRequest::PolicyHistory(request) => view::history(
+            store,
+            &snapshot,
+            (request.object, request.after, request.limit),
+            storage::HistoryProtocol::Policy,
+        ),
+        ReadRequest::Sources(request) => crate::selfreg_external::list_sources(store, &request)
+            .map_err(|e| e.protocol_error())
+            .and_then(json),
+        ReadRequest::Library(request) => {
+            let mut policies = snapshot
+                .rsip
+                .library()
+                .into_iter()
+                .map(|policy| view::policy(&snapshot.rsip, policy))
+                .collect::<Result<Vec<_>, _>>()?;
+            policies.retain(|p| {
+                view::include(request.archived, p.archived)
+                    && request
+                        .after
+                        .as_ref()
+                        .is_none_or(|after| p.definition.id > *after)
+            });
+            let next = if policies.len() > view::limit(request.limit) {
+                policies.truncate(view::limit(request.limit));
+                policies.last().map(|p| p.definition.id.clone())
+            } else {
+                None
+            };
+            json(wire::selfreg::PolicyLibraryResponse {
+                policies,
+                next,
                 version,
-            }),
-            Self::FocusHistory(request) => view::history(
-                store,
-                &snapshot,
-                (request.object, request.after, request.limit),
-                storage::HistoryProtocol::Focus,
-            ),
-            Self::PolicyHistory(request) => view::history(
-                store,
-                &snapshot,
-                (request.object, request.after, request.limit),
-                storage::HistoryProtocol::Policy,
-            ),
-            Self::Sources(request) => {
-                crate::selfreg_external::list_sources(&mut store.selfreg(), &request)
-                    .map_err(|e| e.protocol_error())
-                    .and_then(json)
-            }
-            Self::Library(request) => {
-                let mut policies = snapshot
-                    .rsip
-                    .library()
-                    .into_iter()
-                    .map(|policy| view::policy(&snapshot.rsip, policy))
-                    .collect::<Result<Vec<_>, _>>()?;
-                policies.retain(|p| {
-                    view::include(request.archived, p.archived)
-                        && request
-                            .after
-                            .as_ref()
-                            .is_none_or(|after| p.definition.id > *after)
-                });
-                let next = if policies.len() > view::limit(request.limit) {
-                    policies.truncate(view::limit(request.limit));
-                    policies.last().map(|p| p.definition.id.clone())
-                } else {
-                    None
-                };
-                json(wire::selfreg::PolicyLibraryResponse {
-                    policies,
-                    next,
-                    version,
+            })
+        }
+        ReadRequest::Tree(_) => json(wire::selfreg::PolicyTreeResponse {
+            nodes: snapshot
+                .rsip
+                .tree()
+                .into_iter()
+                .map(|row| {
+                    Ok(wire::selfreg::PolicyTreeRow {
+                        policy: view::policy(&snapshot.rsip, row.policy)?,
+                        depth: row.depth.try_into().map_err(internal)?,
+                    })
                 })
+                .collect::<Result<_, wire::ProtocolError>>()?,
+            lit_today: snapshot
+                .rsip
+                .lit_today(&common::Context {
+                    at: context.at,
+                    logical_day: view::rsip_day(&context.logical_day),
+                })
+                .map_err(bad)?,
+            logical_day: view::day(&context.logical_day)?,
+            version,
+        }),
+        ReadRequest::Review(request) => {
+            let day = view::parse_day(request.logical_day)?;
+            let mut policies: Vec<wire::selfreg::PolicyReviewEntry> = snapshot
+                .rsip
+                .settlements_on(&day)
+                .map_err(bad)?
+                .into_iter()
+                .map(|entry| {
+                    Ok(wire::selfreg::PolicyReviewEntry {
+                        strength_reset: snapshot
+                            .rsip
+                            .strength_reset_on(&entry.policy.definition.id, &day.date),
+                        policy: view::policy(&snapshot.rsip, entry.policy)?,
+                        result: if !snapshot.operable(&entry.policy.definition.id) {
+                            wire::selfreg::PolicyCheckResult::Unknown
+                        } else {
+                            view::result(entry.result)
+                        },
+                        suggestions: snapshot
+                            .rsip
+                            .suggestions(&entry.policy.definition.id, &day)
+                            .map_err(bad)?
+                            .into_iter()
+                            .map(|suggestion| view::suggestion(entry.policy, suggestion))
+                            .collect::<Result<_, wire::ProtocolError>>()?,
+                    })
+                })
+                .collect::<Result<_, wire::ProtocolError>>()?;
+            for policy in snapshot
+                .rsip
+                .policies()
+                .values()
+                .filter(|p| snapshot.incomplete.contains(&p.definition.id))
+            {
+                if !policies.iter().any(|entry| {
+                    entry.policy.definition.id.to_string() == policy.definition.id.as_str()
+                }) {
+                    policies.push(wire::selfreg::PolicyReviewEntry {
+                        strength_reset: false,
+                        policy: view::policy(&snapshot.rsip, policy)?,
+                        result: wire::selfreg::PolicyCheckResult::Unknown,
+                        suggestions: Vec::new(),
+                    });
+                }
             }
-            Self::Tree(_) => json(wire::selfreg::PolicyTreeResponse {
-                nodes: snapshot
-                    .rsip
-                    .tree()
-                    .into_iter()
-                    .map(|row| {
-                        Ok(wire::selfreg::PolicyTreeRow {
-                            policy: view::policy(&snapshot.rsip, row.policy)?,
-                            depth: row.depth.try_into().map_err(internal)?,
-                        })
-                    })
-                    .collect::<Result<_, wire::ProtocolError>>()?,
-                lit_today: snapshot
-                    .rsip
-                    .lit_today(&common::Context {
-                        at: context.at,
-                        logical_day: view::rsip_day(&context.logical_day),
-                    })
-                    .map_err(bad)?,
-                logical_day: view::day(&context.logical_day)?,
+            json(wire::selfreg::PolicyReviewResponse {
+                logical_day: view::policy_day(&day)?,
+                policies,
                 version,
-            }),
-            Self::Review(request) => {
-                let day = view::parse_day(request.logical_day)?;
-                let mut policies: Vec<wire::selfreg::PolicyReviewEntry> = snapshot
-                    .rsip
-                    .settlements_on(&day)
-                    .map_err(bad)?
-                    .into_iter()
-                    .map(|entry| {
-                        Ok(wire::selfreg::PolicyReviewEntry {
-                            strength_reset: snapshot
-                                .rsip
-                                .strength_reset_on(&entry.policy.definition.id, &day.date),
-                            policy: view::policy(&snapshot.rsip, entry.policy)?,
-                            result: if !snapshot.operable(&entry.policy.definition.id) {
-                                wire::selfreg::PolicyCheckResult::Unknown
-                            } else {
-                                view::result(entry.result)
-                            },
-                            suggestions: snapshot
-                                .rsip
-                                .suggestions(&entry.policy.definition.id, &day)
-                                .map_err(bad)?
-                                .into_iter()
-                                .map(|suggestion| view::suggestion(entry.policy, suggestion))
-                                .collect::<Result<_, wire::ProtocolError>>()?,
-                        })
-                    })
-                    .collect::<Result<_, wire::ProtocolError>>()?;
-                for policy in snapshot
+                history_complete: snapshot
                     .rsip
                     .policies()
-                    .values()
-                    .filter(|p| snapshot.incomplete.contains(&p.definition.id))
-                {
-                    if !policies.iter().any(|entry| {
-                        entry.policy.definition.id.to_string() == policy.definition.id.as_str()
-                    }) {
-                        policies.push(wire::selfreg::PolicyReviewEntry {
-                            strength_reset: false,
-                            policy: view::policy(&snapshot.rsip, policy)?,
-                            result: wire::selfreg::PolicyCheckResult::Unknown,
-                            suggestions: Vec::new(),
-                        });
-                    }
-                }
-                json(wire::selfreg::PolicyReviewResponse {
-                    logical_day: view::policy_day(&day)?,
-                    policies,
-                    version,
-                    history_complete: snapshot
-                        .rsip
-                        .policies()
-                        .keys()
-                        .all(|id| !snapshot.incomplete.contains(id)),
-                })
-            }
-            Self::Preview(_) => Err(error(wire::ErrorKind::BadRequest)),
-            Self::Snapshot(_) => Err(error(wire::ErrorKind::Internal)),
+                    .keys()
+                    .all(|id| !snapshot.incomplete.contains(id)),
+            })
         }
+        ReadRequest::Preview(_) => Err(error(wire::ErrorKind::BadRequest)),
+        ReadRequest::Snapshot(_) => Err(error(wire::ErrorKind::Internal)),
     }
 }
 impl SelfregPort {
     pub fn read(&self, request: ReadRequest) -> Result<Reply, wire::ProtocolError> {
-        let (reply, received) = oneshot::channel();
-        self.submit(SelfregAction::Read(Box::new(ReadCall { request, reply })))
-            .map_err(|_| error(wire::ErrorKind::Busy))?;
-        Ok(received)
+        if self.life.is_stopped() {
+            return Err(error(wire::ErrorKind::Busy));
+        }
+        self.queries
+            .submit_selfreg(request)
+            .map_err(|_| error(wire::ErrorKind::Busy))
     }
 }

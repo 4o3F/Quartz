@@ -118,6 +118,13 @@ impl QueryRunner {
         let rules = registry.snapshots().load();
         let mut reader = store.take_query_reader();
         let StartedQuery { result, reply } = match command {
+            QueryCommand::Selfreg { reply, .. } => {
+                if let Some(reader) = reader {
+                    store.return_query_reader(reader);
+                }
+                let _ = reply.send(Err(ProtocolError::new(ErrorKind::Internal)));
+                return Ok(());
+            }
             QueryCommand::Read { .. } => unreachable!("small reads complete before query startup"),
             QueryCommand::RuleInputs { reply } => {
                 if let Some(reader) = reader {

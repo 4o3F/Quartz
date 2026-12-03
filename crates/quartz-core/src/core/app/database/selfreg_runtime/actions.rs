@@ -1,11 +1,60 @@
 use super::SelfregRuntime;
 use crate::core::app;
 use crate::core::app::database::context::DatabaseContext;
-use app::selfreg::{calls, policy::StartPolicyExt};
+use app::selfreg::{self, calls, policy::StartPolicyExt};
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::ObjectId;
 
 impl SelfregRuntime {
+    pub(in crate::core::app::database) fn read(
+        &mut self,
+        request: calls::ReadRequest,
+        database: &mut DatabaseContext<'_>,
+    ) -> Result<serde_json::Value, quartz_protocol::ProtocolError> {
+        if database.main.sender.is_stopped()
+            || database.persistence.writer().shutdown().is_some()
+            || matches!(
+                database.persistence.state(),
+                crate::persistence::PersistenceState::Failed { .. }
+            )
+        {
+            return Err(calls::error(quartz_protocol::ErrorKind::Busy));
+        }
+        self.sync_selfreg(database).map_err(calls::internal)?;
+        self.selfreg_context(database)
+            .map_err(calls::internal)
+            .and_then(|context| {
+                if let calls::ReadRequest::Preview(request) = request {
+                    return self
+                        .selfreg
+                        .as_mut()
+                        .ok_or_else(|| calls::error(quartz_protocol::ErrorKind::SelfregDisabled))?
+                        .preview_policy(request, &context)
+                        .map_err(calls::focus::protocol_error)
+                        .and_then(calls::json);
+                }
+                // This loop cannot commit a write between the immutable snapshot and its read transaction.
+                let snapshot = self
+                    .selfreg
+                    .as_ref()
+                    .map(selfreg::Selfreg::snapshot)
+                    .transpose()
+                    .map_err(calls::internal)?;
+                if let calls::ReadRequest::Snapshot(instance_id) = request {
+                    let mut response = database.store.read_selfreg(|read| {
+                        calls::read_snapshot(read, snapshot.as_deref(), &context, instance_id)
+                    })?;
+                    response.hotkey_status = self
+                        .hotkey_status
+                        .lock()
+                        .expect("bounded hotkey status lock")
+                        .clone();
+                    response.toast_feedback = self.toast_feedback;
+                    return calls::json(response);
+                }
+                calls::execute(request, database.store, snapshot, &context)
+            })
+    }
     pub(super) fn selfreg_context(
         &mut self,
         database: &mut DatabaseContext<'_>,
@@ -274,59 +323,6 @@ impl SelfregRuntime {
                 Ok((
                     SelfregResponse::State {
                         mode: Enablement::Enabled,
-                        version: 0,
-                    },
-                    None,
-                ))
-            }
-            AdmittedSelfregAction::Read(call) => {
-                let calls::ReadCall { request, reply } = *call;
-                let result = self
-                    .selfreg_context(database)
-                    .map_err(calls::internal)
-                    .and_then(|context| {
-                        if let calls::ReadRequest::Preview(request) = request {
-                            return self
-                                .selfreg
-                                .as_mut()
-                                .ok_or_else(|| {
-                                    calls::error(quartz_protocol::ErrorKind::SelfregDisabled)
-                                })?
-                                .preview_policy(request, &context)
-                                .map_err(calls::focus::protocol_error)
-                                .and_then(calls::json);
-                        }
-                        let snapshot = self
-                            .selfreg
-                            .as_ref()
-                            .map(selfreg::Selfreg::snapshot)
-                            .transpose()
-                            .map_err(calls::internal)?;
-                        if let calls::ReadRequest::Snapshot(instance_id) = request {
-                            let mut response = calls::read_snapshot(
-                                database.store,
-                                snapshot.as_deref(),
-                                &context,
-                                instance_id,
-                            )?;
-                            response.hotkey_status = self
-                                .hotkey_status
-                                .lock()
-                                .expect("bounded hotkey status lock")
-                                .clone();
-                            response.toast_feedback = self.toast_feedback;
-                            return calls::json(response);
-                        }
-                        request.execute(database.store, snapshot, &context)
-                    });
-                let _ = reply.send(result);
-                Ok((
-                    SelfregResponse::State {
-                        mode: if self.selfreg.is_some() {
-                            Enablement::Enabled
-                        } else {
-                            Enablement::Disabled
-                        },
                         version: 0,
                     },
                     None,
