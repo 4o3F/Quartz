@@ -145,7 +145,11 @@ fn read_session(file: &File) -> Option<u32> {
     (file.seek_read(&mut bytes, 1).ok()? == bytes.len()).then(|| u32::from_le_bytes(bytes))
 }
 
-impl UserSid {
+trait UserSidWindowsExt: Sized {
+    fn read() -> Result<Self, AcquireInstanceError>;
+}
+
+impl UserSidWindowsExt for UserSid {
     fn read() -> Result<Self, AcquireInstanceError> {
         let mut token = HANDLE::default();
         // SAFETY: The pseudo-handle names this process and token points to writable handle storage.

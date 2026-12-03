@@ -5,42 +5,27 @@
 #[cfg(windows)]
 use crate::logging::DataDirectoryLogExt;
 
-#[cfg(any(windows, test))]
-mod app_icons;
 mod bench_query;
 #[cfg(windows)]
 mod commands;
-#[cfg(any(windows, test))]
-mod core;
 mod dump;
 mod generate_data;
-#[cfg(any(windows, test))]
-mod ipc;
-mod logging;
-#[cfg(any(windows, test))]
-mod persistence;
 mod platform;
 mod rules_check;
-#[cfg(any(windows, test))]
-mod selfreg_external;
 mod simulation;
+#[cfg(test)]
+pub(crate) use quartz_core::app_icons;
+pub(crate) use quartz_core::logging;
+#[cfg(any(windows, test))]
+pub(crate) use quartz_core::{core, ipc, persistence};
+#[cfg(windows)]
+pub(crate) use quartz_core::{
+    instance_name, process_id, selfreg_external, tray_mark, tray_summary, tray_tooltip, ui_state,
+};
 pub(crate) use quartz_data::{data_directory, query, rules, store};
 
 #[cfg(test)]
 mod data_tests;
-
-#[cfg(any(windows, test))]
-mod instance_name;
-#[cfg(any(windows, test))]
-mod process_id;
-#[cfg(any(windows, test))]
-mod tray_mark;
-#[cfg(any(windows, test))]
-mod tray_summary;
-#[cfg(any(windows, test))]
-mod tray_tooltip;
-#[cfg(any(windows, test))]
-mod ui_state;
 
 use std::{path::PathBuf, process::ExitCode};
 

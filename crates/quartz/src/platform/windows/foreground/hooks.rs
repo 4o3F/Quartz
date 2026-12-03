@@ -1,6 +1,7 @@
 //! Out-of-context hooks owned and dispatched exclusively by the main thread.
 
 use super::Window;
+use super::desktop::DesktopWindowsExt;
 use crate::core::{
     app::{CaptureSender, ObserveCaptureError, ObservedEvent},
     foreground::{

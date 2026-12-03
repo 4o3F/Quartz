@@ -221,8 +221,13 @@ impl PowerChecks {
         }
     }
 }
-impl PowerSource {
-    pub(super) fn read() -> Result<Self, ReadPowerSourceError> {
+pub(super) trait PowerSourceWindowsExt: Sized {
+    fn read() -> Result<Self, ReadPowerSourceError>;
+    fn from_ac_line_status(status: u8) -> Result<Self, ReadPowerSourceError>;
+}
+
+impl PowerSourceWindowsExt for PowerSource {
+    fn read() -> Result<Self, ReadPowerSourceError> {
         use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
         let mut status = SYSTEM_POWER_STATUS::default();
         // SAFETY: status is writable storage for the complete native power status structure.

@@ -107,9 +107,17 @@ impl MainWake {
     }
 }
 
-impl PlatformPorts {
+pub(super) trait PlatformPortsWindowsExt: Sized {
+    fn windows(
+        system_language: quartz_i18n::Language,
+        wake: &MainWake,
+        data_directory: &crate::data_directory::DataDirectory,
+    ) -> Result<Self, RunCoreError>;
+}
+
+impl PlatformPortsWindowsExt for PlatformPorts {
     /// The tray has already created the calling main thread's message queue.
-    pub(super) fn windows(
+    fn windows(
         system_language: quartz_i18n::Language,
         wake: &MainWake,
         data_directory: &crate::data_directory::DataDirectory,

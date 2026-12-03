@@ -11,7 +11,7 @@ use windows::Win32::{
 
 #[derive(Debug, snafu::Snafu)]
 #[snafu(module)]
-enum ReadDesktopError {
+pub(super) enum ReadDesktopError {
     #[snafu(display("could not open input desktop"))]
     Open { source: windows::core::Error },
     #[snafu(display("could not read thread desktop"))]
@@ -124,8 +124,13 @@ impl Drop for InputDesktop {
         let _ = unsafe { StationsAndDesktops::CloseDesktop(self.0.0) };
     }
 }
-impl Desktop {
-    pub(super) fn observe() -> Self {
+pub(super) trait DesktopWindowsExt: Sized {
+    fn observe() -> Self;
+    fn query() -> Result<Self, ReadDesktopError>;
+}
+
+impl DesktopWindowsExt for Desktop {
+    fn observe() -> Self {
         match Self::query() {
             Ok(desktop) => desktop,
             Err(error) => {

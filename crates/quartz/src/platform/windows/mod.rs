@@ -5,11 +5,9 @@ use crate::core::app::DataDirectoryCoreLogExt;
 #[cfg(test)]
 use crate::data_tests::capture_fixture::Fixture;
 
-pub(crate) mod app_icon;
-
 mod autostart;
 mod browser_hosts;
-pub(crate) mod dpapi;
+
 pub(crate) mod foreground;
 mod handle;
 mod hotkeys;
@@ -17,9 +15,11 @@ mod instance;
 pub(crate) use instance::DataDirectoryInstanceExt;
 pub(crate) mod ipc;
 mod language;
-pub(crate) mod locale;
+pub(crate) use quartz_core::os::{dpapi, locale};
 mod ports;
+use ports::PlatformPortsWindowsExt;
 mod process;
+use process::PowerSourceWindowsExt;
 mod sources;
 mod toast;
 mod tray;

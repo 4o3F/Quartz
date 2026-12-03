@@ -5045,7 +5045,7 @@ dependencies = [
  "jiff",
  "num-traits",
  "num_enum",
- "png",
+ "quartz-core",
  "quartz-data",
  "quartz-domain",
  "quartz-i18n",
@@ -5064,6 +5064,33 @@ dependencies = [
  "tracing-subscriber",
  "windows 0.101.0",
  "windows-core 0.101.0",
+]
+
+[[package]]
+name = "quartz-core"
+version = "0.2.0"
+dependencies = [
+ "crossbeam-channel",
+ "diesel",
+ "futures-util",
+ "hmac 0.13.0",
+ "jiff",
+ "png",
+ "quartz-data",
+ "quartz-domain",
+ "quartz-i18n",
+ "quartz-pipe",
+ "quartz-protocol",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "snafu",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "windows 0.101.0",
 ]
 
 [[package]]
