@@ -112,7 +112,7 @@ impl Write {
         }
     }
 }
-impl<F, S> AppShell<F, S> {
+impl<F, S, W> AppShell<F, S, W> {
     pub(super) fn nav_pages(&self) -> impl Iterator<Item = Page> + '_ {
         Page::NAV_ITEMS
             .into_iter()

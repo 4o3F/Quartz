@@ -1,31 +1,112 @@
-//! State owned by the Week page, stored directly in the application shell.
+//! Week page entity, including query state, focus and local rendering.
 
 #[cfg(feature = "preview")]
 use std::time::Duration;
 
+use gpui_kit::{
+    Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollHandle, Styled as _, Window, div,
+};
+use quartz_protocol::topic::LocalDate;
+
 use crate::{
+    app::{tokens::Tokens, widgets::Widgets},
     format::{Arg, Formatter, Msg},
-    model::{WeekLoadState, WeekPage},
+    link::Link,
+    model::{CategoryCatalog, PageVisibility, WeekEffect, WeekLoadState, WeekPage},
+    text_scale::TextScale,
 };
 
-/// Week page state stored directly in the application shell.
+/// Shared values supplied by the shell when they change.
 #[derive(Debug)]
-pub(super) struct WeekScreen {
+pub(super) struct WeekContext {
+    pub(super) formatter: Formatter,
+    pub(super) tokens: std::rc::Rc<Tokens>,
+    pub(super) text_scale: TextScale,
+    pub(super) today: LocalDate,
+    pub(super) first_weekday: Option<jiff::civil::Weekday>,
+    pub(super) mode: gpui_kit::component::ThemeMode,
+}
+
+/// Week page state and its independently rendered GPUI view.
+#[derive(Debug)]
+pub(crate) struct WeekScreen<Focus = FocusHandle> {
     pub(super) week: WeekPage,
+    pub(super) formatter: Formatter,
+    pub(super) tokens: std::rc::Rc<Tokens>,
+    pub(super) text_scale: TextScale,
+    pub(super) today: LocalDate,
+    pub(super) first_weekday: Option<jiff::civil::Weekday>,
+    pub(super) mode: gpui_kit::component::ThemeMode,
+    pub(super) active: bool,
+    pub(super) categories: Option<CategoryCatalog>,
+    pub(super) link: Option<Link>,
+    focus: Focus,
+    pub(super) preview_scroll: Option<ScrollHandle>,
+    #[cfg(feature = "preview")]
+    pub(super) preview: bool,
 }
 
 impl WeekScreen {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(context: WeekContext, cx: &mut Context<Self>) -> Self {
+        Self::with_focus(context, cx.focus_handle())
+    }
+}
+
+impl<Focus> WeekScreen<Focus> {
+    fn with_focus(context: WeekContext, focus: Focus) -> Self {
+        let WeekContext {
+            formatter,
+            tokens,
+            text_scale,
+            today,
+            first_weekday,
+            mode,
+        } = context;
         Self {
             week: WeekPage::new(),
+            formatter,
+            tokens,
+            text_scale,
+            today,
+            first_weekday,
+            mode,
+            active: false,
+            categories: None,
+            link: None,
+            focus,
+            preview_scroll: None,
+            #[cfg(feature = "preview")]
+            preview: false,
         }
     }
 
-    pub(super) fn subtitle(
-        &self,
-        formatter: &Formatter,
-        #[cfg(feature = "preview")] is_preview: bool,
-    ) -> Option<String> {
+    pub(super) fn open_week_state(&mut self) -> WeekEffect {
+        let Some(first_weekday) = self.first_weekday else {
+            return WeekEffect::None;
+        };
+        self.week.open(self.today, first_weekday)
+    }
+
+    pub(super) fn visibility(&self) -> PageVisibility {
+        if self.active {
+            PageVisibility::Visible
+        } else {
+            PageVisibility::Hidden
+        }
+    }
+
+    pub(super) fn snapshot_changed_state(&mut self, previous_today: LocalDate) -> WeekEffect {
+        self.week.on_snapshot_changed(
+            previous_today,
+            self.today,
+            self.first_weekday,
+            self.visibility(),
+        )
+    }
+
+    pub(super) fn subtitle(&self) -> Option<String> {
+        let formatter = &self.formatter;
         let range = self
             .week
             .week_start()
@@ -41,7 +122,7 @@ impl WeekScreen {
                 ),
                 WeekLoadState::Failed(_) => {
                     #[cfg(feature = "preview")]
-                    if is_preview {
+                    if self.preview {
                         return format!(
                             "{range} · {}",
                             formatter.text_with(
@@ -61,5 +142,187 @@ impl WeekScreen {
                 format!("{range} · {status}")
             }
         })
+    }
+}
+
+impl Render for WeekScreen {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tokens = self.tokens.clone();
+        let ui = Widgets::new(&tokens, self.mode, self.text_scale);
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .track_focus(&self.focus)
+            .child(self.render_week(&ui, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        app::runtime::ThemeBundle,
+        link::{LoadDataError, RequestCoreError},
+        model::{ProgressUpdate, QueryProgress},
+    };
+    use jiff::civil::{Weekday, date};
+
+    fn page() -> WeekScreen<()> {
+        WeekScreen::with_focus(
+            WeekContext {
+                formatter: Formatter::new(quartz_i18n::Language::English),
+                tokens: ThemeBundle::embedded().expect("embedded theme").tokens(),
+                text_scale: TextScale::UNSCALED,
+                today: date(2026, 11, 21),
+                first_weekday: Some(Weekday::Monday),
+                mode: gpui_kit::component::ThemeMode::Light,
+            },
+            (),
+        )
+    }
+
+    #[test]
+    fn opening_uses_page_date_and_requires_a_locale() {
+        let mut page = page();
+        page.first_weekday = None;
+        assert_eq!(page.open_week_state(), WeekEffect::None);
+        assert!(page.week.week_start().is_none());
+        page.first_weekday = Some(Weekday::Sunday);
+        let WeekEffect::Query {
+            week_start, today, ..
+        } = page.open_week_state()
+        else {
+            panic!("opening a week with a locale requests its data");
+        };
+        assert_eq!(week_start, date(2026, 11, 15));
+        assert_eq!(today, page.today);
+    }
+
+    #[test]
+    fn hidden_page_realigns_on_rollover_without_loading_until_opened() {
+        let mut page = page();
+        assert_eq!(page.visibility(), PageVisibility::Hidden);
+        let _ = page.open_week_state();
+        let previous_today = page.today;
+        page.today = date(2026, 11, 23);
+        assert_eq!(
+            page.snapshot_changed_state(previous_today),
+            WeekEffect::None
+        );
+        assert_eq!(page.week.week_start(), Some(date(2026, 11, 23)));
+        page.active = true;
+        assert_eq!(page.visibility(), PageVisibility::Visible);
+        assert!(matches!(page.open_week_state(), WeekEffect::Query { .. }));
+    }
+
+    #[test]
+    fn losing_locale_clears_page_range_and_rejects_in_flight_progress_and_results() {
+        let mut page = page();
+        let WeekEffect::Query {
+            generation,
+            week_start,
+            today,
+            ..
+        } = page.open_week_state()
+        else {
+            panic!("opening week requests data");
+        };
+        let progress = QueryProgress { done: 1, total: 6 };
+        assert_eq!(
+            page.week.apply_progress(generation, progress),
+            ProgressUpdate::Applied
+        );
+        page.first_weekday = None;
+        assert_eq!(page.snapshot_changed_state(today), WeekEffect::None);
+        assert!(page.week.week_start().is_none());
+        assert!(page.subtitle().is_none());
+        assert_eq!(
+            page.week.apply_progress(generation, progress),
+            ProgressUpdate::Ignored
+        );
+        assert_eq!(
+            page.week.apply_loaded(
+                generation,
+                week_start,
+                today,
+                Err(LoadDataError::from(RequestCoreError::Disconnected)),
+                None,
+            ),
+            WeekEffect::None
+        );
+        assert!(matches!(page.week.state(), WeekLoadState::Loading));
+    }
+
+    #[test]
+    fn failed_page_subtitle_retains_its_selected_week_range() {
+        let mut page = page();
+        let WeekEffect::Query {
+            generation,
+            week_start,
+            today,
+            ..
+        } = page.open_week_state()
+        else {
+            panic!("opening week requests data");
+        };
+        assert_eq!(
+            page.week.apply_loaded(
+                generation,
+                week_start,
+                today,
+                Err(LoadDataError::from(RequestCoreError::Disconnected)),
+                None,
+            ),
+            WeekEffect::None
+        );
+        let range = page.formatter.week_range(week_start, date(2026, 11, 22));
+        assert_eq!(page.subtitle(), Some(range));
+        #[cfg(feature = "preview")]
+        {
+            page.preview = true;
+            assert!(
+                page.subtitle().expect("preview subtitle").contains(
+                    &page
+                        .formatter
+                        .duration(Duration::from_secs((32 * 60 + 3) * 60))
+                )
+            );
+        }
+    }
+
+    #[cfg(feature = "preview")]
+    #[test]
+    fn page_preview_hooks_cover_ready_loading_empty_and_failed_states() {
+        let mut ready = page();
+        ready.configure_week_preview(ready.today, Weekday::Monday);
+        let WeekLoadState::Ready(data) = ready.week.state() else {
+            panic!("week preview loads its fixture");
+        };
+        assert_eq!(data.total_active, Duration::from_secs((32 * 60 + 3) * 60));
+        assert_eq!(data.days.len(), crate::model::WEEK_DAY_COUNT);
+        assert!(data.days.first().expect("Monday").focus_share.is_some());
+        assert_eq!(
+            data.days.last().expect("Sunday").kind,
+            crate::model::WeekDayKind::Future
+        );
+
+        let mut loading = page();
+        loading.configure_week_loading_preview(loading.today, Weekday::Monday);
+        assert!(matches!(loading.week.state(), WeekLoadState::Loading));
+        assert_eq!(
+            loading.week.progress().current(),
+            Some(QueryProgress { done: 4, total: 6 })
+        );
+
+        let mut empty = page();
+        empty.configure_week_unavailable_preview(empty.today, Weekday::Monday, true);
+        assert!(matches!(empty.week.state(), WeekLoadState::Ready(data) if data.is_empty()));
+        assert!(!empty.week.is_current_week(empty.today));
+
+        let mut failed = page();
+        failed.configure_week_unavailable_preview(failed.today, Weekday::Monday, false);
+        assert!(matches!(failed.week.state(), WeekLoadState::Failed(error)
+            if error.code().to_string() == "timeout"));
     }
 }

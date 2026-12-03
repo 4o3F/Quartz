@@ -636,6 +636,7 @@ impl AppShell {
                 generation,
                 Err(LoadDataError::from(RequestCoreError::Disconnected)),
             );
+            self.sync_week_categories(cx);
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -644,6 +645,7 @@ impl AppShell {
                 this.rules_screen
                     .rules
                     .apply_categories_loaded(generation, result);
+                this.sync_week_categories(cx);
                 cx.notify();
             });
         })
@@ -651,6 +653,7 @@ impl AppShell {
     }
 
     pub(super) fn run_rules_effect(&mut self, effect: RulesEffect, cx: &mut Context<Self>) {
+        self.sync_week_categories(cx);
         match effect {
             RulesEffect::None => {}
             RulesEffect::LoadPage {

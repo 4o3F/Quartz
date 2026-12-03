@@ -133,6 +133,13 @@ impl CalendarMonth {
     }
 }
 impl AppShell {
+    /// Uses the core locale for both the calendar and the Week page.
+    pub(super) fn effective_first_weekday(&self) -> Option<Weekday> {
+        self.day_snapshot()
+            .and_then(|snapshot| snapshot.locale)
+            .map(|locale| crate::model::weekday_from_protocol(locale.first_day_of_week))
+    }
+
     pub(super) fn toggle_calendar(&mut self, cx: &mut Context<Self>) {
         if self
             .day_snapshot()

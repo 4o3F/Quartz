@@ -33,6 +33,7 @@ mod today;
 mod today_screen;
 mod unclassified;
 mod week;
+mod week_host;
 mod week_screen;
 
 #[cfg(any(test, feature = "preview"))]
@@ -291,7 +292,11 @@ impl OpenDetails {
 
 /// Root view of the main window; headless controller tests supply unit focus handles.
 #[derive(Debug)]
-pub(crate) struct AppShell<Focus = FocusHandle, Settings = Entity<SettingsScreen>> {
+pub(crate) struct AppShell<
+    Focus = FocusHandle,
+    Settings = Entity<SettingsScreen>,
+    Week = Entity<WeekScreen>,
+> {
     app_icons: app_icons::AppIcons,
     live: Option<live::LivePage>,
     #[cfg(feature = "preview")]
@@ -320,7 +325,7 @@ pub(crate) struct AppShell<Focus = FocusHandle, Settings = Entity<SettingsScreen
     root_focus: Focus,
     rules_screen: RulesScreen,
     rules_focus: Focus,
-    week_screen: WeekScreen,
+    week_screen: Week,
     selfreg_screen: SelfRegScreen,
 }
 
@@ -366,6 +371,17 @@ impl AppShell {
             },
             cx,
         );
+        let week_screen = Self::new_week(
+            week_screen::WeekContext {
+                formatter: init.formatter,
+                tokens: init.tokens.clone(),
+                text_scale: init.text_scale.current(),
+                today: today_screen.day.date(),
+                first_weekday: None,
+                mode: cx.theme().mode,
+            },
+            cx,
+        );
         Self {
             app_icons: Default::default(),
             live: None,
@@ -391,7 +407,7 @@ impl AppShell {
             root_focus: cx.focus_handle(),
             rules_screen: RulesScreen::new(),
             rules_focus: cx.focus_handle(),
-            week_screen: WeekScreen::new(),
+            week_screen,
             selfreg_screen: SelfRegScreen::new(),
         }
     }
@@ -627,9 +643,10 @@ impl Render for AppShell {
             ),
         };
         self.sync_settings_context(layout, frame.arrangement, cx);
+        self.sync_week_context(cx);
         let page = match self.page {
             Page::Today => self.render_today(&ui, &frame, cx).into_any_element(),
-            Page::Week => self.render_week(&ui, &frame, cx).into_any_element(),
+            Page::Week => self.week_screen.clone().into_any_element(),
             Page::Rules => self.render_rules(&ui, &frame, cx).into_any_element(),
             Page::SelfReg => self.render_selfreg(&ui, &frame, cx).into_any_element(),
             Page::Settings => self.settings_screen.clone().into_any_element(),

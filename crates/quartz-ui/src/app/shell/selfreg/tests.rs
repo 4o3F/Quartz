@@ -8,7 +8,7 @@ fn id(number: u8) -> wire::selfreg::ProtocolObjectId {
 fn uuid() -> wire::selfreg::SelfregRequestUuid {
     wire::selfreg::SelfregRequestUuid(id(9).0)
 }
-fn enabled() -> AppShell<(), ()> {
+fn enabled() -> AppShell<(), (), ()> {
     let mut shell = shell();
     shell.selfreg_enabled = Some(true);
     shell.selfreg_screen.selfreg.snapshot=Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));

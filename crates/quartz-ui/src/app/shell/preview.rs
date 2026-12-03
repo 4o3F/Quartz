@@ -405,18 +405,32 @@ impl AppShell {
                 timeline_overlay = Some(self.configure_classify_menu_preview());
             }
             PreviewState::Week => {
-                self.configure_week_preview(today, first_weekday);
+                self.load_fixture_rules_and_categories();
+                let categories = self.rules_screen.rules.categories().cloned();
+                self.week_screen.update(cx, |page, cx| {
+                    page.formatter = self.formatter;
+                    page.categories = categories;
+                    page.configure_week_preview(today, first_weekday);
+                    cx.notify();
+                });
             }
             PreviewState::WeekLoading => {
-                self.week_screen
-                    .configure_week_loading_preview(today, first_weekday);
+                self.week_screen.update(cx, |page, cx| {
+                    page.configure_week_loading_preview(today, first_weekday);
+                    cx.notify();
+                });
             }
             PreviewState::WeekEmpty | PreviewState::WeekError => {
-                self.configure_week_unavailable_preview(
-                    today,
-                    first_weekday,
-                    state == PreviewState::WeekEmpty,
-                );
+                let categories = self.rules_screen.rules.categories().cloned();
+                self.week_screen.update(cx, |page, cx| {
+                    page.categories = categories;
+                    page.configure_week_unavailable_preview(
+                        today,
+                        first_weekday,
+                        state == PreviewState::WeekEmpty,
+                    );
+                    cx.notify();
+                });
             }
             PreviewState::SettingsSaving | PreviewState::SettingsItemFailed => {
                 self.settings_screen.update(cx, |page, cx| {
@@ -628,6 +642,11 @@ impl AppShell {
             };
             page.preview = true;
             page.preview_item_failed = state == PreviewState::SettingsItemFailed;
+            page.preview_scroll = self.preview_scroll.clone();
+            cx.notify();
+        });
+        self.week_screen.update(cx, |page, cx| {
+            page.preview = true;
             page.preview_scroll = self.preview_scroll.clone();
             cx.notify();
         });
@@ -924,132 +943,6 @@ impl AppShell {
         self.rules_screen.unclassified_search_input.mark_dirty();
     }
 
-    fn configure_week_preview(
-        &mut self,
-        today: wire::topic::LocalDate,
-        first_weekday: jiff::civil::Weekday,
-    ) {
-        self.load_fixture_rules_and_categories();
-        let WeekEffect::Query {
-            week_start,
-            generation,
-            ..
-        } = self.week_screen.week.open(today, first_weekday)
-        else {
-            unreachable!("opening WeekPage emits Query");
-        };
-        let follow_up = self.week_screen.week.apply_loaded(
-            generation,
-            week_start,
-            today,
-            Ok(fixture_week_range_response(week_start)),
-            self.rules_screen.rules.categories(),
-        );
-        debug_assert_eq!(follow_up, WeekEffect::None);
-        if let Some(data) = self.week_screen.week.preview_data_mut() {
-            let shares = [
-                (Some(80), Some(6)),
-                (Some(73), Some(9)),
-                (None, None),
-                (Some(84), Some(5)),
-                (Some(41), Some(22)),
-                (Some(76), Some(8)),
-                (None, None),
-            ];
-            for (day, (focus, distraction)) in data.days.iter_mut().zip(shares) {
-                day.focus_share = focus.map(|value| {
-                    crate::model::Share::of(
-                        std::time::Duration::from_secs(value),
-                        std::time::Duration::from_secs(100),
-                    )
-                });
-                day.distraction_share = distraction.map(|value| {
-                    crate::model::Share::of(
-                        std::time::Duration::from_secs(value),
-                        std::time::Duration::from_secs(100),
-                    )
-                });
-            }
-            let mut order: Vec<usize> = (0..data.categories.len()).collect();
-            order.sort_by_key(|index| {
-                data.categories
-                    .get(*index)
-                    .map(|category| match &category.name {
-                        crate::model::CategoryName::Builtin(
-                            crate::model::BuiltinCategory::Development,
-                        ) => 0,
-                        crate::model::CategoryName::Builtin(
-                            crate::model::BuiltinCategory::Learning,
-                        ) => 1,
-                        crate::model::CategoryName::Builtin(
-                            crate::model::BuiltinCategory::Communication,
-                        ) => 2,
-                        crate::model::CategoryName::Builtin(
-                            crate::model::BuiltinCategory::Entertainment,
-                        ) => 3,
-                        crate::model::CategoryName::Custom(_) => 4,
-                        _ => 5,
-                    })
-            });
-            let categories = order
-                .iter()
-                .filter_map(|index| data.categories.get(*index).cloned())
-                .collect();
-            for day in &mut data.days {
-                for segment in &mut day.segments {
-                    if let Some(index) = order.iter().position(|index| *index == segment.category) {
-                        segment.category = index;
-                    }
-                }
-                day.segments.sort_by_key(|segment| segment.category);
-            }
-            data.categories = categories;
-            for category in &mut data.categories {
-                if category.name == crate::model::CategoryName::Custom("浏览".into()) {
-                    category.name = crate::model::CategoryName::Custom(
-                        self.formatter.text(Msg::PreviewCategoryBrowsing),
-                    );
-                }
-            }
-        }
-    }
-
-    fn configure_week_unavailable_preview(
-        &mut self,
-        today: wire::topic::LocalDate,
-        first_weekday: jiff::civil::Weekday,
-        empty: bool,
-    ) {
-        let _ = self.week_screen.week.open(today, first_weekday);
-        let effect = if empty {
-            self.week_screen.week.previous_week(today)
-        } else {
-            self.week_screen.week.reload(today)
-        };
-        let WeekEffect::Query {
-            week_start,
-            generation,
-            ..
-        } = effect
-        else {
-            return;
-        };
-        let result = if empty {
-            let mut response = fixture_week_range_response(week_start);
-            response.buckets.clear();
-            Ok(response)
-        } else {
-            Err(LoadDataError::from(crate::link::RequestCoreError::Timeout))
-        };
-        let _ = self.week_screen.week.apply_loaded(
-            generation,
-            week_start,
-            today,
-            result,
-            self.rules_screen.rules.categories(),
-        );
-    }
-
     fn configure_selfreg_preview(&mut self, cx: &mut Context<Self>) {
         if let Some(settings) = fixture_selfreg_settings(self.formatter) {
             self.selfreg_enabled = Some(settings.enabled());
@@ -1186,8 +1079,133 @@ impl AppShell {
     }
 }
 
-impl WeekScreen {
-    fn configure_week_loading_preview(
+impl<Focus> WeekScreen<Focus> {
+    pub(super) fn configure_week_preview(
+        &mut self,
+        today: wire::topic::LocalDate,
+        first_weekday: jiff::civil::Weekday,
+    ) {
+        let WeekEffect::Query {
+            week_start,
+            generation,
+            ..
+        } = self.week.open(today, first_weekday)
+        else {
+            unreachable!("opening WeekPage emits Query");
+        };
+        let follow_up = self.week.apply_loaded(
+            generation,
+            week_start,
+            today,
+            Ok(fixture_week_range_response(week_start)),
+            self.categories.as_ref(),
+        );
+        debug_assert_eq!(follow_up, WeekEffect::None);
+        if let Some(data) = self.week.preview_data_mut() {
+            let shares = [
+                (Some(80), Some(6)),
+                (Some(73), Some(9)),
+                (None, None),
+                (Some(84), Some(5)),
+                (Some(41), Some(22)),
+                (Some(76), Some(8)),
+                (None, None),
+            ];
+            for (day, (focus, distraction)) in data.days.iter_mut().zip(shares) {
+                day.focus_share = focus.map(|value| {
+                    crate::model::Share::of(
+                        std::time::Duration::from_secs(value),
+                        std::time::Duration::from_secs(100),
+                    )
+                });
+                day.distraction_share = distraction.map(|value| {
+                    crate::model::Share::of(
+                        std::time::Duration::from_secs(value),
+                        std::time::Duration::from_secs(100),
+                    )
+                });
+            }
+            let mut order: Vec<usize> = (0..data.categories.len()).collect();
+            order.sort_by_key(|index| {
+                data.categories
+                    .get(*index)
+                    .map(|category| match &category.name {
+                        crate::model::CategoryName::Builtin(
+                            crate::model::BuiltinCategory::Development,
+                        ) => 0,
+                        crate::model::CategoryName::Builtin(
+                            crate::model::BuiltinCategory::Learning,
+                        ) => 1,
+                        crate::model::CategoryName::Builtin(
+                            crate::model::BuiltinCategory::Communication,
+                        ) => 2,
+                        crate::model::CategoryName::Builtin(
+                            crate::model::BuiltinCategory::Entertainment,
+                        ) => 3,
+                        crate::model::CategoryName::Custom(_) => 4,
+                        _ => 5,
+                    })
+            });
+            let categories = order
+                .iter()
+                .filter_map(|index| data.categories.get(*index).cloned())
+                .collect();
+            for day in &mut data.days {
+                for segment in &mut day.segments {
+                    if let Some(index) = order.iter().position(|index| *index == segment.category) {
+                        segment.category = index;
+                    }
+                }
+                day.segments.sort_by_key(|segment| segment.category);
+            }
+            data.categories = categories;
+            for category in &mut data.categories {
+                if category.name == crate::model::CategoryName::Custom("浏览".into()) {
+                    category.name = crate::model::CategoryName::Custom(
+                        self.formatter.text(Msg::PreviewCategoryBrowsing),
+                    );
+                }
+            }
+        }
+    }
+
+    pub(super) fn configure_week_unavailable_preview(
+        &mut self,
+        today: wire::topic::LocalDate,
+        first_weekday: jiff::civil::Weekday,
+        empty: bool,
+    ) {
+        let _ = self.week.open(today, first_weekday);
+        let effect = if empty {
+            self.week.previous_week(today)
+        } else {
+            self.week.reload(today)
+        };
+        let WeekEffect::Query {
+            week_start,
+            generation,
+            ..
+        } = effect
+        else {
+            return;
+        };
+        let result = if empty {
+            let mut response = fixture_week_range_response(week_start);
+            response.buckets.clear();
+            Ok(response)
+        } else {
+            Err(LoadDataError::from(crate::link::RequestCoreError::Timeout))
+        };
+        let _ = self.week.apply_loaded(
+            generation,
+            week_start,
+            today,
+            result,
+            self.categories.as_ref(),
+        );
+    }
+
+    pub(super) fn configure_week_loading_preview(
         &mut self,
         today: wire::topic::LocalDate,
         first_weekday: jiff::civil::Weekday,

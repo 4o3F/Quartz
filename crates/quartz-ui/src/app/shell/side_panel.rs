@@ -195,7 +195,7 @@ impl AppShell {
     }
 }
 
-impl<Focus, S> AppShell<Focus, S> {
+impl<Focus, S, W> AppShell<Focus, S, W> {
     pub(super) fn selfreg_tree_key(&mut self, key: &str) -> bool {
         if self.selfreg_screen.selfreg.busy {
             return false;

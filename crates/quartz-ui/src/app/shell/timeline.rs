@@ -2525,7 +2525,7 @@ pub(super) mod tests {
         }
     }
 
-    pub(in crate::app::shell) fn shell() -> AppShell<(), ()> {
+    pub(in crate::app::shell) fn shell() -> AppShell<(), (), ()> {
         use crate::{
             model::fixture,
             text_scale::{LiveTextScale, TextScaleSource},
@@ -2576,7 +2576,7 @@ pub(super) mod tests {
             root_focus: (),
             rules_screen: super::super::RulesScreen::new(),
             rules_focus: (),
-            week_screen: super::super::WeekScreen::new(),
+            week_screen: (),
             selfreg_screen: super::super::SelfRegScreen::new(),
         }
     }
