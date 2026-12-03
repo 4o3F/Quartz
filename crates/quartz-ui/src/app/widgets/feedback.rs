@@ -1,17 +1,21 @@
 //! Chips, notices and data states from `docs/design/redesign/src/quartz/{ui.tsx,components.css}`.
 
 use gpui_kit::{
-    Div, ElementId, HighlightStyle, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, PathBuilder, Pixels, Styled, StyledText, assets::IconName, canvas, div,
-    point, prelude::FluentBuilder as _, px, relative,
+    Div, HighlightStyle, Hsla, IntoElement as _, ParentElement as _, PathBuilder, Pixels, Styled,
+    StyledText, assets::IconName, canvas, div, point, prelude::FluentBuilder as _, px, relative,
 };
 
+#[cfg(feature = "preview")]
+use super::ControlState;
+#[cfg(feature = "preview")]
+use gpui_kit::{ElementId, InteractiveElement as _};
+
 use super::Button;
+#[cfg(feature = "preview")]
 use gpui_kit::base::Button as NativeButton;
 
 use super::{
-    ContrastMode, ControlState, Density, InfoBarColors, InfoBarStyle, Ramp, RampExt as _,
-    SkeletonTone, Widgets,
+    ContrastMode, Density, InfoBarColors, InfoBarStyle, Ramp, RampExt as _, SkeletonTone, Widgets,
 };
 use crate::model::CategoryColor;
 
@@ -47,18 +51,6 @@ pub(crate) struct EmptyOptions<'a> {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum ProgressWeight {
-    Standard,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "The thick variant is specified in ui.tsx and awaits page integration."
-        )
-    )]
-    Thick,
-}
-#[derive(Debug, Clone, Copy)]
 pub(crate) enum RingSize {
     Small,
     Large,
@@ -71,6 +63,7 @@ pub(crate) enum RingTone {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg(feature = "preview")]
 pub(crate) struct StatOptions<'a> {
     pub(crate) label: &'a str,
     pub(crate) clickable: bool,
@@ -83,6 +76,7 @@ impl Widgets<'_> {
         let (background, icon) = match style {
             InfoBarStyle::Info => (p.fill_card_secondary, p.accent_fill),
             InfoBarStyle::Neutral => (p.fill_card_secondary, p.status_neutral),
+            #[cfg(any(test, feature = "preview"))]
             InfoBarStyle::Success => (p.status_success_bg, p.status_success),
             InfoBarStyle::Caution => (p.status_caution_bg, p.status_caution),
             InfoBarStyle::Critical => (p.status_critical_bg, p.status_critical),
@@ -235,6 +229,7 @@ impl Widgets<'_> {
         let colors = self.info_bar_colors(options.style);
         let icon = match options.style {
             InfoBarStyle::Info | InfoBarStyle::Neutral => IconName::Info,
+            #[cfg(any(test, feature = "preview"))]
             InfoBarStyle::Success => IconName::CircleCheck,
             InfoBarStyle::Caution => IconName::TriangleAlert,
             InfoBarStyle::Critical => IconName::CircleAlert,
@@ -394,7 +389,7 @@ impl Widgets<'_> {
     }
 
     /// `Progress` values are percentages; invalid and out-of-range values keep the track geometry.
-    pub(crate) fn progress(&self, value: f32, weight: ProgressWeight) -> Div {
+    pub(crate) fn progress(&self, value: f32) -> Div {
         let m = self.metrics;
         let fraction = if value.is_finite() {
             (value / 100.).clamp(0., 1.)
@@ -405,10 +400,7 @@ impl Widgets<'_> {
             .relative()
             .w_full()
             .flex_shrink_0()
-            .h(match weight {
-                ProgressWeight::Standard => m.components.progress_height,
-                ProgressWeight::Thick => m.components.progress_thick_height,
-            })
+            .h(m.components.progress_height)
             .rounded(m.radius.narrow)
             .overflow_hidden()
             .bg(self.palette.stroke_control_strong)
@@ -468,6 +460,7 @@ impl Widgets<'_> {
         .flex_shrink_0()
     }
 
+    #[cfg(feature = "preview")]
     pub(crate) fn stat(
         &self,
         id: impl Into<ElementId>,

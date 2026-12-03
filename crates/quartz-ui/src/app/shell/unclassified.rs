@@ -373,10 +373,7 @@ impl AppShell {
                             .child(caption)
                             .child(format!("{:.0}%", current.fraction() * 100.)),
                     )
-                    .child(ui.progress(
-                        current.fraction() * 100.,
-                        crate::app::widgets::ProgressWeight::Standard,
-                    ))
+                    .child(ui.progress(current.fraction() * 100.))
             });
         let body = match self.rules_screen.unclassified.state() {
             LoadState::Loading => {

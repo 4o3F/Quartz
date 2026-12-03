@@ -34,6 +34,12 @@ mod unclassified;
 mod week;
 mod week_screen;
 
+#[cfg(any(test, feature = "preview"))]
+use crate::model::Details;
+
+#[cfg(feature = "preview")]
+use gpui_kit::{StatefulInteractiveElement as _, prelude::FluentBuilder as _};
+
 use std::{fmt, rc::Rc};
 
 use rules_screen::RulesScreen;
@@ -45,8 +51,7 @@ use week_screen::WeekScreen;
 use gpui_kit::{
     AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, component::ActiveTheme as _,
-    deferred, div, prelude::FluentBuilder as _, px,
+    Styled as _, Window, canvas, component::ActiveTheme as _, deferred, div, px,
 };
 
 use super::{
@@ -58,7 +63,7 @@ use super::{
 use crate::{
     format::{Formatter, Msg},
     layout::{NavLayout, PanelPlacement, PanelState, ShellLayout},
-    model::{Day, DaySource, Details, DetailsSubject, SegmentId, TimeOfDay},
+    model::{Day, DaySource, DetailsSubject, SegmentId, TimeOfDay},
     text_scale::{LiveTextScale, TextScaleChange},
     timeline_scale::{ScaleFactor, View},
 };
@@ -256,6 +261,7 @@ pub(crate) struct ShellInit {
 /// The open details sidebar: its subject and the content computed when it opened.
 #[derive(Debug)]
 enum PanelContent {
+    #[cfg(any(test, feature = "preview"))]
     Fixture(Details),
     Live(live_details::LivePanel),
 }
@@ -268,6 +274,7 @@ struct OpenDetails {
 impl OpenDetails {
     fn span(&self, day: &Day) -> Option<crate::model::TimeSpan> {
         match &self.content {
+            #[cfg(any(test, feature = "preview"))]
             PanelContent::Fixture(details) => {
                 details.interval.as_ref().map(|interval| interval.span)
             }
@@ -288,7 +295,9 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     live: Option<live::LivePage>,
     #[cfg(feature = "preview")]
     preview: Option<preview::PreviewDay>,
+    #[cfg(feature = "preview")]
     component_gallery: bool,
+    #[cfg(feature = "preview")]
     templates_gallery: bool,
     preview_scroll: Option<ScrollHandle>,
     today_screen: TodayScreen,
@@ -347,7 +356,9 @@ impl AppShell {
             live: None,
             #[cfg(feature = "preview")]
             preview: None,
+            #[cfg(feature = "preview")]
             component_gallery: false,
+            #[cfg(feature = "preview")]
             templates_gallery: false,
             preview_scroll: None,
             today_screen,
@@ -407,7 +418,11 @@ impl AppShell {
         if matches!(self.today_screen.day.source(), DaySource::Live(_)) {
             self.select_live_details(subject, cx);
         } else {
-            self.today_screen.details = open_details(&self.today_screen.day, subject);
+            self.today_screen.details = None;
+            #[cfg(any(test, feature = "preview"))]
+            {
+                self.today_screen.details = open_details(&self.today_screen.day, subject);
+            }
         }
         self.show_details_tab();
         self.today_screen.hover = None;
@@ -530,6 +545,7 @@ impl AppShell {
 }
 
 /// Opens the details of `subject`; `None` when it is not part of `day`, so no panel is open.
+#[cfg(any(test, feature = "preview"))]
 fn open_details(day: &Day, subject: DetailsSubject) -> Option<OpenDetails> {
     day.fixture_details(subject).map(|content| OpenDetails {
         subject,
@@ -554,6 +570,7 @@ impl Render for AppShell {
         };
         let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
         let ui = Widgets::new(&tokens, mode, self.text_scale.current());
+        #[cfg(feature = "preview")]
         if self.component_gallery || self.templates_gallery {
             let title = if self.templates_gallery {
                 "Quartz · 页面模板"
@@ -657,6 +674,7 @@ impl Render for AppShell {
                     .details
                     .as_ref()
                     .map(|details| match &details.content {
+                        #[cfg(any(test, feature = "preview"))]
                         PanelContent::Fixture(content) => self
                             .render_details(&ui, &measure, content, layout.panel, cx)
                             .into_any_element(),

@@ -92,10 +92,7 @@ impl TextScale {
 
     /// The factor as Windows reports it.
     #[must_use]
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     pub const fn get(self) -> f64 {
         self.exact
     }
@@ -140,10 +137,7 @@ pub(crate) enum TextScaleSource {
     #[default]
     System,
     /// A fixed scale, such as the preview override.
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     Fixed(TextScale),
 }
 
@@ -155,6 +149,7 @@ impl TextScaleSource {
     pub(crate) fn read(self) -> Result<TextScale, ReadTextScaleError> {
         match self {
             Self::System => TextScale::read_system(),
+            #[cfg(any(test, feature = "preview"))]
             Self::Fixed(scale) => Ok(scale),
         }
     }

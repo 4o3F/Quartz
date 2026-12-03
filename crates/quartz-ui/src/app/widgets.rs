@@ -26,17 +26,20 @@ mod buttons;
 mod control;
 mod feedback;
 mod forms;
+#[cfg(feature = "preview")]
 mod gallery;
 mod layout;
 mod navigation;
 mod surfaces;
+#[cfg(feature = "preview")]
 mod templates;
+
+#[cfg(feature = "preview")]
+pub(crate) use feedback::StatOptions;
 
 pub(crate) use buttons::{ButtonStyle, ControlState};
 pub(crate) use control::{Button, ControlDiv};
-pub(crate) use feedback::{
-    ChipTone, EmptyOptions, InfoBarOptions, ProgressWeight, RingSize, RingTone, StatOptions,
-};
+pub(crate) use feedback::{ChipTone, EmptyOptions, InfoBarOptions, RingSize, RingTone};
 pub(crate) use forms::{ChoiceOptions, FieldOptions, InputOptions, SettingOptions, ToggleOptions};
 pub(crate) use layout::{CompactPane, MasterDetailOptions};
 pub(crate) use navigation::{SegmentOptions, Tab};
@@ -108,6 +111,7 @@ impl ButtonContent {
 pub(crate) enum InfoBarStyle {
     Info,
     Neutral,
+    #[cfg(any(test, feature = "preview"))]
     Success,
     Caution,
     Critical,
@@ -478,7 +482,9 @@ impl<T: Styled> RampExt for T {}
 impl From<Glyph> for IconName {
     fn from(glyph: Glyph) -> Self {
         match glyph {
+            #[cfg(any(test, feature = "preview"))]
             Glyph::Editor => IconName::Code,
+            #[cfg(any(test, feature = "preview"))]
             Glyph::Browser => IconName::Globe,
             #[cfg(feature = "preview")]
             Glyph::Chat => IconName::MessageCircle,
@@ -627,6 +633,7 @@ mod tests {
             assert_eq!(accent.border, palette.transparent);
         }
     }
+    #[cfg(feature = "preview")]
     #[test]
     fn gallery_builds_all_states_in_both_themes_and_high_contrast() {
         let theme = ThemeBundle::embedded().expect("embedded theme");
@@ -647,7 +654,7 @@ mod tests {
                         text_scale: scale,
                     };
                     drop(ui.component_gallery());
-                    drop(ui.progress(50., ProgressWeight::Thick));
+                    drop(ui.templates_gallery());
                     drop(ui.ring(RingSize::Large, RingTone::Muted));
                     drop(ui.dialog_smoke(div()));
                     if palette.contrast == ContrastMode::High {

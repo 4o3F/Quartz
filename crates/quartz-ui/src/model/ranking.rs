@@ -1,14 +1,14 @@
 //! Rankings by application, domain and document (07 section 3).
 
-use std::{cmp::Reverse, collections::BTreeMap, time::Duration};
+use std::time::Duration;
+#[cfg(any(test, feature = "preview"))]
+use std::{cmp::Reverse, collections::BTreeMap};
+
+#[cfg(any(test, feature = "preview"))]
+use super::{day::Day, segment::Segment, summary::total};
 
 use super::{
-    application::AppId,
-    category::CategoryId,
-    day::Day,
-    details::DetailsSubject,
-    segment::Segment,
-    summary::{CategoryTotal, total},
+    application::AppId, category::CategoryId, details::DetailsSubject, summary::CategoryTotal,
     unclassified::real_domain,
 };
 
@@ -20,33 +20,24 @@ pub(crate) enum RankingKind {
     Domains,
     Documents,
     /// All three single rankings in one list.
+    #[cfg(any(test, feature = "preview"))]
     Mixed,
 }
 
 /// The rankings that group segments by one key; `Mixed` is their union.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    all(not(test), not(feature = "preview")),
-    expect(dead_code, reason = "used by preview fixtures and their model tests")
-)]
+#[cfg(any(test, feature = "preview"))]
 enum SingleRanking {
     Apps,
     Domains,
     Documents,
 }
 
+#[cfg(any(test, feature = "preview"))]
 impl SingleRanking {
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
     const ALL: [Self; 3] = [Self::Apps, Self::Domains, Self::Documents];
 
     /// The group key of `segment`; `None` when the segment has no such key.
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
     fn key(self, segment: &Segment) -> Option<RankKey> {
         match self {
             Self::Apps => Some(RankKey::App(segment.app)),
@@ -75,10 +66,7 @@ impl DocumentId {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum DocumentKey {
     Live(DocumentId),
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     Fixture(String),
 }
 
@@ -144,7 +132,9 @@ impl RankKey {
         match self {
             Self::App(app) => Some(DetailsSubject::App(*app)),
             Self::Document(DocumentKey::Live(doc)) => Some(DetailsSubject::Document(*doc)),
-            Self::Domain(_) | Self::Document(DocumentKey::Fixture(_)) => None,
+            Self::Domain(_) => None,
+            #[cfg(any(test, feature = "preview"))]
+            Self::Document(DocumentKey::Fixture(_)) => None,
         }
     }
 }
@@ -230,6 +220,7 @@ impl RankRow {
 }
 
 /// The rows of every ranking tab.
+#[cfg(any(test, feature = "preview"))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub(super) struct Rankings {
     apps: Vec<RankRow>,
@@ -238,6 +229,7 @@ pub(super) struct Rankings {
     mixed: Vec<RankRow>,
 }
 
+#[cfg(any(test, feature = "preview"))]
 impl Rankings {
     pub(super) fn get(&self, kind: RankingKind) -> &[RankRow] {
         match kind {
@@ -249,11 +241,8 @@ impl Rankings {
     }
 }
 
+#[cfg(any(test, feature = "preview"))]
 impl Day {
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
     pub(super) fn compute_rankings(&self) -> Rankings {
         Rankings {
             apps: self.rank(RankingKind::Apps),
@@ -264,10 +253,6 @@ impl Day {
     }
 
     /// Ranking rows for a tab, longest first, ties by name.
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
     fn rank(&self, kind: RankingKind) -> Vec<RankRow> {
         let singles: &[SingleRanking] = match kind {
             RankingKind::Apps => &[SingleRanking::Apps],
@@ -283,10 +268,6 @@ impl Day {
         rows
     }
 
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
     fn rank_single(&self, single: SingleRanking) -> Vec<RankRow> {
         let mut groups: BTreeMap<RankKey, Vec<&Segment>> = BTreeMap::new();
         for segment in &self.segments {

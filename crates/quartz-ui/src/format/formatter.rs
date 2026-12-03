@@ -1,5 +1,8 @@
 //! Formats durations, percentages, dates and model values as text in one interface language.
 
+#[cfg(any(test, feature = "preview"))]
+use crate::model::RuleCondition;
+
 use std::time::Duration;
 
 use jiff::civil::{Date, Weekday};
@@ -14,8 +17,8 @@ use crate::model::RankingKind;
 use crate::model::{
     BuiltinCategory, CategoryCatalog, CategoryName, ClassificationSource, ConditionItem,
     ConditionPolarity, Day, DiagnosticCodeKind, EntryConditionSummary, PrivacyEffectSummary,
-    QueryProgress, RankLabel, ResolvedCategory, RuleCondition, RuleEntryLabel, Share, StateKind,
-    Tendency, UnclassifiedEntityLabel,
+    QueryProgress, RankLabel, ResolvedCategory, RuleEntryLabel, Share, StateKind, Tendency,
+    UnclassifiedEntityLabel,
 };
 
 /// Looks up translations and formats values for one interface language.
@@ -28,6 +31,7 @@ pub(crate) struct Formatter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SourceText<'a> {
     /// The rule condition alone, such as `规则：code.exe`.
+    #[cfg(any(test, feature = "preview"))]
     Short,
     /// The condition and the category it leads to, such as `规则：code.exe → 开发`.
     WithCategory(&'a CategoryName),
@@ -226,6 +230,7 @@ impl Formatter {
             RankingKind::Apps => Msg::RankingApps,
             RankingKind::Domains => Msg::RankingDomains,
             RankingKind::Documents => Msg::RankingDocuments,
+            #[cfg(any(test, feature = "preview"))]
             RankingKind::Mixed => Msg::RankingMixed,
         })
     }
@@ -234,12 +239,13 @@ impl Formatter {
     #[must_use]
     pub(crate) fn classification(
         self,
-        day: &Day,
+        _day: &Day,
         source: &ClassificationSource,
         form: SourceText<'_>,
     ) -> String {
         match source {
             ClassificationSource::ProtocolRule(rule) => match form {
+                #[cfg(any(test, feature = "preview"))]
                 SourceText::Short => {
                     self.text_with(Msg::DetailsRuleLine, &[Arg::Condition.with(rule.as_str())])
                 }
@@ -252,9 +258,11 @@ impl Formatter {
                 ),
             },
             ClassificationSource::Mixed => self.text(Msg::TooltipMixed),
+            #[cfg(any(test, feature = "preview"))]
             ClassificationSource::Rule { rule, .. } => {
-                let condition = day.rule(*rule).condition.value.as_str();
+                let condition = _day.rule(*rule).condition.value.as_str();
                 match form {
+                    #[cfg(any(test, feature = "preview"))]
                     SourceText::Short => {
                         self.text_with(Msg::DetailsRuleLine, &[Arg::Condition.with(condition)])
                     }
@@ -274,6 +282,7 @@ impl Formatter {
 
     /// A rule condition as rule text, such as `app.exe_name equals "code.exe"`.
     #[must_use]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) fn rule_condition(self, condition: &RuleCondition) -> String {
         self.text_with(
             Msg::DetailsCondition,

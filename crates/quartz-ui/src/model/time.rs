@@ -31,10 +31,7 @@ impl TimeOfDay {
     /// Panics when the time lies outside 00:00 to 24:00 or `minutes` is 60 or more. Meant for
     /// literals, where the check runs at compile time.
     #[must_use]
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) const fn hm(hours: u32, minutes: u32) -> Self {
         assert!(minutes < MINUTES_PER_HOUR, "minutes must be below 60");
         assert!(
@@ -82,6 +79,7 @@ impl TimeOfDay {
 
     /// Moves earlier; the start of the day is the earliest result.
     #[must_use]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) const fn earlier_by_minutes(self, minutes: u32) -> Self {
         Self(
             self.0
@@ -91,6 +89,7 @@ impl TimeOfDay {
 
     /// Moves later; the end of the day is the latest result.
     #[must_use]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) const fn later_by_minutes(self, minutes: u32) -> Self {
         let seconds = self
             .0
@@ -194,10 +193,7 @@ impl TimeSpan {
     /// # Panics
     /// Panics when `end` is before the current start.
     #[must_use]
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) const fn extended_to(self, end: TimeOfDay) -> Self {
         Self::new(self.start, end)
     }

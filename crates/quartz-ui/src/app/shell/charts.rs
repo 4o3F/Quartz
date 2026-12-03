@@ -200,8 +200,8 @@ fn gridlines() -> [Gridline; 3] {
 }
 
 impl AppShell {
+    #[cfg(feature = "preview")]
     fn preview_has_hourly_fixture(&self) -> bool {
-        #[cfg(feature = "preview")]
         if self.preview.is_some() {
             return true;
         }
@@ -209,6 +209,7 @@ impl AppShell {
     }
 
     fn today_hourly_bars(&self) -> Vec<HourlyBar> {
+        #[cfg(feature = "preview")]
         if self.preview_has_hourly_fixture() {
             return (0..24)
                 .map(|hour| {

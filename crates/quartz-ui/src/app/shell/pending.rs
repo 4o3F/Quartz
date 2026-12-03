@@ -1,5 +1,8 @@
 //! Pending away intervals and their annotation actions.
 
+#[cfg(any(test, feature = "preview"))]
+use crate::model::PendingAwaySpan;
+
 use super::{AppShell, today::TodayMenu};
 use crate::{
     app::{
@@ -7,7 +10,7 @@ use crate::{
         widgets::{ButtonContent, RampExt as _, Widgets},
     },
     format::Msg,
-    model::{MainBlock, PendingAwaySpan, StateKind},
+    model::{MainBlock, StateKind},
 };
 use gpui_kit::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
@@ -21,6 +24,7 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Option<impl IntoElement> {
         let mut pending = self.today_screen.day.pending_ranges().to_vec();
+        #[cfg(any(test, feature = "preview"))]
         if matches!(self.today_screen.day.source(), super::DaySource::Fixture) {
             pending = self
                 .today_screen

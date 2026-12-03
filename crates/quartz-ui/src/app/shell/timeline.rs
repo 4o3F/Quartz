@@ -312,6 +312,7 @@ impl TodayScreen {
     pub(super) fn view(&self) -> View {
         match self.range {
             RangeChoice::Activity => {
+                #[cfg(any(test, feature = "preview"))]
                 if matches!(self.day.source(), super::DaySource::Fixture) {
                     return View::activity(self.day.activity_range());
                 }
@@ -361,6 +362,7 @@ impl TodayScreen {
                 DetailTarget::Segment { range, .. } => Some(*range),
                 DetailTarget::App(_) | DetailTarget::Document { .. } => None,
             },
+            #[cfg(any(test, feature = "preview"))]
             PanelContent::Fixture(_) => None,
         }
     }
@@ -2533,7 +2535,9 @@ pub(super) mod tests {
             live: None,
             #[cfg(feature = "preview")]
             preview: None,
+            #[cfg(feature = "preview")]
             component_gallery: false,
+            #[cfg(feature = "preview")]
             templates_gallery: false,
             preview_scroll: None,
             today_screen: TodayScreen {

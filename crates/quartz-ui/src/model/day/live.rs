@@ -5,7 +5,7 @@ use crate::{
     model::{
         AppId, AppInfo, AwayLabel, Category, CategoryId, ClassificationSource, ClockAnomaly,
         DaySummary, DocumentId, DocumentMeta, Glyph, HourlyBar, MainBlock, RankLabel, RankRow,
-        Segment, SegmentId, Share, StateBlock, StateKind, TimeOfDay, TimeSpan, ranking::Rankings,
+        Segment, SegmentId, Share, StateBlock, StateKind, TimeOfDay, TimeSpan,
         summary::CategoryTotal,
     },
 };
@@ -179,7 +179,9 @@ impl Day {
             segments: Vec::new(),
             segment_index: BTreeMap::new(),
             states: Vec::new(),
+            #[cfg(any(test, feature = "preview"))]
             history: BTreeMap::new(),
+            #[cfg(any(test, feature = "preview"))]
             rules: Vec::new(),
             derived: Derived::default(),
             source: DaySource::Loading,
@@ -463,7 +465,8 @@ impl Day {
             hourly,
             main_track: track,
             lanes: day.compute_lanes(),
-            rankings: Rankings::default(),
+            #[cfg(any(test, feature = "preview"))]
+            rankings: super::super::ranking::Rankings::default(),
         };
         let mut app_ids = BTreeMap::new();
         for (protocol, local) in map.app_ids {
@@ -487,13 +490,17 @@ impl Day {
     pub(crate) fn ranking_truncated(&self) -> bool {
         match &self.source {
             DaySource::Live(live) => live.ranking_truncated,
-            DaySource::Fixture | DaySource::Loading => false,
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => false,
+            DaySource::Loading => false,
         }
     }
     pub(crate) fn protocol_app(&self, app: AppId) -> Option<wire::query::ApplicationId> {
         match &self.source {
             DaySource::Live(live) => live.app_ids.get(&app).copied(),
-            DaySource::Fixture | DaySource::Loading => None,
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => None,
+            DaySource::Loading => None,
         }
     }
     pub(crate) fn protocol_document(
@@ -505,13 +512,17 @@ impl Day {
                 &live.documents.get(&id)?.document_ref,
                 live.reference_range?,
             )),
-            DaySource::Fixture | DaySource::Loading => None,
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => None,
+            DaySource::Loading => None,
         }
     }
     pub(crate) fn live_document(&self, id: DocumentId) -> Option<&LiveDocumentInfo> {
         match &self.source {
             DaySource::Live(live) => live.documents.get(&id),
-            DaySource::Fixture | DaySource::Loading => None,
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => None,
+            DaySource::Loading => None,
         }
     }
     /// Rebase a retained UTC selection onto the current logical-day coordinates.
@@ -547,7 +558,9 @@ impl Day {
     pub(crate) fn switches_per_hour(&self) -> u64 {
         match &self.source {
             DaySource::Live(live) => live.switches_per_hour,
-            DaySource::Fixture | DaySource::Loading => self.summary().switches_per_hour(),
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => self.summary().switches_per_hour(),
+            DaySource::Loading => self.summary().switches_per_hour(),
         }
     }
     pub(crate) fn full_span(&self) -> TimeSpan {
@@ -559,13 +572,17 @@ impl Day {
                         .expect("validated logical day span"),
                 ),
             ),
-            DaySource::Fixture | DaySource::Loading => TimeSpan::DAY,
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => TimeSpan::DAY,
+            DaySource::Loading => TimeSpan::DAY,
         }
     }
     pub(crate) fn pending_ranges(&self) -> &[PendingAwaySpan] {
         match &self.source {
             DaySource::Live(live) => &live.pending,
-            DaySource::Fixture | DaySource::Loading => &[],
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => &[],
+            DaySource::Loading => &[],
         }
     }
     /// Converts validated day coordinates back to UTC for query and annotation intents.

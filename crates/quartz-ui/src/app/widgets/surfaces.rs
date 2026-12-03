@@ -309,6 +309,7 @@ impl Widgets<'_> {
             .child(text.to_owned())
     }
 
+    #[cfg(feature = "preview")]
     pub(crate) fn menu_separator(&self) -> Div {
         div()
             .h(self.metrics.layout.divider)
@@ -379,6 +380,7 @@ impl Widgets<'_> {
             .child(dialog)
     }
 
+    #[cfg(feature = "preview")]
     pub(crate) fn kv(&self, rows: impl IntoIterator<Item = (String, String)>) -> Div {
         let m = self.metrics;
         div()

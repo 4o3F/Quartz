@@ -3,7 +3,7 @@ use super::{AppShell, FocusAction, focus_available, object_id, reservation_activ
 use crate::{
     app::{
         metrics::{Density, Ramp},
-        widgets::{ButtonContent, ChipTone, ProgressWeight, RampExt as _, Widgets},
+        widgets::{ButtonContent, ChipTone, RampExt as _, Widgets},
     },
     format::{Arg, Msg},
 };
@@ -364,7 +364,7 @@ impl AppShell {
             .unwrap_or(0);
             well = well
                 .child(task_meta.child(timer))
-                .child(ui.progress(f32::from(progress) / 10., ProgressWeight::Standard));
+                .child(ui.progress(f32::from(progress) / 10.));
             actions = actions.child(
                 div()
                     .ramp(ui, Ramp::Caption)

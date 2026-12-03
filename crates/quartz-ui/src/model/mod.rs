@@ -47,7 +47,7 @@ pub(crate) use day::{Day, DaySource};
 #[cfg(any(test, feature = "preview"))]
 pub(crate) use day::{DayParts, EarlierDays};
 pub(crate) use details::DetailsSubject;
-#[cfg(windows)]
+#[cfg(all(windows, any(test, feature = "preview")))]
 pub(crate) use details::{BarDay, Details};
 #[cfg(windows)]
 pub(crate) use palette::PaletteSlotMap;
@@ -56,8 +56,9 @@ pub(crate) use progress::{LoadProgress, ProgressUpdate, QueryProgress};
 #[cfg(windows)]
 pub(crate) use ranking::RankKey;
 pub(crate) use ranking::{DocumentId, DocumentMeta, RankLabel, RankRow, RankingKind};
-#[cfg(windows)]
+#[cfg(all(windows, any(test, feature = "preview")))]
 pub(crate) use rule::Explanation;
+#[cfg(any(test, feature = "preview"))]
 pub(crate) use rule::RuleCondition;
 #[cfg(any(test, feature = "preview"))]
 pub(crate) use rule::{Rule, RuleField, RuleId, RuleOperator};

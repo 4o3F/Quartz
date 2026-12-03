@@ -5,7 +5,7 @@ use std::time::Duration;
 use quartz_i18n::{Language, duration::DurationFormatter};
 
 use super::super::RampExt as _;
-use super::{ProgressWeight, RingSize, RingTone, Widgets};
+use super::{RingSize, RingTone, Widgets};
 use gpui_kit::{
     Div, IntoElement, ParentElement as _, Styled, div, prelude::FluentBuilder as _, px,
 };
@@ -168,7 +168,7 @@ impl Widgets<'_> {
             .gallery_col(m.space.s)
             .w(m.gallery.tile_width)
             .child(self.gallery_label("进度条 3 px"))
-            .child(self.progress(67., ProgressWeight::Standard))
+            .child(self.progress(67.))
             .child(self.gallery_label("正在计算 4/6 天"))
             .child(
                 self.gallery_row()

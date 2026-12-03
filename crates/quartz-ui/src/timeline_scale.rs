@@ -462,6 +462,7 @@ impl View {
 
     /// The whole day.
     #[must_use]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) const fn full_day() -> Self {
         Self {
             span: TimeSpan::DAY,
@@ -470,6 +471,7 @@ impl View {
 
     /// The activity range with a margin on both sides; the whole day when there is no activity.
     #[must_use]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) fn activity(range: Option<TimeSpan>) -> Self {
         range
             .map(|range| {

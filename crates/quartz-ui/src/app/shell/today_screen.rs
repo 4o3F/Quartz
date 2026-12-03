@@ -9,7 +9,6 @@ use super::{
     calendar::CalendarMonth,
     details_more::DeleteRelated,
     live_details::{DetailPhase, DetailUpdate, LivePanel, PanelHeading},
-    open_details,
     synced_input::SyncedInput,
     timeline::{PanGesture, SegmentContextMenu, SelectionInputs, TimelineDragMode},
     today::TodayMenu,
@@ -51,8 +50,11 @@ pub(super) struct TodayScreen {
 }
 
 impl TodayScreen {
-    pub(super) fn new(day: Day, details: Option<DetailsSubject>, range: RangeChoice) -> Self {
-        let details = details.and_then(|subject| open_details(&day, subject));
+    pub(super) fn new(day: Day, _details: Option<DetailsSubject>, range: RangeChoice) -> Self {
+        #[cfg(not(any(test, feature = "preview")))]
+        let details = None;
+        #[cfg(any(test, feature = "preview"))]
+        let details = _details.and_then(|subject| super::open_details(&day, subject));
         Self {
             calendar: None,
             day,
@@ -84,6 +86,7 @@ impl TodayScreen {
         self.details
             .as_ref()
             .and_then(|details| match &details.content {
+                #[cfg(any(test, feature = "preview"))]
                 PanelContent::Fixture(_) => Some(details.subject),
                 PanelContent::Live(panel) => (self.day.detail_request(details.subject).as_ref()
                     == Some(&panel.request))
@@ -324,9 +327,11 @@ impl TodayScreen {
     }
 
     pub(super) fn ranking_rows(&self) -> &[RankRow] {
-        if self.ranking == RankingKind::Domains
-            && !matches!(self.day.source(), super::DaySource::Fixture)
-        {
+        #[cfg(any(test, feature = "preview"))]
+        if matches!(self.day.source(), super::DaySource::Fixture) {
+            return self.day.ranking(self.ranking);
+        }
+        if self.ranking == RankingKind::Domains {
             self.day.websites()
         } else {
             self.day.ranking(self.ranking)

@@ -4,41 +4,48 @@ mod live;
 use live::LiveDay;
 #[cfg(windows)]
 pub(crate) use live::PendingAwaySpan;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    time::Duration,
-};
+use std::collections::BTreeMap;
+#[cfg(any(test, feature = "preview"))]
+use std::{collections::BTreeSet, time::Duration};
 
 use jiff::civil::Date;
+#[cfg(any(test, feature = "preview"))]
 use snafu::{Snafu, ensure};
+
+#[cfg(any(test, feature = "preview"))]
+use super::{
+    ranking::Rankings,
+    rule::{Rule, RuleId},
+    segment::ClassificationSource,
+    state::StateKind,
+};
 
 use super::{
     application::{AppId, AppInfo},
     category::{Category, CategoryId},
-    ranking::{RankRow, RankingKind, Rankings},
-    rule::{Rule, RuleId},
-    segment::{ClassificationSource, Segment, SegmentId},
-    state::{StateBlock, StateKind},
+    ranking::{RankRow, RankingKind},
+    segment::{Segment, SegmentId},
+    state::StateBlock,
     summary::{CategoryTotal, DaySummary, HourlyBar},
     time::{TimeOfDay, TimeSpan},
     track::{Lane, MainBlock},
 };
 
 /// Days in the 7-day chart of the details sidebar, including the day shown.
+#[cfg(any(test, feature = "preview"))]
 pub(crate) const WEEK_DAYS: usize = 7;
 /// Days of history before the day shown.
+#[cfg(any(test, feature = "preview"))]
 pub(crate) const EARLIER_DAYS: usize = WEEK_DAYS - 1;
 
 /// Active time of one application on the days before the day shown, oldest first.
+#[cfg(any(test, feature = "preview"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub(crate) struct EarlierDays(pub [Duration; EARLIER_DAYS]);
 
 /// The raw facts of one day, before [`Day::new`] validates them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(
-    all(not(test), not(feature = "preview")),
-    expect(dead_code, reason = "used by preview fixtures and their model tests")
-)]
+#[cfg(any(test, feature = "preview"))]
 pub(crate) struct DayParts {
     pub(crate) date: Date,
     /// Categories in list order, which is also the stacking order of charts.
@@ -53,6 +60,7 @@ pub(crate) struct DayParts {
 }
 
 /// The facts of a day contradict each other.
+#[cfg(any(test, feature = "preview"))]
 #[derive(Debug, Clone, PartialEq, Eq, Snafu)]
 pub(crate) enum BuildDayError {
     #[snafu(display("category {id:?} is listed twice"))]
@@ -98,16 +106,14 @@ struct Derived {
     hourly: Vec<HourlyBar>,
     main_track: Vec<MainBlock>,
     lanes: Vec<Lane>,
+    #[cfg(any(test, feature = "preview"))]
     rankings: Rankings,
 }
 
 /// The model's origin and loading state are explicit; only live days carry core display metadata.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum DaySource {
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     Fixture,
     Loading,
     Live(Box<LiveDay>),
@@ -125,7 +131,9 @@ pub(crate) struct Day {
     pub(super) segment_index: BTreeMap<SegmentId, usize>,
     /// Ordered by start.
     pub(super) states: Vec<StateBlock>,
+    #[cfg(any(test, feature = "preview"))]
     pub(super) history: BTreeMap<AppId, EarlierDays>,
+    #[cfg(any(test, feature = "preview"))]
     pub(super) rules: Vec<Rule>,
     derived: Derived,
     source: DaySource,
@@ -137,10 +145,7 @@ impl Day {
     /// # Errors
     /// Returns [`BuildDayError`] for duplicate ids, references to items that are not part of the
     /// day, empty or overlapping spans, and applications without history.
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) fn new(parts: DayParts) -> Result<Self, BuildDayError> {
         let DayParts {
             date,
@@ -267,6 +272,7 @@ impl Day {
     /// Panics when `id` is not a rule of this day; [`Day::new`] validates every rule id stored in
     /// the day.
     #[must_use]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) fn rule(&self, id: RuleId) -> &Rule {
         self.rules
             .iter()
@@ -284,6 +290,7 @@ impl Day {
 
     /// Whether `id` is an application of this day.
     #[must_use]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) fn has_app(&self, id: AppId) -> bool {
         self.apps.iter().any(|app| app.id == id)
     }
@@ -294,6 +301,7 @@ impl Day {
     /// Panics when `app` is not part of this day; [`Day::new`] validates that every application
     /// has history.
     #[must_use]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) fn earlier_days(&self, app: AppId) -> EarlierDays {
         *self
             .history
@@ -372,10 +380,16 @@ impl Day {
             return match kind {
                 RankingKind::Apps => &live.apps_ranking,
                 RankingKind::Documents => &live.documents_ranking,
-                RankingKind::Domains | RankingKind::Mixed => &[],
+                RankingKind::Domains => &[],
+                #[cfg(any(test, feature = "preview"))]
+                RankingKind::Mixed => &[],
             };
         }
-        self.derived.rankings.get(kind)
+        #[cfg(any(test, feature = "preview"))]
+        if matches!(self.source, DaySource::Fixture) {
+            return self.derived.rankings.get(kind);
+        }
+        &[]
     }
 
     /// Website ranking rows for a live day, longest first; empty for loading or fixture days.
@@ -383,7 +397,9 @@ impl Day {
     pub(crate) fn websites(&self) -> &[RankRow] {
         match &self.source {
             DaySource::Live(live) => &live.websites_ranking,
-            DaySource::Fixture | DaySource::Loading => &[],
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => &[],
+            DaySource::Loading => &[],
         }
     }
 
@@ -396,10 +412,7 @@ impl Day {
 }
 
 /// Collects `ids`, failing with `duplicate` on the first one seen twice.
-#[cfg_attr(
-    all(not(test), not(feature = "preview")),
-    expect(dead_code, reason = "used by preview fixtures and their model tests")
-)]
+#[cfg(any(test, feature = "preview"))]
 fn unique<T: Ord + Copy>(
     ids: impl IntoIterator<Item = T>,
     duplicate: impl Fn(T) -> BuildDayError,
@@ -413,10 +426,7 @@ fn unique<T: Ord + Copy>(
     Ok(seen)
 }
 
-#[cfg_attr(
-    all(not(test), not(feature = "preview")),
-    expect(dead_code, reason = "used by preview fixtures and their model tests")
-)]
+#[cfg(any(test, feature = "preview"))]
 fn validate_segment(
     segment: &Segment,
     category_ids: &BTreeSet<CategoryId>,
@@ -452,10 +462,7 @@ fn validate_segment(
 }
 
 /// Fails when any two spans of segments and states share time.
-#[cfg_attr(
-    all(not(test), not(feature = "preview")),
-    expect(dead_code, reason = "used by preview fixtures and their model tests")
-)]
+#[cfg(any(test, feature = "preview"))]
 fn ensure_disjoint(segments: &[Segment], states: &[StateBlock]) -> Result<(), BuildDayError> {
     let mut spans: Vec<TimeSpan> = segments
         .iter()

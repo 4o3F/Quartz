@@ -567,7 +567,9 @@ impl AppShell {
                         .expect("live day has UTC bounds"),
                 )
             }
-            DaySource::Fixture | DaySource::Loading | DaySource::Live(_) => DayView::WholeDay,
+            #[cfg(any(test, feature = "preview"))]
+            DaySource::Fixture => DayView::WholeDay,
+            DaySource::Loading | DaySource::Live(_) => DayView::WholeDay,
         };
         let request = DayRequest {
             date: self.today_screen.day.date(),

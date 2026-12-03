@@ -581,6 +581,7 @@ messages! {
     RankingApps => "today.ranking.apps",
     RankingDomains => "today.ranking.domains",
     RankingDocuments => "today.ranking.documents",
+    #[cfg(any(test, feature = "preview"))]
     RankingMixed => "today.ranking.mixed",
     RankingHiddenDocument => "today.ranking.hidden_document",
     RankingTruncated => "today.ranking.truncated" [Count],
@@ -645,18 +646,26 @@ messages! {
     DetailsDelete => "details.action.delete",
     DetailsWeek => "details.week",
     DetailsTitles => "details.titles",
+    #[cfg(any(test, feature = "preview"))]
     DetailsSegmentCount => "details.segment_count" [Count],
+    #[cfg(any(test, feature = "preview"))]
     DetailsMergedHint => "details.merged_hint",
     TodayPausedBody => "today.paused.body",
     TodayPausedScheduled => "today.paused.scheduled" [Value],
+    #[cfg(any(test, feature = "preview"))]
     DetailsWhyCategory => "details.why_category" [Name],
     DetailsToday => "details.today",
     DetailsRuleLine => "details.rule_line" [Condition],
+    #[cfg(any(test, feature = "preview"))]
     DetailsRulePriority => "details.rule_priority" [Rule, Priority],
+    #[cfg(any(test, feature = "preview"))]
     DetailsEffective => "details.effective",
+    #[cfg(any(test, feature = "preview"))]
     DetailsRuleSet => "details.rule_set" [Name],
+    #[cfg(any(test, feature = "preview"))]
     DetailsActual => "details.actual" [Value],
     DetailsCondition => "details.condition" [Field, Operator, Value],
+    #[cfg(any(test, feature = "preview"))]
     DetailsNoShadowed => "details.no_shadowed",
     DetailsNoRule => "details.no_rule",
     DetailsClassify => "details.action.classify",
@@ -1121,6 +1130,7 @@ pub(crate) enum Arg {
     Operator,
     Priority,
     Range,
+    #[cfg(any(test, feature = "preview"))]
     Rule,
     Start,
     State,
@@ -1166,6 +1176,7 @@ impl Arg {
             Self::Operator => "operator",
             Self::Priority => "priority",
             Self::Range => "range",
+            #[cfg(any(test, feature = "preview"))]
             Self::Rule => "rule",
             Self::Start => "start",
             Self::State => "state",

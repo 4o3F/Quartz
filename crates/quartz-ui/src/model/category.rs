@@ -75,10 +75,7 @@ impl Category {
 
     /// Whether this is the category of time no rule matched.
     #[must_use]
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     pub(crate) fn is_uncategorized(&self) -> bool {
         self.name == CategoryName::Uncategorized
     }

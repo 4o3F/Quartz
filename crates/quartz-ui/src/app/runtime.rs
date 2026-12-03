@@ -154,16 +154,14 @@ pub(crate) fn window_options(title: String, bounds: Bounds<Pixels>, cx: &App) ->
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WindowClosePolicy {
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     Quit,
     Managed,
 }
 impl WindowClosePolicy {
     fn quit_mode(self) -> gpui_kit::QuitMode {
         match self {
+            #[cfg(any(test, feature = "preview"))]
             Self::Quit => gpui_kit::QuitMode::LastWindowClosed,
             Self::Managed => gpui_kit::QuitMode::Explicit,
         }

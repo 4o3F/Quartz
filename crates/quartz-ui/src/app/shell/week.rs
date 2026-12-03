@@ -22,7 +22,7 @@ use crate::{
         metrics::{Density, Ramp},
         widgets::{
             ButtonContent, ButtonStyle, ControlState, EmptyOptions, InfoBarOptions, InfoBarStyle,
-            ProgressWeight, RampExt as _, SkeletonTone, Widgets,
+            RampExt as _, SkeletonTone, Widgets,
         },
     },
     format::{Arg, Formatter, Msg},
@@ -905,7 +905,7 @@ impl WeekScreen {
                             .child(formatter.query_progress(progress))
                             .child(format!("{:.0}%", progress.fraction() * 100.)),
                     )
-                    .child(ui.progress(progress.fraction() * 100., ProgressWeight::Standard))
+                    .child(ui.progress(progress.fraction() * 100.))
             }))
             .child(
                 div()

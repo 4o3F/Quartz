@@ -155,6 +155,7 @@ impl Widgets<'_> {
         self.control(body, options.state)
     }
 
+    #[cfg(feature = "preview")]
     pub(crate) fn input_value(&self, value: &str, placeholder: &str) -> Div {
         div()
             .flex_1()

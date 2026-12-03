@@ -2,7 +2,10 @@
 
 use std::{num::NonZeroU32, time::Duration};
 
-use super::{application::AppId, category::CategoryId, rule::RuleId, time::TimeSpan};
+#[cfg(any(test, feature = "preview"))]
+use super::rule::RuleId;
+
+use super::{application::AppId, category::CategoryId, time::TimeSpan};
 
 /// Why a segment has its category (07 section 4.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,10 +13,7 @@ pub(crate) enum ClassificationSource {
     ProtocolRule(quartz_protocol::query::ClassificationRuleId),
     Mixed,
     /// A matched rule and the value its field had.
-    #[cfg_attr(
-        all(not(test), not(feature = "preview")),
-        expect(dead_code, reason = "used by preview fixtures and their model tests")
-    )]
+    #[cfg(any(test, feature = "preview"))]
     Rule {
         rule: RuleId,
         actual: String,
@@ -78,6 +78,7 @@ impl std::hash::Hash for ClassificationSource {
         std::mem::discriminant(self).hash(state);
         match self {
             Self::ProtocolRule(rule) => rule.as_str().hash(state),
+            #[cfg(any(test, feature = "preview"))]
             Self::Rule { rule, actual } => {
                 rule.hash(state);
                 actual.hash(state);

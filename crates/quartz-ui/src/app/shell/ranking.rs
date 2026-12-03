@@ -20,6 +20,7 @@ use crate::{
 };
 
 /// Rows shown per tab.
+#[cfg(any(test, feature = "preview"))]
 const RANKING_ROWS: usize = 5;
 /// Height of the proportion bar.
 const BAR_HEIGHT: f32 = 6.;
@@ -123,15 +124,14 @@ impl AppShell {
             super::preview::today_rankings(&self.today_screen.day, self.today_screen.ranking);
         #[cfg(feature = "preview")]
         let rows = preview_rows.as_deref().unwrap_or(rows);
-        let shown = || {
-            rows.iter().take(
-                if !matches!(self.today_screen.day.source(), super::DaySource::Fixture) {
-                    rows.len()
-                } else {
-                    RANKING_ROWS
-                },
-            )
+        let row_count = rows.len();
+        #[cfg(any(test, feature = "preview"))]
+        let row_count = if matches!(self.today_screen.day.source(), super::DaySource::Fixture) {
+            RANKING_ROWS
+        } else {
+            row_count
         };
+        let shown = || rows.iter().take(row_count);
         let longest = rows.iter().map(|row| row.total).max().unwrap_or_default();
         let durations: Vec<String> = shown()
             .map(|row| self.formatter.duration(row.total))

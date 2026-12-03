@@ -1,19 +1,23 @@
 //! Content of the details sidebar (07 section 8).
 
-use std::{cmp::Reverse, collections::BTreeMap, num::NonZeroU32, time::Duration};
+#[cfg(any(test, feature = "preview"))]
+use std::{cmp::Reverse, collections::BTreeMap};
+#[cfg(any(test, feature = "preview"))]
+use std::{num::NonZeroU32, time::Duration};
 
+#[cfg(any(test, feature = "preview"))]
 use jiff::civil::Weekday;
 
+#[cfg(any(test, feature = "preview"))]
 use super::{
-    application::AppId,
     category::CategoryId,
     day::{Day, WEEK_DAYS},
-    ranking::DocumentId,
     rule::Explanation,
-    segment::{ClassificationSource, Segment, SegmentId},
+    segment::{ClassificationSource, Segment},
     summary::{CategoryTotal, total},
-    time::TimeSpan,
 };
+
+use super::{application::AppId, ranking::DocumentId, segment::SegmentId, time::TimeSpan};
 
 /// What the details sidebar is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -26,6 +30,7 @@ pub(crate) enum DetailsSubject {
 
 /// The selected-interval card of the details sidebar.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg(any(test, feature = "preview"))]
 pub(crate) struct IntervalCard {
     pub(crate) span: TimeSpan,
     pub(crate) title: String,
@@ -36,6 +41,7 @@ pub(crate) struct IntervalCard {
 
 /// The day one bar of the 7-day chart stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg(any(test, feature = "preview"))]
 pub(crate) enum BarDay {
     Earlier(Weekday),
     Today,
@@ -43,6 +49,7 @@ pub(crate) enum BarDay {
 
 /// One bar of the 7-day chart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg(any(test, feature = "preview"))]
 pub(crate) struct DayBar {
     pub(crate) day: BarDay,
     pub(crate) total: Duration,
@@ -50,6 +57,7 @@ pub(crate) struct DayBar {
 
 /// A common title row.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg(any(test, feature = "preview"))]
 pub(crate) struct TitleRow {
     pub(crate) title: String,
     pub(crate) total: Duration,
@@ -57,6 +65,7 @@ pub(crate) struct TitleRow {
 
 /// Content of the details sidebar (07 section 8).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg(any(test, feature = "preview"))]
 pub(crate) struct Details {
     pub(crate) app: AppId,
     /// The interval's category, or the category with most of the application's time.
@@ -70,6 +79,7 @@ pub(crate) struct Details {
     pub(crate) explanation: Option<Explanation>,
 }
 
+#[cfg(any(test, feature = "preview"))]
 impl Day {
     /// Details sidebar content for a clicked interval or ranking row; `None` when the subject is
     /// not part of this day.
@@ -160,6 +170,7 @@ impl Day {
 }
 
 /// Every title with its time, longest first, ties by title.
+#[cfg(any(test, feature = "preview"))]
 fn common_titles(segments: &[&Segment]) -> Vec<TitleRow> {
     let mut titles: BTreeMap<&str, Duration> = BTreeMap::new();
     for segment in segments {

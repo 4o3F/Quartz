@@ -11,8 +11,8 @@ use super::{Button, ControlDiv};
 use super::{
     ButtonContent, ButtonStyle, CardOptions, ChipTone, ChoiceOptions, ControlState, Density,
     EmptyOptions, FieldOptions, HeaderOptions, InfoBarOptions, InfoBarStyle, InputOptions,
-    MenuItem, ProgressWeight, Ramp, RampExt as _, RingSize, RingTone, Segment, SegmentOptions,
-    SettingOptions, StatOptions, Tab, ToggleOptions, Widgets,
+    MenuItem, Ramp, RampExt as _, RingSize, RingTone, Segment, SegmentOptions, SettingOptions,
+    StatOptions, Tab, ToggleOptions, Widgets,
 };
 use crate::{
     app::icons::DesignIcon,
