@@ -420,11 +420,11 @@ pub enum FocusPhase {
 /// Pending focus judgment with its evidence and optional observation summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FocusPendingSuspect {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<FocusEventSummary>,
     pub target: FocusSuspectRefView,
     pub evidence: SelfregEvidenceView,
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<FocusEventSummary>,
 }
 
 /// Optional task timing and trigger details for a suspect focus event.
