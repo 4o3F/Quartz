@@ -1,0 +1,195 @@
+import {
+  type CargoDependency,
+  type CargoMetadata,
+  dependencyViolations,
+  readRustSources,
+  sourceViolations,
+} from "./architecture.ts";
+import { repository } from "./common.ts";
+
+function equal(actual: unknown, expected: unknown): void {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`${JSON.stringify(actual)} != ${JSON.stringify(expected)}`);
+  }
+}
+
+function metadata(
+  name: string,
+  dependencies: CargoDependency[],
+): CargoMetadata {
+  return {
+    workspace_members: [name],
+    packages: [{ id: name, name, dependencies }],
+  };
+}
+
+Deno.test("architecture rejects forbidden normal, build and dev dependencies", () => {
+  for (const kind of [null, "build", "dev"] as const) {
+    equal(
+      dependencyViolations(metadata("quartz-data", [{
+        name: "quartz-core",
+        kind,
+        features: ["test-support"],
+      }])),
+      [`quartz-data: forbidden ${kind ?? "normal"} dependency on quartz-core`],
+    );
+  }
+});
+
+Deno.test("architecture allows existing edges, test features and self dev-dependencies", () => {
+  equal(
+    dependencyViolations(metadata("quartz-core", [{
+      name: "quartz-data",
+      kind: null,
+      features: [],
+    }, {
+      name: "quartz-domain",
+      kind: "build",
+      features: [],
+    }, {
+      name: "quartz-data",
+      kind: "dev",
+      features: ["test-support"],
+    }, {
+      name: "serde",
+      kind: null,
+      features: [],
+    }])),
+    [],
+  );
+  equal(
+    dependencyViolations(metadata("quartz-ui", [{
+      name: "quartz-ui",
+      kind: "dev",
+      features: ["preview"],
+    }])),
+    [],
+  );
+  equal(
+    dependencyViolations(metadata("quartz-ui", [{
+      name: "quartz-ui",
+      kind: null,
+      features: [],
+    }])),
+    ["quartz-ui: forbidden normal dependency on quartz-ui"],
+  );
+});
+
+Deno.test("architecture requires a whitelist for new workspace crates", () => {
+  equal(dependencyViolations(metadata("quartz-new", [])), [
+    "quartz-new: workspace crate has no dependency whitelist",
+  ]);
+});
+
+Deno.test("architecture detects a forbidden use and qualified reference with source locations", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-data/src/lib.rs",
+      content: "use quartz_core::App;\nfn value() { quartz_core::run(); }",
+    }]),
+    [
+      "crates/quartz-data/src/lib.rs:1: quartz-data references forbidden crate quartz-core",
+      "crates/quartz-data/src/lib.rs:2: quartz-data references forbidden crate quartz-core",
+    ],
+  );
+});
+
+Deno.test("architecture accepts allowed source and ignores comments, literals and longer identifiers", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-data/src/lib.rs",
+      content: `use quartz_domain::Rule;
+use quartz_protocol as wire;
+// use quartz_core::App;
+/* nested /* quartz_core */ quartz_core */
+const TEXT: &str = "quartz_core::App";
+const RAW: &str = r##"quartz_core " /* quartz_core */"##;
+const CHAR: char = '"';
+fn example<'a>(value: &'a str) {
+    let my_quartz_core = value;
+    let quartz_session = value;
+    let quartz_core_extra = value;
+}
+`,
+    }]),
+    [],
+  );
+});
+
+Deno.test("architecture also rejects forbidden crate references in tests", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-data/src/tests.rs",
+      content: "#[cfg(test)] mod tests { use quartz_core::App; }",
+    }]),
+    [
+      "crates/quartz-data/src/tests.rs:1: quartz-data references forbidden crate quartz-core",
+    ],
+  );
+});
+
+Deno.test("P3 rejects production IPC references, including code after an inline test module", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-core/src/core/app.rs",
+      content: `#[cfg(test)] mod tests { fn example() { crate::ipc::run(); } }
+fn production() { crate::ipc::run(); }
+`,
+    }]),
+    [
+      "crates/quartz-core/src/core/app.rs:2: core production code references crate::ipc (P3)",
+    ],
+  );
+});
+
+Deno.test("P3 accepts inline tests, test files and external modules gated by cfg(test)", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-core/src/core/app/selfreg/acceptance.rs",
+      content: "fn example() { crate::ipc::run(); }",
+    }, {
+      path: "crates/quartz-core/src/core/app/selfreg.rs",
+      content: `#[cfg(test)] mod acceptance;
+#[cfg(test)] fn example() { crate::ipc::run(); }
+#[cfg(test)] mod inline { fn example() { crate::ipc::run(); } }
+`,
+    }, {
+      path: "crates/quartz-core/src/core/app/mod.rs",
+      content: "#[cfg(test)] pub(super) mod fixture;",
+    }, {
+      path: "crates/quartz-core/src/core/app/fixture/mod.rs",
+      content: "fn example() { crate::ipc::run(); }",
+    }, {
+      path: "crates/quartz-core/src/core/app/fixture/child.rs",
+      content: "fn example() { crate::ipc::run(); }",
+    }, {
+      path: "crates/quartz-core/src/core/app/tests/nested.rs",
+      content: "fn example() { crate::ipc::run(); }",
+    }, {
+      path: "crates/quartz-core/src/ipc/mod.rs",
+      content: "fn example() { crate::ipc::run(); }",
+    }]),
+    [],
+  );
+});
+
+Deno.test("real workspace satisfies the dependency, source and P3 architecture checks", async () => {
+  const output = await new Deno.Command("cargo", {
+    args: ["metadata", "--format-version", "1", "--no-deps", "--locked"],
+    cwd: repository,
+  }).output();
+  if (!output.success) {
+    throw new Error(
+      `cargo metadata failed (exit ${output.code}):\n${
+        new TextDecoder().decode(output.stderr)
+      }`,
+    );
+  }
+  const actual: CargoMetadata = JSON.parse(
+    new TextDecoder().decode(output.stdout),
+  );
+  equal([
+    ...dependencyViolations(actual),
+    ...sourceViolations(await readRustSources(repository)),
+  ], []);
+});

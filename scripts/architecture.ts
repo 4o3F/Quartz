@@ -1,0 +1,286 @@
+import { join } from "@std/path";
+import { repository, run } from "./common.ts";
+
+// Keep these edges explicit: deriving them from metadata would accept new violations.
+export const dependencyWhitelist: Readonly<Record<string, readonly string[]>> =
+  {
+    "quartz-types": [],
+    "quartz-i18n": [],
+    // Includes the existing Windows-only dependencies.
+    "quartz-ui": [
+      "quartz-i18n",
+      "quartz-pipe",
+      "quartz-protocol",
+      "quartz-types",
+    ],
+    "quartz-domain": ["quartz-types"],
+    "quartz-protocol": ["quartz-types"],
+    "quartz-pipe": ["quartz-protocol"],
+    "quartz-host": ["quartz-pipe", "quartz-protocol"],
+    "quartz-data": ["quartz-domain", "quartz-protocol"],
+    "quartz-core": [
+      "quartz-data",
+      "quartz-domain",
+      "quartz-i18n",
+      "quartz-pipe",
+      "quartz-protocol",
+    ],
+    quartz: [
+      "quartz-core",
+      "quartz-data",
+      "quartz-domain",
+      "quartz-i18n",
+      "quartz-pipe",
+      "quartz-protocol",
+      "quartz-ui",
+    ],
+  };
+
+export interface CargoDependency {
+  name: string;
+  kind: null | "build" | "dev";
+  features: string[];
+}
+
+export interface CargoMetadata {
+  workspace_members: string[];
+  packages: {
+    id: string;
+    name: string;
+    dependencies: CargoDependency[];
+  }[];
+}
+
+export interface RustSource {
+  /** Repository-relative path with forward slashes. */
+  path: string;
+  content: string;
+}
+
+/** Check every dependency kind, including dependencies for other target platforms. */
+export function dependencyViolations(metadata: CargoMetadata): string[] {
+  const violations: string[] = [];
+  for (const pkg of metadata.packages) {
+    if (!metadata.workspace_members.includes(pkg.id)) continue;
+    const allowed = dependencyWhitelist[pkg.name];
+    if (!allowed) {
+      violations.push(
+        `${pkg.name}: workspace crate has no dependency whitelist`,
+      );
+      continue;
+    }
+    for (const dependency of pkg.dependencies) {
+      if (!dependency.name.startsWith("quartz")) continue;
+      // Self dev-dependencies enable features for tests and examples (quartz-ui).
+      if (dependency.kind === "dev" && dependency.name === pkg.name) continue;
+      if (!allowed.includes(dependency.name)) {
+        violations.push(
+          `${pkg.name}: forbidden ${
+            dependency.kind ?? "normal"
+          } dependency on ${dependency.name}`,
+        );
+      }
+    }
+  }
+  return violations;
+}
+
+function blank(text: string): string {
+  return text.replace(/[^\r\n]/g, " ");
+}
+
+/** Mask comments and literals while preserving offsets and source line numbers. */
+function rustCode(source: string): string {
+  const parts: string[] = [];
+  let start = 0;
+  for (let i = 0; i < source.length;) {
+    let end = i;
+    if (source.startsWith("//", i)) {
+      end = source.indexOf("\n", i);
+      if (end === -1) end = source.length;
+    } else if (source.startsWith("/*", i)) {
+      let depth = 1;
+      end = i + 2;
+      while (end < source.length && depth > 0) {
+        if (source.startsWith("/*", end)) {
+          depth++;
+          end += 2;
+        } else if (source.startsWith("*/", end)) {
+          depth--;
+          end += 2;
+        } else end++;
+      }
+    } else {
+      const raw = /^(?:br|cr|r)(#*)"/.exec(source.slice(i));
+      if (raw) {
+        const closing = `"${raw[1]}`;
+        const at = source.indexOf(closing, i + raw[0].length);
+        end = at === -1 ? source.length : at + closing.length;
+      } else if (source[i] === '"') {
+        end = i + 1;
+        while (end < source.length) {
+          if (source[end] === "\\") end += 2;
+          else if (source[end++] === '"') break;
+        }
+      } else if (source[i] === "'") {
+        const character = /^'(?:\\(?:u\{[^}]+\}|x..|.)|[^'\\\r\n])'/
+          .exec(source.slice(i));
+        if (character) end = i + character[0].length;
+      }
+    }
+    if (end > i) {
+      parts.push(source.slice(start, i), blank(source.slice(i, end)));
+      i = end;
+      start = end;
+    } else i++;
+  }
+  parts.push(source.slice(start));
+  return parts.join("");
+}
+
+/** Remove cfg(test) items and record external test modules for the P3 check. */
+function productionCode(code: string): { code: string; modules: string[] } {
+  const modules: string[] = [];
+  const attributes = /#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/g;
+  let match: RegExpExecArray | null;
+  while ((match = attributes.exec(code)) !== null) {
+    const start = match.index;
+    let end = attributes.lastIndex;
+    let brackets = 0;
+    let parentheses = 0;
+    for (; end < code.length; end++) {
+      const char = code[end];
+      if (char === "[") brackets++;
+      if (char === "]") brackets--;
+      if (char === "(") parentheses++;
+      if (char === ")") parentheses--;
+      if (brackets || parentheses) continue;
+      if (char === ";") {
+        const module = /\bmod\s+(\w+)\s*;$/.exec(
+          code.slice(attributes.lastIndex, end + 1),
+        );
+        if (module) modules.push(module[1]);
+        end++;
+        break;
+      }
+      if (char === "{") {
+        let depth = 1;
+        while (++end < code.length && depth > 0) {
+          if (code[end] === "{") depth++;
+          if (code[end] === "}") depth--;
+        }
+        break;
+      }
+    }
+    code = code.slice(0, start) + blank(code.slice(start, end)) +
+      code.slice(end);
+    attributes.lastIndex = end;
+  }
+  return { code, modules };
+}
+
+function location(path: string, code: string, offset: number): string {
+  return `${path}:${code.slice(0, offset).split("\n").length}`;
+}
+
+/** Scan all source for forbidden crate identifiers and core production IPC references. */
+export function sourceViolations(sources: readonly RustSource[]): string[] {
+  const violations: string[] = [];
+  const corePrefix = "crates/quartz-core/src/core/";
+  const production = new Map<string, string>();
+  const testModules: string[] = [];
+  for (const source of sources) {
+    const crate = /^crates\/([^/]+)\/src\/.*\.rs$/.exec(source.path)?.[1];
+    if (!crate) continue;
+    const code = rustCode(source.content);
+    for (const match of code.matchAll(/\bquartz_[a-zA-Z0-9_]+\b/g)) {
+      const dependency = match[0].replaceAll("_", "-");
+      if (!Object.hasOwn(dependencyWhitelist, dependency)) continue;
+      if (!dependencyWhitelist[crate]?.includes(dependency)) {
+        violations.push(
+          `${
+            location(source.path, code, match.index)
+          }: ${crate} references forbidden crate ${dependency}`,
+        );
+      }
+    }
+    if (!source.path.startsWith(corePrefix)) continue;
+    const result = productionCode(code);
+    production.set(source.path, result.code);
+    const directory = source.path.endsWith("/mod.rs")
+      ? source.path.slice(0, -7)
+      : source.path.slice(0, -3);
+    for (const module of result.modules) {
+      testModules.push(`${directory}/${module}`);
+    }
+  }
+  for (const [path, code] of production) {
+    if (/(?:^|\/)tests(?:\/|\.rs$)|_test\.rs$|_tests\.rs$/.test(path)) continue;
+    if (
+      testModules.some((module) =>
+        path === `${module}.rs` || path.startsWith(`${module}/`)
+      )
+    ) continue;
+    for (const match of code.matchAll(/\bcrate\s*::\s*ipc\b/g)) {
+      violations.push(
+        `${
+          location(path, code, match.index)
+        }: core production code references crate::ipc (P3)`,
+      );
+    }
+  }
+  return violations;
+}
+
+export async function readRustSources(root: string): Promise<RustSource[]> {
+  const sources: RustSource[] = [];
+  async function visit(path: string): Promise<void> {
+    for await (const entry of Deno.readDir(join(root, path))) {
+      const child = `${path}/${entry.name}`;
+      if (entry.isDirectory) await visit(child);
+      else if (entry.isFile && entry.name.endsWith(".rs")) {
+        sources.push({
+          path: child,
+          content: await Deno.readTextFile(join(root, child)),
+        });
+      }
+    }
+  }
+  for await (const entry of Deno.readDir(join(root, "crates"))) {
+    if (entry.isDirectory) await visit(`crates/${entry.name}/src`);
+  }
+  return sources.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+async function main(): Promise<void> {
+  const output = await new Deno.Command("cargo", {
+    args: ["metadata", "--format-version", "1", "--no-deps", "--locked"],
+    cwd: repository,
+  }).output();
+  if (!output.success) {
+    throw new Error(
+      `cargo metadata failed (exit ${output.code}):\n${
+        new TextDecoder().decode(output.stderr)
+      }`,
+    );
+  }
+  const metadata: CargoMetadata = JSON.parse(
+    new TextDecoder().decode(output.stdout),
+  );
+  const violations = [
+    ...dependencyViolations(metadata),
+    ...sourceViolations(await readRustSources(repository)),
+  ];
+  if (violations.length) {
+    throw new Error(
+      `Architecture violations (${violations.length}):\n${
+        violations.map((violation) => `- ${violation}`).join("\n")
+      }`,
+    );
+  }
+  console.log(
+    "Architecture checks passed (dependencies, source references, P3).",
+  );
+}
+
+if (import.meta.main) await run(main);
