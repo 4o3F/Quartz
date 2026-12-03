@@ -86,13 +86,20 @@ impl AppShell {
                     this.selfreg_enabled = Some(*enabled);
                     this.on_selfreg_snapshot(cx);
                 }
-                SettingsEvent::CatalogLoading => this.selfreg_screen.selfreg.loading = true,
-                SettingsEvent::Chains(chains) => {
-                    this.selfreg_screen.selfreg.apply_chains(chains.clone())
-                }
+                SettingsEvent::CatalogLoading => this.selfreg_page().update(cx, |page, cx| {
+                    page.selfreg.loading = true;
+                    cx.notify();
+                }),
+                SettingsEvent::Chains(chains) => this.selfreg_page().update(cx, |page, cx| {
+                    page.selfreg.apply_chains(chains.clone());
+                    cx.notify();
+                }),
                 SettingsEvent::CatalogError(error) => {
-                    this.selfreg_screen.selfreg.loading = false;
-                    this.selfreg_screen.selfreg.error = Some(error.clone());
+                    this.selfreg_page().update(cx, |page, cx| {
+                        page.selfreg.loading = false;
+                        page.selfreg.error = Some(error.clone());
+                        cx.notify();
+                    });
                 }
                 SettingsEvent::SourcePanel(true) => {
                     this.open_side_panel(SidePanel::SignalSourceCreate, cx);
@@ -186,7 +193,8 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         if self
-            .selfreg_screen
+            .selfreg_page()
+            .read(cx)
             .selfreg
             .snapshot
             .as_ref()
@@ -206,15 +214,20 @@ impl AppShell {
         if !snapshot.enabled && self.side_panel == Some(SidePanel::SignalSourceCreate) {
             self.side_panel = None;
         }
-        self.selfreg_screen
-            .observe_toast_feedback(snapshot.toast_feedback);
-        self.selfreg_screen.selfreg.apply_snapshot(snapshot);
+        self.selfreg_page().update(cx, |page, cx| {
+            page.observe_toast_feedback(snapshot.toast_feedback);
+            page.selfreg.apply_snapshot(snapshot);
+            cx.notify();
+        });
         self.on_selfreg_snapshot(cx);
         cx.notify();
     }
     pub(crate) fn selfreg_conflict(&mut self, cx: &mut Context<Self>) {
         if self.page == Page::SelfReg {
-            self.selfreg_screen.selfreg.version_conflict();
+            self.selfreg_page().update(cx, |page, cx| {
+                page.selfreg.version_conflict();
+                cx.notify();
+            });
         }
         self.load_selfreg_data(cx);
         if self.page == Page::SelfReg {

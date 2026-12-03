@@ -135,7 +135,8 @@ impl AppShell {
             })
             .when(page == Page::SelfReg, |item| {
                 let count = self
-                    .selfreg_screen
+                    .selfreg_page()
+                    .read(cx)
                     .selfreg
                     .snapshot
                     .as_ref()

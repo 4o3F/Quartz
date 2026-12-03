@@ -1,4 +1,4 @@
-use super::super::timeline::tests::shell;
+use super::super::side_panel::SidePanel;
 use super::*;
 fn id(number: u8) -> wire::selfreg::ProtocolObjectId {
     format!("00000000-0000-4000-8000-{number:012}")
@@ -8,29 +8,40 @@ fn id(number: u8) -> wire::selfreg::ProtocolObjectId {
 fn uuid() -> wire::selfreg::SelfregRequestUuid {
     wire::selfreg::SelfregRequestUuid(id(9).0)
 }
-fn enabled() -> AppShell<(), (), ()> {
-    let mut shell = shell();
-    shell.selfreg_enabled = Some(true);
-    shell.selfreg_screen.selfreg.snapshot=Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));
-    shell.selfreg_screen.selfreg.loaded_version = Some(wire::selfreg::SelfregVersion(1));
-    shell
+fn enabled() -> SelfRegScreen<()> {
+    let mut page = SelfRegScreen::with_focus(
+        super::super::selfreg_screen::SelfRegContext {
+            formatter: crate::format::Formatter::new(quartz_i18n::Language::English),
+            tokens: crate::app::runtime::ThemeBundle::embedded()
+                .expect("embedded theme")
+                .tokens(),
+            text_scale: crate::text_scale::TextScale::UNSCALED,
+            mode: gpui_kit::component::ThemeMode::Light,
+        },
+        (),
+        (),
+    );
+    page.enabled = Some(true);
+    page.selfreg.snapshot=Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));
+    page.selfreg.loaded_version = Some(wire::selfreg::SelfregVersion(1));
+    page
 }
 #[test]
-fn navigation_and_tabs_follow_enabled_state() {
-    let mut shell = enabled();
-    assert!(shell.nav_pages().any(|page| page == Page::SelfReg));
-    shell.selfreg_screen.select_selfreg_tab(Tab::Policies);
-    assert_eq!(shell.selfreg_screen.selfreg_view.tab, Tab::Policies);
-    shell.selfreg_screen.select_selfreg_tab(Tab::Focus);
-    assert_eq!(shell.selfreg_screen.selfreg_view.tab, Tab::Focus);
-    shell.selfreg_enabled = Some(false);
-    assert!(!shell.nav_pages().any(|page| page == Page::SelfReg));
-    assert!(!shell.selfreg_write_ready());
+fn page_visibility_and_tabs_follow_enabled_state() {
+    let mut page = enabled();
+    assert!(page.selfreg_visible());
+    page.select_selfreg_tab(Tab::Policies);
+    assert_eq!(page.selfreg_view.tab, Tab::Policies);
+    page.select_selfreg_tab(Tab::Focus);
+    assert_eq!(page.selfreg_view.tab, Tab::Focus);
+    page.enabled = Some(false);
+    assert!(!page.selfreg_visible());
+    assert!(!page.selfreg_write_ready());
 }
 
 #[test]
 fn cold_start_review_deep_link_survives_the_first_snapshot() {
-    let mut shell = enabled();
+    let mut page = enabled();
     let intent = wire::selfreg::SelfregOpenReview::Pending {
         preselect_allow: false,
         object: id(1),
@@ -38,84 +49,76 @@ fn cold_start_review_deep_link_survives_the_first_snapshot() {
         event_uuid: uuid(),
         version: wire::selfreg::SelfregVersion(1),
     };
-    shell.selfreg_screen.adjudication.state.intent = Some(intent.clone());
-    shell.selfreg_screen.selfreg_view.open_review = Some(wire::selfreg::FocusSuspectRef {
+    page.adjudication.state.intent = Some(intent.clone());
+    page.selfreg_view.open_review = Some(wire::selfreg::FocusSuspectRef {
         object: id(1),
         generation: wire::selfreg::ChainGeneration(2),
         event_id: wire::selfreg::SelfregEventId(1),
     });
-    shell.selfreg_screen.adjudication.state.panel =
-        crate::model::selfreg::adjudication::Panel::Loading;
-    shell.selfreg_screen.selfreg.policies.panel = Some(PolicyPanel::Settle(id(3)));
-    shell.selfreg_screen.selfreg.page_loading = true;
-    assert!(!shell.sync_selfreg_instance());
-    assert_eq!(
-        shell.selfreg_screen.selfreg.instance,
-        Some(wire::InstanceId("test".into()))
-    );
-    assert_eq!(shell.selfreg_screen.adjudication.state.intent, Some(intent));
-    assert!(shell.selfreg_screen.selfreg_view.open_review.is_some());
+    page.adjudication.state.panel = crate::model::selfreg::adjudication::Panel::Loading;
+    page.selfreg.policies.panel = Some(PolicyPanel::Settle(id(3)));
+    page.selfreg.page_loading = true;
+    assert!(!page.sync_selfreg_instance());
+    assert_eq!(page.selfreg.instance, Some(wire::InstanceId("test".into())));
+    assert_eq!(page.adjudication.state.intent, Some(intent));
+    assert!(page.selfreg_view.open_review.is_some());
     assert!(matches!(
-        shell.selfreg_screen.adjudication.state.panel,
+        page.adjudication.state.panel,
         crate::model::selfreg::adjudication::Panel::Loading
     ));
     assert!(matches!(
-        shell.selfreg_screen.selfreg.policies.panel,
+        page.selfreg.policies.panel,
         Some(PolicyPanel::Settle(_))
     ));
-    assert!(shell.selfreg_screen.selfreg.page_loading);
+    assert!(page.selfreg.page_loading);
     assert_eq!(
-        shell.selfreg_screen.selfreg.loaded_version,
+        page.selfreg.loaded_version,
         Some(wire::selfreg::SelfregVersion(1))
     );
 }
 #[test]
 fn closing_policy_panel_cancels_its_preview_and_expiry_without_releasing_a_write() {
-    let mut shell = enabled();
-    shell.selfreg_screen.selfreg.policies.panel = Some(PolicyPanel::Extinguish(id(3)));
-    shell.selfreg_screen.selfreg_view.policy_preview = Some(Task::ready(()));
-    shell.selfreg_screen.selfreg.policies.preview_loading = true;
-    shell.selfreg_screen.selfreg_view.policy_expiry = Some(Task::ready(()));
-    shell.selfreg_screen.selfreg.busy = true;
-    shell.selfreg_screen.close_policy_panel();
-    assert!(shell.selfreg_screen.selfreg.policies.panel.is_none());
-    assert!(shell.selfreg_screen.selfreg_view.policy_preview.is_none());
-    assert!(shell.selfreg_screen.selfreg_view.policy_expiry.is_none());
-    assert!(!shell.selfreg_screen.selfreg.busy);
-    shell.selfreg_screen.selfreg.busy = true;
-    shell.selfreg_screen.close_policy_panel();
-    assert!(shell.selfreg_screen.selfreg.busy);
+    let mut page = enabled();
+    page.selfreg.policies.panel = Some(PolicyPanel::Extinguish(id(3)));
+    page.selfreg_view.policy_preview = Some(Task::ready(()));
+    page.selfreg.policies.preview_loading = true;
+    page.selfreg_view.policy_expiry = Some(Task::ready(()));
+    page.selfreg.busy = true;
+    page.close_policy_state();
+    assert!(page.selfreg.policies.panel.is_none());
+    assert!(page.selfreg_view.policy_preview.is_none());
+    assert!(page.selfreg_view.policy_expiry.is_none());
+    assert!(!page.selfreg.busy);
+    page.selfreg.busy = true;
+    page.close_policy_state();
+    assert!(page.selfreg.busy);
 }
 #[test]
 fn core_restart_closes_review_and_resets_page_versions() {
-    let mut shell = enabled();
-    shell.selfreg_screen.selfreg.instance = Some(wire::InstanceId("test".into()));
-    shell.selfreg_screen.selfreg.page_loading = true;
-    shell.selfreg_screen.selfreg.busy = true;
-    shell.selfreg_screen.selfreg.policies.version = wire::selfreg::SelfregVersion(9);
-    shell.selfreg_screen.adjudication.state.panel =
-        crate::model::selfreg::adjudication::Panel::Loading;
-    let snapshot = shell
-        .selfreg_screen
-        .selfreg
-        .snapshot
-        .as_mut()
-        .expect("snapshot");
+    let mut page = enabled();
+    page.selfreg.instance = Some(wire::InstanceId("test".into()));
+    page.selfreg.page_loading = true;
+    page.selfreg.busy = true;
+    page.adjudication.expiry = Some(Task::ready(()));
+    page.selfreg.policies.version = wire::selfreg::SelfregVersion(9);
+    page.adjudication.state.panel = crate::model::selfreg::adjudication::Panel::Loading;
+    let snapshot = page.selfreg.snapshot.as_mut().expect("snapshot");
     snapshot.instance_id = wire::InstanceId("restarted".into());
     snapshot.version = wire::selfreg::SelfregVersion(0);
-    assert!(shell.sync_selfreg_instance());
+    assert!(page.sync_selfreg_instance());
     assert!(matches!(
-        shell.selfreg_screen.adjudication.state.panel,
+        page.adjudication.state.panel,
         crate::model::selfreg::adjudication::Panel::Closed
     ));
     assert_eq!(
-        shell.selfreg_screen.selfreg.policies.version,
+        page.selfreg.policies.version,
         wire::selfreg::SelfregVersion::default()
     );
-    assert_eq!(shell.selfreg_screen.selfreg.loaded_version, None);
-    assert!(!shell.selfreg_screen.selfreg.page_loading);
-    assert!(!shell.selfreg_screen.selfreg.busy);
-    assert!(!shell.sync_selfreg_instance());
+    assert!(page.adjudication.expiry.is_none());
+    assert_eq!(page.selfreg.loaded_version, None);
+    assert!(!page.selfreg.page_loading);
+    assert!(!page.selfreg.busy);
+    assert!(!page.sync_selfreg_instance());
 }
 
 #[test]
@@ -124,7 +127,7 @@ fn compact_tree_indentation_is_bounded_at_six_levels() {
         super::super::rules::tree_indent(7),
         super::super::rules::tree_indent(6)
     );
-    let sizes = shell().tokens.metrics().shell_sizes();
+    let sizes = enabled().tokens.metrics().shell_sizes();
     let layout = crate::layout::ShellLayout::resolve(
         640.,
         crate::layout::NavLayout::Expanded,
@@ -137,28 +140,25 @@ fn compact_tree_indentation_is_bounded_at_six_levels() {
 
 #[test]
 fn policy_tree_keyboard_navigation_opens_and_closes_the_selected_review() {
-    let mut shell = enabled();
-    shell.selfreg_screen.select_selfreg_tab(Tab::Policies);
+    let mut page = enabled();
+    page.select_selfreg_tab(Tab::Policies);
     let row:wire::selfreg::PolicyTreeRow=serde_json::from_value(serde_json::json!({"policy":{"definition":{"version":1,"id":"00000000-0000-4000-8000-000000000003","name":"Walk","description":"Walk daily","kind":"active","evaluation":{"kind":"manual"}},"configuration_version":1,"generation":1,"parent":null,"lit":true,"archived":false,"internalized_days":4},"depth":0})).expect("row");
-    shell.selfreg_screen.selfreg.policies.rows.push(row);
-    assert!(shell.selfreg_tree_key("down"));
+    page.selfreg.policies.rows.push(row);
+    assert!(page.tree_key("down"));
+    assert_eq!(page.selfreg.policies.tree_selected, Some(id(3)));
+    assert!(page.tree_key("enter"));
     assert_eq!(
-        shell.selfreg_screen.selfreg.policies.tree_selected,
-        Some(id(3))
-    );
-    assert!(shell.selfreg_tree_key("enter"));
-    assert_eq!(
-        shell.side_panel,
+        page.side_panel,
         Some(super::super::side_panel::SidePanel::PolicySettle)
     );
     assert!(matches!(
-        shell.selfreg_screen.selfreg.policies.panel,
+        page.selfreg.policies.panel,
         Some(PolicyPanel::Settle(_))
     ));
-    assert!(shell.selfreg_tree_key("escape"));
-    assert_eq!(shell.side_panel, None);
-    assert!(shell.selfreg_screen.selfreg.policies.panel.is_none());
-    assert!(shell.selfreg_screen.selfreg.policies.parent.is_none());
+    assert!(page.tree_key("escape"));
+    assert_eq!(page.side_panel, None);
+    assert!(page.selfreg.policies.panel.is_none());
+    assert!(page.selfreg.policies.parent.is_none());
 }
 
 #[tokio::test]
@@ -374,4 +374,78 @@ async fn page_loader_resumes_an_empty_initial_history_page() {
     page.history.events = history.events;
     page.history.next = None;
     assert_eq!(actual, page);
+}
+
+#[test]
+fn replacement_cancels_the_previous_panel() {
+    let mut page = enabled();
+    let panel = Some(SidePanel::Adjudication);
+    page.adjudication.state.panel = crate::model::selfreg::adjudication::Panel::Loading;
+    assert!(page.cancel_panel(panel));
+    assert!(matches!(
+        page.adjudication.state.panel,
+        crate::model::selfreg::adjudication::Panel::Closed
+    ));
+}
+
+#[test]
+fn busy_panel_blocks_close_and_replacement() {
+    let mut page = enabled();
+    page.selfreg.busy = true;
+    for panel in [
+        SidePanel::Adjudication,
+        SidePanel::SelfregForm,
+        SidePanel::PolicySettle,
+    ] {
+        assert!(!page.cancel_panel(Some(panel)));
+    }
+}
+
+#[test]
+fn replacing_a_dirty_chain_waits_for_the_existing_discard_confirmation() {
+    use crate::model::selfreg::chains::{ChainForm, TaskMode};
+    let mut page = enabled();
+    let mut form = ChainForm::new(
+        "00000000-0000-4000-8000-000000000001"
+            .parse()
+            .expect("chain id"),
+        "00000000-0000-4000-8000-000000000002"
+            .parse()
+            .expect("reservation id"),
+    );
+    form.name = "Research".into();
+    form.marker = "At desk".into();
+    form.task = TaskMode::Open;
+    assert!(form.dirty());
+    page.selfreg_view.form = Some(Form::Chain(Box::new(form)));
+    page.side_panel = Some(SidePanel::SelfregForm);
+    assert!(!page.cancel_panel(page.side_panel));
+    assert_eq!(page.side_panel, Some(SidePanel::SelfregForm));
+    assert_eq!(page.selfreg_view.leave, Some(Page::SelfReg));
+    assert!(page.selfreg_view.form.is_some());
+}
+#[test]
+fn a_removed_settlement_target_releases_the_panel_slot() {
+    let mut page = enabled();
+    let object = "00000000-0000-4000-8000-000000000001"
+        .parse()
+        .expect("policy id");
+    page.side_panel = Some(SidePanel::PolicySettle);
+    page.selfreg.policies.panel = Some(super::super::selfreg::PolicyPanel::Settle(object));
+    assert!(!page.settlement_available());
+    assert!(page.cancel_panel(page.side_panel));
+    page.side_panel = None;
+    assert_eq!(page.side_panel, None);
+    assert!(page.selfreg.policies.panel.is_none());
+}
+
+#[test]
+fn closing_a_clean_policy_form_clears_inputs_without_a_discard_prompt() {
+    let mut page = enabled();
+    let form = crate::model::selfreg::policies::PolicyForm::new(id(1));
+    page.selfreg_view.form = Some(Form::Policy(form));
+    assert!(page.cancel_panel(Some(SidePanel::SelfregForm)));
+    assert!(page.selfreg_view.form.is_none());
+    assert!(page.selfreg_view.inputs.is_empty());
+    assert!(page.selfreg_view.leave.is_none());
 }

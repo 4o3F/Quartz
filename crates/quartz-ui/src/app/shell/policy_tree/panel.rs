@@ -15,21 +15,20 @@ use gpui_kit::{
     Styled as _, assets::IconName, div, prelude::FluentBuilder as _, px,
 };
 
-impl AppShell {
+impl SelfRegScreen {
     pub(super) fn open_policy_settlement(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg_screen.selfreg.busy || self.selfreg_screen.selfreg_view.form.is_some() {
+        if self.selfreg.busy || self.selfreg_view.form.is_some() {
             return;
         }
         let object = self
-            .selfreg_screen
             .selfreg
             .settlement_policies()
             .first()
             .map(|p| p.definition.id.clone());
         if let Some(object) = object {
-            self.close_policy_panel();
-            self.selfreg_screen.selfreg.policies.begin_settlement();
-            if !self.show_policy_settlement(object) {
+            self.close_policy_panel(cx);
+            self.selfreg.policies.begin_settlement();
+            if !self.show_policy_settlement(object, cx) {
                 return;
             }
             self.evaluate_policies(cx);
@@ -41,13 +40,10 @@ impl AppShell {
         if !self.selfreg_write_ready() {
             return;
         }
-        if self.live.is_none() {
+        if self.link.is_none() {
             return;
         }
-        let effect = self
-            .selfreg_screen
-            .selfreg
-            .begin_policy_settlement(selfreg::request_uuid);
+        let effect = self.selfreg.begin_policy_settlement(selfreg::request_uuid);
         self.run_policy_effect(effect, cx);
         cx.notify();
     }
@@ -57,15 +53,14 @@ impl AppShell {
         placement: PanelPlacement,
         cx: &Context<Self>,
     ) -> Option<Stateful<Div>> {
-        if self.page != super::super::Page::SelfReg || !self.selfreg_visible() {
+        if !self.active || !self.selfreg_visible() {
             return None;
         }
-        let PolicyPanel::Settle(object) = self.selfreg_screen.selfreg.policies.panel.as_ref()?
-        else {
+        let PolicyPanel::Settle(object) = self.selfreg.policies.panel.as_ref()? else {
             return None;
         };
-        let early = self.selfreg_screen.selfreg.policy_early();
-        let policies = self.selfreg_screen.selfreg.settlement_policies();
+        let early = self.selfreg.policy_early();
+        let policies = self.selfreg.settlement_policies();
         if !policies
             .iter()
             .any(|policy| policy.definition.id == *object)
@@ -73,7 +68,6 @@ impl AppShell {
             return None;
         }
         let date = self
-            .selfreg_screen
             .selfreg
             .policies
             .review_day
@@ -120,7 +114,6 @@ impl AppShell {
                 && !policy.failed
                 && !policy.frozen_on(
                     &self
-                        .selfreg_screen
                         .selfreg
                         .policies
                         .review_day
@@ -129,7 +122,6 @@ impl AppShell {
                         .unwrap_or_default(),
                 )
                 && !self
-                    .selfreg_screen
                     .selfreg
                     .policies
                     .settlement_results
@@ -151,7 +143,7 @@ impl AppShell {
                     ),
             );
         }
-        if let Some(error) = &self.selfreg_screen.selfreg.page_error {
+        if let Some(error) = &self.selfreg.page_error {
             content = content.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Critical,
@@ -164,7 +156,7 @@ impl AppShell {
                 None,
             ));
         }
-        let enabled = !self.selfreg_screen.selfreg.busy;
+        let enabled = !self.selfreg.busy;
         let confirm = ui
             .button_in_state(
                 "policy-confirm-settle",
@@ -189,8 +181,8 @@ impl AppShell {
                     ButtonContent::Label(self.formatter.text(Msg::PolicyLater)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if !this.selfreg_screen.selfreg.busy {
-                        this.close_policy_panel();
+                    if !this.selfreg.busy {
+                        this.close_policy_panel(cx);
                         cx.notify();
                     }
                 })),
@@ -285,7 +277,6 @@ impl AppShell {
                     ),
             );
         let date = self
-            .selfreg_screen
             .selfreg
             .policies
             .review_day
@@ -301,14 +292,12 @@ impl AppShell {
             row = row.child(self.formatter.text(Msg::PolicyFreezeThaw));
         }
         let suggestion = self
-            .selfreg_screen
             .selfreg
             .policies
             .suggestions
             .iter()
             .chain(
-                self.selfreg_screen
-                    .selfreg
+                self.selfreg
                     .review
                     .iter()
                     .flat_map(|r| &r.policies)
@@ -339,7 +328,7 @@ impl AppShell {
                 self.formatter.text(Msg::PolicyEvidenceMissing)
             } else {
                 self.formatter.text_with(
-                    if self.selfreg_screen.selfreg_view.is_policy_preview() {
+                    if self.selfreg_view.is_policy_preview() {
                         Msg::PolicyEvidence
                     } else {
                         Msg::SelfregEvidenceDuration
@@ -359,13 +348,7 @@ impl AppShell {
             );
         }
         let id = policy.definition.id.clone();
-        let selected = self
-            .selfreg_screen
-            .selfreg
-            .policies
-            .settlement_results
-            .get(&id)
-            .copied();
+        let selected = self.selfreg.policies.settlement_results.get(&id).copied();
         if selected == Some(wire::selfreg::PolicyCheckResult::Unsatisfied)
             && policy.strength > 0
             && !policy.thaw_on(&date)
@@ -390,13 +373,8 @@ impl AppShell {
             }),
             selected,
             SegmentOptions {
-                state: if self.selfreg_screen.selfreg.busy
-                    || self
-                        .selfreg_screen
-                        .selfreg
-                        .policies
-                        .settlement_completed
-                        .contains(&id)
+                state: if self.selfreg.busy
+                    || self.selfreg.policies.settlement_completed.contains(&id)
                 {
                     ControlState::Disabled
                 } else {
@@ -407,19 +385,11 @@ impl AppShell {
             |result| {
                 let id = id.clone();
                 cx.listener(move |this, _, _, cx| {
-                    if !this.selfreg_screen.selfreg.busy
-                        && !this
-                            .selfreg_screen
-                            .selfreg
-                            .policies
-                            .settlement_completed
-                            .contains(&id)
+                    if !this.selfreg.busy
+                        && !this.selfreg.policies.settlement_completed.contains(&id)
                         && let Some(result) = result
                     {
-                        this.selfreg_screen
-                            .selfreg
-                            .policies
-                            .select_result(id.clone(), result);
+                        this.selfreg.policies.select_result(id.clone(), result);
                         cx.notify();
                     }
                 })
@@ -439,7 +409,7 @@ impl AppShell {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.preview_extinguish(id.clone(), cx);
-                    this.selfreg_screen.selfreg.policies.settlement_extinguish = true;
+                    this.selfreg.policies.settlement_extinguish = true;
                 })),
             );
         }
@@ -458,11 +428,11 @@ impl AppShell {
             ControlState::Rest,
         )
         .on_click(cx.listener(|this, _, _, cx| {
-            if !this.selfreg_screen.selfreg.busy {
+            if !this.selfreg.busy {
                 if this.side_panel == Some(super::super::side_panel::SidePanel::SelfregForm) {
                     this.cancel_chain_form(cx);
                 } else {
-                    this.close_policy_panel();
+                    this.close_policy_panel(cx);
                     cx.notify();
                 }
             }
@@ -473,31 +443,19 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        if self.page != super::super::Page::SelfReg {
+        if !self.active {
             return None;
         }
-        if matches!(
-            self.selfreg_screen.selfreg.policies.panel,
-            Some(PolicyPanel::GroupCreate)
-        ) {
+        if matches!(self.selfreg.policies.panel, Some(PolicyPanel::GroupCreate)) {
             return self.render_policy_group_dialog(ui, cx);
         }
-        if matches!(
-            self.selfreg_screen.selfreg.policies.panel,
-            Some(PolicyPanel::Freeze(_))
-        ) {
+        if matches!(self.selfreg.policies.panel, Some(PolicyPanel::Freeze(_))) {
             return self.render_policy_freeze_dialog(ui, cx);
         }
-        let PolicyPanel::Extinguish(object) =
-            self.selfreg_screen.selfreg.policies.panel.as_ref()?
-        else {
+        let PolicyPanel::Extinguish(object) = self.selfreg.policies.panel.as_ref()? else {
             return None;
         };
-        let valid = self
-            .selfreg_screen
-            .selfreg
-            .policies
-            .can_extinguish(object, selfreg::now());
+        let valid = self.selfreg.policies.can_extinguish(object, selfreg::now());
         let mut body = div().flex().flex_col().gap(ui.metrics.space.m).child(
             div()
                 .text_color(ui.palette.text_secondary)
@@ -510,15 +468,9 @@ impl AppShell {
             .p(ui.metrics.space.m)
             .rounded(ui.metrics.radius.control)
             .bg(ui.palette.fill_subtle_hover);
-        let ids = self
-            .selfreg_screen
-            .selfreg
-            .policies
-            .preview_policies()
-            .unwrap_or_default();
+        let ids = self.selfreg.policies.preview_policies().unwrap_or_default();
         for (index, id) in ids.iter().enumerate() {
             if let Some(policy) = self
-                .selfreg_screen
                 .selfreg
                 .policies
                 .rows
@@ -561,14 +513,13 @@ impl AppShell {
         body = body.child(affected);
         if valid {
             let time = self
-                .selfreg_screen
                 .selfreg
                 .policies
                 .preview_requested_at()
                 .map(|at| self.deadline_time(at))
                 .unwrap_or_default();
             #[cfg(feature = "preview")]
-            let time = if self.selfreg_screen.selfreg_view.is_policy_preview() {
+            let time = if self.selfreg_view.is_policy_preview() {
                 "21:14".to_owned()
             } else {
                 time
@@ -582,7 +533,7 @@ impl AppShell {
                             .text_with(Msg::PolicyPreviewTime, &[Arg::Value.with(&time)]),
                     ),
             );
-        } else if !self.selfreg_screen.selfreg.busy {
+        } else if !self.selfreg.busy {
             body = body.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
@@ -628,8 +579,8 @@ impl AppShell {
                 ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                if !this.selfreg_screen.selfreg.busy {
-                    this.close_policy_panel();
+                if !this.selfreg.busy {
+                    this.close_policy_panel(cx);
                     cx.notify();
                 }
             })),

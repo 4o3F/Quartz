@@ -12,7 +12,7 @@ use gpui_kit::{
     div,
 };
 
-impl AppShell {
+impl SelfRegScreen {
     pub(super) fn policy_protection_chips(
         &self,
         ui: &Widgets<'_>,
@@ -31,7 +31,7 @@ impl AppShell {
         if policy.group.is_some() {
             chips = chips.child(ui.chip(ChipTone::Neutral, self.group_caption(policy)));
         }
-        let date = self.selfreg_screen.selfreg.policy_date();
+        let date = self.selfreg.policy_date();
         if let Some(range) = policy
             .frozen_ranges
             .iter()
@@ -70,10 +70,7 @@ impl AppShell {
             return actions;
         }
         if policy.definition.strengthenable.is_some() {
-            let reason = self
-                .selfreg_screen
-                .selfreg
-                .policy_strength_disabled_reason(policy);
+            let reason = self.selfreg.policy_strength_disabled_reason(policy);
             let id = policy.definition.id.clone();
             actions.push(
                 ui.button_in_state(
@@ -81,7 +78,7 @@ impl AppShell {
                     Density::Standard,
                     ButtonContent::Label(self.formatter.text(Msg::PolicyStrengthenAction)),
                     ButtonStyle::Standard,
-                    if reason.is_some() || self.selfreg_screen.selfreg.busy {
+                    if reason.is_some() || self.selfreg.busy {
                         ControlState::Disabled
                     } else {
                         ControlState::Rest
@@ -103,7 +100,7 @@ impl AppShell {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> crate::app::widgets::Button {
-        let date = self.selfreg_screen.selfreg.policy_date();
+        let date = self.selfreg.policy_date();
         let frozen = policy.frozen_on(&date);
         let ended = policy
             .frozen_ranges
@@ -121,7 +118,7 @@ impl AppShell {
                 Msg::PolicyFreezeAction
             })),
             ButtonStyle::Standard,
-            if ended || self.selfreg_screen.selfreg.busy {
+            if ended || self.selfreg.busy {
                 ControlState::Disabled
             } else {
                 ControlState::Rest
@@ -144,19 +141,13 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         if let Some(request_uuid) = selfreg::request_uuid() {
-            let effect = self
-                .selfreg_screen
-                .selfreg
-                .apply_strengthen(object, request_uuid);
+            let effect = self.selfreg.apply_strengthen(object, request_uuid);
             self.run_policy_effect(effect, cx);
         }
     }
     fn unfreeze_policy(&mut self, object: wire::selfreg::ProtocolObjectId, cx: &mut Context<Self>) {
         if let Some(request_uuid) = selfreg::request_uuid() {
-            let effect = self
-                .selfreg_screen
-                .selfreg
-                .apply_unfreeze(object, request_uuid);
+            let effect = self.selfreg.apply_unfreeze(object, request_uuid);
             self.run_policy_effect(effect, cx);
         }
     }
@@ -166,38 +157,34 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selfreg_screen.selfreg.busy {
+        if self.selfreg.busy {
             return;
         }
-        self.close_policy_panel();
-        self.selfreg_screen.selfreg.open_freeze(object);
+        self.close_policy_panel(cx);
+        self.selfreg.open_freeze(object);
         for reason in [false, true] {
             let input = cx.new(|cx| InputState::new(window, cx));
             if !reason {
                 input.update(cx, |input, cx| {
-                    input.set_value(
-                        self.selfreg_screen.selfreg.policies.freeze_until.clone(),
-                        window,
-                        cx,
-                    )
+                    input.set_value(self.selfreg.policies.freeze_until.clone(), window, cx)
                 });
             }
             cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     let value = input.read(cx).value().to_string();
                     if reason {
-                        this.selfreg_screen.selfreg.policies.freeze_reason = value;
+                        this.selfreg.policies.freeze_reason = value;
                     } else {
-                        this.selfreg_screen.selfreg.policies.freeze_until = value;
+                        this.selfreg.policies.freeze_until = value;
                     }
                     cx.notify();
                 }
             })
             .detach();
             if reason {
-                self.selfreg_screen.selfreg_view.freeze_reason_input = Some(input);
+                self.selfreg_view.freeze_reason_input = Some(input);
             } else {
-                self.selfreg_screen.selfreg_view.freeze_until_input = Some(input);
+                self.selfreg_view.freeze_until_input = Some(input);
             }
         }
         cx.notify();
@@ -207,12 +194,11 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let PolicyPanel::Freeze(object) = self.selfreg_screen.selfreg.policies.panel.as_ref()?
-        else {
+        let PolicyPanel::Freeze(object) = self.selfreg.policies.panel.as_ref()? else {
             return None;
         };
-        let from = self.selfreg_screen.selfreg.policy_date();
-        let valid = self.selfreg_screen.selfreg.freeze_valid();
+        let from = self.selfreg.policy_date();
+        let valid = self.selfreg.freeze_valid();
         let body = self.policy_freeze_body(ui, &from);
         let actions = self.policy_freeze_actions(ui, object.clone(), valid, cx);
         Some(
@@ -227,11 +213,11 @@ impl AppShell {
         );
         for (input, label) in [
             (
-                &self.selfreg_screen.selfreg_view.freeze_until_input,
+                &self.selfreg_view.freeze_until_input,
                 Msg::PolicyFreezeUntil,
             ),
             (
-                &self.selfreg_screen.selfreg_view.freeze_reason_input,
+                &self.selfreg_view.freeze_reason_input,
                 Msg::PolicyFreezeReason,
             ),
         ] {
@@ -250,7 +236,7 @@ impl AppShell {
                                 .appearance(false)
                                 .bordered(false)
                                 .p_0()
-                                .disabled(self.selfreg_screen.selfreg.busy),
+                                .disabled(self.selfreg.busy),
                         ),
                     ),
                 );
@@ -262,7 +248,7 @@ impl AppShell {
                 .text_color(ui.palette.text_secondary)
                 .child(self.formatter.text(Msg::PolicyFreezeHelp)),
         );
-        if let Some(error) = &self.selfreg_screen.selfreg.page_error {
+        if let Some(error) = &self.selfreg.page_error {
             body = body.child(
                 div()
                     .text_color(ui.palette.status_critical)
@@ -285,8 +271,8 @@ impl AppShell {
                 ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                if !this.selfreg_screen.selfreg.busy {
-                    this.close_policy_panel();
+                if !this.selfreg.busy {
+                    this.close_policy_panel(cx);
                     cx.notify();
                 }
             })),
@@ -306,10 +292,7 @@ impl AppShell {
                     return;
                 }
                 if let Some(request_uuid) = selfreg::request_uuid() {
-                    let effect = this
-                        .selfreg_screen
-                        .selfreg
-                        .apply_freeze(object.clone(), request_uuid);
+                    let effect = this.selfreg.apply_freeze(object.clone(), request_uuid);
                     this.run_policy_effect(effect, cx);
                 }
             })),

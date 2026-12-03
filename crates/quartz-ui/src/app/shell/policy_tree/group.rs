@@ -12,7 +12,7 @@ use gpui_kit::{
     div,
 };
 
-impl AppShell {
+impl SelfRegScreen {
     pub(super) fn group_caption(&self, policy: &wire::selfreg::PolicyState) -> String {
         policy
             .group
@@ -49,7 +49,6 @@ impl AppShell {
                 76. + f32::from(u16::try_from(row.depth.min(20)).unwrap_or(20)) * 20.,
             ));
         if self
-            .selfreg_screen
             .selfreg
             .policies
             .group_expanded
@@ -75,7 +74,7 @@ impl AppShell {
         ui: &Widgets<'_>,
         member: &wire::selfreg::PolicyState,
     ) -> AnyElement {
-        let date = self.selfreg_screen.selfreg.policy_date();
+        let date = self.selfreg.policy_date();
         let (tone, label) = if member.failed {
             (
                 ChipTone::Outline,
@@ -95,10 +94,9 @@ impl AppShell {
                 ),
             )
         } else {
-            let satisfied = self.selfreg_screen.selfreg.group_member_satisfied(
-                member,
-                self.selfreg_screen.selfreg_view.is_policy_preview(),
-            );
+            let satisfied = self
+                .selfreg
+                .group_member_satisfied(member, self.selfreg_view.is_policy_preview());
             (
                 ChipTone::Neutral,
                 self.formatter.text(if satisfied {
@@ -117,10 +115,9 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         if let Some(request_uuid) = selfreg::request_uuid() {
-            let effect =
-                self.selfreg_screen
-                    .selfreg
-                    .apply_group_relight(object, member, request_uuid);
+            let effect = self
+                .selfreg
+                .apply_group_relight(object, member, request_uuid);
             self.run_policy_effect(effect, cx);
         }
     }
@@ -129,31 +126,27 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selfreg_screen.selfreg.busy {
+        if self.selfreg.busy {
             return;
         }
-        self.close_policy_panel();
-        self.selfreg_screen.selfreg.policies.open_group();
+        self.close_policy_panel(cx);
+        self.selfreg.policies.open_group();
         let input = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                this.selfreg_screen.selfreg.policies.group_name =
-                    input.read(cx).value().to_string();
+                this.selfreg.policies.group_name = input.read(cx).value().to_string();
                 cx.notify();
             }
         })
         .detach();
-        self.selfreg_screen.selfreg_view.group_name_input = Some(input);
+        self.selfreg_view.group_name_input = Some(input);
         cx.notify();
     }
     fn create_policy_group(&mut self, cx: &mut Context<Self>) {
         if let Some(request_uuid) = selfreg::request_uuid()
             && let Some(object) = selfreg::object_uuid()
         {
-            let effect = self
-                .selfreg_screen
-                .selfreg
-                .apply_group_create(object, request_uuid);
+            let effect = self.selfreg.apply_group_create(object, request_uuid);
             self.run_policy_effect(effect, cx);
         }
     }
@@ -162,11 +155,9 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let input = self.selfreg_screen.selfreg_view.group_name_input.as_ref()?;
-        let valid = self.selfreg_screen.selfreg.policies.group_valid();
-        let enabled = valid
-            && !self.selfreg_screen.selfreg.busy
-            && !self.selfreg_screen.selfreg.policies.lit_today;
+        let input = self.selfreg_view.group_name_input.as_ref()?;
+        let valid = self.selfreg.policies.group_valid();
+        let enabled = valid && !self.selfreg.busy && !self.selfreg.policies.lit_today;
         let mut body = div()
             .flex()
             .flex_col()
@@ -180,27 +171,25 @@ impl AppShell {
                         .appearance(false)
                         .bordered(false)
                         .p_0()
-                        .disabled(self.selfreg_screen.selfreg.busy),
+                        .disabled(self.selfreg.busy),
                 ),
             )
             .child(self.formatter.text(Msg::PolicyGroupMembers));
         body = body.child(self.render_group_member_picker(ui, cx));
         body = body.child(self.group_tolerance_stepper(ui, cx));
-        if self.selfreg_screen.selfreg.policies.lit_today || !valid {
+        if self.selfreg.policies.lit_today || !valid {
             body = body.child(
                 div()
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_secondary)
-                    .child(self.formatter.text(
-                        if self.selfreg_screen.selfreg.policies.lit_today {
-                            Msg::PolicyJoinReason
-                        } else {
-                            Msg::PolicyGroupValid
-                        },
-                    )),
+                    .child(self.formatter.text(if self.selfreg.policies.lit_today {
+                        Msg::PolicyJoinReason
+                    } else {
+                        Msg::PolicyGroupValid
+                    })),
             );
         }
-        if let Some(error) = &self.selfreg_screen.selfreg.page_error {
+        if let Some(error) = &self.selfreg.page_error {
             body = body.child(error.code().to_string());
         }
         let actions = vec![
@@ -210,8 +199,8 @@ impl AppShell {
                 ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                if !this.selfreg_screen.selfreg.busy {
-                    this.close_policy_panel();
+                if !this.selfreg.busy {
+                    this.close_policy_panel(cx);
                     cx.notify();
                 }
             })),
@@ -243,20 +232,15 @@ impl AppShell {
     }
     fn render_group_member_picker(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> gpui_kit::Div {
         let mut list = div().flex().flex_col().gap(ui.metrics.space.xs);
-        for policy in self.selfreg_screen.selfreg.policies.group_candidates() {
+        for policy in self.selfreg.policies.group_candidates() {
             let id = policy.definition.id.clone();
-            let checked = self
-                .selfreg_screen
-                .selfreg
-                .policies
-                .group_members
-                .contains(&id);
+            let checked = self.selfreg.policies.group_members.contains(&id);
             list = list.child(
                 ui.check(
                     format!("group-member-{id}"),
                     ChoiceOptions {
                         on: checked,
-                        state: if self.selfreg_screen.selfreg.busy {
+                        state: if self.selfreg.busy {
                             ControlState::Disabled
                         } else {
                             ControlState::Rest
@@ -266,13 +250,10 @@ impl AppShell {
                     },
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.selfreg_screen.selfreg.busy {
+                    if this.selfreg.busy {
                         return;
                     }
-                    this.selfreg_screen
-                        .selfreg
-                        .policies
-                        .toggle_group_member(&id);
+                    this.selfreg.policies.toggle_group_member(&id);
                     cx.notify();
                 })),
             );
@@ -280,26 +261,17 @@ impl AppShell {
         list
     }
     fn group_tolerance_stepper(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> gpui_kit::Div {
-        let mut row = div().flex().items_center().gap(ui.metrics.space.s).child(
-            self.formatter.text_with(
-                Msg::PolicyGroupTolerance,
-                &[Arg::Count.with(
-                    &self
-                        .selfreg_screen
-                        .selfreg
-                        .policies
-                        .group_tolerance
-                        .to_string(),
-                )],
-            ),
-        );
+        let mut row =
+            div()
+                .flex()
+                .items_center()
+                .gap(ui.metrics.space.s)
+                .child(self.formatter.text_with(
+                    Msg::PolicyGroupTolerance,
+                    &[Arg::Count.with(&self.selfreg.policies.group_tolerance.to_string())],
+                ));
         for increase in [false, true] {
-            let enabled = !self.selfreg_screen.selfreg.busy
-                && self
-                    .selfreg_screen
-                    .selfreg
-                    .policies
-                    .tolerance_available(increase);
+            let enabled = !self.selfreg.busy && self.selfreg.policies.tolerance_available(increase);
             row = row.child(
                 ui.button_in_state(
                     if increase {
@@ -318,10 +290,7 @@ impl AppShell {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if enabled {
-                        this.selfreg_screen
-                            .selfreg
-                            .policies
-                            .change_tolerance(increase);
+                        this.selfreg.policies.change_tolerance(increase);
                         cx.notify();
                     }
                 })),

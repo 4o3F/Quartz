@@ -23,6 +23,7 @@ mod rules_host;
 mod rules_screen;
 mod rules_state;
 mod selfreg;
+mod selfreg_host;
 mod selfreg_screen;
 mod settings;
 mod settings_host;
@@ -326,7 +327,7 @@ pub(crate) struct AppShell<
     root_focus: Focus,
     rules_layers: Option<rules_host::RulesLayers>,
     week_screen: Week,
-    selfreg_screen: SelfRegScreen,
+    selfreg_layers: Option<selfreg_host::SelfRegLayers>,
 }
 
 impl AppShell {
@@ -392,6 +393,15 @@ impl AppShell {
             },
             cx,
         );
+        let selfreg_layers = Self::new_selfreg(
+            selfreg_screen::SelfRegContext {
+                formatter: init.formatter,
+                tokens: init.tokens.clone(),
+                text_scale: init.text_scale.current(),
+                mode: cx.theme().mode,
+            },
+            cx,
+        );
         Self {
             app_icons: Default::default(),
             live: None,
@@ -417,7 +427,7 @@ impl AppShell {
             root_focus: cx.focus_handle(),
             rules_layers: Some(rules_layers),
             week_screen,
-            selfreg_screen: SelfRegScreen::new(),
+            selfreg_layers: Some(selfreg_layers),
         }
     }
 
@@ -484,15 +494,20 @@ impl AppShell {
         if self.page == Page::Settings && !self.settings_screen.read(cx).can_leave() {
             return;
         }
-        if self.page == Page::SelfReg && self.selfreg_screen.selfreg.busy {
+        if self.page == Page::SelfReg && self.selfreg_page().read(cx).selfreg.busy {
             return;
         }
         if page == Page::SelfReg && !self.selfreg_visible() {
             return;
         }
-        if self.page == Page::SelfReg && page != self.page && self.selfreg_screen.selfreg_view.dirty
+        if self.page == Page::SelfReg
+            && page != self.page
+            && self.selfreg_page().read(cx).selfreg_view.dirty
         {
-            self.selfreg_screen.selfreg_view.leave = Some(page);
+            self.selfreg_page().update(cx, |page_state, cx| {
+                page_state.selfreg_view.leave = Some(page);
+                cx.notify();
+            });
             cx.notify();
             return;
         }
@@ -517,13 +532,14 @@ impl AppShell {
             if self.page == Page::Settings {
                 self.close_settings_source(cx);
             }
-            if self.leave_side_panel_page(page) {
+            if self.leave_side_panel_page_with_selfreg(page, cx) {
                 self.send_detail_intent(None, cx);
             }
             if self.page == Page::SelfReg {
-                self.close_policy_panel();
+                self.close_policy_panel(cx);
             }
             self.page = page;
+            self.sync_selfreg_data_context(cx);
             self.today_screen.hover = None;
             self.today_screen.pan = None;
             self.today_screen.range_select = None;
@@ -538,15 +554,16 @@ impl AppShell {
                 self.open_week_page(cx);
             }
             if page == Page::SelfReg {
-                if self.selfreg_screen.selfreg_view.form.is_some() {
+                if self.selfreg_page().read(cx).selfreg_view.form.is_some() {
                     self.open_side_panel(side_panel::SidePanel::SelfregForm, cx);
                 }
                 self.open_selfreg_page(cx);
                 if matches!(
-                    self.selfreg_screen.selfreg_view.form,
+                    self.selfreg_page().read(cx).selfreg_view.form,
                     Some(selfreg::Form::Policy(_))
                 ) {
-                    self.load_policy_rule_choices(cx);
+                    self.selfreg_page()
+                        .update(cx, |page, cx| page.load_policy_rule_choices(cx));
                 }
             }
             if page == Page::Settings {
@@ -584,8 +601,6 @@ impl Render for AppShell {
         self.bind_icon_view(cx);
         self.sync_annotation_inputs_if_needed(window, cx);
         self.sync_selection_inputs(window, cx);
-        self.sync_adjudication(window, cx);
-        self.sync_selfreg_inputs(window, cx);
         let (font_family, mode) = {
             let theme = cx.theme();
             (theme.font_family.clone(), theme.mode)
@@ -635,11 +650,12 @@ impl Render for AppShell {
         self.sync_settings_context(layout, frame.arrangement, cx);
         self.sync_week_context(cx);
         self.sync_rules_context(layout, frame.arrangement, cx);
+        self.sync_selfreg_context(layout, frame.arrangement, frame.focus_two_columns, cx);
         let page = match self.page {
             Page::Today => self.render_today(&ui, &frame, cx).into_any_element(),
             Page::Week => self.week_screen.clone().into_any_element(),
             Page::Rules => self.rules_page().clone().into_any_element(),
-            Page::SelfReg => self.render_selfreg(&ui, &frame, cx).into_any_element(),
+            Page::SelfReg => self.selfreg_page().clone().into_any_element(),
             Page::Settings => self.settings_screen.clone().into_any_element(),
         };
         let measure = TextMeasure::new(window, ui, font_family.clone());
@@ -664,27 +680,11 @@ impl Render for AppShell {
                 .rules_layers
                 .as_ref()
                 .map(|layers| layers.panel.clone().into_any_element()),
-            Some(SidePanel::SelfregForm) => {
-                self.selfreg_screen
-                    .selfreg_view
-                    .form
+            Some(SidePanel::SelfregForm | SidePanel::PolicySettle | SidePanel::Adjudication) => {
+                self.selfreg_layers
                     .as_ref()
-                    .map(|form| match form {
-                        selfreg::Form::Chain(_) => self
-                            .render_chain_panel(&ui, layout.panel, cx)
-                            .into_any_element(),
-                        selfreg::Form::Policy(_) => self
-                            .render_policy_form_panel(&ui, layout.panel, cx)
-                            .into_any_element(),
-                    })
+                    .map(|layers| layers.panel.clone().into_any_element())
             }
-            Some(SidePanel::PolicySettle) => self
-                .render_policy_panel(&ui, layout.panel, cx)
-                .map(IntoElement::into_any_element),
-            Some(SidePanel::Adjudication) => Some(
-                self.render_adjudicate_panel(&ui, layout.panel, cx)
-                    .into_any_element(),
-            ),
             Some(SidePanel::Annotation) => Some(
                 self.render_annotations_panel(&ui, layout.panel, cx)
                     .into_any_element(),
@@ -737,23 +737,11 @@ impl Render for AppShell {
                     cx.stop_propagation();
                     return;
                 }
-                if this.page == Page::SelfReg && this.selfreg_tree_key(&event.keystroke.key) {
-                    cx.notify();
-                    cx.stop_propagation();
-                    return;
-                }
                 if this.page == Page::SelfReg
-                    && event.keystroke.modifiers.control
-                    && matches!(event.keystroke.key.as_str(), "pageup" | "pagedown")
+                    && this
+                        .selfreg_page()
+                        .update(cx, |page, cx| page.handle_key(event, cx))
                 {
-                    this.selfreg_screen.select_selfreg_tab(
-                        if this.selfreg_screen.selfreg_view.tab == selfreg::Tab::Focus {
-                            selfreg::Tab::Policies
-                        } else {
-                            selfreg::Tab::Focus
-                        },
-                    );
-                    cx.notify();
                     cx.stop_propagation();
                     return;
                 }
@@ -852,8 +840,11 @@ impl Render for AppShell {
                     .as_ref()
                     .map(|layers| deferred(layers.dialogs.clone())),
             )
-            .children(self.render_focus_dialog(&ui, cx).map(deferred))
-            .children(self.render_policy_dialog(&ui, cx).map(deferred))
+            .children(
+                self.selfreg_layers
+                    .as_ref()
+                    .map(|layers| deferred(layers.dialogs.clone())),
+            )
     }
 }
 

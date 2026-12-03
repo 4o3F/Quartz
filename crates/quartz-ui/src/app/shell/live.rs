@@ -398,7 +398,7 @@ impl AppShell {
     /// hiding the resident window so nothing polls or renders while hidden and re-showing reloads
     /// fresh data.
     pub(crate) fn prepare_hide(&mut self, cx: &mut Context<Self>) {
-        self.close_policy_panel();
+        self.close_policy_panel(cx);
         self.settings_screen.update(cx, |page, cx| {
             page.selfreg_settings.close_dialog();
             page.settings_calendar = None;

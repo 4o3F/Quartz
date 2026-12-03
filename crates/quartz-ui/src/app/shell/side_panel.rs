@@ -2,7 +2,7 @@
 
 use gpui_kit::{Context, KeyDownEvent, Window};
 
-use super::{AppShell, Page, selfreg::Tab};
+use super::{AppShell, Page};
 use crate::{
     layout::PanelPlacement,
     model::{AnnotationEditorMode, DeleteConfirmState, MutationActivity},
@@ -47,6 +47,11 @@ impl AppShell {
                 self.settings_screen.read(cx).panel_focus.clone()
             } else if self.side_panel == Some(SidePanel::CategoryEditor) {
                 self.rules_page().read(cx).panel_focus.clone()
+            } else if matches!(
+                self.side_panel,
+                Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
+            ) {
+                self.selfreg_page().read(cx).panel_focus.clone()
             } else {
                 self.panel_focus.clone()
             };
@@ -64,6 +69,7 @@ impl AppShell {
             && !self.close_rules_category_panel(cx))
             || (self.side_panel == Some(SidePanel::SignalSourceCreate)
                 && !self.close_settings_source(cx))
+            || !self.close_selfreg_panel_for(None, cx)
             || !self.replace_side_panel(None)
         {
             cx.notify();
@@ -84,6 +90,7 @@ impl AppShell {
             && (self.side_panel != Some(SidePanel::SignalSourceCreate)
                 || self.side_panel == Some(panel)
                 || self.close_settings_source(cx))
+            && self.close_selfreg_panel_for(Some(panel), cx)
             && self.replace_side_panel(Some(panel));
         if !opened {
             cx.notify();
@@ -160,34 +167,10 @@ impl AppShell {
             self.handle_side_panel_escape(window, cx);
             return true;
         }
-        if matches!(
-            self.selfreg_screen.selfreg.policies.panel,
-            Some(
-                super::selfreg::PolicyPanel::GroupCreate
-                    | super::selfreg::PolicyPanel::Freeze(_)
-                    | super::selfreg::PolicyPanel::Extinguish(_)
-            )
-        ) {
-            if !self.selfreg_screen.selfreg.busy {
-                self.selfreg_screen.close_policy_panel();
-                cx.notify();
-            }
-            return true;
-        }
-        if self.selfreg_screen.adjudication.copy.is_some() {
-            self.selfreg_screen.adjudication.copy = None;
-            self.selfreg_screen.adjudication.state.copy_text = None;
-            cx.notify();
-            return true;
-        }
-        if self.selfreg_screen.selfreg_view.start_flyout.is_some()
-            || self.selfreg_screen.selfreg_view.menu.is_some()
-            || self.selfreg_screen.selfreg_view.leave.is_some()
+        if self
+            .selfreg_page()
+            .update(cx, |page, cx| page.dismiss_transient(cx))
         {
-            self.selfreg_screen.selfreg_view.start_flyout = None;
-            self.selfreg_screen.selfreg_view.menu = None;
-            self.selfreg_screen.selfreg_view.leave = None;
-            cx.notify();
             return true;
         }
         if matches!(
@@ -202,38 +185,6 @@ impl AppShell {
 }
 
 impl<Focus, S, W> AppShell<Focus, S, W> {
-    pub(super) fn selfreg_tree_key(&mut self, key: &str) -> bool {
-        if self.selfreg_screen.selfreg.busy {
-            return false;
-        }
-        if key == "escape" && self.selfreg_screen.selfreg.policies.panel.is_some() {
-            self.close_policy_panel();
-            return true;
-        }
-        if self.selfreg_screen.selfreg_view.tab != Tab::Policies
-            || self.side_panel == Some(SidePanel::SelfregForm)
-            || self.selfreg_screen.selfreg.policies.panel.is_some()
-        {
-            return false;
-        }
-        match key {
-            "up" | "down" => self
-                .selfreg_screen
-                .selfreg
-                .policies
-                .move_selection(key == "up"),
-            "enter" => {
-                if let Some(object) = self.selfreg_screen.selfreg.policies.tree_selected.clone() {
-                    self.show_policy_settlement(object);
-                    true
-                } else {
-                    false
-                }
-            }
-            _ => false,
-        }
-    }
-
     /// Page navigation retains clean SelfReg forms so returning restores the editor.
     pub(super) fn leave_side_panel_page(&mut self, page: Page) -> bool {
         let Some(panel) = self.side_panel.filter(|panel| panel.page() != page) else {
@@ -247,29 +198,10 @@ impl<Focus, S, W> AppShell<Focus, S, W> {
                 return self.today_screen.details.take().is_some();
             }
             SidePanel::SelfregForm => {}
-            SidePanel::Adjudication => self.selfreg_screen.close_review_state(),
-            SidePanel::PolicySettle => self.close_policy_panel(),
+            SidePanel::Adjudication | SidePanel::PolicySettle => {}
             SidePanel::SignalSourceCreate => {}
         }
         false
-    }
-
-    pub(super) fn close_unavailable_settlement(&mut self) {
-        if self.side_panel != Some(SidePanel::PolicySettle) {
-            return;
-        }
-        let available = match &self.selfreg_screen.selfreg.policies.panel {
-            Some(super::selfreg::PolicyPanel::Settle(object)) => self
-                .selfreg_screen
-                .selfreg
-                .settlement_policies()
-                .iter()
-                .any(|policy| policy.definition.id == *object),
-            _ => false,
-        };
-        if !available {
-            self.close_policy_panel();
-        }
     }
 
     pub(super) fn show_details_tab(&mut self) {
@@ -288,27 +220,7 @@ impl<Focus, S, W> AppShell<Focus, S, W> {
         }
     }
 
-    pub(super) fn close_policy_panel(&mut self) {
-        self.selfreg_screen.close_policy_panel();
-        if self.side_panel == Some(SidePanel::PolicySettle) {
-            self.side_panel = None;
-        }
-    }
-
-    pub(super) fn show_policy_settlement(
-        &mut self,
-        object: quartz_protocol::selfreg::ProtocolObjectId,
-    ) -> bool {
-        if !self.replace_side_panel(Some(SidePanel::PolicySettle)) {
-            return false;
-        }
-        self.selfreg_screen.close_policy_panel();
-        self.selfreg_screen.selfreg.policies.panel =
-            Some(super::selfreg::PolicyPanel::Settle(object));
-        true
-    }
-
-    /// Replacing a panel runs its cancel path. Today's tabs share their selection and draft.
+    /// Replaces the selection after page-owned cancel checks. Today's tabs share their selection and draft.
     pub(super) fn replace_side_panel(&mut self, next: Option<SidePanel>) -> bool {
         if self.side_panel == next {
             return true;
@@ -333,27 +245,7 @@ impl<Focus, S, W> AppShell<Focus, S, W> {
                 self.today_screen.details = None;
                 self.today_screen.annotation_editor.close_draft();
             }
-            Some(SidePanel::SelfregForm) => {
-                if self.selfreg_screen.selfreg.busy {
-                    return false;
-                }
-                self.selfreg_screen.cancel_chain_form();
-                if self.selfreg_screen.selfreg_view.form.is_some() {
-                    return false;
-                }
-            }
-            Some(SidePanel::Adjudication) => {
-                if self.selfreg_screen.selfreg.busy {
-                    return false;
-                }
-                self.selfreg_screen.close_review_state();
-            }
-            Some(SidePanel::PolicySettle) => {
-                if self.selfreg_screen.selfreg.busy {
-                    return false;
-                }
-                self.selfreg_screen.close_policy_panel();
-            }
+            Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle) => {}
             Some(SidePanel::SignalSourceCreate) | None => {}
         }
         self.side_panel = next;
@@ -393,30 +285,6 @@ mod tests {
     }
 
     #[test]
-    fn replacement_cancels_the_previous_panel() {
-        let mut shell = shell();
-        shell.side_panel = Some(SidePanel::Adjudication);
-        shell.selfreg_screen.adjudication.state.panel =
-            crate::model::selfreg::adjudication::Panel::Loading;
-        assert!(shell.replace_side_panel(Some(SidePanel::SignalSourceCreate)));
-        assert_eq!(shell.side_panel, Some(SidePanel::SignalSourceCreate));
-        assert!(matches!(
-            shell.selfreg_screen.adjudication.state.panel,
-            crate::model::selfreg::adjudication::Panel::Closed
-        ));
-    }
-
-    #[test]
-    fn busy_panel_blocks_close_and_replacement() {
-        let mut shell = shell();
-        shell.side_panel = Some(SidePanel::Adjudication);
-        shell.selfreg_screen.selfreg.busy = true;
-        assert!(!shell.replace_side_panel(None));
-        assert!(!shell.replace_side_panel(Some(SidePanel::Annotation)));
-        assert_eq!(shell.side_panel, Some(SidePanel::Adjudication));
-    }
-
-    #[test]
     fn cached_data_does_not_reserve_a_panel_slot() {
         let mut shell = shell();
         shell.today_screen.annotation_editor.open_create(
@@ -426,8 +294,6 @@ mod tests {
             },
             None,
         );
-        shell.selfreg_screen.adjudication.state.panel =
-            crate::model::selfreg::adjudication::Panel::Loading;
         assert_eq!(shell.side_panel, None);
         assert_eq!(
             shell.annotation_visibility(),
@@ -454,40 +320,5 @@ mod tests {
         assert_eq!(shell.side_panel, Some(SidePanel::Annotation));
         shell.leave_side_panel_page(Page::Week);
         assert_eq!(shell.side_panel, None);
-    }
-    #[test]
-    fn replacing_a_dirty_chain_waits_for_the_existing_discard_confirmation() {
-        use super::super::selfreg::Form;
-        use crate::model::selfreg::chains::{ChainForm, TaskMode};
-        let mut shell = shell();
-        let mut form = ChainForm::new(
-            "00000000-0000-4000-8000-000000000001"
-                .parse()
-                .expect("chain id"),
-            "00000000-0000-4000-8000-000000000002"
-                .parse()
-                .expect("reservation id"),
-        );
-        form.name = "Research".into();
-        form.marker = "At desk".into();
-        form.task = TaskMode::Open;
-        assert!(form.dirty());
-        shell.selfreg_screen.selfreg_view.form = Some(Form::Chain(Box::new(form)));
-        shell.side_panel = Some(SidePanel::SelfregForm);
-        assert!(!shell.replace_side_panel(Some(SidePanel::Adjudication)));
-        assert_eq!(shell.side_panel, Some(SidePanel::SelfregForm));
-        assert_eq!(shell.selfreg_screen.selfreg_view.leave, Some(Page::SelfReg));
-        assert!(shell.selfreg_screen.selfreg_view.form.is_some());
-    }
-    #[test]
-    fn a_removed_settlement_target_releases_the_panel_slot() {
-        let mut shell = shell();
-        let object = "00000000-0000-4000-8000-000000000001"
-            .parse()
-            .expect("policy id");
-        assert!(shell.show_policy_settlement(object));
-        shell.close_unavailable_settlement();
-        assert_eq!(shell.side_panel, None);
-        assert!(shell.selfreg_screen.selfreg.policies.panel.is_none());
     }
 }

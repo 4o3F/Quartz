@@ -6,7 +6,7 @@ mod protection;
 mod render;
 
 use super::{
-    AppShell,
+    SelfRegScreen,
     selfreg::{self, Form, PolicyForm, PolicyPanel, Write},
 };
 use crate::{
@@ -17,17 +17,17 @@ use crate::{
 use gpui_kit::{Context, Window};
 use quartz_protocol as wire;
 
-impl AppShell {
+impl SelfRegScreen {
     pub(super) fn edit_policy(
         &mut self,
         object: Option<&wire::selfreg::ProtocolObjectId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.selfreg_visible() || self.selfreg_screen.selfreg.busy {
+        if !self.selfreg_visible() || self.selfreg.busy {
             return;
         }
-        let Some(form) = self.selfreg_screen.selfreg.policy_form(
+        let Some(form) = self.selfreg.policy_form(
             object,
             if object.is_none() {
                 selfreg::object_uuid()
@@ -37,18 +37,18 @@ impl AppShell {
         ) else {
             return;
         };
-        self.close_policy_panel();
+        self.close_policy_panel(cx);
         self.show_selfreg_form(Form::Policy(form), window, cx);
         self.load_policy_rule_choices(cx);
     }
     pub(super) fn save_policy_form(&mut self, cx: &mut Context<Self>) {
-        let Some(Form::Policy(form)) = &self.selfreg_screen.selfreg_view.form else {
+        let Some(Form::Policy(form)) = &self.selfreg_view.form else {
             return;
         };
         let Some(request_uuid) = selfreg::request_uuid() else {
             return;
         };
-        let effect = self.selfreg_screen.selfreg.save_policy(form, request_uuid);
+        let effect = self.selfreg.save_policy(form, request_uuid);
         self.run_policy_effect(effect, cx);
         cx.notify();
     }
@@ -57,26 +57,23 @@ impl AppShell {
         object: wire::selfreg::ProtocolObjectId,
         cx: &mut Context<Self>,
     ) {
-        if !self.selfreg_write_ready() || self.live.is_none() {
+        if !self.selfreg_write_ready() || self.link.is_none() {
             return;
         }
         if self.side_panel == Some(super::side_panel::SidePanel::PolicySettle) {
-            self.side_panel = None;
+            self.set_panel(None, cx);
         }
-        self.selfreg_screen.selfreg_view.policy_preview = None;
-        self.selfreg_screen.selfreg_view.policy_expiry = None;
-        let effect = self
-            .selfreg_screen
-            .selfreg
-            .begin_policy_preview(object, selfreg::now());
+        self.selfreg_view.policy_preview = None;
+        self.selfreg_view.policy_expiry = None;
+        let effect = self.selfreg.begin_policy_preview(object, selfreg::now());
         self.run_policy_effect(effect, cx);
         cx.notify();
     }
     pub(super) fn evaluate_policies(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg_screen.selfreg.busy || !self.selfreg_visible() || self.live.is_none() {
+        if self.selfreg.busy || !self.selfreg_visible() || self.link.is_none() {
             return;
         }
-        let effect = self.selfreg_screen.selfreg.begin_policy_evaluation();
+        let effect = self.selfreg.begin_policy_evaluation();
         self.run_policy_effect(effect, cx);
         cx.notify();
     }
@@ -86,10 +83,10 @@ impl AppShell {
             Effect::SendWrite(write) => self.run_selfreg_write(Write::Policy(write), cx),
             Effect::Reload { close_panel, error } => {
                 if close_panel {
-                    self.close_policy_panel();
+                    self.close_policy_panel(cx);
                 }
                 self.open_selfreg_page(cx);
-                self.selfreg_screen.selfreg.page_error = error;
+                self.selfreg.page_error = error;
             }
             Effect::PreviewExpiry(expires_at) => {
                 let delay = cx
@@ -98,42 +95,33 @@ impl AppShell {
                         u64::try_from(expires_at.saturating_sub(selfreg::now()).max(0))
                             .unwrap_or(0),
                     ));
-                self.selfreg_screen.selfreg_view.policy_expiry =
-                    Some(cx.spawn(async move |this, cx| {
-                        delay.await;
-                        let _ = this.update(cx, |_, cx| cx.notify());
-                    }));
+                self.selfreg_view.policy_expiry = Some(cx.spawn(async move |this, cx| {
+                    delay.await;
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }));
             }
             Effect::Preview(load) => {
-                let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
+                let Some(link) = self.link.clone() else {
                     return;
                 };
-                self.selfreg_screen.selfreg_view.policy_preview =
-                    Some(cx.spawn(async move |this, cx| {
-                        let result = link.policy_preview_extinguish(load.request.clone()).await;
-                        let _ = this.update(cx, |this, cx| {
-                            if !this
-                                .selfreg_screen
-                                .selfreg
-                                .accept_policy_preview_completion(&load)
-                            {
-                                return;
-                            }
-                            this.selfreg_screen.selfreg_view.policy_preview = None;
-                            if !this.selfreg_visible() {
-                                return;
-                            }
-                            let effect = this
-                                .selfreg_screen
-                                .selfreg
-                                .finish_policy_preview(load, result);
-                            this.run_policy_effect(effect, cx);
-                            cx.notify();
-                        });
-                    }));
+                self.selfreg_view.policy_preview = Some(cx.spawn(async move |this, cx| {
+                    let result = link.policy_preview_extinguish(load.request.clone()).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if !this.selfreg.accept_policy_preview_completion(&load) {
+                            return;
+                        }
+                        this.selfreg_view.policy_preview = None;
+                        if !this.selfreg_visible() {
+                            return;
+                        }
+                        let effect = this.selfreg.finish_policy_preview(load, result);
+                        this.run_policy_effect(effect, cx);
+                        cx.notify();
+                    });
+                }));
             }
             Effect::Evaluate(day) => {
-                let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
+                let Some(link) = self.link.clone() else {
                     return;
                 };
                 cx.spawn(async move |this, cx| {
@@ -164,9 +152,7 @@ impl AppShell {
                     .await;
                     let _ = this.update(cx, |this, cx| {
                         let visible = this.selfreg_visible();
-                        this.selfreg_screen
-                            .selfreg
-                            .finish_policy_evaluation(result, visible);
+                        this.selfreg.finish_policy_evaluation(result, visible);
                         if visible {
                             cx.notify();
                         }
@@ -175,7 +161,7 @@ impl AppShell {
                 .detach();
             }
             Effect::Settle(batch) => {
-                let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
+                let Some(link) = self.link.clone() else {
                     return;
                 };
                 cx.spawn(async move |this, cx| {
@@ -197,7 +183,7 @@ impl AppShell {
                         }
                     }
                     let _ = this.update(cx, |this, cx| {
-                        let effect = this.selfreg_screen.selfreg.finish_policy_settlement(
+                        let effect = this.selfreg.finish_policy_settlement(
                             &batch.instance,
                             version,
                             completed,

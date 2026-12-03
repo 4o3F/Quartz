@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-impl AppShell {
+impl SelfRegScreen {
     pub(super) fn render_policy_node_chevron(
         &self,
         ui: &Widgets<'_>,
@@ -18,12 +18,7 @@ impl AppShell {
         let policy = &row.policy;
         if policy.group.is_some() {
             let id = policy.definition.id.clone();
-            let expanded = self
-                .selfreg_screen
-                .selfreg
-                .policies
-                .group_expanded
-                .contains(&id);
+            let expanded = self.selfreg.policies.group_expanded.contains(&id);
             return ui
                 .icon_button(
                     format!("group-toggle-{id}"),
@@ -41,10 +36,7 @@ impl AppShell {
                     ControlState::Rest,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selfreg_screen
-                        .selfreg
-                        .policies
-                        .toggle_group_expanded(&id);
+                    this.selfreg.policies.toggle_group_expanded(&id);
                     cx.stop_propagation();
                     cx.notify();
                 }))
@@ -58,8 +50,7 @@ impl AppShell {
             .h(px(24.))
             .flex_shrink_0()
             .when(
-                self.selfreg_screen
-                    .selfreg
+                self.selfreg
                     .policies
                     .rows
                     .iter()
@@ -129,9 +120,7 @@ impl AppShell {
             .child(head)
             .child(self.render_policy_stats(ui, policy))
             .child(self.render_group_detail_members(ui, policy, cx));
-        if self.selfreg_screen.selfreg_view.is_policy_preview()
-            || self.selfreg_screen.selfreg.policies.history.is_some()
-        {
+        if self.selfreg_view.is_policy_preview() || self.selfreg.policies.history.is_some() {
             card = card.child(self.render_policy_history(ui, policy));
         }
         card.into_any_element()
@@ -158,9 +147,7 @@ impl AppShell {
                 cx,
             ));
         }
-        if self.selfreg_screen.selfreg.policies.lit_today
-            && group.members.iter().any(|member| member.failed)
-        {
+        if self.selfreg.policies.lit_today && group.members.iter().any(|member| member.failed) {
             section = section.child(
                 div()
                     .ramp(ui, Ramp::Caption)
@@ -206,8 +193,7 @@ impl AppShell {
         if member.failed {
             let group = group.clone();
             let member = member.definition.id.clone();
-            let enabled = !self.selfreg_screen.selfreg.policies.lit_today
-                && !self.selfreg_screen.selfreg.busy;
+            let enabled = !self.selfreg.policies.lit_today && !self.selfreg.busy;
             row = row.child(
                 ui.button_in_state(
                     format!("group-relight-{member}"),

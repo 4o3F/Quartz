@@ -10,7 +10,7 @@ use quartz_protocol::{
 };
 
 use super::{
-    AppShell, OpenDetails, PanelContent, WeekScreen,
+    AppShell, OpenDetails, PanelContent, SelfRegScreen, WeekScreen,
     calendar::CalendarMonth,
     live::LoadPhase,
     live_details::{DetailPhase, LivePanel, PanelHeading},
@@ -589,8 +589,14 @@ impl AppShell {
             | PreviewState::Error(_) => {}
         }
 
-        self.configure_focus_preview(state, window, cx);
-        self.configure_policy_preview(state, window, cx);
+        self.selfreg_page().update(cx, |page, cx| {
+            page.active = self.page == super::Page::SelfReg;
+            page.preview_scroll = self.preview_scroll.clone();
+            page.enabled = self.selfreg_enabled;
+            page.configure_focus_preview(state, window, cx);
+            page.configure_policy_preview(state, window, cx);
+            cx.notify();
+        });
 
         self.settings_screen.update(cx, |page, cx| {
             page.settings_active_group = match settings_section {
@@ -717,7 +723,11 @@ impl AppShell {
                 cx.notify();
             });
         }
-        self.selfreg_screen.selfreg.snapshot = fixture_selfreg_snapshot().ok();
+        self.selfreg_page().update(cx, |page, cx| {
+            page.enabled = self.selfreg_enabled;
+            page.selfreg.snapshot = fixture_selfreg_snapshot().ok();
+            cx.notify();
+        });
     }
 
     fn configure_today_annotations_preview(

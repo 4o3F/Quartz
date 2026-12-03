@@ -5,7 +5,7 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use super::{AppShell, Page};
+use super::{Page, selfreg_screen::SelfRegScreen};
 use crate::model::selfreg::chains::{
     self as chains, Effect, FocusAction, FocusWrite, PageConnection, ReservationMode, TaskMode,
     focus_available, object_id, reservation_activity,
@@ -112,92 +112,31 @@ impl Write {
         }
     }
 }
-impl<F, S, W> AppShell<F, S, W> {
-    pub(super) fn nav_pages(&self) -> impl Iterator<Item = Page> + '_ {
-        Page::NAV_ITEMS
-            .into_iter()
-            .filter(|page| *page != Page::SelfReg || self.selfreg_visible())
-    }
-    pub(super) fn selfreg_visible(&self) -> bool {
-        self.selfreg_enabled == Some(true)
-    }
-
-    pub(super) fn selfreg_write_ready(&self) -> bool {
-        self.selfreg_visible() && self.selfreg_screen.selfreg.write_ready()
-    }
-    fn sync_selfreg_instance(&mut self) -> bool {
-        if !self.selfreg_screen.sync_selfreg_instance() {
-            return false;
-        }
-        if matches!(
-            self.side_panel,
-            Some(
-                super::side_panel::SidePanel::Adjudication
-                    | super::side_panel::SidePanel::PolicySettle
-            )
-        ) {
-            self.side_panel = None;
-        }
-        true
-    }
-    pub(super) fn abandon_ready(&self) -> bool {
-        self.selfreg_visible() && self.selfreg_screen.selfreg.abandon_ready()
-    }
-    pub(super) fn light_write(
-        &self,
-        object: wire::selfreg::ProtocolObjectId,
-        request_uuid: wire::selfreg::SelfregRequestUuid,
-    ) -> Option<Write> {
-        if !self.selfreg_visible() {
-            return None;
-        }
-        self.selfreg_screen
-            .selfreg
-            .light_write(object, request_uuid)
-            .map(Write::Policy)
-    }
-    pub(super) fn extinguish_write(
-        &self,
-        request_uuid: wire::selfreg::SelfregRequestUuid,
-        now: i64,
-    ) -> Option<Write> {
-        if !self.selfreg_visible() {
-            return None;
-        }
-        self.selfreg_screen
-            .selfreg
-            .extinguish_write(request_uuid, now)
-            .map(Write::Policy)
-    }
-}
-impl AppShell {
+impl SelfRegScreen {
     pub(super) fn open_selfreg_page(&mut self, cx: &mut Context<Self>) {
         if !self.selfreg_visible() {
             return;
         }
-        let effect = self
-            .selfreg_screen
-            .selfreg
-            .open_page(if self.live.is_some() {
-                PageConnection::Available
-            } else {
-                PageConnection::Unavailable
-            });
+        let effect = self.selfreg.open_page(if self.link.is_some() {
+            PageConnection::Available
+        } else {
+            PageConnection::Unavailable
+        });
         self.run_focus_effect(effect, cx);
     }
 
-    fn run_focus_effect(&mut self, effect: Effect, cx: &mut Context<Self>) {
+    pub(super) fn run_focus_effect(&mut self, effect: Effect, cx: &mut Context<Self>) {
         match effect {
             Effect::None => {}
-            Effect::RefreshReviewTarget => self.selfreg_screen.finish_review_target(),
+            Effect::RefreshReviewTarget => self.finish_review_target(),
             Effect::SendWrite(write) => self.run_selfreg_write(Write::Focus(write), cx),
             Effect::ReloadPage => {
-                if self.page == Page::SelfReg {
+                if self.active {
                     self.open_selfreg_page(cx);
                 }
             }
             Effect::LoadPage(load) => {
-                let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
+                let Some(link) = self.link.clone() else {
                     return;
                 };
                 cx.spawn(async move |this, cx| {
@@ -208,28 +147,21 @@ impl AppShell {
                             return;
                         }
                         let loaded = result.is_ok();
-                        let Some(effect) =
-                            this.selfreg_screen
-                                .selfreg
-                                .apply_page_loaded(&load, result, now())
+                        let Some(effect) = this.selfreg.apply_page_loaded(&load, result, now())
                         else {
                             return;
                         };
                         this.run_focus_effect(effect, cx);
                         if loaded {
-                            this.close_unavailable_settlement();
+                            this.close_unavailable_settlement(cx);
                         }
-                        let effect = this.selfreg_screen.selfreg.finish_page_load();
+                        let effect = this.selfreg.finish_page_load();
                         this.run_focus_effect(effect, cx);
-                        if this.page == Page::SelfReg
+                        if this.active
                             && this.selfreg_write_ready()
-                            && this.selfreg_screen.selfreg.page_error.is_none()
-                            && let Some(group) = this
-                                .selfreg_screen
-                                .selfreg
-                                .policies
-                                .pending_group_extinguish
-                                .take()
+                            && this.selfreg.page_error.is_none()
+                            && let Some(group) =
+                                this.selfreg.policies.pending_group_extinguish.take()
                         {
                             this.preview_extinguish(group, cx);
                         }
@@ -241,54 +173,11 @@ impl AppShell {
             }
         }
     }
-    pub(super) fn on_selfreg_snapshot(&mut self, cx: &mut Context<Self>) {
-        let instance_changed = self.sync_selfreg_instance();
-        if instance_changed {
-            self.settings_screen
-                .update(cx, |page, cx| page.reset_selfreg_instance(cx));
-        }
-        if !self.selfreg_visible() {
-            self.selfreg_screen.selfreg.disable();
-            self.selfreg_screen.selfreg_view = View::default();
-            self.selfreg_screen.close_review_state();
-            if matches!(
-                self.side_panel,
-                Some(
-                    super::side_panel::SidePanel::SignalSourceCreate
-                        | super::side_panel::SidePanel::SelfregForm
-                        | super::side_panel::SidePanel::Adjudication
-                        | super::side_panel::SidePanel::PolicySettle
-                )
-            ) {
-                self.side_panel = None;
-            }
-            if self.page == Page::SelfReg {
-                self.page = Page::Today;
-            }
-            return;
-        }
-        if instance_changed
-            || (self.page == Page::Settings
-                && self
-                    .selfreg_screen
-                    .selfreg
-                    .snapshot
-                    .as_ref()
-                    .is_some_and(|snapshot| {
-                        snapshot.version > self.settings_screen.read(cx).source_version()
-                    }))
-        {
-            self.load_selfreg_data(cx);
-        }
-        self.selfreg_screen.finish_review_target();
-        let effect = self.selfreg_screen.selfreg.refresh_snapshot(now());
-        self.run_focus_effect(effect, cx);
-    }
     pub(super) fn run_selfreg_write(&mut self, write: Write, cx: &mut Context<Self>) {
         if !self.selfreg_write_ready() {
             return;
         }
-        let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
+        let Some(link) = self.link.clone() else {
             return;
         };
         let chain_commit =
@@ -298,26 +187,22 @@ impl AppShell {
             Write::Focus(_) => None,
         };
         let policy_commit = matches!(&write, Write::Policy(write) if write.is_form_save());
-        let instance = self.selfreg_screen.selfreg.instance.clone();
-        if !self.selfreg_screen.selfreg.begin_write() {
+        let instance = self.selfreg.instance.clone();
+        if !self.selfreg.begin_write() {
             return;
         }
         cx.spawn(async move |this, cx| {
             let result = write.execute(&link).await;
             let _ = this.update(cx, |this, cx| {
-                if !this
-                    .selfreg_screen
-                    .selfreg
-                    .accept_write_completion(&instance)
-                {
+                if !this.selfreg.accept_write_completion(&instance) {
                     return;
                 }
                 if !this.selfreg_visible() {
                     return;
                 }
-                let effect = this.selfreg_screen.selfreg.finish_write(result);
+                let effect = this.selfreg.finish_write(result);
                 if matches!(effect, Effect::ReloadPage) {
-                    if let Some(form) = &mut this.selfreg_screen.selfreg_view.form {
+                    if let Some(form) = &mut this.selfreg_view.form {
                         match form {
                             Form::Chain(form) => {
                                 if created.as_ref() == Some(&form.id) {
@@ -337,20 +222,20 @@ impl AppShell {
                     if (policy_commit || chain_commit)
                         && this.side_panel == Some(super::side_panel::SidePanel::SelfregForm)
                     {
-                        this.side_panel = None;
+                        this.set_panel(None, cx);
                     }
                     if policy_commit {
-                        this.selfreg_screen.selfreg_view.dirty = false;
-                        this.selfreg_screen.selfreg_view.form = None;
-                        this.selfreg_screen.selfreg_view.inputs.clear();
-                        this.selfreg_screen.selfreg_view.marker = None;
+                        this.selfreg_view.dirty = false;
+                        this.selfreg_view.form = None;
+                        this.selfreg_view.inputs.clear();
+                        this.selfreg_view.marker = None;
                     }
                     if chain_commit {
-                        this.selfreg_screen.selfreg_view.form = None;
-                        this.selfreg_screen.selfreg_view.inputs.clear();
-                        this.selfreg_screen.selfreg_view.dirty = false;
+                        this.selfreg_view.form = None;
+                        this.selfreg_view.inputs.clear();
+                        this.selfreg_view.dirty = false;
                     }
-                    this.close_policy_panel();
+                    this.close_policy_panel(cx);
                     this.open_selfreg_page(cx);
                 }
                 cx.notify();
@@ -369,7 +254,7 @@ impl AppShell {
             return;
         }
         if let Some(id) = request_uuid() {
-            let effect = self.selfreg_screen.selfreg.apply_focus(object, action, id);
+            let effect = self.selfreg.apply_focus(object, action, id);
             self.run_focus_effect(effect, cx);
         }
     }
@@ -379,13 +264,13 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selfreg_screen.selfreg.busy || !self.selfreg_visible() {
+        if self.selfreg.busy || !self.selfreg_visible() {
             return;
         }
         let Some(reservation_id) = object_uuid() else {
             return;
         };
-        let Some(form) = self.selfreg_screen.selfreg.chain_form(
+        let Some(form) = self.selfreg.chain_form(
             object,
             reservation_id,
             if object.is_none() {
@@ -407,8 +292,8 @@ impl AppShell {
         if !self.open_side_panel(super::side_panel::SidePanel::SelfregForm, cx) {
             return;
         }
-        self.selfreg_screen.selfreg_view.inputs.clear();
-        self.selfreg_screen.selfreg_view.marker = None;
+        self.selfreg_view.inputs.clear();
+        self.selfreg_view.marker = None;
         {
             let textarea_field = if matches!(form, Form::Chain(_)) {
                 Field::Marker
@@ -421,19 +306,19 @@ impl AppShell {
             });
             cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change)
-                    && let Some(form) = &mut this.selfreg_screen.selfreg_view.form
+                    && let Some(form) = &mut this.selfreg_view.form
                 {
                     form.set_field(textarea_field, input.read(cx).value().to_string());
-                    this.selfreg_screen.selfreg_view.dirty = true;
-                    this.selfreg_screen.selfreg.validation = None;
+                    this.selfreg_view.dirty = true;
+                    this.selfreg.validation = None;
                     cx.notify();
                 }
             })
             .detach();
-            self.selfreg_screen.selfreg_view.marker = Some(input);
+            self.selfreg_view.marker = Some(input);
         }
-        self.selfreg_screen.selfreg.validation = None;
-        self.selfreg_screen.selfreg_view.dirty = false;
+        self.selfreg.validation = None;
+        self.selfreg_view.dirty = false;
         let fields = match &form {
             Form::Chain(_) => vec![
                 Field::Name,
@@ -460,81 +345,73 @@ impl AppShell {
             });
             cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    if let Some(form) = &mut this.selfreg_screen.selfreg_view.form {
+                    if let Some(form) = &mut this.selfreg_view.form {
                         form.set_field(field, input.read(cx).value().to_string());
-                        this.selfreg_screen.selfreg_view.dirty = true;
-                        this.selfreg_screen.selfreg.validation = None;
+                        this.selfreg_view.dirty = true;
+                        this.selfreg.validation = None;
                     }
                     cx.notify();
                 }
             })
             .detach();
-            self.selfreg_screen.selfreg_view.inputs.insert(field, input);
+            self.selfreg_view.inputs.insert(field, input);
         }
-        self.selfreg_screen.selfreg_view.form = Some(form);
+        self.selfreg_view.form = Some(form);
         cx.notify();
     }
     pub(super) fn save_chain_form(&mut self, cx: &mut Context<Self>) {
-        let Some(Form::Chain(form)) = &self.selfreg_screen.selfreg_view.form else {
+        let Some(Form::Chain(form)) = &self.selfreg_view.form else {
             return;
         };
         let Some(uuid) = request_uuid() else {
             return;
         };
-        let effect = self.selfreg_screen.selfreg.save_chain(form, uuid);
+        let effect = self.selfreg.save_chain(form, uuid);
         self.run_focus_effect(effect, cx);
         cx.notify();
     }
     pub(super) fn sync_selfreg_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page != Page::SelfReg || !self.selfreg_visible() {
+        if !self.active || !self.selfreg_visible() {
             return;
         }
-        for state in &self.selfreg_screen.selfreg.chains {
+        for state in &self.selfreg.chains {
             let id = object_id(state).clone();
-            if !self.selfreg_screen.selfreg_view.goals.contains_key(&id) {
+            if !self.selfreg_view.goals.contains_key(&id) {
                 let input = cx.new(|cx| {
                     InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregGoal))
                 });
                 let object = id.clone();
                 cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
-                        this.selfreg_screen
-                            .selfreg
+                        this.selfreg
                             .goal_values
                             .insert(object.clone(), input.read(cx).value().to_string());
                     }
                 })
                 .detach();
-                self.selfreg_screen
-                    .selfreg_view
-                    .goals
-                    .insert(id.clone(), input);
+                self.selfreg_view.goals.insert(id.clone(), input);
             }
             if let wire::selfreg::FocusDefinitionView::Reservation { definition } =
                 &state.definition
                 && definition.per_count_ms.is_some()
-                && !self.selfreg_screen.selfreg_view.counts.contains_key(&id)
+                && !self.selfreg_view.counts.contains_key(&id)
             {
                 let input = cx.new(|cx| {
                     InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregCount))
                 });
                 input.update(cx, |state, cx| state.set_value("1", window, cx));
                 let object = id.clone();
-                self.selfreg_screen
-                    .selfreg
-                    .count_values
-                    .insert(id.clone(), "1".into());
+                self.selfreg.count_values.insert(id.clone(), "1".into());
                 cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
-                        this.selfreg_screen
-                            .selfreg
+                        this.selfreg
                             .count_values
                             .insert(object.clone(), input.read(cx).value().to_string());
                         cx.notify();
                     }
                 })
                 .detach();
-                self.selfreg_screen.selfreg_view.counts.insert(id, input);
+                self.selfreg_view.counts.insert(id, input);
             }
         }
     }

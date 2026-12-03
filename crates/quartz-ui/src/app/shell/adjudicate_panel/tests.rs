@@ -1,10 +1,8 @@
 use super::super::timeline::tests::shell;
-use super::*;
 
 #[test]
 fn narrow_panel_uses_existing_overlay_rules() {
     let mut shell = shell();
-    shell.selfreg_screen.adjudication.state.panel = Panel::Loading;
     assert!(shell.replace_side_panel(Some(super::super::side_panel::SidePanel::Adjudication)));
     assert_eq!(
         shell.side_panel,

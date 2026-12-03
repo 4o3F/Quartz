@@ -2575,7 +2575,7 @@ pub(super) mod tests {
             root_focus: (),
             rules_layers: None,
             week_screen: (),
-            selfreg_screen: super::super::SelfRegScreen::new(),
+            selfreg_layers: None,
         }
     }
     fn down(x: f32) -> gpui_kit::MouseDownEvent {
