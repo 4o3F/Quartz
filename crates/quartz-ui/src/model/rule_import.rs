@@ -5,6 +5,7 @@
 use std::fmt;
 
 use quartz_protocol::{self as wire, ErrorKind, topic::LocalDate};
+use serde::Deserialize;
 use snafu::Snafu;
 
 use crate::{
@@ -18,10 +19,6 @@ use crate::{
 
 /// Reserved prefix for built-in rule sets (`docs/rules/rule-format.md` §1).
 const BUILTIN_KEY_PREFIX: &str = "builtin.";
-/// Section name in `quartz-rules/1` TOML declaring rule-set metadata.
-const SET_SECTION_NAME: &str = "set";
-/// Field name inside `[set]` declaring the rule-set key.
-const SET_KEY_FIELD: &str = "key";
 
 /// Monotonic generation counter for dropping late validation, preview, or import responses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -601,74 +598,26 @@ pub(crate) fn resolve_import_target(text: &str, tree: Option<&RuleTree>) -> Impo
 /// Extracts and validates `[set].key` from pasted `quartz-rules/1` TOML text.
 ///
 /// # Errors
-/// Returns [`ExtractImportKeyError`] when `[set].key` is absent, malformed, duplicated, contains
-/// characters outside the rule-set key vocabulary, or uses the reserved `builtin.` prefix.
+/// Returns [`ExtractImportKeyError`] when the document is malformed or `[set].key` is absent,
+/// duplicated, contains characters outside the rule-set key vocabulary, or uses `builtin.`.
 pub(crate) fn extract_import_key(text: &str) -> Result<String, ExtractImportKeyError> {
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Section {
-        TopLevel,
-        Set,
-        Other,
+    #[derive(Deserialize)]
+    struct Document {
+        set: Option<SetHeader>,
+    }
+
+    #[derive(Deserialize)]
+    struct SetHeader {
+        key: Option<String>,
     }
 
     let source = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut section = Section::TopLevel;
-    let mut quote_state = MultilineQuoteState::None;
-    let mut found_key: Option<String> = None;
-
-    for raw_line in source.lines() {
-        if quote_state != MultilineQuoteState::None {
-            quote_state = advance_multiline_quote(raw_line, quote_state);
-            continue;
-        }
-        let line = raw_line.trim_start();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some(after_double) = line.strip_prefix("[[") {
-            let Some((_, tail)) = after_double.split_once("]]") else {
-                continue;
-            };
-            let tail = tail.trim_start();
-            if tail.is_empty() || tail.starts_with('#') {
-                section = Section::Other;
-            }
-            continue;
-        }
-        if let Some(after_bracket) = line.strip_prefix('[') {
-            let Some((header, tail)) = after_bracket.split_once(']') else {
-                continue;
-            };
-            let tail = tail.trim_start();
-            if tail.is_empty() || tail.starts_with('#') {
-                section = if header.trim() == SET_SECTION_NAME {
-                    Section::Set
-                } else {
-                    Section::Other
-                };
-            }
-            continue;
-        }
-        if let Some((lhs, rhs)) = line.split_once('=') {
-            let matches_set_key = match section {
-                Section::Set => lhs.trim() == SET_KEY_FIELD,
-                Section::TopLevel => is_dotted_set_key(lhs),
-                Section::Other => false,
-            };
-            if matches_set_key {
-                if found_key.is_some() {
-                    return Err(ExtractImportKeyError::InvalidKey);
-                }
-                let parsed = parse_single_line_toml_string(rhs.trim_start())
-                    .ok_or(ExtractImportKeyError::InvalidKey)?;
-                found_key = Some(parsed);
-            } else {
-                quote_state = detect_unclosed_multiline_quote(rhs.trim_start());
-            }
-        }
-    }
-
-    let key = found_key.ok_or(ExtractImportKeyError::MissingKey)?;
+    let document: Document =
+        toml::from_str(source).map_err(|_| ExtractImportKeyError::InvalidKey)?;
+    let key = document
+        .set
+        .and_then(|set| set.key)
+        .ok_or(ExtractImportKeyError::MissingKey)?;
     if key.is_empty()
         || !key.bytes().all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte)
@@ -680,106 +629,6 @@ pub(crate) fn extract_import_key(text: &str) -> Result<String, ExtractImportKeyE
         return Err(ExtractImportKeyError::ReservedBuiltinPrefix);
     }
     Ok(key)
-}
-
-fn is_dotted_set_key(lhs: &str) -> bool {
-    let Some((table, field)) = lhs.split_once('.') else {
-        return false;
-    };
-    table.trim() == SET_SECTION_NAME && field.trim() == SET_KEY_FIELD
-}
-
-fn parse_single_line_toml_string(raw: &str) -> Option<String> {
-    if raw.starts_with("\"\"\"") || raw.starts_with("'''") {
-        return None;
-    }
-    if let Some(rest) = raw.strip_prefix('"') {
-        let mut out = String::new();
-        let mut chars = rest.chars();
-        let mut closed = false;
-        while let Some(ch) = chars.next() {
-            match ch {
-                '"' => {
-                    closed = true;
-                    break;
-                }
-                '\\' => match chars.next()? {
-                    '\\' => out.push('\\'),
-                    '"' => out.push('"'),
-                    'n' => out.push('\n'),
-                    'r' => out.push('\r'),
-                    't' => out.push('\t'),
-                    _ => return None,
-                },
-                other => out.push(other),
-            }
-        }
-        if !closed {
-            return None;
-        }
-        let tail = chars.as_str().trim_start();
-        if tail.is_empty() || tail.starts_with('#') {
-            return Some(out);
-        }
-        return None;
-    }
-    if let Some(rest) = raw.strip_prefix('\'') {
-        let (value, after) = rest.split_once('\'')?;
-        let tail = after.trim_start();
-        if tail.is_empty() || tail.starts_with('#') {
-            return Some(value.to_owned());
-        }
-        return None;
-    }
-    None
-}
-
-fn detect_unclosed_multiline_quote(rhs: &str) -> MultilineQuoteState {
-    if let Some(rest) = rhs.strip_prefix("\"\"\"") {
-        return advance_multiline_quote(rest, MultilineQuoteState::Basic);
-    }
-    if let Some(rest) = rhs.strip_prefix("'''") {
-        return advance_multiline_quote(rest, MultilineQuoteState::Literal);
-    }
-    MultilineQuoteState::None
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum MultilineQuoteState {
-    None,
-    Basic,
-    Literal,
-}
-
-fn advance_multiline_quote(line: &str, state: MultilineQuoteState) -> MultilineQuoteState {
-    match state {
-        MultilineQuoteState::None => MultilineQuoteState::None,
-        MultilineQuoteState::Literal => {
-            if line.contains("'''") {
-                MultilineQuoteState::None
-            } else {
-                MultilineQuoteState::Literal
-            }
-        }
-        MultilineQuoteState::Basic => {
-            let mut chars = line.chars();
-            let mut consecutive_quotes = 0_usize;
-            while let Some(ch) = chars.next() {
-                if ch == '\\' {
-                    consecutive_quotes = 0;
-                    let _ = chars.next();
-                } else if ch == '"' {
-                    consecutive_quotes = consecutive_quotes.saturating_add(1);
-                    if consecutive_quotes == 3 {
-                        return MultilineQuoteState::None;
-                    }
-                } else {
-                    consecutive_quotes = 0;
-                }
-            }
-            MultilineQuoteState::Basic
-        }
-    }
 }
 
 #[cfg(test)]
@@ -885,6 +734,101 @@ mod tests {
         let builtin = "format = \"quartz-rules/1\"\n[set]\nkey = \"builtin.classification\"\n";
         assert_eq!(
             extract_import_key(builtin),
+            Err(ExtractImportKeyError::ReservedBuiltinPrefix)
+        );
+    }
+
+    #[test]
+    fn extracts_key_from_valid_toml_string_and_table_forms() {
+        let cases = [
+            (
+                r#"[set]
+key = "\u0075ser.\U00000065scaped"
+"#,
+                "user.escaped",
+            ),
+            (
+                r#"set = { key = "user.inline", kind = "classification", name = "Rules" }"#,
+                "user.inline",
+            ),
+            (
+                r#"["set"]
+"key" = "user.quoted"
+"#,
+                "user.quoted",
+            ),
+            ("'set'.'key' = 'user.quoted-dotted'", "user.quoted-dotted"),
+            (
+                "[set]\nkey = \"\"\"\nuser.multiline\"\"\"",
+                "user.multiline",
+            ),
+            ("[set]\nkey = '''\nuser.literal'''", "user.literal"),
+            ("\u{feff}[set]\nkey = 'user.bom'", "user.bom"),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(
+                extract_import_key(text),
+                Ok(expected.to_owned()),
+                "{text:?}"
+            );
+
+            let mut import = RuleImport::new();
+            import.open();
+            let RuleImportEffect::ScheduleValidate { generation } =
+                import.set_text(text.to_owned(), None)
+            else {
+                panic!("valid TOML schedules validation: {text:?}");
+            };
+            let RuleImportEffect::Validate { request, .. } = import.trigger_validate(generation)
+            else {
+                panic!("debounce triggers validation: {text:?}");
+            };
+            assert_eq!(request.key, expected);
+            assert_eq!(request.text, text);
+        }
+    }
+
+    #[test]
+    fn ignores_keys_outside_set_header_and_text_inside_multiline_strings() {
+        let text = r#"format = "quartz-rules/1"
+[set]
+kind = "classification"
+description = '''
+[set]
+key = "user.inside-description"
+'''
+[[rule]]
+key = "user.inside-rule"
+"#;
+        assert_eq!(
+            extract_import_key(text),
+            Err(ExtractImportKeyError::MissingKey)
+        );
+        assert_eq!(
+            extract_import_key("[[rule]]\nkey = 'user.inside-rule'"),
+            Err(ExtractImportKeyError::MissingKey)
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_toml_duplicate_keys_and_non_string_keys() {
+        for text in [
+            "[set]\nkey = 'user.first'\nkey = 'user.second'",
+            "[set]\nkey = 123",
+            "[set]\nkey = 'unterminated",
+            "[set]\nkey = 'user.valid'\n[[rule]\nid = 'broken'",
+            "set = 'user.invalid-header'",
+            "[set]\nkey = ''",
+            "[set]\nkey = '\u{4e2d}'",
+        ] {
+            assert_eq!(
+                extract_import_key(text),
+                Err(ExtractImportKeyError::InvalidKey),
+                "{text:?}"
+            );
+        }
+        assert_eq!(
+            extract_import_key("[set]\nkey = \"builtin.\\u0070rivacy\""),
             Err(ExtractImportKeyError::ReservedBuiltinPrefix)
         );
     }

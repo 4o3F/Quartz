@@ -21,6 +21,7 @@ raw-window-handle.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 snafu.workspace = true
+toml.workspace = true
 tracing.workspace = true
 # WinRT observes appearance, transparency and energy saver; Win32 supplies system colors,
 # high contrast and DWM backdrop support (11 sections 2 and 3.2).
@@ -38,6 +39,7 @@ required-features = ["preview"]
 # platform but only used by the Windows views, so other platforms need them for tests alone.
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+serde.workspace = true
 serde_json.workspace = true
 quartz-pipe = { workspace = true, features = ["test-util"] }
 strum.workspace = true
@@ -48,6 +50,7 @@ quartz-i18n.workspace = true
 quartz-protocol.workspace = true
 quartz-types.workspace = true
 snafu.workspace = true
+toml.workspace = true
 tracing.workspace = true
 
 # The workspace lints, plus casts and indexing checks for this crate's float-heavy layout code.
