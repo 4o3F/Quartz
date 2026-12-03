@@ -97,7 +97,6 @@ pub(super) struct PreviewDay {
     pub failure: Option<LoadDataError>,
     pub timeline_overlay: Option<PreviewTimelineOverlay>,
     pub rules_conflict: bool,
-    pub settings_item_failed: bool,
 }
 
 /// The web design supplies independent overview totals and timeline intervals.
@@ -259,7 +258,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.configure_selfreg_preview();
+        self.configure_selfreg_preview(cx);
         self.component_gallery = state == PreviewState::Components;
         self.templates_gallery = state == PreviewState::Templates;
         self.preview_scroll = crate::app::preview::initial_scroll_handle(scroll_y);
@@ -420,147 +419,182 @@ impl AppShell {
                 );
             }
             PreviewState::SettingsSaving | PreviewState::SettingsItemFailed => {
-                self.configure_settings_preview(
-                    wire::settings::ResidentEnabled::Disabled,
-                    first_day_of_week,
-                    wire::settings::AutostartEnabled::Disabled,
-                );
-                let effect = self.settings_screen.settings.change_general(
-                    crate::model::GeneralSettingChange::Autostart(
-                        wire::settings::AutostartEnabled::Enabled,
-                    ),
-                );
-                if state == PreviewState::SettingsItemFailed
-                    && let crate::model::SettingsEffect::SaveSettings { generation, .. } = effect
-                {
-                    self.settings_screen.settings.apply_saved(
-                        generation,
-                        Err(LoadDataError::from(crate::link::RequestCoreError::Call {
-                            source: quartz_pipe::CallCoreError::Protocol {
-                                kind: wire::ErrorKind::Internal,
-                            },
-                        })),
+                self.settings_screen.update(cx, |page, cx| {
+                    page.configure_settings_preview(
+                        wire::settings::ResidentEnabled::Disabled,
+                        first_day_of_week,
+                        wire::settings::AutostartEnabled::Disabled,
                     );
-                }
+                    let effect = page.settings.change_general(
+                        crate::model::GeneralSettingChange::Autostart(
+                            wire::settings::AutostartEnabled::Enabled,
+                        ),
+                    );
+                    if state == PreviewState::SettingsItemFailed
+                        && let crate::model::SettingsEffect::SaveSettings { generation, .. } =
+                            effect
+                    {
+                        page.settings.apply_saved(
+                            generation,
+                            Err(LoadDataError::from(crate::link::RequestCoreError::Call {
+                                source: quartz_pipe::CallCoreError::Protocol {
+                                    kind: wire::ErrorKind::Internal,
+                                },
+                            })),
+                        );
+                    }
+
+                    cx.notify();
+                });
             }
             PreviewState::SettingsShortenConfirm => {
-                self.configure_settings_preview(
-                    wire::settings::ResidentEnabled::Disabled,
-                    first_day_of_week,
-                    wire::settings::AutostartEnabled::Enabled,
-                );
-                let _ = self
-                    .settings_screen
-                    .settings
-                    .select_title_retention(wire::settings::TitleRetention::Days90);
-                settings_section = SettingsPreviewSection::Recording;
+                self.settings_screen.update(cx, |page, cx| {
+                    page.configure_settings_preview(
+                        wire::settings::ResidentEnabled::Disabled,
+                        first_day_of_week,
+                        wire::settings::AutostartEnabled::Enabled,
+                    );
+                    let _ = page
+                        .settings
+                        .select_title_retention(wire::settings::TitleRetention::Days90);
+                    settings_section = SettingsPreviewSection::Recording;
+
+                    cx.notify();
+                });
             }
             PreviewState::SettingsSelfreg
             | PreviewState::SettingsHotkeyRecording
             | PreviewState::SettingsHotkeyFailed
             | PreviewState::SettingsAddSource
             | PreviewState::SettingsSourceSecret => {
-                self.configure_settings_preview(
-                    wire::settings::ResidentEnabled::Disabled,
-                    first_day_of_week,
-                    wire::settings::AutostartEnabled::Enabled,
-                );
-                settings_section = SettingsPreviewSection::Selfreg;
-                if state == PreviewState::SettingsHotkeyRecording {
-                    self.settings_screen.selfreg_settings.capture =
-                        Some(wire::settings::HotkeyAction::Start);
-                }
-                if state == PreviewState::SettingsHotkeyFailed
-                    && let Some(values) = &mut self.settings_screen.selfreg_settings.values
-                    && let Some(binding) = values.hotkeys.immediate
-                {
-                    values
-                        .hotkey_status
-                        .push(wire::settings::HotkeyRegistration {
-                            action: wire::settings::HotkeyAction::Immediate,
-                            binding,
-                            result: wire::settings::HotkeyRegistrationResult::Failed { code: 1409 },
-                        });
-                }
-                if state == PreviewState::SettingsAddSource {
-                    self.open_source_dialog(window, cx);
-                    self.configure_source_draft_preview(window, cx);
-                }
-                if state == PreviewState::SettingsSourceSecret
-                    && let Some(source) = self.settings_screen.selfreg_settings.sources.first()
-                {
-                    self.settings_screen.selfreg_settings.dialog =
-                        crate::model::selfreg::settings::SourceDialog::Secret {
-                            source: source.id.clone(),
-                            secret: wire::selfreg::OneTimeSourceSecret(
-                                "qz_sk_2_7f3a9c1e5b8d4f20a6e1c9b3d7f5a2e8".into(),
-                            ),
-                        };
-                }
+                self.settings_screen.update(cx, |page, cx| {
+                    page.configure_settings_preview(
+                        wire::settings::ResidentEnabled::Disabled,
+                        first_day_of_week,
+                        wire::settings::AutostartEnabled::Enabled,
+                    );
+                    settings_section = SettingsPreviewSection::Selfreg;
+                    if state == PreviewState::SettingsHotkeyRecording {
+                        page.selfreg_settings.capture = Some(wire::settings::HotkeyAction::Start);
+                    }
+                    if state == PreviewState::SettingsHotkeyFailed
+                        && let Some(values) = &mut page.selfreg_settings.values
+                        && let Some(binding) = values.hotkeys.immediate
+                    {
+                        values
+                            .hotkey_status
+                            .push(wire::settings::HotkeyRegistration {
+                                action: wire::settings::HotkeyAction::Immediate,
+                                binding,
+                                result: wire::settings::HotkeyRegistrationResult::Failed {
+                                    code: 1409,
+                                },
+                            });
+                    }
+                    if state == PreviewState::SettingsAddSource {
+                        page.open_source_dialog(window, cx);
+                        page.configure_source_draft_preview(window, cx);
+                    }
+                    if state == PreviewState::SettingsSourceSecret
+                        && let Some(source) = page.selfreg_settings.sources.first()
+                    {
+                        page.selfreg_settings.dialog =
+                            crate::model::selfreg::settings::SourceDialog::Secret {
+                                source: source.id.clone(),
+                                secret: wire::selfreg::OneTimeSourceSecret(
+                                    "qz_sk_2_7f3a9c1e5b8d4f20a6e1c9b3d7f5a2e8".into(),
+                                ),
+                            };
+                    }
+
+                    cx.notify();
+                });
             }
             PreviewState::SettingsLoadFailed => {
-                self.settings_screen.settings = fixture_settings_load_failed();
+                self.settings_screen.update(cx, |page, cx| {
+                    page.settings = fixture_settings_load_failed();
+
+                    cx.notify();
+                });
             }
             PreviewState::Settings => {
-                self.configure_settings_preview(
-                    wire::settings::ResidentEnabled::Disabled,
-                    first_day_of_week,
-                    wire::settings::AutostartEnabled::Enabled,
-                );
+                self.settings_screen.update(cx, |page, cx| {
+                    page.configure_settings_preview(
+                        wire::settings::ResidentEnabled::Disabled,
+                        first_day_of_week,
+                        wire::settings::AutostartEnabled::Enabled,
+                    );
+
+                    cx.notify();
+                });
             }
             PreviewState::SettingsResidentOff => {
-                self.configure_settings_preview(
-                    wire::settings::ResidentEnabled::Disabled,
-                    first_day_of_week,
-                    wire::settings::AutostartEnabled::Enabled,
-                );
+                self.settings_screen.update(cx, |page, cx| {
+                    page.configure_settings_preview(
+                        wire::settings::ResidentEnabled::Disabled,
+                        first_day_of_week,
+                        wire::settings::AutostartEnabled::Enabled,
+                    );
+
+                    cx.notify();
+                });
             }
             PreviewState::SettingsData => {
-                self.configure_settings_preview(
-                    wire::settings::ResidentEnabled::Disabled,
-                    first_day_of_week,
-                    wire::settings::AutostartEnabled::Enabled,
-                );
-                self.settings_screen
-                    .settings
-                    .set_delete_start(jiff::civil::date(2026, 11, 10), today);
-                self.settings_screen
-                    .settings
-                    .set_delete_end(jiff::civil::date(2026, 11, 14), today);
-                settings_section = SettingsPreviewSection::Data;
+                self.settings_screen.update(cx, |page, cx| {
+                    page.configure_settings_preview(
+                        wire::settings::ResidentEnabled::Disabled,
+                        first_day_of_week,
+                        wire::settings::AutostartEnabled::Enabled,
+                    );
+                    page.settings
+                        .set_delete_start(jiff::civil::date(2026, 11, 10), today);
+                    page.settings
+                        .set_delete_end(jiff::civil::date(2026, 11, 14), today);
+                    settings_section = SettingsPreviewSection::Data;
+
+                    cx.notify();
+                });
             }
             PreviewState::SettingsDeleteConfirm => {
-                self.configure_settings_preview(
-                    wire::settings::ResidentEnabled::Disabled,
-                    first_day_of_week,
-                    wire::settings::AutostartEnabled::Enabled,
-                );
-                let delete_start = jiff::civil::date(2026, 11, 10);
-                let delete_end = jiff::civil::date(2026, 11, 14);
-                self.settings_screen
-                    .settings
-                    .set_delete_start(delete_start, today);
-                self.settings_screen
-                    .settings
-                    .set_delete_end(delete_end, today);
-                self.settings_screen.settings.request_delete_range(today);
-                settings_section = SettingsPreviewSection::Data;
+                self.settings_screen.update(cx, |page, cx| {
+                    page.configure_settings_preview(
+                        wire::settings::ResidentEnabled::Disabled,
+                        first_day_of_week,
+                        wire::settings::AutostartEnabled::Enabled,
+                    );
+                    let delete_start = jiff::civil::date(2026, 11, 10);
+                    let delete_end = jiff::civil::date(2026, 11, 14);
+                    page.settings.set_delete_start(delete_start, today);
+                    page.settings.set_delete_end(delete_end, today);
+                    page.settings.request_delete_range(today);
+                    settings_section = SettingsPreviewSection::Data;
+
+                    cx.notify();
+                });
             }
             PreviewState::SettingsBrowser => {
-                self.configure_settings_preview(
-                    wire::settings::ResidentEnabled::Disabled,
-                    first_day_of_week,
-                    wire::settings::AutostartEnabled::Enabled,
-                );
-                settings_section = SettingsPreviewSection::Browser;
+                self.settings_screen.update(cx, |page, cx| {
+                    page.configure_settings_preview(
+                        wire::settings::ResidentEnabled::Disabled,
+                        first_day_of_week,
+                        wire::settings::AutostartEnabled::Enabled,
+                    );
+                    settings_section = SettingsPreviewSection::Browser;
+
+                    cx.notify();
+                });
             }
             PreviewState::SettingsAbout => {
-                self.configure_settings_preview(
-                    wire::settings::ResidentEnabled::Disabled,
-                    first_day_of_week,
-                    wire::settings::AutostartEnabled::Enabled,
-                );
-                settings_section = SettingsPreviewSection::About;
+                self.settings_screen.update(cx, |page, cx| {
+                    page.configure_settings_preview(
+                        wire::settings::ResidentEnabled::Disabled,
+                        first_day_of_week,
+                        wire::settings::AutostartEnabled::Enabled,
+                    );
+                    settings_section = SettingsPreviewSection::About;
+
+                    cx.notify();
+                });
             }
             PreviewState::Selfreg(_)
             | PreviewState::Policy(_)
@@ -579,21 +613,26 @@ impl AppShell {
         self.configure_focus_preview(state, window, cx);
         self.configure_policy_preview(state, window, cx);
 
-        self.settings_screen.settings_active_group = match settings_section {
-            SettingsPreviewSection::All => 0,
-            SettingsPreviewSection::Recording => 1,
-            SettingsPreviewSection::Selfreg => 2,
-            SettingsPreviewSection::Data => 3,
-            SettingsPreviewSection::Browser => 4,
-            SettingsPreviewSection::About => 5,
-        };
-        self.settings_screen.settings_scroll_target = match settings_section {
-            SettingsPreviewSection::All | SettingsPreviewSection::Recording => None,
-            _ => Some(self.settings_screen.settings_active_group),
-        };
+        self.settings_screen.update(cx, |page, cx| {
+            page.settings_active_group = match settings_section {
+                SettingsPreviewSection::All => 0,
+                SettingsPreviewSection::Recording => 1,
+                SettingsPreviewSection::Selfreg => 2,
+                SettingsPreviewSection::Data => 3,
+                SettingsPreviewSection::Browser => 4,
+                SettingsPreviewSection::About => 5,
+            };
+            page.settings_scroll_target = match settings_section {
+                SettingsPreviewSection::All | SettingsPreviewSection::Recording => None,
+                _ => Some(page.settings_active_group),
+            };
+            page.preview = true;
+            page.preview_item_failed = state == PreviewState::SettingsItemFailed;
+            page.preview_scroll = self.preview_scroll.clone();
+            cx.notify();
+        });
         self.preview = Some(PreviewDay {
             rules_conflict: state == PreviewState::RulesConflict,
-            settings_item_failed: state == PreviewState::SettingsItemFailed,
             overview: today_overview(&self.today_screen.day),
             snapshot: StateSnapshot {
                 ui_resident: wire::settings::ResidentEnabled::Disabled,
@@ -1011,86 +1050,15 @@ impl AppShell {
         );
     }
 
-    fn configure_selfreg_preview(&mut self) {
+    fn configure_selfreg_preview(&mut self, cx: &mut Context<Self>) {
         if let Some(settings) = fixture_selfreg_settings(self.formatter) {
-            self.settings_screen.selfreg_settings = settings;
+            self.selfreg_enabled = Some(settings.enabled());
+            self.settings_screen.update(cx, |page, cx| {
+                page.selfreg_settings = settings;
+                cx.notify();
+            });
         }
         self.selfreg_screen.selfreg.snapshot = fixture_selfreg_snapshot().ok();
-    }
-
-    fn configure_settings_preview(
-        &mut self,
-        resident: wire::settings::ResidentEnabled,
-        first_day_of_week: wire::state::Weekday,
-        autostart: wire::settings::AutostartEnabled,
-    ) {
-        let crate::model::SettingsEffect::LoadSettings { generation } =
-            self.settings_screen.settings.open()
-        else {
-            unreachable!("opening SettingsPage emits LoadSettings");
-        };
-        let ui_language = if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
-            wire::state::UiLanguage::SimplifiedChinese
-        } else {
-            wire::state::UiLanguage::English
-        };
-        let ui = wire::settings::UiSettings {
-            resident: wire::settings::ResidentSettings { enabled: resident },
-            prewarm: wire::settings::PrewarmSettings {
-                enabled: wire::settings::PrewarmEnabled::Enabled,
-                on_battery: wire::settings::PrewarmOnBattery::Blocked,
-            },
-            language: wire::settings::UiLanguageSetting::Auto,
-            hour_cycle: wire::settings::HourCycleSetting::H24,
-            first_day_of_week: wire::settings::FirstDayOfWeekSetting::Monday,
-        };
-        let system = wire::settings::EffectiveUiSettings {
-            resident: wire::settings::ResidentSettings::default(),
-            prewarm: wire::settings::PrewarmSettings::default(),
-            ui_language,
-            locale: Some(LocaleSettings {
-                hour_cycle: wire::state::HourCycle::H24,
-                first_day_of_week,
-            }),
-        };
-        self.settings_screen.settings.apply_loaded(
-            generation,
-            Ok(wire::settings::SettingsResponse {
-                selfreg: None,
-                ui,
-                effective: ui.resolve(system),
-                autostart,
-                title_retention: wire::settings::TitleRetention::Forever,
-            }),
-        );
-        let crate::model::SettingsEffect::LoadDataInfo {
-            generation: data_gen,
-        } = self.settings_screen.settings.load_data_info()
-        else {
-            unreachable!("load_data_info emits LoadDataInfo");
-        };
-        self.settings_screen
-            .settings
-            .apply_data_info_loaded(data_gen, Ok(fixture_data_info_response()));
-        let crate::model::SettingsEffect::LoadCoreStatus {
-            generation: status_gen,
-        } = self.settings_screen.settings.load_core_status()
-        else {
-            unreachable!("load_core_status emits LoadCoreStatus");
-        };
-        self.settings_screen
-            .settings
-            .apply_core_status_loaded(status_gen, Ok(fixture_core_status_response()));
-        let crate::model::SettingsEffect::LoadBrowserHosts {
-            generation: browser_gen,
-        } = self.settings_screen.settings.load_browser_hosts()
-        else {
-            unreachable!("load_browser_hosts emits LoadBrowserHosts");
-        };
-        self.settings_screen
-            .settings
-            .apply_browser_hosts_loaded(browser_gen, Ok(fixture_browser_hosts_response()));
-        self.settings_screen.settings_selects.mark_dirty();
     }
 
     fn configure_today_annotations_preview(&mut self, open_create_error: bool) {
@@ -2364,6 +2332,78 @@ fn fixture_week_range_response(
         buckets,
         versions: wire::query::QueryVersions("preview-week-v1".to_owned()),
         truncated: false,
+    }
+}
+
+impl super::settings_screen::SettingsScreen {
+    pub(super) fn configure_settings_preview(
+        &mut self,
+        resident: wire::settings::ResidentEnabled,
+        first_day_of_week: wire::state::Weekday,
+        autostart: wire::settings::AutostartEnabled,
+    ) {
+        let crate::model::SettingsEffect::LoadSettings { generation } = self.settings.open() else {
+            unreachable!("opening SettingsPage emits LoadSettings");
+        };
+        let ui_language = if self.formatter.language() == quartz_i18n::Language::SimplifiedChinese {
+            wire::state::UiLanguage::SimplifiedChinese
+        } else {
+            wire::state::UiLanguage::English
+        };
+        let ui = wire::settings::UiSettings {
+            resident: wire::settings::ResidentSettings { enabled: resident },
+            prewarm: wire::settings::PrewarmSettings {
+                enabled: wire::settings::PrewarmEnabled::Enabled,
+                on_battery: wire::settings::PrewarmOnBattery::Blocked,
+            },
+            language: wire::settings::UiLanguageSetting::Auto,
+            hour_cycle: wire::settings::HourCycleSetting::H24,
+            first_day_of_week: wire::settings::FirstDayOfWeekSetting::Monday,
+        };
+        let system = wire::settings::EffectiveUiSettings {
+            resident: wire::settings::ResidentSettings::default(),
+            prewarm: wire::settings::PrewarmSettings::default(),
+            ui_language,
+            locale: Some(LocaleSettings {
+                hour_cycle: wire::state::HourCycle::H24,
+                first_day_of_week,
+            }),
+        };
+        self.settings.apply_loaded(
+            generation,
+            Ok(wire::settings::SettingsResponse {
+                selfreg: None,
+                ui,
+                effective: ui.resolve(system),
+                autostart,
+                title_retention: wire::settings::TitleRetention::Forever,
+            }),
+        );
+        let crate::model::SettingsEffect::LoadDataInfo {
+            generation: data_gen,
+        } = self.settings.load_data_info()
+        else {
+            unreachable!("load_data_info emits LoadDataInfo");
+        };
+        self.settings
+            .apply_data_info_loaded(data_gen, Ok(fixture_data_info_response()));
+        let crate::model::SettingsEffect::LoadCoreStatus {
+            generation: status_gen,
+        } = self.settings.load_core_status()
+        else {
+            unreachable!("load_core_status emits LoadCoreStatus");
+        };
+        self.settings
+            .apply_core_status_loaded(status_gen, Ok(fixture_core_status_response()));
+        let crate::model::SettingsEffect::LoadBrowserHosts {
+            generation: browser_gen,
+        } = self.settings.load_browser_hosts()
+        else {
+            unreachable!("load_browser_hosts emits LoadBrowserHosts");
+        };
+        self.settings
+            .apply_browser_hosts_loaded(browser_gen, Ok(fixture_browser_hosts_response()));
+        self.settings_selects.mark_dirty();
     }
 }
 

@@ -361,7 +361,7 @@ impl LaunchWindow {
     }
     fn prepare_hide(&mut self, cx: &mut Context<Self>) {
         if let Some(shell) = &self.shell {
-            shell.update(cx, |shell, _| shell.prepare_hide());
+            shell.update(cx, |shell, cx| shell.prepare_hide(cx));
         }
     }
     fn reopen(

@@ -23,6 +23,7 @@ mod rules_screen;
 mod selfreg;
 mod selfreg_screen;
 mod settings;
+mod settings_host;
 mod settings_screen;
 mod side_panel;
 mod stat_grid;
@@ -290,7 +291,7 @@ impl OpenDetails {
 
 /// Root view of the main window; headless controller tests supply unit focus handles.
 #[derive(Debug)]
-pub(crate) struct AppShell<Focus = FocusHandle> {
+pub(crate) struct AppShell<Focus = FocusHandle, Settings = Entity<SettingsScreen>> {
     app_icons: app_icons::AppIcons,
     live: Option<live::LivePage>,
     #[cfg(feature = "preview")]
@@ -307,7 +308,9 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     /// The navigation the user chose; the layout may show the rail instead (07 section 2).
     nav: NavLayout,
     text_scale: LiveTextScale,
-    settings_screen: SettingsScreen,
+    settings_screen: Settings,
+    settings_layers: Option<settings_host::SettingsLayers>,
+    selfreg_enabled: Option<bool>,
     side_panel: Option<side_panel::SidePanel>,
     /// The placement the previous frame used, to notice when the panel starts to float.
     placement: PanelPlacement,
@@ -351,6 +354,18 @@ impl AppShell {
             .details
             .as_ref()
             .map(|_| side_panel::SidePanel::Details);
+        let (settings_screen, settings_layers) = Self::new_settings(
+            settings_screen::SettingsContext {
+                formatter: init.formatter,
+                tokens: init.tokens.clone(),
+                text_scale: init.text_scale.current(),
+                today: today_screen.day.date(),
+                first_weekday: None,
+                hour_cycle: None,
+                mode: cx.theme().mode,
+            },
+            cx,
+        );
         Self {
             app_icons: Default::default(),
             live: None,
@@ -367,7 +382,9 @@ impl AppShell {
             page: init.page,
             nav: NavLayout::Expanded,
             text_scale: init.text_scale,
-            settings_screen: SettingsScreen::new(),
+            settings_screen,
+            settings_layers: Some(settings_layers),
+            selfreg_enabled: None,
             side_panel,
             placement: PanelPlacement::Closed,
             panel_focus: cx.focus_handle(),
@@ -439,8 +456,7 @@ impl AppShell {
     }
 
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        if self.page == Page::Settings && !self.settings_screen.selfreg_settings.can_close_dialog()
-        {
+        if self.page == Page::Settings && !self.settings_screen.read(cx).can_leave() {
             return;
         }
         if self.page == Page::SelfReg && self.selfreg_screen.selfreg.busy {
@@ -489,22 +505,22 @@ impl AppShell {
                 }
                 self.rules_screen.close_rule_import_silently();
             }
+            if self.page == Page::Settings {
+                self.close_settings_source(cx);
+            }
             if self.leave_side_panel_page(page) {
                 self.send_detail_intent(None, cx);
             }
             if self.page == Page::SelfReg {
                 self.close_policy_panel();
             }
-            if self.page == Page::Settings {
-                self.close_source_dialog(cx);
-            }
             self.page = page;
             self.today_screen.hover = None;
             self.today_screen.pan = None;
             self.today_screen.range_select = None;
             self.today_screen.segment_menu = None;
-            self.settings_screen.settings_calendar = None;
-            self.settings_screen.settings_index_open = false;
+            self.settings_screen
+                .update(cx, |page, cx| page.reset_navigation(cx));
 
             if page == Page::Rules {
                 self.open_rules_page(cx);
@@ -525,7 +541,8 @@ impl AppShell {
                 }
             }
             if page == Page::Settings {
-                self.open_settings_page(cx);
+                self.settings_screen
+                    .update(cx, |page, cx| page.open_settings_page(cx));
             }
             cx.notify();
         }
@@ -561,7 +578,6 @@ impl Render for AppShell {
         self.sync_unclassified_search_input_if_needed(window, cx);
         self.sync_annotation_inputs_if_needed(window, cx);
         self.sync_selection_inputs(window, cx);
-        self.sync_settings_selects_if_needed(window, cx);
         self.sync_adjudication(window, cx);
         self.sync_selfreg_inputs(window, cx);
         let (font_family, mode) = {
@@ -610,14 +626,13 @@ impl Render for AppShell {
                 &ui.metrics.shell_sizes(),
             ),
         };
+        self.sync_settings_context(layout, frame.arrangement, cx);
         let page = match self.page {
             Page::Today => self.render_today(&ui, &frame, cx).into_any_element(),
             Page::Week => self.render_week(&ui, &frame, cx).into_any_element(),
             Page::Rules => self.render_rules(&ui, &frame, cx).into_any_element(),
             Page::SelfReg => self.render_selfreg(&ui, &frame, cx).into_any_element(),
-            Page::Settings => self
-                .render_settings(&ui, frame.arrangement, window, cx)
-                .into_any_element(),
+            Page::Settings => self.settings_screen.clone().into_any_element(),
         };
         let measure = TextMeasure::new(window, ui, font_family.clone());
         let suppress_tooltip = self.today_screen.segment_menu.is_some()
@@ -636,7 +651,6 @@ impl Render for AppShell {
             .then(|| self.render_segment_context_menu(&ui, cx))
             .flatten();
         use side_panel::SidePanel;
-        let source_panel = self.side_panel == Some(SidePanel::SignalSourceCreate);
         let panel = match self.side_panel {
             Some(SidePanel::CategoryEditor) => {
                 self.rules_screen.rules.category_editor().map(|draft| {
@@ -683,9 +697,10 @@ impl Render for AppShell {
                             .into_any_element(),
                     })
             }
-            Some(SidePanel::SignalSourceCreate) => {
-                self.render_source_dialog(&ui, layout.panel, window, cx)
-            }
+            Some(SidePanel::SignalSourceCreate) => self
+                .settings_layers
+                .as_ref()
+                .map(|layers| layers.panel.clone().into_any_element()),
             None => None,
         };
         let (beside, overlay) = match layout.panel {
@@ -700,15 +715,15 @@ impl Render for AppShell {
             .size_full()
             .track_focus(&self.root_focus)
             .on_any_mouse_down(cx.listener(|this, _, _, cx| {
-                if this.settings_screen.settings_index_open {
-                    this.settings_screen.settings_index_open = false;
-                    cx.notify();
-                }
+                this.settings_screen
+                    .update(cx, |page, cx| page.dismiss_index(cx));
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && this.settings_screen.settings_index_open {
-                    this.settings_screen.settings_index_open = false;
-                    cx.notify();
+                if this.page == Page::Settings
+                    && this
+                        .settings_screen
+                        .update(cx, |page, cx| page.handle_index_key(event, cx))
+                {
                     cx.stop_propagation();
                     return;
                 }
@@ -736,25 +751,15 @@ impl Render for AppShell {
                     cx.stop_propagation();
                     return;
                 }
-                if this.handle_selfreg_key(event, window, cx) {
+                if this.page == Page::Settings
+                    && this
+                        .settings_screen
+                        .update(cx, |page, cx| page.handle_key(event, cx))
+                {
                     cx.stop_propagation();
                     return;
                 }
                 if event.keystroke.key == "escape" {
-                    if this.page == Page::Settings
-                        && (!matches!(
-                            this.settings_screen.settings.retention_confirm(),
-                            crate::model::RetentionConfirm::None
-                        ) || !matches!(
-                            this.settings_screen.settings.delete_confirm(),
-                            crate::model::DeleteRangeConfirm::None
-                        ))
-                    {
-                        this.cancel_title_retention(cx);
-                        this.cancel_delete_range(cx);
-                        cx.stop_propagation();
-                        return;
-                    }
                     if this.dismiss_timeline_transient(cx) {
                         cx.stop_propagation();
                         return;
@@ -764,8 +769,11 @@ impl Render for AppShell {
                         cx.stop_propagation();
                         return;
                     }
-                    if this.settings_screen.settings_calendar.take().is_some() {
-                        cx.notify();
+                    if this.page == Page::Settings
+                        && this
+                            .settings_screen
+                            .update(cx, |page, cx| page.dismiss_open_calendar(cx))
+                    {
                         cx.stop_propagation();
                         return;
                     }
@@ -826,15 +834,13 @@ impl Render for AppShell {
             .children(self.render_today_menu(&ui, cx).map(deferred))
             .children(self.render_rules_menu(&ui, cx).map(deferred))
             .children(self.render_delete_related_dialog(&ui, cx).map(deferred))
-            .children(self.render_settings_dialog(&ui, cx).map(deferred))
+            .children(
+                self.settings_layers
+                    .as_ref()
+                    .map(|layers| deferred(layers.dialogs.clone())),
+            )
             .children(self.render_focus_dialog(&ui, cx).map(deferred))
             .children(self.render_policy_dialog(&ui, cx).map(deferred))
-            .children(
-                (!source_panel)
-                    .then(|| self.render_source_dialog(&ui, layout.panel, window, cx))
-                    .flatten()
-                    .map(deferred),
-            )
     }
 }
 

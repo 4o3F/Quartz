@@ -151,56 +151,31 @@ impl AppShell {
 
     fn move_calendar_target(
         &mut self,
-        target: CalendarTarget,
+        _: CalendarTarget,
         direction: MonthDirection,
         cx: &mut Context<Self>,
     ) {
-        match target {
-            CalendarTarget::TodayDate => {
-                let Some(month) = self.today_screen.calendar else {
-                    return;
-                };
-                let Some(today) = self.day_snapshot().map(|snapshot| snapshot.logical_date) else {
-                    return;
-                };
-                if let Some(next) = month.step(direction, today) {
-                    self.today_screen.calendar = Some(next);
-                    cx.notify();
-                }
-            }
-            CalendarTarget::SettingsDeleteStart | CalendarTarget::SettingsDeleteEnd => {
-                self.move_settings_calendar(direction, cx);
-            }
+        let Some(month) = self.today_screen.calendar else {
+            return;
+        };
+        let Some(today) = self.day_snapshot().map(|snapshot| snapshot.logical_date) else {
+            return;
+        };
+        if let Some(next) = month.step(direction, today) {
+            self.today_screen.calendar = Some(next);
+            cx.notify();
         }
     }
 
-    fn select_calendar_date(&mut self, target: CalendarTarget, date: Date, cx: &mut Context<Self>) {
-        match target {
-            CalendarTarget::TodayDate => {
-                self.select_date(date, cx);
-                self.today_screen.calendar = None;
-                cx.notify();
-            }
-            CalendarTarget::SettingsDeleteStart => {
-                self.select_settings_delete_date(super::settings::DeleteDateField::Start, date, cx);
-            }
-            CalendarTarget::SettingsDeleteEnd => {
-                self.select_settings_delete_date(super::settings::DeleteDateField::End, date, cx);
-            }
-        }
+    fn select_calendar_date(&mut self, _: CalendarTarget, date: Date, cx: &mut Context<Self>) {
+        self.select_date(date, cx);
+        self.today_screen.calendar = None;
+        cx.notify();
     }
 
-    fn dismiss_calendar(&mut self, target: CalendarTarget, cx: &mut Context<Self>) {
-        match target {
-            CalendarTarget::TodayDate => {
-                self.today_screen.calendar = None;
-                cx.notify();
-            }
-            CalendarTarget::SettingsDeleteStart | CalendarTarget::SettingsDeleteEnd => {
-                self.settings_screen.settings_calendar = None;
-                cx.notify();
-            }
-        }
+    fn dismiss_calendar(&mut self, _: CalendarTarget, cx: &mut Context<Self>) {
+        self.today_screen.calendar = None;
+        cx.notify();
     }
 
     pub(super) fn render_calendar(
@@ -213,7 +188,8 @@ impl AppShell {
         let locale = snapshot.locale?;
         let first_weekday = crate::model::weekday_from_protocol(locale.first_day_of_week);
         let today = snapshot.logical_date;
-        Some(self.render_calendar_popover(
+        Some(render_calendar_popover(
+            self.formatter,
             ui,
             CalendarPopover {
                 month,
@@ -225,171 +201,175 @@ impl AppShell {
                 target: CalendarTarget::TodayDate,
             },
             cx,
+            CalendarActions {
+                move_month: Self::move_calendar_target,
+                select: Self::select_calendar_date,
+                dismiss: Self::dismiss_calendar,
+            },
         ))
     }
+}
+#[derive(Debug)]
+pub(super) struct CalendarActions<V: 'static> {
+    pub(super) move_month: fn(&mut V, CalendarTarget, MonthDirection, &mut Context<V>),
+    pub(super) select: fn(&mut V, CalendarTarget, Date, &mut Context<V>),
+    pub(super) dismiss: fn(&mut V, CalendarTarget, &mut Context<V>),
+}
 
-    pub(super) fn render_calendar_popover(
-        &self,
-        ui: &Widgets<'_>,
-        popover: CalendarPopover,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let month = popover.month;
-        let first = popover.first_weekday;
-        let target = popover.target;
-        let next = if month.first >= popover.max_selectable.first_of_month() {
-            ui.disabled_button(
-                target.next_id(),
-                Density::Compact,
-                ButtonContent::Icon(IconName::ChevronRight),
-            )
-        } else {
+pub(super) fn render_calendar_popover<V: 'static>(
+    formatter: crate::format::Formatter,
+    ui: &Widgets<'_>,
+    popover: CalendarPopover,
+    cx: &Context<V>,
+    actions: CalendarActions<V>,
+) -> AnyElement {
+    let month = popover.month;
+    let first = popover.first_weekday;
+    let target = popover.target;
+    let next = if month.first >= popover.max_selectable.first_of_month() {
+        ui.disabled_button(
+            target.next_id(),
+            Density::Compact,
+            ButtonContent::Icon(IconName::ChevronRight),
+        )
+    } else {
+        ui.button(
+            target.next_id(),
+            Density::Compact,
+            ButtonContent::Icon(IconName::ChevronRight),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            (actions.move_month)(this, target, MonthDirection::Next, cx);
+        }))
+    };
+    let month_text = formatter.text_with(
+        Msg::CalendarMonth,
+        &[
+            Arg::Month.with(&formatter.text(Msg::month(month.first.month()).expect("month label"))),
+            Arg::Value.with(&month.first.year().to_string()),
+        ],
+    );
+    let header = div()
+        .h(px(HEADER_HEIGHT))
+        .flex()
+        .items_center()
+        .gap(ui.metrics.space.xs)
+        .px(ui.metrics.space.m)
+        .border_b_1()
+        .border_color(ui.palette.stroke_divider)
+        .child(
+            div()
+                .flex_1()
+                .ramp(ui, Ramp::BodyStrong)
+                .min_w(px(0.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(month_text),
+        )
+        .child(
             ui.button(
-                target.next_id(),
+                target.prev_id(),
                 Density::Compact,
-                ButtonContent::Icon(IconName::ChevronRight),
+                ButtonContent::Icon(IconName::ChevronLeft),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.move_calendar_target(target, MonthDirection::Next, cx);
-            }))
-        };
-        let month_text = self.formatter.text_with(
-            Msg::CalendarMonth,
-            &[
-                Arg::Month.with(
-                    &self
-                        .formatter
-                        .text(Msg::month(month.first.month()).expect("month label")),
-                ),
-                Arg::Value.with(&month.first.year().to_string()),
-            ],
-        );
-        let header = div()
-            .h(px(HEADER_HEIGHT))
-            .flex()
-            .items_center()
-            .gap(ui.metrics.space.xs)
-            .px(ui.metrics.space.m)
-            .border_b_1()
-            .border_color(ui.palette.stroke_divider)
-            .child(
-                div()
-                    .flex_1()
-                    .ramp(ui, Ramp::BodyStrong)
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(month_text),
-            )
-            .child(
-                ui.button(
-                    target.prev_id(),
-                    Density::Compact,
-                    ButtonContent::Icon(IconName::ChevronLeft),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.move_calendar_target(target, MonthDirection::Previous, cx);
-                })),
-            )
-            .child(next);
-        let weekdays = div()
-            .grid()
-            .grid_cols(u16::try_from(DAYS_PER_WEEK).expect("positive weekday count"))
-            .children((0..DAYS_PER_WEEK).map(|offset| {
-                div()
-                    .h(px(WEEKDAY_HEIGHT))
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .flex()
-                    .justify_center()
-                    .items_center()
-                    .ramp(ui, Ramp::Caption)
-                    .text_color(ui.palette.text_secondary)
-                    .child(
-                        self.formatter
-                            .weekday(first.wrapping_add(i64::from(offset))),
-                    )
-            }));
-        let cell_prefix = target.cell_prefix();
-        let cells = month
-            .cells(first)
-            .into_iter()
-            .enumerate()
-            .map(|(index, date)| {
-                let mut cell = div()
-                    .id((cell_prefix, index))
-                    .h(px(DAY_ROW_HEIGHT))
-                    .flex()
-                    .items_center()
-                    .justify_center();
-                if let Some(date) = date {
-                    let mut circle = div()
-                        .size(px(DAY_CIRCLE_SIZE))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .ramp(ui, Ramp::Body)
-                        .child(date.day().to_string());
-                    if popover.selected == Some(date) {
-                        circle = circle
-                            .bg(ui.palette.accent_fill)
-                            .text_color(ui.palette.text_on_accent);
-                    } else if date == popover.today {
-                        circle = circle.border_color(ui.palette.accent_fill);
-                        circle.style().border_widths.top = Some(px(TODAY_RING_WIDTH).into());
-                        circle.style().border_widths.right = Some(px(TODAY_RING_WIDTH).into());
-                        circle.style().border_widths.bottom = Some(px(TODAY_RING_WIDTH).into());
-                        circle.style().border_widths.left = Some(px(TODAY_RING_WIDTH).into());
-                    }
-                    if date > popover.max_selectable {
-                        circle = circle.text_color(ui.palette.text_disabled);
-                    } else {
-                        cell =
-                            cell.cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.select_calendar_date(target, date, cx);
-                                }));
-                    }
-                    cell = cell.child(circle);
-                }
-                cell
-            });
-        deferred(
-            ui.flyout()
-                .id(target.flyout_id())
-                .absolute()
-                .top(ui.metrics.density(Density::Standard).control_height + ui.metrics.space.xs)
-                .left(px(popover.left))
-                .w(px(FLYOUT_WIDTH))
-                .rounded(ui.metrics.radius.overlay)
-                .shadow(ui.shadows(&ui.metrics.shadow.overlay))
-                .on_mouse_down_out(cx.listener(
-                    move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
-                        if event.button == MouseButton::Left {
-                            this.dismiss_calendar(target, cx);
-                        }
-                    },
-                ))
-                .child(header)
-                .child(
-                    div().p(ui.metrics.space.m).child(weekdays).child(
-                        div()
-                            .grid()
-                            .grid_cols(
-                                u16::try_from(DAYS_PER_WEEK).expect("positive weekday count"),
-                            )
-                            .gap_y(ui.metrics.space.xxs)
-                            .children(cells),
-                    ),
-                ),
+                (actions.move_month)(this, target, MonthDirection::Previous, cx);
+            })),
         )
-        .into_any_element()
-    }
+        .child(next);
+    let weekdays = div()
+        .grid()
+        .grid_cols(u16::try_from(DAYS_PER_WEEK).expect("positive weekday count"))
+        .children((0..DAYS_PER_WEEK).map(|offset| {
+            div()
+                .h(px(WEEKDAY_HEIGHT))
+                .min_w(px(0.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .flex()
+                .justify_center()
+                .items_center()
+                .ramp(ui, Ramp::Caption)
+                .text_color(ui.palette.text_secondary)
+                .child(formatter.weekday(first.wrapping_add(i64::from(offset))))
+        }));
+    let cell_prefix = target.cell_prefix();
+    let cells = month
+        .cells(first)
+        .into_iter()
+        .enumerate()
+        .map(|(index, date)| {
+            let mut cell = div()
+                .id((cell_prefix, index))
+                .h(px(DAY_ROW_HEIGHT))
+                .flex()
+                .items_center()
+                .justify_center();
+            if let Some(date) = date {
+                let mut circle = div()
+                    .size(px(DAY_CIRCLE_SIZE))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .ramp(ui, Ramp::Body)
+                    .child(date.day().to_string());
+                if popover.selected == Some(date) {
+                    circle = circle
+                        .bg(ui.palette.accent_fill)
+                        .text_color(ui.palette.text_on_accent);
+                } else if date == popover.today {
+                    circle = circle.border_color(ui.palette.accent_fill);
+                    circle.style().border_widths.top = Some(px(TODAY_RING_WIDTH).into());
+                    circle.style().border_widths.right = Some(px(TODAY_RING_WIDTH).into());
+                    circle.style().border_widths.bottom = Some(px(TODAY_RING_WIDTH).into());
+                    circle.style().border_widths.left = Some(px(TODAY_RING_WIDTH).into());
+                }
+                if date > popover.max_selectable {
+                    circle = circle.text_color(ui.palette.text_disabled);
+                } else {
+                    cell = cell
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            (actions.select)(this, target, date, cx);
+                        }));
+                }
+                cell = cell.child(circle);
+            }
+            cell
+        });
+    deferred(
+        ui.flyout()
+            .id(target.flyout_id())
+            .absolute()
+            .top(ui.metrics.density(Density::Standard).control_height + ui.metrics.space.xs)
+            .left(px(popover.left))
+            .w(px(FLYOUT_WIDTH))
+            .rounded(ui.metrics.radius.overlay)
+            .shadow(ui.shadows(&ui.metrics.shadow.overlay))
+            .on_mouse_down_out(
+                cx.listener(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                    if event.button == MouseButton::Left {
+                        (actions.dismiss)(this, target, cx);
+                    }
+                }),
+            )
+            .child(header)
+            .child(
+                div().p(ui.metrics.space.m).child(weekdays).child(
+                    div()
+                        .grid()
+                        .grid_cols(u16::try_from(DAYS_PER_WEEK).expect("positive weekday count"))
+                        .gap_y(ui.metrics.space.xxs)
+                        .children(cells),
+                ),
+            ),
+    )
+    .into_any_element()
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

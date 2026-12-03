@@ -43,7 +43,11 @@ impl AppShell {
         let previous = std::mem::replace(&mut self.placement, placement);
         if placement == PanelPlacement::Overlay && previous != PanelPlacement::Overlay {
             self.today_screen.hover = None;
-            let focus = self.panel_focus.clone();
+            let focus = if self.side_panel == Some(SidePanel::SignalSourceCreate) {
+                self.settings_screen.read(cx).panel_focus.clone()
+            } else {
+                self.panel_focus.clone()
+            };
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         } else if placement == PanelPlacement::Closed && previous != PanelPlacement::Closed {
             let focus = self.root_focus.clone();
@@ -54,7 +58,10 @@ impl AppShell {
     /// Applies the visible panel's cancel path and restores focus after it closes.
     pub(super) fn close_side_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let had_details = self.today_screen.details.is_some();
-        if !self.replace_side_panel(None) {
+        if (self.side_panel == Some(SidePanel::SignalSourceCreate)
+            && !self.close_settings_source(cx))
+            || !self.replace_side_panel(None)
+        {
             cx.notify();
             return;
         }
@@ -67,7 +74,10 @@ impl AppShell {
 
     pub(super) fn open_side_panel(&mut self, panel: SidePanel, cx: &mut Context<Self>) -> bool {
         let had_details = self.today_screen.details.is_some();
-        let opened = self.replace_side_panel(Some(panel));
+        let opened = (self.side_panel != Some(SidePanel::SignalSourceCreate)
+            || self.side_panel == Some(panel)
+            || self.close_settings_source(cx))
+            && self.replace_side_panel(Some(panel));
         if !opened {
             cx.notify();
         }
@@ -185,7 +195,7 @@ impl AppShell {
     }
 }
 
-impl<Focus> AppShell<Focus> {
+impl<Focus, S> AppShell<Focus, S> {
     pub(super) fn selfreg_tree_key(&mut self, key: &str) -> bool {
         if self.selfreg_screen.selfreg.busy {
             return false;
@@ -233,9 +243,7 @@ impl<Focus> AppShell<Focus> {
             SidePanel::SelfregForm => {}
             SidePanel::Adjudication => self.selfreg_screen.close_review_state(),
             SidePanel::PolicySettle => self.close_policy_panel(),
-            SidePanel::SignalSourceCreate => {
-                self.settings_screen.close_source_dialog();
-            }
+            SidePanel::SignalSourceCreate => {}
         }
         false
     }
@@ -344,9 +352,6 @@ impl<Focus> AppShell<Focus> {
                     return false;
                 }
                 self.selfreg_screen.close_policy_panel();
-            }
-            Some(SidePanel::SignalSourceCreate) if !self.settings_screen.close_source_dialog() => {
-                return false;
             }
             Some(SidePanel::SignalSourceCreate) | None => {}
         }

@@ -112,14 +112,14 @@ impl Write {
         }
     }
 }
-impl<F> AppShell<F> {
+impl<F, S> AppShell<F, S> {
     pub(super) fn nav_pages(&self) -> impl Iterator<Item = Page> + '_ {
         Page::NAV_ITEMS
             .into_iter()
             .filter(|page| *page != Page::SelfReg || self.selfreg_visible())
     }
     pub(super) fn selfreg_visible(&self) -> bool {
-        self.settings_screen.selfreg_settings.enabled()
+        self.selfreg_enabled == Some(true)
     }
 
     pub(super) fn selfreg_write_ready(&self) -> bool {
@@ -138,9 +138,6 @@ impl<F> AppShell<F> {
         ) {
             self.side_panel = None;
         }
-        self.settings_screen.selfreg_settings.source_version =
-            wire::selfreg::SelfregVersion::default();
-        self.settings_screen.selfreg_settings.conflicted = false;
         true
     }
     pub(super) fn abandon_ready(&self) -> bool {
@@ -246,6 +243,10 @@ impl AppShell {
     }
     pub(super) fn on_selfreg_snapshot(&mut self, cx: &mut Context<Self>) {
         let instance_changed = self.sync_selfreg_instance();
+        if instance_changed {
+            self.settings_screen
+                .update(cx, |page, cx| page.reset_selfreg_instance(cx));
+        }
         if !self.selfreg_visible() {
             self.selfreg_screen.selfreg.disable();
             self.selfreg_screen.selfreg_view = View::default();
@@ -274,7 +275,7 @@ impl AppShell {
                     .snapshot
                     .as_ref()
                     .is_some_and(|snapshot| {
-                        snapshot.version > self.settings_screen.selfreg_settings.source_version
+                        snapshot.version > self.settings_screen.read(cx).source_version()
                     }))
         {
             self.load_selfreg_data(cx);

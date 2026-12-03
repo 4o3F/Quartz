@@ -2525,7 +2525,7 @@ pub(super) mod tests {
         }
     }
 
-    pub(in crate::app::shell) fn shell() -> AppShell<()> {
+    pub(in crate::app::shell) fn shell() -> AppShell<(), ()> {
         use crate::{
             model::fixture,
             text_scale::{LiveTextScale, TextScaleSource},
@@ -2567,7 +2567,9 @@ pub(super) mod tests {
             nav: crate::layout::NavLayout::Expanded,
             text_scale: LiveTextScale::read(TextScaleSource::Fixed(TextScale::UNSCALED))
                 .expect("scale"),
-            settings_screen: super::super::SettingsScreen::new(),
+            settings_screen: (),
+            settings_layers: None,
+            selfreg_enabled: None,
             side_panel: None,
             placement: crate::layout::PanelPlacement::Closed,
             panel_focus: (),

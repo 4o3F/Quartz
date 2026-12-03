@@ -312,7 +312,10 @@ impl AppShell {
             load_task: None,
             resume_task: None,
         });
-        self.load_selfreg_settings(cx);
+        self.settings_screen.update(cx, |page, cx| {
+            page.link = self.live.as_ref().map(|live| live.link.clone());
+            page.load_selfreg_settings(cx);
+        });
         if self.page == super::Page::Rules {
             self.open_rules_page(cx);
         }
@@ -320,7 +323,8 @@ impl AppShell {
             self.open_week_page(cx);
         }
         if self.page == super::Page::Settings {
-            self.open_settings_page(cx);
+            self.settings_screen
+                .update(cx, |page, cx| page.open_settings_page(cx));
         }
         cx.notify();
     }
@@ -330,9 +334,6 @@ impl AppShell {
         formatter: Formatter,
         cx: &mut Context<Self>,
     ) {
-        if self.formatter != formatter {
-            self.settings_screen.settings_selects.mark_dirty();
-        }
         self.formatter = formatter;
         let previous_today = self.current_logical_today();
         let new_today = snapshot.logical_date;
@@ -353,9 +354,11 @@ impl AppShell {
         }
         let recording = snapshot.recording;
         let stop_reason = snapshot.stop_reason;
-        self.settings_screen
-            .settings
-            .sync_browser_streams(&snapshot.browser_streams);
+        self.settings_screen.update(cx, |page, cx| {
+            page.settings
+                .sync_browser_streams(&snapshot.browser_streams);
+            cx.notify();
+        });
         if let Some(live) = &mut self.live {
             live.snapshot = snapshot;
             live.observe_recording();
@@ -376,15 +379,14 @@ impl AppShell {
                 live.indicator = Indicator::Hidden;
             }
         }
-        self.settings_screen
-            .settings
-            .sync_recording_state(recording, stop_reason);
-        if previous_today != new_today {
-            self.settings_screen
-                .settings
-                .on_logical_date_changed(new_today);
-            self.settings_screen.settings_calendar = None;
-        }
+        self.settings_screen.update(cx, |page, cx| {
+            page.settings.sync_recording_state(recording, stop_reason);
+            if previous_today != new_today {
+                page.settings.on_logical_date_changed(new_today);
+                page.settings_calendar = None;
+            }
+            cx.notify();
+        });
         if follow {
             self.on_live_day_context_changed(None, cx);
             self.on_rules_mutated(cx);
@@ -398,14 +400,17 @@ impl AppShell {
     /// Cancels UI-only timers, drops in-flight tasks, and clears cached day-request state before
     /// hiding the resident window so nothing polls or renders while hidden and re-showing reloads
     /// fresh data.
-    pub(crate) fn prepare_hide(&mut self) {
+    pub(crate) fn prepare_hide(&mut self, cx: &mut Context<Self>) {
         self.close_policy_panel();
-        self.settings_screen.selfreg_settings.close_dialog();
+        self.settings_screen.update(cx, |page, cx| {
+            page.selfreg_settings.close_dialog();
+            page.settings_calendar = None;
+            cx.notify();
+        });
         self.rules_screen.rule_editor_validate_task = None;
         self.rules_screen.rule_import_validate_task = None;
         self.rules_screen.unclassified_query_task = None;
         self.today_screen.calendar = None;
-        self.settings_screen.settings_calendar = None;
         self.today_screen.hover = None;
         self.today_screen.pan = None;
         self.today_screen.range_select = None;
@@ -449,7 +454,9 @@ impl AppShell {
             super::Page::Week => self.open_week_page(cx),
             super::Page::Rules => self.open_rules_page(cx),
             super::Page::SelfReg => self.open_selfreg_page(cx),
-            super::Page::Settings => self.open_settings_page(cx),
+            super::Page::Settings => self
+                .settings_screen
+                .update(cx, |page, cx| page.open_settings_page(cx)),
         }
         cx.notify();
     }

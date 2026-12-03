@@ -8,15 +8,9 @@ fn id(number: u8) -> wire::selfreg::ProtocolObjectId {
 fn uuid() -> wire::selfreg::SelfregRequestUuid {
     wire::selfreg::SelfregRequestUuid(id(9).0)
 }
-fn enabled() -> AppShell<()> {
+fn enabled() -> AppShell<(), ()> {
     let mut shell = shell();
-    shell
-        .settings_screen
-        .selfreg_settings
-        .apply_settings(wire::settings::SelfregSettings {
-            enabled: wire::settings::SelfregEnabled::Enabled,
-            ..Default::default()
-        });
+    shell.selfreg_enabled = Some(true);
     shell.selfreg_screen.selfreg.snapshot=Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));
     shell.selfreg_screen.selfreg.loaded_version = Some(wire::selfreg::SelfregVersion(1));
     shell
@@ -29,13 +23,7 @@ fn navigation_and_tabs_follow_enabled_state() {
     assert_eq!(shell.selfreg_screen.selfreg_view.tab, Tab::Policies);
     shell.selfreg_screen.select_selfreg_tab(Tab::Focus);
     assert_eq!(shell.selfreg_screen.selfreg_view.tab, Tab::Focus);
-    shell
-        .settings_screen
-        .selfreg_settings
-        .apply_settings(wire::settings::SelfregSettings {
-            enabled: wire::settings::SelfregEnabled::Disabled,
-            ..Default::default()
-        });
+    shell.selfreg_enabled = Some(false);
     assert!(!shell.nav_pages().any(|page| page == Page::SelfReg));
     assert!(!shell.selfreg_write_ready());
 }
@@ -99,14 +87,12 @@ fn closing_policy_panel_cancels_its_preview_and_expiry_without_releasing_a_write
     assert!(shell.selfreg_screen.selfreg.busy);
 }
 #[test]
-fn core_restart_closes_review_and_resets_page_and_source_versions() {
+fn core_restart_closes_review_and_resets_page_versions() {
     let mut shell = enabled();
     shell.selfreg_screen.selfreg.instance = Some(wire::InstanceId("test".into()));
     shell.selfreg_screen.selfreg.page_loading = true;
     shell.selfreg_screen.selfreg.busy = true;
     shell.selfreg_screen.selfreg.policies.version = wire::selfreg::SelfregVersion(9);
-    shell.settings_screen.selfreg_settings.source_version = wire::selfreg::SelfregVersion(9);
-    shell.settings_screen.selfreg_settings.conflicted = true;
     shell.selfreg_screen.adjudication.state.panel =
         crate::model::selfreg::adjudication::Panel::Loading;
     let snapshot = shell
@@ -123,17 +109,12 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
         crate::model::selfreg::adjudication::Panel::Closed
     ));
     assert_eq!(
-        shell.settings_screen.selfreg_settings.source_version,
-        wire::selfreg::SelfregVersion::default()
-    );
-    assert_eq!(
         shell.selfreg_screen.selfreg.policies.version,
         wire::selfreg::SelfregVersion::default()
     );
     assert_eq!(shell.selfreg_screen.selfreg.loaded_version, None);
     assert!(!shell.selfreg_screen.selfreg.page_loading);
     assert!(!shell.selfreg_screen.selfreg.busy);
-    assert!(!shell.settings_screen.selfreg_settings.conflicted);
     assert!(!shell.sync_selfreg_instance());
 }
 

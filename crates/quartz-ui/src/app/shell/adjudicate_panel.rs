@@ -88,7 +88,7 @@ impl AppShell {
         cx.notify();
     }
     pub(super) fn sync_adjudication(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_screen.selfreg_settings.values.is_some() && !self.selfreg_visible() {
+        if self.selfreg_enabled.is_some() && !self.selfreg_visible() {
             self.selfreg_screen.adjudication = AdjudicationView::default();
             if self.side_panel == Some(super::side_panel::SidePanel::Adjudication) {
                 self.side_panel = None;
@@ -173,7 +173,7 @@ impl AppShell {
         }
         self.selfreg_screen.adjudication.clear_inputs();
         if self.page == Page::Settings {
-            self.close_source_dialog(cx);
+            self.close_settings_source(cx);
         }
         self.page = Page::SelfReg;
         self.selfreg_screen.select_selfreg_tab(Tab::Focus);

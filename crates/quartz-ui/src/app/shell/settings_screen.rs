@@ -1,10 +1,15 @@
 //! State owned by the Settings page, including its input entities and dialogs.
 
-use gpui_kit::ScrollHandle;
+use crate::app::widgets::Widgets;
+use gpui_kit::{
+    Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollHandle, Styled as _, Window, div,
+};
+use quartz_protocol as wire;
 use quartz_protocol::{settings::TitleRetention, topic::LocalDate};
 
 use super::{
-    calendar::{CalendarMonth, MonthDirection},
+    calendar::{self, CalendarMonth, MonthDirection},
     settings::{DeleteDateField, SettingsCalendar, SettingsSelects, selfreg::SelfregInputs},
     synced_input::SyncedInput,
 };
@@ -13,9 +18,39 @@ use crate::model::{
     selfreg::settings::SelfregSettingsCard,
 };
 
-/// Settings page state stored directly in the application shell.
+/// Immutable shared values supplied by the shell when they change.
 #[derive(Debug)]
-pub(super) struct SettingsScreen {
+pub(super) struct SettingsContext {
+    pub(super) formatter: crate::format::Formatter,
+    pub(super) tokens: std::rc::Rc<crate::app::tokens::Tokens>,
+    pub(super) text_scale: crate::text_scale::TextScale,
+    pub(super) today: LocalDate,
+    pub(super) first_weekday: Option<jiff::civil::Weekday>,
+    pub(super) hour_cycle: Option<quartz_protocol::state::HourCycle>,
+    pub(super) mode: gpui_kit::component::ThemeMode,
+}
+
+/// Settings page entity, including input subscriptions and local rendering.
+#[derive(Debug)]
+pub(crate) struct SettingsScreen<Focus = FocusHandle> {
+    pub(super) tokens: std::rc::Rc<crate::app::tokens::Tokens>,
+    pub(super) mode: gpui_kit::component::ThemeMode,
+    pub(super) active: bool,
+    pub(super) formatter: crate::format::Formatter,
+    pub(super) text_scale: crate::text_scale::TextScale,
+    pub(super) today: LocalDate,
+    pub(super) first_weekday: Option<jiff::civil::Weekday>,
+    pub(super) hour_cycle: Option<quartz_protocol::state::HourCycle>,
+    pub(super) link: Option<crate::link::Link>,
+    pub(super) focus: Focus,
+    pub(super) panel_focus: Focus,
+    pub(super) arrangement: crate::layout::ChartArrangement,
+    pub(super) placement: crate::layout::PanelPlacement,
+    pub(super) preview_scroll: Option<ScrollHandle>,
+    #[cfg(feature = "preview")]
+    pub(super) preview: bool,
+    #[cfg(feature = "preview")]
+    pub(super) preview_item_failed: bool,
     pub(super) settings_scroll: ScrollHandle,
     pub(super) settings_active_group: usize,
     pub(super) settings_scroll_target: Option<usize>,
@@ -29,8 +64,41 @@ pub(super) struct SettingsScreen {
 }
 
 impl SettingsScreen {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(context: SettingsContext, cx: &mut Context<Self>) -> Self {
+        Self::with_focus(context, cx.focus_handle(), cx.focus_handle())
+    }
+}
+
+impl<Focus> SettingsScreen<Focus> {
+    fn with_focus(context: SettingsContext, focus: Focus, panel_focus: Focus) -> Self {
+        let SettingsContext {
+            formatter,
+            tokens,
+            text_scale,
+            today,
+            first_weekday,
+            hour_cycle,
+            mode,
+        } = context;
         Self {
+            tokens,
+            mode,
+            active: false,
+            formatter,
+            text_scale,
+            today,
+            first_weekday,
+            hour_cycle,
+            link: None,
+            focus,
+            panel_focus,
+            arrangement: crate::layout::ChartArrangement::Stacked,
+            placement: crate::layout::PanelPlacement::Closed,
+            preview_scroll: None,
+            #[cfg(feature = "preview")]
+            preview: false,
+            #[cfg(feature = "preview")]
+            preview_item_failed: false,
             settings_scroll: ScrollHandle::new(),
             settings_active_group: 0,
             settings_scroll_target: None,
@@ -44,7 +112,16 @@ impl SettingsScreen {
         }
     }
 
-    pub(super) fn change_general_setting(
+    pub(super) fn reset_selfreg_instance_state(&mut self) {
+        self.selfreg_settings.source_version = quartz_protocol::selfreg::SelfregVersion::default();
+        self.selfreg_settings.conflicted = false;
+    }
+    pub(super) fn reset_navigation_state(&mut self) {
+        self.settings_calendar = None;
+        self.settings_index_open = false;
+        self.selfreg_settings.capture = None;
+    }
+    pub(super) fn change_general_setting_state(
         &mut self,
         change: GeneralSettingChange,
     ) -> SettingsEffect {
@@ -53,25 +130,28 @@ impl SettingsScreen {
         effect
     }
 
-    pub(super) fn select_title_retention(&mut self, target: TitleRetention) -> SettingsEffect {
+    pub(super) fn select_title_retention_state(
+        &mut self,
+        target: TitleRetention,
+    ) -> SettingsEffect {
         let effect = self.settings.select_title_retention(target);
         self.settings_selects.mark_dirty();
         effect
     }
 
-    pub(super) fn confirm_title_retention(&mut self) -> SettingsEffect {
+    pub(super) fn confirm_title_retention_state(&mut self) -> SettingsEffect {
         let effect = self.settings.confirm_title_retention();
         self.settings_selects.mark_dirty();
         effect
     }
 
-    pub(super) fn cancel_title_retention(&mut self) {
+    pub(super) fn cancel_title_retention_state(&mut self) {
         self.settings.cancel_title_retention();
         self.settings_selects.mark_dirty();
     }
 
     /// Returns whether the caller should notify after changing the calendar.
-    pub(super) fn toggle_settings_calendar(
+    pub(super) fn toggle_settings_calendar_state(
         &mut self,
         field: DeleteDateField,
         today: LocalDate,
@@ -110,7 +190,7 @@ impl SettingsScreen {
     }
 
     /// Returns whether the caller should notify after changing the month.
-    pub(super) fn move_settings_calendar(
+    pub(super) fn move_settings_calendar_state(
         &mut self,
         direction: MonthDirection,
         today: LocalDate,
@@ -131,7 +211,7 @@ impl SettingsScreen {
         true
     }
 
-    pub(super) fn select_settings_delete_date(
+    pub(super) fn select_settings_delete_date_state(
         &mut self,
         field: DeleteDateField,
         date: jiff::civil::Date,
@@ -148,5 +228,254 @@ impl SettingsScreen {
         self.settings_active_group = index;
         self.settings_index_open = false;
         self.settings_scroll_target = Some(index);
+    }
+}
+
+impl SettingsScreen {
+    pub(super) fn can_leave(&self) -> bool {
+        self.selfreg_settings.can_close_dialog()
+    }
+    pub(super) fn source_panel_open(&self) -> bool {
+        matches!(
+            self.selfreg_settings.dialog,
+            crate::model::selfreg::settings::SourceDialog::Create(_)
+        )
+    }
+    pub(super) fn source_version(&self) -> wire::selfreg::SelfregVersion {
+        self.selfreg_settings.source_version
+    }
+    pub(super) fn reset_selfreg_instance(&mut self, cx: &mut Context<Self>) {
+        self.reset_selfreg_instance_state();
+        cx.notify();
+    }
+    pub(super) fn reset_navigation(&mut self, cx: &mut Context<Self>) {
+        self.reset_navigation_state();
+        cx.notify();
+    }
+    pub(super) fn dismiss_index(&mut self, cx: &mut Context<Self>) {
+        if self.settings_index_open {
+            self.settings_index_open = false;
+            cx.notify();
+        }
+    }
+    pub(super) fn handle_index_key(
+        &mut self,
+        event: &gpui_kit::KeyDownEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if event.keystroke.key == "escape" && self.settings_index_open {
+            self.dismiss_index(cx);
+            return true;
+        }
+        false
+    }
+    pub(super) fn handle_key(
+        &mut self,
+        event: &gpui_kit::KeyDownEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.handle_selfreg_key(event, cx) {
+            return true;
+        }
+        if event.keystroke.key != "escape" {
+            return false;
+        }
+        if !matches!(
+            self.settings.retention_confirm(),
+            crate::model::RetentionConfirm::None
+        ) || !matches!(
+            self.settings.delete_confirm(),
+            crate::model::DeleteRangeConfirm::None
+        ) {
+            self.cancel_title_retention(cx);
+            self.cancel_delete_range(cx);
+            return true;
+        }
+        false
+    }
+    pub(super) fn dismiss_open_calendar(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.settings_calendar.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        false
+    }
+    pub(super) fn move_calendar_target(
+        &mut self,
+        _: calendar::CalendarTarget,
+        direction: calendar::MonthDirection,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_settings_calendar(direction, cx);
+    }
+    pub(super) fn select_calendar_date(
+        &mut self,
+        target: calendar::CalendarTarget,
+        date: jiff::civil::Date,
+        cx: &mut Context<Self>,
+    ) {
+        let field = match target {
+            calendar::CalendarTarget::SettingsDeleteStart => DeleteDateField::Start,
+            calendar::CalendarTarget::SettingsDeleteEnd => DeleteDateField::End,
+            calendar::CalendarTarget::TodayDate => return,
+        };
+        self.select_settings_delete_date(field, date, cx);
+    }
+    pub(super) fn dismiss_calendar(&mut self, _: calendar::CalendarTarget, cx: &mut Context<Self>) {
+        self.settings_calendar = None;
+        cx.notify();
+    }
+}
+impl Render for SettingsScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_settings_selects_if_needed(window, cx);
+        let tokens = self.tokens.clone();
+        let ui = Widgets::new(&tokens, self.mode, self.text_scale);
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .track_focus(&self.focus)
+            .child(self.render_settings(&ui, self.arrangement, window, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{app::runtime::ThemeBundle, format::Formatter, text_scale::TextScale};
+
+    fn page() -> SettingsScreen<()> {
+        SettingsScreen::with_focus(
+            SettingsContext {
+                formatter: Formatter::new(quartz_i18n::Language::English),
+                tokens: ThemeBundle::embedded().expect("embedded theme").tokens(),
+                text_scale: TextScale::UNSCALED,
+                today: jiff::civil::date(2026, 11, 21),
+                first_weekday: Some(jiff::civil::Weekday::Monday),
+                hour_cycle: Some(quartz_protocol::state::HourCycle::H24),
+                mode: gpui_kit::component::ThemeMode::Light,
+            },
+            (),
+            (),
+        )
+    }
+
+    #[test]
+    fn page_owns_calendar_and_navigation_transients() {
+        let mut page = page();
+        assert!(page.toggle_settings_calendar_state(DeleteDateField::Start, page.today));
+        page.select_settings_delete_date_state(
+            DeleteDateField::Start,
+            jiff::civil::date(2026, 11, 10),
+            page.today,
+        );
+        assert_eq!(
+            page.settings.delete_start(),
+            Some(jiff::civil::date(2026, 11, 10))
+        );
+        assert!(page.settings_calendar.is_none());
+        page.select_group(3);
+        assert_eq!(page.settings_scroll_target, Some(3));
+        page.settings_index_open = true;
+        page.selfreg_settings.capture = Some(quartz_protocol::settings::HotkeyAction::Start);
+        page.reset_navigation_state();
+        assert!(!page.settings_index_open);
+        assert!(page.selfreg_settings.capture.is_none());
+    }
+
+    #[test]
+    fn busy_source_dialog_blocks_navigation_and_closing() {
+        let mut page = page();
+        page.selfreg_settings.open_create();
+        page.selfreg_settings.saving = true;
+        assert!(!page.selfreg_settings.can_close_dialog());
+        assert!(!page.close_source_dialog_state());
+        assert!(matches!(
+            page.selfreg_settings.dialog,
+            crate::model::selfreg::settings::SourceDialog::Create(_)
+        ));
+        page.selfreg_settings.saving = false;
+        assert!(page.close_source_dialog_state());
+        assert!(page.selfreg_settings.can_close_dialog());
+        assert!(matches!(
+            page.selfreg_settings.dialog,
+            crate::model::selfreg::settings::SourceDialog::Closed
+        ));
+    }
+
+    #[test]
+    fn core_restart_resets_source_version_and_conflict_on_the_page() {
+        let mut page = page();
+        page.selfreg_settings.source_version = quartz_protocol::selfreg::SelfregVersion(9);
+        page.selfreg_settings.conflicted = true;
+        page.reset_selfreg_instance_state();
+        assert_eq!(
+            page.selfreg_settings.source_version,
+            quartz_protocol::selfreg::SelfregVersion::default()
+        );
+        assert!(!page.selfreg_settings.conflicted);
+    }
+
+    #[test]
+    fn title_retention_selection_marks_page_inputs_dirty() {
+        let mut page = page();
+        let SettingsEffect::LoadSettings { generation } = page.settings.open() else {
+            panic!("opening settings requests values");
+        };
+        let response = serde_json::from_str(include_str!(
+            "../../../../quartz-protocol/tests/fixtures/settings.json"
+        ))
+        .expect("settings response fixture");
+        page.settings.apply_loaded(generation, Ok(response));
+        page.settings_selects.mark_synced();
+        let effect = page.select_title_retention_state(TitleRetention::Days90);
+        assert!(matches!(effect, SettingsEffect::None));
+        assert!(matches!(
+            page.settings.retention_confirm(),
+            crate::model::RetentionConfirm::Pending {
+                target: TitleRetention::Days90
+            }
+        ));
+        assert!(page.settings_selects.is_dirty());
+        page.settings_selects.mark_synced();
+        page.cancel_title_retention_state();
+        assert!(page.settings_selects.is_dirty());
+        assert!(matches!(
+            page.settings.retention_confirm(),
+            crate::model::RetentionConfirm::None
+        ));
+    }
+
+    #[test]
+    fn disabling_selfreg_clears_page_dialog_and_hotkey_capture() {
+        let mut page = page();
+        page.selfreg_settings
+            .apply_settings(wire::settings::SelfregSettings {
+                enabled: wire::settings::SelfregEnabled::Enabled,
+                ..Default::default()
+            });
+        page.selfreg_settings.open_create();
+        page.selfreg_settings.capture = Some(wire::settings::HotkeyAction::Start);
+        page.selfreg_settings.source_version = wire::selfreg::SelfregVersion(9);
+        page.selfreg_settings.conflicted = true;
+        let snapshot = serde_json::from_value(serde_json::json!({
+            "instance_id": "test", "version": 10, "enabled": false,
+            "focus": [], "policies": [], "pending_count": 0,
+            "logical_day": {"date": "2026-11-21", "start_utc_ms": 0, "end_utc_ms": 86400000}
+        }))
+        .expect("disabled snapshot");
+        page.observe_selfreg_snapshot(&snapshot);
+        assert!(!page.selfreg_settings.enabled());
+        assert!(page.selfreg_settings.capture.is_none());
+        assert!(!page.selfreg_settings.conflicted);
+        assert_eq!(
+            page.selfreg_settings.source_version,
+            wire::selfreg::SelfregVersion::default()
+        );
+        assert!(matches!(
+            page.selfreg_settings.dialog,
+            crate::model::selfreg::settings::SourceDialog::Closed
+        ));
     }
 }
