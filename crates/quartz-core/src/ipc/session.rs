@@ -467,6 +467,7 @@ impl ConnectionSession {
                     }
                     Op::Hello => Action::error(Some(id), ErrorKind::BadRequest),
                     Op::FocusChains
+                    | Op::FocusEvidence
                     | Op::FocusGet
                     | Op::FocusHistory
                     | Op::PolicyLibrary

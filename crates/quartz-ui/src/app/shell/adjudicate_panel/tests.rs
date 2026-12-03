@@ -1,7 +1,4 @@
-use super::super::{
-    selfreg::{ChainForm, object_id},
-    timeline::tests::shell,
-};
+use super::super::{selfreg::ChainForm, timeline::tests::shell};
 use super::*;
 use crate::model::selfreg::LadderEvidence;
 fn id(value: u8) -> wire::selfreg::ProtocolObjectId {
@@ -173,62 +170,6 @@ fn caps_are_submitted_after_a_fresh_preview_and_invalid_minutes_are_rejected() {
     assert!(ready.can_allow(101));
 }
 #[test]
-fn deep_link_matches_event_uuid_and_rejects_handled_or_old_generation() {
-    let data = loaded();
-    let mut history = wire::selfreg::SelfregHistoryResponse {
-        events: vec![],
-        next: None,
-        version: wire::selfreg::SelfregVersion(8),
-        history_complete: true,
-    };
-    history.events.push(wire::selfreg::SelfregEventRecord {
-        payload: wire::selfreg::SelfregEventPayload {
-            version: 1,
-            data: serde_json::json!({"metadata":{"request_uuid":uuid(7)}}),
-        },
-        id: wire::selfreg::SelfregEventId(7),
-        object: id(1),
-        kind: "violation_suspected".into(),
-        at: 100,
-        logical_day: wire::selfreg::SelfregLogicalDayView {
-            date: "2026-11-29".parse().expect("date"),
-            start_utc_ms: 0,
-            end_utc_ms: 86400000,
-        },
-        configuration_version: 1,
-        generation: wire::selfreg::ChainGeneration(2),
-        source: wire::selfreg::SelfregSignalSource::Monitor,
-        evidence: wire::selfreg::SelfregEvidenceView::None,
-    });
-    let target = Target::Link(wire::selfreg::SelfregOpenReview::Pending {
-        preselect_allow: false,
-        object: id(1),
-        generation: wire::selfreg::ChainGeneration(2),
-        event_uuid: uuid(7),
-        version: wire::selfreg::SelfregVersion(8),
-    });
-    assert!(evidence::locate(&target, &data.state, &history).is_some());
-    let old = Target::Link(wire::selfreg::SelfregOpenReview::Pending {
-        preselect_allow: false,
-        object: id(1),
-        generation: wire::selfreg::ChainGeneration(1),
-        event_uuid: uuid(7),
-        version: wire::selfreg::SelfregVersion(8),
-    });
-    assert!(evidence::locate(&old, &data.state, &history).is_none());
-    let mut state = data.state;
-    state.pending.clear();
-    assert!(evidence::locate(&target, &state, &history).is_none());
-    assert!(
-        evidence::locate(
-            &Target::Link(wire::selfreg::SelfregOpenReview::Handled),
-            &state,
-            &history
-        )
-        .is_none()
-    );
-}
-#[test]
 fn deleted_evidence_keeps_text_judgment_and_copy_is_editable_safe_text() {
     let mut data = loaded();
     data.evidence.deleted = true;
@@ -291,23 +232,6 @@ fn feedback_is_shown_once_and_narrow_panel_uses_existing_overlay_rules() {
     assert_eq!(shell.side_panel, None);
 }
 #[test]
-fn local_target_uses_numeric_event_and_exact_chain() {
-    let data = loaded();
-    let target = Target::Local(wire::selfreg::FocusSuspectRef {
-        object: object_id(&data.state).clone(),
-        generation: wire::selfreg::ChainGeneration(2),
-        event_id: wire::selfreg::SelfregEventId(7),
-    });
-    let history = wire::selfreg::SelfregHistoryResponse {
-        events: vec![],
-        next: None,
-        version: wire::selfreg::SelfregVersion(8),
-        history_complete: true,
-    };
-    assert!(evidence::locate(&target, &data.state, &history).is_some());
-}
-
-#[test]
 fn notification_button_preselects_allow_and_body_and_local_review_leave_choice_empty() {
     let mut ready = ready();
     for preselect_allow in [true, false] {
@@ -329,4 +253,55 @@ fn notification_button_preselects_allow_and_body_and_local_review_leave_choice_e
     .expect("legacy review message");
     ready.preselect(&Target::Link(legacy));
     assert_eq!(ready.outcome, None);
+}
+
+#[test]
+fn adjudication_response_maps_all_server_evidence_fields() {
+    let original = loaded();
+    let mapped = Loaded::from(wire::selfreg::FocusEvidenceLoaded {
+        state: original.state.clone(),
+        version: original.version,
+        pending: original.pending.clone(),
+        evidence: wire::selfreg::FocusEvidence {
+            title: Some("Visible title".into()),
+            document: Some("paper.pdf".into()),
+            application_identity: Some("exe:editor.exe".into()),
+            category: Some(id(5).0),
+            application: Some("Editor".into()),
+            domain: Some("example.org".into()),
+            duration_ms: 1200,
+            source: wire::selfreg::FocusEvidenceSource::External {
+                name: Some("Timer".into()),
+            },
+            deleted: true,
+            incomplete: true,
+        },
+    });
+    assert_eq!(mapped.state, original.state);
+    assert_eq!(mapped.pending, original.pending);
+    assert_eq!(mapped.version, original.version);
+    assert_eq!(mapped.evidence.fields.title, original.evidence.fields.title);
+    assert_eq!(
+        mapped.evidence.fields.document,
+        original.evidence.fields.document
+    );
+    assert_eq!(
+        mapped.evidence.fields.domain,
+        original.evidence.fields.domain
+    );
+    assert_eq!(
+        mapped.evidence.fields.application,
+        original.evidence.fields.application
+    );
+    assert_eq!(
+        mapped.evidence.fields.category,
+        original.evidence.fields.category
+    );
+    assert_eq!(mapped.evidence.application.as_deref(), Some("Editor"));
+    assert_eq!(mapped.evidence.domain.as_deref(), Some("example.org"));
+    assert_eq!(mapped.evidence.duration_ms, 1200);
+    assert!(mapped.evidence.deleted && mapped.evidence.incomplete);
+    assert!(
+        matches!(mapped.evidence.source, evidence::Source::External(Some(name)) if name == "Timer")
+    );
 }

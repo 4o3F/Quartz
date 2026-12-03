@@ -9,6 +9,7 @@ mod details;
 pub mod dispatch;
 pub(crate) mod documents;
 mod facts;
+pub mod focus_evidence;
 pub mod preview;
 pub mod selfreg_reads;
 #[cfg(test)]

@@ -1351,3 +1351,88 @@ fn selfreg_many_chains_use_five_queries_and_match_individual_reads() {
         assert_eq!(listed["pending"].as_array().expect("pending").len(), 1);
     }
 }
+
+#[test]
+fn selfreg_evidence_resolves_numeric_uuid_and_list_targets_and_rejects_stale_items() {
+    use wire::selfreg::{FocusEvidenceRequest, FocusEvidenceTarget};
+    let mut h = Harness::new(Enablement::Enabled);
+    h.at = format!(
+        "{}T12:00:00Z",
+        crate::store::query::test_support::FIXTURE_DATE
+    )
+    .parse::<jiff::Timestamp>()
+    .expect("fixture noon")
+    .as_millisecond();
+    h.user(ctdp::UserAction::CreateChain(chain(1)));
+    h.start(1);
+    h.monitor_report(1);
+    let response: wire::selfreg::FocusGetResponse =
+        serde_json::from_value(h.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
+            object: object(1).as_str().parse().expect("object"),
+        })))
+        .expect("get");
+    let p = response.state.pending.first().expect("pending");
+    let uuid: wire::selfreg::SelfregRequestUuid =
+        h.pending(1).suspect.as_str().parse().expect("uuid");
+    let suspect = wire::selfreg::FocusSuspectRef {
+        object: p.target.object.clone(),
+        generation: p.target.generation,
+        event_id: p.target.event_id,
+    };
+    let mut read = |target| {
+        super::calls::evidence::execute(
+            FocusEvidenceRequest { target },
+            &mut h.data.store,
+            Some(h.service.snapshot().expect("snapshot")),
+            h.registry.snapshots().load(),
+        )
+        .expect("evidence")
+    };
+    let numeric = read(FocusEvidenceTarget::Suspect {
+        suspect: suspect.clone(),
+    })
+    .loaded
+    .expect("numeric pending");
+    let linked = read(FocusEvidenceTarget::Pending {
+        object: suspect.object.clone(),
+        generation: suspect.generation,
+        event_uuid: uuid.clone(),
+    })
+    .loaded
+    .expect("linked pending");
+    let list = read(FocusEvidenceTarget::PendingList {})
+        .loaded
+        .expect("first pending");
+    assert_eq!(numeric, linked);
+    assert_eq!(numeric, list);
+    assert_eq!(numeric.state, response.state);
+    assert_eq!(numeric.version, response.version);
+    assert_eq!(numeric.evidence.duration_ms, 2000);
+    assert_eq!(
+        numeric.evidence.application.as_deref(),
+        Some("Application 2")
+    );
+    assert!(
+        read(FocusEvidenceTarget::Pending {
+            object: suspect.object.clone(),
+            generation: wire::selfreg::ChainGeneration(suspect.generation.0 + 1),
+            event_uuid: uuid
+        })
+        .loaded
+        .is_none()
+    );
+    h.user(ctdp::UserAction::JudgeFail(h.pending(1)));
+    assert!(
+        super::calls::evidence::execute(
+            FocusEvidenceRequest {
+                target: FocusEvidenceTarget::Suspect { suspect }
+            },
+            &mut h.data.store,
+            Some(h.service.snapshot().expect("snapshot")),
+            h.registry.snapshots().load()
+        )
+        .expect("handled evidence")
+        .loaded
+        .is_none()
+    );
+}

@@ -1,4 +1,5 @@
 use quartz_domain::selfreg::common;
+pub(crate) mod evidence;
 pub mod focus;
 pub mod policy;
 pub mod signal;
@@ -211,6 +212,7 @@ fn execute_read(
                     .all(|id| !snapshot.incomplete.contains(id)),
             }))
         }
+        ReadRequest::Evidence(_) => Err(error(wire::ErrorKind::Internal)),
         ReadRequest::Preview(_) => Err(error(wire::ErrorKind::BadRequest)),
         ReadRequest::Snapshot(_) => Err(error(wire::ErrorKind::Internal)),
     }

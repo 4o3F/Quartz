@@ -51,7 +51,7 @@ impl Link {
 }
 requests! {
     focus_chains:FocusChainsRequest,
-    focus_get:FocusGetRequest,
+    focus_evidence:FocusEvidenceRequest,
     focus_history:FocusHistoryRequest,
     focus_save_chain:FocusSaveChainRequest,
     focus_start:FocusStartRequest,
@@ -106,6 +106,37 @@ mod tests {
     use super::super::{Command, TopicChange};
     use super::*;
     use tokio::sync::mpsc;
+    #[tokio::test]
+    async fn adjudicate_evidence_load_uses_one_read_request() {
+        let (commands, mut receiver) = mpsc::channel(4);
+        let link = Link { commands };
+        let send = tokio::spawn(async move {
+            link.focus_evidence(wire::selfreg::FocusEvidenceRequest {
+                target: wire::selfreg::FocusEvidenceTarget::PendingList {},
+            })
+            .await
+        });
+        let Some(Command::Request {
+            op, body, reply, ..
+        }) = receiver.recv().await
+        else {
+            panic!("evidence request");
+        };
+        assert_eq!(op, wire::Op::FocusEvidence);
+        assert_eq!(body, serde_json::json!({"target":{"kind":"pending_list"}}));
+        reply
+            .send(Ok(serde_json::json!({"loaded":null})))
+            .expect("response");
+        assert!(
+            send.await
+                .expect("task")
+                .expect("evidence")
+                .loaded
+                .is_none()
+        );
+        assert!(receiver.try_recv().is_err());
+    }
+
     #[tokio::test]
     async fn request_preserves_uuid_and_expected_version_without_a_pipe() {
         let (commands, mut receiver) = mpsc::channel(4);

@@ -391,3 +391,39 @@ fn tray_confirmation_preserves_existing_abandon_request_bytes() {
         true
     );
 }
+
+#[test]
+fn selfreg_evidence_wire_snapshots_and_permissions() {
+    use quartz_protocol::{Op, Role, client_request::CoreRequest};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/focus-evidence.json")).expect("fixture");
+    for request in fixture["requests"].as_array().expect("requests") {
+        snapshot::<selfreg::FocusEvidenceRequest>(request);
+    }
+    for response in fixture["responses"].as_array().expect("responses") {
+        snapshot::<selfreg::FocusEvidenceResponse>(response);
+    }
+    assert_eq!(selfreg::FocusEvidenceRequest::OP, Op::FocusEvidence);
+    assert_eq!(
+        serde_json::to_value(Op::FocusEvidence).expect("op"),
+        "focus.evidence"
+    );
+    for role in [Role::Ui, Role::Cli] {
+        assert!(role.authorize(Op::FocusEvidence).is_ok());
+    }
+    for role in [Role::Browser, Role::External] {
+        assert!(role.authorize(Op::FocusEvidence).is_err());
+    }
+    assert!(
+        serde_json::from_value::<selfreg::FocusEvidenceRequest>(
+            serde_json::json!({"target":{"kind":"pending_list","extra":true}})
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<selfreg::FocusEvidenceRequest>(
+            serde_json::json!({"target":{"kind":"pending_list"},"extra":true})
+        )
+        .is_err()
+    );
+}

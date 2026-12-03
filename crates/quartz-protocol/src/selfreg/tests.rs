@@ -58,6 +58,11 @@ fn every_new_operation_has_a_typed_round_trip_request_and_response_binding() {
     request!(FocusChainsRequest, FocusChains, json!({}));
     request!(FocusGetRequest, FocusGet, json!({"object":ID}));
     request!(
+        FocusEvidenceRequest,
+        FocusEvidence,
+        json!({"target":{"kind":"suspect","suspect":suspect()}})
+    );
+    request!(
         FocusHistoryRequest,
         FocusHistory,
         json!({"object":ID,"after":1,"limit":20})

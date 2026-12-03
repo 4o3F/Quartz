@@ -799,3 +799,94 @@ impl CoreRequest for FocusJudgeAllowRequest {
     type Response = SelfregReceipt;
     const OP: Op = Op::FocusJudgeAllow;
 }
+
+/// Selects a pending judgment by numeric event, notification UUID, or list order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FocusEvidenceTarget {
+    Suspect {
+        suspect: FocusSuspectRef,
+    },
+    Pending {
+        object: ProtocolObjectId,
+        generation: ChainGeneration,
+        event_uuid: SelfregRequestUuid,
+    },
+    PendingList {},
+}
+
+/// Reads the evidence and state needed for one pending judgment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FocusEvidenceRequest {
+    pub target: FocusEvidenceTarget,
+}
+impl CoreRequest for FocusEvidenceRequest {
+    type Response = FocusEvidenceResponse;
+    const OP: Op = Op::FocusEvidence;
+}
+
+/// Origin displayed alongside adjudication evidence.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FocusEvidenceSource {
+    User,
+    Monitor,
+    External { name: Option<String> },
+}
+impl std::fmt::Debug for FocusEvidenceSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::User => f.write_str("User"),
+            Self::Monitor => f.write_str("Monitor"),
+            Self::External { .. } => f.write_str("External([redacted])"),
+        }
+    }
+}
+
+/// Aggregated evidence and the available inputs for precedent scope selection.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FocusEvidence {
+    pub title: Option<String>,
+    pub document: Option<String>,
+    pub application_identity: Option<String>,
+    pub category: Option<crate::Uuid>,
+    pub application: Option<String>,
+    pub domain: Option<String>,
+    pub duration_ms: u64,
+    pub source: FocusEvidenceSource,
+    pub deleted: bool,
+    pub incomplete: bool,
+}
+impl std::fmt::Debug for FocusEvidence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FocusEvidence")
+            .field("duration_ms", &self.duration_ms)
+            .field("source", &self.source)
+            .field("deleted", &self.deleted)
+            .field("incomplete", &self.incomplete)
+            .finish_non_exhaustive()
+    }
+}
+
+/// State and evidence read for one pending judgment.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FocusEvidenceLoaded {
+    pub state: FocusObjectState,
+    pub version: SelfregVersion,
+    pub pending: FocusPendingSuspect,
+    pub evidence: FocusEvidence,
+}
+impl std::fmt::Debug for FocusEvidenceLoaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FocusEvidenceLoaded")
+            .field("version", &self.version)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An absent item means the target has already been handled or is no longer pending.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FocusEvidenceResponse {
+    pub loaded: Option<FocusEvidenceLoaded>,
+}

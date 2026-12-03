@@ -48,6 +48,7 @@
   ["browser_hosts.status", [true, false, false, false]],
   ["focus.chains", [true, true, false, false]],
   ["focus.get", [true, true, false, false]],
+  ["focus.evidence", [true, true, false, false]],
   ["focus.history", [true, true, false, false]],
   ["focus.create", [true, false, false, false]],
   ["focus.save_chain", [true, false, false, false]],

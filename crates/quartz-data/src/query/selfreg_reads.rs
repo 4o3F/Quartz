@@ -4,6 +4,7 @@ use quartz_protocol as wire;
 pub enum ReadRequest {
     Chains(wire::selfreg::FocusChainsRequest),
     Get(wire::selfreg::FocusGetRequest),
+    Evidence(wire::selfreg::FocusEvidenceRequest),
     FocusHistory(wire::selfreg::FocusHistoryRequest),
     Library(wire::selfreg::PolicyLibraryRequest),
     Tree(wire::selfreg::PolicyTreeRequest),
@@ -19,6 +20,7 @@ impl ReadRequest {
         use wire::Op;
         match op {
             Op::FocusChains => serde_json::from_value(body).map(Self::Chains),
+            Op::FocusEvidence => serde_json::from_value(body).map(Self::Evidence),
             Op::FocusGet => serde_json::from_value(body).map(Self::Get),
             Op::FocusHistory => serde_json::from_value(body).map(Self::FocusHistory),
             Op::PolicyLibrary => serde_json::from_value(body).map(Self::Library),
@@ -45,6 +47,7 @@ pub enum ReadResponse {
     Review(wire::selfreg::PolicyReviewResponse),
     Preview(wire::selfreg::PolicyPreviewExtinguishResponse),
     Sources(wire::selfreg::SignalSourcesListResponse),
+    Evidence(Box<wire::selfreg::FocusEvidenceResponse>),
     Snapshot(
         #[serde(serialize_with = "serialize_snapshot")]
         std::sync::Arc<wire::selfreg::SelfregSnapshot>,

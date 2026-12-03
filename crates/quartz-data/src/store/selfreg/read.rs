@@ -1,4 +1,5 @@
 //! Transactional, set-based inputs for self-regulation responses.
+mod evidence;
 use super::{
     Error, Event, ExternalSourceRecord, HistoryEvent, HistoryProtocol, TransactionError, decode,
     notice,

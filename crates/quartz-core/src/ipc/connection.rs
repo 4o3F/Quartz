@@ -120,6 +120,9 @@ impl PendingReply {
                         ReadResponse::Sources(body) => {
                             Action::respond::<wire::SignalSourcesListRequest>(id, body)
                         }
+                        ReadResponse::Evidence(body) => {
+                            Action::respond::<wire::FocusEvidenceRequest>(id, *body)
+                        }
                         ReadResponse::Snapshot(_) => Action::error_response(
                             Some(id),
                             ProtocolError::new(ErrorKind::Internal),

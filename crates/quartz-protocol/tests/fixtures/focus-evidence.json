@@ -1,0 +1,364 @@
+{
+  "requests": [
+    {
+      "target": {
+        "kind": "suspect",
+        "suspect": {
+          "object": "00000000-0000-4000-8000-000000000002",
+          "generation": 2,
+          "event_id": 1
+        }
+      }
+    },
+    {
+      "target": {
+        "kind": "pending",
+        "object": "00000000-0000-4000-8000-000000000002",
+        "generation": 2,
+        "event_uuid": "00000000-0000-4000-8000-000000000007"
+      }
+    },
+    {
+      "target": {
+        "kind": "pending_list"
+      }
+    }
+  ],
+  "responses": [
+    {
+      "loaded": {
+        "state": {
+          "requires_confirmation": false,
+          "definition": {
+            "kind": "chain",
+            "definition": {
+              "version": 1,
+              "id": "00000000-0000-4000-8000-000000000002",
+              "name": "Desk",
+              "marker": "Desk",
+              "task": {
+                "kind": "fixed",
+                "duration_ms": 1500000
+              },
+              "observability": "on_computer",
+              "default_unit_type": "chapter",
+              "hierarchy": {
+                "version": 1,
+                "arities": [
+                  3,
+                  3
+                ],
+                "requirements": [
+                  {
+                    "level": 1,
+                    "requirements": [
+                      {
+                        "kind": "reservation_after_units",
+                        "positions": [
+                          1,
+                          2
+                        ]
+                      },
+                      {
+                        "kind": "unit_type_target",
+                        "unit_type": "chapter",
+                        "count": 2
+                      }
+                    ]
+                  }
+                ]
+              },
+              "monitor": {
+                "version": 1,
+                "grace_ms": 15000,
+                "conditions": [
+                  {
+                    "kind": "distraction"
+                  },
+                  {
+                    "kind": "locked",
+                    "after_ms": 300000
+                  },
+                  {
+                    "kind": "away",
+                    "after_ms": 300000
+                  }
+                ]
+              }
+            }
+          },
+          "generation": 2,
+          "node_number": 3,
+          "phase": {
+            "kind": "running",
+            "task": {
+              "session_uuid": "00000000-0000-4000-8000-000000000001",
+              "started_at": 1795824060000,
+              "deadline": 1795825560000,
+              "goal": "Read a chapter",
+              "unit_type": "chapter",
+              "task": {
+                "kind": "fixed",
+                "duration_ms": 1500000
+              }
+            }
+          },
+          "archived": false,
+          "pending": [
+            {
+              "target": {
+                "object": "00000000-0000-4000-8000-000000000002",
+                "generation": 2,
+                "event_id": 1
+              },
+              "evidence": {
+                "kind": "none"
+              },
+              "at": 1795824060000,
+              "summary": {
+                "task_elapsed_minute": 2,
+                "trigger": {
+                  "kind": "domain",
+                  "host": "example.com"
+                },
+                "observed_ms": 30000,
+                "grace_ms": 15000
+              }
+            },
+            {
+              "target": {
+                "object": "00000000-0000-4000-8000-000000000002",
+                "generation": 2,
+                "event_id": 2
+              },
+              "evidence": {
+                "kind": "deleted"
+              },
+              "at": 1795824060000,
+              "summary": {
+                "task_elapsed_minute": 2,
+                "trigger": {
+                  "kind": "application",
+                  "name": "Browser"
+                },
+                "observed_ms": 30000,
+                "grace_ms": 15000
+              }
+            },
+            {
+              "target": {
+                "object": "00000000-0000-4000-8000-000000000002",
+                "generation": 2,
+                "event_id": 3
+              },
+              "evidence": {
+                "kind": "facts",
+                "fact_kind": "foreground",
+                "first": 10,
+                "last": 20
+              },
+              "at": 1795824060000,
+              "summary": {
+                "task_elapsed_minute": 2,
+                "trigger": {
+                  "kind": "title",
+                  "title": "Example title"
+                },
+                "observed_ms": 30000,
+                "grace_ms": 15000
+              }
+            },
+            {
+              "target": {
+                "object": "00000000-0000-4000-8000-000000000002",
+                "generation": 2,
+                "event_id": 4
+              },
+              "evidence": {
+                "kind": "facts",
+                "fact_kind": "availability",
+                "first": 21,
+                "last": 30
+              },
+              "at": 1795824060000,
+              "summary": {
+                "task_elapsed_minute": 2,
+                "trigger": {
+                  "kind": "external",
+                  "name": "Sensor"
+                },
+                "observed_ms": 30000,
+                "grace_ms": 15000
+              }
+            },
+            {
+              "target": {
+                "object": "00000000-0000-4000-8000-000000000002",
+                "generation": 2,
+                "event_id": 5
+              },
+              "evidence": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002",
+                "observation": {
+                  "kind": "none"
+                }
+              },
+              "at": 1795824060000
+            },
+            {
+              "target": {
+                "object": "00000000-0000-4000-8000-000000000002",
+                "generation": 2,
+                "event_id": 6
+              },
+              "evidence": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002",
+                "observation": {
+                  "kind": "present"
+                }
+              },
+              "at": 1795824060000
+            },
+            {
+              "target": {
+                "object": "00000000-0000-4000-8000-000000000002",
+                "generation": 2,
+                "event_id": 7
+              },
+              "evidence": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002",
+                "observation": {
+                  "kind": "absent"
+                }
+              },
+              "at": 1795824060000
+            },
+            {
+              "target": {
+                "object": "00000000-0000-4000-8000-000000000002",
+                "generation": 2,
+                "event_id": 8
+              },
+              "evidence": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002",
+                "observation": {
+                  "kind": "count",
+                  "value": 3
+                }
+              },
+              "at": 1795824060000
+            },
+            {
+              "target": {
+                "object": "00000000-0000-4000-8000-000000000002",
+                "generation": 2,
+                "event_id": 9
+              },
+              "evidence": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002",
+                "observation": {
+                  "kind": "duration",
+                  "duration_ms": 60000
+                }
+              },
+              "at": 1795824060000
+            }
+          ],
+          "precedents": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "text": "Reference material",
+              "machine_condition": {
+                "full_name": "user.checks/reading",
+                "version": 2
+              },
+              "reuse_count": 2,
+              "generation": 2
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "text": "Offline reference",
+              "machine_condition": null,
+              "reuse_count": 0,
+              "generation": 2
+            }
+          ],
+          "hierarchy": [
+            {
+              "level": 1,
+              "group": 0,
+              "position": 2,
+              "arity": 3,
+              "requirements": [
+                {
+                  "requirement": {
+                    "kind": "reservation_after_units",
+                    "positions": [
+                      1,
+                      2
+                    ]
+                  },
+                  "completed": 1,
+                  "required": 2
+                },
+                {
+                  "requirement": {
+                    "kind": "unit_type_target",
+                    "unit_type": "chapter",
+                    "count": 2
+                  },
+                  "completed": 1,
+                  "required": 2
+                }
+              ]
+            }
+          ],
+          "history_complete": true
+        },
+        "version": 42,
+        "pending": {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 1
+          },
+          "evidence": {
+            "kind": "none"
+          },
+          "at": 1795824060000,
+          "summary": {
+            "task_elapsed_minute": 2,
+            "trigger": {
+              "kind": "domain",
+              "host": "example.com"
+            },
+            "observed_ms": 30000,
+            "grace_ms": 15000
+          }
+        },
+        "evidence": {
+          "title": "Research",
+          "document": "paper.pdf",
+          "application_identity": "exe:editor.exe",
+          "category": null,
+          "application": "Editor",
+          "domain": "example.org",
+          "duration_ms": 2000,
+          "source": {
+            "kind": "monitor"
+          },
+          "deleted": false,
+          "incomplete": false
+        }
+      }
+    },
+    {
+      "loaded": null
+    }
+  ]
+}

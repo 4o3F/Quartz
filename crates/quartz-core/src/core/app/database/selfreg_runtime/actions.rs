@@ -52,6 +52,15 @@ impl SelfregRuntime {
                     response.toast_feedback = self.toast_feedback;
                     return Ok(calls::ReadResponse::Snapshot(std::sync::Arc::new(response)));
                 }
+                if let calls::ReadRequest::Evidence(request) = request {
+                    return calls::evidence::execute(
+                        request,
+                        database.store,
+                        snapshot,
+                        database.registry.snapshots().load(),
+                    )
+                    .map(|body| calls::ReadResponse::Evidence(Box::new(body)));
+                }
                 calls::execute(request, database.store, snapshot, &context)
             })
     }
