@@ -432,9 +432,7 @@ mod tests {
         let _ = queue.prepare(Script::at(1));
         let fail = |at| {
             queue.failed(
-                ExecuteCaptureBatchError::Database {
-                    source: diesel::result::Error::RollbackTransaction,
-                },
+                quartz_data::store::capture::test_support::rollback_error(),
                 Script::at(at),
             )
         };

@@ -37,6 +37,83 @@ Deno.test("architecture rejects forbidden normal, build and dev dependencies", (
   }
 });
 
+Deno.test("architecture rejects every storage dependency kind in isolated crates", () => {
+  for (
+    const name of [
+      "quartz-core",
+      "quartz-ui",
+      "quartz-protocol",
+      "quartz-domain",
+      "quartz-types",
+    ]
+  ) {
+    for (
+      const dependency of ["diesel", "diesel_migrations", "libsqlite3-sys"]
+    ) {
+      for (const kind of [null, "build", "dev"] as const) {
+        equal(
+          dependencyViolations(metadata(name, [{
+            name: dependency,
+            kind,
+            features: [],
+          }])),
+          [
+            `${name}: forbidden ${
+              kind ?? "normal"
+            } dependency on ${dependency} (storage dependencies belong in quartz-data)`,
+          ],
+        );
+      }
+    }
+  }
+});
+
+Deno.test("architecture allows quartz-data storage dependencies", () => {
+  for (const kind of [null, "build", "dev"] as const) {
+    equal(
+      dependencyViolations(metadata(
+        "quartz-data",
+        ["diesel", "diesel_migrations", "libsqlite3-sys"].map((name) => ({
+          name,
+          kind,
+          features: [],
+        })),
+      )),
+      [],
+    );
+  }
+});
+
+Deno.test("architecture rejects renamed target-specific storage dependencies", () => {
+  const dependency = {
+    name: "diesel",
+    rename: "storage",
+    target: "cfg(windows)",
+    kind: "dev" as const,
+    features: [],
+  };
+  equal(
+    dependencyViolations(metadata("quartz-core", [dependency])),
+    [
+      "quartz-core: forbidden dev dependency on diesel (storage dependencies belong in quartz-data)",
+    ],
+  );
+});
+
+Deno.test("architecture ignores dependencies of external packages", () => {
+  const actual = metadata("quartz-core", [{
+    name: "quartz-data",
+    kind: null,
+    features: [],
+  }]);
+  actual.packages.push({
+    id: "external-package",
+    name: "external-package",
+    dependencies: [{ name: "libsqlite3-sys", kind: null, features: [] }],
+  });
+  equal(dependencyViolations(actual), []);
+});
+
 Deno.test("architecture allows existing edges, test features and self dev-dependencies", () => {
   equal(
     dependencyViolations(metadata("quartz-core", [{

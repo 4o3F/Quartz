@@ -32,6 +32,8 @@ pub mod schema;
 mod schema;
 pub mod selfreg;
 pub mod settings;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod versions;
 
 use crate::data_directory::DataDirectory;

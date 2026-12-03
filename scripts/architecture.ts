@@ -64,6 +64,15 @@ export interface RustSource {
   content: string;
 }
 
+const storageDependencies = ["diesel", "diesel_migrations", "libsqlite3-sys"];
+const storageIsolatedCrates = [
+  "quartz-core",
+  "quartz-ui",
+  "quartz-protocol",
+  "quartz-domain",
+  "quartz-types",
+];
+
 /** Check every dependency kind, including dependencies for other target platforms. */
 export function dependencyViolations(metadata: CargoMetadata): string[] {
   const violations: string[] = [];
@@ -77,6 +86,16 @@ export function dependencyViolations(metadata: CargoMetadata): string[] {
       continue;
     }
     for (const dependency of pkg.dependencies) {
+      if (
+        storageDependencies.includes(dependency.name) &&
+        storageIsolatedCrates.includes(pkg.name)
+      ) {
+        violations.push(
+          `${pkg.name}: forbidden ${
+            dependency.kind ?? "normal"
+          } dependency on ${dependency.name} (storage dependencies belong in quartz-data)`,
+        );
+      }
       if (!dependency.name.startsWith("quartz")) continue;
       if (
         dependency.name === "quartz-data" &&

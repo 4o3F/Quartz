@@ -17,7 +17,6 @@ quartz-i18n.workspace = true
 quartz-pipe.workspace = true
 quartz-protocol = { workspace = true, features = ["codec"] }
 crossbeam-channel.workspace = true
-diesel.workspace = true
 futures-util = { workspace = true, features = ["alloc"] }
 hmac.workspace = true
 jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }

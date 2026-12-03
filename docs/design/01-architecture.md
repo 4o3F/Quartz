@@ -104,7 +104,7 @@ M7 的 `quartz-domain::selfreg` 模块接收外壳传入的时间、配置与信
 
 - **纯领域层**：`quartz-domain` 不依赖 Windows API、SQLite 与 GPUI，时间由外壳传入，可在任意平台值测试。
 - **函数式核心 + 命令式外壳（sans-IO）**：状态有界且可常驻内存的组件（采集状态机、规则注册表、截止时间调度器）在 `quartz-domain` 中纯函数式决策，输出领域写入描述与回复；外壳（`core::app` 及各线程循环）执行数据库与平台 I/O，提交成功后再把结果交回核心。需要按需扫描大量数据的查询管线属于外壳，直接在数据库线程只读执行。
-- **平台与存储隔离**：Win32 / COM / HWND / HANDLE 封闭在 `quartz/src/platform/windows/`，对外只暴露领域事件与端口 trait；diesel 与 SQL 封闭在 `quartz/src/store/`，只做持久化与类型转换。
+- **平台与存储隔离**：Win32 / COM / HWND / HANDLE 封闭在 `quartz/src/platform/windows/`，对外只暴露领域事件与端口 trait；SQL 与 diesel 的持久化实现封闭在 `quartz-data`，架构检查禁止 `quartz-core`、`quartz-ui`、`quartz-protocol`、`quartz-domain` 和 `quartz-types` 直接依赖 `diesel`、`diesel_migrations` 和 `libsqlite3-sys`。
 - **界面隔离**：`quartz` 不直接渲染窗口或错误文案（托盘菜单/提示经 `TrayState`/`TrayCommand` 隔离）；对 `quartz-ui` 的依赖仅入口单点调用，便于日后独立拆分 `quartz-ui.exe`。
 
 `quartz` crate 内部模块职责：

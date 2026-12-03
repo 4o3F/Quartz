@@ -12,6 +12,12 @@ use crate::store::{
 };
 use diesel::prelude::*;
 use quartz_domain::capture::*;
+
+/// Constructs the database rollback failure used to exercise capture retries.
+pub fn rollback_error() -> ExecuteCaptureBatchError {
+    diesel::result::Error::RollbackTransaction.into()
+}
+
 pub fn at(ms: u64) -> Timestamp {
     Timestamp {
         utc: UtcInstant::try_from(i64::try_from(ms).expect("test milliseconds")).expect("UTC"),

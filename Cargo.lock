@@ -5070,7 +5070,6 @@ name = "quartz-core"
 version = "0.2.0"
 dependencies = [
  "crossbeam-channel",
- "diesel",
  "futures-util",
  "hmac 0.13.0",
  "jiff",

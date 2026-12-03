@@ -228,19 +228,16 @@ mod tests {
 
     #[test]
     fn legacy_reserved_names_remain_readable_and_can_be_renamed() {
-        use diesel::{Connection, RunQueryDsl};
         let directory = tempfile::tempdir().expect("isolated database");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
         store.seed_categories().expect("builtins");
         let uuid = quartz_domain::categories::builtin_uuid(domain::BuiltinCategory::Learning);
-        let mut connection = diesel::SqliteConnection::establish(
-            directory.path().join("quartz.db").to_str().expect("path"),
+        quartz_data::store::test_support::set_category_name(
+            &mut store,
+            &uuid,
+            "builtin:development",
         )
-        .expect("connection");
-        diesel::sql_query("UPDATE categories SET name='builtin:development' WHERE uuid=?")
-            .bind::<diesel::sql_types::Text, _>(&uuid.0)
-            .execute(&mut connection)
-            .expect("legacy name");
+        .expect("legacy name");
         let listed = store
             .list_categories(IncludeArchivedCategories::Include)
             .expect("legacy names can be read");

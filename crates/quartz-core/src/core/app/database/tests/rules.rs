@@ -100,24 +100,22 @@ impl Fixture {
 }
 #[test]
 fn failed_rule_transactions_roll_back_and_publish_nothing() {
-    use diesel::{Connection, connection::SimpleConnection};
+    use quartz_data::store::test_support;
     use quartz_protocol::{ErrorKind, Op};
     let mut fixture = Fixture::new();
     fixture.save_rule("user.a", "classification", "builtin.classification");
     fixture.subscribe_category_day();
-    let path = fixture._directory.path().join("quartz.db");
-    let mut connection =
-        diesel::sqlite::SqliteConnection::establish(path.to_str().expect("database path"))
-            .expect("isolated connection");
-    connection.batch_execute("CREATE TRIGGER reject_rule_revision BEFORE INSERT ON rule_set_versions WHEN NEW.set_id=(SELECT id FROM rule_sets WHERE key='user.a') BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;").expect("fail revision insert");
+    test_support::reject_rule_revisions(
+        &mut fixture.database.store,
+        &"user.a".parse().expect("rule set key"),
+    )
+    .expect("fail revision insert");
     fixture.assert_rule_failure(
         Op::RuleSetsSetEnabled,
         serde_json::json!({"key":"user.a","base_version":1,"enabled":false}),
         ErrorKind::Internal,
     );
-    connection
-        .batch_execute("DROP TRIGGER reject_rule_revision")
-        .expect("restore writes");
+    test_support::allow_rule_revisions(&mut fixture.database.store).expect("restore writes");
     fixture
         .ipc(
             Op::RuleSetsSetEnabled,
