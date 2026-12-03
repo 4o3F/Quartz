@@ -10,31 +10,25 @@ use crate::model::selfreg::chains::{
     self as chains, Effect, FocusAction, FocusWrite, PageConnection, ReservationMode, TaskMode,
     focus_available, object_id, reservation_activity,
 };
+pub(super) use crate::model::selfreg::policies::{Evaluation, PolicyForm, PolicyPanel};
+use crate::model::selfreg::policies::{PolicyWrite, logical_day};
 use crate::{
     format::Msg,
     link::{Link, LoadDataError},
-    model::policies::PoliciesPage,
 };
-pub(super) use forms::{Evaluation, Field, Form, PolicyForm};
+pub(super) use forms::{Field, Form};
 use gpui_kit::{
     AppContext as _, Context, Entity, Task, Window,
     component::input::{InputEvent, InputState, TextareaState},
 };
 use quartz_protocol as wire;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Tab {
     #[default]
     Focus,
     Policies,
-}
-#[derive(Debug)]
-pub(super) enum PolicyPanel {
-    GroupCreate,
-    Freeze(wire::selfreg::ProtocolObjectId),
-    Extinguish(wire::selfreg::ProtocolObjectId),
-    Settle(wire::selfreg::ProtocolObjectId),
 }
 #[derive(Debug, Default)]
 pub(super) struct View {
@@ -45,38 +39,19 @@ pub(super) struct View {
     pub preview_task_at: Option<i64>,
     #[cfg(feature = "preview")]
     pub policy_preview_state: Option<crate::app::preview::PolicyPreviewState>,
-    pub settlement_extinguish: bool,
-    pub pending_group_extinguish: Option<wire::selfreg::ProtocolObjectId>,
-    pub group_name: String,
     pub group_name_input: Option<Entity<InputState>>,
-    pub group_members: BTreeSet<wire::selfreg::ProtocolObjectId>,
-    pub group_tolerance: u64,
-    pub group_expanded: BTreeSet<wire::selfreg::ProtocolObjectId>,
-    pub freeze_until: String,
-    pub freeze_reason: String,
     pub freeze_until_input: Option<Entity<InputState>>,
     pub freeze_reason_input: Option<Entity<InputState>>,
-    pub settlement_completed: BTreeSet<wire::selfreg::ProtocolObjectId>,
-    pub settlement_results:
-        BTreeMap<wire::selfreg::ProtocolObjectId, wire::selfreg::PolicyCheckResult>,
-    pub rule_choices: Vec<(String, String, u32)>,
-    pub rule_choices_open: bool,
-    pub rule_choices_loading: bool,
     pub start_flyout: Option<wire::selfreg::ProtocolObjectId>,
     pub menu: Option<wire::selfreg::ProtocolObjectId>,
-    pub policies: PoliciesPage,
     pub form: Option<Form>,
     pub inputs: BTreeMap<Field, Entity<InputState>>,
     pub marker: Option<Entity<TextareaState>>,
     pub goals: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
     pub counts: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
     pub open_review: Option<wire::selfreg::FocusSuspectRef>,
-    pub panel: Option<PolicyPanel>,
     pub policy_preview: Option<Task<()>>,
     pub policy_expiry: Option<Task<()>>,
-    pub parent: Option<wire::selfreg::ProtocolObjectId>,
-    pub tree_selected: Option<wire::selfreg::ProtocolObjectId>,
-    pub review_day: Option<wire::selfreg::SelfregLogicalDayView>,
     pub leave: Option<Page>,
     pub dirty: bool,
 }
@@ -105,16 +80,7 @@ impl View {
 #[derive(Debug)]
 pub(super) enum Write {
     Focus(FocusWrite),
-    PolicyCreate(wire::selfreg::PolicyCreateRequest),
-    PolicyUpdate(wire::selfreg::PolicyUpdateRequest),
-    Strengthen(wire::selfreg::PolicyStrengthenRequest),
-    GroupCreate(wire::selfreg::PolicyGroupCreateRequest),
-    GroupRelightMember(wire::selfreg::PolicyGroupRelightMemberRequest),
-    Freeze(wire::selfreg::PolicyFreezeRequest),
-    Unfreeze(wire::selfreg::PolicyUnfreezeRequest),
-    Light(wire::selfreg::PolicyLightRequest),
-    Extinguish(wire::selfreg::PolicyExtinguishRequest),
-    Settle(wire::selfreg::PolicySettleRequest),
+    Policy(PolicyWrite),
 }
 impl Write {
     pub(super) async fn execute(
@@ -131,23 +97,18 @@ impl Write {
                 FocusWrite::Abandon(r) => link.focus_abandon(r).await,
                 FocusWrite::Report(r) => link.focus_report(r).await.map(|r| r.receipt),
             },
-            Self::PolicyCreate(r) => link.policy_create(r).await,
-            Self::PolicyUpdate(r) => link.policy_update(r).await,
-            Self::GroupCreate(r) => link.policy_group_create(r).await,
-            Self::GroupRelightMember(r) => link.policy_group_relight_member(r).await,
-            Self::Strengthen(r) => link.policy_strengthen(r).await,
-            Self::Freeze(r) => link.policy_freeze(r).await,
-            Self::Unfreeze(r) => link.policy_unfreeze(r).await,
-            Self::Light(r) => link.policy_light(r).await,
-            Self::Extinguish(r) => link.policy_extinguish(r).await,
-            Self::Settle(r) => link.policy_settle(r).await,
-        }
-    }
-    fn created_object(&self) -> Option<wire::selfreg::ProtocolObjectId> {
-        match self {
-            Self::PolicyCreate(r) => Some(r.definition.id.clone()),
-            Self::GroupCreate(r) => Some(r.object.clone()),
-            _ => None,
+            Self::Policy(write) => match write {
+                PolicyWrite::PolicyCreate(r) => link.policy_create(r).await,
+                PolicyWrite::PolicyUpdate(r) => link.policy_update(r).await,
+                PolicyWrite::GroupCreate(r) => link.policy_group_create(r).await,
+                PolicyWrite::GroupRelightMember(r) => link.policy_group_relight_member(r).await,
+                PolicyWrite::Strengthen(r) => link.policy_strengthen(r).await,
+                PolicyWrite::Freeze(r) => link.policy_freeze(r).await,
+                PolicyWrite::Unfreeze(r) => link.policy_unfreeze(r).await,
+                PolicyWrite::Light(r) => link.policy_light(r).await,
+                PolicyWrite::Extinguish(r) => link.policy_extinguish(r).await,
+                PolicyWrite::Settle(r) => link.policy_settle(r).await,
+            },
         }
     }
 }
@@ -193,7 +154,10 @@ impl<F> AppShell<F> {
         if !self.selfreg_visible() {
             return None;
         }
-        self.selfreg_screen.light_write(object, request_uuid)
+        self.selfreg_screen
+            .selfreg
+            .light_write(object, request_uuid)
+            .map(Write::Policy)
     }
     pub(super) fn extinguish_write(
         &self,
@@ -203,7 +167,10 @@ impl<F> AppShell<F> {
         if !self.selfreg_visible() {
             return None;
         }
-        self.selfreg_screen.extinguish_write(request_uuid, now)
+        self.selfreg_screen
+            .selfreg
+            .extinguish_write(request_uuid, now)
+            .map(Write::Policy)
     }
 }
 impl AppShell {
@@ -211,36 +178,27 @@ impl AppShell {
         if !self.selfreg_visible() {
             return;
         }
-        let policy_after = self
+        let effect = self
             .selfreg_screen
-            .selfreg_view
-            .policies
-            .history
-            .as_ref()
-            .and_then(|history| history.events.last())
-            .map(|event| event.id);
-        let effect = self.selfreg_screen.selfreg.open_page(
-            self.selfreg_screen.selfreg_view.review_day.as_ref(),
-            policy_after,
-            if self.live.is_some() {
+            .selfreg
+            .open_page(if self.live.is_some() {
                 PageConnection::Available
             } else {
                 PageConnection::Unavailable
-            },
-        );
+            });
         self.run_focus_effect(effect, cx);
     }
 
     fn run_focus_effect(&mut self, effect: Effect, cx: &mut Context<Self>) {
         match effect {
             Effect::None => {}
+            Effect::RefreshReviewTarget => self.selfreg_screen.finish_review_target(),
             Effect::SendWrite(write) => self.run_selfreg_write(Write::Focus(write), cx),
             Effect::ReloadPage => {
                 if self.page == Page::SelfReg {
                     self.open_selfreg_page(cx);
                 }
             }
-            Effect::ApplyPolicyPage(data) => self.selfreg_screen.apply_policy_page(data),
             Effect::LoadPage(load) => {
                 let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
                     return;
@@ -271,7 +229,8 @@ impl AppShell {
                             && this.selfreg_screen.selfreg.page_error.is_none()
                             && let Some(group) = this
                                 .selfreg_screen
-                                .selfreg_view
+                                .selfreg
+                                .policies
                                 .pending_group_extinguish
                                 .take()
                         {
@@ -333,8 +292,11 @@ impl AppShell {
         };
         let chain_commit =
             matches!(&write, Write::Focus(write) if matches!(write, FocusWrite::Save(_)));
-        let created = write.created_object();
-        let policy_commit = matches!(write, Write::PolicyCreate(_) | Write::PolicyUpdate(_));
+        let created = match &write {
+            Write::Policy(write) => write.created_object(),
+            Write::Focus(_) => None,
+        };
+        let policy_commit = matches!(&write, Write::Policy(write) if write.is_form_save());
         let instance = self.selfreg_screen.selfreg.instance.clone();
         if !self.selfreg_screen.selfreg.begin_write() {
             return;
@@ -587,15 +549,6 @@ pub(super) fn request_uuid() -> Option<wire::selfreg::SelfregRequestUuid> {
 pub(super) fn object_uuid() -> Option<wire::selfreg::ProtocolObjectId> {
     request_uuid().map(|id| wire::selfreg::ProtocolObjectId(id.0))
 }
-pub(super) fn day(
-    value: &wire::selfreg::SelfregLogicalDayView,
-) -> wire::selfreg::SelfregLogicalDay {
-    wire::selfreg::SelfregLogicalDay {
-        date: value.date,
-        start_utc_ms: value.start_utc_ms,
-        end_utc_ms: value.end_utc_ms,
-    }
-}
 async fn load_page(
     link: &Link,
     day_value: wire::selfreg::SelfregLogicalDayView,
@@ -604,7 +557,7 @@ async fn load_page(
 ) -> Result<wire::selfreg::SelfregPageResponse, LoadDataError> {
     let mut page = link
         .selfreg_page(wire::selfreg::SelfregPageRequest {
-            logical_day: day(&day_value),
+            logical_day: logical_day(&day_value),
             after,
             policy_after,
         })

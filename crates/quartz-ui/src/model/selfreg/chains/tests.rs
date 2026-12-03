@@ -325,10 +325,10 @@ fn page_response_maps_all_sections_and_appends_history_updates() {
         serde_json::from_value(fixture.get("response").expect("response").clone())
             .expect("page response");
     let mut screen = SelfRegPage::default();
-    let Effect::ApplyPolicyPage(policy) = screen.apply_page(response.clone(), None, None, 100)
-    else {
-        panic!("accepted page");
-    };
+    assert!(matches!(
+        screen.apply_page(response.clone(), None, None, 100),
+        Effect::RefreshReviewTarget
+    ));
     assert_eq!(screen.loaded_version, Some(response.version));
     assert_eq!(screen.chains, response.chains.chains);
     assert_eq!(screen.history.as_ref(), Some(&response.history));
@@ -337,10 +337,13 @@ fn page_response_maps_all_sections_and_appends_history_updates() {
         screen.review.as_ref().map(|review| &review.logical_day),
         Some(&response.review.logical_day)
     );
-    assert_eq!(policy.tree.nodes, response.tree.nodes);
-    assert_eq!(policy.library.policies, response.library.policies);
-    assert_eq!(policy.tree.lit_today, response.tree.lit_today);
-    assert_eq!(Some(&policy.history), Some(&response.policy_history));
+    assert_eq!(screen.policies.rows, response.tree.nodes);
+    assert_eq!(screen.policies.library, response.library.policies);
+    assert_eq!(screen.policies.lit_today, response.tree.lit_today);
+    assert_eq!(
+        screen.policies.history.as_ref(),
+        Some(&response.policy_history)
+    );
 
     let mut update = response.clone();
     update.version.0 += 1;
@@ -366,18 +369,26 @@ fn page_response_maps_all_sections_and_appends_history_updates() {
     history.events.extend(update.history.events.clone());
     history.version = update.version;
     history.history_complete = false;
-    let Effect::ApplyPolicyPage(policy) = screen.apply_page(
-        update,
-        Some(wire::selfreg::SelfregEventId(1)),
-        Some(wire::selfreg::SelfregEventId(2)),
-        200,
-    ) else {
-        panic!("updated page");
-    };
+    assert!(matches!(
+        screen.apply_page(
+            update,
+            Some(wire::selfreg::SelfregEventId(1)),
+            Some(wire::selfreg::SelfregEventId(2)),
+            200,
+        ),
+        Effect::RefreshReviewTarget
+    ));
     assert_eq!(screen.history.as_ref(), Some(&history));
-    assert_eq!(policy.after, Some(wire::selfreg::SelfregEventId(2)));
     assert_eq!(
-        policy.history.events.first().expect("policy event").id,
+        screen
+            .policies
+            .history
+            .as_ref()
+            .expect("policy history")
+            .events
+            .last()
+            .expect("policy event")
+            .id,
         wire::selfreg::SelfregEventId(44)
     );
 }
@@ -510,11 +521,17 @@ fn loading_captures_cursors_coalesces_reload_and_reports_errors() {
     page.history = Some(response.history.clone());
     page.page_error = Some(LoadDataError::InvalidData);
     let policy_after = Some(wire::selfreg::SelfregEventId(99));
-    let Effect::LoadPage(load) = page.open_page(
-        Some(&response.review.logical_day),
-        policy_after,
-        PageConnection::Available,
-    ) else {
+    page.policies.review_day = Some(response.review.logical_day.clone());
+    page.policies.history = Some(response.policy_history.clone());
+    page.policies
+        .history
+        .as_mut()
+        .expect("policy history")
+        .events
+        .last_mut()
+        .expect("policy event")
+        .id = wire::selfreg::SelfregEventId(99);
+    let Effect::LoadPage(load) = page.open_page(PageConnection::Available) else {
         panic!("page load");
     };
     assert_eq!(
@@ -526,7 +543,7 @@ fn loading_captures_cursors_coalesces_reload_and_reports_errors() {
     assert!(page.page_loading);
     assert!(page.page_error.is_none());
     assert!(matches!(
-        page.open_page(None, None, PageConnection::Available),
+        page.open_page(PageConnection::Available),
         Effect::None
     ));
     assert_eq!(page.generation, load.generation);
@@ -546,7 +563,7 @@ fn restart_invalidates_loads_and_write_completions_from_the_previous_instance() 
     let mut page = enabled_page();
     assert!(!page.sync_instance());
     let instance = page.instance.clone();
-    let Effect::LoadPage(old_load) = page.open_page(None, None, PageConnection::Available) else {
+    let Effect::LoadPage(old_load) = page.open_page(PageConnection::Available) else {
         panic!("old load");
     };
     let mut snapshot = page.snapshot.clone().expect("snapshot");
@@ -555,8 +572,7 @@ fn restart_invalidates_loads_and_write_completions_from_the_previous_instance() 
     page.apply_snapshot(snapshot);
     assert!(page.sync_instance());
     assert!(page.loaded_version.is_none());
-    let Effect::LoadPage(current_load) = page.open_page(None, None, PageConnection::Available)
-    else {
+    let Effect::LoadPage(current_load) = page.open_page(PageConnection::Available) else {
         panic!("current load");
     };
     page.busy = true;
@@ -571,7 +587,7 @@ fn restart_invalidates_loads_and_write_completions_from_the_previous_instance() 
     assert!(page.page_error.is_none());
     assert!(matches!(
         page.apply_page_loaded(&current_load, Ok(page_response()), 200),
-        Some(Effect::ApplyPolicyPage(_))
+        Some(Effect::RefreshReviewTarget)
     ));
     assert!(!page.page_loading);
     assert_eq!(page.display_at, 200);
@@ -680,14 +696,14 @@ fn disable_clears_interaction_state_and_preserves_the_observed_instance() {
 fn disconnected_open_defers_an_existing_load_without_starting_a_new_one() {
     let mut page = enabled_page();
     assert!(matches!(
-        page.open_page(None, None, PageConnection::Unavailable),
+        page.open_page(PageConnection::Unavailable),
         Effect::None
     ));
     assert!(!page.page_loading);
     assert_eq!(page.generation, 0);
     page.page_loading = true;
     assert!(matches!(
-        page.open_page(None, None, PageConnection::Unavailable),
+        page.open_page(PageConnection::Unavailable),
         Effect::None
     ));
     assert!(page.reload_pending);

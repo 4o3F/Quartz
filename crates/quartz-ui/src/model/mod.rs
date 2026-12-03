@@ -8,7 +8,6 @@ mod day;
 mod details;
 pub(crate) mod live_details;
 mod palette;
-pub(crate) mod policies;
 mod progress;
 mod ranking;
 mod rule;

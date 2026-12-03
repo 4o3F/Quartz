@@ -1,7 +1,7 @@
 //! GPUI-free state and decisions for the focus-chain page.
 
 pub(crate) use super::chain_form::{ChainForm, ReservationMode, TaskMode, minutes};
-use super::conversions;
+use super::{conversions, policies::PoliciesPage};
 use crate::{format::Msg, link::LoadDataError};
 use quartz_protocol as wire;
 use std::collections::BTreeMap;
@@ -49,27 +49,19 @@ pub(crate) struct PageLoad {
     pub policy_after: Option<wire::selfreg::SelfregEventId>,
 }
 
-/// Policy data from the accepted page, applied by the policy view.
-#[derive(Debug)]
-pub(crate) struct PolicyPageData {
-    pub tree: wire::selfreg::PolicyTreeResponse,
-    pub library: wire::selfreg::PolicyLibraryResponse,
-    pub history: wire::selfreg::SelfregHistoryResponse,
-    pub after: Option<wire::selfreg::SelfregEventId>,
-}
-
 /// Work for the GPUI shell to execute after a pure transition.
 #[derive(Debug)]
 pub(crate) enum Effect {
     None,
     LoadPage(PageLoad),
     SendWrite(FocusWrite),
-    ApplyPolicyPage(PolicyPageData),
     ReloadPage,
+    RefreshReviewTarget,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct SelfRegPage {
+    pub policies: PoliciesPage,
     pub busy: bool,
     pub page_loading: bool,
     pub page_error: Option<LoadDataError>,
@@ -399,12 +391,14 @@ impl SelfRegPage {
         self.reload_pending = false;
         self.generation = self.generation.wrapping_add(1);
         self.abandon = None;
+        self.policies.reset_data();
         self.conflicted = false;
         true
     }
 
     /// Clear page interaction state when self-regulation is disabled.
     pub(crate) fn disable(&mut self) {
+        self.policies = PoliciesPage::default();
         self.busy = false;
         self.page_loading = false;
         self.page_error = None;
@@ -432,12 +426,7 @@ impl SelfRegPage {
         }
     }
 
-    pub(crate) fn open_page(
-        &mut self,
-        review_day: Option<&wire::selfreg::SelfregLogicalDayView>,
-        policy_after: Option<wire::selfreg::SelfregEventId>,
-        connection: PageConnection,
-    ) -> Effect {
+    pub(crate) fn open_page(&mut self, connection: PageConnection) -> Effect {
         if self.page_loading {
             self.reload_pending = true;
             return Effect::None;
@@ -448,7 +437,18 @@ impl SelfRegPage {
         if connection == PageConnection::Unavailable {
             return Effect::None;
         }
-        let day = review_day.unwrap_or(&snapshot.logical_day).clone();
+        let day = self
+            .policies
+            .review_day
+            .as_ref()
+            .unwrap_or(&snapshot.logical_day)
+            .clone();
+        let policy_after = self
+            .policies
+            .history
+            .as_ref()
+            .and_then(|h| h.events.last())
+            .map(|event| event.id);
         let after = self
             .history
             .as_ref()
@@ -510,14 +510,16 @@ impl SelfRegPage {
         } else {
             self.history = Some(data.history);
         }
+        self.policies.apply_page(
+            data.tree,
+            data.library,
+            data.policy_history,
+            policy_after,
+            data.review.logical_day.clone(),
+        );
         self.review = Some(data.review);
         self.display_at = at;
-        Effect::ApplyPolicyPage(PolicyPageData {
-            tree: data.tree,
-            library: data.library,
-            history: data.policy_history,
-            after: policy_after,
-        })
+        Effect::RefreshReviewTarget
     }
 
     pub(crate) fn finish_page_load(&mut self) -> Effect {

@@ -349,7 +349,8 @@ impl AppShell {
     ) -> AnyElement {
         let selected = self
             .selfreg_screen
-            .selfreg_view
+            .selfreg
+            .policies
             .rule_choices
             .iter()
             .find(|(_, name, version)| {
@@ -357,12 +358,13 @@ impl AppShell {
             })
             .map(|(label, _, _)| label.clone())
             .unwrap_or_else(|| {
-                self.formatter
-                    .text(if self.selfreg_screen.selfreg_view.rule_choices_loading {
+                self.formatter.text(
+                    if self.selfreg_screen.selfreg.policies.rule_choices_loading {
                         Msg::PolicyRuleLoading
                     } else {
                         Msg::PolicyChooseRule
-                    })
+                    },
+                )
             });
         let trigger = ui
             .select(
@@ -380,8 +382,8 @@ impl AppShell {
                 if this.selfreg_screen.selfreg.busy {
                     return;
                 }
-                this.selfreg_screen.selfreg_view.rule_choices_open =
-                    !this.selfreg_screen.selfreg_view.rule_choices_open;
+                this.selfreg_screen.selfreg.policies.rule_choices_open =
+                    !this.selfreg_screen.selfreg.policies.rule_choices_open;
                 cx.notify();
             }));
         let mut choice = div()
@@ -389,7 +391,7 @@ impl AppShell {
             .flex_col()
             .gap(ui.metrics.space.xs)
             .child(trigger);
-        if self.selfreg_screen.selfreg_view.rule_choices_open {
+        if self.selfreg_screen.selfreg.policies.rule_choices_open {
             let mut menu = div()
                 .flex()
                 .flex_col()
@@ -398,12 +400,13 @@ impl AppShell {
                 .border_1()
                 .border_color(ui.palette.stroke_surface)
                 .rounded(ui.metrics.radius.control);
-            if self.selfreg_screen.selfreg_view.rule_choices.is_empty() {
+            if self.selfreg_screen.selfreg.policies.rule_choices.is_empty() {
                 menu = menu.child(self.formatter.text(Msg::PolicyChooseRule));
             }
             for (index, (label, name, version)) in self
                 .selfreg_screen
-                .selfreg_view
+                .selfreg
+                .policies
                 .rule_choices
                 .iter()
                 .enumerate()
@@ -426,7 +429,7 @@ impl AppShell {
                             form.rule_version = version.to_string();
                             this.selfreg_screen.selfreg_view.dirty = true;
                         }
-                        this.selfreg_screen.selfreg_view.rule_choices_open = false;
+                        this.selfreg_screen.selfreg.policies.rule_choices_open = false;
                         cx.notify();
                     })),
                 );
@@ -502,8 +505,7 @@ impl AppShell {
         let object = form.id.clone();
         let instance = self.selfreg_screen.selfreg.instance.clone();
         let formatter = self.formatter;
-        self.selfreg_screen.selfreg_view.rule_choices.clear();
-        self.selfreg_screen.selfreg_view.rule_choices_loading = true;
+        self.selfreg_screen.selfreg.policies.begin_rule_choices();
         cx.spawn(async move |this, cx| {
             let result = async {
                 let tree = link.request(wire::rules::RuleSetsTreeRequest { kind: wire::rules::RuleKind::PolicyCheck }).await?;
@@ -511,15 +513,7 @@ impl AppShell {
                 for node in tree.nodes.into_iter().filter(|node| node.enabled) {
                     let response = link.get_rule_set(node.key, wire::rules::RuleView::Own).await?;
                     let detail = crate::model::RuleSetDetail::from_protocol(response);
-                    for entry in detail.entries.iter().filter(|entry| entry.entry_kind == wire::rules::RuleEntryKind::Rule && entry.state == wire::rules::RuleEntryState::Effective) {
-                        if let Some(id) = &entry.rule_id {
-                            choices.push((
-                                format!("{} · {} v{}", formatter.rule_entry_label(&entry.label), detail.name, detail.version),
-                                format!("{}/{id}", detail.key),
-                                detail.version,
-                            ));
-                        }
-                    }
+                    choices.extend(policies::rule_choices(&detail, formatter));
                 }
                 Ok::<_, crate::link::LoadDataError>(choices)
             }.await;
@@ -527,11 +521,7 @@ impl AppShell {
                 if this.selfreg_screen.selfreg.instance != instance || !matches!(&this.selfreg_screen.selfreg_view.form, Some(Form::Policy(form)) if form.id == object) {
                     return;
                 }
-                this.selfreg_screen.selfreg_view.rule_choices_loading = false;
-                match result {
-                    Ok(choices) => this.selfreg_screen.selfreg_view.rule_choices = choices,
-                    Err(error) => this.selfreg_screen.selfreg.page_error = Some(error),
-                }
+                this.selfreg_screen.selfreg.finish_rule_choices(result);
                 cx.notify();
             });
         }).detach();

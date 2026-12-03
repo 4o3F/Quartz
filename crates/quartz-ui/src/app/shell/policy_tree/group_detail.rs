@@ -20,7 +20,8 @@ impl AppShell {
             let id = policy.definition.id.clone();
             let expanded = self
                 .selfreg_screen
-                .selfreg_view
+                .selfreg
+                .policies
                 .group_expanded
                 .contains(&id);
             return ui
@@ -40,12 +41,10 @@ impl AppShell {
                     ControlState::Rest,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.selfreg_screen.selfreg_view.group_expanded.remove(&id) {
-                        this.selfreg_screen
-                            .selfreg_view
-                            .group_expanded
-                            .insert(id.clone());
-                    }
+                    this.selfreg_screen
+                        .selfreg
+                        .policies
+                        .toggle_group_expanded(&id);
                     cx.stop_propagation();
                     cx.notify();
                 }))
@@ -60,7 +59,7 @@ impl AppShell {
             .flex_shrink_0()
             .when(
                 self.selfreg_screen
-                    .selfreg_view
+                    .selfreg
                     .policies
                     .rows
                     .iter()
@@ -131,7 +130,7 @@ impl AppShell {
             .child(self.render_policy_stats(ui, policy))
             .child(self.render_group_detail_members(ui, policy, cx));
         if self.selfreg_screen.selfreg_view.is_policy_preview()
-            || self.selfreg_screen.selfreg_view.policies.history.is_some()
+            || self.selfreg_screen.selfreg.policies.history.is_some()
         {
             card = card.child(self.render_policy_history(ui, policy));
         }
@@ -159,7 +158,7 @@ impl AppShell {
                 cx,
             ));
         }
-        if self.selfreg_screen.selfreg_view.policies.lit_today
+        if self.selfreg_screen.selfreg.policies.lit_today
             && group.members.iter().any(|member| member.failed)
         {
             section = section.child(
@@ -207,7 +206,7 @@ impl AppShell {
         if member.failed {
             let group = group.clone();
             let member = member.definition.id.clone();
-            let enabled = !self.selfreg_screen.selfreg_view.policies.lit_today
+            let enabled = !self.selfreg_screen.selfreg.policies.lit_today
                 && !self.selfreg_screen.selfreg.busy;
             row = row.child(
                 ui.button_in_state(

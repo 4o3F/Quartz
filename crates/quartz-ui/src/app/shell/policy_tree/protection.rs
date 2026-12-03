@@ -31,7 +31,7 @@ impl AppShell {
         if policy.group.is_some() {
             chips = chips.child(ui.chip(ChipTone::Neutral, self.group_caption(policy)));
         }
-        let date = self.selfreg_screen.policy_date();
+        let date = self.selfreg_screen.selfreg.policy_date();
         if let Some(range) = policy
             .frozen_ranges
             .iter()
@@ -70,7 +70,10 @@ impl AppShell {
             return actions;
         }
         if policy.definition.strengthenable.is_some() {
-            let reason = self.selfreg_screen.policy_strength_disabled_reason(policy);
+            let reason = self
+                .selfreg_screen
+                .selfreg
+                .policy_strength_disabled_reason(policy);
             let id = policy.definition.id.clone();
             actions.push(
                 ui.button_in_state(
@@ -100,7 +103,7 @@ impl AppShell {
         policy: &wire::selfreg::PolicyState,
         cx: &Context<Self>,
     ) -> crate::app::widgets::Button {
-        let date = self.selfreg_screen.policy_date();
+        let date = self.selfreg_screen.selfreg.policy_date();
         let frozen = policy.frozen_on(&date);
         let ended = policy
             .frozen_ranges
@@ -140,41 +143,21 @@ impl AppShell {
         object: wire::selfreg::ProtocolObjectId,
         cx: &mut Context<Self>,
     ) {
-        if let Some(request_uuid) = selfreg::request_uuid()
-            && let Some(expected_version) = self
+        if let Some(request_uuid) = selfreg::request_uuid() {
+            let effect = self
                 .selfreg_screen
                 .selfreg
-                .snapshot
-                .as_ref()
-                .map(|s| s.version)
-        {
-            self.run_selfreg_write(
-                Write::Strengthen(wire::selfreg::PolicyStrengthenRequest {
-                    request_uuid,
-                    expected_version,
-                    object,
-                }),
-                cx,
-            );
+                .apply_strengthen(object, request_uuid);
+            self.run_policy_effect(effect, cx);
         }
     }
     fn unfreeze_policy(&mut self, object: wire::selfreg::ProtocolObjectId, cx: &mut Context<Self>) {
-        if let Some(request_uuid) = selfreg::request_uuid()
-            && let Some(expected_version) = self
+        if let Some(request_uuid) = selfreg::request_uuid() {
+            let effect = self
                 .selfreg_screen
                 .selfreg
-                .snapshot
-                .as_ref()
-                .map(|s| s.version)
-        {
-            self.run_selfreg_write(
-                Write::Unfreeze(wire::selfreg::PolicyUnfreezeRequest {
-                    request_uuid,
-                    expected_version,
-                    object,
-                }),
-                cx,
-            );
+                .apply_unfreeze(object, request_uuid);
+            self.run_policy_effect(effect, cx);
         }
     }
     fn open_policy_freeze(
@@ -187,14 +170,13 @@ impl AppShell {
             return;
         }
         self.close_policy_panel();
-        self.selfreg_screen.selfreg_view.freeze_until = self.selfreg_screen.policy_date();
-        self.selfreg_screen.selfreg_view.freeze_reason.clear();
+        self.selfreg_screen.selfreg.open_freeze(object);
         for reason in [false, true] {
             let input = cx.new(|cx| InputState::new(window, cx));
             if !reason {
                 input.update(cx, |input, cx| {
                     input.set_value(
-                        self.selfreg_screen.selfreg_view.freeze_until.clone(),
+                        self.selfreg_screen.selfreg.policies.freeze_until.clone(),
                         window,
                         cx,
                     )
@@ -204,9 +186,9 @@ impl AppShell {
                 if matches!(event, InputEvent::Change) {
                     let value = input.read(cx).value().to_string();
                     if reason {
-                        this.selfreg_screen.selfreg_view.freeze_reason = value;
+                        this.selfreg_screen.selfreg.policies.freeze_reason = value;
                     } else {
-                        this.selfreg_screen.selfreg_view.freeze_until = value;
+                        this.selfreg_screen.selfreg.policies.freeze_until = value;
                     }
                     cx.notify();
                 }
@@ -218,7 +200,6 @@ impl AppShell {
                 self.selfreg_screen.selfreg_view.freeze_until_input = Some(input);
             }
         }
-        self.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Freeze(object));
         cx.notify();
     }
     pub(super) fn render_policy_freeze_dialog(
@@ -226,24 +207,12 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let PolicyPanel::Freeze(object) = self.selfreg_screen.selfreg_view.panel.as_ref()? else {
+        let PolicyPanel::Freeze(object) = self.selfreg_screen.selfreg.policies.panel.as_ref()?
+        else {
             return None;
         };
-        let from = self.selfreg_screen.policy_date();
-        let valid = self
-            .selfreg_screen
-            .selfreg_view
-            .freeze_until
-            .parse::<wire::topic::LocalDate>()
-            .is_ok()
-            && self.selfreg_screen.selfreg_view.freeze_until >= from
-            && !self
-                .selfreg_screen
-                .selfreg_view
-                .freeze_reason
-                .trim()
-                .is_empty()
-            && !self.selfreg_screen.selfreg.busy;
+        let from = self.selfreg_screen.selfreg.policy_date();
+        let valid = self.selfreg_screen.selfreg.freeze_valid();
         let body = self.policy_freeze_body(ui, &from);
         let actions = self.policy_freeze_actions(ui, object.clone(), valid, cx);
         Some(
@@ -336,26 +305,12 @@ impl AppShell {
                 if !valid {
                     return;
                 }
-                if let Some(request_uuid) = selfreg::request_uuid()
-                    && let Some(snapshot) = &this.selfreg_screen.selfreg.snapshot
-                    && let Ok(until) = this.selfreg_screen.selfreg_view.freeze_until.parse()
-                {
-                    this.run_selfreg_write(
-                        Write::Freeze(wire::selfreg::PolicyFreezeRequest {
-                            request_uuid,
-                            expected_version: snapshot.version,
-                            object: object.clone(),
-                            from: snapshot.logical_day.date,
-                            until,
-                            reason: this
-                                .selfreg_screen
-                                .selfreg_view
-                                .freeze_reason
-                                .trim()
-                                .to_owned(),
-                        }),
-                        cx,
-                    );
+                if let Some(request_uuid) = selfreg::request_uuid() {
+                    let effect = this
+                        .selfreg_screen
+                        .selfreg
+                        .apply_freeze(object.clone(), request_uuid);
+                    this.run_policy_effect(effect, cx);
                 }
             })),
         ]

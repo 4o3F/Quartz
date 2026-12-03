@@ -145,7 +145,7 @@ impl AppShell {
             return true;
         }
         if matches!(
-            self.selfreg_screen.selfreg_view.panel,
+            self.selfreg_screen.selfreg.policies.panel,
             Some(
                 super::selfreg::PolicyPanel::GroupCreate
                     | super::selfreg::PolicyPanel::Freeze(_)
@@ -190,37 +190,24 @@ impl<Focus> AppShell<Focus> {
         if self.selfreg_screen.selfreg.busy {
             return false;
         }
-        if key == "escape" && self.selfreg_screen.selfreg_view.panel.is_some() {
+        if key == "escape" && self.selfreg_screen.selfreg.policies.panel.is_some() {
             self.close_policy_panel();
             return true;
         }
         if self.selfreg_screen.selfreg_view.tab != Tab::Policies
             || self.side_panel == Some(SidePanel::SelfregForm)
-            || self.selfreg_screen.selfreg_view.panel.is_some()
+            || self.selfreg_screen.selfreg.policies.panel.is_some()
         {
             return false;
         }
-        let rows = &self.selfreg_screen.selfreg_view.policies.rows;
         match key {
-            "up" | "down" if !rows.is_empty() => {
-                let current = rows.iter().position(|r| {
-                    Some(&r.policy.definition.id)
-                        == self.selfreg_screen.selfreg_view.tree_selected.as_ref()
-                });
-                let next = match (current, key) {
-                    (Some(index), "up") => index.checked_sub(1).unwrap_or(rows.len() - 1),
-                    (Some(index), _) => index
-                        .checked_add(1)
-                        .filter(|n| *n < rows.len())
-                        .unwrap_or(0),
-                    (None, _) => 0,
-                };
-                self.selfreg_screen.selfreg_view.tree_selected =
-                    rows.get(next).map(|r| r.policy.definition.id.clone());
-                true
-            }
+            "up" | "down" => self
+                .selfreg_screen
+                .selfreg
+                .policies
+                .move_selection(key == "up"),
             "enter" => {
-                if let Some(object) = self.selfreg_screen.selfreg_view.tree_selected.clone() {
+                if let Some(object) = self.selfreg_screen.selfreg.policies.tree_selected.clone() {
                     self.show_policy_settlement(object);
                     true
                 } else {
@@ -257,9 +244,10 @@ impl<Focus> AppShell<Focus> {
         if self.side_panel != Some(SidePanel::PolicySettle) {
             return;
         }
-        let available = match &self.selfreg_screen.selfreg_view.panel {
+        let available = match &self.selfreg_screen.selfreg.policies.panel {
             Some(super::selfreg::PolicyPanel::Settle(object)) => self
                 .selfreg_screen
+                .selfreg
                 .settlement_policies()
                 .iter()
                 .any(|policy| policy.definition.id == *object),
@@ -301,7 +289,8 @@ impl<Focus> AppShell<Focus> {
             return false;
         }
         self.selfreg_screen.close_policy_panel();
-        self.selfreg_screen.selfreg_view.panel = Some(super::selfreg::PolicyPanel::Settle(object));
+        self.selfreg_screen.selfreg.policies.panel =
+            Some(super::selfreg::PolicyPanel::Settle(object));
         true
     }
 
@@ -499,6 +488,6 @@ mod tests {
         assert!(shell.show_policy_settlement(object));
         shell.close_unavailable_settlement();
         assert_eq!(shell.side_panel, None);
-        assert!(shell.selfreg_screen.selfreg_view.panel.is_none());
+        assert!(shell.selfreg_screen.selfreg.policies.panel.is_none());
     }
 }

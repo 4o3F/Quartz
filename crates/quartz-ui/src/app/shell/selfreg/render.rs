@@ -490,26 +490,13 @@ impl AppShell {
                     .ramp(ui, Ramp::Subtitle)
                     .child(self.formatter.text(Msg::SelfregDailyReview)),
             );
-        if let Some(day) = &self.selfreg_screen.selfreg_view.review_day {
+        if let Some(day) = &self.selfreg_screen.selfreg.policies.review_day {
             card = card.child(day.date.to_string());
         }
         if let Some(history) = &self.selfreg_screen.selfreg.history {
-            let mut dates = history
-                .events
-                .iter()
-                .map(|e| e.logical_day.clone())
-                .collect::<Vec<_>>();
-            dates.sort_by_key(|d| d.start_utc_ms);
-            dates.dedup_by_key(|d| d.start_utc_ms);
-            if let Some(snapshot) = &self.selfreg_screen.selfreg.snapshot
-                && !dates
-                    .iter()
-                    .any(|d| d.start_utc_ms == snapshot.logical_day.start_utc_ms)
-            {
-                dates.push(snapshot.logical_day.clone());
-            }
+            let dates = self.selfreg_screen.selfreg.review_days();
             let mut choices = div().flex().flex_wrap().gap(space.s);
-            for (index, day) in dates.into_iter().rev().take(7).enumerate() {
+            for (index, day) in dates.into_iter().enumerate() {
                 choices = choices.child(
                     ui.button(
                         ("selfreg-review-day", index),
@@ -517,7 +504,7 @@ impl AppShell {
                         ButtonContent::Label(day.date.to_string()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selfreg_screen.selfreg_view.review_day = Some(day.clone());
+                        this.selfreg_screen.selfreg.policies.review_day = Some(day.clone());
                         this.open_selfreg_page(cx);
                     })),
                 )
@@ -528,7 +515,8 @@ impl AppShell {
                 .iter()
                 .filter(|e| {
                     self.selfreg_screen
-                        .selfreg_view
+                        .selfreg
+                        .policies
                         .review_day
                         .as_ref()
                         .is_some_and(|d| e.logical_day == *d)

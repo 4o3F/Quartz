@@ -1,10 +1,5 @@
 use super::super::timeline::tests::shell;
 use super::*;
-fn decode<T: serde::de::DeserializeOwned>(
-    value: &impl serde::Serialize,
-) -> Result<T, serde_json::Error> {
-    serde_json::from_value(serde_json::to_value(value)?)
-}
 fn id(number: u8) -> wire::selfreg::ProtocolObjectId {
     format!("00000000-0000-4000-8000-{number:012}")
         .parse()
@@ -62,7 +57,7 @@ fn cold_start_review_deep_link_survives_the_first_snapshot() {
         event_id: wire::selfreg::SelfregEventId(1),
     });
     shell.selfreg_screen.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
-    shell.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Settle(id(3)));
+    shell.selfreg_screen.selfreg.policies.panel = Some(PolicyPanel::Settle(id(3)));
     shell.selfreg_screen.selfreg.page_loading = true;
     assert!(!shell.sync_selfreg_instance());
     assert_eq!(
@@ -76,7 +71,7 @@ fn cold_start_review_deep_link_survives_the_first_snapshot() {
         super::super::adjudicate_panel::Panel::Loading
     ));
     assert!(matches!(
-        shell.selfreg_screen.selfreg_view.panel,
+        shell.selfreg_screen.selfreg.policies.panel,
         Some(PolicyPanel::Settle(_))
     ));
     assert!(shell.selfreg_screen.selfreg.page_loading);
@@ -88,12 +83,13 @@ fn cold_start_review_deep_link_survives_the_first_snapshot() {
 #[test]
 fn closing_policy_panel_cancels_its_preview_and_expiry_without_releasing_a_write() {
     let mut shell = enabled();
-    shell.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
+    shell.selfreg_screen.selfreg.policies.panel = Some(PolicyPanel::Extinguish(id(3)));
     shell.selfreg_screen.selfreg_view.policy_preview = Some(Task::ready(()));
+    shell.selfreg_screen.selfreg.policies.preview_loading = true;
     shell.selfreg_screen.selfreg_view.policy_expiry = Some(Task::ready(()));
     shell.selfreg_screen.selfreg.busy = true;
     shell.selfreg_screen.close_policy_panel();
-    assert!(shell.selfreg_screen.selfreg_view.panel.is_none());
+    assert!(shell.selfreg_screen.selfreg.policies.panel.is_none());
     assert!(shell.selfreg_screen.selfreg_view.policy_preview.is_none());
     assert!(shell.selfreg_screen.selfreg_view.policy_expiry.is_none());
     assert!(!shell.selfreg_screen.selfreg.busy);
@@ -107,7 +103,7 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     shell.selfreg_screen.selfreg.instance = Some(wire::InstanceId("test".into()));
     shell.selfreg_screen.selfreg.page_loading = true;
     shell.selfreg_screen.selfreg.busy = true;
-    shell.selfreg_screen.selfreg_view.policies.version = wire::selfreg::SelfregVersion(9);
+    shell.selfreg_screen.selfreg.policies.version = wire::selfreg::SelfregVersion(9);
     shell.settings_screen.selfreg_settings.source_version = wire::selfreg::SelfregVersion(9);
     shell.settings_screen.selfreg_settings.conflicted = true;
     shell.selfreg_screen.adjudication.panel = super::super::adjudicate_panel::Panel::Loading;
@@ -129,7 +125,7 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
         wire::selfreg::SelfregVersion::default()
     );
     assert_eq!(
-        shell.selfreg_screen.selfreg_view.policies.version,
+        shell.selfreg_screen.selfreg.policies.version,
         wire::selfreg::SelfregVersion::default()
     );
     assert_eq!(shell.selfreg_screen.selfreg.loaded_version, None);
@@ -139,32 +135,6 @@ fn core_restart_closes_review_and_resets_page_and_source_versions() {
     assert!(!shell.sync_selfreg_instance());
 }
 
-#[test]
-fn daily_limit_and_extinguish_confirmation_use_the_preview_ticket() {
-    let mut shell = enabled();
-    shell.selfreg_screen.selfreg_view.policies.lit_today = true;
-    assert!(shell.light_write(id(3), uuid()).is_none());
-    shell.selfreg_screen.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
-    assert!(shell.selfreg_screen.selfreg_view.policies.accept_preview(
-        id(3),
-        wire::selfreg::PolicyPreviewExtinguishResponse {
-            token: wire::selfreg::SelfregPreviewToken("preview".into()),
-            policies: vec![id(3), id(4)],
-            version: wire::selfreg::SelfregVersion(1)
-        },
-        100
-    ));
-    shell.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
-    let Some(Write::Extinguish(request)) = shell.extinguish_write(uuid(), 101) else {
-        panic!("extinguish")
-    };
-    assert_eq!(request.preview_token.0, "preview");
-    assert_eq!(
-        request.confirmation,
-        wire::selfreg::UserConfirmation::Confirmed
-    );
-    assert!(shell.extinguish_write(uuid(), 600100).is_none());
-}
 #[test]
 fn compact_tree_indentation_is_bounded_at_six_levels() {
     assert_eq!(
@@ -183,50 +153,29 @@ fn compact_tree_indentation_is_bounded_at_six_levels() {
 }
 
 #[test]
-fn stale_preview_version_cannot_extinguish_a_new_snapshot() {
-    let mut shell = enabled();
-    shell.selfreg_screen.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
-    assert!(shell.selfreg_screen.selfreg_view.policies.accept_preview(
-        id(3),
-        wire::selfreg::PolicyPreviewExtinguishResponse {
-            token: wire::selfreg::SelfregPreviewToken("ticket".into()),
-            policies: vec![id(3)],
-            version: wire::selfreg::SelfregVersion(1)
-        },
-        100
-    ));
-    shell.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Extinguish(id(3)));
-    shell
-        .selfreg_screen
-        .selfreg
-        .snapshot
-        .as_mut()
-        .expect("snapshot")
-        .version = wire::selfreg::SelfregVersion(2);
-    assert!(shell.extinguish_write(uuid(), 101).is_none());
-}
-
-#[test]
 fn policy_tree_keyboard_navigation_opens_and_closes_the_selected_review() {
     let mut shell = enabled();
     shell.selfreg_screen.select_selfreg_tab(Tab::Policies);
     let row:wire::selfreg::PolicyTreeRow=serde_json::from_value(serde_json::json!({"policy":{"definition":{"version":1,"id":"00000000-0000-4000-8000-000000000003","name":"Walk","description":"Walk daily","kind":"active","evaluation":{"kind":"manual"}},"configuration_version":1,"generation":1,"parent":null,"lit":true,"archived":false,"internalized_days":4},"depth":0})).expect("row");
-    shell.selfreg_screen.selfreg_view.policies.rows.push(row);
+    shell.selfreg_screen.selfreg.policies.rows.push(row);
     assert!(shell.selfreg_tree_key("down"));
-    assert_eq!(shell.selfreg_screen.selfreg_view.tree_selected, Some(id(3)));
+    assert_eq!(
+        shell.selfreg_screen.selfreg.policies.tree_selected,
+        Some(id(3))
+    );
     assert!(shell.selfreg_tree_key("enter"));
     assert_eq!(
         shell.side_panel,
         Some(super::super::side_panel::SidePanel::PolicySettle)
     );
     assert!(matches!(
-        shell.selfreg_screen.selfreg_view.panel,
+        shell.selfreg_screen.selfreg.policies.panel,
         Some(PolicyPanel::Settle(_))
     ));
     assert!(shell.selfreg_tree_key("escape"));
     assert_eq!(shell.side_panel, None);
-    assert!(shell.selfreg_screen.selfreg_view.panel.is_none());
-    assert!(shell.selfreg_screen.selfreg_view.parent.is_none());
+    assert!(shell.selfreg_screen.selfreg.policies.panel.is_none());
+    assert!(shell.selfreg_screen.selfreg.policies.parent.is_none());
 }
 
 #[tokio::test]
@@ -442,84 +391,4 @@ async fn page_loader_resumes_an_empty_initial_history_page() {
     page.history.events = history.events;
     page.history.next = None;
     assert_eq!(actual, page);
-}
-
-#[test]
-fn policy_definitions_validate_rule_references() {
-    let mut policy = PolicyForm::new(id(3));
-    policy.name = "Walk".into();
-    policy.evaluation = Evaluation::Automatic;
-    assert_eq!(
-        policy.definition().expect_err("reference"),
-        Msg::SelfregFormRuleError
-    );
-    policy.rule_name = "user.checks/walk".into();
-    assert!(policy.definition().is_ok());
-}
-
-#[test]
-fn accepted_page_updates_policy_sections_and_appends_policy_history() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../quartz-protocol/tests/fixtures/selfreg-page.json"
-    ))
-    .expect("page fixture");
-    let response: wire::selfreg::SelfregPageResponse =
-        serde_json::from_value(fixture.get("response").expect("response").clone())
-            .expect("page response");
-    let mut screen = super::super::SelfRegScreen::new();
-    let Effect::ApplyPolicyPage(policy) =
-        screen.selfreg.apply_page(response.clone(), None, None, 100)
-    else {
-        panic!("accepted page");
-    };
-    screen.apply_policy_page(policy);
-    assert_eq!(screen.selfreg_view.policies.rows, response.tree.nodes);
-    assert_eq!(
-        screen.selfreg_view.policies.library,
-        response.library.policies
-    );
-    assert_eq!(
-        screen.selfreg_view.policies.lit_today,
-        response.tree.lit_today
-    );
-    assert_eq!(
-        screen.selfreg_view.review_day.as_ref(),
-        Some(&response.review.logical_day)
-    );
-    let mut update = response.clone();
-    update.version.0 += 1;
-    for version in [
-        &mut update.chains.version,
-        &mut update.history.version,
-        &mut update.tree.version,
-        &mut update.library.version,
-        &mut update.review.version,
-        &mut update.policy_history.version,
-    ] {
-        *version = update.version;
-    }
-    update
-        .policy_history
-        .events
-        .first_mut()
-        .expect("policy event")
-        .id = wire::selfreg::SelfregEventId(44);
-    update.policy_history.history_complete = false;
-    let mut history = response.policy_history;
-    history.events.extend(update.policy_history.events.clone());
-    history.version = update.version;
-    history.history_complete = false;
-    let Effect::ApplyPolicyPage(policy) = screen.selfreg.apply_page(
-        update,
-        Some(wire::selfreg::SelfregEventId(1)),
-        Some(wire::selfreg::SelfregEventId(2)),
-        200,
-    ) else {
-        panic!("updated page");
-    };
-    screen.apply_policy_page(policy);
-    assert_eq!(
-        screen.selfreg_view.policies.history.as_ref(),
-        Some(&history)
-    );
 }

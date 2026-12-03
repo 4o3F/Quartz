@@ -389,7 +389,7 @@ impl AppShell {
         if let Some(snapshot) = &mut self.selfreg_screen.selfreg.snapshot {
             snapshot.logical_day = today.clone();
         }
-        self.selfreg_screen.selfreg_view.review_day = Some(if state == Policy::SettleEarly {
+        self.selfreg_screen.selfreg.policies.review_day = Some(if state == Policy::SettleEarly {
             today.clone()
         } else {
             yesterday.clone()
@@ -430,20 +430,21 @@ impl AppShell {
             policies = group_policies;
             if let Some(group) = policies.first() {
                 self.selfreg_screen
-                    .selfreg_view
+                    .selfreg
+                    .policies
                     .group_expanded
                     .insert(group.definition.id.clone());
             }
         }
-        self.selfreg_screen.selfreg_view.policies.version = wire::selfreg::SelfregVersion(1);
-        self.selfreg_screen.selfreg_view.policies.lit_today =
+        self.selfreg_screen.selfreg.policies.version = wire::selfreg::SelfregVersion(1);
+        self.selfreg_screen.selfreg.policies.lit_today =
             !matches!(state, Policy::NotLit | Policy::Empty | Policy::GroupCreate);
-        self.selfreg_screen.selfreg_view.policies.library = policies.clone();
-        if let Some(policy) = self.selfreg_screen.selfreg_view.policies.library.last_mut() {
+        self.selfreg_screen.selfreg.policies.library = policies.clone();
+        if let Some(policy) = self.selfreg_screen.selfreg.policies.library.last_mut() {
             policy.definition.evaluation = wire::selfreg::PolicyEvaluationModeView::Manual;
         }
         if !matches!(state, Policy::Empty | Policy::GroupCreate) {
-            self.selfreg_screen.selfreg_view.policies.rows = policies
+            self.selfreg_screen.selfreg.policies.rows = policies
                 .iter()
                 .filter(|policy| policy.lit)
                 .take(3)
@@ -454,11 +455,12 @@ impl AppShell {
                 })
                 .collect();
         }
-        self.selfreg_screen.selfreg_view.parent = policies.first().map(|p| p.definition.id.clone());
-        self.selfreg_screen.selfreg_view.tree_selected =
-            self.selfreg_screen.selfreg_view.parent.clone();
+        self.selfreg_screen.selfreg.policies.parent =
+            policies.first().map(|p| p.definition.id.clone());
+        self.selfreg_screen.selfreg.policies.tree_selected =
+            self.selfreg_screen.selfreg.policies.parent.clone();
         let suggestions: Vec<wire::selfreg::PolicySuggestion> = policies.iter().skip(2).filter_map(|p| serde_json::from_value(serde_json::json!({"policy":p.definition.id,"configuration_version":1,"check":null,"logical_day":today,"result":if p.internalized_days==7 {"satisfied"} else {"unknown"},"evidence":{"first_fact":null,"last_fact":null,"duration_ms":0,"active_time":null},"unknown":if p.internalized_days==3 {vec!["missing"]} else {vec![]}})).ok()).collect();
-        self.selfreg_screen.selfreg_view.policies.suggestions = suggestions;
+        self.selfreg_screen.selfreg.policies.suggestions = suggestions;
         self.selfreg_screen.selfreg.review = Some(wire::selfreg::PolicyReviewResponse {
             logical_day: yesterday,
             policies: policies
@@ -484,31 +486,35 @@ impl AppShell {
                     self.show_policy_settlement(p.definition.id.clone());
                 }
                 for p in policies.iter().skip(1) {
-                    self.selfreg_screen.selfreg_view.settlement_results.insert(
-                        p.definition.id.clone(),
-                        if p.internalized_days == 3 {
-                            wire::selfreg::PolicyCheckResult::Unknown
-                        } else {
-                            wire::selfreg::PolicyCheckResult::Satisfied
-                        },
-                    );
+                    self.selfreg_screen
+                        .selfreg
+                        .policies
+                        .settlement_results
+                        .insert(
+                            p.definition.id.clone(),
+                            if p.internalized_days == 3 {
+                                wire::selfreg::PolicyCheckResult::Unknown
+                            } else {
+                                wire::selfreg::PolicyCheckResult::Satisfied
+                            },
+                        );
                 }
             }
             Policy::GroupCreate => {
-                self.selfreg_screen.selfreg_view.parent = None;
+                self.selfreg_screen.selfreg.policies.parent = None;
                 self.open_policy_group(window, cx);
-                self.selfreg_screen.selfreg_view.group_name =
+                self.selfreg_screen.selfreg.policies.group_name =
                     self.formatter.text(Msg::SamplePolicyGroupEveningRoutine);
-                self.selfreg_screen.selfreg_view.group_members = policies
+                self.selfreg_screen.selfreg.policies.group_members = policies
                     .iter()
                     .take(3)
                     .map(|p| p.definition.id.clone())
                     .collect();
-                self.selfreg_screen.selfreg_view.group_tolerance = 1;
+                self.selfreg_screen.selfreg.policies.group_tolerance = 1;
                 if let Some(input) = self.selfreg_screen.selfreg_view.group_name_input.clone() {
                     input.update(cx, |input, cx| {
                         input.set_value(
-                            self.selfreg_screen.selfreg_view.group_name.clone(),
+                            self.selfreg_screen.selfreg.policies.group_name.clone(),
                             window,
                             cx,
                         )
@@ -517,9 +523,9 @@ impl AppShell {
             }
             Policy::GroupOver => {
                 if let Some(p) = policies.first() {
-                    self.selfreg_screen.selfreg_view.panel =
+                    self.selfreg_screen.selfreg.policies.panel =
                         Some(PolicyPanel::Extinguish(p.definition.id.clone()));
-                    self.selfreg_screen.selfreg_view.policies.accept_preview(
+                    self.selfreg_screen.selfreg.policies.accept_preview(
                         p.definition.id.clone(),
                         wire::selfreg::PolicyPreviewExtinguishResponse {
                             token: wire::selfreg::SelfregPreviewToken("preview".into()),
@@ -536,9 +542,9 @@ impl AppShell {
             }
             Policy::Extinguish | Policy::ExtinguishExpired => {
                 if let Some(p) = policies.get(1) {
-                    self.selfreg_screen.selfreg_view.panel =
+                    self.selfreg_screen.selfreg.policies.panel =
                         Some(PolicyPanel::Extinguish(p.definition.id.clone()));
-                    self.selfreg_screen.selfreg_view.policies.accept_preview(
+                    self.selfreg_screen.selfreg.policies.accept_preview(
                         p.definition.id.clone(),
                         wire::selfreg::PolicyPreviewExtinguishResponse {
                             token: wire::selfreg::SelfregPreviewToken("preview".into()),
@@ -569,7 +575,7 @@ impl AppShell {
                     form.evaluation = Evaluation::Suggestion;
                     form.rule_name = "user.study-sites/study-video-portals".into();
                     form.rule_version = "3".into();
-                    self.selfreg_screen.selfreg_view.rule_choices = vec![(
+                    self.selfreg_screen.selfreg.policies.rule_choices = vec![(
                         "Study video portals · Study sites v3".into(),
                         form.rule_name.clone(),
                         3,

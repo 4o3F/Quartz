@@ -22,16 +22,13 @@ impl AppShell {
         }
         let object = self
             .selfreg_screen
+            .selfreg
             .settlement_policies()
             .first()
             .map(|p| p.definition.id.clone());
         if let Some(object) = object {
             self.close_policy_panel();
-            self.selfreg_screen.selfreg_view.settlement_results.clear();
-            self.selfreg_screen
-                .selfreg_view
-                .settlement_completed
-                .clear();
+            self.selfreg_screen.selfreg.policies.begin_settlement();
             if !self.show_policy_settlement(object) {
                 return;
             }
@@ -44,158 +41,14 @@ impl AppShell {
         if !self.selfreg_write_ready() {
             return;
         }
-        let policies = self.selfreg_screen.settlement_policies();
-        let mut requests = Vec::new();
-        let Some(snapshot) = &self.selfreg_screen.selfreg.snapshot else {
-            return;
-        };
-        let Some(day) = &self.selfreg_screen.selfreg_view.review_day else {
-            return;
-        };
-        let Some(results) = selected_policy_results(
-            policies
-                .iter()
-                .filter(|policy| {
-                    policy.group.is_none()
-                        && !policy.failed
-                        && !policy.frozen_on(&day.date.to_string())
-                })
-                .map(|policy| &policy.definition.id),
-            &self.selfreg_screen.selfreg_view.settlement_results,
-            &self.selfreg_screen.selfreg_view.settlement_completed,
-        ) else {
-            return;
-        };
-        for (object, result) in results {
-            let Some(uuid) = selfreg::request_uuid() else {
-                return;
-            };
-            requests.push(wire::selfreg::PolicySettleRequest {
-                request_uuid: uuid,
-                expected_version: snapshot.version,
-                object,
-                logical_day: selfreg::day(day),
-                result,
-                confirmation: wire::selfreg::UserConfirmation::Confirmed,
-                history_choice: None,
-                timing: if self.selfreg_screen.policy_early() {
-                    wire::selfreg::PolicySettlementTiming::ManualEarly
-                } else {
-                    wire::selfreg::PolicySettlementTiming::CompletedDay
-                },
-                unmet_action: wire::selfreg::PolicyUnmetAction::Keep,
-                preview_token: None,
-            });
-        }
-        for policy in policies.iter().filter(|p| p.group.is_some()) {
-            if self
-                .selfreg_screen
-                .selfreg_view
-                .settlement_completed
-                .contains(&policy.definition.id)
-            {
-                continue;
-            }
-            let Some(uuid) = selfreg::request_uuid() else {
-                return;
-            };
-            requests.push(wire::selfreg::PolicySettleRequest {
-                request_uuid: uuid,
-                expected_version: snapshot.version,
-                object: policy.definition.id.clone(),
-                logical_day: selfreg::day(day),
-                result: wire::selfreg::PolicyCheckResult::Satisfied,
-                confirmation: wire::selfreg::UserConfirmation::Confirmed,
-                history_choice: None,
-                timing: if self.selfreg_screen.policy_early() {
-                    wire::selfreg::PolicySettlementTiming::ManualEarly
-                } else {
-                    wire::selfreg::PolicySettlementTiming::CompletedDay
-                },
-                unmet_action: wire::selfreg::PolicyUnmetAction::Keep,
-                preview_token: None,
-            });
-        }
-        if requests.is_empty() {
+        if self.live.is_none() {
             return;
         }
-        let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
-            return;
-        };
-        let proposal = policies
-            .iter()
-            .find(|policy| {
-                policy.group.as_ref().is_some_and(|group| {
-                    group
-                        .members
-                        .iter()
-                        .filter(|member| {
-                            member.failed
-                                || (self
-                                    .selfreg_screen
-                                    .selfreg_view
-                                    .settlement_results
-                                    .get(&member.definition.id)
-                                    == Some(&wire::selfreg::PolicyCheckResult::Unsatisfied)
-                                    && (member.strength == 0
-                                        || member.thaw_on(&day.date.to_string()))
-                                    && !member.frozen_on(&day.date.to_string()))
-                        })
-                        .fold(0_u64, |count, _| count + 1)
-                        > group.tolerance
-                })
-            })
-            .map(|policy| policy.definition.id.clone());
-        let mut version = snapshot.version;
-        let instance = self.selfreg_screen.selfreg.instance.clone();
-        self.selfreg_screen.selfreg.busy = true;
-        self.selfreg_screen.selfreg.page_error = None;
-        cx.spawn(async move |this, cx| {
-            let mut failure = None;
-            let mut completed = Vec::new();
-            for mut request in requests {
-                request.expected_version = version;
-                let object = request.object.clone();
-                match Write::Settle(request).execute(&link).await {
-                    Ok(receipt) => {
-                        version = receipt.state_version;
-                        completed.push(object);
-                    }
-                    Err(error) => {
-                        failure = Some(error);
-                        break;
-                    }
-                }
-            }
-            let _ = this.update(cx, |this, cx| {
-                if this.selfreg_screen.selfreg.instance != instance {
-                    return;
-                }
-                this.selfreg_screen.selfreg.busy = false;
-                this.selfreg_screen
-                    .selfreg_view
-                    .settlement_completed
-                    .extend(completed);
-                if let Some(snapshot) = &mut this.selfreg_screen.selfreg.snapshot {
-                    snapshot.version = snapshot.version.max(version);
-                }
-                if failure.is_none() {
-                    this.selfreg_screen
-                        .selfreg_view
-                        .settlement_completed
-                        .clear();
-                    this.close_policy_panel();
-                    this.selfreg_screen.selfreg_view.settlement_results.clear();
-                }
-                if failure.is_none() {
-                    this.selfreg_screen.selfreg_view.pending_group_extinguish = proposal;
-                }
-                this.open_selfreg_page(cx);
-                this.selfreg_screen.selfreg.page_error = failure;
-                cx.notify();
-            });
-        })
-        .detach();
+        let effect = self
+            .selfreg_screen
+            .selfreg
+            .begin_policy_settlement(selfreg::request_uuid);
+        self.run_policy_effect(effect, cx);
         cx.notify();
     }
     pub(in crate::app::shell) fn render_policy_panel(
@@ -207,11 +60,12 @@ impl AppShell {
         if self.page != super::super::Page::SelfReg || !self.selfreg_visible() {
             return None;
         }
-        let PolicyPanel::Settle(object) = self.selfreg_screen.selfreg_view.panel.as_ref()? else {
+        let PolicyPanel::Settle(object) = self.selfreg_screen.selfreg.policies.panel.as_ref()?
+        else {
             return None;
         };
-        let early = self.selfreg_screen.policy_early();
-        let policies = self.selfreg_screen.settlement_policies();
+        let early = self.selfreg_screen.selfreg.policy_early();
+        let policies = self.selfreg_screen.selfreg.settlement_policies();
         if !policies
             .iter()
             .any(|policy| policy.definition.id == *object)
@@ -220,7 +74,8 @@ impl AppShell {
         }
         let date = self
             .selfreg_screen
-            .selfreg_view
+            .selfreg
+            .policies
             .review_day
             .as_ref()
             .map(|d| self.formatter.month_day(d.date))
@@ -266,7 +121,8 @@ impl AppShell {
                 && !policy.frozen_on(
                     &self
                         .selfreg_screen
-                        .selfreg_view
+                        .selfreg
+                        .policies
                         .review_day
                         .as_ref()
                         .map(|day| day.date.to_string())
@@ -274,7 +130,8 @@ impl AppShell {
                 )
                 && !self
                     .selfreg_screen
-                    .selfreg_view
+                    .selfreg
+                    .policies
                     .settlement_results
                     .contains_key(&policy.definition.id)
                 && first_unselected.is_none()
@@ -429,7 +286,8 @@ impl AppShell {
             );
         let date = self
             .selfreg_screen
-            .selfreg_view
+            .selfreg
+            .policies
             .review_day
             .as_ref()
             .map(|day| day.date.to_string())
@@ -444,7 +302,7 @@ impl AppShell {
         }
         let suggestion = self
             .selfreg_screen
-            .selfreg_view
+            .selfreg
             .policies
             .suggestions
             .iter()
@@ -503,7 +361,8 @@ impl AppShell {
         let id = policy.definition.id.clone();
         let selected = self
             .selfreg_screen
-            .selfreg_view
+            .selfreg
+            .policies
             .settlement_results
             .get(&id)
             .copied();
@@ -534,7 +393,8 @@ impl AppShell {
                 state: if self.selfreg_screen.selfreg.busy
                     || self
                         .selfreg_screen
-                        .selfreg_view
+                        .selfreg
+                        .policies
                         .settlement_completed
                         .contains(&id)
                 {
@@ -550,15 +410,16 @@ impl AppShell {
                     if !this.selfreg_screen.selfreg.busy
                         && !this
                             .selfreg_screen
-                            .selfreg_view
+                            .selfreg
+                            .policies
                             .settlement_completed
                             .contains(&id)
                         && let Some(result) = result
                     {
                         this.selfreg_screen
-                            .selfreg_view
-                            .settlement_results
-                            .insert(id.clone(), result);
+                            .selfreg
+                            .policies
+                            .select_result(id.clone(), result);
                         cx.notify();
                     }
                 })
@@ -578,7 +439,7 @@ impl AppShell {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.preview_extinguish(id.clone(), cx);
-                    this.selfreg_screen.selfreg_view.settlement_extinguish = true;
+                    this.selfreg_screen.selfreg.policies.settlement_extinguish = true;
                 })),
             );
         }
@@ -616,24 +477,25 @@ impl AppShell {
             return None;
         }
         if matches!(
-            self.selfreg_screen.selfreg_view.panel,
+            self.selfreg_screen.selfreg.policies.panel,
             Some(PolicyPanel::GroupCreate)
         ) {
             return self.render_policy_group_dialog(ui, cx);
         }
         if matches!(
-            self.selfreg_screen.selfreg_view.panel,
+            self.selfreg_screen.selfreg.policies.panel,
             Some(PolicyPanel::Freeze(_))
         ) {
             return self.render_policy_freeze_dialog(ui, cx);
         }
-        let PolicyPanel::Extinguish(object) = self.selfreg_screen.selfreg_view.panel.as_ref()?
+        let PolicyPanel::Extinguish(object) =
+            self.selfreg_screen.selfreg.policies.panel.as_ref()?
         else {
             return None;
         };
         let valid = self
             .selfreg_screen
-            .selfreg_view
+            .selfreg
             .policies
             .can_extinguish(object, selfreg::now());
         let mut body = div().flex().flex_col().gap(ui.metrics.space.m).child(
@@ -650,14 +512,14 @@ impl AppShell {
             .bg(ui.palette.fill_subtle_hover);
         let ids = self
             .selfreg_screen
-            .selfreg_view
+            .selfreg
             .policies
             .preview_policies()
             .unwrap_or_default();
         for (index, id) in ids.iter().enumerate() {
             if let Some(policy) = self
                 .selfreg_screen
-                .selfreg_view
+                .selfreg
                 .policies
                 .rows
                 .iter()
@@ -700,7 +562,7 @@ impl AppShell {
         if valid {
             let time = self
                 .selfreg_screen
-                .selfreg_view
+                .selfreg
                 .policies
                 .preview_requested_at()
                 .map(|at| self.deadline_time(at))
@@ -781,56 +643,5 @@ impl AppShell {
             ))
             .into_any_element(),
         )
-    }
-}
-
-fn selected_policy_results<'a>(
-    policies: impl IntoIterator<Item = &'a wire::selfreg::ProtocolObjectId>,
-    results: &std::collections::BTreeMap<
-        wire::selfreg::ProtocolObjectId,
-        wire::selfreg::PolicyCheckResult,
-    >,
-    completed: &std::collections::BTreeSet<wire::selfreg::ProtocolObjectId>,
-) -> Option<
-    Vec<(
-        wire::selfreg::ProtocolObjectId,
-        wire::selfreg::PolicyCheckResult,
-    )>,
-> {
-    policies
-        .into_iter()
-        .filter(|id| !completed.contains(*id))
-        .map(|id| results.get(id).map(|result| (id.clone(), *result)))
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn settlement_requires_every_choice_and_skips_completed_writes_on_retry() {
-        let first = "00000000-0000-4000-8000-000000000001"
-            .parse::<wire::selfreg::ProtocolObjectId>()
-            .expect("first id");
-        let second = "00000000-0000-4000-8000-000000000002"
-            .parse::<wire::selfreg::ProtocolObjectId>()
-            .expect("second id");
-        let mut choices = std::collections::BTreeMap::new();
-        let mut completed = std::collections::BTreeSet::new();
-        choices.insert(first.clone(), wire::selfreg::PolicyCheckResult::Satisfied);
-        assert!(selected_policy_results([&first, &second], &choices, &completed).is_none());
-        choices.insert(second.clone(), wire::selfreg::PolicyCheckResult::Unknown);
-        assert_eq!(
-            selected_policy_results([&first, &second], &choices, &completed),
-            Some(vec![
-                (first.clone(), wire::selfreg::PolicyCheckResult::Satisfied),
-                (second.clone(), wire::selfreg::PolicyCheckResult::Unknown)
-            ])
-        );
-        completed.insert(first.clone());
-        assert_eq!(
-            selected_policy_results([&first, &second], &choices, &completed),
-            Some(vec![(second, wire::selfreg::PolicyCheckResult::Unknown)])
-        );
     }
 }

@@ -3,6 +3,8 @@ use quartz_protocol as wire;
 mod chain_form;
 pub(crate) mod chains;
 pub(crate) mod conversions;
+pub(crate) mod policies;
+mod policy_form;
 pub(crate) mod settings;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
