@@ -62,7 +62,7 @@ impl std::fmt::Debug for FieldSnapshot {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("FieldSnapshot")
-            .field("text", &self.text)
+            .field("text_fields", &self.text.keys().collect::<Vec<_>>())
             .field("domain", &self.domain.as_ref().map(|_| "[redacted]"))
             .finish()
     }

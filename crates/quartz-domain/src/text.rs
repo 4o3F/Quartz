@@ -9,8 +9,15 @@ use icu_casemap::CaseMapper;
 use icu_normalizer::ComposingNormalizer;
 
 /// NFC text for case-sensitive equality, substring matching and regex input.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NfcText(String);
+
+// Captured titles and URLs must not reach logs through Debug output.
+impl fmt::Debug for NfcText {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "NfcText([redacted; {} bytes])", self.0.len())
+    }
+}
 
 impl NfcText {
     /// Composes canonically equivalent sequences without folding case or width.
@@ -197,5 +204,13 @@ mod tests {
         assert!(empty.contains(&empty));
         assert!(empty.starts_with(&empty));
         assert!(empty.ends_with(&empty));
+    }
+
+    #[test]
+    fn debug_output_redacts_captured_text() {
+        let text = NfcText::new("Secret project plan");
+        let debug = format!("{text:?}");
+        assert!(!debug.contains("Secret"), "{debug}");
+        assert_eq!(debug, "NfcText([redacted; 19 bytes])");
     }
 }
