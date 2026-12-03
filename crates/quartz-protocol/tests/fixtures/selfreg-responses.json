@@ -1,0 +1,2015 @@
+{
+  "focus_chains": {
+    "chains": [
+      {
+        "requires_confirmation": false,
+        "definition": {
+          "kind": "chain",
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Desk",
+            "marker": "Desk",
+            "task": {
+              "kind": "fixed",
+              "duration_ms": 1500000
+            },
+            "observability": "on_computer",
+            "default_unit_type": "chapter",
+            "hierarchy": {
+              "version": 1,
+              "arities": [
+                3,
+                3
+              ],
+              "requirements": [
+                {
+                  "level": 1,
+                  "requirements": [
+                    {
+                      "kind": "reservation_after_units",
+                      "positions": [
+                        1,
+                        2
+                      ]
+                    },
+                    {
+                      "kind": "unit_type_target",
+                      "unit_type": "chapter",
+                      "count": 2
+                    }
+                  ]
+                }
+              ]
+            },
+            "monitor": {
+              "version": 1,
+              "grace_ms": 15000,
+              "conditions": [
+                {
+                  "kind": "distraction"
+                },
+                {
+                  "kind": "locked",
+                  "after_ms": 300000
+                },
+                {
+                  "kind": "away",
+                  "after_ms": 300000
+                }
+              ]
+            }
+          }
+        },
+        "generation": 2,
+        "node_number": 3,
+        "phase": {
+          "kind": "running",
+          "task": {
+            "session_uuid": "00000000-0000-4000-8000-000000000001",
+            "started_at": 1795824060000,
+            "deadline": 1795825560000,
+            "goal": "Read a chapter",
+            "unit_type": "chapter",
+            "task": {
+              "kind": "fixed",
+              "duration_ms": 1500000
+            }
+          }
+        },
+        "archived": false,
+        "pending": [
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 1
+            },
+            "evidence": {
+              "kind": "none"
+            },
+            "at": 1795824060000,
+            "summary": {
+              "task_elapsed_minute": 2,
+              "trigger": {
+                "kind": "domain",
+                "host": "example.com"
+              },
+              "observed_ms": 30000,
+              "grace_ms": 15000
+            }
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 2
+            },
+            "evidence": {
+              "kind": "deleted"
+            },
+            "at": 1795824060000,
+            "summary": {
+              "task_elapsed_minute": 2,
+              "trigger": {
+                "kind": "application",
+                "name": "Browser"
+              },
+              "observed_ms": 30000,
+              "grace_ms": 15000
+            }
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 3
+            },
+            "evidence": {
+              "kind": "facts",
+              "fact_kind": "foreground",
+              "first": 10,
+              "last": 20
+            },
+            "at": 1795824060000,
+            "summary": {
+              "task_elapsed_minute": 2,
+              "trigger": {
+                "kind": "title",
+                "title": "Example title"
+              },
+              "observed_ms": 30000,
+              "grace_ms": 15000
+            }
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 4
+            },
+            "evidence": {
+              "kind": "facts",
+              "fact_kind": "availability",
+              "first": 21,
+              "last": 30
+            },
+            "at": 1795824060000,
+            "summary": {
+              "task_elapsed_minute": 2,
+              "trigger": {
+                "kind": "external",
+                "name": "Sensor"
+              },
+              "observed_ms": 30000,
+              "grace_ms": 15000
+            }
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 5
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "none"
+              }
+            },
+            "at": 1795824060000
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 6
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "present"
+              }
+            },
+            "at": 1795824060000
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 7
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "absent"
+              }
+            },
+            "at": 1795824060000
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 8
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "count",
+                "value": 3
+              }
+            },
+            "at": 1795824060000
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 9
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "duration",
+                "duration_ms": 60000
+              }
+            },
+            "at": 1795824060000
+          }
+        ],
+        "precedents": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "text": "Reference material",
+            "machine_condition": {
+              "full_name": "user.checks/reading",
+              "version": 2
+            },
+            "reuse_count": 2,
+            "generation": 2
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "text": "Offline reference",
+            "machine_condition": null,
+            "reuse_count": 0,
+            "generation": 2
+          }
+        ],
+        "hierarchy": [
+          {
+            "level": 1,
+            "group": 0,
+            "position": 2,
+            "arity": 3,
+            "requirements": [
+              {
+                "requirement": {
+                  "kind": "reservation_after_units",
+                  "positions": [
+                    1,
+                    2
+                  ]
+                },
+                "completed": 1,
+                "required": 2
+              },
+              {
+                "requirement": {
+                  "kind": "unit_type_target",
+                  "unit_type": "chapter",
+                  "count": 2
+                },
+                "completed": 1,
+                "required": 2
+              }
+            ]
+          }
+        ],
+        "history_complete": true
+      },
+      {
+        "requires_confirmation": true,
+        "definition": {
+          "kind": "chain",
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Desk",
+            "marker": "Desk",
+            "task": {
+              "kind": "open"
+            },
+            "observability": "off_computer",
+            "default_unit_type": null,
+            "hierarchy": null,
+            "monitor": {
+              "version": 1,
+              "grace_ms": 15000,
+              "conditions": [
+                {
+                  "kind": "distraction"
+                },
+                {
+                  "kind": "locked",
+                  "after_ms": 300000
+                },
+                {
+                  "kind": "away",
+                  "after_ms": 300000
+                }
+              ]
+            }
+          }
+        },
+        "generation": 2,
+        "node_number": 3,
+        "phase": {
+          "kind": "ready"
+        },
+        "archived": true,
+        "pending": [],
+        "precedents": [],
+        "hierarchy": [],
+        "history_complete": false
+      },
+      {
+        "requires_confirmation": true,
+        "definition": {
+          "kind": "reservation",
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000003",
+            "target_chain": "00000000-0000-4000-8000-000000000002",
+            "stages": [
+              {
+                "signal": "immediate",
+                "within_ms": 870000
+              },
+              {
+                "signal": "start_task",
+                "within_ms": null
+              }
+            ],
+            "per_count_ms": 300000
+          }
+        },
+        "generation": 2,
+        "node_number": 3,
+        "phase": {
+          "kind": "waiting",
+          "reservation": {
+            "issued_by": "00000000-0000-4000-8000-000000000001",
+            "generation": 2,
+            "stage": 0,
+            "deadline": 1795824930000,
+            "count": 2
+          }
+        },
+        "archived": false,
+        "pending": [],
+        "precedents": [],
+        "hierarchy": [],
+        "history_complete": false
+      },
+      {
+        "requires_confirmation": false,
+        "definition": {
+          "kind": "chain",
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Desk",
+            "marker": "Desk",
+            "task": {
+              "kind": "fixed",
+              "duration_ms": 1500000
+            },
+            "observability": "on_computer",
+            "default_unit_type": "chapter",
+            "hierarchy": {
+              "version": 1,
+              "arities": [
+                3,
+                3
+              ],
+              "requirements": [
+                {
+                  "level": 1,
+                  "requirements": [
+                    {
+                      "kind": "reservation_after_units",
+                      "positions": [
+                        1,
+                        2
+                      ]
+                    },
+                    {
+                      "kind": "unit_type_target",
+                      "unit_type": "chapter",
+                      "count": 2
+                    }
+                  ]
+                }
+              ]
+            },
+            "monitor": {
+              "version": 1,
+              "grace_ms": 15000,
+              "conditions": [
+                {
+                  "kind": "distraction"
+                },
+                {
+                  "kind": "locked",
+                  "after_ms": 300000
+                },
+                {
+                  "kind": "away",
+                  "after_ms": 300000
+                }
+              ]
+            }
+          }
+        },
+        "generation": 2,
+        "node_number": 3,
+        "phase": {
+          "kind": "awaiting_judgment",
+          "active": {
+            "kind": "task",
+            "task": {
+              "session_uuid": "00000000-0000-4000-8000-000000000001",
+              "started_at": 1795824060000,
+              "deadline": null,
+              "goal": "Read a chapter",
+              "unit_type": "chapter",
+              "task": {
+                "kind": "fixed",
+                "duration_ms": 1500000
+              }
+            }
+          }
+        },
+        "archived": false,
+        "pending": [
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 1
+            },
+            "evidence": {
+              "kind": "none"
+            },
+            "at": 1795824060000,
+            "summary": {
+              "task_elapsed_minute": 2,
+              "trigger": {
+                "kind": "domain",
+                "host": "example.com"
+              },
+              "observed_ms": 30000,
+              "grace_ms": 15000
+            }
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 2
+            },
+            "evidence": {
+              "kind": "deleted"
+            },
+            "at": 1795824060000,
+            "summary": {
+              "task_elapsed_minute": 2,
+              "trigger": {
+                "kind": "application",
+                "name": "Browser"
+              },
+              "observed_ms": 30000,
+              "grace_ms": 15000
+            }
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 3
+            },
+            "evidence": {
+              "kind": "facts",
+              "fact_kind": "foreground",
+              "first": 10,
+              "last": 20
+            },
+            "at": 1795824060000,
+            "summary": {
+              "task_elapsed_minute": 2,
+              "trigger": {
+                "kind": "title",
+                "title": "Example title"
+              },
+              "observed_ms": 30000,
+              "grace_ms": 15000
+            }
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 4
+            },
+            "evidence": {
+              "kind": "facts",
+              "fact_kind": "availability",
+              "first": 21,
+              "last": 30
+            },
+            "at": 1795824060000,
+            "summary": {
+              "task_elapsed_minute": 2,
+              "trigger": {
+                "kind": "external",
+                "name": "Sensor"
+              },
+              "observed_ms": 30000,
+              "grace_ms": 15000
+            }
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 5
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "none"
+              }
+            },
+            "at": 1795824060000
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 6
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "present"
+              }
+            },
+            "at": 1795824060000
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 7
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "absent"
+              }
+            },
+            "at": 1795824060000
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 8
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "count",
+                "value": 3
+              }
+            },
+            "at": 1795824060000
+          },
+          {
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "event_id": 9
+            },
+            "evidence": {
+              "kind": "external",
+              "source_id": "00000000-0000-4000-8000-000000000002",
+              "observation": {
+                "kind": "duration",
+                "duration_ms": 60000
+              }
+            },
+            "at": 1795824060000
+          }
+        ],
+        "precedents": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "text": "Reference material",
+            "machine_condition": {
+              "full_name": "user.checks/reading",
+              "version": 2
+            },
+            "reuse_count": 2,
+            "generation": 2
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "text": "Offline reference",
+            "machine_condition": null,
+            "reuse_count": 0,
+            "generation": 2
+          }
+        ],
+        "hierarchy": [
+          {
+            "level": 1,
+            "group": 0,
+            "position": 2,
+            "arity": 3,
+            "requirements": [
+              {
+                "requirement": {
+                  "kind": "reservation_after_units",
+                  "positions": [
+                    1,
+                    2
+                  ]
+                },
+                "completed": 1,
+                "required": 2
+              },
+              {
+                "requirement": {
+                  "kind": "unit_type_target",
+                  "unit_type": "chapter",
+                  "count": 2
+                },
+                "completed": 1,
+                "required": 2
+              }
+            ]
+          }
+        ],
+        "history_complete": true
+      },
+      {
+        "requires_confirmation": true,
+        "definition": {
+          "kind": "reservation",
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000003",
+            "target_chain": "00000000-0000-4000-8000-000000000002",
+            "stages": [
+              {
+                "signal": "immediate",
+                "within_ms": 870000
+              },
+              {
+                "signal": "start_task",
+                "within_ms": null
+              }
+            ],
+            "per_count_ms": 300000
+          }
+        },
+        "generation": 2,
+        "node_number": 3,
+        "phase": {
+          "kind": "awaiting_judgment",
+          "active": {
+            "kind": "reservation",
+            "reservation": {
+              "issued_by": "00000000-0000-4000-8000-000000000001",
+              "generation": 2,
+              "stage": 0,
+              "deadline": null,
+              "count": null
+            }
+          }
+        },
+        "archived": false,
+        "pending": [],
+        "precedents": [],
+        "hierarchy": [],
+        "history_complete": false
+      }
+    ],
+    "next": "00000000-0000-4000-8000-000000000003",
+    "version": 42
+  },
+  "focus_get": {
+    "state": {
+      "requires_confirmation": false,
+      "definition": {
+        "kind": "chain",
+        "definition": {
+          "version": 1,
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "Desk",
+          "marker": "Desk",
+          "task": {
+            "kind": "fixed",
+            "duration_ms": 1500000
+          },
+          "observability": "on_computer",
+          "default_unit_type": "chapter",
+          "hierarchy": {
+            "version": 1,
+            "arities": [
+              3,
+              3
+            ],
+            "requirements": [
+              {
+                "level": 1,
+                "requirements": [
+                  {
+                    "kind": "reservation_after_units",
+                    "positions": [
+                      1,
+                      2
+                    ]
+                  },
+                  {
+                    "kind": "unit_type_target",
+                    "unit_type": "chapter",
+                    "count": 2
+                  }
+                ]
+              }
+            ]
+          },
+          "monitor": {
+            "version": 1,
+            "grace_ms": 15000,
+            "conditions": [
+              {
+                "kind": "distraction"
+              },
+              {
+                "kind": "locked",
+                "after_ms": 300000
+              },
+              {
+                "kind": "away",
+                "after_ms": 300000
+              }
+            ]
+          }
+        }
+      },
+      "generation": 2,
+      "node_number": 3,
+      "phase": {
+        "kind": "running",
+        "task": {
+          "session_uuid": "00000000-0000-4000-8000-000000000001",
+          "started_at": 1795824060000,
+          "deadline": 1795825560000,
+          "goal": "Read a chapter",
+          "unit_type": "chapter",
+          "task": {
+            "kind": "fixed",
+            "duration_ms": 1500000
+          }
+        }
+      },
+      "archived": false,
+      "pending": [
+        {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 1
+          },
+          "evidence": {
+            "kind": "none"
+          },
+          "at": 1795824060000,
+          "summary": {
+            "task_elapsed_minute": 2,
+            "trigger": {
+              "kind": "domain",
+              "host": "example.com"
+            },
+            "observed_ms": 30000,
+            "grace_ms": 15000
+          }
+        },
+        {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 2
+          },
+          "evidence": {
+            "kind": "deleted"
+          },
+          "at": 1795824060000,
+          "summary": {
+            "task_elapsed_minute": 2,
+            "trigger": {
+              "kind": "application",
+              "name": "Browser"
+            },
+            "observed_ms": 30000,
+            "grace_ms": 15000
+          }
+        },
+        {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 3
+          },
+          "evidence": {
+            "kind": "facts",
+            "fact_kind": "foreground",
+            "first": 10,
+            "last": 20
+          },
+          "at": 1795824060000,
+          "summary": {
+            "task_elapsed_minute": 2,
+            "trigger": {
+              "kind": "title",
+              "title": "Example title"
+            },
+            "observed_ms": 30000,
+            "grace_ms": 15000
+          }
+        },
+        {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 4
+          },
+          "evidence": {
+            "kind": "facts",
+            "fact_kind": "availability",
+            "first": 21,
+            "last": 30
+          },
+          "at": 1795824060000,
+          "summary": {
+            "task_elapsed_minute": 2,
+            "trigger": {
+              "kind": "external",
+              "name": "Sensor"
+            },
+            "observed_ms": 30000,
+            "grace_ms": 15000
+          }
+        },
+        {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 5
+          },
+          "evidence": {
+            "kind": "external",
+            "source_id": "00000000-0000-4000-8000-000000000002",
+            "observation": {
+              "kind": "none"
+            }
+          },
+          "at": 1795824060000
+        },
+        {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 6
+          },
+          "evidence": {
+            "kind": "external",
+            "source_id": "00000000-0000-4000-8000-000000000002",
+            "observation": {
+              "kind": "present"
+            }
+          },
+          "at": 1795824060000
+        },
+        {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 7
+          },
+          "evidence": {
+            "kind": "external",
+            "source_id": "00000000-0000-4000-8000-000000000002",
+            "observation": {
+              "kind": "absent"
+            }
+          },
+          "at": 1795824060000
+        },
+        {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 8
+          },
+          "evidence": {
+            "kind": "external",
+            "source_id": "00000000-0000-4000-8000-000000000002",
+            "observation": {
+              "kind": "count",
+              "value": 3
+            }
+          },
+          "at": 1795824060000
+        },
+        {
+          "target": {
+            "object": "00000000-0000-4000-8000-000000000002",
+            "generation": 2,
+            "event_id": 9
+          },
+          "evidence": {
+            "kind": "external",
+            "source_id": "00000000-0000-4000-8000-000000000002",
+            "observation": {
+              "kind": "duration",
+              "duration_ms": 60000
+            }
+          },
+          "at": 1795824060000
+        }
+      ],
+      "precedents": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "text": "Reference material",
+          "machine_condition": {
+            "full_name": "user.checks/reading",
+            "version": 2
+          },
+          "reuse_count": 2,
+          "generation": 2
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "text": "Offline reference",
+          "machine_condition": null,
+          "reuse_count": 0,
+          "generation": 2
+        }
+      ],
+      "hierarchy": [
+        {
+          "level": 1,
+          "group": 0,
+          "position": 2,
+          "arity": 3,
+          "requirements": [
+            {
+              "requirement": {
+                "kind": "reservation_after_units",
+                "positions": [
+                  1,
+                  2
+                ]
+              },
+              "completed": 1,
+              "required": 2
+            },
+            {
+              "requirement": {
+                "kind": "unit_type_target",
+                "unit_type": "chapter",
+                "count": 2
+              },
+              "completed": 1,
+              "required": 2
+            }
+          ]
+        }
+      ],
+      "history_complete": true
+    },
+    "version": 42
+  },
+  "focus_get_reservation": {
+    "state": {
+      "requires_confirmation": true,
+      "definition": {
+        "kind": "reservation",
+        "definition": {
+          "version": 1,
+          "id": "00000000-0000-4000-8000-000000000003",
+          "target_chain": "00000000-0000-4000-8000-000000000002",
+          "stages": [
+            {
+              "signal": "immediate",
+              "within_ms": 870000
+            },
+            {
+              "signal": "start_task",
+              "within_ms": null
+            }
+          ],
+          "per_count_ms": 300000
+        }
+      },
+      "generation": 2,
+      "node_number": 3,
+      "phase": {
+        "kind": "waiting",
+        "reservation": {
+          "issued_by": "00000000-0000-4000-8000-000000000001",
+          "generation": 2,
+          "stage": 0,
+          "deadline": 1795824930000,
+          "count": 2
+        }
+      },
+      "archived": false,
+      "pending": [],
+      "precedents": [],
+      "hierarchy": [],
+      "history_complete": false
+    },
+    "version": 42
+  },
+  "focus_report": {
+    "receipt": {
+      "request_uuid": "00000000-0000-4000-8000-000000000001",
+      "event_ids": [
+        1,
+        2
+      ],
+      "state_version": 42
+    },
+    "suspect": {
+      "object": "00000000-0000-4000-8000-000000000002",
+      "generation": 2,
+      "event_id": 1
+    }
+  },
+  "focus_preview_allow": {
+    "token": "preview-token",
+    "version": 42,
+    "generation": 2,
+    "text": "Reference material",
+    "scope": "application",
+    "days": 7,
+    "matched_duration_ms": 120000,
+    "capped_duration_ms": 60000,
+    "matched_tasks": 2,
+    "matched_segments": 3,
+    "missing_facts": 1,
+    "applications": [
+      "Reader"
+    ],
+    "domains": [
+      "example.com"
+    ],
+    "application_summaries": [
+      {
+        "name": "Reader",
+        "duration_ms": 60000,
+        "segments": 2,
+        "explicitly_mentioned": true
+      }
+    ],
+    "domain_summaries": [
+      {
+        "name": "example.com",
+        "duration_ms": 60000,
+        "segments": 1,
+        "explicitly_mentioned": false
+      }
+    ],
+    "samples": [
+      {
+        "evidence": {
+          "kind": "none"
+        },
+        "duration_ms": 1000
+      },
+      {
+        "evidence": {
+          "kind": "deleted"
+        },
+        "duration_ms": 1000
+      },
+      {
+        "evidence": {
+          "kind": "facts",
+          "fact_kind": "foreground",
+          "first": 10,
+          "last": 20
+        },
+        "duration_ms": 1000
+      },
+      {
+        "evidence": {
+          "kind": "facts",
+          "fact_kind": "availability",
+          "first": 21,
+          "last": 30
+        },
+        "duration_ms": 1000
+      },
+      {
+        "evidence": {
+          "kind": "external",
+          "source_id": "00000000-0000-4000-8000-000000000002",
+          "observation": {
+            "kind": "none"
+          }
+        },
+        "duration_ms": 1000
+      },
+      {
+        "evidence": {
+          "kind": "external",
+          "source_id": "00000000-0000-4000-8000-000000000002",
+          "observation": {
+            "kind": "present"
+          }
+        },
+        "duration_ms": 1000
+      },
+      {
+        "evidence": {
+          "kind": "external",
+          "source_id": "00000000-0000-4000-8000-000000000002",
+          "observation": {
+            "kind": "absent"
+          }
+        },
+        "duration_ms": 1000
+      },
+      {
+        "evidence": {
+          "kind": "external",
+          "source_id": "00000000-0000-4000-8000-000000000002",
+          "observation": {
+            "kind": "count",
+            "value": 3
+          }
+        },
+        "duration_ms": 1000
+      },
+      {
+        "evidence": {
+          "kind": "external",
+          "source_id": "00000000-0000-4000-8000-000000000002",
+          "observation": {
+            "kind": "duration",
+            "duration_ms": 60000
+          }
+        },
+        "duration_ms": 1000
+      }
+    ],
+    "truncated": false
+  },
+  "policy_library": {
+    "policies": [
+      {
+        "definition": {
+          "version": 1,
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "Walk",
+          "description": "Daily walk",
+          "kind": "active",
+          "evaluation": {
+            "kind": "automatic",
+            "check": {
+              "full_name": "user.checks/reading",
+              "version": 2
+            }
+          },
+          "strengthenable": "Read one more chapter"
+        },
+        "configuration_version": 2,
+        "generation": 1,
+        "parent": null,
+        "lit": true,
+        "archived": false,
+        "internalized_days": 4,
+        "strength": 2,
+        "last_strengthened": "2026-11-27",
+        "frozen_ranges": [
+          {
+            "generation": 1,
+            "from": "2026-11-26",
+            "until": "2026-11-27",
+            "reason": "Travel",
+            "ended_early": true
+          }
+        ],
+        "latest_satisfied": true,
+        "group": null,
+        "member_of": null,
+        "failed": false
+      },
+      {
+        "definition": {
+          "version": 1,
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "Walk",
+          "description": "Daily walk",
+          "kind": "passive",
+          "evaluation": {
+            "kind": "manual"
+          }
+        },
+        "configuration_version": 2,
+        "generation": 1,
+        "parent": null,
+        "lit": false,
+        "archived": false,
+        "internalized_days": 4,
+        "strength": 0,
+        "last_strengthened": null,
+        "frozen_ranges": [],
+        "latest_satisfied": false,
+        "group": null,
+        "member_of": null,
+        "failed": false
+      },
+      {
+        "definition": {
+          "version": 1,
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "Walk",
+          "description": "Daily walk",
+          "kind": "semi_passive",
+          "evaluation": {
+            "kind": "automatic_suggestion",
+            "check": {
+              "full_name": "user.checks/reading",
+              "version": 2
+            }
+          },
+          "strengthenable": "Read one more chapter"
+        },
+        "configuration_version": 2,
+        "generation": 1,
+        "parent": "00000000-0000-4000-8000-000000000002",
+        "lit": true,
+        "archived": false,
+        "internalized_days": 4,
+        "strength": 2,
+        "last_strengthened": "2026-11-27",
+        "frozen_ranges": [
+          {
+            "generation": 1,
+            "from": "2026-11-26",
+            "until": "2026-11-27",
+            "reason": "Travel",
+            "ended_early": true
+          }
+        ],
+        "latest_satisfied": true,
+        "group": null,
+        "member_of": "00000000-0000-4000-8000-000000000002",
+        "failed": true
+      },
+      {
+        "definition": {
+          "version": 1,
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "Walk",
+          "description": "Daily walk",
+          "kind": "active",
+          "evaluation": {
+            "kind": "automatic",
+            "check": {
+              "full_name": "user.checks/reading",
+              "version": 2
+            }
+          },
+          "strengthenable": "Read one more chapter"
+        },
+        "configuration_version": 2,
+        "generation": 1,
+        "parent": null,
+        "lit": true,
+        "archived": false,
+        "internalized_days": 4,
+        "strength": 2,
+        "last_strengthened": "2026-11-27",
+        "frozen_ranges": [
+          {
+            "generation": 1,
+            "from": "2026-11-26",
+            "until": "2026-11-27",
+            "reason": "Travel",
+            "ended_early": true
+          }
+        ],
+        "latest_satisfied": true,
+        "group": {
+          "tolerance": 1,
+          "members": [
+            {
+              "definition": {
+                "version": 1,
+                "id": "00000000-0000-4000-8000-000000000002",
+                "name": "Walk",
+                "description": "Daily walk",
+                "kind": "semi_passive",
+                "evaluation": {
+                  "kind": "automatic_suggestion",
+                  "check": {
+                    "full_name": "user.checks/reading",
+                    "version": 2
+                  }
+                },
+                "strengthenable": "Read one more chapter"
+              },
+              "configuration_version": 2,
+              "generation": 1,
+              "parent": "00000000-0000-4000-8000-000000000002",
+              "lit": true,
+              "archived": false,
+              "internalized_days": 4,
+              "strength": 2,
+              "last_strengthened": "2026-11-27",
+              "frozen_ranges": [
+                {
+                  "generation": 1,
+                  "from": "2026-11-26",
+                  "until": "2026-11-27",
+                  "reason": "Travel",
+                  "ended_early": true
+                }
+              ],
+              "latest_satisfied": true,
+              "group": null,
+              "member_of": "00000000-0000-4000-8000-000000000002",
+              "failed": true
+            },
+            {
+              "definition": {
+                "version": 1,
+                "id": "00000000-0000-4000-8000-000000000002",
+                "name": "Walk",
+                "description": "Daily walk",
+                "kind": "passive",
+                "evaluation": {
+                  "kind": "manual"
+                }
+              },
+              "configuration_version": 2,
+              "generation": 1,
+              "parent": null,
+              "lit": false,
+              "archived": false,
+              "internalized_days": 4,
+              "strength": 0,
+              "last_strengthened": null,
+              "frozen_ranges": [],
+              "latest_satisfied": false,
+              "group": null,
+              "member_of": null,
+              "failed": false
+            }
+          ]
+        },
+        "member_of": null,
+        "failed": false
+      }
+    ],
+    "next": "00000000-0000-4000-8000-000000000002",
+    "version": 42
+  },
+  "policy_tree": {
+    "nodes": [
+      {
+        "policy": {
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Walk",
+            "description": "Daily walk",
+            "kind": "active",
+            "evaluation": {
+              "kind": "automatic",
+              "check": {
+                "full_name": "user.checks/reading",
+                "version": 2
+              }
+            },
+            "strengthenable": "Read one more chapter"
+          },
+          "configuration_version": 2,
+          "generation": 1,
+          "parent": null,
+          "lit": true,
+          "archived": false,
+          "internalized_days": 4,
+          "strength": 2,
+          "last_strengthened": "2026-11-27",
+          "frozen_ranges": [
+            {
+              "generation": 1,
+              "from": "2026-11-26",
+              "until": "2026-11-27",
+              "reason": "Travel",
+              "ended_early": true
+            }
+          ],
+          "latest_satisfied": true,
+          "group": {
+            "tolerance": 1,
+            "members": [
+              {
+                "definition": {
+                  "version": 1,
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "name": "Walk",
+                  "description": "Daily walk",
+                  "kind": "semi_passive",
+                  "evaluation": {
+                    "kind": "automatic_suggestion",
+                    "check": {
+                      "full_name": "user.checks/reading",
+                      "version": 2
+                    }
+                  },
+                  "strengthenable": "Read one more chapter"
+                },
+                "configuration_version": 2,
+                "generation": 1,
+                "parent": "00000000-0000-4000-8000-000000000002",
+                "lit": true,
+                "archived": false,
+                "internalized_days": 4,
+                "strength": 2,
+                "last_strengthened": "2026-11-27",
+                "frozen_ranges": [
+                  {
+                    "generation": 1,
+                    "from": "2026-11-26",
+                    "until": "2026-11-27",
+                    "reason": "Travel",
+                    "ended_early": true
+                  }
+                ],
+                "latest_satisfied": true,
+                "group": null,
+                "member_of": "00000000-0000-4000-8000-000000000002",
+                "failed": true
+              },
+              {
+                "definition": {
+                  "version": 1,
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "name": "Walk",
+                  "description": "Daily walk",
+                  "kind": "passive",
+                  "evaluation": {
+                    "kind": "manual"
+                  }
+                },
+                "configuration_version": 2,
+                "generation": 1,
+                "parent": null,
+                "lit": false,
+                "archived": false,
+                "internalized_days": 4,
+                "strength": 0,
+                "last_strengthened": null,
+                "frozen_ranges": [],
+                "latest_satisfied": false,
+                "group": null,
+                "member_of": null,
+                "failed": false
+              }
+            ]
+          },
+          "member_of": null,
+          "failed": false
+        },
+        "depth": 0
+      },
+      {
+        "policy": {
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Walk",
+            "description": "Daily walk",
+            "kind": "semi_passive",
+            "evaluation": {
+              "kind": "automatic_suggestion",
+              "check": {
+                "full_name": "user.checks/reading",
+                "version": 2
+              }
+            },
+            "strengthenable": "Read one more chapter"
+          },
+          "configuration_version": 2,
+          "generation": 1,
+          "parent": "00000000-0000-4000-8000-000000000002",
+          "lit": true,
+          "archived": false,
+          "internalized_days": 4,
+          "strength": 2,
+          "last_strengthened": "2026-11-27",
+          "frozen_ranges": [
+            {
+              "generation": 1,
+              "from": "2026-11-26",
+              "until": "2026-11-27",
+              "reason": "Travel",
+              "ended_early": true
+            }
+          ],
+          "latest_satisfied": true,
+          "group": null,
+          "member_of": "00000000-0000-4000-8000-000000000002",
+          "failed": true
+        },
+        "depth": 1
+      }
+    ],
+    "lit_today": true,
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 1795824000000,
+      "end_utc_ms": 1795910400000
+    },
+    "version": 42
+  },
+  "policy_preview_extinguish": {
+    "token": "extinguish-token",
+    "policies": [
+      "00000000-0000-4000-8000-000000000002"
+    ],
+    "version": 42
+  },
+  "policy_evaluate": {
+    "suggestions": [
+      {
+        "policy": "00000000-0000-4000-8000-000000000002",
+        "configuration_version": 2,
+        "check": {
+          "full_name": "user.checks/reading",
+          "version": 2
+        },
+        "logical_day": {
+          "date": "2026-11-28",
+          "start_utc_ms": 1795824000000,
+          "end_utc_ms": 1795910400000
+        },
+        "result": "satisfied",
+        "evidence": {
+          "first_fact": 10,
+          "last_fact": 20,
+          "duration_ms": 0,
+          "active_time": null
+        },
+        "unknown": []
+      },
+      {
+        "policy": "00000000-0000-4000-8000-000000000002",
+        "configuration_version": 2,
+        "check": {
+          "full_name": "user.checks/reading",
+          "version": 2
+        },
+        "logical_day": {
+          "date": "2026-11-28",
+          "start_utc_ms": 1795824000000,
+          "end_utc_ms": 1795910400000
+        },
+        "result": "unsatisfied",
+        "evidence": {
+          "first_fact": null,
+          "last_fact": null,
+          "duration_ms": 60000,
+          "active_time": null
+        },
+        "unknown": []
+      },
+      {
+        "policy": "00000000-0000-4000-8000-000000000002",
+        "configuration_version": 2,
+        "check": null,
+        "logical_day": {
+          "date": "2026-11-28",
+          "start_utc_ms": 1795824000000,
+          "end_utc_ms": 1795910400000
+        },
+        "result": "unknown",
+        "evidence": {
+          "first_fact": null,
+          "last_fact": null,
+          "duration_ms": 0,
+          "active_time": null
+        },
+        "unknown": [
+          "missing_facts"
+        ]
+      }
+    ],
+    "next": "00000000-0000-4000-8000-000000000002",
+    "version": 42
+  },
+  "policy_review": {
+    "logical_day": {
+      "date": "2026-11-28",
+      "start_utc_ms": 1795824000000,
+      "end_utc_ms": 1795910400000
+    },
+    "policies": [
+      {
+        "strength_reset": false,
+        "policy": {
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Walk",
+            "description": "Daily walk",
+            "kind": "active",
+            "evaluation": {
+              "kind": "automatic",
+              "check": {
+                "full_name": "user.checks/reading",
+                "version": 2
+              }
+            },
+            "strengthenable": "Read one more chapter"
+          },
+          "configuration_version": 2,
+          "generation": 1,
+          "parent": null,
+          "lit": true,
+          "archived": false,
+          "internalized_days": 4,
+          "strength": 2,
+          "last_strengthened": "2026-11-27",
+          "frozen_ranges": [
+            {
+              "generation": 1,
+              "from": "2026-11-26",
+              "until": "2026-11-27",
+              "reason": "Travel",
+              "ended_early": true
+            }
+          ],
+          "latest_satisfied": true,
+          "group": null,
+          "member_of": null,
+          "failed": false
+        },
+        "result": "satisfied",
+        "suggestions": [
+          {
+            "policy": "00000000-0000-4000-8000-000000000002",
+            "configuration_version": 2,
+            "check": {
+              "full_name": "user.checks/reading",
+              "version": 2
+            },
+            "logical_day": {
+              "date": "2026-11-28",
+              "start_utc_ms": 1795824000000,
+              "end_utc_ms": 1795910400000
+            },
+            "result": "satisfied",
+            "evidence": {
+              "first_fact": 10,
+              "last_fact": 20,
+              "duration_ms": 0,
+              "active_time": null
+            },
+            "unknown": []
+          }
+        ]
+      },
+      {
+        "strength_reset": true,
+        "policy": {
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Walk",
+            "description": "Daily walk",
+            "kind": "semi_passive",
+            "evaluation": {
+              "kind": "automatic_suggestion",
+              "check": {
+                "full_name": "user.checks/reading",
+                "version": 2
+              }
+            },
+            "strengthenable": "Read one more chapter"
+          },
+          "configuration_version": 2,
+          "generation": 1,
+          "parent": "00000000-0000-4000-8000-000000000002",
+          "lit": true,
+          "archived": false,
+          "internalized_days": 4,
+          "strength": 2,
+          "last_strengthened": "2026-11-27",
+          "frozen_ranges": [
+            {
+              "generation": 1,
+              "from": "2026-11-26",
+              "until": "2026-11-27",
+              "reason": "Travel",
+              "ended_early": true
+            }
+          ],
+          "latest_satisfied": true,
+          "group": null,
+          "member_of": "00000000-0000-4000-8000-000000000002",
+          "failed": true
+        },
+        "result": "unsatisfied",
+        "suggestions": [
+          {
+            "policy": "00000000-0000-4000-8000-000000000002",
+            "configuration_version": 2,
+            "check": {
+              "full_name": "user.checks/reading",
+              "version": 2
+            },
+            "logical_day": {
+              "date": "2026-11-28",
+              "start_utc_ms": 1795824000000,
+              "end_utc_ms": 1795910400000
+            },
+            "result": "unsatisfied",
+            "evidence": {
+              "first_fact": null,
+              "last_fact": null,
+              "duration_ms": 60000,
+              "active_time": null
+            },
+            "unknown": []
+          }
+        ]
+      },
+      {
+        "strength_reset": false,
+        "policy": {
+          "definition": {
+            "version": 1,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Walk",
+            "description": "Daily walk",
+            "kind": "passive",
+            "evaluation": {
+              "kind": "manual"
+            }
+          },
+          "configuration_version": 2,
+          "generation": 1,
+          "parent": null,
+          "lit": false,
+          "archived": false,
+          "internalized_days": 4,
+          "strength": 0,
+          "last_strengthened": null,
+          "frozen_ranges": [],
+          "latest_satisfied": false,
+          "group": null,
+          "member_of": null,
+          "failed": false
+        },
+        "result": "unknown",
+        "suggestions": [
+          {
+            "policy": "00000000-0000-4000-8000-000000000002",
+            "configuration_version": 2,
+            "check": null,
+            "logical_day": {
+              "date": "2026-11-28",
+              "start_utc_ms": 1795824000000,
+              "end_utc_ms": 1795910400000
+            },
+            "result": "unknown",
+            "evidence": {
+              "first_fact": null,
+              "last_fact": null,
+              "duration_ms": 0,
+              "active_time": null
+            },
+            "unknown": [
+              "missing_facts"
+            ]
+          }
+        ]
+      }
+    ],
+    "version": 42,
+    "history_complete": false
+  },
+  "signal_sources_list": {
+    "sources": [
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "Reading sensor",
+        "scopes": {
+          "kinds": [
+            "start",
+            "report"
+          ],
+          "objects": [
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003"
+          ]
+        },
+        "rate": {
+          "max_requests": 10,
+          "window_seconds": 60
+        },
+        "enabled": true,
+        "generation": 2,
+        "created_at": 1795824060000,
+        "rotated_at": 1795824061000,
+        "last_seen": 1795824062000
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "Reading sensor",
+        "scopes": {
+          "kinds": [
+            "start",
+            "report"
+          ],
+          "objects": [
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003"
+          ]
+        },
+        "rate": {
+          "max_requests": 10,
+          "window_seconds": 60
+        },
+        "enabled": false,
+        "generation": 2,
+        "created_at": 1795824060000,
+        "rotated_at": null,
+        "last_seen": null
+      }
+    ],
+    "next": "00000000-0000-4000-8000-000000000002",
+    "version": 42
+  },
+  "signal_sources_secret": {
+    "source": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Reading sensor",
+      "scopes": {
+        "kinds": [
+          "start",
+          "report"
+        ],
+        "objects": [
+          "00000000-0000-4000-8000-000000000002",
+          "00000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "rate": {
+        "max_requests": 10,
+        "window_seconds": 60
+      },
+      "enabled": true,
+      "generation": 2,
+      "created_at": 1795824060000,
+      "rotated_at": 1795824061000,
+      "last_seen": 1795824062000
+    },
+    "receipt": {
+      "request_uuid": "00000000-0000-4000-8000-000000000001",
+      "event_ids": [
+        1,
+        2
+      ],
+      "state_version": 42
+    },
+    "secret": "fixture-only-secret"
+  },
+  "signal_sources_secret_replayed": {
+    "source": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Reading sensor",
+      "scopes": {
+        "kinds": [
+          "start",
+          "report"
+        ],
+        "objects": [
+          "00000000-0000-4000-8000-000000000002",
+          "00000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "rate": {
+        "max_requests": 10,
+        "window_seconds": 60
+      },
+      "enabled": true,
+      "generation": 2,
+      "created_at": 1795824060000,
+      "rotated_at": 1795824061000,
+      "last_seen": 1795824062000
+    },
+    "receipt": {
+      "request_uuid": "00000000-0000-4000-8000-000000000001",
+      "event_ids": [
+        1,
+        2
+      ],
+      "state_version": 42
+    }
+  },
+  "signal_sources_update": {
+    "source": {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Reading sensor",
+      "scopes": {
+        "kinds": [
+          "start",
+          "report"
+        ],
+        "objects": [
+          "00000000-0000-4000-8000-000000000002",
+          "00000000-0000-4000-8000-000000000003"
+        ]
+      },
+      "rate": {
+        "max_requests": 10,
+        "window_seconds": 60
+      },
+      "enabled": true,
+      "generation": 2,
+      "created_at": 1795824060000,
+      "rotated_at": 1795824061000,
+      "last_seen": 1795824062000
+    },
+    "receipt": {
+      "request_uuid": "00000000-0000-4000-8000-000000000001",
+      "event_ids": [
+        1,
+        2
+      ],
+      "state_version": 42
+    }
+  },
+  "receipt": {
+    "request_uuid": "00000000-0000-4000-8000-000000000001",
+    "event_ids": [
+      1,
+      2
+    ],
+    "state_version": 42
+  },
+  "focus_chains_empty": {
+    "chains": [],
+    "next": null,
+    "version": 42
+  },
+  "policy_library_empty": {
+    "policies": [],
+    "next": null,
+    "version": 42
+  },
+  "policy_evaluate_empty": {
+    "suggestions": [],
+    "next": null,
+    "version": 42
+  },
+  "signal_sources_list_empty": {
+    "sources": [],
+    "next": null,
+    "version": 42
+  }
+}

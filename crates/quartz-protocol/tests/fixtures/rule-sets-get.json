@@ -1,0 +1,324 @@
+{
+  "classification": {
+    "key": "user.reading",
+    "name": "Reading rules",
+    "version": 2,
+    "parent_version": 1,
+    "entries": [
+      {
+        "entry_kind": "rule",
+        "content": {
+          "id": "reading",
+          "label": "Reading",
+          "priority": 100,
+          "category": "00000000-0000-4000-8000-000000000002",
+          "when": [
+            {
+              "field": "app.exe_name",
+              "op": "equals",
+              "value": "reader.exe",
+              "case_sensitive": false,
+              "negate": false
+            }
+          ],
+          "match": "all"
+        },
+        "provenance": [
+          {
+            "key": "user.reading",
+            "version": 2,
+            "id": "reading"
+          }
+        ],
+        "state": "effective"
+      }
+    ],
+    "versions": "registry-inputs",
+    "truncated": false
+  },
+  "extraction": {
+    "key": "builtin.reader",
+    "name": "Reading rules",
+    "version": 2,
+    "parent_version": null,
+    "entries": [
+      {
+        "entry_kind": "rule",
+        "content": {
+          "id": "reading",
+          "label": "Reading",
+          "priority": 100,
+          "app": [
+            {
+              "field": "app.exe_name",
+              "op": "equals",
+              "value": "reader.exe",
+              "case_sensitive": false,
+              "negate": false
+            }
+          ],
+          "pattern": "(?P<document>.+) - Reader",
+          "detector": "window",
+          "languages": [
+            "en",
+            "zh-CN"
+          ],
+          "verified": true,
+          "label_key": "rules.reader"
+        },
+        "provenance": [
+          {
+            "key": "builtin.reader",
+            "version": 2,
+            "id": "reading"
+          }
+        ],
+        "state": "effective"
+      }
+    ],
+    "versions": "registry-inputs",
+    "truncated": false
+  },
+  "privacy": {
+    "key": "user.privacy",
+    "name": "Reading rules",
+    "version": 2,
+    "parent_version": 1,
+    "entries": [
+      {
+        "entry_kind": "rule",
+        "content": {
+          "id": "reading",
+          "label": "Reading",
+          "priority": 100,
+          "match": "any",
+          "when": [
+            {
+              "field": "app.exe_name",
+              "op": "equals",
+              "value": "reader.exe",
+              "case_sensitive": false,
+              "negate": false
+            }
+          ],
+          "app": "keep",
+          "window_title": "drop",
+          "web": "domain_only"
+        },
+        "provenance": [
+          {
+            "key": "user.privacy",
+            "version": 2,
+            "id": "reading"
+          }
+        ],
+        "state": "effective"
+      },
+      {
+        "entry_kind": "override",
+        "content": {
+          "target": "builtin.privacy/base",
+          "priority": 200,
+          "match": "all",
+          "when": [
+            {
+              "field": "app.exe_name",
+              "op": "equals",
+              "value": "reader.exe",
+              "case_sensitive": false,
+              "negate": false
+            }
+          ],
+          "app": "drop",
+          "window_title": "keep",
+          "web": "full"
+        },
+        "provenance": [
+          {
+            "key": "builtin.privacy",
+            "version": 1,
+            "id": "base"
+          },
+          {
+            "key": "user.privacy",
+            "version": 2,
+            "id": "base"
+          }
+        ],
+        "state": "overridden"
+      },
+      {
+        "entry_kind": "disable",
+        "content": {
+          "target": "builtin.privacy/disabled",
+          "reason": "User preference",
+          "match": "all",
+          "when": [
+            {
+              "field": "app.exe_name",
+              "op": "equals",
+              "value": "reader.exe",
+              "case_sensitive": false,
+              "negate": false
+            }
+          ],
+          "app": "keep"
+        },
+        "provenance": [
+          {
+            "key": "builtin.privacy",
+            "version": 1,
+            "id": "disabled"
+          },
+          {
+            "key": "user.privacy",
+            "version": 2,
+            "id": "disabled"
+          }
+        ],
+        "state": "disabled"
+      },
+      {
+        "entry_kind": "disable",
+        "content": {
+          "target": "builtin.privacy/missing"
+        },
+        "provenance": [
+          {
+            "key": "user.privacy",
+            "version": 2,
+            "id": "missing"
+          }
+        ],
+        "state": "target_missing"
+      },
+      {
+        "entry_kind": "rule",
+        "content": {
+          "id": "no-web",
+          "label": "Reading",
+          "priority": 100,
+          "match": "all",
+          "when": [],
+          "app": "keep",
+          "window_title": "keep",
+          "web": "none"
+        },
+        "provenance": [
+          {
+            "key": "user.privacy",
+            "version": 2,
+            "id": "no-web"
+          }
+        ],
+        "state": "effective"
+      }
+    ],
+    "versions": "registry-inputs",
+    "truncated": false
+  },
+  "policy_check": {
+    "key": "user.checks",
+    "name": "Reading rules",
+    "version": 2,
+    "parent_version": 1,
+    "entries": [
+      {
+        "entry_kind": "rule",
+        "content": {
+          "id": "reading",
+          "label": "Reading",
+          "priority": 100,
+          "match": "all",
+          "when": [
+            {
+              "field": "app.exe_name",
+              "op": "equals",
+              "value": "reader.exe",
+              "case_sensitive": false,
+              "negate": false
+            }
+          ]
+        },
+        "provenance": [
+          {
+            "key": "user.checks",
+            "version": 2,
+            "id": "reading"
+          }
+        ],
+        "state": "effective"
+      },
+      {
+        "entry_kind": "rule",
+        "content": {
+          "id": "unconditional",
+          "priority": 100,
+          "match": "all"
+        },
+        "provenance": [
+          {
+            "key": "user.checks",
+            "version": 2,
+            "id": "unconditional"
+          }
+        ],
+        "state": "effective"
+      }
+    ],
+    "versions": "registry-inputs",
+    "truncated": false
+  },
+  "precedent": {
+    "key": "user.precedents",
+    "name": "Reading rules",
+    "version": 2,
+    "parent_version": 1,
+    "entries": [
+      {
+        "entry_kind": "rule",
+        "content": {
+          "id": "reading",
+          "label": "Reading",
+          "priority": 100,
+          "match": "any",
+          "when": [
+            {
+              "field": "app.exe_name",
+              "op": "equals",
+              "value": "reader.exe",
+              "case_sensitive": false,
+              "negate": false
+            }
+          ]
+        },
+        "provenance": [
+          {
+            "key": "user.precedents",
+            "version": 2,
+            "id": "reading"
+          }
+        ],
+        "state": "effective"
+      },
+      {
+        "entry_kind": "rule",
+        "content": {
+          "id": "unconditional",
+          "priority": 100,
+          "match": "all"
+        },
+        "provenance": [
+          {
+            "key": "user.precedents",
+            "version": 2,
+            "id": "unconditional"
+          }
+        ],
+        "state": "effective"
+      }
+    ],
+    "versions": "registry-inputs",
+    "truncated": false
+  }
+}

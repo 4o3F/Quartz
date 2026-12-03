@@ -1,0 +1,227 @@
+{
+  "ui_open": {
+    "open": {},
+    "judge_fail": {
+      "toast": "action=judge_fail&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7&req=b1e9d8ba-b321-8025-8aec-a598f25e5d75"
+    },
+    "open_adjudicate": {
+      "toast": "action=open_adjudicate&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7"
+    },
+    "open_allow": {
+      "toast": "action=open_allow&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7"
+    }
+  },
+  "settings_get": {},
+  "settings_set": {
+    "enabled": {
+      "selfreg": {
+        "enabled": true
+      }
+    },
+    "disabled": {
+      "selfreg": {
+        "enabled": false
+      }
+    },
+    "chain": {
+      "selfreg": {
+        "hotkey_chain": "00000000-0000-4000-8000-000000000002"
+      }
+    },
+    "clear_chain": {
+      "selfreg": {
+        "hotkey_chain": null
+      }
+    },
+    "reserve": {
+      "selfreg": {
+        "hotkeys": {
+          "reserve": {
+            "modifiers": 7,
+            "key": 82
+          }
+        }
+      }
+    },
+    "clear_reserve": {
+      "selfreg": {
+        "hotkeys": {
+          "reserve": null
+        }
+      }
+    },
+    "start": {
+      "selfreg": {
+        "hotkeys": {
+          "start": {
+            "modifiers": 7,
+            "key": 83
+          }
+        }
+      }
+    },
+    "clear_start": {
+      "selfreg": {
+        "hotkeys": {
+          "start": null
+        }
+      }
+    },
+    "immediate": {
+      "selfreg": {
+        "hotkeys": {
+          "immediate": {
+            "modifiers": 7,
+            "key": 73
+          }
+        }
+      }
+    },
+    "clear_immediate": {
+      "selfreg": {
+        "hotkeys": {
+          "immediate": null
+        }
+      }
+    },
+    "report": {
+      "selfreg": {
+        "hotkeys": {
+          "report": {
+            "modifiers": 7,
+            "key": 80
+          }
+        }
+      }
+    },
+    "clear_report": {
+      "selfreg": {
+        "hotkeys": {
+          "report": null
+        }
+      }
+    }
+  },
+  "settings_response": {
+    "ui": {
+      "resident": {
+        "enabled": true
+      },
+      "prewarm": {
+        "enabled": true,
+        "on_battery": false
+      },
+      "language": "auto",
+      "hour_cycle": "auto",
+      "first_day_of_week": "auto"
+    },
+    "effective": {
+      "resident": {
+        "enabled": true
+      },
+      "prewarm": {
+        "enabled": true,
+        "on_battery": false
+      },
+      "ui_language": "zh-CN",
+      "locale": {
+        "hour_cycle": "h24",
+        "first_day_of_week": "monday"
+      }
+    },
+    "autostart": true,
+    "title_retention": "forever",
+    "selfreg": {
+      "enabled": true,
+      "hotkey_chain": "00000000-0000-4000-8000-000000000002",
+      "hotkeys": {
+        "reserve": {
+          "modifiers": 7,
+          "key": 82
+        },
+        "start": {
+          "modifiers": 7,
+          "key": 83
+        },
+        "immediate": {
+          "modifiers": 7,
+          "key": 73
+        },
+        "report": null
+      },
+      "hotkey_status": [
+        {
+          "action": "start",
+          "binding": {
+            "modifiers": 7,
+            "key": 83
+          },
+          "result": {
+            "state": "registered"
+          }
+        },
+        {
+          "action": "reserve",
+          "binding": {
+            "modifiers": 7,
+            "key": 82
+          },
+          "result": {
+            "state": "failed",
+            "code": 1409
+          }
+        }
+      ]
+    }
+  },
+  "settings_response_disabled": {
+    "ui": {
+      "resident": {
+        "enabled": true
+      },
+      "prewarm": {
+        "enabled": true,
+        "on_battery": false
+      },
+      "language": "auto",
+      "hour_cycle": "auto",
+      "first_day_of_week": "auto"
+    },
+    "effective": {
+      "resident": {
+        "enabled": true
+      },
+      "prewarm": {
+        "enabled": true,
+        "on_battery": false
+      },
+      "ui_language": "zh-CN",
+      "locale": {
+        "hour_cycle": "h24",
+        "first_day_of_week": "monday"
+      }
+    },
+    "autostart": true,
+    "title_retention": "forever",
+    "selfreg": {
+      "enabled": false,
+      "hotkey_chain": null,
+      "hotkeys": {
+        "reserve": {
+          "modifiers": 7,
+          "key": 82
+        },
+        "start": {
+          "modifiers": 7,
+          "key": 83
+        },
+        "immediate": {
+          "modifiers": 7,
+          "key": 73
+        },
+        "report": null
+      },
+      "hotkey_status": []
+    }
+  }
+}

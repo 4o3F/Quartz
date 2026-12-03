@@ -1,9 +1,10 @@
 use quartz_protocol::{
-    BuiltinCategory, CategoryTendency, ControlBody, RuleField, RuleOperator,
+    BuiltinCategory, CategoryTendency, ControlBody, Request, RuleField, RuleOperator,
     browser::BrowserStateRequest,
     categories::{CategoriesCreateRequest, CategoriesListResponse, CategoriesUpdateRequest},
     query::Category,
-    rules::RuleCondition,
+    rules::{RuleCondition, RuleSetsGetResponse},
+    selfreg,
     selfreg::{
         FocusAbandonRequest, FocusArchiveRequest, FocusChainsRequest, FocusCompleteRequest,
         FocusCreateRequest, FocusGetRequest, FocusHistoryRequest, FocusImmediateRequest,
@@ -20,6 +21,7 @@ use quartz_protocol::{
         SignalSourcesDeleteRequest, SignalSourcesListRequest, SignalSourcesRotateRequest,
         SignalSourcesUpdateRequest, SignalStartRequest,
     },
+    settings, status,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -228,4 +230,133 @@ fn browser_wire_snapshots_accept_shared_extension_contract_vectors() {
             .expect("extension state passes Rust validation");
         snapshot::<BrowserStateRequest>(&vector["expected"]);
     }
+}
+
+#[test]
+fn rule_sets_get_wire_snapshots_pin_every_entry_and_body_kind() {
+    let wire: Value = serde_json::from_str(include_str!("fixtures/rule-sets-get.json"))
+        .expect("rule sets get fixture");
+    for kind in [
+        "classification",
+        "extraction",
+        "privacy",
+        "policy_check",
+        "precedent",
+    ] {
+        // RuleEntryContent currently drops policy predicates and precedent caps.
+        snapshot::<RuleSetsGetResponse>(&wire[kind]);
+    }
+}
+
+#[test]
+fn selfreg_wire_snapshots_pin_read_responses_and_nested_views() {
+    let wire: Value = serde_json::from_str(include_str!("fixtures/selfreg-responses.json"))
+        .expect("selfreg responses");
+    snapshot::<selfreg::FocusChainsResponse>(&wire["focus_chains"]);
+    snapshot::<selfreg::FocusChainsResponse>(&wire["focus_chains_empty"]);
+    snapshot::<selfreg::FocusGetResponse>(&wire["focus_get"]);
+    snapshot::<selfreg::FocusGetResponse>(&wire["focus_get_reservation"]);
+    snapshot::<selfreg::FocusReportResponse>(&wire["focus_report"]);
+    snapshot::<selfreg::FocusPreviewAllowResponse>(&wire["focus_preview_allow"]);
+    snapshot::<selfreg::PolicyLibraryResponse>(&wire["policy_library"]);
+    snapshot::<selfreg::PolicyLibraryResponse>(&wire["policy_library_empty"]);
+    snapshot::<selfreg::PolicyTreeResponse>(&wire["policy_tree"]);
+    snapshot::<selfreg::PolicyPreviewExtinguishResponse>(&wire["policy_preview_extinguish"]);
+    snapshot::<selfreg::PolicyEvaluateResponse>(&wire["policy_evaluate"]);
+    snapshot::<selfreg::PolicyEvaluateResponse>(&wire["policy_evaluate_empty"]);
+    snapshot::<selfreg::PolicyReviewResponse>(&wire["policy_review"]);
+    snapshot::<selfreg::SignalSourcesListResponse>(&wire["signal_sources_list"]);
+    snapshot::<selfreg::SignalSourcesListResponse>(&wire["signal_sources_list_empty"]);
+    snapshot::<selfreg::SignalSourcesSecretResponse>(&wire["signal_sources_secret"]);
+    snapshot::<selfreg::SignalSourcesSecretResponse>(&wire["signal_sources_secret_replayed"]);
+    snapshot::<selfreg::SignalSourcesUpdateResponse>(&wire["signal_sources_update"]);
+    snapshot::<selfreg::SelfregReceipt>(&wire["receipt"]);
+}
+
+#[test]
+fn selfreg_history_wire_snapshots_pin_domain_event_payloads() {
+    // calls/view.rs embeds quartz-data's Event enum, including its protocol tag.
+    let wire: Value = serde_json::from_str(include_str!("fixtures/selfreg-history.json"))
+        .expect("selfreg history");
+    snapshot::<selfreg::SelfregHistoryResponse>(&wire);
+    let events = wire["events"].as_array().expect("history events");
+    let kinds: std::collections::BTreeSet<_> = events
+        .iter()
+        .map(|event| event["kind"].as_str().expect("event kind"))
+        .collect();
+    // CTDP, RSIP and the storage redaction marker all reach history responses.
+    assert_eq!(
+        kinds,
+        std::collections::BTreeSet::from([
+            "chain_created",
+            "chain_updated",
+            "chain_archived",
+            "reservation_created",
+            "reservation_updated",
+            "reservation_archived",
+            "session_started",
+            "session_completed",
+            "session_abandoned",
+            "reservation_made",
+            "reservation_advanced",
+            "reservation_fulfilled",
+            "reservation_expired",
+            "violation_suspected",
+            "judged_fail",
+            "judged_allow",
+            "chain_reset",
+            "policy_created",
+            "policy_updated",
+            "policy_lit",
+            "policies_extinguished",
+            "evidence_recorded",
+            "settlement_deferred",
+            "policy_settled",
+            "history_redacted",
+            "policy_strengthened",
+            "policy_frozen",
+            "policy_unfrozen",
+            "policy_strength_reset",
+            "policy_group_created",
+            "policy_group_member_failed",
+            "policy_group_member_relit",
+        ])
+    );
+    for event in events {
+        snapshot::<selfreg::SelfregEventRecord>(event);
+        snapshot::<selfreg::SelfregEventPayload>(&event["payload"]);
+    }
+    snapshot::<selfreg::SelfregHistoryResponse>(&serde_json::json!({
+        "events": [], "next": null, "version": 100, "history_complete": true
+    }));
+}
+
+#[test]
+fn ui_open_and_settings_wire_snapshots_pin_client_bodies() {
+    let wire: Value = serde_json::from_str(include_str!("fixtures/ui-settings.json"))
+        .expect("ui and settings fixture");
+    snapshot::<status::UiOpenRequest>(&wire["ui_open"]["open"]);
+    for body in wire["ui_open"]
+        .as_object()
+        .expect("ui open bodies")
+        .values()
+    {
+        // toast::ForwardRequest lives in quartz-core until A11 moves it into protocol.
+        snapshot::<Request>(&serde_json::json!({"id": 1, "op": "ui.open", "body": body}));
+        if body.get("toast").is_some() {
+            snapshot::<std::collections::BTreeMap<String, String>>(body);
+        }
+    }
+    snapshot::<settings::SettingsGetRequest>(&wire["settings_get"]);
+    for body in wire["settings_set"]
+        .as_object()
+        .expect("settings updates")
+        .values()
+    {
+        // SelfregSettingsCard sends each preference as a partial update.
+        snapshot::<settings::SettingsSetRequest>(body);
+        snapshot::<Request>(&serde_json::json!({"id": 2, "op": "settings.set", "body": body}));
+    }
+    snapshot::<settings::SettingsResponse>(&wire["settings_response"]);
+    snapshot::<settings::SettingsResponse>(&wire["settings_response_disabled"]);
 }

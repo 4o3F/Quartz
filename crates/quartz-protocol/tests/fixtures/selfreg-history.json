@@ -1,0 +1,2714 @@
+{
+  "events": [
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "chain_created",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "definition": {
+              "version": 1,
+              "id": "00000000-0000-4000-8000-000000000002",
+              "name": "Desk",
+              "marker": "Desk",
+              "task": {
+                "kind": "fixed",
+                "duration": {
+                  "secs": 1500,
+                  "nanos": 0
+                }
+              },
+              "observability": "on_computer",
+              "default_unit_type": "chapter",
+              "hierarchy": {
+                "arities": [
+                  3,
+                  3
+                ],
+                "requirements": [
+                  {
+                    "level": 1,
+                    "requirements": [
+                      {
+                        "kind": "reservation_after_units",
+                        "positions": [
+                          1,
+                          2
+                        ]
+                      },
+                      {
+                        "kind": "unit_type_target",
+                        "unit_type": "chapter",
+                        "count": 2
+                      }
+                    ]
+                  }
+                ]
+              },
+              "monitor": {
+                "version": 1,
+                "grace": {
+                  "secs": 15,
+                  "nanos": 0
+                },
+                "conditions": [
+                  {
+                    "kind": "distraction"
+                  },
+                  {
+                    "kind": "locked",
+                    "after": {
+                      "secs": 300,
+                      "nanos": 0
+                    }
+                  },
+                  {
+                    "kind": "away",
+                    "after": {
+                      "secs": 300,
+                      "nanos": 0
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "id": 1,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "chain_created",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "chain_updated",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "definition": {
+              "version": 1,
+              "id": "00000000-0000-4000-8000-000000000002",
+              "name": "Desk",
+              "marker": "Desk",
+              "task": {
+                "kind": "fixed",
+                "duration": {
+                  "secs": 1500,
+                  "nanos": 0
+                }
+              },
+              "observability": "on_computer",
+              "default_unit_type": "chapter",
+              "hierarchy": {
+                "arities": [
+                  3,
+                  3
+                ],
+                "requirements": [
+                  {
+                    "level": 1,
+                    "requirements": [
+                      {
+                        "kind": "reservation_after_units",
+                        "positions": [
+                          1,
+                          2
+                        ]
+                      },
+                      {
+                        "kind": "unit_type_target",
+                        "unit_type": "chapter",
+                        "count": 2
+                      }
+                    ]
+                  }
+                ]
+              },
+              "monitor": {
+                "version": 1,
+                "grace": {
+                  "secs": 15,
+                  "nanos": 0
+                },
+                "conditions": [
+                  {
+                    "kind": "distraction"
+                  },
+                  {
+                    "kind": "locked",
+                    "after": {
+                      "secs": 300,
+                      "nanos": 0
+                    }
+                  },
+                  {
+                    "kind": "away",
+                    "after": {
+                      "secs": 300,
+                      "nanos": 0
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "id": 2,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "chain_updated",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "chain_archived",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            }
+          }
+        }
+      },
+      "id": 3,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "chain_archived",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "reservation_created",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000003",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "definition": {
+              "version": 1,
+              "id": "00000000-0000-4000-8000-000000000003",
+              "target_chain": "00000000-0000-4000-8000-000000000002",
+              "stages": [
+                {
+                  "signal": "immediate",
+                  "within": {
+                    "secs": 870,
+                    "nanos": 0
+                  }
+                },
+                {
+                  "signal": "start_task",
+                  "within": null
+                }
+              ],
+              "per_count": {
+                "secs": 300,
+                "nanos": 0
+              }
+            }
+          }
+        }
+      },
+      "id": 4,
+      "object": "00000000-0000-4000-8000-000000000003",
+      "kind": "reservation_created",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "reservation_updated",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000003",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "definition": {
+              "version": 1,
+              "id": "00000000-0000-4000-8000-000000000003",
+              "target_chain": "00000000-0000-4000-8000-000000000002",
+              "stages": [
+                {
+                  "signal": "immediate",
+                  "within": {
+                    "secs": 870,
+                    "nanos": 0
+                  }
+                },
+                {
+                  "signal": "start_task",
+                  "within": null
+                }
+              ],
+              "per_count": {
+                "secs": 300,
+                "nanos": 0
+              }
+            }
+          }
+        }
+      },
+      "id": 5,
+      "object": "00000000-0000-4000-8000-000000000003",
+      "kind": "reservation_updated",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "reservation_archived",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000003",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            }
+          }
+        }
+      },
+      "id": 6,
+      "object": "00000000-0000-4000-8000-000000000003",
+      "kind": "reservation_archived",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "session_started",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "hotkey"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "session": {
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "started_at": 1795824060000,
+              "deadline": 1795825560000,
+              "task": {
+                "kind": "fixed",
+                "duration": {
+                  "secs": 1500,
+                  "nanos": 0
+                }
+              },
+              "goal": "Read a chapter",
+              "unit_type": "chapter",
+              "configuration_version": 2,
+              "reservation": null
+            }
+          }
+        }
+      },
+      "id": 7,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "session_started",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "hotkey"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "session_completed",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "tray"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "node": 3
+          }
+        }
+      },
+      "id": 8,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "session_completed",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "tray"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "session_abandoned",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "cli"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            }
+          }
+        }
+      },
+      "id": 9,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "session_abandoned",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "cli"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "reservation_made",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000003",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "reservation": {
+              "definition": {
+                "version": 1,
+                "id": "00000000-0000-4000-8000-000000000003",
+                "target_chain": "00000000-0000-4000-8000-000000000002",
+                "stages": [
+                  {
+                    "signal": "immediate",
+                    "within": {
+                      "secs": 870,
+                      "nanos": 0
+                    }
+                  },
+                  {
+                    "signal": "start_task",
+                    "within": null
+                  }
+                ],
+                "per_count": {
+                  "secs": 300,
+                  "nanos": 0
+                }
+              },
+              "configuration_version": 2,
+              "generation": 2,
+              "stage": 0,
+              "stage_started_at": 1795824060000,
+              "deadline": 1795824930000,
+              "count": 2,
+              "task": {
+                "kind": "fixed",
+                "duration": {
+                  "secs": 1500,
+                  "nanos": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "id": 10,
+      "object": "00000000-0000-4000-8000-000000000003",
+      "kind": "reservation_made",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "reservation_advanced",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000003",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "reservation": {
+              "definition": {
+                "version": 1,
+                "id": "00000000-0000-4000-8000-000000000003",
+                "target_chain": "00000000-0000-4000-8000-000000000002",
+                "stages": [
+                  {
+                    "signal": "immediate",
+                    "within": {
+                      "secs": 870,
+                      "nanos": 0
+                    }
+                  },
+                  {
+                    "signal": "start_task",
+                    "within": null
+                  }
+                ],
+                "per_count": {
+                  "secs": 300,
+                  "nanos": 0
+                }
+              },
+              "configuration_version": 2,
+              "generation": 2,
+              "stage": 0,
+              "stage_started_at": 1795824060000,
+              "deadline": 1795824930000,
+              "count": 2,
+              "task": {
+                "kind": "fixed",
+                "duration": {
+                  "secs": 1500,
+                  "nanos": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "id": 11,
+      "object": "00000000-0000-4000-8000-000000000003",
+      "kind": "reservation_advanced",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "reservation_fulfilled",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000003",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "node": 3
+          }
+        }
+      },
+      "id": 12,
+      "object": "00000000-0000-4000-8000-000000000003",
+      "kind": "reservation_fulfilled",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "reservation_expired",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000003",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "monitor"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "generation": 2,
+            "stage": 1
+          }
+        }
+      },
+      "id": 13,
+      "object": "00000000-0000-4000-8000-000000000003",
+      "kind": "reservation_expired",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "monitor"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "violation_suspected",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "monitor"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "evidence": {
+              "kind": "none"
+            }
+          }
+        }
+      },
+      "id": 14,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "violation_suspected",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "monitor"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "violation_suspected",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "monitor"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "evidence": {
+              "kind": "fact_range",
+              "first": 10,
+              "last": 20
+            }
+          }
+        }
+      },
+      "id": 15,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "violation_suspected",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "monitor"
+      },
+      "evidence": {
+        "kind": "facts",
+        "fact_kind": "foreground",
+        "first": 10,
+        "last": 20
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "violation_suspected",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "monitor"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "evidence": {
+              "kind": "availability_range",
+              "first": 21,
+              "last": 30
+            }
+          }
+        }
+      },
+      "id": 16,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "violation_suspected",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "monitor"
+      },
+      "evidence": {
+        "kind": "facts",
+        "fact_kind": "availability",
+        "first": 21,
+        "last": 30
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "violation_suspected",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "monitor"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "explanation": "Monitor detected a distraction",
+            "evidence": {
+              "kind": "fact_range",
+              "first": 10,
+              "last": 20
+            }
+          }
+        }
+      },
+      "id": 17,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "violation_suspected",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "monitor"
+      },
+      "evidence": {
+        "kind": "deleted"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "violation_suspected",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "signal_at": 1795824059000,
+              "configuration_version": 2
+            },
+            "evidence": {
+              "kind": "external",
+              "observation": {
+                "kind": "present"
+              }
+            }
+          }
+        }
+      },
+      "id": 18,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "violation_suspected",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002"
+      },
+      "evidence": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002",
+        "observation": {
+          "kind": "present"
+        }
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "violation_suspected",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "signal_at": 1795824059000,
+              "configuration_version": 2
+            },
+            "evidence": {
+              "kind": "external",
+              "observation": {
+                "kind": "absent"
+              }
+            }
+          }
+        }
+      },
+      "id": 19,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "violation_suspected",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002"
+      },
+      "evidence": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002",
+        "observation": {
+          "kind": "absent"
+        }
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "violation_suspected",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "signal_at": 1795824059000,
+              "configuration_version": 2
+            },
+            "evidence": {
+              "kind": "external",
+              "observation": {
+                "kind": "count",
+                "value": 3
+              }
+            }
+          }
+        }
+      },
+      "id": 20,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "violation_suspected",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002"
+      },
+      "evidence": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002",
+        "observation": {
+          "kind": "count",
+          "value": 3
+        }
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "violation_suspected",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "signal_at": 1795824059000,
+              "configuration_version": 2
+            },
+            "evidence": {
+              "kind": "external",
+              "observation": {
+                "kind": "duration",
+                "value": {
+                  "secs": 60,
+                  "nanos": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "id": 21,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "violation_suspected",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002"
+      },
+      "evidence": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002",
+        "observation": {
+          "kind": "duration",
+          "duration_ms": 60000
+        }
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "violation_suspected",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "evidence": {
+              "kind": "none"
+            }
+          }
+        }
+      },
+      "id": 22,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "violation_suspected",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "external",
+        "source_id": null
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "judged_fail",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "suspect": "00000000-0000-4000-8000-000000000001"
+            }
+          }
+        }
+      },
+      "id": 23,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "judged_fail",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "judged_allow",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "suspect": "00000000-0000-4000-8000-000000000001"
+            },
+            "precedent": {
+              "kind": "new",
+              "precedent": {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "text": "Reference material",
+                "machine_condition": {
+                  "full_name": "user.checks/reading",
+                  "version": 2
+                }
+              }
+            }
+          }
+        }
+      },
+      "id": 24,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "judged_allow",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "judged_allow",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "suspect": "00000000-0000-4000-8000-000000000001"
+            },
+            "precedent": {
+              "kind": "new",
+              "precedent": {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "text": "Offline reference",
+                "machine_condition": null
+              }
+            }
+          }
+        }
+      },
+      "id": 25,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "judged_allow",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "judged_allow",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "suspect": "00000000-0000-4000-8000-000000000001"
+            },
+            "precedent": {
+              "kind": "existing",
+              "precedent": "00000000-0000-4000-8000-000000000001"
+            }
+          }
+        }
+      },
+      "id": 26,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "judged_allow",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "ctdp",
+          "event": {
+            "kind": "chain_reset",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "target": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "generation": 2,
+              "suspect": "00000000-0000-4000-8000-000000000001"
+            },
+            "generation": 2
+          }
+        }
+      },
+      "id": 27,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "chain_reset",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_group_created",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "definition": {
+              "version": 1,
+              "id": "00000000-0000-4000-8000-000000000002",
+              "name": "Walk",
+              "description": "Daily walk",
+              "kind": "active",
+              "evaluation": {
+                "kind": "automatic",
+                "check": {
+                  "full_name": "user.checks/reading",
+                  "version": 2
+                }
+              },
+              "strengthenable": "Read one more chapter"
+            },
+            "members": [
+              "00000000-0000-4000-8000-000000000003"
+            ],
+            "tolerance": 1,
+            "parent": null
+          }
+        }
+      },
+      "id": 28,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_group_created",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_group_member_failed",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "day": {
+              "date": "2026-11-28",
+              "start": 1795824000000,
+              "end": 1795910400000
+            },
+            "group": "00000000-0000-4000-8000-000000000003"
+          }
+        }
+      },
+      "id": 29,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_group_member_failed",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_group_member_relit",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "member": "00000000-0000-4000-8000-000000000003"
+          }
+        }
+      },
+      "id": 30,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_group_member_relit",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_strengthened",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            }
+          }
+        }
+      },
+      "id": 31,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_strengthened",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_frozen",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "from": "2026-11-28",
+            "until": "2026-11-29",
+            "reason": "Travel"
+          }
+        }
+      },
+      "id": 32,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_frozen",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_unfrozen",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            }
+          }
+        }
+      },
+      "id": 33,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_unfrozen",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_strength_reset",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "day": {
+              "date": "2026-11-28",
+              "start": 1795824000000,
+              "end": 1795910400000
+            }
+          }
+        }
+      },
+      "id": 34,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_strength_reset",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_created",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "definition": {
+              "version": 1,
+              "id": "00000000-0000-4000-8000-000000000002",
+              "name": "Walk",
+              "description": "Daily walk",
+              "kind": "active",
+              "evaluation": {
+                "kind": "automatic",
+                "check": {
+                  "full_name": "user.checks/reading",
+                  "version": 2
+                }
+              },
+              "strengthenable": "Read one more chapter"
+            }
+          }
+        }
+      },
+      "id": 35,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_created",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_updated",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "definition": {
+              "version": 1,
+              "id": "00000000-0000-4000-8000-000000000002",
+              "name": "Walk",
+              "description": "Daily walk",
+              "kind": "passive",
+              "evaluation": {
+                "kind": "manual"
+              }
+            }
+          }
+        }
+      },
+      "id": 36,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_updated",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_updated",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "definition": {
+              "version": 1,
+              "id": "00000000-0000-4000-8000-000000000002",
+              "name": "Walk",
+              "description": "Daily walk",
+              "kind": "active",
+              "evaluation": {
+                "kind": "automatic",
+                "check": {
+                  "full_name": "user.checks/reading",
+                  "version": 2
+                }
+              },
+              "strengthenable": "Read one more chapter"
+            },
+            "status": "archived"
+          }
+        }
+      },
+      "id": 37,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_updated",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_lit",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "parent": null
+          }
+        }
+      },
+      "id": 38,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_lit",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_lit",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "parent": "00000000-0000-4000-8000-000000000003",
+            "explanation": "Daily review"
+          }
+        }
+      },
+      "id": 39,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_lit",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policies_extinguished",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "policies": [
+              "00000000-0000-4000-8000-000000000002",
+              "00000000-0000-4000-8000-000000000003"
+            ]
+          }
+        }
+      },
+      "id": 40,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policies_extinguished",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "evidence_recorded",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "result": "satisfied",
+            "evidence": {
+              "kind": "none"
+            }
+          }
+        }
+      },
+      "id": 41,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "evidence_recorded",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "evidence_recorded",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "result": "unsatisfied",
+            "day": {
+              "date": "2026-11-27",
+              "start": 1795737600000,
+              "end": 1795824000000
+            },
+            "anchor": "first_active",
+            "evidence": {
+              "kind": "fact_range",
+              "first": 10,
+              "last": 20
+            }
+          }
+        }
+      },
+      "id": 42,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "evidence_recorded",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-27",
+        "start_utc_ms": 1795737600000,
+        "end_utc_ms": 1795824000000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "facts",
+        "fact_kind": "foreground",
+        "first": 10,
+        "last": 20
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "evidence_recorded",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "external",
+                "source_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "result": "pending",
+            "day": {
+              "date": "2026-11-28",
+              "start": 1795824000000,
+              "end": 1795910400000
+            },
+            "evidence": {
+              "kind": "external",
+              "observation": {
+                "kind": "duration",
+                "value": {
+                  "secs": 60,
+                  "nanos": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "id": 43,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "evidence_recorded",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002"
+      },
+      "evidence": {
+        "kind": "external",
+        "source_id": "00000000-0000-4000-8000-000000000002",
+        "observation": {
+          "kind": "duration",
+          "duration_ms": 60000
+        }
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "settlement_deferred",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "day": {
+              "date": "2026-11-27",
+              "start": 1795737600000,
+              "end": 1795824000000
+            }
+          }
+        }
+      },
+      "id": 44,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "settlement_deferred",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-27",
+        "start_utc_ms": 1795737600000,
+        "end_utc_ms": 1795824000000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_settled",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "day": {
+              "date": "2026-11-27",
+              "start": 1795737600000,
+              "end": 1795824000000
+            },
+            "result": "satisfied",
+            "extinguished": []
+          }
+        }
+      },
+      "id": 45,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_settled",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-27",
+        "start_utc_ms": 1795737600000,
+        "end_utc_ms": 1795824000000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "rsip",
+          "event": {
+            "kind": "policy_settled",
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2,
+              "generation": 2,
+              "state_version": 42
+            },
+            "day": {
+              "date": "2026-11-28",
+              "start": 1795824000000,
+              "end": 1795910400000
+            },
+            "result": "unsatisfied",
+            "extinguished": [
+              "00000000-0000-4000-8000-000000000002",
+              "00000000-0000-4000-8000-000000000003"
+            ]
+          }
+        }
+      },
+      "id": 46,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "policy_settled",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "data": {
+          "protocol": "history_redacted",
+          "event": {
+            "metadata": {
+              "object": "00000000-0000-4000-8000-000000000002",
+              "context": {
+                "at": 1795824060000,
+                "logical_day": {
+                  "date": "2026-11-28",
+                  "start": 1795824000000,
+                  "end": 1795910400000
+                }
+              },
+              "request_uuid": "00000000-0000-4000-8000-000000000001",
+              "source": {
+                "kind": "user"
+              },
+              "signal_at": null,
+              "configuration_version": 2
+            },
+            "start": 1795824000000,
+            "end": 1795824060000,
+            "affected": true,
+            "generation": 2
+          }
+        }
+      },
+      "id": 47,
+      "object": "00000000-0000-4000-8000-000000000002",
+      "kind": "history_redacted",
+      "at": 1795824060000,
+      "logical_day": {
+        "date": "2026-11-28",
+        "start_utc_ms": 1795824000000,
+        "end_utc_ms": 1795910400000
+      },
+      "configuration_version": 2,
+      "generation": 2,
+      "source": {
+        "kind": "user"
+      },
+      "evidence": {
+        "kind": "none"
+      }
+    }
+  ],
+  "next": 47,
+  "version": 100,
+  "history_complete": false
+}
