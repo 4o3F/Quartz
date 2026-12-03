@@ -17,8 +17,7 @@ use gpui_kit::{
 
 impl AppShell {
     pub(super) fn open_policy_settlement(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg_screen.selfreg_view.busy || self.selfreg_screen.selfreg_view.form.is_some()
-        {
+        if self.selfreg_screen.selfreg.busy || self.selfreg_screen.selfreg_view.form.is_some() {
             return;
         }
         let object = self
@@ -148,9 +147,9 @@ impl AppShell {
             })
             .map(|policy| policy.definition.id.clone());
         let mut version = snapshot.version;
-        let instance = self.selfreg_screen.selfreg_view.instance.clone();
-        self.selfreg_screen.selfreg_view.busy = true;
-        self.selfreg_screen.selfreg_view.error = None;
+        let instance = self.selfreg_screen.selfreg.instance.clone();
+        self.selfreg_screen.selfreg.busy = true;
+        self.selfreg_screen.selfreg.page_error = None;
         cx.spawn(async move |this, cx| {
             let mut failure = None;
             let mut completed = Vec::new();
@@ -169,10 +168,10 @@ impl AppShell {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                if this.selfreg_screen.selfreg_view.instance != instance {
+                if this.selfreg_screen.selfreg.instance != instance {
                     return;
                 }
-                this.selfreg_screen.selfreg_view.busy = false;
+                this.selfreg_screen.selfreg.busy = false;
                 this.selfreg_screen
                     .selfreg_view
                     .settlement_completed
@@ -192,7 +191,7 @@ impl AppShell {
                     this.selfreg_screen.selfreg_view.pending_group_extinguish = proposal;
                 }
                 this.open_selfreg_page(cx);
-                this.selfreg_screen.selfreg_view.error = failure;
+                this.selfreg_screen.selfreg.page_error = failure;
                 cx.notify();
             });
         })
@@ -295,7 +294,7 @@ impl AppShell {
                     ),
             );
         }
-        if let Some(error) = &self.selfreg_screen.selfreg_view.error {
+        if let Some(error) = &self.selfreg_screen.selfreg.page_error {
             content = content.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Critical,
@@ -308,7 +307,7 @@ impl AppShell {
                 None,
             ));
         }
-        let enabled = !self.selfreg_screen.selfreg_view.busy;
+        let enabled = !self.selfreg_screen.selfreg.busy;
         let confirm = ui
             .button_in_state(
                 "policy-confirm-settle",
@@ -333,7 +332,7 @@ impl AppShell {
                     ButtonContent::Label(self.formatter.text(Msg::PolicyLater)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if !this.selfreg_screen.selfreg_view.busy {
+                    if !this.selfreg_screen.selfreg.busy {
                         this.close_policy_panel();
                         cx.notify();
                     }
@@ -532,7 +531,7 @@ impl AppShell {
             }),
             selected,
             SegmentOptions {
-                state: if self.selfreg_screen.selfreg_view.busy
+                state: if self.selfreg_screen.selfreg.busy
                     || self
                         .selfreg_screen
                         .selfreg_view
@@ -548,7 +547,7 @@ impl AppShell {
             |result| {
                 let id = id.clone();
                 cx.listener(move |this, _, _, cx| {
-                    if !this.selfreg_screen.selfreg_view.busy
+                    if !this.selfreg_screen.selfreg.busy
                         && !this
                             .selfreg_screen
                             .selfreg_view
@@ -598,7 +597,7 @@ impl AppShell {
             ControlState::Rest,
         )
         .on_click(cx.listener(|this, _, _, cx| {
-            if !this.selfreg_screen.selfreg_view.busy {
+            if !this.selfreg_screen.selfreg.busy {
                 if this.side_panel == Some(super::super::side_panel::SidePanel::SelfregForm) {
                     this.cancel_chain_form(cx);
                 } else {
@@ -721,7 +720,7 @@ impl AppShell {
                             .text_with(Msg::PolicyPreviewTime, &[Arg::Value.with(&time)]),
                     ),
             );
-        } else if !self.selfreg_screen.selfreg_view.busy {
+        } else if !self.selfreg_screen.selfreg.busy {
             body = body.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
@@ -767,7 +766,7 @@ impl AppShell {
                 ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                if !this.selfreg_screen.selfreg_view.busy {
+                if !this.selfreg_screen.selfreg.busy {
                     this.close_policy_panel();
                     cx.notify();
                 }

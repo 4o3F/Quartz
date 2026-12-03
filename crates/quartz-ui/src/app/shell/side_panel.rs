@@ -152,7 +152,7 @@ impl AppShell {
                     | super::selfreg::PolicyPanel::Extinguish(_)
             )
         ) {
-            if !self.selfreg_screen.selfreg_view.busy {
+            if !self.selfreg_screen.selfreg.busy {
                 self.selfreg_screen.close_policy_panel();
                 cx.notify();
             }
@@ -187,7 +187,7 @@ impl AppShell {
 
 impl<Focus> AppShell<Focus> {
     pub(super) fn selfreg_tree_key(&mut self, key: &str) -> bool {
-        if self.selfreg_screen.selfreg_view.busy {
+        if self.selfreg_screen.selfreg.busy {
             return false;
         }
         if key == "escape" && self.selfreg_screen.selfreg_view.panel.is_some() {
@@ -336,7 +336,7 @@ impl<Focus> AppShell<Focus> {
                 self.today_screen.annotation_editor.close_draft();
             }
             Some(SidePanel::SelfregForm) => {
-                if self.selfreg_screen.selfreg_view.busy {
+                if self.selfreg_screen.selfreg.busy {
                     return false;
                 }
                 self.selfreg_screen.cancel_chain_form();
@@ -345,13 +345,13 @@ impl<Focus> AppShell<Focus> {
                 }
             }
             Some(SidePanel::Adjudication) => {
-                if self.selfreg_screen.selfreg_view.busy {
+                if self.selfreg_screen.selfreg.busy {
                     return false;
                 }
                 self.selfreg_screen.close_review_state();
             }
             Some(SidePanel::PolicySettle) => {
-                if self.selfreg_screen.selfreg_view.busy {
+                if self.selfreg_screen.selfreg.busy {
                     return false;
                 }
                 self.selfreg_screen.close_policy_panel();
@@ -422,7 +422,7 @@ mod tests {
     fn busy_panel_blocks_close_and_replacement() {
         let mut shell = shell();
         shell.side_panel = Some(SidePanel::Adjudication);
-        shell.selfreg_screen.selfreg_view.busy = true;
+        shell.selfreg_screen.selfreg.busy = true;
         assert!(!shell.replace_side_panel(None));
         assert!(!shell.replace_side_panel(Some(SidePanel::Annotation)));
         assert_eq!(shell.side_panel, Some(SidePanel::Adjudication));
@@ -468,7 +468,8 @@ mod tests {
     }
     #[test]
     fn replacing_a_dirty_chain_waits_for_the_existing_discard_confirmation() {
-        use super::super::selfreg::{ChainForm, Form, TaskMode};
+        use super::super::selfreg::Form;
+        use crate::model::selfreg::chains::{ChainForm, TaskMode};
         let mut shell = shell();
         let mut form = ChainForm::new(
             "00000000-0000-4000-8000-000000000001"

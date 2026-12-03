@@ -2,9 +2,12 @@ use super::*;
 use crate::app::preview::{FocusPreviewState as Focus, RulingPreviewState as Ruling};
 use crate::app::shell::{
     adjudicate_panel::{self as ruling, evidence},
-    selfreg::{self, ChainForm, Form, ReservationMode, TaskMode},
+    selfreg::{self, Form},
 };
-use crate::model::selfreg::{LadderEvidence, Submission};
+use crate::model::selfreg::{
+    LadderEvidence, Submission,
+    chains::{self, ChainForm, ReservationMode, TaskMode},
+};
 
 impl AppShell {
     pub(super) fn configure_focus_preview(
@@ -19,29 +22,29 @@ impl AppShell {
             _ => return,
         };
         self.selfreg_screen.selfreg_view.preview = Some(focus);
-        self.selfreg_screen.selfreg_view.display_at = 75_780_000;
+        self.selfreg_screen.selfreg.display_at = 75_780_000;
         self.selfreg_screen.selfreg_view.preview_task_at =
             (focus == Focus::Cards).then_some(76_620_000);
-        self.selfreg_screen.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
-        self.selfreg_screen.selfreg_view.instance = Some(wire::InstanceId("preview".into()));
+        self.selfreg_screen.selfreg.loaded_version = Some(wire::selfreg::SelfregVersion(1));
+        self.selfreg_screen.selfreg.instance = Some(wire::InstanceId("preview".into()));
         if let Ok(chains) = fixture_focus_chains(
             self.formatter,
-            self.selfreg_screen.selfreg_view.display_at,
+            self.selfreg_screen.selfreg.display_at,
             focus == Focus::Cards,
         ) {
             self.selfreg_screen.selfreg.chains = chains;
         }
         if let Some(snapshot) = &mut self.selfreg_screen.selfreg.snapshot {
-            snapshot.focus = self.selfreg_screen.selfreg.chains.iter().map(|s| serde_json::from_value(serde_json::json!({"object":selfreg::object_id(s),"generation":s.generation,"node_number":s.node_number,"deadline":null,"pending_count":s.pending.len()}))).filter_map(Result::ok).collect();
+            snapshot.focus = self.selfreg_screen.selfreg.chains.iter().map(|s| serde_json::from_value(serde_json::json!({"object":chains::object_id(s),"generation":s.generation,"node_number":s.node_number,"deadline":null,"pending_count":s.pending.len()}))).filter_map(Result::ok).collect();
         }
         match focus {
             Focus::Empty => self.selfreg_screen.selfreg.chains.clear(),
             Focus::Loading => {
-                self.selfreg_screen.selfreg_view.loading = true;
-                self.selfreg_screen.selfreg_view.loaded_version = None;
+                self.selfreg_screen.selfreg.page_loading = true;
+                self.selfreg_screen.selfreg.loaded_version = None;
             }
             Focus::LoadFailed => {
-                self.selfreg_screen.selfreg_view.error = Some(LoadDataError::InvalidData)
+                self.selfreg_screen.selfreg.page_error = Some(LoadDataError::InvalidData)
             }
             Focus::Conflict => self.selfreg_screen.selfreg.conflicted = true,
             Focus::Missing => {
@@ -55,7 +58,7 @@ impl AppShell {
                     .selfreg
                     .chains
                     .get(2)
-                    .map(|s| selfreg::object_id(s).clone())
+                    .map(|s| chains::object_id(s).clone())
                 {
                     self.selfreg_screen.selfreg_view.start_flyout = Some(id.clone());
                     self.sync_selfreg_inputs(window, cx);
@@ -99,7 +102,7 @@ impl AppShell {
                     form.reservation = ReservationMode::Single;
                     self.show_selfreg_form(Form::Chain(Box::new(form)), window, cx);
                     if focus == Focus::ChainFormError {
-                        self.selfreg_screen.selfreg_view.validation =
+                        self.selfreg_screen.selfreg.validation =
                             Some(Msg::SelfregFormDurationError);
                     }
                     if focus == Focus::Leave {
@@ -349,7 +352,7 @@ fn fixture_focus_chains(
     });
     if cards && let Some(mut pending) = chains.get(1).cloned() {
         pending.pending = serde_json::from_value(
-            serde_json::json!([{"target":{"object":selfreg::object_id(&pending),"generation":1,"event_id":2},"evidence":{"kind":"none"},"at":at-1380000}]),
+            serde_json::json!([{"target":{"object":chains::object_id(&pending),"generation":1,"event_id":2},"evidence":{"kind":"none"},"at":at-1380000}]),
         )?;
         chains.insert(3, pending);
     }
@@ -370,8 +373,8 @@ impl AppShell {
         };
         self.selfreg_screen.selfreg_view.tab = Tab::Policies;
         self.selfreg_screen.selfreg_view.policy_preview_state = Some(state);
-        self.selfreg_screen.selfreg_view.loaded_version = Some(wire::selfreg::SelfregVersion(1));
-        self.selfreg_screen.selfreg_view.instance = Some(wire::InstanceId("preview".into()));
+        self.selfreg_screen.selfreg.loaded_version = Some(wire::selfreg::SelfregVersion(1));
+        self.selfreg_screen.selfreg.instance = Some(wire::InstanceId("preview".into()));
         self.selfreg_screen.selfreg.chains.clear();
         let Ok(today) = serde_json::from_value::<wire::selfreg::SelfregLogicalDayView>(
             serde_json::json!({"date":"2026-11-16","start_utc_ms":86400000,"end_utc_ms":172800000}),
@@ -801,7 +804,7 @@ mod tests {
             );
             for state in &chains {
                 for pending in &state.pending {
-                    assert_eq!(&pending.target.object, selfreg::object_id(state));
+                    assert_eq!(&pending.target.object, chains::object_id(state));
                     assert_eq!(pending.target.generation, state.generation);
                 }
                 if let wire::selfreg::FocusDefinitionView::Reservation { definition } =
@@ -810,7 +813,7 @@ mod tests {
                     assert!(
                         chains
                             .iter()
-                            .any(|s| selfreg::object_id(s) == &definition.target_chain)
+                            .any(|s| chains::object_id(s) == &definition.target_chain)
                     );
                 }
             }

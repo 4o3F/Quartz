@@ -23,7 +23,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.selfreg_visible() || self.selfreg_screen.selfreg_view.busy {
+        if !self.selfreg_visible() || self.selfreg_screen.selfreg.busy {
             return;
         }
         let Some(form) = self.selfreg_screen.policy_form(object) else {
@@ -67,7 +67,7 @@ impl AppShell {
                 cx,
             ),
             Err(message) => {
-                self.selfreg_screen.selfreg_view.validation = Some(message);
+                self.selfreg_screen.selfreg.validation = Some(message);
                 cx.notify();
             }
         }
@@ -84,13 +84,13 @@ impl AppShell {
             return;
         };
         let version = self.selfreg_screen.selfreg_view.policies.version;
-        let instance = self.selfreg_screen.selfreg_view.instance.clone();
+        let instance = self.selfreg_screen.selfreg.instance.clone();
         let settlement_extinguish = self.selfreg_screen.selfreg_view.settlement_extinguish;
         self.close_policy_panel();
         self.selfreg_screen.selfreg_view.settlement_extinguish = settlement_extinguish;
         self.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Extinguish(object.clone()));
-        self.selfreg_screen.selfreg_view.busy = true;
-        self.selfreg_screen.selfreg_view.error = None;
+        self.selfreg_screen.selfreg.busy = true;
+        self.selfreg_screen.selfreg.page_error = None;
         let requested_at = selfreg::now();
         self.selfreg_screen.selfreg_view.policy_preview = Some(cx.spawn(async move |this, cx| {
             let result = link
@@ -100,14 +100,14 @@ impl AppShell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.selfreg_screen.selfreg_view.instance != instance
+                if this.selfreg_screen.selfreg.instance != instance
                     || !matches!(&this.selfreg_screen.selfreg_view.panel,
                         Some(PolicyPanel::Extinguish(current)) if current == &object)
                 {
                     return;
                 }
                 this.selfreg_screen.selfreg_view.policy_preview = None;
-                this.selfreg_screen.selfreg_view.busy = false;
+                this.selfreg_screen.selfreg.busy = false;
                 if !this.selfreg_visible() {
                     return;
                 }
@@ -125,7 +125,7 @@ impl AppShell {
                                 requested_at,
                             )
                         {
-                            this.selfreg_screen.selfreg_view.error =
+                            this.selfreg_screen.selfreg.page_error =
                                 Some(crate::link::LoadDataError::Stale);
                         } else {
                             let delay =
@@ -146,7 +146,7 @@ impl AppShell {
                                 }));
                         }
                     }
-                    Err(error) => this.selfreg_screen.selfreg_view.error = Some(error),
+                    Err(error) => this.selfreg_screen.selfreg.page_error = Some(error),
                 }
                 cx.notify();
             });
@@ -154,7 +154,7 @@ impl AppShell {
         cx.notify();
     }
     pub(super) fn evaluate_policies(&mut self, cx: &mut Context<Self>) {
-        if self.selfreg_screen.selfreg_view.busy || !self.selfreg_visible() {
+        if self.selfreg_screen.selfreg.busy || !self.selfreg_visible() {
             return;
         }
         let Some(day) = self
@@ -169,7 +169,7 @@ impl AppShell {
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
-        self.selfreg_screen.selfreg_view.busy = true;
+        self.selfreg_screen.selfreg.busy = true;
         cx.spawn(async move |this, cx| {
             let result = async {
                 let mut response = link
@@ -197,7 +197,7 @@ impl AppShell {
             }
             .await;
             let _ = this.update(cx, |this, cx| {
-                this.selfreg_screen.selfreg_view.busy = false;
+                this.selfreg_screen.selfreg.busy = false;
                 if !this.selfreg_visible() {
                     return;
                 }
@@ -207,7 +207,7 @@ impl AppShell {
                         .selfreg_view
                         .policies
                         .apply_suggestions(response),
-                    Err(error) => this.selfreg_screen.selfreg_view.error = Some(error),
+                    Err(error) => this.selfreg_screen.selfreg.page_error = Some(error),
                 }
                 cx.notify();
             });

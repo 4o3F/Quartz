@@ -40,7 +40,7 @@ impl AppShell {
             Some(FocusPreviewState::Cards | FocusPreviewState::Loading | FocusPreviewState::Empty)
         );
         let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
-        if self.selfreg_screen.selfreg_view.error.is_some() {
+        if self.selfreg_screen.selfreg.page_error.is_some() {
             banners = banners.child(
                 ui.info_bar(
                     InfoBarOptions {
@@ -183,7 +183,7 @@ impl AppShell {
                 ),
             );
         }
-        let has_banners = self.selfreg_screen.selfreg_view.error.is_some()
+        let has_banners = self.selfreg_screen.selfreg.page_error.is_some()
             || self.selfreg_screen.selfreg.conflicted
             || self.selfreg_screen.adjudication.notice.is_some()
             || self
@@ -202,8 +202,8 @@ impl AppShell {
         let mut content = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
         if !self.selfreg_visible() {
             content = content.child(self.formatter.text(Msg::SelfregPageDisabled));
-        } else if self.selfreg_screen.selfreg_view.loading
-            && self.selfreg_screen.selfreg_view.loaded_version.is_none()
+        } else if self.selfreg_screen.selfreg.page_loading
+            && self.selfreg_screen.selfreg.loaded_version.is_none()
         {
             let mut cards = div()
                 .grid()
@@ -375,7 +375,7 @@ impl AppShell {
             }
         }
         list = list.child(grid);
-        if self.selfreg_screen.selfreg_view.error.is_none() {
+        if self.selfreg_screen.selfreg.page_error.is_none() {
             list = list.child(self.render_daily_review(ui, cx));
         }
         list.into_any_element()
@@ -620,7 +620,7 @@ impl AppShell {
         } else {
             ButtonContent::Label(self.formatter.text(label))
         };
-        if self.selfreg_screen.selfreg_view.busy || !self.selfreg_visible() {
+        if self.selfreg_screen.selfreg.busy || !self.selfreg_visible() {
             ui.disabled_button(id, Density::Compact, label)
         } else {
             ui.button(id, Density::Compact, label)
@@ -666,7 +666,7 @@ impl AppShell {
     }
     pub(super) fn deadline_label(&self, at: i64) -> String {
         let minutes = u64::try_from(
-            at.saturating_sub(self.selfreg_screen.selfreg_view.display_at)
+            at.saturating_sub(self.selfreg_screen.selfreg.display_at)
                 .max(0),
         )
         .unwrap_or(0)

@@ -25,7 +25,7 @@ impl AppShell {
     ) -> AnyElement {
         let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
         let mut has_banners = false;
-        if self.selfreg_screen.selfreg_view.error.is_some()
+        if self.selfreg_screen.selfreg.page_error.is_some()
             || self.selfreg_screen.selfreg.conflicted
         {
             has_banners = true;
@@ -65,8 +65,8 @@ impl AppShell {
         let mut page = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
         if !self.selfreg_visible() {
             page = page.child(self.formatter.text(Msg::SelfregPageDisabled));
-        } else if self.selfreg_screen.selfreg_view.loading
-            && self.selfreg_screen.selfreg_view.loaded_version.is_none()
+        } else if self.selfreg_screen.selfreg.page_loading
+            && self.selfreg_screen.selfreg.loaded_version.is_none()
         {
             page = page.child(
                 ui.card()

@@ -443,7 +443,7 @@ impl AppShell {
         {
             return;
         }
-        if self.page == Page::SelfReg && self.selfreg_screen.selfreg_view.busy {
+        if self.page == Page::SelfReg && self.selfreg_screen.selfreg.busy {
             return;
         }
         if page == Page::SelfReg && !self.selfreg_visible() {

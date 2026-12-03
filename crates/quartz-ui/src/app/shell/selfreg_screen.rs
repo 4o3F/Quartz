@@ -5,14 +5,11 @@ use quartz_protocol as wire;
 use super::{
     Page,
     adjudicate_panel::Adjudication,
-    selfreg::{
-        self, ChainForm, FocusAction, Form, PolicyForm, PolicyPanel, ReservationMode, Tab, View,
-        Write, activity, focus_available, object_id, reservation_activity,
-    },
+    selfreg::{self, Form, PolicyForm, PolicyPanel, Tab, View, Write},
 };
 use crate::{
     format::Msg,
-    model::{policies::PoliciesPage, selfreg::SelfRegPage},
+    model::{policies::PoliciesPage, selfreg::chains::SelfRegPage},
 };
 
 /// SelfReg page state stored directly in the application shell.
@@ -31,41 +28,39 @@ impl SelfRegScreen {
             adjudication: Default::default(),
         }
     }
-    pub(super) fn selfreg_write_ready(&self) -> bool {
-        !self.selfreg_view.busy
-            && !self.selfreg_view.loading
-            && self
-                .selfreg
-                .snapshot
-                .as_ref()
-                .is_some_and(|snapshot| self.selfreg_view.loaded_version == Some(snapshot.version))
+    pub(super) fn apply_policy_page(
+        &mut self,
+        data: crate::model::selfreg::chains::PolicyPageData,
+    ) {
+        if data.after.is_some()
+            && let Some(history) = &mut self.selfreg_view.policies.history
+        {
+            history.events.extend(data.history.events);
+            history.version = data.history.version;
+            history.history_complete &= data.history.history_complete;
+        } else {
+            self.selfreg_view.policies.history = Some(data.history);
+        }
+        self.selfreg_view.review_day = self
+            .selfreg
+            .review
+            .as_ref()
+            .map(|review| review.logical_day.clone());
+        self.finish_review_target();
+        self.selfreg_view.policies.apply_tree(data.tree);
+        self.selfreg_view.policies.apply_library(data.library);
     }
 
     pub(super) fn sync_selfreg_instance(&mut self) -> bool {
-        let Some(snapshot) = &self.selfreg.snapshot else {
-            return false;
-        };
-        let Some(previous) = &self.selfreg_view.instance else {
-            self.selfreg_view.instance = Some(snapshot.instance_id.clone());
-            return false;
-        };
-        if previous == &snapshot.instance_id {
+        if !self.selfreg.sync_instance() {
             return false;
         }
-        self.selfreg_view.instance = Some(snapshot.instance_id.clone());
         self.selfreg_view.policies = PoliciesPage::default();
         self.selfreg_view.pending_group_extinguish = None;
-        self.selfreg_view.loaded_version = None;
-        self.selfreg_view.loading = false;
-        self.selfreg_view.busy = false;
-        self.selfreg_view.reload_pending = false;
-        self.selfreg_view.generation = self.selfreg_view.generation.wrapping_add(1);
         self.close_policy_panel();
         self.selfreg_view.open_review = None;
-        self.selfreg_view.abandon = None;
         self.close_review_state();
         self.adjudication.intent = None;
-        self.selfreg.conflicted = false;
         true
     }
 
@@ -74,129 +69,12 @@ impl SelfRegScreen {
         self.selfreg_view.settlement_extinguish = false;
         self.selfreg_view.policy_expiry = None;
         if self.selfreg_view.policy_preview.take().is_some() {
-            self.selfreg_view.busy = false;
+            self.selfreg.busy = false;
         }
     }
 
     pub(super) fn select_selfreg_tab(&mut self, tab: Tab) {
         self.selfreg_view.tab = tab;
-    }
-
-    pub(super) fn focus_write(
-        &self,
-        object: &wire::selfreg::ProtocolObjectId,
-        action: FocusAction,
-        request_uuid: wire::selfreg::SelfregRequestUuid,
-    ) -> Option<Write> {
-        if !self.selfreg_write_ready() {
-            return None;
-        }
-        let expected_version = self.selfreg.snapshot.as_ref()?.version;
-        let state = self
-            .selfreg
-            .chains
-            .iter()
-            .find(|s| object_id(s) == object && !s.archived)?;
-        if !focus_available(state, action, self.selfreg_view.display_at) {
-            return None;
-        }
-        match action {
-            FocusAction::Start => {
-                if !matches!(
-                    state.definition,
-                    wire::selfreg::FocusDefinitionView::Chain { .. }
-                ) || matches!(
-                    state.phase,
-                    wire::selfreg::FocusPhase::Running { .. }
-                        | wire::selfreg::FocusPhase::AwaitingJudgment {
-                            active: wire::selfreg::FocusActivity::Task { .. }
-                        }
-                ) {
-                    return None;
-                }
-                Some(Write::Start(wire::selfreg::FocusStartRequest {
-                    request_uuid,
-                    expected_version,
-                    object: object.clone(),
-                    goal: self
-                        .selfreg_view
-                        .goal_values
-                        .get(object)
-                        .filter(|s| !s.trim().is_empty())
-                        .cloned(),
-                    unit_type: None,
-                    history_choice: None,
-                }))
-            }
-            FocusAction::Reserve => {
-                if !matches!(
-                    state.definition,
-                    wire::selfreg::FocusDefinitionView::Reservation { .. }
-                ) || state.phase != wire::selfreg::FocusPhase::Ready
-                {
-                    return None;
-                }
-                let count = match self
-                    .selfreg_view
-                    .count_values
-                    .get(object)
-                    .filter(|s| !s.trim().is_empty())
-                {
-                    Some(value) => Some(value.parse().ok()?),
-                    None => None,
-                };
-                Some(Write::Reserve(wire::selfreg::FocusReserveRequest {
-                    request_uuid,
-                    expected_version,
-                    object: object.clone(),
-                    count,
-                    stage: None,
-                }))
-            }
-            FocusAction::Immediate => {
-                let reservation = reservation_activity(&state.phase)?;
-                Some(Write::Immediate(wire::selfreg::FocusImmediateRequest {
-                    request_uuid,
-                    expected_version,
-                    object: object.clone(),
-                    generation: state.generation,
-                    stage: reservation.stage,
-                }))
-            }
-            FocusAction::Complete | FocusAction::Abandon | FocusAction::Report => {
-                let target = activity(state)?;
-                if matches!(action, FocusAction::Complete | FocusAction::Abandon)
-                    && !matches!(target, wire::selfreg::FocusActivityRef::Task { .. })
-                {
-                    return None;
-                }
-                match action {
-                    FocusAction::Complete => {
-                        Some(Write::Complete(wire::selfreg::FocusCompleteRequest {
-                            request_uuid,
-                            expected_version,
-                            target,
-                        }))
-                    }
-                    FocusAction::Abandon => {
-                        Some(Write::Abandon(wire::selfreg::FocusAbandonRequest {
-                            tray_confirmation: false,
-                            request_uuid,
-                            expected_version,
-                            target,
-                        }))
-                    }
-                    FocusAction::Report => Some(Write::Report(wire::selfreg::FocusReportRequest {
-                        request_uuid,
-                        expected_version,
-                        target,
-                        explanation: None,
-                        evidence: None,
-                    })),
-                    _ => None,
-                }
-            }
-        }
     }
 
     pub(super) fn review_intent(&mut self, target: wire::selfreg::FocusSuspectRefView) {
@@ -213,7 +91,7 @@ impl SelfRegScreen {
         object: wire::selfreg::ProtocolObjectId,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Option<Write> {
-        if !self.selfreg_write_ready() || !self.selfreg_view.policies.can_light() {
+        if !self.selfreg.write_ready() || !self.selfreg_view.policies.can_light() {
             return None;
         }
         if self.selfreg.snapshot.as_ref()?.version != self.selfreg_view.policies.version {
@@ -239,7 +117,7 @@ impl SelfRegScreen {
         request_uuid: wire::selfreg::SelfregRequestUuid,
         now: i64,
     ) -> Option<Write> {
-        if !self.selfreg_write_ready() {
+        if !self.selfreg.write_ready() {
             return None;
         }
         if self.selfreg.snapshot.as_ref()?.version != self.selfreg_view.policies.version {
@@ -349,41 +227,6 @@ impl SelfRegScreen {
             .map(|r| &r.policy)
     }
 
-    pub(super) fn chain_form(
-        &self,
-        object: Option<&wire::selfreg::ProtocolObjectId>,
-        reservation_id: wire::selfreg::ProtocolObjectId,
-    ) -> Option<ChainForm> {
-        let form = if let Some(id) = object {
-            let state = self
-                .selfreg
-                .chains
-                .iter()
-                .find(|s| selfreg::object_id(s) == id)?;
-            let wire::selfreg::FocusDefinitionView::Chain { definition } = &state.definition else {
-                return None;
-            };
-            let definition = selfreg::conversions::chain(definition);
-            let reservation = self
-                .selfreg
-                .chains
-                .iter()
-                .find_map(|s| match &s.definition {
-                    wire::selfreg::FocusDefinitionView::Reservation { definition }
-                        if definition.target_chain == *id && !s.archived =>
-                    {
-                        Some(selfreg::conversions::reservation(definition))
-                    }
-                    _ => None,
-                });
-            ChainForm::edit(definition, reservation, reservation_id)
-        } else {
-            let id = selfreg::object_uuid()?;
-            ChainForm::new(id, reservation_id)
-        };
-        Some(form)
-    }
-
     pub(super) fn policy_form(
         &self,
         object: Option<&wire::selfreg::ProtocolObjectId>,
@@ -399,7 +242,7 @@ impl SelfRegScreen {
             if policy.group.is_some() || policy.member_of.is_some() {
                 return None;
             }
-            let definition = selfreg::conversions::policy(&policy.definition);
+            let definition = crate::model::selfreg::conversions::policy(&policy.definition);
             PolicyForm::edit(definition)
         } else {
             let id = selfreg::object_uuid()?;
@@ -415,18 +258,5 @@ impl SelfRegScreen {
             self.selfreg_view.form = None;
             self.selfreg_view.inputs.clear();
         }
-    }
-
-    pub(super) fn validate_complete_chain(&self) -> Result<(), Msg> {
-        if let Some(Form::Chain(form)) = &self.selfreg_view.form {
-            form.definition().and_then(|_| {
-                if form.reservation == ReservationMode::None {
-                    Ok(())
-                } else {
-                    form.reservation_definition().map(|_| ())
-                }
-            })?;
-        }
-        Ok(())
     }
 }

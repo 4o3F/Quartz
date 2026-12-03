@@ -51,7 +51,7 @@ impl AppShell {
         if form.evaluation != Evaluation::Manual {
             content = content.child(self.render_policy_rule_select(ui, form, cx));
         }
-        if let Some(validation) = self.selfreg_screen.selfreg_view.validation {
+        if let Some(validation) = self.selfreg_screen.selfreg.validation {
             content = content.child(
                 div()
                     .ramp(ui, Ramp::Caption)
@@ -70,7 +70,7 @@ impl AppShell {
                     ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if !this.selfreg_screen.selfreg_view.busy {
+                    if !this.selfreg_screen.selfreg.busy {
                         this.cancel_chain_form(cx);
                     }
                 })),
@@ -128,12 +128,12 @@ impl AppShell {
                     } else {
                         Msg::SettingsOff
                     })),
-                    busy: self.selfreg_screen.selfreg_view.busy,
+                    busy: self.selfreg_screen.selfreg.busy,
                     state: ControlState::Rest,
                 },
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                if !this.selfreg_screen.selfreg_view.busy
+                if !this.selfreg_screen.selfreg.busy
                     && let Some(Form::Policy(form)) = &mut this.selfreg_screen.selfreg_view.form
                 {
                     form.strengthenable = !form.strengthenable;
@@ -165,10 +165,10 @@ impl AppShell {
     ) -> AnyElement {
         let invalid = field == Field::Name
             && matches!(&self.selfreg_screen.selfreg_view.form,Some(Form::Policy(form)) if form.name.trim().is_empty())
-            && self.selfreg_screen.selfreg_view.validation.is_some();
+            && self.selfreg_screen.selfreg.validation.is_some();
         let options = InputOptions {
             invalid,
-            state: if self.selfreg_screen.selfreg_view.busy {
+            state: if self.selfreg_screen.selfreg.busy {
                 ControlState::Disabled
             } else {
                 ControlState::Rest
@@ -191,7 +191,7 @@ impl AppShell {
                         .p_0()
                         .w_full()
                         .ramp(ui, Ramp::Body)
-                        .disabled(self.selfreg_screen.selfreg_view.busy),
+                        .disabled(self.selfreg_screen.selfreg.busy),
                     Some(&format!("{count} / 500")),
                 )
                 .into_any_element()
@@ -207,7 +207,7 @@ impl AppShell {
                     .bordered(false)
                     .p_0()
                     .ramp(ui, Ramp::Body)
-                    .disabled(self.selfreg_screen.selfreg_view.busy),
+                    .disabled(self.selfreg_screen.selfreg.busy),
             )
             .into_any_element()
         } else {
@@ -258,7 +258,7 @@ impl AppShell {
             form.kind,
             |kind| {
                 cx.listener(move |this, _, _, cx| {
-                    if this.selfreg_screen.selfreg_view.busy {
+                    if this.selfreg_screen.selfreg.busy {
                         return;
                     }
                     if let Some(Form::Policy(form)) = &mut this.selfreg_screen.selfreg_view.form {
@@ -313,7 +313,7 @@ impl AppShell {
                         on: form.evaluation == mode,
                         label: Some(&self.formatter.text(label)),
                         description: Some(&self.formatter.text(help)),
-                        state: if self.selfreg_screen.selfreg_view.busy {
+                        state: if self.selfreg_screen.selfreg.busy {
                             ControlState::Disabled
                         } else {
                             ControlState::Rest
@@ -321,7 +321,7 @@ impl AppShell {
                     },
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.selfreg_screen.selfreg_view.busy {
+                    if this.selfreg_screen.selfreg.busy {
                         return;
                     }
                     if let Some(Form::Policy(form)) = &mut this.selfreg_screen.selfreg_view.form {
@@ -369,7 +369,7 @@ impl AppShell {
                 "policy-rule-select",
                 Density::Standard,
                 &selected,
-                if self.selfreg_screen.selfreg_view.busy {
+                if self.selfreg_screen.selfreg.busy {
                     ControlState::Disabled
                 } else {
                     ControlState::Rest
@@ -377,7 +377,7 @@ impl AppShell {
             )
             .w_full()
             .on_click(cx.listener(|this, _, _, cx| {
-                if this.selfreg_screen.selfreg_view.busy {
+                if this.selfreg_screen.selfreg.busy {
                     return;
                 }
                 this.selfreg_screen.selfreg_view.rule_choices_open =
@@ -417,7 +417,7 @@ impl AppShell {
                         ButtonContent::Label(label.clone()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.selfreg_screen.selfreg_view.busy {
+                        if this.selfreg_screen.selfreg.busy {
                             return;
                         }
                         if let Some(Form::Policy(form)) = &mut this.selfreg_screen.selfreg_view.form
@@ -500,7 +500,7 @@ impl AppShell {
             return;
         };
         let object = form.id.clone();
-        let instance = self.selfreg_screen.selfreg_view.instance.clone();
+        let instance = self.selfreg_screen.selfreg.instance.clone();
         let formatter = self.formatter;
         self.selfreg_screen.selfreg_view.rule_choices.clear();
         self.selfreg_screen.selfreg_view.rule_choices_loading = true;
@@ -524,13 +524,13 @@ impl AppShell {
                 Ok::<_, crate::link::LoadDataError>(choices)
             }.await;
             let _ = this.update(cx, |this, cx| {
-                if this.selfreg_screen.selfreg_view.instance != instance || !matches!(&this.selfreg_screen.selfreg_view.form, Some(Form::Policy(form)) if form.id == object) {
+                if this.selfreg_screen.selfreg.instance != instance || !matches!(&this.selfreg_screen.selfreg_view.form, Some(Form::Policy(form)) if form.id == object) {
                     return;
                 }
                 this.selfreg_screen.selfreg_view.rule_choices_loading = false;
                 match result {
                     Ok(choices) => this.selfreg_screen.selfreg_view.rule_choices = choices,
-                    Err(error) => this.selfreg_screen.selfreg_view.error = Some(error),
+                    Err(error) => this.selfreg_screen.selfreg.page_error = Some(error),
                 }
                 cx.notify();
             });

@@ -1,58 +1,9 @@
 use quartz_protocol as wire;
 
+mod chain_form;
+pub(crate) mod chains;
+pub(crate) mod conversions;
 pub(crate) mod settings;
-
-#[derive(Debug, Default)]
-pub(crate) struct SelfRegPage {
-    pub snapshot: Option<wire::selfreg::SelfregSnapshot>,
-    pub chains: Vec<wire::selfreg::FocusObjectState>,
-    pub history: Option<wire::selfreg::SelfregHistoryResponse>,
-    pub review: Option<wire::selfreg::PolicyReviewResponse>,
-    pub loading: bool,
-    pub error: Option<crate::link::LoadDataErrorCode>,
-    pub conflicted: bool,
-}
-impl SelfRegPage {
-    pub fn apply_snapshot(&mut self, snapshot: wire::selfreg::SelfregSnapshot) {
-        if self.snapshot.as_ref().is_some_and(|old| {
-            old.instance_id == snapshot.instance_id && old.version > snapshot.version
-        }) {
-            return;
-        }
-        if !snapshot.enabled
-            || self
-                .snapshot
-                .as_ref()
-                .is_some_and(|old| old.instance_id != snapshot.instance_id)
-        {
-            self.conflicted = false;
-            self.chains.clear();
-            self.history = None;
-            self.review = None;
-        }
-        self.snapshot = Some(snapshot);
-        self.loading = false;
-    }
-    pub fn apply_chains(&mut self, response: wire::selfreg::FocusChainsResponse) {
-        if self
-            .snapshot
-            .as_ref()
-            .is_some_and(|s| s.version > response.version)
-        {
-            return;
-        }
-        if let Some(snapshot) = &mut self.snapshot {
-            snapshot.version = response.version;
-        }
-        self.chains = response.chains;
-        self.loading = false;
-        self.error = None;
-    }
-    pub fn version_conflict(&mut self) {
-        self.conflicted = true;
-        self.loading = true;
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScopeCandidate {
@@ -535,95 +486,7 @@ mod tests {
         );
         assert!(req.preview_token.is_none());
     }
-    #[test]
-    fn page_keeps_latest_multi_chain_snapshot_and_resets_on_restart() {
-        let mut page = SelfRegPage::default();
-        let snapshot: wire::selfreg::SelfregSnapshot = serde_json::from_value(serde_json::json!({
-            "instance_id": "run1",
-            "version": 9,
-            "enabled": true,
-            "focus": [
-                {
-                    "object": "00000000-0000-4000-8000-000000000001",
-                    "generation": 1,
-                    "node_number": 3,
-                    "deadline": 1000,
-                    "pending_count": 1
-                },
-                {
-                    "object": "00000000-0000-4000-8000-000000000002",
-                    "generation": 2,
-                    "node_number": 4,
-                    "deadline": null,
-                    "pending_count": 2
-                }
-            ],
-            "policies": [],
-            "pending_count": 3,
-            "logical_day": {
-                "date": "2026-11-29",
-                "start_utc_ms": 0,
-                "end_utc_ms": 86400000
-            }
-        }))
-        .expect("snapshot");
-        page.apply_snapshot(snapshot.clone());
-        page.version_conflict();
-        page.apply_snapshot(snapshot.clone());
-        assert!(page.conflicted);
-        let mut old = snapshot.clone();
-        old.version = wire::selfreg::SelfregVersion(8);
-        old.pending_count = 0;
-        page.apply_snapshot(old);
-        assert!(page.conflicted);
-        assert_eq!(page.snapshot.as_ref().expect("snapshot").pending_count, 3);
-        assert_eq!(page.snapshot.as_ref().expect("snapshot").focus.len(), 2);
-        let mut newer = snapshot.clone();
-        newer.version = wire::selfreg::SelfregVersion(10);
-        page.apply_snapshot(newer);
-        assert!(page.conflicted);
-        page.version_conflict();
-        page.apply_chains(wire::selfreg::FocusChainsResponse {
-            chains: vec![],
-            next: None,
-            version: wire::selfreg::SelfregVersion(11),
-        });
-        assert_eq!(
-            page.snapshot.as_ref().expect("snapshot").version,
-            wire::selfreg::SelfregVersion(11)
-        );
-        assert!(page.conflicted);
-        page.apply_chains(wire::selfreg::FocusChainsResponse {
-            chains: vec![],
-            next: None,
-            version: wire::selfreg::SelfregVersion(11),
-        });
-        assert!(page.conflicted);
-        page.version_conflict();
-        page.apply_chains(wire::selfreg::FocusChainsResponse {
-            chains: vec![],
-            next: None,
-            version: wire::selfreg::SelfregVersion(9),
-        });
-        assert_eq!(
-            page.snapshot.as_ref().expect("snapshot").version,
-            wire::selfreg::SelfregVersion(11)
-        );
-        assert!(page.conflicted);
-        let mut restarted = snapshot;
-        restarted.instance_id = wire::InstanceId("run2".into());
-        restarted.version = wire::selfreg::SelfregVersion(1);
-        page.apply_snapshot(restarted.clone());
-        assert!(!page.conflicted);
-        assert_eq!(
-            page.snapshot.as_ref().expect("snapshot").version,
-            wire::selfreg::SelfregVersion(1)
-        );
-        page.version_conflict();
-        restarted.enabled = false;
-        page.apply_snapshot(restarted);
-        assert!(!page.conflicted);
-    }
+
     #[test]
     fn ladder_omits_missing_titles_and_limits_title_to_the_application() {
         let mut evidence = LadderEvidence {

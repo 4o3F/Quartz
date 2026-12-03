@@ -261,11 +261,11 @@ impl AppShell {
             Field::StageTwo => Msg::FocusStageTwo,
             _ => Msg::FocusPerCount,
         });
-        let error = if self.selfreg_screen.selfreg_view.validation.is_some() {
+        let error = if self.selfreg_screen.selfreg.validation.is_some() {
             match field {
                 Field::Name if form.name.trim().is_empty() => Some(Msg::SelfregFormNameError),
                 Field::Marker if form.marker.trim().is_empty() => Some(Msg::SelfregFormMarkerError),
-                Field::Duration if forms::minutes(&form.duration).is_none() => {
+                Field::Duration if chains::minutes(&form.duration).is_none() => {
                     Some(Msg::SelfregFormDurationError)
                 }
                 Field::Arities
@@ -293,7 +293,7 @@ impl AppShell {
                     | Field::StageTwo
                     | Field::PerCount
             ),
-            state: if self.selfreg_screen.selfreg_view.busy {
+            state: if self.selfreg_screen.selfreg.busy {
                 ControlState::Disabled
             } else {
                 ControlState::Rest
@@ -315,7 +315,7 @@ impl AppShell {
                         .p_0()
                         .h(ui.line_height(Ramp::Body) * 2.)
                         .ramp(ui, Ramp::Body)
-                        .disabled(self.selfreg_screen.selfreg_view.busy),
+                        .disabled(self.selfreg_screen.selfreg.busy),
                     Some(&format!("{} / 200", form.marker.chars().count())),
                 )
                 .into_any_element()
@@ -328,7 +328,7 @@ impl AppShell {
                         .bordered(false)
                         .p_0()
                         .ramp(ui, Ramp::Body)
-                        .disabled(self.selfreg_screen.selfreg_view.busy),
+                        .disabled(self.selfreg_screen.selfreg.busy),
                 );
                 let input = if matches!(
                     field,
@@ -379,8 +379,10 @@ impl AppShell {
         cx.notify();
     }
     fn save_complete_chain(&mut self, cx: &mut Context<Self>) {
-        if let Err(error) = self.selfreg_screen.validate_complete_chain() {
-            self.selfreg_screen.selfreg_view.validation = Some(error);
+        if let Some(Form::Chain(form)) = &self.selfreg_screen.selfreg_view.form
+            && let Err(error) = form.validate_complete()
+        {
+            self.selfreg_screen.selfreg.validation = Some(error);
             cx.notify();
             return;
         }
@@ -393,7 +395,7 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<Div> {
-        if let Some(confirmation) = &self.selfreg_screen.selfreg_view.abandon {
+        if let Some(confirmation) = &self.selfreg_screen.selfreg.abandon {
             let title = self.formatter.text(Msg::SelfregAbandon);
             let name = self
                 .selfreg_screen
@@ -428,7 +430,7 @@ impl AppShell {
                     ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.selfreg_screen.selfreg_view.abandon = None;
+                    this.selfreg_screen.selfreg.abandon = None;
                     cx.notify();
                 })),
                 ui.button_in_state(
@@ -443,8 +445,11 @@ impl AppShell {
                     },
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(write) = request_uuid().and_then(|uuid| this.abandon_write(uuid)) {
-                        this.run_selfreg_write(write, cx);
+                    if this.selfreg_visible()
+                        && let Some(uuid) = request_uuid()
+                    {
+                        let effect = this.selfreg_screen.selfreg.apply_confirm_abandon(uuid);
+                        this.run_focus_effect(effect, cx);
                     }
                 })),
             ];

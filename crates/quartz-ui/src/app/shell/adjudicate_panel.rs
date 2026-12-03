@@ -9,7 +9,7 @@ use super::{
 use crate::{
     format::Msg,
     link::LoadDataError,
-    model::selfreg::{AdjudicatePanel, PrecedentDraft, Submission},
+    model::selfreg::{AdjudicatePanel, PrecedentDraft, Submission, chains},
 };
 use evidence::{Evidence, Loaded, Target};
 use gpui_kit::{
@@ -226,14 +226,14 @@ impl SelfRegScreen {
                 s.version.max(ready.model.version())
             });
         if self
-            .selfreg_view
+            .selfreg
             .loaded_version
             .is_some_and(|loaded| loaded >= version)
             && let Some(state) = self
                 .selfreg
                 .chains
                 .iter()
-                .find(|s| selfreg::object_id(s) == &ready.target.object)
+                .find(|s| chains::object_id(s) == &ready.target.object)
             && !state.pending.iter().any(|p| {
                 p.target.generation == ready.target.generation
                     && p.target.event_id == ready.target.event_id
@@ -274,7 +274,7 @@ impl AppShell {
             self.set_page(super::Page::SelfReg, cx);
             self.selfreg_screen.selfreg_view.tab = super::selfreg::Tab::Focus;
             self.selfreg_screen.selfreg_view.menu = None;
-            self.selfreg_screen.selfreg_view.abandon = Some(selfreg::AbandonConfirmation {
+            self.selfreg_screen.selfreg.abandon = Some(chains::AbandonConfirmation {
                 object,
                 generation,
                 version,
@@ -299,7 +299,7 @@ impl AppShell {
         if !self.selfreg_visible() {
             return;
         }
-        if !self.selfreg_screen.selfreg_view.busy {
+        if !self.selfreg_screen.selfreg.busy {
             if let Some(intent) = self.selfreg_screen.adjudication.intent.take() {
                 self.load_adjudication(Target::Link(intent), cx);
             }
@@ -367,7 +367,7 @@ impl AppShell {
         }
     }
     fn load_adjudication(&mut self, target: Target, cx: &mut Context<Self>) {
-        if self.selfreg_screen.selfreg_view.busy {
+        if self.selfreg_screen.selfreg.busy {
             return;
         }
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
@@ -549,7 +549,7 @@ impl AppShell {
             return;
         };
         let generation = self.selfreg_screen.adjudication.generation;
-        self.selfreg_screen.selfreg_view.busy = true;
+        self.selfreg_screen.selfreg.busy = true;
         self.selfreg_screen.selfreg.conflicted = false;
         self.selfreg_screen.adjudication.error = None;
         cx.spawn(async move |this, cx| {
@@ -561,7 +561,7 @@ impl AppShell {
                 if generation != this.selfreg_screen.adjudication.generation {
                     return;
                 }
-                this.selfreg_screen.selfreg_view.busy = false;
+                this.selfreg_screen.selfreg.busy = false;
                 match result {
                     Ok(receipt) => {
                         if let Some(snapshot) = &mut this.selfreg_screen.selfreg.snapshot {

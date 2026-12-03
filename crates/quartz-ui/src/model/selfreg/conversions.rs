@@ -2,9 +2,7 @@
 
 use quartz_protocol::selfreg as wire;
 
-pub(in crate::app::shell) fn chain(
-    value: &wire::FocusChainDefinitionView,
-) -> wire::FocusChainDefinition {
+pub(crate) fn chain(value: &wire::FocusChainDefinitionView) -> wire::FocusChainDefinition {
     wire::FocusChainDefinition {
         version: value.version,
         id: value.id.clone(),
@@ -77,7 +75,7 @@ pub(in crate::app::shell) fn chain(
     }
 }
 
-pub(in crate::app::shell) fn reservation(
+pub(crate) fn reservation(
     value: &wire::FocusReservationDefinitionView,
 ) -> wire::FocusReservationDefinition {
     wire::FocusReservationDefinition {
@@ -96,7 +94,7 @@ pub(in crate::app::shell) fn reservation(
     }
 }
 
-pub(in crate::app::shell) fn policy(value: &wire::PolicyDefinitionView) -> wire::PolicyDefinition {
+pub(crate) fn policy(value: &wire::PolicyDefinitionView) -> wire::PolicyDefinition {
     let check = |value: &wire::SelfregRuleReferenceView| wire::SelfregRuleReference {
         full_name: value.full_name.clone(),
         version: value.version,

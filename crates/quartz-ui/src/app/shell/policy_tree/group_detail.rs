@@ -208,7 +208,7 @@ impl AppShell {
             let group = group.clone();
             let member = member.definition.id.clone();
             let enabled = !self.selfreg_screen.selfreg_view.policies.lit_today
-                && !self.selfreg_screen.selfreg_view.busy;
+                && !self.selfreg_screen.selfreg.busy;
             row = row.child(
                 ui.button_in_state(
                     format!("group-relight-{member}"),

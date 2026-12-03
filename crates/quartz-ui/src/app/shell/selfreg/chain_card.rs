@@ -318,13 +318,13 @@ impl AppShell {
     ) -> (AnyElement, AnyElement) {
         let id = object_id(state);
         #[cfg(not(feature = "preview"))]
-        let display_at = self.selfreg_screen.selfreg_view.display_at;
+        let display_at = self.selfreg_screen.selfreg.display_at;
         #[cfg(feature = "preview")]
         let display_at = self
             .selfreg_screen
             .selfreg_view
             .preview_task_at
-            .unwrap_or(self.selfreg_screen.selfreg_view.display_at);
+            .unwrap_or(self.selfreg_screen.selfreg.display_at);
         let mut well = self.focus_well(ui);
         let mut actions = div().flex().flex_wrap().gap(ui.metrics.space.s);
 
@@ -433,7 +433,7 @@ impl AppShell {
         let immediate = focus_available(
             reserved,
             FocusAction::Immediate,
-            self.selfreg_screen.selfreg_view.display_at,
+            self.selfreg_screen.selfreg.display_at,
         );
         let object = if immediate {
             object_id(reserved).clone()
@@ -529,7 +529,7 @@ impl AppShell {
             {
                 well = well.child(self.formatter.text(Msg::SelfregCount)).child(
                     Input::new(input)
-                        .disabled(self.selfreg_screen.selfreg_view.busy)
+                        .disabled(self.selfreg_screen.selfreg.busy)
                         .w(px(120.)),
                 );
             }
@@ -647,7 +647,7 @@ impl AppShell {
                 (FocusAction::Report, Msg::SelfregReport),
                 (FocusAction::Abandon, Msg::SelfregAbandon),
             ] {
-                if focus_available(target, action, self.selfreg_screen.selfreg_view.display_at) {
+                if focus_available(target, action, self.selfreg_screen.selfreg.display_at) {
                     let object = object_id(target).clone();
                     menu = menu.child(self.selfreg_write_button(
                         ui,

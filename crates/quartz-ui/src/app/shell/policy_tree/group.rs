@@ -155,7 +155,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selfreg_screen.selfreg_view.busy {
+        if self.selfreg_screen.selfreg.busy {
             return;
         }
         self.close_policy_panel();
@@ -221,7 +221,7 @@ impl AppShell {
                 < u64::try_from(self.selfreg_screen.selfreg_view.group_members.len())
                     .unwrap_or(u64::MAX);
         let enabled = valid
-            && !self.selfreg_screen.selfreg_view.busy
+            && !self.selfreg_screen.selfreg.busy
             && !self.selfreg_screen.selfreg_view.policies.lit_today;
         let mut body = div()
             .flex()
@@ -236,7 +236,7 @@ impl AppShell {
                         .appearance(false)
                         .bordered(false)
                         .p_0()
-                        .disabled(self.selfreg_screen.selfreg_view.busy),
+                        .disabled(self.selfreg_screen.selfreg.busy),
                 ),
             )
             .child(self.formatter.text(Msg::PolicyGroupMembers));
@@ -256,7 +256,7 @@ impl AppShell {
                     )),
             );
         }
-        if let Some(error) = &self.selfreg_screen.selfreg_view.error {
+        if let Some(error) = &self.selfreg_screen.selfreg.page_error {
             body = body.child(error.code().to_string());
         }
         let actions = vec![
@@ -266,7 +266,7 @@ impl AppShell {
                 ButtonContent::Label(self.formatter.text(Msg::SelfregCancel)),
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                if !this.selfreg_screen.selfreg_view.busy {
+                if !this.selfreg_screen.selfreg.busy {
                     this.close_policy_panel();
                     cx.notify();
                 }
@@ -314,7 +314,7 @@ impl AppShell {
                     format!("group-member-{id}"),
                     ChoiceOptions {
                         on: checked,
-                        state: if self.selfreg_screen.selfreg_view.busy {
+                        state: if self.selfreg_screen.selfreg.busy {
                             ControlState::Disabled
                         } else {
                             ControlState::Rest
@@ -324,7 +324,7 @@ impl AppShell {
                     },
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.selfreg_screen.selfreg_view.busy {
+                    if this.selfreg_screen.selfreg.busy {
                         return;
                     }
                     if !this.selfreg_screen.selfreg_view.group_members.remove(&id) {
@@ -364,7 +364,7 @@ impl AppShell {
                     ),
                 );
         for increase in [false, true] {
-            let enabled = !self.selfreg_screen.selfreg_view.busy
+            let enabled = !self.selfreg_screen.selfreg.busy
                 && if increase {
                     self.selfreg_screen.selfreg_view.group_tolerance + 1
                         < u64::try_from(self.selfreg_screen.selfreg_view.group_members.len())

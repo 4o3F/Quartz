@@ -1,6 +1,7 @@
-use super::super::{selfreg::ChainForm, timeline::tests::shell};
+use super::super::timeline::tests::shell;
 use super::*;
 use crate::model::selfreg::LadderEvidence;
+use crate::model::selfreg::chains::ChainForm;
 fn id(value: u8) -> wire::selfreg::ProtocolObjectId {
     format!("00000000-0000-4000-8000-{value:012}")
         .parse()
