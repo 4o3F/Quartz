@@ -78,6 +78,27 @@ impl Fixture {
             metadata_version: self.store.rule_read_metadata().expect("metadata"),
         }
     }
+    fn precedent_inputs(&mut self, text: &str) -> ReadInputs {
+        let mut core = RuleRegistry::from_state(self.shell.core().state().clone())
+            .expect("registry for precedent append");
+        let set = RuleSet::parse(
+            "precedent.toml",
+            text,
+            ParseContext {
+                origin: RuleOrigin::User,
+                references: &core.state().references,
+            },
+        )
+        .expect("precedent set");
+        let parts = core.decide_precedent_append(set, 0).into_parts();
+        parts.reply.expect("precedent append decision");
+        core.committed(parts.outcome.expect("precedent append outcome"))
+            .expect("published precedent");
+        ReadInputs {
+            snapshot: core.snapshots().load(),
+            metadata_version: self.store.rule_read_metadata().expect("metadata"),
+        }
+    }
     fn get(&mut self, key: &str, view: RuleView) -> RuleSetsGetResponse {
         self.inputs()
             .contents(
@@ -548,6 +569,126 @@ fn policy_check_tree_and_entries_expose_selectable_rule_identity() {
     assert_eq!(entry.content.id.as_deref(), Some("first"));
     assert_eq!(entry.content.label.as_deref(), Some("First activity"));
     assert_eq!(entry.state, RuleEntryState::Effective);
+    let encoded = serde_json::to_value(&entry.content).expect("encoded policy content");
+    assert_eq!(
+        encoded.get("predicate"),
+        Some(&serde_json::json!({
+            "kind": "active_time", "edge": "first", "comparison": "before", "time": "09:00"
+        }))
+    );
+}
+
+#[test]
+fn precedent_entries_expose_session_caps() {
+    let mut fixture = Fixture::new();
+    let inputs = fixture.precedent_inputs("format='quartz-rules/1'\n[set]\nkey='user.precedent'\nkind='precedent'\nname='Allowed activities'\nprecedent={chain_id=1,chain_generation=0}\n[[rule]]\nid='editor'\nlabel='Editor'\nwhen=[{field='app.exe_name',op='equals',value='code.exe'}]\ncaps={continuous_ms=60000,cumulative_ms=120000}\n");
+    for view in [RuleView::Own, RuleView::Effective] {
+        let detail = inputs
+            .contents(
+                RuleSetsGetRequest {
+                    key: "user.precedent".into(),
+                    view,
+                },
+                inputs.versions(),
+            )
+            .expect("precedent contents");
+        let entry = detail.entries.first().expect("precedent entry");
+        let encoded = serde_json::to_value(&entry.content).expect("encoded precedent content");
+        assert_eq!(
+            encoded.get("caps"),
+            Some(&serde_json::json!({"continuous_ms": 60000, "cumulative_ms": 120000}))
+        );
+    }
+}
+
+#[test]
+fn typed_entry_content_preserves_canonical_fields_for_every_family() {
+    let mut fixture = Fixture::new();
+    fixture.apply("user.root", None, &Fixture::rule("editor", 50), 0);
+    fixture.apply(
+        "user.replace",
+        Some("user.root"),
+        &Fixture::replacement("user.root/editor"),
+        0,
+    );
+    fixture.apply(
+        "user.disable",
+        Some("user.replace"),
+        "[[disable]]\ntarget='user.root/editor'\nreason='Disabled editor'\n",
+        0,
+    );
+    let mut family_sets = Vec::new();
+    for (kind, header, bodies) in [
+        (
+            "policy_check",
+            "",
+            vec![
+                "predicate={kind='duration_limit',start='09:00',end='17:00',max_duration_ms=60000}",
+                "predicate={kind='anchor_absence',anchor='wake',within_minutes=30}",
+                "predicate={kind='active_time',edge='first',comparison='before',time='09:00'}",
+                "predicate={kind='active_time',edge='last',comparison='after',time='17:00'}",
+            ],
+        ),
+        (
+            "precedent",
+            "precedent={chain_id=1,chain_generation=0}\n",
+            vec![
+                "",
+                "caps={}",
+                "caps={continuous_ms=60000}",
+                "caps={cumulative_ms=120000}",
+                "caps={continuous_ms=60000,cumulative_ms=120000}",
+            ],
+        ),
+    ] {
+        let entries = bodies
+            .iter()
+            .enumerate()
+            .map(|(index, body)| {
+                let when = if kind == "policy_check" && index == 2 {
+                    ""
+                } else {
+                    "when=[{field='app.exe_name',op='equals',value='code.exe',case_sensitive=true,negate=true}]\n"
+                };
+                format!(
+                    "[[rule]]\nid='r{index}'\nlabel='Rule {index}'\nmatch='any'\n{when}{body}\n"
+                )
+            })
+            .collect::<String>();
+        let source = format!(
+            "format='quartz-rules/1'\n[set]\nkey='user.{kind}'\nkind='{kind}'\nname='Typed entries'\n{header}{entries}"
+        );
+        family_sets.push(
+            RuleSet::parse(
+                "typed.toml",
+                &source,
+                ParseContext {
+                    origin: RuleOrigin::User,
+                    references: &fixture.shell.core().state().references,
+                },
+            )
+            .expect("family set"),
+        );
+    }
+    let inputs = fixture.inputs();
+    let sets = inputs
+        .snapshot
+        .state()
+        .sets
+        .values()
+        .map(|set| &set.current.set);
+    for set in sets.chain(family_sets.iter()) {
+        let content = &set.content;
+        for &position in &content.order {
+            let fields = ReadInputs::entry_content(content, position).expect("typed fields");
+            assert_eq!(
+                serde_json::to_value(fields).expect("encoded fields"),
+                content.entry_fields(position),
+                "set {} entry {position:?}",
+                set.header.key
+            );
+        }
+    }
 }
 
 #[test]

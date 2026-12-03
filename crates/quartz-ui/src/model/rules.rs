@@ -2121,6 +2121,8 @@ mod tests {
                     pattern: None,
                     window_title: None,
                     web: None,
+                    predicate: None,
+                    caps: None,
                 },
                 provenance: vec![RuleProvenance {
                     key: key.to_owned(),

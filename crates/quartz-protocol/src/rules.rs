@@ -275,8 +275,41 @@ pub struct RuleCondition {
     pub case_sensitive: bool,
     pub negate: bool,
 }
-/// Rule-format fields shared by definitions, overrides, and disable directives.
+/// Daily query specification attached to a policy-check rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PolicyPredicate {
+    /// Upper bound on matched active milliseconds in a clock window.
+    DurationLimit {
+        start: String,
+        end: String,
+        max_duration_ms: u64,
+    },
+    /// Absence of matched activity after a named anchor.
+    AnchorAbsence { anchor: String, within_minutes: u32 },
+    /// Comparison of the first or last active clock time.
+    ActiveTime {
+        edge: ActiveEdge,
+        comparison: TimeComparison,
+        time: String,
+    },
+}
+/// Edge of the day's active intervals used by a policy check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActiveEdge {
+    First,
+    Last,
+}
+/// Required ordering relative to a policy check's clock boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeComparison {
+    Before,
+    After,
+}
+/// Rule-format fields shared by definitions, overrides, and disable directives.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleEntryContent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
@@ -310,6 +343,10 @@ pub struct RuleEntryContent {
     pub window_title: Option<RuleAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<RuleWebAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predicate: Option<PolicyPredicate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caps: Option<crate::selfreg::PrecedentCaps>,
 }
 /// The format uses app for extraction predicates or privacy retention.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

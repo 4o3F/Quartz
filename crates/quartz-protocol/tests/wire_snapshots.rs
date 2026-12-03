@@ -243,7 +243,7 @@ fn rule_sets_get_wire_snapshots_pin_every_entry_and_body_kind() {
         "policy_check",
         "precedent",
     ] {
-        // RuleEntryContent currently drops policy predicates and precedent caps.
+        // Policy checks expose their predicate and precedents their non-empty caps.
         snapshot::<RuleSetsGetResponse>(&wire[kind]);
     }
 }

@@ -238,7 +238,13 @@
               "case_sensitive": false,
               "negate": false
             }
-          ]
+          ],
+          "predicate": {
+            "kind": "active_time",
+            "edge": "first",
+            "comparison": "before",
+            "time": "09:00"
+          }
         },
         "provenance": [
           {
@@ -254,7 +260,13 @@
         "content": {
           "id": "unconditional",
           "priority": 100,
-          "match": "all"
+          "match": "all",
+          "predicate": {
+            "kind": "duration_limit",
+            "start": "22:00",
+            "end": "06:00",
+            "max_duration_ms": 1800000
+          }
         },
         "provenance": [
           {
@@ -290,7 +302,11 @@
               "case_sensitive": false,
               "negate": false
             }
-          ]
+          ],
+          "caps": {
+            "continuous_ms": 600000,
+            "cumulative_ms": 1800000
+          }
         },
         "provenance": [
           {

@@ -698,7 +698,7 @@ impl<'sets> RuleTree<'sets> {
         let mut diagnostics = Vec::new();
         for entry in &entries {
             let set = &sets[by_key[entry.key.as_str()]].set;
-            if entry.format_entry(&set.content).to_string().len() > super::MAX_ENTRY_BYTES {
+            if entry.encoded_size(&set.content) > super::MAX_ENTRY_BYTES {
                 diagnostics.push(set.diagnostic(
                     DiagnosticCode::Value,
                     "",

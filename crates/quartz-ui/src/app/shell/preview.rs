@@ -1636,6 +1636,8 @@ fn fixture_user_set_detail_response() -> wire::rules::RuleSetsGetResponse {
                     pattern: None,
                     window_title: None,
                     web: None,
+                    predicate: None,
+                    caps: None,
                 },
                 provenance: vec![wire::rules::RuleProvenance {
                     key: PREVIEW_USER_SET_KEY.to_owned(),
@@ -1669,6 +1671,8 @@ fn fixture_user_set_detail_response() -> wire::rules::RuleSetsGetResponse {
                     pattern: None,
                     window_title: None,
                     web: None,
+                    predicate: None,
+                    caps: None,
                 },
                 provenance: vec![wire::rules::RuleProvenance {
                     key: PREVIEW_USER_SET_KEY.to_owned(),
@@ -1711,6 +1715,8 @@ fn fixture_user_set_detail_response() -> wire::rules::RuleSetsGetResponse {
                     pattern: None,
                     window_title: None,
                     web: None,
+                    predicate: None,
+                    caps: None,
                 },
                 provenance: vec![wire::rules::RuleProvenance {
                     key: PREVIEW_USER_SET_KEY.into(),

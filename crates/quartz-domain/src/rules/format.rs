@@ -127,9 +127,22 @@ impl Condition {
 }
 
 impl super::ResolvedEntry {
-    /// Projects the complete IPC entry, including the definition and overlay chain.
-    pub fn format_entry(&self, content: &Content) -> Value {
-        let fields = content.entry_fields(self.position);
-        serde_json::json!({"entry_kind": self.position.kind(), "content": fields, "provenance": self.provenance, "state": self.state})
+    pub(super) fn encoded_size(&self, content: &Content) -> usize {
+        #[derive(serde::Serialize)]
+        struct EntryEncoding<'a> {
+            entry_kind: super::RuleEntryKind,
+            content: Value,
+            provenance: &'a [super::RuleEntrySource],
+            state: super::ResolvedEntryState,
+        }
+        let encoding = EntryEncoding {
+            entry_kind: self.position.kind(),
+            content: content.entry_fields(self.position),
+            provenance: &self.provenance,
+            state: self.state,
+        };
+        serde_json::to_vec(&encoding)
+            .expect("canonical entry fields are JSON-safe")
+            .len()
     }
 }

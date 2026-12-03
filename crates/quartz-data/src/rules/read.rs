@@ -292,7 +292,7 @@ impl ReadInputs {
             .current
             .set
             .content;
-        let mut encoded = entry.format_entry(content);
+        let mut fields = Self::entry_content(content, entry.position)?;
         if let domain::EntryPosition::Disable(index) = entry.position {
             let target = &content.disable[index].target;
             // Provenance runs from the base definition through ancestor replacements.
@@ -316,24 +316,195 @@ impl ReadInputs {
                                 .position(|item| item.id == source.id)
                                 .map(domain::EntryPosition::Rule)
                         })?;
-                    Some(content.entry_fields(position))
+                    Some(Self::entry_content(content, position))
                 });
             if let Some(original) = original {
-                for field in ["match", "when", "app", "pattern"] {
-                    if let Some(value) = original.get(field) {
-                        encoded["content"][field] = value.clone();
-                    }
-                }
+                let original = original?;
+                fields.r#match = original.r#match;
+                fields.when = original.when;
+                fields.app = original.app;
+                fields.pattern = original.pattern;
             }
         }
-        if encoded.to_string().len() > domain::MAX_ENTRY_BYTES {
+        let result = RuleSetEntry {
+            entry_kind: match entry.position {
+                domain::EntryPosition::Rule(_) => wire::rules::RuleEntryKind::Rule,
+                domain::EntryPosition::Override(_) => wire::rules::RuleEntryKind::Override,
+                domain::EntryPosition::Disable(_) => wire::rules::RuleEntryKind::Disable,
+            },
+            content: fields,
+            provenance: entry
+                .provenance
+                .iter()
+                .map(|source| wire::rules::RuleProvenance {
+                    key: source.key.clone(),
+                    version: source.version,
+                    id: source.id.clone(),
+                })
+                .collect(),
+            state: match entry.state {
+                domain::ResolvedEntryState::Effective => wire::rules::RuleEntryState::Effective,
+                domain::ResolvedEntryState::Disabled => wire::rules::RuleEntryState::Disabled,
+                domain::ResolvedEntryState::Overridden => wire::rules::RuleEntryState::Overridden,
+                domain::ResolvedEntryState::TargetMissing => {
+                    wire::rules::RuleEntryState::TargetMissing
+                }
+            },
+        };
+        if JsonBytes::measure(&result).map_err(|_| Self::internal())? > domain::MAX_ENTRY_BYTES {
             return Err(Self::internal());
         }
-        let result = serde_json::from_value(encoded).map_err(|_| Self::internal())?;
         Ok(result)
+    }
+    fn entry_content(
+        content: &domain::Content,
+        position: domain::EntryPosition,
+    ) -> Result<wire::rules::RuleEntryContent, ProtocolError> {
+        let (rule, mut fields) = match position {
+            domain::EntryPosition::Rule(index) => (
+                &content.rule[index],
+                wire::rules::RuleEntryContent {
+                    id: Some(content.rule[index].id.clone()),
+                    ..Default::default()
+                },
+            ),
+            domain::EntryPosition::Override(index) => (
+                &content.r#override[index].rule,
+                wire::rules::RuleEntryContent {
+                    target: Some(content.r#override[index].target.clone()),
+                    ..Default::default()
+                },
+            ),
+            domain::EntryPosition::Disable(index) => {
+                let entry = &content.disable[index];
+                return Ok(wire::rules::RuleEntryContent {
+                    target: Some(entry.target.clone()),
+                    reason: entry.reason.clone(),
+                    ..Default::default()
+                });
+            }
+        };
+        fields.label = rule.label.clone();
+        fields.priority = Some(rule.priority);
+        if let Some(builtin) = &rule.builtin {
+            fields.detector = builtin.detector.clone();
+            fields.languages = (!builtin.languages.is_empty()).then(|| builtin.languages.clone());
+            fields.verified = builtin.verified;
+            fields.label_key = builtin.label_key.clone();
+        }
+        match &rule.body {
+            domain::RuleBody::Precedent { caps, mode, when } => {
+                fields.r#match = Some(rule_match(*mode));
+                fields.when = (!when.is_empty()).then(|| rule_conditions(when));
+                fields.caps =
+                    caps.filter(|caps| !caps.is_empty())
+                        .map(|caps| wire::selfreg::PrecedentCaps {
+                            continuous_ms: caps.continuous_ms,
+                            cumulative_ms: caps.cumulative_ms,
+                        });
+            }
+            domain::RuleBody::PolicyCheck {
+                predicate,
+                mode,
+                when,
+            } => {
+                fields.r#match = Some(rule_match(*mode));
+                fields.when = (!when.is_empty()).then(|| rule_conditions(when));
+                fields.predicate = Some(policy_predicate(predicate));
+            }
+            domain::RuleBody::Classification {
+                category,
+                mode,
+                when,
+            } => {
+                fields.category = Some(category.uuid.0.parse().map_err(|_| Self::internal())?);
+                fields.r#match = Some(rule_match(*mode));
+                fields.when = Some(rule_conditions(when));
+            }
+            domain::RuleBody::Extraction { app, pattern } => {
+                fields.app = Some(wire::rules::RuleApp::Conditions(rule_conditions(app)));
+                fields.pattern = Some(pattern.clone());
+            }
+            domain::RuleBody::Privacy { action, mode, when } => {
+                fields.r#match = Some(rule_match(*mode));
+                fields.when = Some(rule_conditions(when));
+                fields.app = Some(wire::rules::RuleApp::Action(rule_action(action.app)));
+                fields.window_title = Some(rule_action(action.window_title));
+                fields.web = Some(match action.web {
+                    domain::WebAction::Full => wire::rules::RuleWebAction::Full,
+                    domain::WebAction::DomainOnly => wire::rules::RuleWebAction::DomainOnly,
+                    domain::WebAction::None => wire::rules::RuleWebAction::None,
+                });
+            }
+        }
+        Ok(fields)
     }
     fn internal() -> ProtocolError {
         ProtocolError::new(ErrorKind::Internal)
+    }
+}
+
+fn rule_match(mode: domain::MatchMode) -> wire::rules::RuleMatch {
+    match mode {
+        domain::MatchMode::All => wire::rules::RuleMatch::All,
+        domain::MatchMode::Any => wire::rules::RuleMatch::Any,
+    }
+}
+
+fn rule_action(action: domain::Action) -> wire::rules::RuleAction {
+    match action {
+        domain::Action::Keep => wire::rules::RuleAction::Keep,
+        domain::Action::Drop => wire::rules::RuleAction::Drop,
+    }
+}
+
+fn rule_conditions(conditions: &[domain::Condition]) -> Vec<wire::rules::RuleCondition> {
+    conditions
+        .iter()
+        .map(|condition| wire::rules::RuleCondition {
+            field: condition.field,
+            op: condition.op,
+            value: condition.value.clone(),
+            case_sensitive: condition.case == domain::CaseSensitivity::Sensitive,
+            negate: condition.negate,
+        })
+        .collect()
+}
+
+fn policy_predicate(predicate: &domain::registry::PolicyPredicate) -> wire::rules::PolicyPredicate {
+    use domain::registry::{ActiveEdge, PolicyPredicate, TimeComparison};
+    match predicate {
+        PolicyPredicate::DurationLimit {
+            start,
+            end,
+            max_duration_ms,
+        } => wire::rules::PolicyPredicate::DurationLimit {
+            start: start.clone(),
+            end: end.clone(),
+            max_duration_ms: *max_duration_ms,
+        },
+        PolicyPredicate::AnchorAbsence {
+            anchor,
+            within_minutes,
+        } => wire::rules::PolicyPredicate::AnchorAbsence {
+            anchor: anchor.clone(),
+            within_minutes: *within_minutes,
+        },
+        PolicyPredicate::ActiveTime {
+            edge,
+            comparison,
+            time,
+        } => wire::rules::PolicyPredicate::ActiveTime {
+            edge: match edge {
+                ActiveEdge::First => wire::rules::ActiveEdge::First,
+                ActiveEdge::Last => wire::rules::ActiveEdge::Last,
+            },
+            comparison: match comparison {
+                TimeComparison::Before => wire::rules::TimeComparison::Before,
+                TimeComparison::After => wire::rules::TimeComparison::After,
+            },
+            time: time.clone(),
+        },
     }
 }
 
