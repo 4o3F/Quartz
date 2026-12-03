@@ -14,6 +14,8 @@ use super::{
     calendar::CalendarMonth,
     live::LoadPhase,
     live_details::{DetailPhase, LivePanel, PanelHeading},
+    rules_host::RulesEvent,
+    rules_screen::RulesScreen,
     timeline::{SegmentContextMenu, TimelineDragMode},
 };
 use crate::{
@@ -96,7 +98,6 @@ pub(super) struct PreviewDay {
     pub phase: LoadPhase,
     pub failure: Option<LoadDataError>,
     pub timeline_overlay: Option<PreviewTimelineOverlay>,
-    pub rules_conflict: bool,
 }
 
 /// The web design supplies independent overview totals and timeline intervals.
@@ -262,6 +263,13 @@ impl AppShell {
         self.component_gallery = state == PreviewState::Components;
         self.templates_gallery = state == PreviewState::Templates;
         self.preview_scroll = crate::app::preview::initial_scroll_handle(scroll_y);
+        self.rules_page().update(cx, |page, cx| {
+            page.formatter = self.formatter;
+            page.preview = true;
+            page.preview_conflict = state == PreviewState::RulesConflict;
+            page.preview_scroll = self.preview_scroll.clone();
+            cx.notify();
+        });
         let scenario = match state {
             PreviewState::TodayData(scenario) => Some(scenario),
             _ => None,
@@ -323,75 +331,31 @@ impl AppShell {
             self.today_screen.calendar = Some(CalendarMonth::new(selected));
         }
 
+        self.rules_page().update(cx, |page, cx| {
+            page.configure_rules_scenario(state, selected, window, cx)
+        });
         let mut timeline_overlay = None;
         let mut settings_section = SettingsPreviewSection::All;
         match state {
-            PreviewState::Rules => {
-                self.configure_rules_preview();
-            }
-            PreviewState::RulesCategories => {
-                self.configure_rules_categories_preview(window, cx);
-                self.rules_screen.rules.close_category_editor();
-                self.side_panel = None;
-            }
-            PreviewState::RulesCategoryEdit => {
-                self.load_fixture_rules_and_categories();
-                self.rules_screen.rules.set_active_tab(RulesTab::Categories);
-                self.rules_screen.rules.toggle_archived_visibility();
-                self.rules_screen
-                    .rules
-                    .begin_edit_category(&parse_uuid(CAT_RESEARCH_UUID));
-                self.side_panel = Some(super::side_panel::SidePanel::CategoryEditor);
-                self.sync_category_name_input("Research", String::new(), window, cx);
-            }
-            PreviewState::RulesConflict => {
-                self.configure_rules_preview();
-            }
-            PreviewState::RulesLoadFailed => {
-                self.load_fixture_rules_and_categories();
-                if let RulesEffect::LoadTree { generation } = self.rules_screen.rules.reload_tree()
-                {
-                    let _ = self.rules_screen.rules.apply_tree_loaded(
-                        generation,
-                        Err(LoadDataError::from(
-                            crate::link::RequestCoreError::Disconnected,
-                        )),
-                    );
-                }
-            }
-            PreviewState::RulesDetailFailed => {
-                self.load_fixture_rules_and_categories();
-                if let RulesEffect::LoadDetail { generation, .. } =
-                    self.rules_screen.rules.open_selected()
-                {
-                    self.rules_screen
-                        .rules
-                        .apply_detail_loaded(generation, Err(LoadDataError::InvalidData));
-                }
-            }
-            PreviewState::RuleEditor => {
-                self.configure_rule_editor_preview(false, selected);
-            }
-            PreviewState::RuleEditorPreview => {
-                self.configure_rule_editor_preview(true, selected);
-            }
-            PreviewState::RuleImport => {
-                self.configure_rule_import_preview();
-            }
-            PreviewState::Unclassified => {
-                self.configure_unclassified_preview(selected);
-            }
-            PreviewState::Progress => {
-                self.configure_progress_preview(selected);
-            }
+            PreviewState::Rules
+            | PreviewState::RulesCategories
+            | PreviewState::RulesCategoryEdit
+            | PreviewState::RulesConflict
+            | PreviewState::RulesLoadFailed
+            | PreviewState::RulesDetailFailed
+            | PreviewState::RuleEditor
+            | PreviewState::RuleEditorPreview
+            | PreviewState::RuleImport
+            | PreviewState::Unclassified
+            | PreviewState::Progress => {}
             PreviewState::TodayWebsites => {
                 self.today_screen.day = sample_live_day();
             }
             PreviewState::TodayAnnotations => {
-                self.configure_today_annotations_preview(false);
+                self.configure_today_annotations_preview(false, cx);
             }
             PreviewState::AnnotationEditor => {
-                self.configure_today_annotations_preview(true);
+                self.configure_today_annotations_preview(true, cx);
             }
             PreviewState::TimelineSelect => {
                 self.today_screen.day = sample_live_day();
@@ -402,11 +366,12 @@ impl AppShell {
                 )));
             }
             PreviewState::ClassifyMenu => {
-                timeline_overlay = Some(self.configure_classify_menu_preview());
+                timeline_overlay = Some(self.configure_classify_menu_preview(cx));
             }
             PreviewState::Week => {
-                self.load_fixture_rules_and_categories();
-                let categories = self.rules_screen.rules.categories().cloned();
+                self.rules_page()
+                    .update(cx, |page, _| page.load_fixture_rules_and_categories());
+                let categories = self.rules_page().read(cx).state.rules.categories().cloned();
                 self.week_screen.update(cx, |page, cx| {
                     page.formatter = self.formatter;
                     page.categories = categories;
@@ -421,7 +386,7 @@ impl AppShell {
                 });
             }
             PreviewState::WeekEmpty | PreviewState::WeekError => {
-                let categories = self.rules_screen.rules.categories().cloned();
+                let categories = self.rules_page().read(cx).state.rules.categories().cloned();
                 self.week_screen.update(cx, |page, cx| {
                     page.categories = categories;
                     page.configure_week_unavailable_preview(
@@ -651,7 +616,6 @@ impl AppShell {
             cx.notify();
         });
         self.preview = Some(PreviewDay {
-            rules_conflict: state == PreviewState::RulesConflict,
             overview: today_overview(&self.today_screen.day),
             snapshot: StateSnapshot {
                 ui_resident: wire::settings::ResidentEnabled::Disabled,
@@ -745,204 +709,6 @@ impl AppShell {
         }
     }
 
-    fn load_fixture_rules_and_categories(&mut self) {
-        let RulesEffect::LoadPage {
-            tree_generation,
-            categories_generation,
-        } = self.rules_screen.rules.open()
-        else {
-            unreachable!("opening RulesPage emits LoadPage");
-        };
-        self.rules_screen
-            .rules
-            .apply_categories_loaded(categories_generation, Ok(fixture_categories_response()));
-        let _ = self
-            .rules_screen
-            .rules
-            .apply_tree_loaded(tree_generation, Ok(fixture_rule_tree_responses()));
-        let RulesEffect::LoadDetail { generation, .. } = self
-            .rules_screen
-            .rules
-            .select(PREVIEW_USER_SET_KEY.to_owned())
-        else {
-            unreachable!("selecting user rule set emits LoadDetail");
-        };
-        self.rules_screen
-            .rules
-            .apply_detail_loaded(generation, Ok(fixture_user_set_detail_response()));
-    }
-
-    fn configure_rules_preview(&mut self) {
-        self.load_fixture_rules_and_categories();
-        self.rules_screen.rules.set_active_tab(RulesTab::RuleSets);
-    }
-
-    fn configure_rules_categories_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.load_fixture_rules_and_categories();
-        self.rules_screen.rules.set_active_tab(RulesTab::Categories);
-        self.rules_screen.rules.toggle_archived_visibility();
-        self.rules_screen
-            .rules
-            .begin_create_category(parse_uuid(CAT_NEW_UUID));
-        self.side_panel = Some(super::side_panel::SidePanel::CategoryEditor);
-        let placeholder = self
-            .formatter
-            .text(Msg::RulesCategoriesEditorNamePlaceholder);
-        self.sync_category_name_input("", placeholder, window, cx);
-    }
-
-    fn configure_rule_editor_preview(
-        &mut self,
-        with_preview_results: bool,
-        today: wire::topic::LocalDate,
-    ) {
-        self.load_fixture_rules_and_categories();
-        self.rules_screen.rules.set_active_tab(RulesTab::RuleSets);
-        let RuleEditorEffect::ExportText {
-            generation: load_gen,
-            ..
-        } = self.rules_screen.rule_editor.open_edit(
-            PREVIEW_USER_SET_KEY.to_owned(),
-            wire::rules::RuleKind::Classification,
-            PREVIEW_USER_SET_VERSION,
-        )
-        else {
-            unreachable!("open_edit emits ExportText");
-        };
-        let text = if with_preview_results {
-            fixture_rule_editor_valid_text()
-        } else {
-            fixture_rule_editor_invalid_text()
-        };
-        let RuleEditorEffect::Validate {
-            generation: val_gen,
-            ..
-        } = self.rules_screen.rule_editor.apply_export_loaded(
-            load_gen,
-            Ok(wire::rules::RulesTextExportResponse {
-                text,
-                versions: wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
-            }),
-        )
-        else {
-            unreachable!("apply_export_loaded emits Validate");
-        };
-        if with_preview_results {
-            self.rules_screen.rule_editor.apply_validation_finished(
-                val_gen,
-                Ok(wire::rules::RulesTextValidateResponse {
-                    valid: true,
-                    diagnostics: Vec::new(),
-                    truncated: false,
-                }),
-            );
-            let RuleEditorEffect::Preview {
-                buffer_generation,
-                preview_generation,
-                ..
-            } = self.rules_screen.rule_editor.request_preview(today)
-            else {
-                unreachable!("validated rule editor emits Preview");
-            };
-            self.rules_screen.rule_editor.apply_preview_finished(
-                buffer_generation,
-                preview_generation,
-                Ok(fixture_rule_preview_response(sample_day_start_utc_ms())),
-            );
-        } else {
-            self.rules_screen.rule_editor.apply_validation_finished(
-                val_gen,
-                Ok(wire::rules::RulesTextValidateResponse {
-                    valid: false,
-                    diagnostics: vec![wire::rules::RuleDiagnostic {
-                        code: "E-RULE-FIELD".to_owned(),
-                        path: "rule[0].when[0].field".to_owned(),
-                        location: Some(wire::rules::RuleDiagnosticLocation {
-                            line: 16,
-                            column: 13,
-                        }),
-                        params: BTreeMap::from([("field".to_owned(), "web.domian".to_owned())]),
-                    }],
-                    truncated: false,
-                }),
-            );
-        }
-        self.rules_screen.rule_editor_text_input.mark_dirty();
-    }
-
-    fn configure_rule_import_preview(&mut self) {
-        self.load_fixture_rules_and_categories();
-        self.rules_screen.rules.set_active_tab(RulesTab::RuleSets);
-        self.rules_screen.rule_import.open();
-        let RuleImportEffect::ScheduleValidate { generation } =
-            self.rules_screen.rule_import.set_text(
-                fixture_rule_editor_valid_text(),
-                self.rules_screen.rules.tree(),
-            )
-        else {
-            unreachable!("pasted rule set with valid key schedules validation");
-        };
-        let RuleImportEffect::Validate { generation, .. } =
-            self.rules_screen.rule_import.trigger_validate(generation)
-        else {
-            unreachable!("trigger_validate emits Validate");
-        };
-        self.rules_screen.rule_import.apply_validation_finished(
-            generation,
-            Ok(wire::rules::RulesTextValidateResponse {
-                valid: true,
-                diagnostics: Vec::new(),
-                truncated: false,
-            }),
-        );
-        self.rules_screen.rule_import_text_input.mark_dirty();
-    }
-
-    fn configure_unclassified_preview(&mut self, today: wire::topic::LocalDate) {
-        self.load_fixture_rules_and_categories();
-        self.rules_screen
-            .rules
-            .set_active_tab(RulesTab::Unclassified);
-        let _ = self
-            .rules_screen
-            .unclassified
-            .set_group_by(wire::query::UnclassifiedGroupBy::Website, today);
-        let UnclassifiedEffect::Query {
-            range, generation, ..
-        } = self.rules_screen.unclassified.open(today)
-        else {
-            unreachable!("opening UnclassifiedQueue emits Query");
-        };
-        self.rules_screen.unclassified.apply_loaded(
-            generation,
-            range,
-            Ok(fixture_unclassified_website_response()),
-        );
-        self.rules_screen.unclassified_search_input.mark_dirty();
-    }
-
-    fn configure_progress_preview(&mut self, today: wire::topic::LocalDate) {
-        self.load_fixture_rules_and_categories();
-        self.rules_screen
-            .rules
-            .set_active_tab(RulesTab::Unclassified);
-        let UnclassifiedEffect::Query { generation, .. } =
-            self.rules_screen.unclassified.open(today)
-        else {
-            unreachable!("opening UnclassifiedQueue emits Query");
-        };
-        let _ = self.rules_screen.unclassified.apply_progress(
-            generation,
-            wire::Progress {
-                id: wire::RequestId(0),
-                done: PREVIEW_PROGRESS_DONE,
-                total: PREVIEW_PROGRESS_TOTAL,
-                unclassified: Some(Box::new(fixture_unclassified_response())),
-            },
-        );
-        self.rules_screen.unclassified_search_input.mark_dirty();
-    }
-
     fn configure_selfreg_preview(&mut self, cx: &mut Context<Self>) {
         if let Some(settings) = fixture_selfreg_settings(self.formatter) {
             self.selfreg_enabled = Some(settings.enabled());
@@ -954,26 +720,32 @@ impl AppShell {
         self.selfreg_screen.selfreg.snapshot = fixture_selfreg_snapshot().ok();
     }
 
-    fn configure_today_annotations_preview(&mut self, open_create_error: bool) {
+    fn configure_today_annotations_preview(
+        &mut self,
+        open_create_error: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.side_panel = Some(super::side_panel::SidePanel::Annotation);
         self.today_screen.day = sample_live_day();
-        let RulesEffect::LoadCategories { generation } =
-            self.rules_screen.rules.reload_categories()
-        else {
-            unreachable!("reload_categories emits LoadCategories");
-        };
-        self.rules_screen.rules.apply_categories_loaded(
-            generation,
-            Ok({
-                let mut response = fixture_categories_response();
-                for category in &mut response.entities {
-                    if category.uuid == parse_uuid(CAT_BROWSE_UUID) {
-                        category.name = Some(self.formatter.text(Msg::PreviewCategoryBrowsing));
+        self.rules_page().update(cx, |page, cx| {
+            let RulesEffect::LoadCategories { generation } = page.state.rules.reload_categories()
+            else {
+                unreachable!("reload_categories emits LoadCategories");
+            };
+            page.state.rules.apply_categories_loaded(
+                generation,
+                Ok({
+                    let mut response = fixture_categories_response();
+                    for category in &mut response.entities {
+                        if category.uuid == parse_uuid(CAT_BROWSE_UUID) {
+                            category.name = Some(self.formatter.text(Msg::PreviewCategoryBrowsing));
+                        }
                     }
-                }
-                response
-            }),
-        );
+                    response
+                }),
+            );
+            cx.notify();
+        });
         self.today_screen.details = Some(fixture_selected_segment_details(&self.today_screen.day));
 
         let ctx = self
@@ -1034,20 +806,25 @@ impl AppShell {
         }
     }
 
-    fn configure_classify_menu_preview(&mut self) -> PreviewTimelineOverlay {
+    fn configure_classify_menu_preview(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> PreviewTimelineOverlay {
         self.today_screen.day = sample_live_day();
-        let RulesEffect::LoadCategories { generation } =
-            self.rules_screen.rules.reload_categories()
-        else {
-            unreachable!("reload_categories emits LoadCategories");
-        };
-        let mut categories = fixture_categories_response();
-        categories
-            .entities
-            .retain(|category| category.builtin_key.is_some());
-        self.rules_screen
-            .rules
-            .apply_categories_loaded(generation, Ok(categories));
+        self.rules_page().update(cx, |page, cx| {
+            let RulesEffect::LoadCategories { generation } = page.state.rules.reload_categories()
+            else {
+                unreachable!("reload_categories emits LoadCategories");
+            };
+            let mut categories = fixture_categories_response();
+            categories
+                .entities
+                .retain(|category| category.builtin_key.is_some());
+            page.state
+                .rules
+                .apply_categories_loaded(generation, Ok(categories));
+            cx.notify();
+        });
         let _ = self.today_screen.annotation_editor.set_day_context(
             self.today_screen.day.live_time_context(),
             crate::model::PageVisibility::Hidden,
@@ -2422,6 +2199,265 @@ impl super::settings_screen::SettingsScreen {
         self.settings
             .apply_browser_hosts_loaded(browser_gen, Ok(fixture_browser_hosts_response()));
         self.settings_selects.mark_dirty();
+    }
+}
+
+impl RulesScreen {
+    fn configure_rules_scenario(
+        &mut self,
+        state: PreviewState,
+        selected: wire::topic::LocalDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match state {
+            PreviewState::Rules => {
+                self.configure_rules_preview();
+            }
+            PreviewState::RulesCategories => {
+                self.configure_rules_categories_preview(window, cx);
+                self.state.rules.close_category_editor();
+                cx.emit(RulesEvent::CategoryPanel(false));
+            }
+            PreviewState::RulesCategoryEdit => {
+                self.load_fixture_rules_and_categories();
+                self.state.rules.set_active_tab(RulesTab::Categories);
+                self.state.rules.toggle_archived_visibility();
+                self.state
+                    .rules
+                    .begin_edit_category(&parse_uuid(CAT_RESEARCH_UUID));
+                cx.emit(RulesEvent::CategoryPanel(true));
+                self.sync_category_name_input("Research", String::new(), window, cx);
+            }
+            PreviewState::RulesConflict => {
+                self.configure_rules_preview();
+            }
+            PreviewState::RulesLoadFailed => {
+                self.load_fixture_rules_and_categories();
+                if let RulesEffect::LoadTree { generation } = self.state.rules.reload_tree() {
+                    let _ = self.state.rules.apply_tree_loaded(
+                        generation,
+                        Err(LoadDataError::from(
+                            crate::link::RequestCoreError::Disconnected,
+                        )),
+                    );
+                }
+            }
+            PreviewState::RulesDetailFailed => {
+                self.load_fixture_rules_and_categories();
+                if let RulesEffect::LoadDetail { generation, .. } = self.state.rules.open_selected()
+                {
+                    self.state
+                        .rules
+                        .apply_detail_loaded(generation, Err(LoadDataError::InvalidData));
+                }
+            }
+            PreviewState::RuleEditor => {
+                self.configure_rule_editor_preview(false, selected);
+            }
+            PreviewState::RuleEditorPreview => {
+                self.configure_rule_editor_preview(true, selected);
+            }
+            PreviewState::RuleImport => {
+                self.configure_rule_import_preview();
+            }
+            PreviewState::Unclassified => {
+                self.configure_unclassified_preview(selected);
+            }
+            PreviewState::Progress => {
+                self.configure_progress_preview(selected);
+            }
+            _ => {}
+        }
+    }
+    fn load_fixture_rules_and_categories(&mut self) {
+        let RulesEffect::LoadPage {
+            tree_generation,
+            categories_generation,
+        } = self.state.rules.open()
+        else {
+            unreachable!("opening RulesPage emits LoadPage");
+        };
+        self.state
+            .rules
+            .apply_categories_loaded(categories_generation, Ok(fixture_categories_response()));
+        let _ = self
+            .state
+            .rules
+            .apply_tree_loaded(tree_generation, Ok(fixture_rule_tree_responses()));
+        let RulesEffect::LoadDetail { generation, .. } =
+            self.state.rules.select(PREVIEW_USER_SET_KEY.to_owned())
+        else {
+            unreachable!("selecting user rule set emits LoadDetail");
+        };
+        self.state
+            .rules
+            .apply_detail_loaded(generation, Ok(fixture_user_set_detail_response()));
+    }
+
+    fn configure_rules_preview(&mut self) {
+        self.load_fixture_rules_and_categories();
+        self.state.rules.set_active_tab(RulesTab::RuleSets);
+    }
+
+    fn configure_rules_categories_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_fixture_rules_and_categories();
+        self.state.rules.set_active_tab(RulesTab::Categories);
+        self.state.rules.toggle_archived_visibility();
+        self.state
+            .rules
+            .begin_create_category(parse_uuid(CAT_NEW_UUID));
+        cx.emit(RulesEvent::CategoryPanel(true));
+        let placeholder = self
+            .formatter
+            .text(Msg::RulesCategoriesEditorNamePlaceholder);
+        self.sync_category_name_input("", placeholder, window, cx);
+    }
+
+    fn configure_rule_editor_preview(
+        &mut self,
+        with_preview_results: bool,
+        today: wire::topic::LocalDate,
+    ) {
+        self.load_fixture_rules_and_categories();
+        self.state.rules.set_active_tab(RulesTab::RuleSets);
+        let RuleEditorEffect::ExportText {
+            generation: load_gen,
+            ..
+        } = self.state.rule_editor.open_edit(
+            PREVIEW_USER_SET_KEY.to_owned(),
+            wire::rules::RuleKind::Classification,
+            PREVIEW_USER_SET_VERSION,
+        )
+        else {
+            unreachable!("open_edit emits ExportText");
+        };
+        let text = if with_preview_results {
+            fixture_rule_editor_valid_text()
+        } else {
+            fixture_rule_editor_invalid_text()
+        };
+        let RuleEditorEffect::Validate {
+            generation: val_gen,
+            ..
+        } = self.state.rule_editor.apply_export_loaded(
+            load_gen,
+            Ok(wire::rules::RulesTextExportResponse {
+                text,
+                versions: wire::query::QueryVersions(PREVIEW_RULES_VERSION.to_owned()),
+            }),
+        )
+        else {
+            unreachable!("apply_export_loaded emits Validate");
+        };
+        if with_preview_results {
+            self.state.rule_editor.apply_validation_finished(
+                val_gen,
+                Ok(wire::rules::RulesTextValidateResponse {
+                    valid: true,
+                    diagnostics: Vec::new(),
+                    truncated: false,
+                }),
+            );
+            let RuleEditorEffect::Preview {
+                buffer_generation,
+                preview_generation,
+                ..
+            } = self.state.rule_editor.request_preview(today)
+            else {
+                unreachable!("validated rule editor emits Preview");
+            };
+            self.state.rule_editor.apply_preview_finished(
+                buffer_generation,
+                preview_generation,
+                Ok(fixture_rule_preview_response(sample_day_start_utc_ms())),
+            );
+        } else {
+            self.state.rule_editor.apply_validation_finished(
+                val_gen,
+                Ok(wire::rules::RulesTextValidateResponse {
+                    valid: false,
+                    diagnostics: vec![wire::rules::RuleDiagnostic {
+                        code: "E-RULE-FIELD".to_owned(),
+                        path: "rule[0].when[0].field".to_owned(),
+                        location: Some(wire::rules::RuleDiagnosticLocation {
+                            line: 16,
+                            column: 13,
+                        }),
+                        params: BTreeMap::from([("field".to_owned(), "web.domian".to_owned())]),
+                    }],
+                    truncated: false,
+                }),
+            );
+        }
+        self.state.rule_editor_text_input.mark_dirty();
+    }
+
+    fn configure_rule_import_preview(&mut self) {
+        self.load_fixture_rules_and_categories();
+        self.state.rules.set_active_tab(RulesTab::RuleSets);
+        self.state.rule_import.open();
+        let RuleImportEffect::ScheduleValidate { generation } = self
+            .state
+            .rule_import
+            .set_text(fixture_rule_editor_valid_text(), self.state.rules.tree())
+        else {
+            unreachable!("pasted rule set with valid key schedules validation");
+        };
+        let RuleImportEffect::Validate { generation, .. } =
+            self.state.rule_import.trigger_validate(generation)
+        else {
+            unreachable!("trigger_validate emits Validate");
+        };
+        self.state.rule_import.apply_validation_finished(
+            generation,
+            Ok(wire::rules::RulesTextValidateResponse {
+                valid: true,
+                diagnostics: Vec::new(),
+                truncated: false,
+            }),
+        );
+        self.state.rule_import_text_input.mark_dirty();
+    }
+
+    fn configure_unclassified_preview(&mut self, today: wire::topic::LocalDate) {
+        self.load_fixture_rules_and_categories();
+        self.state.rules.set_active_tab(RulesTab::Unclassified);
+        let _ = self
+            .state
+            .unclassified
+            .set_group_by(wire::query::UnclassifiedGroupBy::Website, today);
+        let UnclassifiedEffect::Query {
+            range, generation, ..
+        } = self.state.unclassified.open(today)
+        else {
+            unreachable!("opening UnclassifiedQueue emits Query");
+        };
+        self.state.unclassified.apply_loaded(
+            generation,
+            range,
+            Ok(fixture_unclassified_website_response()),
+        );
+        self.state.unclassified_search_input.mark_dirty();
+    }
+
+    fn configure_progress_preview(&mut self, today: wire::topic::LocalDate) {
+        self.load_fixture_rules_and_categories();
+        self.state.rules.set_active_tab(RulesTab::Unclassified);
+        let UnclassifiedEffect::Query { generation, .. } = self.state.unclassified.open(today)
+        else {
+            unreachable!("opening UnclassifiedQueue emits Query");
+        };
+        let _ = self.state.unclassified.apply_progress(
+            generation,
+            wire::Progress {
+                id: wire::RequestId(0),
+                done: PREVIEW_PROGRESS_DONE,
+                total: PREVIEW_PROGRESS_TOTAL,
+                unclassified: Some(Box::new(fixture_unclassified_response())),
+            },
+        );
+        self.state.unclassified_search_input.mark_dirty();
     }
 }
 

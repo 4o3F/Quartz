@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use quartz_protocol::{ErrorKind, rules::RuleSetIdentityField};
 
-use super::{AppShell, rule_editor::EDITOR_TEXTAREA_HEIGHT};
+use super::{rule_editor::EDITOR_TEXTAREA_HEIGHT, rules_screen::RulesScreen};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -29,7 +29,7 @@ use crate::{
     },
 };
 
-impl AppShell {
+impl RulesScreen {
     /// Synchronizes the paste-import GPUI multi-line editor entity with programmatic model updates
     /// during render where `Window` is available.
     pub(super) fn sync_rule_import_input_if_needed(
@@ -37,10 +37,10 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.rules_screen.rule_import_text_input.take_dirty() {
+        if !self.state.rule_import_text_input.take_dirty() {
             return;
         }
-        let Some(session) = self.rules_screen.rule_import.session() else {
+        let Some(session) = self.state.rule_import.session() else {
             return;
         };
         let initial = session.text().to_owned();
@@ -55,7 +55,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(editor) = self.rules_screen.rule_import_text_input.state.clone() {
+        if let Some(editor) = self.state.rule_import_text_input.state.clone() {
             editor.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 state.set_value(initial.to_owned(), window, cx);
@@ -76,24 +76,24 @@ impl AppShell {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
                 let effect = this
-                    .rules_screen
+                    .state
                     .rule_import
-                    .set_text(value, this.rules_screen.rules.tree());
+                    .set_text(value, this.state.rules.tree());
                 this.run_rule_import_effect(effect, cx);
                 cx.notify();
             }
         })
         .detach();
-        self.rules_screen.rule_import_text_input.state = Some(editor);
+        self.state.rule_import_text_input.state = Some(editor);
     }
 
     /// Opens the paste-import pane, prompting inline unsaved-change confirmation if the H4 rule
     /// editor currently has unsaved edits.
     pub(super) fn open_rule_import(&mut self, cx: &mut Context<Self>) {
-        if self.rules_screen.rule_import.is_open() {
+        if self.state.rule_import.is_open() {
             return;
         }
-        if self.rules_screen.rule_editor.is_open() {
+        if self.state.rule_editor.is_open() {
             self.leave_rule_editor_or(LeaveTarget::OpenImport, cx);
             return;
         }
@@ -102,63 +102,60 @@ impl AppShell {
 
     /// Opens a fresh paste-import pane immediately.
     pub(super) fn open_rule_import_now(&mut self, cx: &mut Context<Self>) {
-        self.rules_screen.open_rule_import_now();
+        self.state.open_rule_import_now();
         cx.notify();
     }
 
     /// Closes the paste-import pane unless an import write is currently in flight.
     pub(super) fn close_rule_import(&mut self, cx: &mut Context<Self>) {
         if self
-            .rules_screen
+            .state
             .rule_import
             .session()
             .is_some_and(|session| session.importing == MutationActivity::Busy)
         {
             return;
         }
-        self.rules_screen.close_rule_import_silently();
+        self.state.close_rule_import_silently();
         cx.notify();
     }
 
     /// Recomputes create-vs-replace and `base_version` for an open import pane after the tree
     /// finishes loading (for example after clicking Reload on a stale notice).
     pub(super) fn sync_rule_import_with_tree(&mut self, cx: &mut Context<Self>) {
-        if !self.rules_screen.rule_import.is_open() {
+        if !self.state.rule_import.is_open() {
             return;
         }
-        let effect = self
-            .rules_screen
-            .rule_import
-            .sync_tree(self.rules_screen.rules.tree());
+        let effect = self.state.rule_import.sync_tree(self.state.rules.tree());
         self.run_rule_import_effect(effect, cx);
     }
 
     fn reload_rule_import_stale(&mut self, cx: &mut Context<Self>) {
-        self.rules_screen.rule_import_validate_task = None;
-        let tree_effect = self.rules_screen.rules.reload_tree();
+        self.state.rule_import_validate_task = None;
+        let tree_effect = self.state.rules.reload_tree();
         self.run_rules_effect(tree_effect, cx);
         cx.notify();
     }
 
     fn preview_rule_import(&mut self, cx: &mut Context<Self>) {
-        let today = self.current_logical_today();
-        let effect = self.rules_screen.rule_import.request_preview(today);
+        let today = self.today;
+        let effect = self.state.rule_import.request_preview(today);
         self.run_rule_import_effect(effect, cx);
         cx.notify();
     }
 
     fn submit_rule_import(&mut self, cx: &mut Context<Self>) {
-        if let Some(text_input) = self.rules_screen.rule_import_text_input.state.as_ref() {
+        if let Some(text_input) = self.state.rule_import_text_input.state.as_ref() {
             let value = text_input.read(cx).value().to_string();
             let _ = self
-                .rules_screen
+                .state
                 .rule_import
-                .set_text(value, self.rules_screen.rules.tree());
+                .set_text(value, self.state.rules.tree());
         }
         let effect = self
-            .rules_screen
+            .state
             .rule_import
-            .submit_import(self.rules_screen.rules.tree());
+            .submit_import(self.state.rules.tree());
         self.run_rule_import_effect(effect, cx);
         cx.notify();
     }
@@ -168,22 +165,21 @@ impl AppShell {
             RuleImportEffect::None => {}
             RuleImportEffect::ScheduleValidate { generation } => {
                 let delay = cx.background_executor().timer(VALIDATE_DEBOUNCE_DELAY);
-                self.rules_screen.rule_import_validate_task =
-                    Some(cx.spawn(async move |this, cx| {
-                        delay.await;
-                        let _ = this.update(cx, |this, cx| {
-                            let next = this.rules_screen.rule_import.trigger_validate(generation);
-                            this.run_rule_import_effect(next, cx);
-                            cx.notify();
-                        });
-                    }));
+                self.state.rule_import_validate_task = Some(cx.spawn(async move |this, cx| {
+                    delay.await;
+                    let _ = this.update(cx, |this, cx| {
+                        let next = this.state.rule_import.trigger_validate(generation);
+                        this.run_rule_import_effect(next, cx);
+                        cx.notify();
+                    });
+                }));
             }
             RuleImportEffect::Validate {
                 request,
                 generation,
             } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    self.rules_screen.rule_import.apply_validation_finished(
+                let Some(link) = self.link.clone() else {
+                    self.state.rule_import.apply_validation_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -192,7 +188,7 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.validate_rule_set_text(request).await;
                     let _ = this.update(cx, |this, cx| {
-                        this.rules_screen
+                        this.state
                             .rule_import
                             .apply_validation_finished(generation, result);
                         cx.notify();
@@ -205,8 +201,8 @@ impl AppShell {
                 buffer_generation,
                 preview_generation,
             } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    self.rules_screen.rule_import.apply_preview_finished(
+                let Some(link) = self.link.clone() else {
+                    self.state.rule_import.apply_preview_finished(
                         buffer_generation,
                         preview_generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
@@ -221,7 +217,7 @@ impl AppShell {
                         };
                         let keep_listening = this
                             .update(cx, |this, cx| {
-                                if this.rules_screen.rule_import.apply_preview_progress(
+                                if this.state.rule_import.apply_preview_progress(
                                     buffer_generation,
                                     preview_generation,
                                     progress,
@@ -243,7 +239,7 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.preview_rules(request, progress_tx).await;
                     let _ = this.update(cx, |this, cx| {
-                        this.rules_screen.rule_import.apply_preview_finished(
+                        this.state.rule_import.apply_preview_finished(
                             buffer_generation,
                             preview_generation,
                             result,
@@ -257,8 +253,8 @@ impl AppShell {
                 request,
                 generation,
             } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    let _ = self.rules_screen.rule_import.apply_import_finished(
+                let Some(link) = self.link.clone() else {
+                    let _ = self.state.rule_import.apply_import_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -268,13 +264,13 @@ impl AppShell {
                     let result = link.import_rule_set_text(request).await;
                     let _ = this.update(cx, |this, cx| {
                         match this
-                            .rules_screen
+                            .state
                             .rule_import
                             .apply_import_finished(generation, result)
                         {
                             ImportOutcome::Imported { key } => {
-                                this.rules_screen.rule_import_validate_task = None;
-                                let next = this.rules_screen.rules.reload_tree_selecting(key);
+                                this.state.rule_import_validate_task = None;
+                                let next = this.state.rules.reload_tree_selecting(key);
                                 this.run_rules_effect(next, cx);
                                 this.on_rules_mutated(cx);
                             }
@@ -310,7 +306,7 @@ impl AppShell {
                 ChartArrangement::Stacked => card.w_full(),
             });
 
-        let Some(session) = self.rules_screen.rule_import.session() else {
+        let Some(session) = self.state.rule_import.session() else {
             return card.into_any_element();
         };
 
@@ -319,7 +315,7 @@ impl AppShell {
         let notices = self.render_import_notices(ui, session, cx);
         let target_banner = self.render_import_target_banner(ui, &session.target);
 
-        let text_control = match &self.rules_screen.rule_import_text_input.state {
+        let text_control = match &self.state.rule_import_text_input.state {
             Some(editor_state) => Editor::new(editor_state)
                 .px(px(0.))
                 .py(space.xs)
@@ -610,8 +606,8 @@ impl AppShell {
     ) -> Div {
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let can_preview = self.rules_screen.rule_import.can_preview();
-        let can_import = self.rules_screen.rule_import.can_import();
+        let can_preview = self.state.rule_import.can_preview();
+        let can_import = self.state.rule_import.can_import();
         let importing = session.importing == MutationActivity::Busy;
 
         let import_label = if importing {

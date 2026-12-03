@@ -1653,7 +1653,7 @@ impl AppShell {
                 })
         });
 
-        let category_rows = match self.rules_screen.rules.categories_state() {
+        let category_rows = match self.rules_page().read(cx).state.rules.categories_state() {
             LoadState::Loading => div()
                 .px(space.s)
                 .py(space.xs)
@@ -1685,8 +1685,7 @@ impl AppShell {
                             ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            let effect = this.rules_screen.rules.reload_categories();
-                            this.run_rules_effect(effect, cx);
+                            this.reload_rules_categories(cx);
                             cx.notify();
                         })),
                     ),
@@ -2574,8 +2573,7 @@ pub(super) mod tests {
             placement: crate::layout::PanelPlacement::Closed,
             panel_focus: (),
             root_focus: (),
-            rules_screen: super::super::RulesScreen::new(),
-            rules_focus: (),
+            rules_layers: None,
             week_screen: (),
             selfreg_screen: super::super::SelfRegScreen::new(),
         }

@@ -1,5 +1,5 @@
 //! Visible application icons, requested once and decoded once per UI session.
-use super::AppShell;
+use super::{AppShell, rules_screen::RulesScreen};
 use crate::app::{metrics::Density, widgets::Widgets};
 use gpui_kit::{
     AnyElement, Context, Div, Hsla, Image, ImageFormat, IntoElement as _, ParentElement as _,
@@ -108,6 +108,7 @@ impl AppShell {
                 if this
                     .update(cx, |this, cx| {
                         this.app_icons.images.insert(id, image);
+                        this.rules_page().update(cx, |_, cx| cx.notify());
                         cx.notify();
                     })
                     .is_err()
@@ -119,6 +120,25 @@ impl AppShell {
         .detach();
     }
 }
+impl RulesScreen {
+    pub(super) fn application_icon(
+        &self,
+        ui: &Widgets<'_>,
+        id: Option<ApplicationId>,
+        fallback: IconName,
+        density: Density,
+        color: Hsla,
+        cx: &Context<Self>,
+    ) -> Div {
+        match self.icon_host.upgrade() {
+            Some(shell) => shell
+                .read(cx)
+                .application_icon(ui, id, fallback, density, color),
+            None => icon_content(ui, None, fallback, density, color),
+        }
+    }
+}
+
 fn icon_content(
     ui: &Widgets<'_>,
     image: Option<Arc<RenderImage>>,

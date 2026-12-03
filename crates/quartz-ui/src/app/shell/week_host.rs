@@ -20,8 +20,7 @@ impl AppShell {
         cx.subscribe(&page, |this, page, event: &WeekEvent, cx| {
             match event {
                 WeekEvent::EnsureCategories => {
-                    let effect = this.rules_screen.rules.ensure_categories_loaded();
-                    this.run_rules_effect(effect, cx);
+                    this.ensure_rules_categories(cx);
                     page.update(cx, |page, cx| page.load_week(cx));
                 }
             }
@@ -32,11 +31,15 @@ impl AppShell {
     }
 
     pub(super) fn sync_week_categories(&mut self, cx: &mut Context<Self>) {
-        let categories = self.rules_screen.rules.categories();
-        self.week_screen.update(cx, |page, _| {
-            if page.categories.as_ref() != categories {
-                page.categories = categories.cloned();
-            }
+        let week = self.week_screen.clone();
+        self.rules_page().update(cx, |rules, cx| {
+            let categories = rules.state.rules.categories();
+            week.update(cx, |page, cx| {
+                if page.categories.as_ref() != categories {
+                    page.categories = categories.cloned();
+                    cx.notify();
+                }
+            });
         });
     }
 

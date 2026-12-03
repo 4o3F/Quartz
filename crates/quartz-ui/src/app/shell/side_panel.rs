@@ -5,7 +5,7 @@ use gpui_kit::{Context, KeyDownEvent, Window};
 use super::{AppShell, Page, selfreg::Tab};
 use crate::{
     layout::PanelPlacement,
-    model::{AnnotationEditorMode, DeleteConfirmState, MutationActivity, RulesKeyAction},
+    model::{AnnotationEditorMode, DeleteConfirmState, MutationActivity},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +45,8 @@ impl AppShell {
             self.today_screen.hover = None;
             let focus = if self.side_panel == Some(SidePanel::SignalSourceCreate) {
                 self.settings_screen.read(cx).panel_focus.clone()
+            } else if self.side_panel == Some(SidePanel::CategoryEditor) {
+                self.rules_page().read(cx).panel_focus.clone()
             } else {
                 self.panel_focus.clone()
             };
@@ -58,8 +60,10 @@ impl AppShell {
     /// Applies the visible panel's cancel path and restores focus after it closes.
     pub(super) fn close_side_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let had_details = self.today_screen.details.is_some();
-        if (self.side_panel == Some(SidePanel::SignalSourceCreate)
-            && !self.close_settings_source(cx))
+        if (self.side_panel == Some(SidePanel::CategoryEditor)
+            && !self.close_rules_category_panel(cx))
+            || (self.side_panel == Some(SidePanel::SignalSourceCreate)
+                && !self.close_settings_source(cx))
             || !self.replace_side_panel(None)
         {
             cx.notify();
@@ -74,9 +78,12 @@ impl AppShell {
 
     pub(super) fn open_side_panel(&mut self, panel: SidePanel, cx: &mut Context<Self>) -> bool {
         let had_details = self.today_screen.details.is_some();
-        let opened = (self.side_panel != Some(SidePanel::SignalSourceCreate)
+        let opened = (self.side_panel != Some(SidePanel::CategoryEditor)
             || self.side_panel == Some(panel)
-            || self.close_settings_source(cx))
+            || self.close_rules_category_panel(cx))
+            && (self.side_panel != Some(SidePanel::SignalSourceCreate)
+                || self.side_panel == Some(panel)
+                || self.close_settings_source(cx))
             && self.replace_side_panel(Some(panel));
         if !opened {
             cx.notify();
@@ -90,9 +97,8 @@ impl AppShell {
     pub(super) fn handle_side_panel_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.side_panel {
             Some(SidePanel::CategoryEditor) => {
-                let effect = self.rules_screen.rules.handle_key(RulesKeyAction::Cancel);
-                self.run_rules_effect(effect, cx);
-                self.category_editor_finished();
+                self.rules_page()
+                    .update(cx, |page, cx| page.cancel_category_editor(cx));
                 cx.notify();
                 return;
             }
@@ -235,7 +241,7 @@ impl<Focus, S, W> AppShell<Focus, S, W> {
         };
         self.side_panel = None;
         match panel {
-            SidePanel::CategoryEditor => self.rules_screen.rules.close_category_editor(),
+            SidePanel::CategoryEditor => {}
             SidePanel::Details | SidePanel::Annotation => {
                 self.today_screen.annotation_editor.close_draft();
                 return self.today_screen.details.take().is_some();
@@ -316,12 +322,7 @@ impl<Focus, S, W> AppShell<Focus, S, W> {
             return true;
         }
         match self.side_panel {
-            Some(SidePanel::CategoryEditor) => {
-                if self.rules_screen.rules.category_mutating() == MutationActivity::Busy {
-                    return false;
-                }
-                self.rules_screen.rules.close_category_editor();
-            }
+            Some(SidePanel::CategoryEditor) => {}
             Some(SidePanel::Annotation)
                 if self.today_screen.annotation_editor.mutating() == MutationActivity::Busy =>
             {
@@ -357,14 +358,6 @@ impl<Focus, S, W> AppShell<Focus, S, W> {
         }
         self.side_panel = next;
         true
-    }
-
-    pub(super) fn category_editor_finished(&mut self) {
-        if self.side_panel == Some(SidePanel::CategoryEditor)
-            && self.rules_screen.rules.category_editor().is_none()
-        {
-            self.side_panel = None;
-        }
     }
 }
 

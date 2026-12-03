@@ -482,8 +482,10 @@ impl AppShell {
                 this.set_page(super::super::Page::Rules, cx);
                 this.selfreg_screen.selfreg_view.dirty = dirty;
                 if this.page == super::super::Page::Rules {
-                    this.open_new_rule_set(cx);
-                    this.set_rule_editor_kind(wire::rules::RuleKind::PolicyCheck, cx);
+                    this.rules_page().update(cx, |page, cx| {
+                        page.open_new_rule_set(cx);
+                        page.set_rule_editor_kind(wire::rules::RuleKind::PolicyCheck, cx);
+                    });
                 }
             }));
         div()

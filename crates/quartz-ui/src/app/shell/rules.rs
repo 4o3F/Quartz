@@ -18,7 +18,7 @@ use quartz_protocol::{
     rules::{RuleEntryKind, RuleEntryState, RuleKind, RuleSetSource, RuleView, RuleWarningCode},
 };
 
-use super::{AppShell, Frame, side_panel::SidePanel};
+use super::{rules_host::RulesEvent, rules_screen::RulesScreen};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -127,21 +127,21 @@ pub(super) fn tree_indent(depth: usize) -> f32 {
     f32::from(u16::try_from(depth.min(MAX_INDENT_DEPTH)).unwrap_or(0)) * TREE_INDENT_STEP
 }
 
-impl AppShell {
+impl RulesScreen {
     pub(super) fn render_rules_menu(
         &self,
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        if self.page != super::Page::Rules {
+        if !self.active {
             return None;
         }
-        let menu = self.rules_screen.rules_menu.clone()?;
+        let menu = self.state.rules_menu.clone()?;
         let (position, actions) = match &menu {
             RulesMenu::RuleSet { key, position } => {
-                let node = self.rules_screen.rules.tree()?.find(key)?;
+                let node = self.state.rules.tree()?.find(key)?;
                 let writable = node.source == RuleSetSource::User
-                    && self.rules_screen.rules.mutating() == MutationActivity::Idle;
+                    && self.state.rules.mutating() == MutationActivity::Idle;
                 (
                     *position,
                     vec![
@@ -158,8 +158,8 @@ impl AppShell {
                 )
             }
             RulesMenu::Category { uuid, position } => {
-                let catalog = self.rules_screen.rules.categories()?;
-                let idle = self.rules_screen.rules.category_mutating() == MutationActivity::Idle;
+                let catalog = self.state.rules.categories()?;
+                let idle = self.state.rules.category_mutating() == MutationActivity::Idle;
                 (
                     *position,
                     vec![
@@ -187,7 +187,7 @@ impl AppShell {
                         .occlude()
                         .on_mouse_down_out(cx.listener(
                             |this, _: &gpui_kit::MouseDownEvent, _, cx| {
-                                this.rules_screen.rules_menu = None;
+                                this.state.rules_menu = None;
                                 cx.notify();
                             },
                         ))
@@ -208,7 +208,7 @@ impl AppShell {
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
-                                        this.rules_screen.rules_menu = None;
+                                        this.state.rules_menu = None;
                                         if !enabled {
                                             cx.notify();
                                             return;
@@ -246,98 +246,96 @@ impl AppShell {
 
     /// Starts loading the rule-set tree when opening the Rules page.
     pub(super) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
-        if self.side_panel == Some(SidePanel::CategoryEditor) {
-            self.side_panel = None;
-        }
-        let effect = self.rules_screen.rules.open();
+        cx.emit(RulesEvent::CategoryPanel(false));
+        let effect = self.state.rules.open();
         self.run_rules_effect(effect, cx);
-        if self.rules_screen.rules.active_tab() == RulesTab::Unclassified {
+        if self.state.rules.active_tab() == RulesTab::Unclassified {
             self.open_unclassified_tab(cx);
         }
     }
 
     /// Reloads the rule-set tree on explicit user request.
     fn reload_rules_tree(&mut self, cx: &mut Context<Self>) {
-        let effect = self.rules_screen.rules.reload_tree();
+        let effect = self.state.rules.reload_tree();
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
 
     /// Retries loading the currently selected rule set's details.
     fn retry_rule_set_detail(&mut self, cx: &mut Context<Self>) {
-        let effect = self.rules_screen.rules.open_selected();
+        let effect = self.state.rules.open_selected();
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
 
     fn select_rule_set(&mut self, key: String, cx: &mut Context<Self>) {
-        if self.rules_screen.rule_editor.is_open() {
+        if self.state.rule_editor.is_open() {
             self.leave_rule_editor_or(LeaveTarget::SelectRuleSet(key), cx);
             return;
         }
-        if self.rules_screen.rule_import.is_open() {
+        if self.state.rule_import.is_open() {
             if self
-                .rules_screen
+                .state
                 .rule_import
                 .session()
                 .is_some_and(|session| session.importing == MutationActivity::Busy)
             {
                 return;
             }
-            self.rules_screen.close_rule_import_silently();
+            self.state.close_rule_import_silently();
         }
-        self.rules_screen.rules_compact_detail = true;
-        let effect = self.rules_screen.rules.select(key);
+        self.state.rules_compact_detail = true;
+        let effect = self.state.rules.select(key);
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
 
     fn toggle_rule_set_enabled(&mut self, key: &str, cx: &mut Context<Self>) {
-        let effect = self.rules_screen.rules.toggle_enabled(key);
+        let effect = self.state.rules.toggle_enabled(key);
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
 
     fn request_rule_set_delete(&mut self, key: &str, cx: &mut Context<Self>) {
-        self.rules_screen.rules.request_delete(key);
+        self.state.rules.request_delete(key);
         cx.notify();
     }
 
     fn cancel_rule_set_delete(&mut self, cx: &mut Context<Self>) {
-        self.rules_screen.rules.cancel_delete();
+        self.state.rules.cancel_delete();
         cx.notify();
     }
 
     fn confirm_rule_set_delete(&mut self, key: &str, cx: &mut Context<Self>) {
-        let effect = self.rules_screen.rules.confirm_delete(key);
+        let effect = self.state.rules.confirm_delete(key);
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
 
     fn set_rules_tab(&mut self, tab: RulesTab, cx: &mut Context<Self>) {
-        if self.rules_screen.rule_editor.is_open() {
+        if self.state.rule_editor.is_open() {
             self.leave_rule_editor_or(LeaveTarget::SwitchTab(tab), cx);
             return;
         }
-        if self.rules_screen.rule_import.is_open() {
+        if self.state.rule_import.is_open() {
             if self
-                .rules_screen
+                .state
                 .rule_import
                 .session()
                 .is_some_and(|session| session.importing == MutationActivity::Busy)
             {
                 return;
             }
-            self.rules_screen.close_rule_import_silently();
+            self.state.close_rule_import_silently();
         }
-        self.rules_screen.rules_compact_detail = false;
-        if tab != RulesTab::Categories && self.side_panel == Some(SidePanel::CategoryEditor) {
-            self.side_panel = None;
+        self.state.rules_compact_detail = false;
+        if tab != RulesTab::Categories {
+            cx.emit(RulesEvent::CategoryPanel(false));
         }
-        if tab == RulesTab::Categories && self.rules_screen.rules.category_editor().is_some() {
-            self.open_side_panel(SidePanel::CategoryEditor, cx);
+        if tab == RulesTab::Categories && self.state.rules.category_editor().is_some() {
+            cx.emit(RulesEvent::CategoryPanel(true));
         }
-        self.rules_screen.rules.set_active_tab(tab);
+        self.state.rules.set_active_tab(tab);
         if tab == RulesTab::Unclassified {
             self.open_unclassified_tab(cx);
         }
@@ -345,13 +343,13 @@ impl AppShell {
     }
 
     fn reload_categories(&mut self, cx: &mut Context<Self>) {
-        let effect = self.rules_screen.rules.reload_categories();
+        let effect = self.state.rules.reload_categories();
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
 
     fn toggle_archived_categories(&mut self, cx: &mut Context<Self>) {
-        self.rules_screen.rules.toggle_archived_visibility();
+        self.state.rules.toggle_archived_visibility();
         cx.notify();
     }
 
@@ -362,7 +360,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(input) = self.rules_screen.category_name_input.clone() {
+        if let Some(input) = self.state.category_name_input.clone() {
             input.update(cx, |state, cx| {
                 state.set_placeholder(placeholder, window, cx);
                 state.set_value(initial.to_owned(), window, cx);
@@ -377,31 +375,29 @@ impl AppShell {
         });
         cx.subscribe(&input, |this, state, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Focus | InputEvent::Blur) {
-                this.rules_screen.category_name_focused = matches!(event, InputEvent::Focus);
+                this.state.category_name_focused = matches!(event, InputEvent::Focus);
                 cx.notify();
             }
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
-                this.rules_screen.rules.set_category_editor_name(value);
+                this.state.rules.set_category_editor_name(value);
                 cx.notify();
             }
         })
         .detach();
-        self.rules_screen.category_name_input = Some(input);
-        self.rules_screen.category_name_focused = true;
+        self.state.category_name_input = Some(input);
+        self.state.category_name_focused = true;
     }
 
     fn open_create_category(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.rules_screen.rules.category_mutating() == MutationActivity::Busy {
+        if self.state.rules.category_mutating() == MutationActivity::Busy {
             return;
         }
         let Some(uuid) = generate_category_uuid() else {
             return;
         };
-        if !self.open_side_panel(SidePanel::CategoryEditor, cx) {
-            return;
-        }
-        self.rules_screen.rules.begin_create_category(uuid);
+        cx.emit(RulesEvent::CategoryPanel(true));
+        self.state.rules.begin_create_category(uuid);
         let placeholder = self
             .formatter
             .text(Msg::RulesCategoriesEditorNamePlaceholder);
@@ -410,9 +406,9 @@ impl AppShell {
     }
 
     fn open_edit_category(&mut self, uuid: &Uuid, window: &mut Window, cx: &mut Context<Self>) {
-        if self.rules_screen.rules.category_mutating() == MutationActivity::Busy
+        if self.state.rules.category_mutating() == MutationActivity::Busy
             || self
-                .rules_screen
+                .state
                 .rules
                 .categories()
                 .and_then(|catalog| catalog.find(uuid))
@@ -420,11 +416,9 @@ impl AppShell {
         {
             return;
         }
-        if !self.open_side_panel(SidePanel::CategoryEditor, cx) {
-            return;
-        }
-        self.rules_screen.rules.begin_edit_category(uuid);
-        let Some(draft) = self.rules_screen.rules.category_editor() else {
+        cx.emit(RulesEvent::CategoryPanel(true));
+        self.state.rules.begin_edit_category(uuid);
+        let Some(draft) = self.state.rules.category_editor() else {
             return;
         };
         let initial = draft.name_input.clone();
@@ -448,14 +442,14 @@ impl AppShell {
     }
 
     fn close_category_editor(&mut self, cx: &mut Context<Self>) {
-        self.rules_screen.rules.close_category_editor();
-        self.category_editor_finished();
+        self.state.rules.close_category_editor();
+        self.category_editor_finished(cx);
         cx.notify();
     }
 
     fn reset_builtin_category_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.rules_screen.rules.reset_builtin_editor_name();
-        if let Some(input) = self.rules_screen.category_name_input.clone() {
+        self.state.rules.reset_builtin_editor_name();
+        if let Some(input) = self.state.category_name_input.clone() {
             input.update(cx, |state, cx| {
                 state.set_value("", window, cx);
             });
@@ -464,45 +458,43 @@ impl AppShell {
     }
 
     fn set_category_editor_color(&mut self, color: CategoryColor, cx: &mut Context<Self>) {
-        self.rules_screen.rules.set_category_editor_color(color);
+        self.state.rules.set_category_editor_color(color);
         cx.notify();
     }
 
     fn set_category_editor_tendency(&mut self, tendency: Tendency, cx: &mut Context<Self>) {
-        self.rules_screen
-            .rules
-            .set_category_editor_tendency(tendency);
+        self.state.rules.set_category_editor_tendency(tendency);
         cx.notify();
     }
 
     fn submit_category_editor(&mut self, cx: &mut Context<Self>) {
-        if let Some(input) = self.rules_screen.category_name_input.as_ref() {
+        if let Some(input) = self.state.category_name_input.as_ref() {
             let value = input.read(cx).value().to_string();
-            self.rules_screen.rules.set_category_editor_name(value);
+            self.state.rules.set_category_editor_name(value);
         }
-        let effect = self.rules_screen.rules.submit_category_editor();
+        let effect = self.state.rules.submit_category_editor();
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
 
     fn request_archive_category(&mut self, uuid: &Uuid, cx: &mut Context<Self>) {
-        self.rules_screen.rules.request_archive_category(uuid);
+        self.state.rules.request_archive_category(uuid);
         cx.notify();
     }
 
     fn cancel_archive_category(&mut self, cx: &mut Context<Self>) {
-        self.rules_screen.rules.cancel_archive_category();
+        self.state.rules.cancel_archive_category();
         cx.notify();
     }
 
     fn confirm_archive_category(&mut self, uuid: &Uuid, cx: &mut Context<Self>) {
-        let effect = self.rules_screen.rules.confirm_archive_category(uuid);
+        let effect = self.state.rules.confirm_archive_category(uuid);
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
 
     fn restore_category(&mut self, uuid: &Uuid, cx: &mut Context<Self>) {
-        let effect = self.rules_screen.rules.restore_category(uuid);
+        let effect = self.state.rules.restore_category(uuid);
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
@@ -513,7 +505,7 @@ impl AppShell {
         direction: ReorderDirection,
         cx: &mut Context<Self>,
     ) {
-        let effect = self.rules_screen.rules.reorder_category(uuid, direction);
+        let effect = self.state.rules.reorder_category(uuid, direction);
         self.run_rules_effect(effect, cx);
         cx.notify();
     }
@@ -522,17 +514,17 @@ impl AppShell {
     pub(super) fn handle_rules_key(
         &mut self,
         event: &KeyDownEvent,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> KeyHandled {
-        if event.keystroke.key == "escape" && self.rules_screen.rules_menu.take().is_some() {
+        if event.keystroke.key == "escape" && self.state.rules_menu.take().is_some() {
             cx.notify();
             return KeyHandled::Handled;
         }
-        if self.rules_screen.rule_editor.is_open() {
+        if self.state.rule_editor.is_open() {
             if event.keystroke.key == "escape" {
                 if matches!(
-                    self.rules_screen
+                    self.state
                         .rule_editor
                         .session()
                         .map(|session| &session.leave_confirm),
@@ -546,27 +538,27 @@ impl AppShell {
             }
             return KeyHandled::Ignored;
         }
-        if self.rules_screen.rule_import.is_open() {
+        if self.state.rule_import.is_open() {
             if event.keystroke.key == "escape" {
                 self.close_rule_import(cx);
                 return KeyHandled::Handled;
             }
             return KeyHandled::Ignored;
         }
-        if self.rules_screen.rules.active_tab() == RulesTab::Unclassified {
+        if self.state.rules.active_tab() == RulesTab::Unclassified {
             return KeyHandled::Ignored;
         }
-        if self.rules_screen.rules.active_tab() == RulesTab::Categories {
+        if self.state.rules.active_tab() == RulesTab::Categories {
             if event.keystroke.key == "escape"
                 && (matches!(
-                    self.rules_screen.rules.archive_confirmation(),
+                    self.state.rules.archive_confirmation(),
                     ArchiveConfirmation::Pending { .. }
-                ) || self.rules_screen.rules.category_editor().is_some())
+                ) || self.state.rules.category_editor().is_some())
             {
-                if self.side_panel == Some(SidePanel::CategoryEditor) {
-                    self.handle_side_panel_escape(window, cx);
+                if self.state.rules.category_editor().is_some() {
+                    self.cancel_category_editor(cx);
                 } else {
-                    let effect = self.rules_screen.rules.handle_key(RulesKeyAction::Cancel);
+                    let effect = self.state.rules.handle_key(RulesKeyAction::Cancel);
                     self.run_rules_effect(effect, cx);
                 }
                 return KeyHandled::Handled;
@@ -580,7 +572,7 @@ impl AppShell {
             "space" | " " => RulesKeyAction::ToggleEnabled,
             "escape" => {
                 if matches!(
-                    self.rules_screen.rules.delete_confirmation(),
+                    self.state.rules.delete_confirmation(),
                     DeleteConfirmation::Pending { .. }
                 ) {
                     RulesKeyAction::Cancel
@@ -590,7 +582,7 @@ impl AppShell {
             }
             _ => return KeyHandled::Ignored,
         };
-        let effect = self.rules_screen.handle_rules_tree_key(action);
+        let effect = self.state.handle_rules_tree_key(action);
         self.run_rules_effect(effect, cx);
         cx.notify();
         KeyHandled::Handled
@@ -601,8 +593,8 @@ impl AppShell {
         generation: crate::model::rules::RulesGeneration,
         cx: &mut Context<Self>,
     ) {
-        let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-            let next = self.rules_screen.rules.apply_tree_loaded(
+        let Some(link) = self.link.clone() else {
+            let next = self.state.rules.apply_tree_loaded(
                 generation,
                 Err(LoadDataError::from(RequestCoreError::Disconnected)),
             );
@@ -614,10 +606,7 @@ impl AppShell {
         cx.spawn(async move |this, cx| {
             let result = link.load_rule_trees().await;
             let _ = this.update(cx, |this, cx| {
-                let next = this
-                    .rules_screen
-                    .rules
-                    .apply_tree_loaded(generation, result);
+                let next = this.state.rules.apply_tree_loaded(generation, result);
                 this.run_rules_effect(next, cx);
                 this.sync_rule_import_with_tree(cx);
                 cx.notify();
@@ -631,21 +620,19 @@ impl AppShell {
         generation: crate::model::rules::RulesGeneration,
         cx: &mut Context<Self>,
     ) {
-        let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-            self.rules_screen.rules.apply_categories_loaded(
+        let Some(link) = self.link.clone() else {
+            self.state.rules.apply_categories_loaded(
                 generation,
                 Err(LoadDataError::from(RequestCoreError::Disconnected)),
             );
-            self.sync_week_categories(cx);
+            cx.emit(RulesEvent::CategoriesChanged);
             return;
         };
         cx.spawn(async move |this, cx| {
             let result = link.list_categories().await;
             let _ = this.update(cx, |this, cx| {
-                this.rules_screen
-                    .rules
-                    .apply_categories_loaded(generation, result);
-                this.sync_week_categories(cx);
+                this.state.rules.apply_categories_loaded(generation, result);
+                cx.emit(RulesEvent::CategoriesChanged);
                 cx.notify();
             });
         })
@@ -653,7 +640,7 @@ impl AppShell {
     }
 
     pub(super) fn run_rules_effect(&mut self, effect: RulesEffect, cx: &mut Context<Self>) {
-        self.sync_week_categories(cx);
+        cx.emit(RulesEvent::CategoriesChanged);
         match effect {
             RulesEffect::None => {}
             RulesEffect::LoadPage {
@@ -667,8 +654,8 @@ impl AppShell {
                 self.spawn_load_rule_trees(generation, cx);
             }
             RulesEffect::LoadDetail { key, generation } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    self.rules_screen.rules.apply_detail_loaded(
+                let Some(link) = self.link.clone() else {
+                    self.state.rules.apply_detail_loaded(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -677,9 +664,7 @@ impl AppShell {
                 cx.spawn(async move |this, cx| {
                     let result = link.get_rule_set(key, RuleView::Own).await;
                     let _ = this.update(cx, |this, cx| {
-                        this.rules_screen
-                            .rules
-                            .apply_detail_loaded(generation, result);
+                        this.state.rules.apply_detail_loaded(generation, result);
                         cx.notify();
                     });
                 })
@@ -689,8 +674,8 @@ impl AppShell {
                 mutation,
                 generation,
             } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    let _ = self.rules_screen.rules.apply_mutation_finished(
+                let Some(link) = self.link.clone() else {
+                    let _ = self.state.rules.apply_mutation_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -705,10 +690,7 @@ impl AppShell {
                     };
                     let _ = this.update(cx, |this, cx| {
                         let succeeded = result.is_ok();
-                        let next = this
-                            .rules_screen
-                            .rules
-                            .apply_mutation_finished(generation, result);
+                        let next = this.state.rules.apply_mutation_finished(generation, result);
                         this.run_rules_effect(next, cx);
                         if succeeded {
                             this.on_rules_mutated(cx);
@@ -725,8 +707,8 @@ impl AppShell {
                 mutation,
                 generation,
             } => {
-                let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
-                    let _ = self.rules_screen.rules.apply_category_mutation_finished(
+                let Some(link) = self.link.clone() else {
+                    let _ = self.state.rules.apply_category_mutation_finished(
                         generation,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
                     );
@@ -749,10 +731,10 @@ impl AppShell {
                     };
                     let _ = this.update(cx, |this, cx| {
                         let next = this
-                            .rules_screen
+                            .state
                             .rules
                             .apply_category_mutation_finished(generation, result);
-                        this.category_editor_finished();
+                        this.category_editor_finished(cx);
                         this.run_rules_effect(next, cx);
                         cx.notify();
                     });
@@ -764,22 +746,14 @@ impl AppShell {
 
     /// Renders the Rules page: header with tab switch and active section (rule sets or categories).
     /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::MasterDetailPage`.
-    pub(super) fn render_rules(
-        &self,
-        ui: &Widgets<'_>,
-        frame: &Frame<'_>,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
+    pub(super) fn render_rules(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> impl IntoElement {
         let space = &ui.metrics.space;
-        let arrangement = frame.arrangement;
-        let active_tab = self.rules_screen.rules.active_tab();
-        let tree_busy = matches!(self.rules_screen.rules.tree_state(), LoadState::Loading)
-            || self.rules_screen.rules.mutating() == MutationActivity::Busy;
-        let categories_busy = matches!(
-            self.rules_screen.rules.categories_state(),
-            LoadState::Loading
-        ) || self.rules_screen.rules.category_mutating()
-            == MutationActivity::Busy;
+        let arrangement = self.arrangement;
+        let active_tab = self.state.rules.active_tab();
+        let tree_busy = matches!(self.state.rules.tree_state(), LoadState::Loading)
+            || self.state.rules.mutating() == MutationActivity::Busy;
+        let categories_busy = matches!(self.state.rules.categories_state(), LoadState::Loading)
+            || self.state.rules.category_mutating() == MutationActivity::Busy;
         let tabs = [
             RulesTab::RuleSets,
             RulesTab::Categories,
@@ -885,24 +859,24 @@ impl AppShell {
         let content = match active_tab {
             RulesTab::RuleSets => {
                 let tree_pane = self.render_rules_tree_pane(ui, arrangement, cx);
-                let right_pane = if self.rules_screen.rule_editor.is_open() {
+                let right_pane = if self.state.rule_editor.is_open() {
                     self.render_rule_editor_pane(ui, arrangement, cx)
-                } else if self.rules_screen.rule_import.is_open() {
+                } else if self.state.rule_import.is_open() {
                     self.render_rule_import_pane(ui, arrangement, cx)
                 } else {
                     self.render_rules_detail_pane(ui, arrangement, cx)
                 };
-                let show_detail = self.rules_screen.rules_compact_detail
-                    || self.rules_screen.rule_editor.is_open()
-                    || self.rules_screen.rule_import.is_open();
+                let show_detail = self.state.rules_compact_detail
+                    || self.state.rule_editor.is_open()
+                    || self.state.rule_import.is_open();
                 let detail = div()
                     .flex()
                     .flex_col()
                     .gap(space.m)
                     .when(
                         arrangement == ChartArrangement::Stacked
-                            && !self.rules_screen.rule_editor.is_open()
-                            && !self.rules_screen.rule_import.is_open(),
+                            && !self.state.rule_editor.is_open()
+                            && !self.state.rule_import.is_open(),
                         |detail| {
                             detail.child(
                                 ui.button(
@@ -915,7 +889,7 @@ impl AppShell {
                                 )
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
-                                        this.rules_screen.rules_compact_detail = false;
+                                        this.state.rules_compact_detail = false;
                                         cx.notify();
                                     },
                                 )),
@@ -926,12 +900,8 @@ impl AppShell {
                 #[cfg(not(feature = "preview"))]
                 let preview_conflict = false;
                 #[cfg(feature = "preview")]
-                let preview_conflict = self
-                    .preview
-                    .as_ref()
-                    .is_some_and(|preview| preview.rules_conflict);
-                let banners = if let LoadState::Failed(error) = self.rules_screen.rules.tree_state()
-                {
+                let preview_conflict = self.preview_conflict;
+                let banners = if let LoadState::Failed(error) = self.state.rules.tree_state() {
                     Some(
                         self.render_rules_error_block(
                             ui,
@@ -945,13 +915,13 @@ impl AppShell {
                     )
                 } else if preview_conflict
                     || self
-                        .rules_screen
+                        .state
                         .rule_editor
                         .session()
                         .is_some_and(|session| session.stale_notice.is_some())
                 {
                     let version = self
-                        .rules_screen
+                        .state
                         .rule_editor
                         .session()
                         .and_then(|session| session.stale_notice)
@@ -965,7 +935,7 @@ impl AppShell {
                                     Msg::RulesEditorStaleMessage,
                                     &[
                                         Arg::Name.with(
-                                            self.rules_screen
+                                            self.state
                                                 .rules
                                                 .selected_node()
                                                 .map_or("", |node| node.name.as_str()),
@@ -988,12 +958,12 @@ impl AppShell {
                                         )
                                         .on_click(
                                             cx.listener(|this, _, _, cx| {
-                                                if this.rules_screen.rule_editor.is_open() {
+                                                if this.state.rule_editor.is_open() {
                                                     this.reload_rule_editor_stale(cx);
                                                 } else {
                                                     #[cfg(feature = "preview")]
-                                                    if let Some(preview) = this.preview.as_mut() {
-                                                        preview.rules_conflict = false;
+                                                    {
+                                                        this.preview_conflict = false;
                                                     }
                                                     this.reload_rules_tree(cx);
                                                 }
@@ -1019,8 +989,8 @@ impl AppShell {
                         } else {
                             crate::app::widgets::CompactPane::Master
                         },
-                        master_width: if self.rules_screen.rule_editor.is_open()
-                            || self.rules_screen.rule_import.is_open()
+                        master_width: if self.state.rule_editor.is_open()
+                            || self.state.rule_import.is_open()
                         {
                             280.
                         } else {
@@ -1057,7 +1027,7 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> AnyElement {
         let space = &ui.metrics.space;
-        let body = match self.rules_screen.rules.tree_state() {
+        let body = match self.state.rules.tree_state() {
             LoadState::Loading => div()
                 .flex()
                 .flex_col()
@@ -1083,8 +1053,8 @@ impl AppShell {
             LoadState::Ready(tree) => self.render_rules_tree_list(ui, tree, cx).into_any_element(),
         };
 
-        let tree_busy = matches!(self.rules_screen.rules.tree_state(), LoadState::Loading)
-            || self.rules_screen.rules.mutating() == MutationActivity::Busy;
+        let tree_busy = matches!(self.state.rules.tree_state(), LoadState::Loading)
+            || self.state.rules.mutating() == MutationActivity::Busy;
         let import_content = ButtonContent::IconLabel(
             IconName::ClipboardPaste,
             self.formatter.text(Msg::RulesActionPasteImport),
@@ -1098,7 +1068,7 @@ impl AppShell {
                 }))
         };
 
-        let failed = matches!(self.rules_screen.rules.tree_state(), LoadState::Failed(_));
+        let failed = matches!(self.state.rules.tree_state(), LoadState::Failed(_));
         ui.card_with(
             "rules-tree-pane",
             crate::app::widgets::CardOptions {
@@ -1111,7 +1081,7 @@ impl AppShell {
             (!failed).then(|| paste_import_button.into_any_element()),
         )
         .w_full()
-        .track_focus(&self.rules_focus)
+        .track_focus(&self.focus)
         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
             if this.handle_rules_key(event, window, cx) == KeyHandled::Handled {
                 cx.stop_propagation();
@@ -1123,11 +1093,12 @@ impl AppShell {
 
     fn render_rules_tree_list(&self, ui: &Widgets<'_>, tree: &RuleTree, cx: &Context<Self>) -> Div {
         let space = &ui.metrics.space;
-        let rows = self.rules_screen.visible_rule_rows(tree);
+        let rows = self.state.visible_rule_rows(tree);
         let mut container = div().flex().flex_col().gap(space.xxs);
 
         if tree.truncated {
-            container = container.child(self.render_truncated_notice(
+            container = container.child(super::rules::render_truncated_notice(
+                self.formatter,
                 ui,
                 Msg::RulesTreeTruncated,
                 tree.node_count(),
@@ -1161,7 +1132,7 @@ impl AppShell {
         let node = row.node;
         let palette = ui.palette;
         let space = &ui.metrics.space;
-        let selected = self.rules_screen.rules.selected_key() == Some(node.key.as_str());
+        let selected = self.state.rules.selected_key() == Some(node.key.as_str());
         let effective = node.enablement.is_effective();
         let indent = tree_indent(row.depth);
         let row_height = px(TREE_ROW_MIN_HEIGHT);
@@ -1192,7 +1163,7 @@ impl AppShell {
                         Density::Compact,
                         ButtonContent::Icon(
                             if node.children.is_empty()
-                                || self.rules_screen.rules_collapsed.contains(&node.key)
+                                || self.state.rules_collapsed.contains(&node.key)
                             {
                                 IconName::ChevronRight
                             } else {
@@ -1202,8 +1173,8 @@ impl AppShell {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        if !this.rules_screen.rules_collapsed.remove(&toggle_key) {
-                            this.rules_screen.rules_collapsed.insert(toggle_key.clone());
+                        if !this.state.rules_collapsed.remove(&toggle_key) {
+                            this.state.rules_collapsed.insert(toggle_key.clone());
                         }
                         cx.notify();
                     })),
@@ -1233,7 +1204,7 @@ impl AppShell {
             })
             .when(!selected, |item| item.hover(ui.subtle_hover()))
             .on_click(cx.listener(move |this, _, window, cx| {
-                window.focus(&this.rules_focus, cx);
+                window.focus(&this.focus, cx);
                 this.select_rule_set(key.clone(), cx);
             }))
             .child(toggle)
@@ -1339,7 +1310,7 @@ impl AppShell {
                     ChartArrangement::Stacked => card.w_full(),
                 });
 
-        if matches!(self.rules_screen.rules.tree_state(), LoadState::Failed(_)) {
+        if matches!(self.state.rules.tree_state(), LoadState::Failed(_)) {
             return card
                 .child(
                     ui.skeleton_block(SkeletonTone::Subtle)
@@ -1354,7 +1325,7 @@ impl AppShell {
                 .child(ui.skeleton_block(SkeletonTone::Subtle).w_full().h(px(120.)))
                 .into_any_element();
         }
-        let Some(node) = self.rules_screen.rules.selected_node() else {
+        let Some(node) = self.state.rules.selected_node() else {
             return card
                 .child(
                     div()
@@ -1365,7 +1336,7 @@ impl AppShell {
                 .into_any_element();
         };
 
-        let detail_meta = match self.rules_screen.rules.detail_state() {
+        let detail_meta = match self.state.rules.detail_state() {
             LoadState::Ready(detail) => Some(detail),
             LoadState::Loading | LoadState::Failed(_) | LoadState::Stale => None,
         };
@@ -1373,7 +1344,7 @@ impl AppShell {
         let header = self.render_detail_header(ui, node, detail_meta, cx);
         let notices = self.render_detail_notices(ui, node, cx);
 
-        let body = match self.rules_screen.rules.detail_state() {
+        let body = match self.state.rules.detail_state() {
             LoadState::Loading => div()
                 .flex()
                 .flex_col()
@@ -1418,7 +1389,7 @@ impl AppShell {
             .flex_col()
             .gap(ui.metrics.rhythm.card_gap)
             .when(
-                !matches!(self.rules_screen.rules.detail_state(), LoadState::Failed(_)),
+                !matches!(self.state.rules.detail_state(), LoadState::Failed(_)),
                 |column| column.child(card.child(header).children(notices)),
             )
             .child(body)
@@ -1433,7 +1404,7 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> Div {
         let space = &ui.metrics.space;
-        let busy = self.rules_screen.rules.mutating() == MutationActivity::Busy;
+        let busy = self.state.rules.mutating() == MutationActivity::Busy;
         let version = detail.map_or(node.version, |detail| detail.version);
         let key = node.key.clone();
         let kind = node.kind;
@@ -1459,7 +1430,7 @@ impl AppShell {
                 ButtonContent::Icon(IconName::Ellipsis),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.rules_screen.rules_menu = Some(RulesMenu::RuleSet {
+                this.state.rules_menu = Some(RulesMenu::RuleSet {
                     key: menu_key.clone(),
                     position: window.mouse_position(),
                 });
@@ -1589,7 +1560,7 @@ impl AppShell {
         let space = &ui.metrics.space;
         let mut notices = Vec::new();
 
-        if let DeleteConfirmation::Pending { key } = self.rules_screen.rules.delete_confirmation()
+        if let DeleteConfirmation::Pending { key } = self.state.rules.delete_confirmation()
             && key == &node.key
         {
             let colors = ui.info_bar_colors(InfoBarStyle::Critical);
@@ -1663,7 +1634,7 @@ impl AppShell {
             );
         }
 
-        if let Some(notice) = self.rules_screen.rules.mutation_notice() {
+        if let Some(notice) = self.state.rules.mutation_notice() {
             let message = match notice.error.code() {
                 LoadDataErrorCode::Protocol(ErrorKind::RuleSetReadOnly { .. }) => {
                     Msg::RulesMutationFailedReadonly
@@ -1770,7 +1741,8 @@ impl AppShell {
                 .child(self.formatter.text(Msg::RulesEntriesHelp)),
         );
         if detail.truncated {
-            container = container.child(self.render_truncated_notice(
+            container = container.child(super::rules::render_truncated_notice(
+                self.formatter,
                 ui,
                 Msg::RulesDetailTruncated,
                 detail.entries.len(),
@@ -1828,10 +1800,7 @@ impl AppShell {
         };
 
         let category_chip = entry.category.as_ref().map(|uuid| {
-            if matches!(
-                self.rules_screen.rules.categories_state(),
-                LoadState::Loading
-            ) {
+            if matches!(self.state.rules.categories_state(), LoadState::Loading) {
                 return ui
                     .skeleton_block(SkeletonTone::Subtle)
                     .w(px(SKELETON_CHIP_WIDTH))
@@ -1839,7 +1808,7 @@ impl AppShell {
                     .rounded(ui.metrics.radius.control)
                     .into_any_element();
             }
-            match self.rules_screen.rules.resolve_entry_category(uuid) {
+            match self.state.rules.resolve_entry_category(uuid) {
                 ResolvedCategory::Active { name, color } => div()
                     .flex_shrink_0()
                     .flex()
@@ -2035,7 +2004,7 @@ impl AppShell {
         else {
             return div().ramp(ui, Ramp::Body).child(
                 self.formatter
-                    .entry_condition_summary(summary, self.rules_screen.rules.categories()),
+                    .entry_condition_summary(summary, self.state.rules.categories()),
             );
         };
         if let Some(first) = items.first()
@@ -2153,30 +2122,6 @@ impl AppShell {
             ))
     }
 
-    pub(super) fn render_truncated_notice(&self, ui: &Widgets<'_>, msg: Msg, count: usize) -> Div {
-        let space = &ui.metrics.space;
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(space.xs)
-            .px(space.s)
-            .py(space.xs)
-            .rounded(ui.metrics.radius.control)
-            .bg(ui.palette.fill_subtle_hover)
-            .ramp(ui, Ramp::Caption)
-            .text_color(ui.palette.text_secondary)
-            .child(ui.icon(
-                IconName::TriangleAlert,
-                Density::Compact,
-                ui.palette.status_caution,
-            ))
-            .child(
-                self.formatter
-                    .text_with(msg, &[Arg::Count.with(&count.to_string())]),
-            )
-    }
-
     /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::MasterDetailPage`.
     pub(super) fn render_rules_error_block<L>(
         &self,
@@ -2192,7 +2137,7 @@ impl AppShell {
     {
         let title_text = if title == Msg::RulesDetailFailedTitle {
             let name = self
-                .rules_screen
+                .state
                 .rules
                 .selected_node()
                 .map(|node| self.formatter.rule_set_name(&node.key, &node.name))
@@ -2325,7 +2270,7 @@ impl AppShell {
             .flex_col()
             .gap(ui.metrics.rhythm.card_gap)
             .child(self.render_categories_card(ui, arrangement, cx))
-            .when(self.rules_screen.rules.categories().is_some(), |section| {
+            .when(self.state.rules.categories().is_some(), |section| {
                 section.child(self.render_archived_section(ui, cx))
             })
             .into_any_element()
@@ -2338,7 +2283,7 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> AnyElement {
         let space = &ui.metrics.space;
-        let body = match self.rules_screen.rules.categories_state() {
+        let body = match self.state.rules.categories_state() {
             LoadState::Loading => div()
                 .flex()
                 .flex_col()
@@ -2395,7 +2340,7 @@ impl AppShell {
     ) -> Div {
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let active = self.rules_screen.rules.active_categories();
+        let active = self.state.rules.active_categories();
         let notices = self.render_categories_notices(ui, catalog, cx);
         let mut container = div()
             .flex()
@@ -2405,7 +2350,7 @@ impl AppShell {
             .on_drag_move(cx.listener(
                 |this, event: &gpui_kit::DragMoveEvent<DraggedCategory>, _, cx| {
                     if !event.bounds.contains(&event.event.position)
-                        && this.rules_screen.category_drag_gap.take().is_some()
+                        && this.state.category_drag_gap.take().is_some()
                     {
                         cx.notify();
                     }
@@ -2413,7 +2358,8 @@ impl AppShell {
             ));
 
         if catalog.truncated {
-            container = container.child(self.render_truncated_notice(
+            container = container.child(super::rules::render_truncated_notice(
+                self.formatter,
                 ui,
                 Msg::RulesCategoriesTruncated,
                 catalog.items.len(),
@@ -2447,8 +2393,7 @@ impl AppShell {
         let space = &ui.metrics.space;
         let mut notices = Vec::new();
 
-        if let ArchiveConfirmation::Pending { uuid } =
-            self.rules_screen.rules.archive_confirmation()
+        if let ArchiveConfirmation::Pending { uuid } = self.state.rules.archive_confirmation()
             && let Some(item) = catalog.find(uuid)
         {
             let colors = ui.info_bar_colors(InfoBarStyle::Critical);
@@ -2523,7 +2468,7 @@ impl AppShell {
             );
         }
 
-        if let Some(notice) = self.rules_screen.rules.category_mutation_notice() {
+        if let Some(notice) = self.state.rules.category_mutation_notice() {
             let message = match notice.error.code() {
                 LoadDataErrorCode::Protocol(ErrorKind::BadRequest) => {
                     Msg::RulesCategoriesMutationFailedInvalid
@@ -2588,9 +2533,9 @@ impl AppShell {
     ) -> impl IntoElement {
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let busy = self.rules_screen.rules.category_mutating() == MutationActivity::Busy;
+        let busy = self.state.rules.category_mutating() == MutationActivity::Busy;
         let is_editing = matches!(
-            self.rules_screen.rules.category_editor().map(|draft| &draft.mode),
+            self.state.rules.category_editor().map(|draft| &draft.mode),
             Some(CategoryEditorMode::Edit { uuid, .. }) if uuid == &item.uuid
         );
         let clamped_depth = item.depth.min(MAX_INDENT_DEPTH);
@@ -2599,11 +2544,11 @@ impl AppShell {
         #[cfg(not(feature = "preview"))]
         let (preview_hover, preview_selected) = (false, false);
         #[cfg(feature = "preview")]
-        let preview_hover = self.preview.is_some()
+        let preview_hover = self.preview
             && item.origin == CategoryOrigin::Builtin(crate::model::BuiltinCategory::Learning);
         #[cfg(feature = "preview")]
-        let preview_selected = self.preview.is_some()
-            && self.rules_screen.rules.category_editor().is_none()
+        let preview_selected = self.preview
+            && self.state.rules.category_editor().is_none()
             && item.display_name == CategoryName::Custom("Research".into());
 
         let edit_btn = if busy {
@@ -2632,7 +2577,7 @@ impl AppShell {
                 ButtonContent::Icon(IconName::Ellipsis),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.rules_screen.rules_menu = Some(RulesMenu::Category {
+                this.state.rules_menu = Some(RulesMenu::Category {
                     uuid: menu_uuid.clone(),
                     position: window.mouse_position(),
                 });
@@ -2682,7 +2627,7 @@ impl AppShell {
             .map(|candidate| candidate.uuid.clone())
             .collect();
         let gap_after = self
-            .rules_screen
+            .state
             .category_drag_gap
             .as_ref()
             .filter(|_| cx.has_active_drag())
@@ -2708,26 +2653,26 @@ impl AppShell {
                     let after = event.event.position.y > event.bounds.center().y;
                     let drag = event.drag(cx);
                     let gap = this
-                        .rules_screen
+                        .state
                         .rules
                         .categories()
                         .and_then(|catalog| catalog.drop_request(&drag.uuid, &target_uuid, after))
                         .map(|_| (target_uuid.clone(), after));
-                    if this.rules_screen.category_drag_gap != gap {
-                        this.rules_screen.category_drag_gap = gap;
+                    if this.state.category_drag_gap != gap {
+                        this.state.category_drag_gap = gap;
                         cx.notify();
                     }
                 },
             ))
             .on_drop(cx.listener(move |this, drag: &DraggedCategory, _, cx| {
                 if let Some((_, after)) = this
-                    .rules_screen
+                    .state
                     .category_drag_gap
                     .take()
                     .filter(|(uuid, _)| uuid == &drop_uuid)
                 {
                     let effect = this
-                        .rules_screen
+                        .state
                         .rules
                         .drop_category(&drag.uuid, &drop_uuid, after);
                     this.run_rules_effect(effect, cx);
@@ -2769,7 +2714,7 @@ impl AppShell {
                     .on_mouse_down(
                         gpui_kit::MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
-                            this.rules_screen.category_drag_gap = None;
+                            this.state.category_drag_gap = None;
                             cx.notify();
                         }),
                     )
@@ -2838,16 +2783,10 @@ impl AppShell {
 
     fn render_archived_section(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
         let space = &ui.metrics.space;
-        let visible = self.rules_screen.rules.archived_visibility() == ArchivedVisibility::Visible;
+        let visible = self.state.rules.archived_visibility() == ArchivedVisibility::Visible;
         let heading = self.formatter.text_with(
             Msg::RulesArchivedHeading,
-            &[Arg::Count.with(
-                &self
-                    .rules_screen
-                    .rules
-                    .archived_category_count()
-                    .to_string(),
-            )],
+            &[Arg::Count.with(&self.state.rules.archived_category_count().to_string())],
         );
         ui.card()
             .flex()
@@ -2889,7 +2828,7 @@ impl AppShell {
             )
             .when(visible, |card| {
                 card.children(
-                    self.rules_screen
+                    self.state
                         .rules
                         .visible_archived_categories()
                         .into_iter()
@@ -2912,7 +2851,7 @@ impl AppShell {
             IconName::Undo,
             self.formatter.text(Msg::RulesCategoriesActionRestore),
         );
-        let restore = if self.rules_screen.rules.category_mutating() == MutationActivity::Busy {
+        let restore = if self.state.rules.category_mutating() == MutationActivity::Busy {
             ui.disabled_button(("category-restore", index), Density::Compact, content)
         } else {
             let uuid = item.uuid.clone();
@@ -2955,7 +2894,7 @@ impl AppShell {
     ) -> gpui_kit::Stateful<Div> {
         let space = &ui.metrics.space;
         let palette = ui.palette;
-        let busy = self.rules_screen.rules.category_mutating() == MutationActivity::Busy;
+        let busy = self.state.rules.category_mutating() == MutationActivity::Busy;
         let (title_msg, submit_msg, origin_badge, is_builtin) = match &draft.mode {
             CategoryEditorMode::Create { .. } => (
                 Msg::RulesCategoriesEditorCreateTitle,
@@ -2997,7 +2936,7 @@ impl AppShell {
             }
         });
 
-        let name_control = match (&self.rules_screen.category_name_input, busy) {
+        let name_control = match (&self.state.category_name_input, busy) {
             (Some(input_state), false) => ui
                 .input(
                     "category-name-chrome",
@@ -3005,11 +2944,11 @@ impl AppShell {
                         active: {
                             #[cfg(feature = "preview")]
                             {
-                                self.preview.is_some() || self.rules_screen.category_name_focused
+                                self.preview || self.state.category_name_focused
                             }
                             #[cfg(not(feature = "preview"))]
                             {
-                                self.rules_screen.category_name_focused
+                                self.state.category_name_focused
                             }
                         },
                         ..Default::default()
@@ -3070,7 +3009,7 @@ impl AppShell {
                     .enumerate()
                     .map(|(index, color)| {
                         let selected = draft.color == color;
-                        let used = self.rules_screen.rules.categories().is_some_and(|catalog| catalog.items.iter().any(|item| item.color == color && !matches!(&draft.mode, CategoryEditorMode::Edit { uuid, .. } if uuid == &item.uuid)));
+                        let used = self.state.rules.categories().is_some_and(|catalog| catalog.items.iter().any(|item| item.color == color && !matches!(&draft.mode, CategoryEditorMode::Edit { uuid, .. } if uuid == &item.uuid)));
                         let swatch = ui
                             .category_mark(
                                 div()
@@ -3127,7 +3066,7 @@ impl AppShell {
             draft.tendency,
             |tendency| {
                 cx.listener(move |this, _, _, cx| {
-                    if this.rules_screen.rules.category_mutating() == MutationActivity::Idle {
+                    if this.state.rules.category_mutating() == MutationActivity::Idle {
                         this.set_category_editor_tendency(tendency, cx);
                     }
                 })
@@ -3346,4 +3285,30 @@ const fn rule_kind_msg(kind: RuleKind) -> Msg {
         RuleKind::Privacy => Msg::RulesKindPrivacy,
         RuleKind::PolicyCheck => Msg::PolicyRuleKind,
     }
+}
+
+pub(super) fn render_truncated_notice(
+    formatter: crate::format::Formatter,
+    ui: &Widgets<'_>,
+    msg: Msg,
+    count: usize,
+) -> Div {
+    let space = &ui.metrics.space;
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(space.xs)
+        .px(space.s)
+        .py(space.xs)
+        .rounded(ui.metrics.radius.control)
+        .bg(ui.palette.fill_subtle_hover)
+        .ramp(ui, Ramp::Caption)
+        .text_color(ui.palette.text_secondary)
+        .child(ui.icon(
+            IconName::TriangleAlert,
+            Density::Compact,
+            ui.palette.status_caution,
+        ))
+        .child(formatter.text_with(msg, &[Arg::Count.with(&count.to_string())]))
 }

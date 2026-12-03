@@ -1,289 +1,120 @@
-//! State owned by the Rules page, including its input entities and pending tasks.
-
-use std::collections::BTreeSet;
+//! Rules page entity, with its own focus, inputs, tasks and rendering.
 
 use gpui_kit::{
-    Entity, Hsla, Task,
-    base::input::{GutterDecorationCollection, RangeDecorationCollection},
-    component::input::{EditorState, InputState},
+    Context, FocusHandle, IntoElement, ParentElement as _, Render, ScrollHandle, Styled as _,
+    Window, component::ThemeMode, div,
 };
-use quartz_protocol::{
-    Uuid,
-    query::UnclassifiedGroupBy,
-    rules::{RuleDiagnostic, RuleKind},
-    topic::LocalDate,
+use quartz_protocol::topic::LocalDate;
+
+use super::{AppShell, Page, rules_host::RulesEvent, rules_state::RulesState};
+use crate::{
+    app::{tokens::Tokens, widgets::Widgets},
+    format::Formatter,
+    layout::{ChartArrangement, PanelPlacement},
+    link::Link,
+    model::{MutationActivity, RulesKeyAction},
+    text_scale::TextScale,
 };
 
-use super::{Page, rules::RulesMenu, synced_input::SyncedInput};
-use crate::model::{
-    ClassificationRulePrefill, FlatTreeRow, LeaveDecision, LeaveTarget, MutationActivity,
-    RuleEditor, RuleEditorEffect, RuleImport, RuleTree, RulesEffect, RulesKeyAction, RulesPage,
-    RulesTab, TreeDirection, UnclassifiedEffect, UnclassifiedQueue,
-};
-
-/// Rules page state stored directly in the application shell.
 #[derive(Debug)]
-pub(super) struct RulesScreen {
-    pub(super) rules_compact_detail: bool,
-    pub(super) rules_collapsed: BTreeSet<String>,
-    pub(super) rules_menu: Option<RulesMenu>,
-    pub(super) category_drag_gap: Option<(Uuid, bool)>,
-    pub(super) rules: RulesPage,
-    pub(super) category_name_input: Option<Entity<InputState>>,
-    pub(super) category_name_focused: bool,
-    pub(super) rule_editor: RuleEditor,
-    pub(super) rule_editor_key_input: SyncedInput<Option<Entity<InputState>>>,
-    pub(super) rule_editor_text_input: SyncedInput<Option<Entity<EditorState>>>,
-    pub(super) rule_editor_diagnostics: Vec<RuleDiagnostic>,
-    pub(super) rule_editor_diagnostic_palette: Option<(Hsla, Hsla)>,
-    pub(super) rule_editor_gutter: Option<GutterDecorationCollection>,
-    pub(super) rule_editor_error_background: Option<RangeDecorationCollection>,
-    pub(super) rule_editor_validate_task: Option<Task<()>>,
-    pub(super) rule_import: RuleImport,
-    pub(super) rule_import_text_input: SyncedInput<Option<Entity<EditorState>>>,
-    pub(super) rule_import_validate_task: Option<Task<()>>,
-    pub(super) unclassified: UnclassifiedQueue,
-    pub(super) unclassified_search_input: SyncedInput<Option<Entity<InputState>>>,
-    pub(super) unclassified_query_task: Option<Task<()>>,
-    pub(super) pending_leave_page: Option<Page>,
+pub(super) struct RulesContext {
+    pub(super) formatter: Formatter,
+    pub(super) tokens: std::rc::Rc<Tokens>,
+    pub(super) text_scale: TextScale,
+    pub(super) today: LocalDate,
+    pub(super) mode: ThemeMode,
+}
+
+#[derive(Debug)]
+pub(crate) struct RulesScreen {
+    pub(super) state: RulesState,
+    pub(super) icon_host: gpui_kit::WeakEntity<AppShell>,
+    pub(super) formatter: Formatter,
+    pub(super) tokens: std::rc::Rc<Tokens>,
+    pub(super) text_scale: TextScale,
+    pub(super) today: LocalDate,
+    pub(super) mode: ThemeMode,
+    pub(super) active: bool,
+    pub(super) arrangement: ChartArrangement,
+    pub(super) placement: PanelPlacement,
+    pub(super) link: Option<Link>,
+    pub(super) focus: FocusHandle,
+    pub(super) panel_focus: FocusHandle,
+    pub(super) preview_scroll: Option<ScrollHandle>,
+    #[cfg(feature = "preview")]
+    pub(super) preview: bool,
+    #[cfg(feature = "preview")]
+    pub(super) preview_conflict: bool,
 }
 
 impl RulesScreen {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(
+        context: RulesContext,
+        icon_host: gpui_kit::WeakEntity<AppShell>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
-            rules_compact_detail: false,
-            rules_collapsed: Default::default(),
-            rules_menu: None,
-            category_drag_gap: None,
-            rules: RulesPage::new(),
-            category_name_input: None,
-            category_name_focused: false,
-            rule_editor: RuleEditor::new(),
-            rule_editor_key_input: Default::default(),
-            rule_editor_text_input: Default::default(),
-            rule_editor_diagnostics: Vec::new(),
-            rule_editor_diagnostic_palette: None,
-            rule_editor_gutter: None,
-            rule_editor_error_background: None,
-            rule_editor_validate_task: None,
-            rule_import: RuleImport::new(),
-            rule_import_text_input: Default::default(),
-            rule_import_validate_task: None,
-            unclassified: UnclassifiedQueue::new(),
-            unclassified_search_input: Default::default(),
-            unclassified_query_task: None,
-            pending_leave_page: None,
+            state: RulesState::new(),
+            icon_host,
+            formatter: context.formatter,
+            tokens: context.tokens,
+            text_scale: context.text_scale,
+            today: context.today,
+            mode: context.mode,
+            active: false,
+            arrangement: ChartArrangement::Stacked,
+            placement: PanelPlacement::Closed,
+            link: None,
+            focus: cx.focus_handle(),
+            panel_focus: cx.focus_handle(),
+            preview_scroll: None,
+            #[cfg(feature = "preview")]
+            preview: false,
+            #[cfg(feature = "preview")]
+            preview_conflict: false,
         }
     }
 
-    pub(super) fn open_edit_rule_set(
-        &mut self,
-        key: String,
-        kind: RuleKind,
-        base_version: u32,
-    ) -> RuleEditorEffect {
-        self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
-        self.pending_leave_page = None;
-        let effect = self.rule_editor.open_edit(key, kind, base_version);
-        self.rule_editor_text_input.mark_dirty();
-        effect
+    pub(super) fn request_leave_page(&mut self, page: Page, cx: &mut Context<Self>) -> bool {
+        let can_leave = self.state.request_leave_page(page);
+        cx.notify();
+        can_leave
     }
 
-    pub(super) fn open_override_child_rule_set(
-        &mut self,
-        parent: String,
-        kind: RuleKind,
-        rule_id: String,
-        target: String,
-    ) -> RuleEditorEffect {
-        self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
-        self.pending_leave_page = None;
-        let effect =
-            self.rule_editor
-                .open_override_child(parent, kind, &rule_id, target, self.rules.tree());
-        self.rule_editor_key_input.mark_dirty();
-        self.rule_editor_text_input.mark_dirty();
-        effect
+    pub(super) fn cancel_category_editor(&mut self, cx: &mut Context<Self>) {
+        let effect = self.state.rules.handle_key(RulesKeyAction::Cancel);
+        self.run_rules_effect(effect, cx);
+        self.category_editor_finished(cx);
+        cx.notify();
     }
 
-    pub(super) fn open_prefilled_classification_rule_set(
-        &mut self,
-        prefill: ClassificationRulePrefill,
-    ) -> RuleEditorEffect {
-        self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
-        self.pending_leave_page = None;
-        self.rules.set_active_tab(RulesTab::RuleSets);
-        let effect = self
-            .rule_editor
-            .open_prefilled_classification(prefill, self.rules.tree());
-        self.rule_editor_key_input.mark_dirty();
-        self.rule_editor_text_input.mark_dirty();
-        effect
-    }
-
-    pub(super) fn set_rule_editor_kind(&mut self, kind: RuleKind) -> RuleEditorEffect {
-        let before_text = self
-            .rule_editor
-            .session()
-            .map(|session| session.text().to_owned());
-        let effect = self.rule_editor.set_new_kind(kind, self.rules.tree());
-        let after_text = self
-            .rule_editor
-            .session()
-            .map(|session| session.text().to_owned());
-        if before_text != after_text {
-            self.rule_editor_text_input.mark_dirty();
+    pub(super) fn close_category_panel(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.state.rules.category_mutating() == MutationActivity::Busy {
+            return false;
         }
-        effect
+        self.state.rules.close_category_editor();
+        cx.notify();
+        true
     }
 
-    pub(super) fn set_rule_editor_parent(&mut self, parent: Option<String>) -> RuleEditorEffect {
-        let before_text = self
-            .rule_editor
-            .session()
-            .map(|session| session.text().to_owned());
-        let effect = self.rule_editor.set_new_parent(parent, self.rules.tree());
-        let after_text = self
-            .rule_editor
-            .session()
-            .map(|session| session.text().to_owned());
-        if before_text != after_text {
-            self.rule_editor_text_input.mark_dirty();
+    pub(super) fn category_editor_finished(&mut self, cx: &mut Context<Self>) {
+        if self.state.rules.category_editor().is_none() {
+            cx.emit(RulesEvent::CategoryPanel(false));
         }
-        effect
     }
+}
 
-    pub(super) fn open_new_rule_set(&mut self) {
-        self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
-        self.pending_leave_page = None;
-        let default_kind = self
-            .rules
-            .selected_node()
-            .map_or(RuleKind::Classification, |node| node.kind);
-        self.rule_editor.open_new(default_kind, self.rules.tree());
-        self.rule_editor_key_input.mark_dirty();
-        self.rule_editor_text_input.mark_dirty();
-    }
-
-    pub(super) fn open_privacy_rule(
-        &mut self,
-        condition: crate::model::rule_editor::PrefilledCondition,
-        comment: &str,
-    ) -> RuleEditorEffect {
-        self.close_rule_import_silently();
-        self.rule_editor_validate_task = None;
-        self.pending_leave_page = None;
-        self.rules.set_active_tab(RulesTab::RuleSets);
-        let effect = self
-            .rule_editor
-            .open_prefilled_privacy(condition, comment, self.rules.tree());
-        self.rule_editor_key_input.mark_dirty();
-        self.rule_editor_text_input.mark_dirty();
-        effect
-    }
-
-    pub(super) fn cancel_leave_rule_editor(&mut self) {
-        self.pending_leave_page = None;
-        self.rule_editor.cancel_leave();
-    }
-
-    pub(super) fn confirm_leave_rule_editor(&mut self) -> Option<LeaveTarget> {
-        let target = self.rule_editor.confirm_leave()?;
-        self.rule_editor_validate_task = None;
-        Some(target)
-    }
-
-    pub(super) fn request_leave_rule_editor(&mut self, target: LeaveTarget) -> LeaveDecision {
-        let decision = self.rule_editor.request_leave(target);
-        if matches!(decision, LeaveDecision::Proceed(_)) {
-            self.rule_editor_validate_task = None;
-            self.pending_leave_page = None;
-        }
-        decision
-    }
-
-    pub(super) fn open_rule_import_now(&mut self) {
-        self.rule_import_validate_task = None;
-        self.pending_leave_page = None;
-        self.rule_import.open();
-        self.rule_import_text_input.mark_dirty();
-    }
-
-    pub(super) fn close_rule_import_silently(&mut self) {
-        if self
-            .rule_import
-            .session()
-            .is_some_and(|session| session.importing == MutationActivity::Busy)
-        {
-            return;
-        }
-        self.rule_import_validate_task = None;
-        self.rule_import.close();
-    }
-
-    pub(super) fn open_unclassified_tab(&mut self, today: LocalDate) -> UnclassifiedEffect {
-        self.unclassified_query_task = None;
-        self.unclassified_search_input.mark_dirty();
-        self.unclassified.open(today)
-    }
-
-    pub(super) fn reload_unclassified(&mut self, today: LocalDate) -> UnclassifiedEffect {
-        self.unclassified_query_task = None;
-        self.unclassified.reload(today)
-    }
-
-    pub(super) fn set_unclassified_group_by(
-        &mut self,
-        group_by: UnclassifiedGroupBy,
-        today: LocalDate,
-    ) -> UnclassifiedEffect {
-        self.unclassified_query_task = None;
-        self.unclassified.set_group_by(group_by, today)
-    }
-
-    pub(super) fn visible_rule_rows<'a>(&self, tree: &'a RuleTree) -> Vec<FlatTreeRow<'a>> {
-        let mut hidden_depth = None;
-        tree.flatten()
-            .into_iter()
-            .filter(|row| {
-                if hidden_depth.is_some_and(|depth| row.depth > depth) {
-                    return false;
-                }
-                hidden_depth = self
-                    .rules_collapsed
-                    .contains(&row.node.key)
-                    .then_some(row.depth);
-                true
-            })
-            .collect()
-    }
-
-    pub(super) fn handle_rules_tree_key(&mut self, action: RulesKeyAction) -> RulesEffect {
-        if matches!(action, RulesKeyAction::Open) {
-            self.rules_compact_detail = true;
-        }
-        if let RulesKeyAction::Move(direction) = action {
-            let key = self.rules.tree().and_then(|tree| {
-                let rows = self.visible_rule_rows(tree);
-                let current = rows
-                    .iter()
-                    .position(|row| Some(row.node.key.as_str()) == self.rules.selected_key());
-                let index = match (current, direction) {
-                    (None, _) => 0,
-                    (Some(index), TreeDirection::Up) => index.saturating_sub(1),
-                    (Some(index), TreeDirection::Down) => {
-                        index.saturating_add(1).min(rows.len().saturating_sub(1))
-                    }
-                };
-                rows.get(index).map(|row| row.node.key.clone())
-            });
-            key.map_or(RulesEffect::None, |key| self.rules.select(key))
-        } else {
-            self.rules.handle_key(action)
-        }
+impl Render for RulesScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_rule_editor_inputs_if_needed(window, cx);
+        self.sync_rule_import_input_if_needed(window, cx);
+        self.sync_unclassified_search_input_if_needed(window, cx);
+        let tokens = self.tokens.clone();
+        let ui = Widgets::new(&tokens, self.mode, self.text_scale);
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(self.render_rules(&ui, cx))
     }
 }

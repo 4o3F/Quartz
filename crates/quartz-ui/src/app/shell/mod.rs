@@ -19,7 +19,9 @@ mod ranking;
 mod rule_editor;
 mod rule_import;
 mod rules;
+mod rules_host;
 mod rules_screen;
+mod rules_state;
 mod selfreg;
 mod selfreg_screen;
 mod settings;
@@ -44,7 +46,6 @@ use gpui_kit::{StatefulInteractiveElement as _, prelude::FluentBuilder as _};
 
 use std::{fmt, rc::Rc};
 
-use rules_screen::RulesScreen;
 use selfreg_screen::SelfRegScreen;
 use settings_screen::SettingsScreen;
 use today_screen::TodayScreen;
@@ -323,8 +324,7 @@ pub(crate) struct AppShell<
     panel_focus: Focus,
     /// Focus of the main area, where it returns when the panel closes.
     root_focus: Focus,
-    rules_screen: RulesScreen,
-    rules_focus: Focus,
+    rules_layers: Option<rules_host::RulesLayers>,
     week_screen: Week,
     selfreg_screen: SelfRegScreen,
 }
@@ -382,6 +382,16 @@ impl AppShell {
             },
             cx,
         );
+        let rules_layers = Self::new_rules(
+            rules_screen::RulesContext {
+                formatter: init.formatter,
+                tokens: init.tokens.clone(),
+                text_scale: init.text_scale.current(),
+                today: today_screen.day.date(),
+                mode: cx.theme().mode,
+            },
+            cx,
+        );
         Self {
             app_icons: Default::default(),
             live: None,
@@ -405,8 +415,7 @@ impl AppShell {
             placement: PanelPlacement::Closed,
             panel_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
-            rules_screen: RulesScreen::new(),
-            rules_focus: cx.focus_handle(),
+            rules_layers: Some(rules_layers),
             week_screen,
             selfreg_screen: SelfRegScreen::new(),
         }
@@ -488,38 +497,22 @@ impl AppShell {
             return;
         }
         if self.page != page {
-            if self.page == Page::Rules && self.rules_screen.rule_editor.is_open() {
-                match self
-                    .rules_screen
-                    .rule_editor
-                    .request_leave(crate::model::LeaveTarget::LeavePage)
-                {
-                    crate::model::LeaveDecision::Proceed(_) => {
-                        self.rules_screen.rule_editor_validate_task = None;
-                        self.rules_screen.pending_leave_page = None;
-                    }
-                    crate::model::LeaveDecision::NeedsConfirm => {
-                        self.rules_screen.pending_leave_page = Some(page);
-                        cx.notify();
-                        return;
-                    }
-                    crate::model::LeaveDecision::Busy => {
-                        return;
-                    }
-                }
-            }
-            if self.page == Page::Rules && self.rules_screen.rule_import.is_open() {
-                if self
-                    .rules_screen
-                    .rule_import
-                    .session()
-                    .is_some_and(|session| {
-                        session.importing == crate::model::MutationActivity::Busy
-                    })
+            if self.page == Page::Rules {
+                if !self
+                    .rules_page()
+                    .update(cx, |rules, cx| rules.request_leave_page(page, cx))
                 {
                     return;
                 }
-                self.rules_screen.close_rule_import_silently();
+                let category_panel_open =
+                    self.side_panel == Some(side_panel::SidePanel::CategoryEditor);
+                self.rules_page().update(cx, |rules, cx| {
+                    if category_panel_open {
+                        rules.state.rules.close_category_editor();
+                    }
+                    rules.active = false;
+                    cx.notify();
+                });
             }
             if self.page == Page::Settings {
                 self.close_settings_source(cx);
@@ -589,9 +582,6 @@ fn open_details(day: &Day, subject: DetailsSubject) -> Option<OpenDetails> {
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.bind_icon_view(cx);
-        self.sync_rule_editor_inputs_if_needed(window, cx);
-        self.sync_rule_import_input_if_needed(window, cx);
-        self.sync_unclassified_search_input_if_needed(window, cx);
         self.sync_annotation_inputs_if_needed(window, cx);
         self.sync_selection_inputs(window, cx);
         self.sync_adjudication(window, cx);
@@ -644,10 +634,11 @@ impl Render for AppShell {
         };
         self.sync_settings_context(layout, frame.arrangement, cx);
         self.sync_week_context(cx);
+        self.sync_rules_context(layout, frame.arrangement, cx);
         let page = match self.page {
             Page::Today => self.render_today(&ui, &frame, cx).into_any_element(),
             Page::Week => self.week_screen.clone().into_any_element(),
-            Page::Rules => self.render_rules(&ui, &frame, cx).into_any_element(),
+            Page::Rules => self.rules_page().clone().into_any_element(),
             Page::SelfReg => self.render_selfreg(&ui, &frame, cx).into_any_element(),
             Page::Settings => self.settings_screen.clone().into_any_element(),
         };
@@ -669,12 +660,10 @@ impl Render for AppShell {
             .flatten();
         use side_panel::SidePanel;
         let panel = match self.side_panel {
-            Some(SidePanel::CategoryEditor) => {
-                self.rules_screen.rules.category_editor().map(|draft| {
-                    self.render_category_editor_pane(&ui, draft, layout.panel, cx)
-                        .into_any_element()
-                })
-            }
+            Some(SidePanel::CategoryEditor) => self
+                .rules_layers
+                .as_ref()
+                .map(|layers| layers.panel.clone().into_any_element()),
             Some(SidePanel::SelfregForm) => {
                 self.selfreg_screen
                     .selfreg_view
@@ -802,7 +791,10 @@ impl Render for AppShell {
                     return;
                 }
                 if this.page == Page::Rules
-                    && this.handle_rules_key(event, window, cx) == rules::KeyHandled::Handled
+                    && this
+                        .rules_page()
+                        .update(cx, |page, cx| page.handle_rules_key(event, window, cx))
+                        == rules::KeyHandled::Handled
                 {
                     cx.stop_propagation();
                 }
@@ -849,7 +841,11 @@ impl Render for AppShell {
             .children(tooltip.map(deferred))
             .children(segment_menu.map(deferred))
             .children(self.render_today_menu(&ui, cx).map(deferred))
-            .children(self.render_rules_menu(&ui, cx).map(deferred))
+            .children(
+                self.rules_layers
+                    .as_ref()
+                    .map(|layers| deferred(layers.menus.clone())),
+            )
             .children(self.render_delete_related_dialog(&ui, cx).map(deferred))
             .children(
                 self.settings_layers

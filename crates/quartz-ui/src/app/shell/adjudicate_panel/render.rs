@@ -176,7 +176,9 @@ impl AppShell {
                                 .category
                                 .as_ref()
                                 .map(|id| {
-                                    self.rules_screen
+                                    self.rules_page()
+                                        .read(cx)
+                                        .state
                                         .rules
                                         .categories()
                                         .and_then(|catalog| catalog.find(id))
@@ -210,7 +212,9 @@ impl AppShell {
                                 .category
                                 .as_ref()
                                 .and_then(|uuid| {
-                                    self.rules_screen
+                                    self.rules_page()
+                                        .read(cx)
+                                        .state
                                         .rules
                                         .categories()
                                         .and_then(|catalog| catalog.find(uuid))

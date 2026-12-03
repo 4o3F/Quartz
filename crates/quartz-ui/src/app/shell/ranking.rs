@@ -174,7 +174,14 @@ impl AppShell {
             },
         );
         let truncated_notice = (self.today_screen.day.ranking_truncated() && !rows.is_empty())
-            .then(|| self.render_truncated_notice(ui, Msg::RankingTruncated, rows.len()));
+            .then(|| {
+                super::rules::render_truncated_notice(
+                    self.formatter,
+                    ui,
+                    Msg::RankingTruncated,
+                    rows.len(),
+                )
+            });
         let content = if self.today_screen.ranking == RankingKind::Documents && rows.is_empty() {
             self.render_empty_documents(ui, cx)
         } else {

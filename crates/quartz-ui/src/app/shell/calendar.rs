@@ -133,6 +133,12 @@ impl CalendarMonth {
     }
 }
 impl AppShell {
+    pub(super) fn current_logical_today(&self) -> jiff::civil::Date {
+        self.day_snapshot()
+            .map(|snapshot| snapshot.logical_date)
+            .unwrap_or_else(|| self.today_screen.day.date())
+    }
+
     /// Uses the core locale for both the calendar and the Week page.
     pub(super) fn effective_first_weekday(&self) -> Option<Weekday> {
         self.day_snapshot()

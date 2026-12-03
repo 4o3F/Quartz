@@ -404,9 +404,11 @@ impl AppShell {
             page.settings_calendar = None;
             cx.notify();
         });
-        self.rules_screen.rule_editor_validate_task = None;
-        self.rules_screen.rule_import_validate_task = None;
-        self.rules_screen.unclassified_query_task = None;
+        self.rules_page().update(cx, |page, _| {
+            page.state.rule_editor_validate_task = None;
+            page.state.rule_import_validate_task = None;
+            page.state.unclassified_query_task = None;
+        });
         self.today_screen.calendar = None;
         self.today_screen.hover = None;
         self.today_screen.pan = None;

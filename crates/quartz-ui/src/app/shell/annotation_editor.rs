@@ -266,8 +266,7 @@ impl AppShell {
     /// Ensures the shared `CategoryCatalog` is loaded so annotation rows and picker resolve
     /// active categories without duplicating catalog state.
     pub(super) fn ensure_categories_loaded_for_annotations(&mut self, cx: &mut Context<Self>) {
-        let effect = self.rules_screen.rules.ensure_categories_loaded();
-        self.run_rules_effect(effect, cx);
+        self.ensure_rules_categories(cx);
     }
 
     /// Updates the annotations model when the live day loads or changes dates.
@@ -325,10 +324,11 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.today_screen.ensure_annotation_day_context();
+        let rules = self.rules_page().clone();
         let effect = self.today_screen.annotation_editor.quick_classify(
             range,
             category,
-            self.rules_screen.rules.categories(),
+            rules.read(cx).state.rules.categories(),
             generate_annotation_id,
         );
         self.run_annotation_editor_effect(effect, cx);
@@ -355,9 +355,10 @@ impl AppShell {
         if !self.open_side_panel(super::side_panel::SidePanel::Annotation, cx) {
             return;
         }
+        let rules = self.rules_page().clone();
         self.today_screen
             .annotation_editor
-            .open_edit(&uuid, self.rules_screen.rules.categories());
+            .open_edit(&uuid, rules.read(cx).state.rules.categories());
         self.today_screen.annotation_inputs.mark_dirty();
         self.ensure_categories_loaded_for_annotations(cx);
         cx.notify();
@@ -796,7 +797,7 @@ impl AppShell {
                 );
         }
 
-        let catalog = self.rules_screen.rules.categories();
+        let catalog = self.rules_page().read(cx).state.rules.categories();
         div()
             .flex()
             .flex_col()
@@ -1405,7 +1406,8 @@ impl AppShell {
         let space = &ui.metrics.space;
         let palette = ui.palette;
 
-        let (archived_note, tray) = match self.rules_screen.rules.categories_state() {
+        let (archived_note, tray) = match self.rules_page().read(cx).state.rules.categories_state()
+        {
             LoadState::Loading => (
                 None,
                 div()
@@ -1446,8 +1448,7 @@ impl AppShell {
                             ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            let effect = this.rules_screen.rules.reload_categories();
-                            this.run_rules_effect(effect, cx);
+                            this.reload_rules_categories(cx);
                             cx.notify();
                         })),
                     ),
