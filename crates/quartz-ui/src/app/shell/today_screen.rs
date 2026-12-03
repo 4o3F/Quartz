@@ -250,7 +250,9 @@ impl TodayScreen {
     pub(super) fn ensure_annotation_day_context(&mut self) {
         if self.annotation_editor.day_context().is_none() {
             let context = self.day.live_time_context();
-            let _ = self.annotation_editor.set_day_context(context);
+            let _ = self
+                .annotation_editor
+                .set_day_context(context, crate::model::PageVisibility::Hidden);
         }
     }
 

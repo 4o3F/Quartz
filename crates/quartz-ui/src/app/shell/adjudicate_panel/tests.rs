@@ -272,7 +272,11 @@ fn feedback_is_shown_once_and_narrow_panel_uses_existing_overlay_rules() {
         Some(Msg::AdjudicateExpired)
     );
     shell.selfreg_screen.adjudication.panel = Panel::Ready(Box::new(ready()));
-    assert!(shell.selfreg_screen.adjudication_open());
+    assert!(shell.replace_side_panel(Some(super::super::side_panel::SidePanel::Adjudication)));
+    assert_eq!(
+        shell.side_panel,
+        Some(super::super::side_panel::SidePanel::Adjudication)
+    );
     let sizes = shell.tokens.metrics().shell_sizes();
     use crate::layout::{NavLayout, PanelPlacement, PanelState, ShellLayout};
     assert_eq!(
@@ -283,8 +287,8 @@ fn feedback_is_shown_once_and_narrow_panel_uses_existing_overlay_rules() {
         ShellLayout::resolve(640., NavLayout::Rail, PanelState::Open, &sizes).panel,
         PanelPlacement::Overlay
     );
-    shell.selfreg_screen.close_review_state();
-    assert!(!shell.selfreg_screen.adjudication_open());
+    assert!(shell.replace_side_panel(None));
+    assert_eq!(shell.side_panel, None);
 }
 #[test]
 fn local_target_uses_numeric_event_and_exact_chain() {

@@ -158,7 +158,7 @@ impl AppShell {
         if self.selfreg_screen.selfreg_view.busy {
             return;
         }
-        self.selfreg_screen.close_policy_panel();
+        self.close_policy_panel();
         self.selfreg_screen.selfreg_view.group_name.clear();
         self.selfreg_screen.selfreg_view.group_members.clear();
         self.selfreg_screen.selfreg_view.group_tolerance = 0;
@@ -267,7 +267,7 @@ impl AppShell {
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.selfreg_screen.selfreg_view.busy {
-                    this.selfreg_screen.close_policy_panel();
+                    this.close_policy_panel();
                     cx.notify();
                 }
             })),

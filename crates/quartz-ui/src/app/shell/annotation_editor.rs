@@ -214,19 +214,27 @@ impl AppShell {
 
     /// Toggles or opens the Today saved-annotations side panel from Today's date bar.
     pub(super) fn toggle_annotations_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.today_screen.annotation_editor.is_panel_open()
-            && self.today_screen.annotation_editor.active_tab() == TodayPanelTab::Annotations
+        if self.side_panel == Some(super::side_panel::SidePanel::Annotation)
             && self.today_screen.annotation_editor.draft().is_none()
         {
-            self.today_screen.annotation_editor.close_panel();
+            if self.today_screen.annotation_editor.mutating()
+                == crate::model::MutationActivity::Busy
+            {
+                return;
+            }
+            self.today_screen.annotation_editor.close_draft();
+            self.show_details_tab();
             if self.today_screen.details.is_none() {
                 window.focus(&self.root_focus, cx);
             }
             cx.notify();
             return;
         }
+        if !self.open_side_panel(super::side_panel::SidePanel::Annotation, cx) {
+            return;
+        }
         self.today_screen.ensure_annotation_day_context();
-        let effect = self.today_screen.annotation_editor.open_panel();
+        let effect = self.today_screen.annotation_editor.load_if_needed();
         self.run_annotation_editor_effect(effect, cx);
         self.ensure_categories_loaded_for_annotations(cx);
         self.today_screen.hover = None;
@@ -237,8 +245,18 @@ impl AppShell {
     /// Switches between Details and Annotations inside Today's right-hand side panel.
     pub(super) fn switch_today_panel_tab(&mut self, tab: TodayPanelTab, cx: &mut Context<Self>) {
         self.today_screen.ensure_annotation_day_context();
-        let effect = self.today_screen.annotation_editor.select_tab(tab);
-        self.run_annotation_editor_effect(effect, cx);
+        match tab {
+            TodayPanelTab::Details => {
+                self.show_details_tab();
+            }
+            TodayPanelTab::Annotations => {
+                if !self.open_side_panel(super::side_panel::SidePanel::Annotation, cx) {
+                    return;
+                }
+                let effect = self.today_screen.annotation_editor.load_if_needed();
+                self.run_annotation_editor_effect(effect, cx);
+            }
+        }
         if tab == TodayPanelTab::Annotations {
             self.ensure_categories_loaded_for_annotations(cx);
         }
@@ -258,13 +276,19 @@ impl AppShell {
         context: Option<DayTimeContext>,
         cx: &mut Context<Self>,
     ) {
-        let effect = self.today_screen.annotation_editor.set_day_context(context);
+        let effect = self
+            .today_screen
+            .annotation_editor
+            .set_day_context(context, self.annotation_visibility());
         self.run_annotation_editor_effect(effect, cx);
     }
 
     /// Handles a `day` topic push for `date`, refreshing annotations if that day is shown.
     pub(super) fn on_annotations_day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {
-        let effect = self.today_screen.annotation_editor.on_day_changed(date);
+        let effect = self
+            .today_screen
+            .annotation_editor
+            .on_day_changed(date, self.annotation_visibility());
         self.run_annotation_editor_effect(effect, cx);
     }
 
@@ -277,6 +301,12 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.today_screen.annotation_editor.mutating() == crate::model::MutationActivity::Busy {
+            return;
+        }
+        if !self.open_side_panel(super::side_panel::SidePanel::Annotation, cx) {
+            return;
+        }
         self.today_screen
             .open_create_annotation_range(range, category);
         self.ensure_categories_loaded_for_annotations(cx);
@@ -306,6 +336,12 @@ impl AppShell {
     }
 
     fn open_create_annotation_default(&mut self, cx: &mut Context<Self>) {
+        if self.today_screen.annotation_editor.mutating() == crate::model::MutationActivity::Busy {
+            return;
+        }
+        if !self.open_side_panel(super::side_panel::SidePanel::Annotation, cx) {
+            return;
+        }
         self.today_screen.open_create_annotation_default();
         self.ensure_categories_loaded_for_annotations(cx);
         cx.notify();
@@ -316,6 +352,9 @@ impl AppShell {
         uuid: wire::annotations::AnnotationId,
         cx: &mut Context<Self>,
     ) {
+        if !self.open_side_panel(super::side_panel::SidePanel::Annotation, cx) {
+            return;
+        }
         self.today_screen
             .annotation_editor
             .open_edit(&uuid, self.rules_screen.rules.categories());
@@ -385,6 +424,7 @@ impl AppShell {
                     let _ = self.today_screen.annotation_editor.apply_write_finished(
                         date,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
+                        crate::model::PageVisibility::Hidden,
                     );
                     return;
                 };
@@ -392,10 +432,11 @@ impl AppShell {
                     let result = link.create_annotations(request).await.map(|_| ());
                     let _ = this.update(cx, |this, cx| {
                         let succeeded = result.is_ok();
-                        let next = this
-                            .today_screen
-                            .annotation_editor
-                            .apply_write_finished(date, result);
+                        let next = this.today_screen.annotation_editor.apply_write_finished(
+                            date,
+                            result,
+                            this.annotation_visibility(),
+                        );
                         this.run_annotation_editor_effect(next, cx);
                         if succeeded && this.today_screen.day.date() == date {
                             this.retry_day(cx);
@@ -410,6 +451,7 @@ impl AppShell {
                     let _ = self.today_screen.annotation_editor.apply_write_finished(
                         date,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
+                        crate::model::PageVisibility::Hidden,
                     );
                     return;
                 };
@@ -417,10 +459,11 @@ impl AppShell {
                     let result = link.update_annotations(request).await.map(|_| ());
                     let _ = this.update(cx, |this, cx| {
                         let succeeded = result.is_ok();
-                        let next = this
-                            .today_screen
-                            .annotation_editor
-                            .apply_write_finished(date, result);
+                        let next = this.today_screen.annotation_editor.apply_write_finished(
+                            date,
+                            result,
+                            this.annotation_visibility(),
+                        );
                         this.run_annotation_editor_effect(next, cx);
                         if succeeded && this.today_screen.day.date() == date {
                             this.retry_day(cx);
@@ -435,6 +478,7 @@ impl AppShell {
                     let _ = self.today_screen.annotation_editor.apply_write_finished(
                         date,
                         Err(LoadDataError::from(RequestCoreError::Disconnected)),
+                        crate::model::PageVisibility::Hidden,
                     );
                     return;
                 };
@@ -442,10 +486,11 @@ impl AppShell {
                     let result = link.delete_annotations(request).await.map(|_| ());
                     let _ = this.update(cx, |this, cx| {
                         let succeeded = result.is_ok();
-                        let next = this
-                            .today_screen
-                            .annotation_editor
-                            .apply_write_finished(date, result);
+                        let next = this.today_screen.annotation_editor.apply_write_finished(
+                            date,
+                            result,
+                            this.annotation_visibility(),
+                        );
                         this.run_annotation_editor_effect(next, cx);
                         if succeeded && this.today_screen.day.date() == date {
                             this.retry_day(cx);
@@ -473,7 +518,10 @@ impl AppShell {
         {
             return None;
         }
-        let selected = self.today_screen.annotation_editor.active_tab();
+        let selected = match self.side_panel {
+            Some(super::side_panel::SidePanel::Annotation) => TodayPanelTab::Annotations,
+            _ => TodayPanelTab::Details,
+        };
         Some(
             div()
                 .px(ui.metrics.space.l)
@@ -536,7 +584,7 @@ impl AppShell {
         .track_focus(&self.panel_focus)
         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
             if event.keystroke.key == "escape" {
-                this.handle_annotations_escape(window, cx);
+                this.handle_side_panel_escape(window, cx);
                 cx.stop_propagation();
             }
         }))
@@ -571,7 +619,7 @@ impl AppShell {
                 self.formatter.text(Msg::SelfregClose),
                 ControlState::Rest,
             )
-            .on_click(cx.listener(|this, _, window, cx| this.close_details(window, cx))),
+            .on_click(cx.listener(|this, _, window, cx| this.close_side_panel(window, cx))),
         )
     }
 
@@ -908,7 +956,7 @@ impl AppShell {
                 ButtonStyle::Subtle,
                 ControlState::Rest,
             )
-            .on_click(cx.listener(|this, _, window, cx| this.close_details(window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| this.close_side_panel(window, cx)))
         };
 
         ui.panel_head(

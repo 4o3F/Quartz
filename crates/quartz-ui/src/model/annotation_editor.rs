@@ -13,7 +13,7 @@ use snafu::Snafu;
 use crate::{
     link::{LoadDataError, LoadDataErrorCode, LocalFailureCode, UtcRange},
     model::{
-        CategoryColor, CategoryName,
+        CategoryColor, CategoryName, PageVisibility,
         rules::{
             CategoryArchiveState, CategoryCatalog, CategoryOrigin, LoadState, MutationActivity,
         },
@@ -726,14 +726,6 @@ pub(crate) enum TodayPanelTab {
     Annotations,
 }
 
-/// Whether the Today annotations panel itself keeps the right-hand side panel open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum PanelVisibility {
-    #[default]
-    Closed,
-    Open,
-}
-
 /// Side-effect returned by [`AnnotationEditor`] state transitions for `AppShell` to execute.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum AnnotationEditorEffect {
@@ -802,8 +794,6 @@ struct QuickClassifySession {
 /// View model for the Today saved-annotations list and create/edit/delete editor.
 #[derive(Debug)]
 pub(crate) struct AnnotationEditor {
-    visibility: PanelVisibility,
-    active_tab: TodayPanelTab,
     day_context: Option<DayTimeContext>,
     generation: AnnotationsGeneration,
     list_state: Option<LoadState<AnnotationList>>,
@@ -818,8 +808,6 @@ impl AnnotationEditor {
     #[must_use]
     pub(crate) fn new() -> Self {
         Self {
-            visibility: PanelVisibility::Closed,
-            active_tab: TodayPanelTab::Details,
             day_context: None,
             generation: AnnotationsGeneration::default(),
             list_state: None,
@@ -828,18 +816,6 @@ impl AnnotationEditor {
             quick_notice: None,
             quick_session: None,
         }
-    }
-
-    /// Whether the Today annotations panel is currently open.
-    #[must_use]
-    pub(crate) const fn is_panel_open(&self) -> bool {
-        matches!(self.visibility, PanelVisibility::Open)
-    }
-
-    /// Which tab of the Today side panel is active.
-    #[must_use]
-    pub(crate) const fn active_tab(&self) -> TodayPanelTab {
-        self.active_tab
     }
 
     /// Current logical-day time context, when a live day is loaded.
@@ -892,6 +868,7 @@ impl AnnotationEditor {
     pub(crate) fn set_day_context(
         &mut self,
         context: Option<DayTimeContext>,
+        visibility: PageVisibility,
     ) -> AnnotationEditorEffect {
         let Some(next) = context else {
             self.generation = self.generation.next();
@@ -920,8 +897,7 @@ impl AnnotationEditor {
             self.quick_notice = None;
             self.quick_session = None;
         }
-        if self.is_panel_open()
-            && self.active_tab == TodayPanelTab::Annotations
+        if visibility == PageVisibility::Visible
             && (date_changed
                 || bounds_changed
                 || matches!(
@@ -932,38 +908,6 @@ impl AnnotationEditor {
             return self.query_current_day();
         }
         AnnotationEditorEffect::None
-    }
-
-    /// Opens the Today side panel on the Annotations tab and loads the shown day's annotations
-    /// if needed.
-    #[must_use]
-    pub(crate) fn open_panel(&mut self) -> AnnotationEditorEffect {
-        self.visibility = PanelVisibility::Open;
-        self.active_tab = TodayPanelTab::Annotations;
-        self.load_if_needed()
-    }
-
-    /// Switches the Today side panel tab between Details and Annotations.
-    #[must_use]
-    pub(crate) fn select_tab(&mut self, tab: TodayPanelTab) -> AnnotationEditorEffect {
-        self.active_tab = tab;
-        match tab {
-            TodayPanelTab::Details => AnnotationEditorEffect::None,
-            TodayPanelTab::Annotations => {
-                self.visibility = PanelVisibility::Open;
-                self.load_if_needed()
-            }
-        }
-    }
-
-    /// Closes the Today annotations panel and clears any draft (ignored while a write is busy).
-    pub(crate) fn close_panel(&mut self) {
-        if self.mutating == MutationActivity::Busy {
-            return;
-        }
-        self.visibility = PanelVisibility::Closed;
-        self.active_tab = TodayPanelTab::Details;
-        self.draft = None;
     }
 
     /// Forces a fresh `query.annotations` load for the currently shown logical day.
@@ -978,6 +922,7 @@ impl AnnotationEditor {
     pub(crate) fn on_day_changed(
         &mut self,
         date: wire::topic::LocalDate,
+        visibility: PageVisibility,
     ) -> AnnotationEditorEffect {
         let Some(ctx) = &self.day_context else {
             return AnnotationEditorEffect::None;
@@ -985,7 +930,7 @@ impl AnnotationEditor {
         if ctx.date != date {
             return AnnotationEditorEffect::None;
         }
-        if self.is_panel_open() && self.active_tab == TodayPanelTab::Annotations {
+        if visibility == PageVisibility::Visible {
             self.query_current_day()
         } else {
             if self.list_state.is_some() {
@@ -1043,8 +988,6 @@ impl AnnotationEditor {
         if self.mutating == MutationActivity::Busy {
             return;
         }
-        self.visibility = PanelVisibility::Open;
-        self.active_tab = TodayPanelTab::Annotations;
         self.quick_notice = None;
         let kind = if category.is_some() {
             wire::annotations::AnnotationKind::CategoryOverride
@@ -1193,8 +1136,6 @@ impl AnnotationEditor {
         else {
             return;
         };
-        self.visibility = PanelVisibility::Open;
-        self.active_tab = TodayPanelTab::Annotations;
         let (start_boundary, end_boundary, start_input, end_input, start_fold, end_fold) =
             match &self.day_context {
                 Some(ctx) => (
@@ -1562,6 +1503,7 @@ impl AnnotationEditor {
         &mut self,
         date: wire::topic::LocalDate,
         result: Result<(), LoadDataError>,
+        visibility: PageVisibility,
     ) -> AnnotationEditorEffect {
         self.mutating = MutationActivity::Idle;
         match result {
@@ -1569,14 +1511,14 @@ impl AnnotationEditor {
                 self.draft = None;
                 self.quick_notice = None;
                 self.quick_session = None;
-                self.refresh_after_write(date)
+                self.refresh_after_write(date, visibility)
             }
             Err(error) => {
                 let notice = AnnotationWriteNotice::from_error(&error);
                 if matches!(notice, AnnotationWriteNotice::NotFound { .. }) {
                     self.draft = None;
                     self.quick_notice = Some(notice);
-                    return self.refresh_after_write(date);
+                    return self.refresh_after_write(date, visibility);
                 }
                 if let Some(draft) = &mut self.draft {
                     if let AnnotationEditorMode::Edit { delete_confirm, .. } = &mut draft.mode {
@@ -1591,13 +1533,17 @@ impl AnnotationEditor {
         }
     }
 
-    fn refresh_after_write(&mut self, date: wire::topic::LocalDate) -> AnnotationEditorEffect {
+    fn refresh_after_write(
+        &mut self,
+        date: wire::topic::LocalDate,
+        visibility: PageVisibility,
+    ) -> AnnotationEditorEffect {
         if self
             .day_context
             .as_ref()
             .is_some_and(|ctx| ctx.date == date)
         {
-            if self.is_panel_open() && self.active_tab == TodayPanelTab::Annotations {
+            if visibility == PageVisibility::Visible {
                 self.query_current_day()
             } else {
                 if self.list_state.is_some() {
@@ -1610,7 +1556,7 @@ impl AnnotationEditor {
         }
     }
 
-    fn load_if_needed(&mut self) -> AnnotationEditorEffect {
+    pub(crate) fn load_if_needed(&mut self) -> AnnotationEditorEffect {
         let needs_load = match (&self.day_context, &self.list_state) {
             (None, _) => false,
             (Some(_), None | Some(LoadState::Stale | LoadState::Failed(_))) => true,
@@ -1864,7 +1810,7 @@ mod tests {
     fn label_and_note_limits_are_counted_in_unicode_scalars() {
         let ctx = utc_day_context("2026-11-21");
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(ctx.clone()));
+        let _ = editor.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
         let range = ctx.default_create_range();
         editor.open_create(range, None);
 
@@ -1876,7 +1822,7 @@ mod tests {
             editor.submit(|| next_id.take()),
             AnnotationEditorEffect::Create { .. }
         ));
-        let _ = editor.apply_write_finished(ctx.date, Ok(()));
+        let _ = editor.apply_write_finished(ctx.date, Ok(()), PageVisibility::Visible);
 
         editor.open_create(range, None);
         editor.set_label_input("🦀".repeat(wire::annotations::ANNOTATION_MAX_LABEL_SCALARS + 1));
@@ -1912,7 +1858,7 @@ mod tests {
     fn create_reuses_same_annotation_id_on_retry_and_uses_new_id_next_session() {
         let ctx = utc_day_context("2026-11-21");
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(ctx.clone()));
+        let _ = editor.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
         editor.open_create(
             ctx.default_create_range(),
             Some(CAT_DEV_UUID.parse().expect("uuid")),
@@ -1928,8 +1874,11 @@ mod tests {
         assert_eq!(first_uuid, sample_id(ANNO_ID_1));
 
         // Simulate core busy failure; draft stays open and retry must reuse ANNO_ID_1.
-        let _ =
-            editor.apply_write_finished(ctx.date, Err(LoadDataError::from(RequestCoreError::Busy)));
+        let _ = editor.apply_write_finished(
+            ctx.date,
+            Err(LoadDataError::from(RequestCoreError::Busy)),
+            PageVisibility::Visible,
+        );
         assert!(matches!(
             editor
                 .draft()
@@ -1944,7 +1893,7 @@ mod tests {
         assert_eq!(req2.entities.first().expect("entity").uuid, first_uuid);
 
         // Complete write and start a new create session; it must allocate ANNO_ID_2.
-        let refresh = editor.apply_write_finished(ctx.date, Ok(()));
+        let refresh = editor.apply_write_finished(ctx.date, Ok(()), PageVisibility::Visible);
         assert!(matches!(refresh, AnnotationEditorEffect::Query { .. }));
         assert!(editor.draft().is_none());
 
@@ -1964,8 +1913,8 @@ mod tests {
     fn edit_sends_update_with_unchanged_id_and_locked_kind() {
         let ctx = utc_day_context("2026-11-21");
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(ctx.clone()));
-        let AnnotationEditorEffect::Query { generation, .. } = editor.open_panel() else {
+        let _ = editor.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
+        let AnnotationEditorEffect::Query { generation, .. } = editor.load_if_needed() else {
             panic!("expected initial query");
         };
         let saved = wire::annotations::SavedAnnotation {
@@ -2026,8 +1975,8 @@ mod tests {
     fn delete_requires_inline_confirmation_before_emitting_request() {
         let ctx = utc_day_context("2026-11-21");
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(ctx.clone()));
-        let AnnotationEditorEffect::Query { generation, .. } = editor.open_panel() else {
+        let _ = editor.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
+        let AnnotationEditorEffect::Query { generation, .. } = editor.load_if_needed() else {
             panic!("expected query");
         };
         editor.apply_loaded(
@@ -2072,11 +2021,11 @@ mod tests {
         let day_one = utc_day_context("2026-11-20");
         let day_two = utc_day_context("2026-11-21");
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(day_one.clone()));
+        let _ = editor.set_day_context(Some(day_one.clone()), crate::model::PageVisibility::Hidden);
         let AnnotationEditorEffect::Query {
             generation: gen_day_one,
             ..
-        } = editor.open_panel()
+        } = editor.load_if_needed()
         else {
             panic!("expected day 1 query");
         };
@@ -2085,7 +2034,7 @@ mod tests {
         let AnnotationEditorEffect::Query {
             generation: gen_day_two,
             ..
-        } = editor.set_day_context(Some(day_two.clone()))
+        } = editor.set_day_context(Some(day_two.clone()), crate::model::PageVisibility::Visible)
         else {
             panic!("expected day 2 query");
         };
@@ -2203,26 +2152,22 @@ mod tests {
         let ctx = utc_day_context("2026-11-21");
         let other_date = ctx.date.tomorrow().expect("tomorrow");
         let mut editor = AnnotationEditor::new();
-        assert!(!editor.is_panel_open());
-        assert_eq!(editor.active_tab(), TodayPanelTab::Details);
         assert_eq!(editor.mutating(), MutationActivity::Idle);
         assert!(editor.day_context().is_none());
 
-        let _ = editor.set_day_context(Some(ctx.clone()));
+        let _ = editor.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
         assert_eq!(editor.day_context(), Some(&ctx));
         assert!(matches!(
-            editor.select_tab(TodayPanelTab::Annotations),
+            editor.load_if_needed(),
             AnnotationEditorEffect::Query { .. }
         ));
-        assert!(editor.is_panel_open());
-        assert_eq!(editor.active_tab(), TodayPanelTab::Annotations);
 
         assert!(matches!(
-            editor.on_day_changed(ctx.date),
+            editor.on_day_changed(ctx.date, PageVisibility::Visible),
             AnnotationEditorEffect::Query { .. }
         ));
         assert_eq!(
-            editor.on_day_changed(other_date),
+            editor.on_day_changed(other_date, PageVisibility::Visible),
             AnnotationEditorEffect::None
         );
         assert!(matches!(
@@ -2237,10 +2182,8 @@ mod tests {
         editor.close_draft();
         assert!(editor.draft().is_none());
 
-        editor.close_panel();
-        assert!(!editor.is_panel_open());
         assert_eq!(
-            editor.on_day_changed(ctx.date),
+            editor.on_day_changed(ctx.date, PageVisibility::Hidden),
             AnnotationEditorEffect::None
         );
         assert!(matches!(editor.list_state(), Some(LoadState::Stale)));
@@ -2264,7 +2207,7 @@ mod tests {
             end: ctx.bounds.start + 9 * 60 * MILLIS_PER_MINUTE + 47_890,
         };
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(ctx.clone()));
+        let _ = editor.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
 
         let mut ids = vec![sample_id(ANNO_ID_1), sample_id(ANNO_ID_2)].into_iter();
         let effect = editor.quick_classify(segment_range, dev_uuid.clone(), Some(&catalog), || {
@@ -2294,7 +2237,11 @@ mod tests {
 
         // Failure surfaces the H13 notice and retrying the same (range, category) reuses ANNO_ID_1.
         assert_eq!(
-            editor.apply_write_finished(ctx.date, Err(LoadDataError::from(RequestCoreError::Busy))),
+            editor.apply_write_finished(
+                ctx.date,
+                Err(LoadDataError::from(RequestCoreError::Busy)),
+                PageVisibility::Hidden
+            ),
             AnnotationEditorEffect::None
         );
         assert!(matches!(
@@ -2318,7 +2265,7 @@ mod tests {
 
         // Completing clears the notice and session; next quick-classify allocates ANNO_ID_2.
         assert_eq!(
-            editor.apply_write_finished(ctx.date, Ok(())),
+            editor.apply_write_finished(ctx.date, Ok(()), PageVisibility::Hidden),
             AnnotationEditorEffect::None
         );
         assert_eq!(editor.quick_notice(), None);
@@ -2350,7 +2297,7 @@ mod tests {
         let range = ctx.default_create_range();
 
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(ctx));
+        let _ = editor.set_day_context(Some(ctx), crate::model::PageVisibility::Hidden);
 
         // open_create preserves a typed category UUID without fallback to Note.
         editor.open_create(range, Some(dev_uuid.clone()));
@@ -2393,8 +2340,8 @@ mod tests {
     fn annotation_not_found_closes_draft_sets_notice_and_refreshes_day() {
         let ctx = utc_day_context("2026-11-21");
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(ctx.clone()));
-        let AnnotationEditorEffect::Query { generation, .. } = editor.open_panel() else {
+        let _ = editor.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
+        let AnnotationEditorEffect::Query { generation, .. } = editor.load_if_needed() else {
             panic!("expected initial query");
         };
         editor.apply_loaded(
@@ -2433,7 +2380,7 @@ mod tests {
             AnnotationWriteNotice::from_error(&not_found),
             AnnotationWriteNotice::NotFound { .. }
         ));
-        let effect = editor.apply_write_finished(ctx.date, Err(not_found));
+        let effect = editor.apply_write_finished(ctx.date, Err(not_found), PageVisibility::Visible);
         assert!(matches!(effect, AnnotationEditorEffect::Query { .. }));
         assert!(editor.draft().is_none());
         assert!(matches!(
@@ -2448,8 +2395,8 @@ mod tests {
         let prev_day_start = ctx.bounds.start - 2 * 60 * MILLIS_PER_MINUTE; // 2026-11-20 22:00
         let shown_day_end = ctx.bounds.start + 60 * MILLIS_PER_MINUTE; // 2026-11-21 01:00
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(ctx.clone()));
-        let AnnotationEditorEffect::Query { generation, .. } = editor.open_panel() else {
+        let _ = editor.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
+        let AnnotationEditorEffect::Query { generation, .. } = editor.load_if_needed() else {
             panic!("expected query");
         };
         editor.apply_loaded(
@@ -2506,8 +2453,8 @@ mod tests {
         let shown_day_start = ctx.bounds.end - 60 * MILLIS_PER_MINUTE; // 2026-11-21 23:00
         let next_day_end = ctx.bounds.end + 2 * 60 * MILLIS_PER_MINUTE; // 2026-11-22 02:00
         let mut editor = AnnotationEditor::new();
-        let _ = editor.set_day_context(Some(ctx.clone()));
-        let AnnotationEditorEffect::Query { generation, .. } = editor.open_panel() else {
+        let _ = editor.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
+        let AnnotationEditorEffect::Query { generation, .. } = editor.load_if_needed() else {
             panic!("expected query");
         };
         editor.apply_loaded(

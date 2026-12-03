@@ -85,6 +85,9 @@ impl LivePanel {
 }
 impl AppShell {
     pub(super) fn cancel_details(&mut self, cx: &mut Context<Self>) {
+        if self.side_panel == Some(super::side_panel::SidePanel::Details) {
+            self.side_panel = None;
+        }
         if self.today_screen.details.take().is_some() {
             self.send_detail_intent(None, cx);
         }
@@ -253,7 +256,7 @@ impl AppShell {
                 self.formatter.text(Msg::SelfregClose),
                 crate::app::widgets::ControlState::Rest,
             )
-            .on_click(cx.listener(|this, _, window, cx| this.close_details(window, cx))),
+            .on_click(cx.listener(|this, _, window, cx| this.close_side_panel(window, cx))),
         );
         let content = ui
             .panel_content("details-scroll")

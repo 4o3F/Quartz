@@ -18,7 +18,7 @@ use quartz_protocol::{
     rules::{RuleEntryKind, RuleEntryState, RuleKind, RuleSetSource, RuleView, RuleWarningCode},
 };
 
-use super::{AppShell, Frame, side_panel::ActiveSidePanel};
+use super::{AppShell, Frame, side_panel::SidePanel};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -246,6 +246,9 @@ impl AppShell {
 
     /// Starts loading the rule-set tree when opening the Rules page.
     pub(super) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
+        if self.side_panel == Some(SidePanel::CategoryEditor) {
+            self.side_panel = None;
+        }
         let effect = self.rules_screen.rules.open();
         self.run_rules_effect(effect, cx);
         if self.rules_screen.rules.active_tab() == RulesTab::Unclassified {
@@ -328,6 +331,12 @@ impl AppShell {
             self.rules_screen.close_rule_import_silently();
         }
         self.rules_screen.rules_compact_detail = false;
+        if tab != RulesTab::Categories && self.side_panel == Some(SidePanel::CategoryEditor) {
+            self.side_panel = None;
+        }
+        if tab == RulesTab::Categories && self.rules_screen.rules.category_editor().is_some() {
+            self.open_side_panel(SidePanel::CategoryEditor, cx);
+        }
         self.rules_screen.rules.set_active_tab(tab);
         if tab == RulesTab::Unclassified {
             self.open_unclassified_tab(cx);
@@ -383,9 +392,15 @@ impl AppShell {
     }
 
     fn open_create_category(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rules_screen.rules.category_mutating() == MutationActivity::Busy {
+            return;
+        }
         let Some(uuid) = generate_category_uuid() else {
             return;
         };
+        if !self.open_side_panel(SidePanel::CategoryEditor, cx) {
+            return;
+        }
         self.rules_screen.rules.begin_create_category(uuid);
         let placeholder = self
             .formatter
@@ -395,6 +410,19 @@ impl AppShell {
     }
 
     fn open_edit_category(&mut self, uuid: &Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rules_screen.rules.category_mutating() == MutationActivity::Busy
+            || self
+                .rules_screen
+                .rules
+                .categories()
+                .and_then(|catalog| catalog.find(uuid))
+                .is_none()
+        {
+            return;
+        }
+        if !self.open_side_panel(SidePanel::CategoryEditor, cx) {
+            return;
+        }
         self.rules_screen.rules.begin_edit_category(uuid);
         let Some(draft) = self.rules_screen.rules.category_editor() else {
             return;
@@ -421,6 +449,7 @@ impl AppShell {
 
     fn close_category_editor(&mut self, cx: &mut Context<Self>) {
         self.rules_screen.rules.close_category_editor();
+        self.category_editor_finished();
         cx.notify();
     }
 
@@ -534,7 +563,12 @@ impl AppShell {
                     ArchiveConfirmation::Pending { .. }
                 ) || self.rules_screen.rules.category_editor().is_some())
             {
-                self.handle_side_panel_escape(ActiveSidePanel::CategoryEditor, window, cx);
+                if self.side_panel == Some(SidePanel::CategoryEditor) {
+                    self.handle_side_panel_escape(window, cx);
+                } else {
+                    let effect = self.rules_screen.rules.handle_key(RulesKeyAction::Cancel);
+                    self.run_rules_effect(effect, cx);
+                }
                 return KeyHandled::Handled;
             }
             return KeyHandled::Ignored;
@@ -715,6 +749,7 @@ impl AppShell {
                             .rules_screen
                             .rules
                             .apply_category_mutation_finished(generation, result);
+                        this.category_editor_finished();
                         this.run_rules_effect(next, cx);
                         cx.notify();
                     });

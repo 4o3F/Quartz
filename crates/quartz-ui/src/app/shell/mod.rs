@@ -299,6 +299,7 @@ pub(crate) struct AppShell<Focus = FocusHandle> {
     nav: NavLayout,
     text_scale: LiveTextScale,
     settings_screen: SettingsScreen,
+    side_panel: Option<side_panel::SidePanel>,
     /// The placement the previous frame used, to notice when the panel starts to float.
     placement: PanelPlacement,
     /// Focus of the details panel, so `Esc` reaches it while it floats.
@@ -336,6 +337,11 @@ impl AppShell {
             this.refresh_text_scale(cx);
         })
         .detach();
+        let today_screen = TodayScreen::new(init.day, init.details, init.range);
+        let side_panel = today_screen
+            .details
+            .as_ref()
+            .map(|_| side_panel::SidePanel::Details);
         Self {
             app_icons: Default::default(),
             live: None,
@@ -344,13 +350,14 @@ impl AppShell {
             component_gallery: false,
             templates_gallery: false,
             preview_scroll: None,
-            today_screen: TodayScreen::new(init.day, init.details, init.range),
+            today_screen,
             formatter: init.formatter,
             tokens: init.tokens,
             page: init.page,
             nav: NavLayout::Expanded,
             text_scale: init.text_scale,
             settings_screen: SettingsScreen::new(),
+            side_panel,
             placement: PanelPlacement::Closed,
             panel_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
@@ -372,7 +379,7 @@ impl AppShell {
 
     /// The layout of a window `window` wide with the current navigation choice and panel.
     fn layout_in(&self, window: &Window) -> ShellLayout {
-        let has_panel = self.active_side_panel().is_some();
+        let has_panel = self.side_panel.is_some();
         let panel = if has_panel {
             PanelState::Open
         } else {
@@ -394,15 +401,15 @@ impl AppShell {
     }
 
     fn select(&mut self, subject: DetailsSubject, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.open_side_panel(side_panel::SidePanel::Details, cx) {
+            return;
+        }
         if matches!(self.today_screen.day.source(), DaySource::Live(_)) {
             self.select_live_details(subject, cx);
         } else {
             self.today_screen.details = open_details(&self.today_screen.day, subject);
         }
-        let _ = self
-            .today_screen
-            .annotation_editor
-            .select_tab(crate::model::TodayPanelTab::Details);
+        self.show_details_tab();
         self.today_screen.hover = None;
         self.today_screen.segment_menu = None;
         if self.today_screen.details.is_some() {
@@ -467,9 +474,11 @@ impl AppShell {
                 }
                 self.rules_screen.close_rule_import_silently();
             }
-            if self.page == Page::SelfReg && page != self.page {
-                self.selfreg_screen.close_policy_panel();
-                self.selfreg_screen.close_review_state();
+            if self.leave_side_panel_page(page) {
+                self.send_detail_intent(None, cx);
+            }
+            if self.page == Page::SelfReg {
+                self.close_policy_panel();
             }
             if self.page == Page::Settings {
                 self.close_source_dialog(cx);
@@ -481,8 +490,7 @@ impl AppShell {
             self.today_screen.segment_menu = None;
             self.settings_screen.settings_calendar = None;
             self.settings_screen.settings_index_open = false;
-            self.cancel_details(cx);
-            self.today_screen.annotation_editor.close_panel();
+
             if page == Page::Rules {
                 self.open_rules_page(cx);
             }
@@ -490,6 +498,9 @@ impl AppShell {
                 self.open_week_page(cx);
             }
             if page == Page::SelfReg {
+                if self.selfreg_screen.selfreg_view.form.is_some() {
+                    self.open_side_panel(side_panel::SidePanel::SelfregForm, cx);
+                }
                 self.open_selfreg_page(cx);
                 if matches!(
                     self.selfreg_screen.selfreg_view.form,
@@ -607,62 +618,57 @@ impl Render for AppShell {
         let segment_menu = (self.page == Page::Today)
             .then(|| self.render_segment_context_menu(&ui, cx))
             .flatten();
-        let source_panel = self.page == Page::Settings
-            && matches!(
-                self.settings_screen.selfreg_settings.dialog,
-                crate::model::selfreg::settings::SourceDialog::Create(_)
-            );
-        let panel = if self.page == Page::Rules
-            && self.rules_screen.rules.active_tab() == crate::model::RulesTab::Categories
-            && self.rules_screen.rules.category_editor().is_some()
-        {
-            self.rules_screen
-                .rules
-                .category_editor()
-                .map(|draft| self.render_category_editor_pane(&ui, draft, layout.panel, cx))
-        } else if self.page == Page::SelfReg
-            && matches!(
-                self.selfreg_screen.selfreg_view.form,
-                Some(selfreg::Form::Chain(_))
-            )
-        {
-            Some(self.render_chain_panel(&ui, layout.panel, cx))
-        } else if self.page == Page::SelfReg
-            && matches!(
-                self.selfreg_screen.selfreg_view.form,
-                Some(selfreg::Form::Policy(_))
-            )
-        {
-            Some(self.render_policy_form_panel(&ui, layout.panel, cx))
-        } else if matches!(
-            self.selfreg_screen.selfreg_view.panel,
-            Some(selfreg::PolicyPanel::Settle(_))
-        ) {
-            self.render_policy_panel(&ui, layout.panel, cx)
-        } else if self.selfreg_screen.adjudication_open() {
-            Some(self.render_adjudicate_panel(&ui, layout.panel, cx))
-        } else if self.today_screen.annotation_editor.is_panel_open()
-            && self.today_screen.annotation_editor.active_tab()
-                == crate::model::TodayPanelTab::Annotations
-        {
-            Some(self.render_annotations_panel(&ui, layout.panel, cx))
-        } else {
-            self.today_screen
-                .details
-                .as_ref()
-                .map(|details| match &details.content {
-                    PanelContent::Fixture(content) => {
-                        self.render_details(&ui, &measure, content, layout.panel, cx)
-                    }
-                    PanelContent::Live(panel) => {
-                        self.render_live_details(&ui, &measure, panel, layout.panel, cx)
-                    }
+        use side_panel::SidePanel;
+        let source_panel = self.side_panel == Some(SidePanel::SignalSourceCreate);
+        let panel = match self.side_panel {
+            Some(SidePanel::CategoryEditor) => {
+                self.rules_screen.rules.category_editor().map(|draft| {
+                    self.render_category_editor_pane(&ui, draft, layout.panel, cx)
+                        .into_any_element()
                 })
-        };
-        let panel = if source_panel {
-            self.render_source_dialog(&ui, layout.panel, window, cx)
-        } else {
-            panel.map(IntoElement::into_any_element)
+            }
+            Some(SidePanel::SelfregForm) => {
+                self.selfreg_screen
+                    .selfreg_view
+                    .form
+                    .as_ref()
+                    .map(|form| match form {
+                        selfreg::Form::Chain(_) => self
+                            .render_chain_panel(&ui, layout.panel, cx)
+                            .into_any_element(),
+                        selfreg::Form::Policy(_) => self
+                            .render_policy_form_panel(&ui, layout.panel, cx)
+                            .into_any_element(),
+                    })
+            }
+            Some(SidePanel::PolicySettle) => self
+                .render_policy_panel(&ui, layout.panel, cx)
+                .map(IntoElement::into_any_element),
+            Some(SidePanel::Adjudication) => Some(
+                self.render_adjudicate_panel(&ui, layout.panel, cx)
+                    .into_any_element(),
+            ),
+            Some(SidePanel::Annotation) => Some(
+                self.render_annotations_panel(&ui, layout.panel, cx)
+                    .into_any_element(),
+            ),
+            Some(SidePanel::Details) => {
+                self.today_screen
+                    .details
+                    .as_ref()
+                    .map(|details| match &details.content {
+                        PanelContent::Fixture(content) => self
+                            .render_details(&ui, &measure, content, layout.panel, cx)
+                            .into_any_element(),
+                        PanelContent::Live(panel) => self
+                            .render_live_details(&ui, &measure, panel, layout.panel, cx)
+                            .into_any_element(),
+                    })
+            }
+            Some(SidePanel::SignalSourceCreate) => {
+                self.render_source_dialog(&ui, layout.panel, window, cx)
+            }
+            None => None,
         };
         let (beside, overlay) = match layout.panel {
             PanelPlacement::Closed => (None, None),
@@ -692,9 +698,7 @@ impl Render for AppShell {
                     cx.stop_propagation();
                     return;
                 }
-                if this.page == Page::SelfReg
-                    && this.selfreg_screen.selfreg_tree_key(&event.keystroke.key)
-                {
+                if this.page == Page::SelfReg && this.selfreg_tree_key(&event.keystroke.key) {
                     cx.notify();
                     cx.stop_propagation();
                     return;
@@ -836,7 +840,7 @@ impl AppShell {
             .bottom(px(0.))
             .occlude()
             .on_any_mouse_down(cx.listener(|this, _, window, cx| {
-                this.dismiss_side_panel_overlay(window, cx);
+                this.close_side_panel(window, cx);
             }))
             .child(
                 div()

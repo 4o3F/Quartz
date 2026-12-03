@@ -104,6 +104,7 @@ impl AppShell {
                     }
                     if focus == Focus::Leave {
                         self.selfreg_screen.selfreg_view.form = None;
+                        self.side_panel = None;
                         self.selfreg_screen.selfreg_view.leave = Some(crate::app::Page::SelfReg);
                         self.selfreg_screen.selfreg_view.dirty = true;
                     }
@@ -197,6 +198,7 @@ impl AppShell {
         if state == Ruling::Submitting {
             ready.model.submission = Submission::Submitting;
         }
+        self.side_panel = Some(super::super::side_panel::SidePanel::Adjudication);
         self.selfreg_screen.adjudication.panel = match state {
             Ruling::Handled => ruling::Panel::Handled,
             Ruling::LoadFailed => ruling::Panel::Failed,
@@ -476,8 +478,7 @@ impl AppShell {
         match state {
             Policy::Settle | Policy::SettleEarly => {
                 if let Some(p) = policies.first() {
-                    self.selfreg_screen.selfreg_view.panel =
-                        Some(PolicyPanel::Settle(p.definition.id.clone()));
+                    self.show_policy_settlement(p.definition.id.clone());
                 }
                 for p in policies.iter().skip(1) {
                     self.selfreg_screen.selfreg_view.settlement_results.insert(

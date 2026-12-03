@@ -333,6 +333,7 @@ impl AppShell {
             PreviewState::RulesCategories => {
                 self.configure_rules_categories_preview(window, cx);
                 self.rules_screen.rules.close_category_editor();
+                self.side_panel = None;
             }
             PreviewState::RulesCategoryEdit => {
                 self.load_fixture_rules_and_categories();
@@ -341,6 +342,7 @@ impl AppShell {
                 self.rules_screen
                     .rules
                     .begin_edit_category(&parse_uuid(CAT_RESEARCH_UUID));
+                self.side_panel = Some(super::side_panel::SidePanel::CategoryEditor);
                 self.sync_category_name_input("Research", String::new(), window, cx);
             }
             PreviewState::RulesConflict => {
@@ -724,6 +726,7 @@ impl AppShell {
         self.rules_screen
             .rules
             .begin_create_category(parse_uuid(CAT_NEW_UUID));
+        self.side_panel = Some(super::side_panel::SidePanel::CategoryEditor);
         let placeholder = self
             .formatter
             .text(Msg::RulesCategoriesEditorNamePlaceholder);
@@ -1091,6 +1094,7 @@ impl AppShell {
     }
 
     fn configure_today_annotations_preview(&mut self, open_create_error: bool) {
+        self.side_panel = Some(super::side_panel::SidePanel::Annotation);
         self.today_screen.day = sample_live_day();
         let RulesEffect::LoadCategories { generation } =
             self.rules_screen.rules.reload_categories()
@@ -1120,10 +1124,10 @@ impl AppShell {
         let _ = self
             .today_screen
             .annotation_editor
-            .set_day_context(Some(ctx));
+            .set_day_context(Some(ctx), crate::model::PageVisibility::Hidden);
         let AnnotationEditorEffect::Query {
             date, generation, ..
-        } = self.today_screen.annotation_editor.open_panel()
+        } = self.today_screen.annotation_editor.load_if_needed()
         else {
             unreachable!("opening annotations panel emits Query");
         };
@@ -1183,11 +1187,12 @@ impl AppShell {
         self.rules_screen
             .rules
             .apply_categories_loaded(generation, Ok(categories));
-        let _ = self
-            .today_screen
-            .annotation_editor
-            .set_day_context(self.today_screen.day.live_time_context());
+        let _ = self.today_screen.annotation_editor.set_day_context(
+            self.today_screen.day.live_time_context(),
+            crate::model::PageVisibility::Hidden,
+        );
         self.today_screen.details = None;
+        self.side_panel = None;
 
         let segment = self
             .today_screen
@@ -2685,10 +2690,11 @@ mod tests {
         let catalog =
             CategoryCatalog::from_protocol(fixture_categories_response()).expect("catalog");
         let mut annotations = AnnotationEditor::new();
-        let _ = annotations.set_day_context(Some(ctx.clone()));
+        let _ =
+            annotations.set_day_context(Some(ctx.clone()), crate::model::PageVisibility::Hidden);
         let AnnotationEditorEffect::Query {
             date, generation, ..
-        } = annotations.open_panel()
+        } = annotations.load_if_needed()
         else {
             panic!("open annotations");
         };

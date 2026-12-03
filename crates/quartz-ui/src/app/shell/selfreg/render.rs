@@ -594,9 +594,8 @@ impl AppShell {
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
-                                        this.selfreg_screen.close_policy_panel();
-                                        this.selfreg_screen.selfreg_view.panel =
-                                            Some(PolicyPanel::Settle(id.clone()));
+                                        this.close_policy_panel();
+                                        this.show_policy_settlement(id.clone());
                                         cx.notify();
                                     },
                                 )),

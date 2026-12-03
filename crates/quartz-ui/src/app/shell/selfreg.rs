@@ -188,6 +188,15 @@ impl<F> AppShell<F> {
         if !self.selfreg_screen.sync_selfreg_instance() {
             return false;
         }
+        if matches!(
+            self.side_panel,
+            Some(
+                super::side_panel::SidePanel::Adjudication
+                    | super::side_panel::SidePanel::PolicySettle
+            )
+        ) {
+            self.side_panel = None;
+        }
         self.settings_screen.selfreg_settings.source_version =
             wire::selfreg::SelfregVersion::default();
         self.settings_screen.selfreg_settings.conflicted = false;
@@ -277,9 +286,11 @@ impl AppShell {
                 }
                 this.selfreg_screen.selfreg_view.loading = false;
                 match result {
-                    Ok(data) => this
-                        .selfreg_screen
-                        .apply_selfreg_page(data, after, policy_after),
+                    Ok(data) => {
+                        this.selfreg_screen
+                            .apply_selfreg_page(data, after, policy_after);
+                        this.close_unavailable_settlement();
+                    }
                     Err(error) => this.selfreg_screen.selfreg_view.error = Some(error),
                 }
                 if this.selfreg_screen.selfreg_view.reload_pending {
@@ -314,6 +325,17 @@ impl AppShell {
                 ..View::default()
             };
             self.selfreg_screen.close_review_state();
+            if matches!(
+                self.side_panel,
+                Some(
+                    super::side_panel::SidePanel::SignalSourceCreate
+                        | super::side_panel::SidePanel::SelfregForm
+                        | super::side_panel::SidePanel::Adjudication
+                        | super::side_panel::SidePanel::PolicySettle
+                )
+            ) {
+                self.side_panel = None;
+            }
             if self.page == Page::SelfReg {
                 self.page = Page::Today;
             }
@@ -392,6 +414,11 @@ impl AppShell {
                                 }
                             }
                         }
+                        if (policy_commit || chain_commit)
+                            && this.side_panel == Some(super::side_panel::SidePanel::SelfregForm)
+                        {
+                            this.side_panel = None;
+                        }
                         if policy_commit {
                             this.selfreg_screen.selfreg_view.dirty = false;
                             this.selfreg_screen.selfreg_view.form = None;
@@ -403,7 +430,7 @@ impl AppShell {
                             this.selfreg_screen.selfreg_view.inputs.clear();
                             this.selfreg_screen.selfreg_view.dirty = false;
                         }
-                        this.selfreg_screen.close_policy_panel();
+                        this.close_policy_panel();
                         this.open_selfreg_page(cx);
                     }
                     Err(error) => this.selfreg_screen.selfreg_view.error = Some(error),
@@ -447,6 +474,9 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.open_side_panel(super::side_panel::SidePanel::SelfregForm, cx) {
+            return;
+        }
         self.selfreg_screen.selfreg_view.inputs.clear();
         self.selfreg_screen.selfreg_view.marker = None;
         {

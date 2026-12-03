@@ -115,7 +115,7 @@ impl AppShell {
                 crate::app::widgets::ControlState::Rest,
             )
             .on_click(
-                cx.listener(|this, _: &ClickEvent, window, cx| this.close_details(window, cx)),
+                cx.listener(|this, _: &ClickEvent, window, cx| this.close_side_panel(window, cx)),
             ),
         )
     }

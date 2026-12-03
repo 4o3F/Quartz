@@ -371,6 +371,11 @@ impl AppShell {
     }
     pub(in crate::app::shell) fn cancel_chain_form(&mut self, cx: &mut Context<Self>) {
         self.selfreg_screen.cancel_chain_form();
+        if self.selfreg_screen.selfreg_view.form.is_none()
+            && self.side_panel == Some(super::super::side_panel::SidePanel::SelfregForm)
+        {
+            self.side_panel = None;
+        }
         cx.notify();
     }
     fn save_complete_chain(&mut self, cx: &mut Context<Self>) {
@@ -410,6 +415,10 @@ impl AppShell {
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(page) = this.selfreg_screen.selfreg_view.leave.take() {
                         this.selfreg_screen.selfreg_view.form = None;
+                        if this.side_panel == Some(super::super::side_panel::SidePanel::SelfregForm)
+                        {
+                            this.side_panel = None;
+                        }
                         this.selfreg_screen.selfreg_view.inputs.clear();
                         this.selfreg_screen.selfreg_view.dirty = false;
                         this.set_page(page, cx);

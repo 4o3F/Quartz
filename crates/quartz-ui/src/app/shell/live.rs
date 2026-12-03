@@ -399,7 +399,7 @@ impl AppShell {
     /// hiding the resident window so nothing polls or renders while hidden and re-showing reloads
     /// fresh data.
     pub(crate) fn prepare_hide(&mut self) {
-        self.selfreg_screen.close_policy_panel();
+        self.close_policy_panel();
         self.settings_screen.selfreg_settings.close_dialog();
         self.rules_screen.rule_editor_validate_task = None;
         self.rules_screen.rule_import_validate_task = None;
@@ -412,6 +412,15 @@ impl AppShell {
         self.today_screen.selected_range = None;
         self.today_screen.segment_menu = None;
         self.today_screen.details = None;
+        if matches!(
+            self.side_panel,
+            Some(
+                super::side_panel::SidePanel::Details
+                    | super::side_panel::SidePanel::SignalSourceCreate
+            )
+        ) {
+            self.side_panel = None;
+        }
         self.today_screen.detail_generation = self.today_screen.detail_generation.next();
         if let Some(live) = &mut self.live {
             live.timer = None;
@@ -432,7 +441,7 @@ impl AppShell {
                 // `prepare_hide` cleared `live.request`, so the next Today frame's `measure_plot`
                 // issues an immediate day reload and re-subscribes `Topic::Day`.
                 if matches!(self.today_screen.day.source(), DaySource::Live(_))
-                    && self.today_screen.annotation_editor.is_panel_open()
+                    && self.side_panel == Some(super::side_panel::SidePanel::Annotation)
                 {
                     self.on_annotations_day_changed(self.today_screen.day.date(), cx);
                 }

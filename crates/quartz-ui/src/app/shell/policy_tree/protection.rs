@@ -186,7 +186,7 @@ impl AppShell {
         if self.selfreg_screen.selfreg_view.busy {
             return;
         }
-        self.selfreg_screen.close_policy_panel();
+        self.close_policy_panel();
         self.selfreg_screen.selfreg_view.freeze_until = self.selfreg_screen.policy_date();
         self.selfreg_screen.selfreg_view.freeze_reason.clear();
         for reason in [false, true] {
@@ -317,7 +317,7 @@ impl AppShell {
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.selfreg_screen.selfreg_view.busy {
-                    this.selfreg_screen.close_policy_panel();
+                    this.close_policy_panel();
                     cx.notify();
                 }
             })),

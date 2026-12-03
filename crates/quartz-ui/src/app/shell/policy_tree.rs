@@ -29,7 +29,7 @@ impl AppShell {
         let Some(form) = self.selfreg_screen.policy_form(object) else {
             return;
         };
-        self.selfreg_screen.close_policy_panel();
+        self.close_policy_panel();
         self.show_selfreg_form(Form::Policy(form), window, cx);
         self.load_policy_rule_choices(cx);
     }
@@ -86,7 +86,7 @@ impl AppShell {
         let version = self.selfreg_screen.selfreg_view.policies.version;
         let instance = self.selfreg_screen.selfreg_view.instance.clone();
         let settlement_extinguish = self.selfreg_screen.selfreg_view.settlement_extinguish;
-        self.selfreg_screen.close_policy_panel();
+        self.close_policy_panel();
         self.selfreg_screen.selfreg_view.settlement_extinguish = settlement_extinguish;
         self.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Extinguish(object.clone()));
         self.selfreg_screen.selfreg_view.busy = true;

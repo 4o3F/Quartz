@@ -538,7 +538,7 @@ impl AppShell {
                     Density::Standard,
                     ButtonContent::Label(self.formatter.text(Msg::SelfregClose)),
                 )
-                .on_click(cx.listener(|this, _, window, cx| this.close_review(window, cx))),
+                .on_click(cx.listener(|this, _, window, cx| this.close_side_panel(window, cx))),
             );
             if failed {
                 footer = footer.child(
@@ -571,7 +571,7 @@ impl AppShell {
                 self.formatter.text(Msg::SelfregClose),
                 ControlState::Rest,
             )
-            .on_click(cx.listener(|this, _, window, cx| this.close_review(window, cx))),
+            .on_click(cx.listener(|this, _, window, cx| this.close_side_panel(window, cx))),
         );
         ui.panel(
             "adjudicate-panel",

@@ -1,4 +1,4 @@
-use super::super::{AppShell, settings_screen::SettingsScreen, side_panel::ActiveSidePanel};
+use super::super::{AppShell, settings_screen::SettingsScreen, side_panel::SidePanel};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -157,6 +157,14 @@ impl AppShell {
     ) {
         let enabled = bool::from(values.enabled);
         self.settings_screen.selfreg_settings.apply_settings(values);
+        if self.side_panel == Some(SidePanel::SignalSourceCreate)
+            && !matches!(
+                self.settings_screen.selfreg_settings.dialog,
+                SourceDialog::Create(_)
+            )
+        {
+            self.side_panel = None;
+        }
         self.on_selfreg_snapshot(cx);
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
@@ -291,6 +299,9 @@ impl AppShell {
             return;
         }
         self.settings_screen.observe_selfreg_snapshot(&snapshot);
+        if !snapshot.enabled && self.side_panel == Some(SidePanel::SignalSourceCreate) {
+            self.side_panel = None;
+        }
         self.selfreg_screen
             .observe_toast_feedback(snapshot.toast_feedback);
         self.selfreg_screen.selfreg.apply_snapshot(snapshot);
@@ -356,11 +367,8 @@ impl AppShell {
                 SourceDialog::Closed
             )
         {
-            if matches!(
-                self.settings_screen.selfreg_settings.dialog,
-                SourceDialog::Create(_)
-            ) {
-                self.handle_side_panel_escape(ActiveSidePanel::SignalSourceCreate, window, cx);
+            if self.side_panel == Some(SidePanel::SignalSourceCreate) {
+                self.handle_side_panel_escape(window, cx);
             } else {
                 self.close_source_dialog(cx);
             }
@@ -373,6 +381,9 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.open_side_panel(SidePanel::SignalSourceCreate, cx) {
+            return;
+        }
         self.settings_screen.selfreg_settings.open_create();
         let name = cx.new(|cx| {
             InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregSourceName))
@@ -437,6 +448,9 @@ impl AppShell {
         if !self.settings_screen.close_source_dialog() {
             return;
         }
+        if self.side_panel == Some(SidePanel::SignalSourceCreate) {
+            self.side_panel = None;
+        }
         cx.notify();
     }
     fn create_source(&mut self, cx: &mut Context<Self>) {
@@ -461,10 +475,18 @@ impl AppShell {
             let _ = this.update(cx, |this, cx| {
                 this.settings_screen.selfreg_settings.saving = false;
                 match result {
-                    Ok(response) => this
-                        .settings_screen
-                        .selfreg_settings
-                        .apply_secret(response, epoch),
+                    Ok(response) => {
+                        this.settings_screen
+                            .selfreg_settings
+                            .apply_secret(response, epoch);
+                        if !matches!(
+                            this.settings_screen.selfreg_settings.dialog,
+                            SourceDialog::Create(_)
+                        ) && this.side_panel == Some(SidePanel::SignalSourceCreate)
+                        {
+                            this.side_panel = None;
+                        }
+                    }
                     Err(error) => this.selfreg_settings_write_error(error, cx),
                 }
                 cx.notify();
@@ -850,10 +872,7 @@ impl AppShell {
                             self.formatter.text(Msg::SelfregSourceAdd),
                         ),
                         crate::app::widgets::ButtonStyle::Standard,
-                        if matches!(
-                            self.settings_screen.selfreg_settings.dialog,
-                            SourceDialog::Create(_)
-                        ) {
+                        if self.side_panel == Some(SidePanel::SignalSourceCreate) {
                             ControlState::Disabled
                         } else {
                             state
@@ -968,6 +987,9 @@ impl AppShell {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.settings_screen.selfreg_settings.saving {
+                        if this.side_panel == Some(SidePanel::SignalSourceCreate) {
+                            this.side_panel = None;
+                        }
                         this.settings_screen.selfreg_settings.dialog = SourceDialog::Confirm {
                             source: id.clone(),
                             action: SourceAction::Toggle,
@@ -1072,6 +1094,9 @@ impl AppShell {
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.settings_screen.selfreg_inputs.source_menu = None;
+                            if this.side_panel == Some(SidePanel::SignalSourceCreate) {
+                                this.side_panel = None;
+                            }
                             this.settings_screen.selfreg_settings.dialog = SourceDialog::Confirm {
                                 source: id.clone(),
                                 action,
@@ -1104,6 +1129,9 @@ impl AppShell {
         match &self.settings_screen.selfreg_settings.dialog {
             SourceDialog::Closed => return None,
             SourceDialog::Create(draft) => {
+                if self.side_panel != Some(SidePanel::SignalSourceCreate) {
+                    return None;
+                }
                 title = Msg::SelfregSourceAdd;
                 content = content.child(ui.info_bar(
                     InfoBarOptions {
@@ -1474,10 +1502,7 @@ impl AppShell {
                 .on_click(cx.listener(|this, _, _, cx| this.close_source_dialog(cx)))
         };
 
-        if matches!(
-            self.settings_screen.selfreg_settings.dialog,
-            SourceDialog::Create(_)
-        ) {
+        if self.side_panel == Some(SidePanel::SignalSourceCreate) {
             let head = ui.panel_head(
                 HeaderOptions {
                     title: &self.formatter.text(title),

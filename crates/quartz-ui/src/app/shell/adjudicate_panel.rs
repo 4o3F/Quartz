@@ -273,6 +273,9 @@ impl AppShell {
     pub(super) fn sync_adjudication(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_screen.selfreg_settings.values.is_some() && !self.selfreg_visible() {
             self.selfreg_screen.adjudication = Adjudication::default();
+            if self.side_panel == Some(super::side_panel::SidePanel::Adjudication) {
+                self.side_panel = None;
+            }
             return;
         }
         if !self.selfreg_visible() {
@@ -286,7 +289,9 @@ impl AppShell {
                 self.load_adjudication(Target::Local(target), cx);
             }
         }
-        if self.selfreg_screen.adjudication.focus_pending {
+        if self.side_panel == Some(super::side_panel::SidePanel::Adjudication)
+            && self.selfreg_screen.adjudication.focus_pending
+        {
             window.focus(&self.panel_focus, cx);
             self.selfreg_screen.adjudication.focus_pending = false;
         }
@@ -350,6 +355,9 @@ impl AppShell {
         let Some(link) = self.live.as_ref().map(|l| l.link.clone()) else {
             return;
         };
+        if !self.open_side_panel(super::side_panel::SidePanel::Adjudication, cx) {
+            return;
+        }
         self.selfreg_screen.close_review_state();
         if self.page == Page::Settings {
             self.close_source_dialog(cx);
@@ -357,8 +365,8 @@ impl AppShell {
         self.page = Page::SelfReg;
         self.selfreg_screen.select_selfreg_tab(Tab::Focus);
         self.cancel_details(cx);
-        self.today_screen.annotation_editor.close_panel();
-        self.selfreg_screen.close_policy_panel();
+        self.today_screen.annotation_editor.close_draft();
+        self.close_policy_panel();
         self.open_selfreg_page(cx);
         self.selfreg_screen.adjudication.panel = Panel::Loading;
         self.selfreg_screen.adjudication.target = Some(target.clone());

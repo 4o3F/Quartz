@@ -497,14 +497,19 @@ fn policy_tree_keyboard_navigation_opens_and_closes_the_selected_review() {
     shell.selfreg_screen.select_selfreg_tab(Tab::Policies);
     let row:wire::selfreg::PolicyTreeRow=serde_json::from_value(serde_json::json!({"policy":{"definition":{"version":1,"id":"00000000-0000-4000-8000-000000000003","name":"Walk","description":"Walk daily","kind":"active","evaluation":{"kind":"manual"}},"configuration_version":1,"generation":1,"parent":null,"lit":true,"archived":false,"internalized_days":4},"depth":0})).expect("row");
     shell.selfreg_screen.selfreg_view.policies.rows.push(row);
-    assert!(shell.selfreg_screen.selfreg_tree_key("down"));
+    assert!(shell.selfreg_tree_key("down"));
     assert_eq!(shell.selfreg_screen.selfreg_view.tree_selected, Some(id(3)));
-    assert!(shell.selfreg_screen.selfreg_tree_key("enter"));
+    assert!(shell.selfreg_tree_key("enter"));
+    assert_eq!(
+        shell.side_panel,
+        Some(super::super::side_panel::SidePanel::PolicySettle)
+    );
     assert!(matches!(
         shell.selfreg_screen.selfreg_view.panel,
         Some(PolicyPanel::Settle(_))
     ));
-    assert!(shell.selfreg_screen.selfreg_tree_key("escape"));
+    assert!(shell.selfreg_tree_key("escape"));
+    assert_eq!(shell.side_panel, None);
     assert!(shell.selfreg_screen.selfreg_view.panel.is_none());
     assert!(shell.selfreg_screen.selfreg_view.parent.is_none());
 }

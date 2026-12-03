@@ -642,7 +642,10 @@ impl AppShell {
         }
         if self.today_screen.annotation_editor.day_context().is_none() {
             let context = self.today_screen.day.live_time_context();
-            let _ = self.today_screen.annotation_editor.set_day_context(context);
+            let _ = self
+                .today_screen
+                .annotation_editor
+                .set_day_context(context, crate::model::PageVisibility::Hidden);
         }
         self.ensure_categories_loaded_for_annotations(cx);
         self.today_screen.hover = None;
@@ -1266,10 +1269,7 @@ impl AppShell {
             .as_ref()?
             .span(&self.today_screen.day)?;
         let span = geometry.grid.span(view.place(selected)?);
-        if self.today_screen.annotation_editor.is_panel_open()
-            && self.today_screen.annotation_editor.active_tab()
-                == crate::model::TodayPanelTab::Annotations
-        {
+        if self.side_panel == Some(super::side_panel::SidePanel::Annotation) {
             return None;
         }
         Some(
@@ -2564,6 +2564,7 @@ pub(super) mod tests {
             text_scale: LiveTextScale::read(TextScaleSource::Fixed(TextScale::UNSCALED))
                 .expect("scale"),
             settings_screen: super::super::SettingsScreen::new(),
+            side_panel: None,
             placement: crate::layout::PanelPlacement::Closed,
             panel_focus: (),
             root_focus: (),

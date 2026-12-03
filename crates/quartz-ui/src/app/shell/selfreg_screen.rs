@@ -4,7 +4,7 @@ use quartz_protocol as wire;
 
 use super::{
     Page,
-    adjudicate_panel::{Adjudication, Panel},
+    adjudicate_panel::Adjudication,
     selfreg::{
         self, ChainForm, FocusAction, Form, PolicyForm, PolicyPanel, ReservationMode, Tab, View,
         Write, activity, focus_available, object_id, reservation_activity,
@@ -79,51 +79,6 @@ impl SelfRegScreen {
 
     pub(super) fn select_selfreg_tab(&mut self, tab: Tab) {
         self.selfreg_view.tab = tab;
-    }
-
-    pub(super) fn selfreg_tree_key(&mut self, key: &str) -> bool {
-        if self.selfreg_view.busy {
-            return false;
-        }
-        if key == "escape" && self.selfreg_view.panel.is_some() {
-            self.close_policy_panel();
-            return true;
-        }
-        if self.selfreg_view.tab != Tab::Policies
-            || self.selfreg_view.form.is_some()
-            || self.selfreg_view.panel.is_some()
-        {
-            return false;
-        }
-        let rows = &self.selfreg_view.policies.rows;
-        match key {
-            "up" | "down" if !rows.is_empty() => {
-                let current = rows.iter().position(|r| {
-                    Some(&r.policy.definition.id) == self.selfreg_view.tree_selected.as_ref()
-                });
-                let next = match (current, key) {
-                    (Some(index), "up") => index.checked_sub(1).unwrap_or(rows.len() - 1),
-                    (Some(index), _) => index
-                        .checked_add(1)
-                        .filter(|n| *n < rows.len())
-                        .unwrap_or(0),
-                    (None, _) => 0,
-                };
-                self.selfreg_view.tree_selected =
-                    rows.get(next).map(|r| r.policy.definition.id.clone());
-                true
-            }
-            "enter" => {
-                if let Some(object) = self.selfreg_view.tree_selected.clone() {
-                    self.close_policy_panel();
-                    self.selfreg_view.panel = Some(PolicyPanel::Settle(object));
-                    true
-                } else {
-                    false
-                }
-            }
-            _ => false,
-        }
     }
 
     pub(super) fn focus_write(
@@ -390,10 +345,6 @@ impl SelfRegScreen {
             .iter()
             .find(|r| Some(&r.policy.definition.id) == self.selfreg_view.parent.as_ref())
             .map(|r| &r.policy)
-    }
-
-    pub(super) fn adjudication_open(&self) -> bool {
-        !matches!(self.adjudication.panel, Panel::Closed)
     }
 
     pub(super) fn chain_form(

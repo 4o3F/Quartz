@@ -27,13 +27,15 @@ impl AppShell {
             .first()
             .map(|p| p.definition.id.clone());
         if let Some(object) = object {
-            self.selfreg_screen.close_policy_panel();
+            self.close_policy_panel();
             self.selfreg_screen.selfreg_view.settlement_results.clear();
             self.selfreg_screen
                 .selfreg_view
                 .settlement_completed
                 .clear();
-            self.selfreg_screen.selfreg_view.panel = Some(PolicyPanel::Settle(object));
+            if !self.show_policy_settlement(object) {
+                return;
+            }
             self.evaluate_policies(cx);
             cx.notify();
         }
@@ -183,7 +185,7 @@ impl AppShell {
                         .selfreg_view
                         .settlement_completed
                         .clear();
-                    this.selfreg_screen.close_policy_panel();
+                    this.close_policy_panel();
                     this.selfreg_screen.selfreg_view.settlement_results.clear();
                 }
                 if failure.is_none() {
@@ -332,7 +334,7 @@ impl AppShell {
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if !this.selfreg_screen.selfreg_view.busy {
-                        this.selfreg_screen.close_policy_panel();
+                        this.close_policy_panel();
                         cx.notify();
                     }
                 })),
@@ -597,10 +599,10 @@ impl AppShell {
         )
         .on_click(cx.listener(|this, _, _, cx| {
             if !this.selfreg_screen.selfreg_view.busy {
-                if this.selfreg_screen.selfreg_view.form.is_some() {
+                if this.side_panel == Some(super::super::side_panel::SidePanel::SelfregForm) {
                     this.cancel_chain_form(cx);
                 } else {
-                    this.selfreg_screen.close_policy_panel();
+                    this.close_policy_panel();
                     cx.notify();
                 }
             }
@@ -766,7 +768,7 @@ impl AppShell {
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 if !this.selfreg_screen.selfreg_view.busy {
-                    this.selfreg_screen.close_policy_panel();
+                    this.close_policy_panel();
                     cx.notify();
                 }
             })),
