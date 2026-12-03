@@ -89,7 +89,11 @@ export class HostConnection {
   #nextId = 1;
   #helloRequestId = null;
   #handshakeConfirmed = false;
-  #lastSentState = null;
+  #desiredState = null;
+  #stateRequests = new Map();
+  #lastAcknowledgedRequest = null;
+  #stateBackoffAttempt = 0;
+  #stateRetryTimer = null;
   #backoffAttempt = 0;
   #reconnectTimer = null;
   #badge = null;
@@ -131,6 +135,7 @@ export class HostConnection {
       return true;
     }
     this.#clearReconnectTimer();
+    this.#desiredState = initialState ?? this.#desiredState;
 
     let port;
     try {
@@ -143,7 +148,7 @@ export class HostConnection {
 
     this.#port = port;
     this.#handshakeConfirmed = false;
-    this.#lastSentState = null;
+    this.#lastAcknowledgedRequest = null;
 
     port.onMessage.addListener((message) => this.#handleMessage(port, message));
     port.onDisconnect.addListener(() => this.#handleDisconnect(port));
@@ -151,31 +156,47 @@ export class HostConnection {
     const helloId = this.#allocateId();
     this.#helloRequestId = helloId;
     const helloFrame = buildHelloRequest(helloId, profileInstanceId, browser);
-    if (!this.#post(port, helloFrame)) {
-      return false;
-    }
-    if (initialState !== undefined && initialState !== null) {
-      this.sendState(initialState);
-    }
-    return true;
+    return this.#post(port, helloFrame);
   }
 
   sendState(state) {
-    if (this.#port === null) {
+    this.#desiredState = state;
+    return this.#sendDesiredState();
+  }
+
+  #sendDesiredState() {
+    if (!this.isHandshakeConfirmed || this.#desiredState === null) {
       return false;
     }
+    const latestRequest = this.#latestStateRequest();
     if (
-      this.#lastSentState !== null &&
-      statesEqual(this.#lastSentState, state)
+      latestRequest !== null &&
+      statesEqual(latestRequest.state, this.#desiredState)
     ) {
+      if (latestRequest === this.#lastAcknowledgedRequest) {
+        this.#clearStateRetryTimer();
+        this.#stateBackoffAttempt = 0;
+      }
+      return false;
+    }
+    if (this.#stateRetryTimer !== null) {
       return false;
     }
     const id = this.#allocateId();
-    if (!this.#post(this.#port, buildStateRequest(id, state))) {
-      return false;
+    const state = this.#desiredState;
+    this.#stateRequests.set(id, { id, state });
+    return this.#post(this.#port, buildStateRequest(id, state));
+  }
+
+  #latestStateRequest() {
+    let latestRequest = this.#lastAcknowledgedRequest;
+    // A newer pending request may still replace the acknowledged state at the host.
+    for (const request of this.#stateRequests.values()) {
+      if (latestRequest === null || request.id > latestRequest.id) {
+        latestRequest = request;
+      }
     }
-    this.#lastSentState = state;
-    return true;
+    return latestRequest;
   }
 
   #allocateId() {
@@ -203,17 +224,40 @@ export class HostConnection {
       return;
     }
     if (
-      message !== null &&
-      typeof message === "object" &&
-      message.t === "res" &&
-      message.id === this.#helloRequestId
+      message === null ||
+      typeof message !== "object" ||
+      message.t !== "res"
+    ) {
+      return;
+    }
+    if (
+      this.#helloRequestId !== null && message.id === this.#helloRequestId
     ) {
       if (message.ok === true) {
+        this.#helloRequestId = null;
         this.#handshakeConfirmed = true;
         this.#backoffAttempt = 0;
         this.#setBadge(BADGE_CONNECTED);
+        this.#sendDesiredState();
       } else {
         this.#dropPort(port, BADGE_OFFLINE);
+      }
+      return;
+    }
+    if (this.#stateRequests.has(message.id)) {
+      const request = this.#stateRequests.get(message.id);
+      this.#stateRequests.delete(message.id);
+      if (message.ok === true) {
+        if (
+          this.#lastAcknowledgedRequest === null ||
+          request.id > this.#lastAcknowledgedRequest.id
+        ) {
+          this.#lastAcknowledgedRequest = request;
+          this.#stateBackoffAttempt = 0;
+        }
+        this.#sendDesiredState();
+      } else {
+        this.#scheduleStateRetry();
       }
     }
   }
@@ -236,7 +280,10 @@ export class HostConnection {
     this.#port = null;
     this.#helloRequestId = null;
     this.#handshakeConfirmed = false;
-    this.#lastSentState = null;
+    this.#lastAcknowledgedRequest = null;
+    this.#stateRequests.clear();
+    this.#stateBackoffAttempt = 0;
+    this.#clearStateRetryTimer();
     this.#setBadge(badge);
     try {
       port.disconnect?.();
@@ -262,6 +309,30 @@ export class HostConnection {
     if (this.#reconnectTimer !== null) {
       this.#clearTimer(this.#reconnectTimer);
       this.#reconnectTimer = null;
+    }
+  }
+
+  #scheduleStateRetry() {
+    const latestRequest = this.#latestStateRequest();
+    if (
+      this.#stateRetryTimer !== null ||
+      (latestRequest !== null &&
+        statesEqual(latestRequest.state, this.#desiredState))
+    ) {
+      return;
+    }
+    const delayMs = backoffDelayMs(this.#stateBackoffAttempt);
+    this.#stateBackoffAttempt += 1;
+    this.#stateRetryTimer = this.#setTimer(() => {
+      this.#stateRetryTimer = null;
+      this.#sendDesiredState();
+    }, delayMs);
+  }
+
+  #clearStateRetryTimer() {
+    if (this.#stateRetryTimer !== null) {
+      this.#clearTimer(this.#stateRetryTimer);
+      this.#stateRetryTimer = null;
     }
   }
 
