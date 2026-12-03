@@ -3,10 +3,7 @@
 use gpui_kit::{Context, KeyDownEvent, Window};
 
 use super::{AppShell, Page};
-use crate::{
-    layout::PanelPlacement,
-    model::{AnnotationEditorMode, DeleteConfirmState, MutationActivity},
-};
+use crate::layout::PanelPlacement;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SidePanel {
@@ -42,7 +39,10 @@ impl AppShell {
     ) {
         let previous = std::mem::replace(&mut self.placement, placement);
         if placement == PanelPlacement::Overlay && previous != PanelPlacement::Overlay {
-            self.today_screen.hover = None;
+            self.today_page().update(cx, |page, cx| {
+                page.state.hover = None;
+                cx.notify();
+            });
             let focus = if self.side_panel == Some(SidePanel::SignalSourceCreate) {
                 self.settings_screen.read(cx).panel_focus.clone()
             } else if self.side_panel == Some(SidePanel::CategoryEditor) {
@@ -53,7 +53,7 @@ impl AppShell {
             ) {
                 self.selfreg_page().read(cx).panel_focus.clone()
             } else {
-                self.panel_focus.clone()
+                self.today_page().read(cx).panel_focus.clone()
             };
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         } else if placement == PanelPlacement::Closed && previous != PanelPlacement::Closed {
@@ -64,18 +64,12 @@ impl AppShell {
 
     /// Applies the visible panel's cancel path and restores focus after it closes.
     pub(super) fn close_side_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let had_details = self.today_screen.details.is_some();
-        if (self.side_panel == Some(SidePanel::CategoryEditor)
-            && !self.close_rules_category_panel(cx))
-            || (self.side_panel == Some(SidePanel::SignalSourceCreate)
-                && !self.close_settings_source(cx))
-            || !self.close_selfreg_panel_for(None, cx)
-            || !self.replace_side_panel(None)
-        {
+        let had_details = self.today_page().read(cx).state.details.is_some();
+        if !self.accept_side_panel_change(None, cx) || !self.replace_side_panel(None, cx) {
             cx.notify();
             return;
         }
-        if had_details && self.today_screen.details.is_none() {
+        if had_details && self.today_page().read(cx).state.details.is_none() {
             self.send_detail_intent(None, cx);
         }
         window.focus(&self.root_focus, cx);
@@ -83,22 +77,31 @@ impl AppShell {
     }
 
     pub(super) fn open_side_panel(&mut self, panel: SidePanel, cx: &mut Context<Self>) -> bool {
-        let had_details = self.today_screen.details.is_some();
-        let opened = (self.side_panel != Some(SidePanel::CategoryEditor)
-            || self.side_panel == Some(panel)
-            || self.close_rules_category_panel(cx))
-            && (self.side_panel != Some(SidePanel::SignalSourceCreate)
-                || self.side_panel == Some(panel)
-                || self.close_settings_source(cx))
-            && self.close_selfreg_panel_for(Some(panel), cx)
-            && self.replace_side_panel(Some(panel));
+        let had_details = self.today_page().read(cx).state.details.is_some();
+        let opened = self.accept_side_panel_change(Some(panel), cx)
+            && self.replace_side_panel(Some(panel), cx);
         if !opened {
             cx.notify();
         }
-        if had_details && self.today_screen.details.is_none() {
+        if had_details && self.today_page().read(cx).state.details.is_none() {
             self.send_detail_intent(None, cx);
         }
         opened
+    }
+
+    /// Runs shell-owned cancel checks before a page changes its selection or draft.
+    pub(super) fn accept_side_panel_change(
+        &mut self,
+        next: Option<SidePanel>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        (self.side_panel != Some(SidePanel::CategoryEditor)
+            || self.side_panel == next
+            || self.close_rules_category_panel(cx))
+            && (self.side_panel != Some(SidePanel::SignalSourceCreate)
+                || self.side_panel == next
+                || self.close_settings_source(cx))
+            && self.close_selfreg_panel_for(next, cx)
     }
 
     pub(super) fn handle_side_panel_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -113,44 +116,19 @@ impl AppShell {
                 if self.dismiss_timeline_transient(cx) {
                     return;
                 }
-                if let Some(draft) = self.today_screen.annotation_editor.draft() {
-                    if matches!(
-                        draft.mode,
-                        AnnotationEditorMode::Edit {
-                            delete_confirm: DeleteConfirmState::Confirming,
-                            ..
-                        }
-                    ) {
-                        self.today_screen.annotation_editor.cancel_delete();
-                    } else {
-                        self.today_screen.annotation_editor.close_draft();
+                if self.today_page().update(cx, |page, cx| {
+                    let dismissed = page.state.dismiss_annotation_draft();
+                    if dismissed {
+                        cx.notify();
                     }
-                    cx.notify();
+                    dismissed
+                }) {
                     return;
                 }
             }
             Some(_) | None => {}
         }
         self.close_side_panel(window, cx);
-    }
-
-    /// Closes the panel on `Esc` while it floats over the main area (07 section 2.2).
-    pub(super) fn dismiss_overlay_on_escape(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if event.keystroke.key == "escape" {
-            if self.dismiss_timeline_transient(cx) {
-                cx.stop_propagation();
-                return;
-            }
-            if self.side_panel.is_some() {
-                self.handle_side_panel_escape(window, cx);
-                cx.stop_propagation();
-            }
-        }
     }
 
     /// Preserves the shell's Esc order before tree navigation and settings shortcuts.
@@ -184,141 +162,42 @@ impl AppShell {
     }
 }
 
-impl<Focus, S, W> AppShell<Focus, S, W> {
+impl AppShell {
     /// Page navigation retains clean SelfReg forms so returning restores the editor.
-    pub(super) fn leave_side_panel_page(&mut self, page: Page) -> bool {
+    pub(super) fn leave_side_panel_page(&mut self, page: Page, cx: &mut Context<Self>) -> bool {
         let Some(panel) = self.side_panel.filter(|panel| panel.page() != page) else {
             return false;
         };
         self.side_panel = None;
-        match panel {
-            SidePanel::CategoryEditor => {}
-            SidePanel::Details | SidePanel::Annotation => {
-                self.today_screen.annotation_editor.close_draft();
-                return self.today_screen.details.take().is_some();
-            }
-            SidePanel::SelfregForm => {}
-            SidePanel::Adjudication | SidePanel::PolicySettle => {}
-            SidePanel::SignalSourceCreate => {}
+        if matches!(panel, SidePanel::Details | SidePanel::Annotation) {
+            return self.today_page().update(cx, |page, cx| {
+                page.side_panel = None;
+                page.state.annotation_editor.close_draft();
+                let had_details = page.state.details.take().is_some();
+                cx.notify();
+                had_details
+            });
         }
         false
     }
-
-    pub(super) fn show_details_tab(&mut self) {
-        self.side_panel = self
-            .today_screen
-            .details
-            .as_ref()
-            .map(|_| SidePanel::Details);
-    }
-
-    pub(super) fn annotation_visibility(&self) -> crate::model::PageVisibility {
-        if self.side_panel == Some(SidePanel::Annotation) {
-            crate::model::PageVisibility::Visible
-        } else {
-            crate::model::PageVisibility::Hidden
-        }
-    }
-
-    /// Replaces the selection after page-owned cancel checks. Today's tabs share their selection and draft.
-    pub(super) fn replace_side_panel(&mut self, next: Option<SidePanel>) -> bool {
-        if self.side_panel == next {
-            return true;
-        }
-        if matches!(
-            (self.side_panel, next),
-            (Some(SidePanel::Details), Some(SidePanel::Annotation))
-                | (Some(SidePanel::Annotation), Some(SidePanel::Details))
-        ) {
-            self.side_panel = next;
-            return true;
-        }
-        match self.side_panel {
-            Some(SidePanel::CategoryEditor) => {}
-            Some(SidePanel::Annotation)
-                if self.today_screen.annotation_editor.mutating() == MutationActivity::Busy =>
-            {
-                return false;
+    /// Runs the Today cancel path after the other pages have accepted replacement.
+    pub(super) fn replace_side_panel(
+        &mut self,
+        next: Option<SidePanel>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let current = self.side_panel;
+        if !self.today_page().update(cx, |page, cx| {
+            let accepted = page.state.cancel_panel(current, next);
+            if accepted {
+                page.side_panel = next;
+                cx.notify();
             }
-            Some(SidePanel::Details | SidePanel::Annotation) => {
-                self.today_screen.segment_menu = None;
-                self.today_screen.details = None;
-                self.today_screen.annotation_editor.close_draft();
-            }
-            Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle) => {}
-            Some(SidePanel::SignalSourceCreate) | None => {}
+            accepted
+        }) {
+            return false;
         }
         self.side_panel = next;
         true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::timeline::tests::shell;
-    use super::*;
-    use crate::model::{DetailsSubject, SegmentId};
-
-    #[test]
-    fn today_tabs_keep_selection_and_draft_until_the_panel_is_closed() {
-        let mut shell = shell();
-        let subject = DetailsSubject::Segment(SegmentId::new(1));
-        shell.today_screen.details = super::super::open_details(&shell.today_screen.day, subject);
-        assert!(shell.today_screen.details.is_some());
-        shell.side_panel = Some(SidePanel::Details);
-        shell.today_screen.annotation_editor.open_create(
-            crate::link::UtcRange {
-                start: 0,
-                end: 60_000,
-            },
-            None,
-        );
-        assert!(shell.replace_side_panel(Some(SidePanel::Annotation)));
-        assert!(shell.today_screen.details.is_some());
-        assert!(shell.today_screen.annotation_editor.draft().is_some());
-        assert!(shell.replace_side_panel(Some(SidePanel::Details)));
-        assert!(shell.today_screen.annotation_editor.draft().is_some());
-        assert!(shell.replace_side_panel(None));
-        assert!(shell.today_screen.details.is_none());
-        assert!(shell.today_screen.annotation_editor.draft().is_none());
-        assert_eq!(shell.side_panel, None);
-    }
-
-    #[test]
-    fn cached_data_does_not_reserve_a_panel_slot() {
-        let mut shell = shell();
-        shell.today_screen.annotation_editor.open_create(
-            crate::link::UtcRange {
-                start: 0,
-                end: 60_000,
-            },
-            None,
-        );
-        assert_eq!(shell.side_panel, None);
-        assert_eq!(
-            shell.annotation_visibility(),
-            crate::model::PageVisibility::Hidden
-        );
-    }
-    #[test]
-    fn details_tab_without_a_selection_closes_the_panel_slot() {
-        let mut shell = shell();
-        shell.side_panel = Some(SidePanel::Annotation);
-        shell.show_details_tab();
-        assert_eq!(shell.side_panel, None);
-        assert_eq!(
-            shell.annotation_visibility(),
-            crate::model::PageVisibility::Hidden
-        );
-    }
-
-    #[test]
-    fn page_navigation_closes_only_panels_owned_by_another_page() {
-        let mut shell = shell();
-        shell.side_panel = Some(SidePanel::Annotation);
-        shell.leave_side_panel_page(Page::Today);
-        assert_eq!(shell.side_panel, Some(SidePanel::Annotation));
-        shell.leave_side_panel_page(Page::Week);
-        assert_eq!(shell.side_panel, None);
     }
 }

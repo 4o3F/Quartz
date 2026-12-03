@@ -75,7 +75,7 @@ impl AppShell {
                 SelfRegEvent::Panel(panel) => {
                     // The page has already run the previous SelfReg panel's cancel path.
                     if let Some(panel) = panel {
-                        this.replace_side_panel(Some(*panel));
+                        this.replace_side_panel(Some(*panel), cx);
                     } else if matches!(
                         this.side_panel,
                         Some(
@@ -117,20 +117,16 @@ impl AppShell {
     }
 
     pub(super) fn selfreg_page(&self) -> &Entity<SelfRegScreen> {
-        &self
-            .selfreg_layers
-            .as_ref()
-            .expect("window initializes SelfReg layers")
-            .page
+        &self.selfreg_layers.page
     }
 
     pub(super) fn sync_selfreg_data_context(&mut self, cx: &mut Context<Self>) {
-        let link = self.live.as_ref().map(|live| live.link.clone());
+        let link = self.live_link(cx);
         let enabled = self.selfreg_enabled;
         let active = self.page == Page::SelfReg;
         let panel = self.side_panel;
         let formatter = self.formatter;
-        let hour_cycle = self.live.as_ref().and_then(|live| {
+        let hour_cycle = self.today_page().read(cx).live.as_ref().and_then(|live| {
             live.snapshot
                 .locale
                 .as_ref()
@@ -296,7 +292,7 @@ impl AppShell {
                 cx.notify();
             });
         }
-        self.leave_side_panel_page(next)
+        self.leave_side_panel_page(next, cx)
     }
 
     pub(crate) fn open_selfreg_review(
@@ -336,7 +332,7 @@ impl AppShell {
     }
 
     fn open_adjudication(&mut self, target: Target, cx: &mut Context<Self>) {
-        if self.live.is_none() || self.selfreg_page().read(cx).selfreg.busy {
+        if self.live_link(cx).is_none() || self.selfreg_page().read(cx).selfreg.busy {
             return;
         }
         if !self.open_side_panel(SidePanel::Adjudication, cx) {
@@ -347,14 +343,17 @@ impl AppShell {
         }
         self.page = Page::SelfReg;
         self.cancel_details(cx);
-        self.today_screen.annotation_editor.close_draft();
+        self.today_page().update(cx, |page, cx| {
+            page.state.annotation_editor.close_draft();
+            cx.notify();
+        });
         self.sync_selfreg_data_context(cx);
         self.selfreg_page()
             .update(cx, |page, cx| page.begin_adjudication(target, cx));
     }
 }
 
-impl<F, S, W> AppShell<F, S, W> {
+impl AppShell {
     pub(super) fn nav_pages(&self) -> impl Iterator<Item = Page> + '_ {
         Page::NAV_ITEMS
             .into_iter()

@@ -291,7 +291,7 @@ impl AppShell {
         let selected = if scenario == Some(TodayPreviewState::EmptyPast) {
             jiff::civil::date(2026, 11, 12)
         } else {
-            self.today_screen.day.date()
+            self.today_page().read(cx).state.day.date()
         };
         let past = matches!(scenario, Some(TodayPreviewState::EmptyPast));
         let today = if matches!(
@@ -325,10 +325,16 @@ impl AppShell {
                     | TodayPreviewState::QueryFailed
             )
         ) {
-            self.today_screen.day = Day::empty(selected);
+            self.today_page().update(cx, |page, cx| {
+                page.state.day = Day::empty(selected);
+                cx.notify();
+            });
         }
         if scenario == Some(TodayPreviewState::DatePicker) {
-            self.today_screen.calendar = Some(CalendarMonth::new(selected));
+            self.today_page().update(cx, |page, cx| {
+                page.state.calendar = Some(CalendarMonth::new(selected));
+                cx.notify();
+            });
         }
 
         self.rules_page().update(cx, |page, cx| {
@@ -349,24 +355,40 @@ impl AppShell {
             | PreviewState::Unclassified
             | PreviewState::Progress => {}
             PreviewState::TodayWebsites => {
-                self.today_screen.day = sample_live_day();
+                self.today_page().update(cx, |page, cx| {
+                    page.state.day = sample_live_day();
+                    cx.notify();
+                });
             }
             PreviewState::TodayAnnotations => {
-                self.configure_today_annotations_preview(false, cx);
+                self.side_panel = Some(super::side_panel::SidePanel::Annotation);
+                self.today_page().update(cx, |page, cx| {
+                    page.configure_today_annotations_preview(false, cx)
+                });
             }
             PreviewState::AnnotationEditor => {
-                self.configure_today_annotations_preview(true, cx);
+                self.side_panel = Some(super::side_panel::SidePanel::Annotation);
+                self.today_page().update(cx, |page, cx| {
+                    page.configure_today_annotations_preview(true, cx)
+                });
             }
             PreviewState::TimelineSelect => {
-                self.today_screen.day = sample_live_day();
-                self.today_screen.drag_mode = TimelineDragMode::Select;
+                self.today_page().update(cx, |page, cx| {
+                    page.state.day = sample_live_day();
+                    page.state.drag_mode = TimelineDragMode::Select;
+                    cx.notify();
+                });
                 timeline_overlay = Some(PreviewTimelineOverlay::DragSelect(TimeSpan::new(
                     TimeOfDay::hm(10, 20),
                     TimeOfDay::hm(11, 5),
                 )));
             }
             PreviewState::ClassifyMenu => {
-                timeline_overlay = Some(self.configure_classify_menu_preview(cx));
+                self.side_panel = None;
+                timeline_overlay = Some(
+                    self.today_page()
+                        .update(cx, |page, cx| page.configure_classify_menu_preview(cx)),
+                );
             }
             PreviewState::Week => {
                 self.rules_page()
@@ -621,98 +643,43 @@ impl AppShell {
             page.preview_scroll = self.preview_scroll.clone();
             cx.notify();
         });
-        self.preview = Some(PreviewDay {
-            overview: today_overview(&self.today_screen.day),
-            snapshot: StateSnapshot {
-                ui_resident: wire::settings::ResidentEnabled::Disabled,
-                logical_date: today,
-                timed_policies: Default::default(),
-                foreground: None,
-                recording: stop_reason.is_none(),
-                stop_reason,
-                browser_streams: Vec::new(),
-                ui_language: if self.formatter.language()
-                    == quartz_i18n::Language::SimplifiedChinese
-                {
-                    wire::state::UiLanguage::SimplifiedChinese
-                } else {
-                    wire::state::UiLanguage::English
+        self.today_page().update(cx, |page, cx| {
+            page.preview_scroll = self.preview_scroll.clone();
+            page.preview = Some(PreviewDay {
+                overview: today_overview(&page.state.day),
+                snapshot: StateSnapshot {
+                    ui_resident: wire::settings::ResidentEnabled::Disabled,
+                    logical_date: today,
+                    timed_policies: Default::default(),
+                    foreground: None,
+                    recording: stop_reason.is_none(),
+                    stop_reason,
+                    browser_streams: Vec::new(),
+                    ui_language: if page.formatter.language()
+                        == quartz_i18n::Language::SimplifiedChinese
+                    {
+                        wire::state::UiLanguage::SimplifiedChinese
+                    } else {
+                        wire::state::UiLanguage::English
+                    },
+                    locale: Some(LocaleSettings {
+                        hour_cycle: wire::state::HourCycle::H24,
+                        first_day_of_week,
+                    }),
                 },
-                locale: Some(LocaleSettings {
-                    hour_cycle: wire::state::HourCycle::H24,
-                    first_day_of_week,
-                }),
-            },
-            phase: if scenario == Some(TodayPreviewState::Loading) {
-                LoadPhase::Loading
-            } else if scenario == Some(TodayPreviewState::Refreshing) {
-                LoadPhase::Refreshing
-            } else {
-                LoadPhase::Ready
-            },
-            failure: (scenario == Some(TodayPreviewState::QueryFailed))
-                .then_some(LoadDataError::InvalidData),
-            timeline_overlay,
+                phase: if scenario == Some(TodayPreviewState::Loading) {
+                    LoadPhase::Loading
+                } else if scenario == Some(TodayPreviewState::Refreshing) {
+                    LoadPhase::Refreshing
+                } else {
+                    LoadPhase::Ready
+                },
+                failure: (scenario == Some(TodayPreviewState::QueryFailed))
+                    .then_some(LoadDataError::InvalidData),
+                timeline_overlay,
+            });
+            cx.notify();
         });
-    }
-
-    /// Computes plot-aligned coordinates for timeline preview overlays once GPUI reports bounds.
-    pub(super) fn sync_preview_plot_overlays(
-        &mut self,
-        origin_x: f32,
-        origin_y: f32,
-        width: f32,
-        cx: &mut Context<Self>,
-    ) {
-        if !width.is_finite() || width <= 0. {
-            return;
-        }
-        let Some(overlay) = self
-            .preview
-            .as_ref()
-            .and_then(|preview| preview.timeline_overlay)
-        else {
-            return;
-        };
-        let view = self.today_screen.view();
-        match overlay {
-            PreviewTimelineOverlay::DragSelect(span) => {
-                let Some(placement) = view.place(span) else {
-                    return;
-                };
-                let anchor_x = origin_x + placement.left * width;
-                let current_x = origin_x + (placement.left + placement.width) * width;
-                let mut gesture = RangeSelectGesture::new(anchor_x, view);
-                let _ = gesture.move_to(current_x);
-                if self.today_screen.range_select != Some(gesture) {
-                    self.today_screen.range_select = Some(gesture);
-                    cx.notify();
-                }
-            }
-            PreviewTimelineOverlay::ClassifyMenu {
-                span,
-                range,
-                segment,
-            } => {
-                let Some(placement) = view.place(span) else {
-                    return;
-                };
-                let menu_x = origin_x + placement.left * width + 16.;
-                let menu_y = origin_y + CLASSIFY_MENU_PLOT_OFFSET_Y;
-                let menu = SegmentContextMenu::new(
-                    range,
-                    point(px(menu_x), px(menu_y)),
-                    self.today_screen
-                        .day
-                        .segment(segment)
-                        .and_then(|segment| segment.domain.as_deref()),
-                );
-                if self.today_screen.segment_menu.as_ref() != Some(&menu) {
-                    self.today_screen.segment_menu = Some(menu);
-                    cx.notify();
-                }
-            }
-        }
     }
 
     fn configure_selfreg_preview(&mut self, cx: &mut Context<Self>) {
@@ -728,141 +695,6 @@ impl AppShell {
             page.selfreg.snapshot = fixture_selfreg_snapshot().ok();
             cx.notify();
         });
-    }
-
-    fn configure_today_annotations_preview(
-        &mut self,
-        open_create_error: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.side_panel = Some(super::side_panel::SidePanel::Annotation);
-        self.today_screen.day = sample_live_day();
-        self.rules_page().update(cx, |page, cx| {
-            let RulesEffect::LoadCategories { generation } = page.state.rules.reload_categories()
-            else {
-                unreachable!("reload_categories emits LoadCategories");
-            };
-            page.state.rules.apply_categories_loaded(
-                generation,
-                Ok({
-                    let mut response = fixture_categories_response();
-                    for category in &mut response.entities {
-                        if category.uuid == parse_uuid(CAT_BROWSE_UUID) {
-                            category.name = Some(self.formatter.text(Msg::PreviewCategoryBrowsing));
-                        }
-                    }
-                    response
-                }),
-            );
-            cx.notify();
-        });
-        self.today_screen.details = Some(fixture_selected_segment_details(&self.today_screen.day));
-
-        let ctx = self
-            .today_screen
-            .day
-            .live_time_context()
-            .expect("sample live day provides time context");
-        let day_start = ctx.bounds.start;
-        let _ = self
-            .today_screen
-            .annotation_editor
-            .set_day_context(Some(ctx), crate::model::PageVisibility::Hidden);
-        let AnnotationEditorEffect::Query {
-            date, generation, ..
-        } = self.today_screen.annotation_editor.load_if_needed()
-        else {
-            unreachable!("opening annotations panel emits Query");
-        };
-        self.today_screen.annotation_editor.apply_loaded(
-            generation,
-            date,
-            Ok({
-                let mut response = fixture_annotations_response(day_start);
-                for (item, (label, note)) in response.entities.iter_mut().zip([
-                    (
-                        Msg::PreviewAnnotationLunch,
-                        Some(Msg::PreviewAnnotationDiscussion),
-                    ),
-                    (Msg::PreviewAnnotationTalk, None),
-                    (Msg::PreviewAnnotationReboot, None),
-                ]) {
-                    item.label = Some(self.formatter.text(label));
-                    item.note = note.map(|message| self.formatter.text(message));
-                }
-                response
-            }),
-        );
-
-        if open_create_error {
-            self.today_screen.annotation_editor.open_create(
-                UtcRange {
-                    start: day_start + 15 * HOUR_MS + 12 * MINUTE_MS,
-                    end: day_start + 15 * HOUR_MS + 32 * MINUTE_MS,
-                },
-                Some(parse_uuid(CAT_LEARN_UUID)),
-            );
-            self.today_screen
-                .annotation_editor
-                .set_kind(wire::annotations::AnnotationKind::OfflineActivity);
-            self.today_screen
-                .annotation_editor
-                .set_label_input(self.formatter.text(Msg::PreviewAnnotationReading));
-            self.today_screen
-                .annotation_editor
-                .set_end_input("15:05".to_owned());
-            let _ = self.today_screen.annotation_editor.submit(|| None);
-            self.today_screen.annotation_inputs.mark_dirty();
-        }
-    }
-
-    fn configure_classify_menu_preview(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> PreviewTimelineOverlay {
-        self.today_screen.day = sample_live_day();
-        self.rules_page().update(cx, |page, cx| {
-            let RulesEffect::LoadCategories { generation } = page.state.rules.reload_categories()
-            else {
-                unreachable!("reload_categories emits LoadCategories");
-            };
-            let mut categories = fixture_categories_response();
-            categories
-                .entities
-                .retain(|category| category.builtin_key.is_some());
-            page.state
-                .rules
-                .apply_categories_loaded(generation, Ok(categories));
-            cx.notify();
-        });
-        let _ = self.today_screen.annotation_editor.set_day_context(
-            self.today_screen.day.live_time_context(),
-            crate::model::PageVisibility::Hidden,
-        );
-        self.today_screen.details = None;
-        self.side_panel = None;
-
-        let segment = self
-            .today_screen
-            .day
-            .segment(crate::sample::SampleDay::new().details_segment)
-            .expect("classify sample segment exists");
-        let span = segment.span;
-        let range = self
-            .today_screen
-            .day
-            .utc_range(span)
-            .expect("live day converts segment span to UTC range");
-        self.today_screen.segment_menu = Some(SegmentContextMenu::new(
-            range,
-            point(px(CLASSIFY_MENU_FALLBACK_X), px(CLASSIFY_MENU_FALLBACK_Y)),
-            segment.domain.as_deref(),
-        ));
-        PreviewTimelineOverlay::ClassifyMenu {
-            span,
-            range,
-            segment: segment.id,
-        }
     }
 }
 
@@ -2468,6 +2300,202 @@ impl RulesScreen {
             },
         );
         self.state.unclassified_search_input.mark_dirty();
+    }
+}
+
+impl super::today_screen::TodayScreen {
+    /// Computes plot-aligned coordinates for timeline preview overlays once GPUI reports bounds.
+    pub(super) fn sync_preview_plot_overlays(
+        &mut self,
+        origin_x: f32,
+        origin_y: f32,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) {
+        if !width.is_finite() || width <= 0. {
+            return;
+        }
+        let Some(overlay) = self
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.timeline_overlay)
+        else {
+            return;
+        };
+        let view = self.state.view();
+        match overlay {
+            PreviewTimelineOverlay::DragSelect(span) => {
+                let Some(placement) = view.place(span) else {
+                    return;
+                };
+                let anchor_x = origin_x + placement.left * width;
+                let current_x = origin_x + (placement.left + placement.width) * width;
+                let mut gesture = RangeSelectGesture::new(anchor_x, view);
+                let _ = gesture.move_to(current_x);
+                if self.state.range_select != Some(gesture) {
+                    self.state.range_select = Some(gesture);
+                    cx.notify();
+                }
+            }
+            PreviewTimelineOverlay::ClassifyMenu {
+                span,
+                range,
+                segment,
+            } => {
+                let Some(placement) = view.place(span) else {
+                    return;
+                };
+                let menu_x = origin_x + placement.left * width + 16.;
+                let menu_y = origin_y + CLASSIFY_MENU_PLOT_OFFSET_Y;
+                let menu = SegmentContextMenu::new(
+                    range,
+                    point(px(menu_x), px(menu_y)),
+                    self.state
+                        .day
+                        .segment(segment)
+                        .and_then(|segment| segment.domain.as_deref()),
+                );
+                if self.state.segment_menu.as_ref() != Some(&menu) {
+                    self.state.segment_menu = Some(menu);
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    pub(super) fn configure_today_annotations_preview(
+        &mut self,
+        open_create_error: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.side_panel = Some(super::side_panel::SidePanel::Annotation);
+        self.state.day = sample_live_day();
+        self.rules_page().update(cx, |page, cx| {
+            let RulesEffect::LoadCategories { generation } = page.state.rules.reload_categories()
+            else {
+                unreachable!("reload_categories emits LoadCategories");
+            };
+            page.state.rules.apply_categories_loaded(
+                generation,
+                Ok({
+                    let mut response = fixture_categories_response();
+                    for category in &mut response.entities {
+                        if category.uuid == parse_uuid(CAT_BROWSE_UUID) {
+                            category.name = Some(self.formatter.text(Msg::PreviewCategoryBrowsing));
+                        }
+                    }
+                    response
+                }),
+            );
+            cx.notify();
+        });
+        self.state.details = Some(fixture_selected_segment_details(&self.state.day));
+
+        let ctx = self
+            .state
+            .day
+            .live_time_context()
+            .expect("sample live day provides time context");
+        let day_start = ctx.bounds.start;
+        let _ = self
+            .state
+            .annotation_editor
+            .set_day_context(Some(ctx), crate::model::PageVisibility::Hidden);
+        let AnnotationEditorEffect::Query {
+            date, generation, ..
+        } = self.state.annotation_editor.load_if_needed()
+        else {
+            unreachable!("opening annotations panel emits Query");
+        };
+        self.state.annotation_editor.apply_loaded(
+            generation,
+            date,
+            Ok({
+                let mut response = fixture_annotations_response(day_start);
+                for (item, (label, note)) in response.entities.iter_mut().zip([
+                    (
+                        Msg::PreviewAnnotationLunch,
+                        Some(Msg::PreviewAnnotationDiscussion),
+                    ),
+                    (Msg::PreviewAnnotationTalk, None),
+                    (Msg::PreviewAnnotationReboot, None),
+                ]) {
+                    item.label = Some(self.formatter.text(label));
+                    item.note = note.map(|message| self.formatter.text(message));
+                }
+                response
+            }),
+        );
+
+        if open_create_error {
+            self.state.annotation_editor.open_create(
+                UtcRange {
+                    start: day_start + 15 * HOUR_MS + 12 * MINUTE_MS,
+                    end: day_start + 15 * HOUR_MS + 32 * MINUTE_MS,
+                },
+                Some(parse_uuid(CAT_LEARN_UUID)),
+            );
+            self.state
+                .annotation_editor
+                .set_kind(wire::annotations::AnnotationKind::OfflineActivity);
+            self.state
+                .annotation_editor
+                .set_label_input(self.formatter.text(Msg::PreviewAnnotationReading));
+            self.state
+                .annotation_editor
+                .set_end_input("15:05".to_owned());
+            let _ = self.state.annotation_editor.submit(|| None);
+            self.state.annotation_inputs.mark_dirty();
+        }
+    }
+
+    pub(super) fn configure_classify_menu_preview(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> PreviewTimelineOverlay {
+        self.state.day = sample_live_day();
+        self.rules_page().update(cx, |page, cx| {
+            let RulesEffect::LoadCategories { generation } = page.state.rules.reload_categories()
+            else {
+                unreachable!("reload_categories emits LoadCategories");
+            };
+            let mut categories = fixture_categories_response();
+            categories
+                .entities
+                .retain(|category| category.builtin_key.is_some());
+            page.state
+                .rules
+                .apply_categories_loaded(generation, Ok(categories));
+            cx.notify();
+        });
+        let _ = self.state.annotation_editor.set_day_context(
+            self.state.day.live_time_context(),
+            crate::model::PageVisibility::Hidden,
+        );
+        self.state.details = None;
+        self.side_panel = None;
+
+        let segment = self
+            .state
+            .day
+            .segment(crate::sample::SampleDay::new().details_segment)
+            .expect("classify sample segment exists");
+        let span = segment.span;
+        let range = self
+            .state
+            .day
+            .utc_range(span)
+            .expect("live day converts segment span to UTC range");
+        self.state.segment_menu = Some(SegmentContextMenu::new(
+            range,
+            point(px(CLASSIFY_MENU_FALLBACK_X), px(CLASSIFY_MENU_FALLBACK_Y)),
+            segment.domain.as_deref(),
+        ));
+        PreviewTimelineOverlay::ClassifyMenu {
+            span,
+            range,
+            segment: segment.id,
+        }
     }
 }
 

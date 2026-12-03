@@ -1,5 +1,5 @@
 //! A small CalendarDatePicker flyout: the component calendar does not expose day-cell styling.
-use super::AppShell;
+use super::TodayScreen;
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -132,11 +132,11 @@ impl CalendarMonth {
             .collect()
     }
 }
-impl AppShell {
+impl TodayScreen {
     pub(super) fn current_logical_today(&self) -> jiff::civil::Date {
         self.day_snapshot()
             .map(|snapshot| snapshot.logical_date)
-            .unwrap_or_else(|| self.today_screen.day.date())
+            .unwrap_or_else(|| self.state.day.date())
     }
 
     /// Uses the core locale for both the calendar and the Week page.
@@ -154,11 +154,11 @@ impl AppShell {
         {
             return;
         }
-        self.today_screen.calendar = match self.today_screen.calendar {
-            None => Some(CalendarMonth::new(self.today_screen.day.date())),
+        self.state.calendar = match self.state.calendar {
+            None => Some(CalendarMonth::new(self.state.day.date())),
             Some(_) => None,
         };
-        self.today_screen.hover = None;
+        self.state.hover = None;
         cx.notify();
     }
 
@@ -168,26 +168,26 @@ impl AppShell {
         direction: MonthDirection,
         cx: &mut Context<Self>,
     ) {
-        let Some(month) = self.today_screen.calendar else {
+        let Some(month) = self.state.calendar else {
             return;
         };
         let Some(today) = self.day_snapshot().map(|snapshot| snapshot.logical_date) else {
             return;
         };
         if let Some(next) = month.step(direction, today) {
-            self.today_screen.calendar = Some(next);
+            self.state.calendar = Some(next);
             cx.notify();
         }
     }
 
     fn select_calendar_date(&mut self, _: CalendarTarget, date: Date, cx: &mut Context<Self>) {
         self.select_date(date, cx);
-        self.today_screen.calendar = None;
+        self.state.calendar = None;
         cx.notify();
     }
 
     fn dismiss_calendar(&mut self, _: CalendarTarget, cx: &mut Context<Self>) {
-        self.today_screen.calendar = None;
+        self.state.calendar = None;
         cx.notify();
     }
 
@@ -196,7 +196,7 @@ impl AppShell {
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
-        let month = self.today_screen.calendar?;
+        let month = self.state.calendar?;
         let snapshot = self.day_snapshot()?;
         let locale = snapshot.locale?;
         let first_weekday = crate::model::weekday_from_protocol(locale.first_day_of_week);
@@ -206,7 +206,7 @@ impl AppShell {
             ui,
             CalendarPopover {
                 month,
-                selected: Some(self.today_screen.day.date()),
+                selected: Some(self.state.day.date()),
                 today,
                 max_selectable: today,
                 first_weekday,

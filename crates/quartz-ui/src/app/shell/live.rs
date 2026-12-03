@@ -1,5 +1,5 @@
 //! Live Today state and intents. All I/O runs through the pipe thread.
-use super::{AppShell, Frame, RangeChoice};
+use super::{Frame, RangeChoice, TodayScreen};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -198,7 +198,7 @@ pub(super) const fn stop_reason_msg(reason: StopReason) -> Msg {
     }
 }
 
-impl AppShell {
+impl TodayScreen {
     pub(super) fn day_snapshot(&self) -> Option<&StateSnapshot> {
         #[cfg(feature = "preview")]
         if let Some(preview) = &self.preview {
@@ -221,14 +221,14 @@ impl AppShell {
         self.live.as_ref().and_then(|live| live.failure.as_ref())
     }
     pub(super) fn clock_label(&self, time: TimeOfDay) -> String {
-        let Some(local) = self.today_screen.day.local_clock(time) else {
+        let Some(local) = self.state.day.local_clock(time) else {
             return time.to_string();
         };
         self.format_local_clock(local)
     }
     pub(super) fn clock_utc(&self, utc: i64) -> String {
         let local = self
-            .today_screen
+            .state
             .day
             .local_clock_at(utc)
             .expect("loaded details have core time zone context");
@@ -297,8 +297,8 @@ impl AppShell {
         }
     }
     pub(crate) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
-        self.today_screen.day = Day::empty(snapshot.logical_date);
-        self.today_screen.range = RangeChoice::FullDay;
+        self.state.day = Day::empty(snapshot.logical_date);
+        self.state.range = RangeChoice::FullDay;
         self.live = Some(LivePage {
             link,
             snapshot,
@@ -312,20 +312,6 @@ impl AppShell {
             load_task: None,
             resume_task: None,
         });
-        self.settings_screen.update(cx, |page, cx| {
-            page.link = self.live.as_ref().map(|live| live.link.clone());
-            page.load_selfreg_settings(cx);
-        });
-        if self.page == super::Page::Rules {
-            self.open_rules_page(cx);
-        }
-        if self.page == super::Page::Week {
-            self.open_week_page(cx);
-        }
-        if self.page == super::Page::Settings {
-            self.settings_screen
-                .update(cx, |page, cx| page.open_settings_page(cx));
-        }
         cx.notify();
     }
     pub(crate) fn state_changed(
@@ -335,12 +321,10 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         self.formatter = formatter;
-        let previous_today = self.current_logical_today();
-        let new_today = snapshot.logical_date;
         let follow = self.live.as_ref().is_some_and(|live| {
-            (self.today_screen.day.date() == live.snapshot.logical_date
+            (self.state.day.date() == live.snapshot.logical_date
                 && snapshot.logical_date != live.snapshot.logical_date)
-                || self.today_screen.day.date() > snapshot.logical_date
+                || self.state.day.date() > snapshot.logical_date
         });
         let recovered = self
             .live
@@ -349,25 +333,18 @@ impl AppShell {
         if follow {
             self.cancel_details(cx);
         }
-        let recording = snapshot.recording;
-        let stop_reason = snapshot.stop_reason;
-        self.settings_screen.update(cx, |page, cx| {
-            page.settings
-                .sync_browser_streams(&snapshot.browser_streams);
-            cx.notify();
-        });
         if let Some(live) = &mut self.live {
             live.snapshot = snapshot;
             live.observe_recording();
             if follow {
                 live.change_date();
-                self.today_screen.calendar = None;
-                self.today_screen.hover = None;
-                self.today_screen.pan = None;
-                self.today_screen.range_select = None;
-                self.today_screen.segment_menu = None;
-                self.today_screen.range = RangeChoice::FullDay;
-                self.today_screen.day = Day::empty(live.snapshot.logical_date);
+                self.state.calendar = None;
+                self.state.hover = None;
+                self.state.pan = None;
+                self.state.range_select = None;
+                self.state.segment_menu = None;
+                self.state.range = RangeChoice::FullDay;
+                self.state.day = Day::empty(live.snapshot.logical_date);
                 live.request = None;
                 live.generation = live.generation.next();
                 live.phase = LoadPhase::Loading;
@@ -376,19 +353,10 @@ impl AppShell {
                 live.indicator = Indicator::Hidden;
             }
         }
-        self.settings_screen.update(cx, |page, cx| {
-            page.settings.sync_recording_state(recording, stop_reason);
-            if previous_today != new_today {
-                page.settings.on_logical_date_changed(new_today);
-                page.settings_calendar = None;
-            }
-            cx.notify();
-        });
         if follow {
             self.on_live_day_context_changed(None, cx);
             self.on_rules_mutated(cx);
         }
-        self.on_week_snapshot_changed(previous_today, cx);
         if recovered && !follow {
             self.retry_day(cx);
         }
@@ -397,25 +365,14 @@ impl AppShell {
     /// Cancels UI-only timers, drops in-flight tasks, and clears cached day-request state before
     /// hiding the resident window so nothing polls or renders while hidden and re-showing reloads
     /// fresh data.
-    pub(crate) fn prepare_hide(&mut self, cx: &mut Context<Self>) {
-        self.close_policy_panel(cx);
-        self.settings_screen.update(cx, |page, cx| {
-            page.selfreg_settings.close_dialog();
-            page.settings_calendar = None;
-            cx.notify();
-        });
-        self.rules_page().update(cx, |page, _| {
-            page.state.rule_editor_validate_task = None;
-            page.state.rule_import_validate_task = None;
-            page.state.unclassified_query_task = None;
-        });
-        self.today_screen.calendar = None;
-        self.today_screen.hover = None;
-        self.today_screen.pan = None;
-        self.today_screen.range_select = None;
-        self.today_screen.selected_range = None;
-        self.today_screen.segment_menu = None;
-        self.today_screen.details = None;
+    pub(crate) fn prepare_hide(&mut self, _cx: &mut Context<Self>) {
+        self.state.calendar = None;
+        self.state.hover = None;
+        self.state.pan = None;
+        self.state.range_select = None;
+        self.state.selected_range = None;
+        self.state.segment_menu = None;
+        self.state.details = None;
         if matches!(
             self.side_panel,
             Some(
@@ -425,7 +382,7 @@ impl AppShell {
         ) {
             self.side_panel = None;
         }
-        self.today_screen.detail_generation = self.today_screen.detail_generation.next();
+        self.state.detail_generation = self.state.detail_generation.next();
         if let Some(live) = &mut self.live {
             live.timer = None;
             live.indicator = Indicator::Hidden;
@@ -440,22 +397,10 @@ impl AppShell {
     }
     /// Reloads the active page after a hidden resident window becomes visible again.
     pub(crate) fn on_shown(&mut self, cx: &mut Context<Self>) {
-        match self.page {
-            super::Page::Today => {
-                // `prepare_hide` cleared `live.request`, so the next Today frame's `measure_plot`
-                // issues an immediate day reload and re-subscribes `Topic::Day`.
-                if matches!(self.today_screen.day.source(), DaySource::Live(_))
-                    && self.side_panel == Some(super::side_panel::SidePanel::Annotation)
-                {
-                    self.on_annotations_day_changed(self.today_screen.day.date(), cx);
-                }
-            }
-            super::Page::Week => self.open_week_page(cx),
-            super::Page::Rules => self.open_rules_page(cx),
-            super::Page::SelfReg => self.open_selfreg_page(cx),
-            super::Page::Settings => self
-                .settings_screen
-                .update(cx, |page, cx| page.open_settings_page(cx)),
+        if matches!(self.state.day.source(), DaySource::Live(_))
+            && self.side_panel == Some(super::side_panel::SidePanel::Annotation)
+        {
+            self.on_annotations_day_changed(self.state.day.date(), cx);
         }
         cx.notify();
     }
@@ -467,7 +412,7 @@ impl AppShell {
             return;
         }
         live.failure = None;
-        if matches!(self.today_screen.day.source(), DaySource::Live(_)) {
+        if matches!(self.state.day.source(), DaySource::Live(_)) {
             live.phase = LoadPhase::Refreshing;
             let delay = cx
                 .background_executor()
@@ -507,13 +452,13 @@ impl AppShell {
             .and_then(|data| Day::from_protocol(data).map_err(|_| LoadDataError::InvalidData))
         {
             Ok(day) => {
-                if matches!(self.today_screen.day.source(), DaySource::Loading) {
-                    self.today_screen.range = RangeChoice::Activity;
+                if matches!(self.state.day.source(), DaySource::Loading) {
+                    self.state.range = RangeChoice::Activity;
                 }
                 live.actions.reconcile(&day);
                 let context = day.live_time_context();
-                self.today_screen.day = day;
-                self.today_screen.hover = None;
+                self.state.day = day;
+                self.state.hover = None;
                 live.phase = LoadPhase::Ready;
                 live.failure = None;
                 context
@@ -556,29 +501,27 @@ impl AppShell {
         scale: f32,
         cx: &mut Context<Self>,
     ) {
-        self.today_screen.plot_origin_x = Some(origin_x);
-        self.today_screen.plot_width = Some(logical);
+        self.state.plot_origin_x = Some(origin_x);
+        self.state.plot_width = Some(logical);
         let Some(live) = &self.live else {
             return;
         };
         let Ok(physical_width) = DayRequest::physical_width(logical, scale) else {
             return;
         };
-        let view = match self.today_screen.day.source() {
-            DaySource::Live(_) if self.today_screen.range != RangeChoice::FullDay => {
-                DayView::Range(
-                    self.today_screen
-                        .day
-                        .utc_range(self.today_screen.view().span())
-                        .expect("live day has UTC bounds"),
-                )
-            }
+        let view = match self.state.day.source() {
+            DaySource::Live(_) if self.state.range != RangeChoice::FullDay => DayView::Range(
+                self.state
+                    .day
+                    .utc_range(self.state.view().span())
+                    .expect("live day has UTC bounds"),
+            ),
             #[cfg(any(test, feature = "preview"))]
             DaySource::Fixture => DayView::WholeDay,
             DaySource::Loading | DaySource::Live(_) => DayView::WholeDay,
         };
         let request = DayRequest {
-            date: self.today_screen.day.date(),
+            date: self.state.day.date(),
             view,
             physical_width,
         };
@@ -603,11 +546,11 @@ impl AppShell {
                 let width = f32::from(bounds.size.width);
                 let scale = window.scale_factor();
                 window.defer(app, move |_, app| {
-                    entity.update(app, |shell, cx| {
-                        shell.today_screen.plot_origin_y = Some(plot_y);
-                        shell.observe_plot(origin_x, width, scale, cx);
+                    entity.update(app, |page, cx| {
+                        page.state.plot_origin_y = Some(plot_y);
+                        page.observe_plot(origin_x, width, scale, cx);
                         #[cfg(feature = "preview")]
-                        shell.sync_preview_plot_overlays(origin_x, origin_y, width, cx);
+                        page.sync_preview_plot_overlays(origin_x, origin_y, width, cx);
                     })
                 });
             },
@@ -629,14 +572,14 @@ impl AppShell {
         let Some(live) = &mut self.live else {
             return;
         };
-        if date > live.snapshot.logical_date || date == self.today_screen.day.date() {
+        if date > live.snapshot.logical_date || date == self.state.day.date() {
             return;
         }
-        self.today_screen.calendar = None;
-        self.today_screen.pan = None;
-        self.today_screen.range_select = None;
-        self.today_screen.selected_range = None;
-        self.today_screen.segment_menu = None;
+        self.state.calendar = None;
+        self.state.pan = None;
+        self.state.range_select = None;
+        self.state.selected_range = None;
+        self.state.segment_menu = None;
         let previous = live.request;
         live.generation = live.generation.next();
         live.change_date();
@@ -645,11 +588,11 @@ impl AppShell {
         live.request = None;
         live.timer = None;
         live.indicator = Indicator::Hidden;
-        self.today_screen.day = Day::empty(date);
-        self.today_screen.hover = None;
+        self.state.day = Day::empty(date);
+        self.state.hover = None;
         self.cancel_details(cx);
         self.on_live_day_context_changed(None, cx);
-        self.today_screen.range = RangeChoice::FullDay;
+        self.state.range = RangeChoice::FullDay;
         if let Some(mut request) = previous {
             request.date = date;
             request.view = DayView::WholeDay;
@@ -723,7 +666,7 @@ impl AppShell {
         };
         live.begin_resume();
         let link = live.link.clone();
-        let date = self.today_screen.day.date();
+        let date = self.state.day.date();
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
             let result = link
@@ -731,7 +674,7 @@ impl AppShell {
                 .await
                 .map(|_| ());
             let _ = this.update(cx, |this, cx| {
-                if this.today_screen.day.date() != date {
+                if this.state.day.date() != date {
                     return;
                 }
                 if let Some(live) = &mut this.live {
@@ -805,10 +748,8 @@ impl AppShell {
             return Some(self.skeleton(ui, frame, cx));
         }
         let snapshot = self.day_snapshot()?;
-        if self.today_screen.day.summary().active.is_zero()
-            && self.today_screen.day.pending_ranges().is_empty()
-        {
-            let today = self.today_screen.day.date() == snapshot.logical_date;
+        if self.state.day.summary().active.is_zero() && self.state.day.pending_ranges().is_empty() {
+            let today = self.state.day.date() == snapshot.logical_date;
             let title = self.formatter.text(if today {
                 Msg::EmptyTodayTitle
             } else {
@@ -976,14 +917,14 @@ impl AppShell {
     }
 }
 
-impl AppShell {
+impl TodayScreen {
     pub(super) fn annotate(
         &mut self,
         action: crate::link::AwayAction,
         range: crate::model::PendingAwaySpan,
         cx: &mut Context<Self>,
     ) {
-        let Some(range) = self.today_screen.day.utc_range(range.span) else {
+        let Some(range) = self.state.day.utc_range(range.span) else {
             return;
         };
         let Some(live) = &mut self.live else {
@@ -1003,7 +944,7 @@ impl AppShell {
             return;
         }
         cx.notify();
-        let date = self.today_screen.day.date();
+        let date = self.state.day.date();
         let request = action.request(range, uuid);
         let link = live.link.clone();
         cx.spawn(async move |this, cx| {
@@ -1012,12 +953,12 @@ impl AppShell {
                 let Some(live) = &mut this.live else {
                     return;
                 };
-                if this.today_screen.day.date() != date {
+                if this.state.day.date() != date {
                     live.actions.spans.retain(|write| write.range != range);
                     return;
                 }
                 let succeeded = result.is_ok();
-                live.finish_annotation(&this.today_screen.day, range, action, result);
+                live.finish_annotation(&this.state.day, range, action, result);
                 if succeeded {
                     this.on_annotations_day_changed(date, cx);
                 }

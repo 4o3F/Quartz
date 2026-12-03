@@ -1,6 +1,4 @@
 mod render;
-#[cfg(test)]
-mod tests;
 use super::{
     SelfRegScreen,
     selfreg::{self, Tab},

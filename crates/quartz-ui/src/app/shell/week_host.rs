@@ -47,12 +47,12 @@ impl AppShell {
     pub(super) fn sync_week_context(&mut self, cx: &mut Context<Self>) {
         let formatter = self.formatter;
         let scale = self.text_scale.current();
-        let today = self.current_logical_today();
-        let first_weekday = self.effective_first_weekday();
+        let today = self.current_logical_today(cx);
+        let first_weekday = self.effective_first_weekday(cx);
         let active = self.page == Page::Week;
         let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
         let mode = cx.theme().mode;
-        let link = self.live.as_ref().map(|live| live.link.clone());
+        let link = self.live_link(cx);
         self.sync_week_categories(cx);
         self.week_screen.update(cx, |page, cx| {
             let changed = !std::rc::Rc::ptr_eq(&page.tokens, &tokens)

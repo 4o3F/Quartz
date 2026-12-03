@@ -38,7 +38,7 @@ impl AppShell {
             .pb(space.xs)
             .gap(space.xxs)
             .when(
-                shell.shows_nav_toggle(if self.today_screen.details.is_some() {
+                shell.shows_nav_toggle(if self.today_page().read(cx).state.details.is_some() {
                     PanelState::Open
                 } else {
                     PanelState::Closed
@@ -72,7 +72,7 @@ impl AppShell {
                 ),
             )
             .child(div().flex_1())
-            .child(self.recording_status(ui, layout))
+            .child(self.recording_status(ui, layout, cx))
             .child(self.nav_item(ui, layout, Page::Settings, cx))
     }
 
@@ -166,9 +166,9 @@ impl AppShell {
     }
 
     /// Recording state above Settings, matching `shell.tsx::Sidebar`.
-    fn recording_status(&self, ui: &Widgets<'_>, layout: NavLayout) -> Div {
+    fn recording_status(&self, ui: &Widgets<'_>, layout: NavLayout, cx: &Context<Self>) -> Div {
         let recording = self
-            .day_snapshot()
+            .day_snapshot(cx)
             .is_none_or(|snapshot| snapshot.recording);
         div()
             .flex()

@@ -1,5 +1,5 @@
 //! Visible application icons, requested once and decoded once per UI session.
-use super::{AppShell, rules_screen::RulesScreen};
+use super::{rules_screen::RulesScreen, today_screen::TodayScreen};
 use crate::app::{metrics::Density, widgets::Widgets};
 use gpui_kit::{
     AnyElement, Context, Div, Hsla, Image, ImageFormat, IntoElement as _, ParentElement as _,
@@ -13,16 +13,23 @@ use std::{
 
 /// At most one request is active, with a small queue of icons that have been painted.
 const MAX_PENDING: usize = 64;
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct AppIcons {
-    view: Option<WeakEntity<AppShell>>,
+    view: WeakEntity<AppIcons>,
     images: BTreeMap<ApplicationId, Option<Arc<RenderImage>>>,
     pending: BTreeSet<ApplicationId>,
     active: bool,
+    pub(super) link: Option<crate::link::Link>,
 }
-impl AppShell {
-    pub(super) fn bind_icon_view(&mut self, cx: &Context<Self>) {
-        self.app_icons.view = Some(cx.entity().downgrade());
+impl AppIcons {
+    pub(super) fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            view: cx.entity().downgrade(),
+            images: BTreeMap::new(),
+            pending: BTreeSet::new(),
+            active: false,
+            link: None,
+        }
     }
     pub(super) fn application_icon(
         &self,
@@ -34,14 +41,14 @@ impl AppShell {
     ) -> Div {
         let size = ui.metrics.density(density).icon_size;
         let image = id
-            .and_then(|id| self.app_icons.images.get(&id))
+            .and_then(|id| self.images.get(&id))
             .and_then(Option::as_ref);
         let mut icon = icon_content(ui, image.cloned(), fallback, density, color);
-        if self.live.is_some()
+        if self.link.is_some()
             && let Some(id) = id
-            && !self.app_icons.images.contains_key(&id)
-            && let Some(view) = self.app_icons.view.clone()
+            && !self.images.contains_key(&id)
         {
+            let view = self.view.clone();
             icon = icon.relative().child(
                 canvas(
                     |_, _, _| (),
@@ -62,25 +69,25 @@ impl AppShell {
         icon
     }
     fn request_icon(&mut self, id: ApplicationId, cx: &mut Context<Self>) {
-        if self.app_icons.images.contains_key(&id) || self.app_icons.pending.len() >= MAX_PENDING {
+        if self.images.contains_key(&id) || self.pending.len() >= MAX_PENDING {
             return;
         }
-        let Some(link) = self.live.as_ref().map(|live| live.link.clone()) else {
+        let Some(link) = self.link.clone() else {
             return;
         };
-        self.app_icons.images.insert(id, None);
-        self.app_icons.pending.insert(id);
-        if self.app_icons.active {
+        self.images.insert(id, None);
+        self.pending.insert(id);
+        if self.active {
             return;
         }
-        self.app_icons.active = true;
+        self.active = true;
         let svg_renderer = cx.svg_renderer();
         cx.spawn(async move |this, cx| {
             loop {
                 let Ok(id) = this.update(cx, |this, _| {
-                    let next = this.app_icons.pending.pop_first();
+                    let next = this.pending.pop_first();
                     if next.is_none() {
-                        this.app_icons.active = false;
+                        this.active = false;
                     }
                     next
                 }) else {
@@ -107,8 +114,7 @@ impl AppShell {
                     .await;
                 if this
                     .update(cx, |this, cx| {
-                        this.app_icons.images.insert(id, image);
-                        this.rules_page().update(cx, |_, cx| cx.notify());
+                        this.images.insert(id, image);
                         cx.notify();
                     })
                     .is_err()
@@ -118,6 +124,21 @@ impl AppShell {
             }
         })
         .detach();
+    }
+}
+impl TodayScreen {
+    pub(super) fn application_icon(
+        &self,
+        ui: &Widgets<'_>,
+        id: Option<ApplicationId>,
+        fallback: IconName,
+        density: Density,
+        color: Hsla,
+        cx: &Context<Self>,
+    ) -> Div {
+        self.app_icons
+            .read(cx)
+            .application_icon(ui, id, fallback, density, color)
     }
 }
 impl RulesScreen {
@@ -130,12 +151,9 @@ impl RulesScreen {
         color: Hsla,
         cx: &Context<Self>,
     ) -> Div {
-        match self.icon_host.upgrade() {
-            Some(shell) => shell
-                .read(cx)
-                .application_icon(ui, id, fallback, density, color),
-            None => icon_content(ui, None, fallback, density, color),
-        }
+        self.app_icons
+            .read(cx)
+            .application_icon(ui, id, fallback, density, color)
     }
 }
 

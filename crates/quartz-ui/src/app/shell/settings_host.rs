@@ -128,11 +128,11 @@ impl AppShell {
     ) {
         let formatter = self.formatter;
         let scale = self.text_scale.current();
-        let today = self.current_logical_today();
-        let first_weekday = self.effective_first_weekday();
+        let today = self.current_logical_today(cx);
+        let first_weekday = self.effective_first_weekday(cx);
         let active = self.page == Page::Settings;
         let hour_cycle = self
-            .day_snapshot()
+            .day_snapshot(cx)
             .and_then(|snapshot| snapshot.locale)
             .map(|locale| locale.hour_cycle);
         let tokens = crate::app::system_theme::SystemTheme::tokens(cx);

@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, relative,
 };
 
-use super::{AppShell, Frame, LayerCx};
+use super::{Frame, TodayScreen, today_screen::TodayLayerCx as LayerCx};
 use crate::{
     app::{
         metrics::Ramp,
@@ -199,13 +199,13 @@ fn gridlines() -> [Gridline; 3] {
     })
 }
 
-impl AppShell {
+impl TodayScreen {
     #[cfg(feature = "preview")]
     fn preview_has_hourly_fixture(&self) -> bool {
         if self.preview.is_some() {
             return true;
         }
-        matches!(self.today_screen.day.source(), super::DaySource::Fixture)
+        matches!(self.state.day.source(), super::DaySource::Fixture)
     }
 
     fn today_hourly_bars(&self) -> Vec<HourlyBar> {
@@ -213,7 +213,7 @@ impl AppShell {
         if self.preview_has_hourly_fixture() {
             return (0..24)
                 .map(|hour| {
-                    self.today_screen
+                    self.state
                         .day
                         .hourly()
                         .iter()
@@ -226,13 +226,13 @@ impl AppShell {
                 })
                 .collect();
         }
-        self.today_screen.day.hourly().to_vec()
+        self.state.day.hourly().to_vec()
     }
 
     /// 100% stacked category bar with legend; sits on the status card.
     pub(super) fn render_share_bar(&self, ui: &Widgets<'_>) -> impl IntoElement {
         let space = &ui.metrics.space;
-        let categories = self.today_screen.day.category_totals();
+        let categories = self.state.day.category_totals();
         #[cfg(feature = "preview")]
         let categories = self
             .preview
@@ -255,7 +255,7 @@ impl AppShell {
             .gap_x(space.l)
             .gap_y(space.xs);
         for entry in categories {
-            let category = self.today_screen.day.category(entry.category);
+            let category = self.state.day.category(entry.category);
             bar = bar.child(
                 ui.category_mark(
                     div()
@@ -354,7 +354,7 @@ impl AppShell {
                     .ml(px(axis_width))
                     .mt(ui.metrics.space.xs)
                     .h(ui.line_height(Ramp::Caption))
-                    .child(self.bounds_layer(cx, |layer| layer.shell.hour_labels(layer))),
+                    .child(self.bounds_layer(cx, |layer| layer.page.hour_labels(layer))),
             );
         div()
             .flex()
@@ -419,10 +419,10 @@ impl AppShell {
 
     /// One hour's stacked bar, categories bottom to top in category order.
     fn hourly_column(&self, ui: &Widgets<'_>, index: usize, bar: &HourlyBar) -> impl IntoElement {
-        let label = self.formatter.hourly_bar(bar, &self.today_screen.day);
+        let label = self.formatter.hourly_bar(bar, &self.state.day);
         let scale = bar.chart_scale(CHART_SCALE);
         let segments = bar.visible_parts().map(|part| StackedSegment {
-            color: self.today_screen.day.category(part.category).color,
+            color: self.state.day.category(part.category).color,
             fraction: part.chart_share(scale).fraction(),
         });
         render_stacked_column(

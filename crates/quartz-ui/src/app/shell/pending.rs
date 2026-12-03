@@ -3,7 +3,7 @@
 #[cfg(any(test, feature = "preview"))]
 use crate::model::PendingAwaySpan;
 
-use super::{AppShell, today::TodayMenu};
+use super::{TodayScreen, today::TodayMenu};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -17,17 +17,17 @@ use gpui_kit::{
     assets::IconName, div, px,
 };
 
-impl AppShell {
+impl TodayScreen {
     pub(super) fn render_pending(
         &self,
         ui: &Widgets<'_>,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement> {
-        let mut pending = self.today_screen.day.pending_ranges().to_vec();
+        let mut pending = self.state.day.pending_ranges().to_vec();
         #[cfg(any(test, feature = "preview"))]
-        if matches!(self.today_screen.day.source(), super::DaySource::Fixture) {
+        if matches!(self.state.day.source(), super::DaySource::Fixture) {
             pending = self
-                .today_screen
+                .state
                 .day
                 .main_track()
                 .iter()
@@ -66,17 +66,13 @@ impl AppShell {
                         .child(self.formatter.text(Msg::PendingDescription)),
                 )
                 .children(pending.into_iter().enumerate().map(|(index, range)| {
-                    let busy = self
-                        .today_screen
-                        .day
-                        .utc_range(range.span)
-                        .is_some_and(|range| {
-                            self.live
-                                .as_ref()
-                                .is_some_and(|live| live.actions.contains(range))
-                        });
+                    let busy = self.state.day.utc_range(range.span).is_some_and(|range| {
+                        self.live
+                            .as_ref()
+                            .is_some_and(|live| live.actions.contains(range))
+                    });
                     let kind = self
-                        .today_screen
+                        .state
                         .day
                         .main_track()
                         .iter()
@@ -160,7 +156,7 @@ impl AppShell {
                                     )
                                     .on_click(cx.listener(
                                         move |this, _, window, cx| {
-                                            this.today_screen.today_menu = Some(TodayMenu::Away {
+                                            this.state.today_menu = Some(TodayMenu::Away {
                                                 range,
                                                 position: window.mouse_position(),
                                             });

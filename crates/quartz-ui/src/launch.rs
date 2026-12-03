@@ -345,7 +345,7 @@ impl LaunchWindow {
             let shell = cx.new(|cx| {
                 let mut shell = AppShell::new(init, window, cx);
                 shell.connect(link, snapshot.clone(), cx);
-                shell.resume_queries(self.query_generations);
+                shell.resume_queries(self.query_generations, cx);
                 shell
             });
             self.shell = Some(shell);
@@ -650,7 +650,7 @@ impl UiSession {
         if let Some(window) = &self.window {
             window.view.update(cx, |view, cx| view.prepare_hide(cx));
             if let Some(shell) = &window.view.read(cx).shell {
-                self.query_generations = shell.read(cx).query_generations();
+                self.query_generations = shell.read(cx).query_generations(cx);
             }
         }
         self.gate = PrewarmGate::Hidden;
@@ -669,7 +669,7 @@ impl UiSession {
     fn destroy_existing_window(&mut self, cx: &mut gpui_kit::App) {
         if let Some(window) = self.window.take() {
             if let Some(shell) = &window.view.read(cx).shell {
-                self.query_generations = shell.read(cx).query_generations();
+                self.query_generations = shell.read(cx).query_generations(cx);
             }
             if let Err(error) = window
                 .handle
@@ -798,7 +798,7 @@ impl UiSession {
             return;
         };
         if let Some(shell) = &window.view.read(cx).shell {
-            self.query_generations = shell.read(cx).query_generations();
+            self.query_generations = shell.read(cx).query_generations(cx);
         }
         drop(window);
         let resident = self.effective_resident();

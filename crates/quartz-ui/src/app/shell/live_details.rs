@@ -1,5 +1,5 @@
 //! Live sidebar selection, cancellation and rendering.
-use super::{AppShell, OpenDetails, PanelContent};
+use super::{OpenDetails, PanelContent, TodayScreen};
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -83,18 +83,19 @@ impl LivePanel {
         )
     }
 }
-impl AppShell {
+impl TodayScreen {
     pub(super) fn cancel_details(&mut self, cx: &mut Context<Self>) {
         if self.side_panel == Some(super::side_panel::SidePanel::Details) {
             self.side_panel = None;
+            cx.emit(super::today_host::TodayEvent::Panel(None));
         }
-        if self.today_screen.details.take().is_some() {
+        if self.state.details.take().is_some() {
             self.send_detail_intent(None, cx);
         }
     }
 
     pub(super) fn select_live_details(&mut self, subject: DetailsSubject, cx: &mut Context<Self>) {
-        if let Some(request) = self.today_screen.open_live_details(subject) {
+        if let Some(request) = self.state.open_live_details(subject) {
             self.send_detail_intent(Some(request), cx);
         }
     }
@@ -103,8 +104,8 @@ impl AppShell {
         request: Option<DetailRequest>,
         cx: &mut Context<Self>,
     ) {
-        self.today_screen.detail_generation = self.today_screen.detail_generation.next();
-        let generation = self.today_screen.detail_generation;
+        self.state.detail_generation = self.state.detail_generation.next();
+        let generation = self.state.detail_generation;
         let Some(live) = &self.live else {
             return;
         };
@@ -119,7 +120,7 @@ impl AppShell {
         .detach();
     }
     pub(crate) fn detail_loading(&mut self, generation: DetailGeneration, cx: &mut Context<Self>) {
-        if self.today_screen.apply_detail_loading(generation) {
+        if self.state.apply_detail_loading(generation) {
             cx.notify();
         }
     }
@@ -129,10 +130,7 @@ impl AppShell {
         progress: QueryProgress,
         cx: &mut Context<Self>,
     ) {
-        if self
-            .today_screen
-            .apply_detail_progress(generation, progress)
-        {
+        if self.state.apply_detail_progress(generation, progress) {
             cx.notify();
         }
     }
@@ -142,7 +140,7 @@ impl AppShell {
         result: Result<DetailData, LoadDataError>,
         cx: &mut Context<Self>,
     ) {
-        if self.today_screen.apply_detail_loaded(generation, result) {
+        if self.state.apply_detail_loaded(generation, result) {
             cx.notify();
         }
     }
@@ -150,7 +148,7 @@ impl AppShell {
         let Some(OpenDetails {
             content: PanelContent::Live(panel),
             ..
-        }) = &mut self.today_screen.details
+        }) = &mut self.state.details
         else {
             return;
         };
@@ -245,6 +243,7 @@ impl AppShell {
                     header_icon,
                     Density::Standard,
                     ui.palette.text_primary,
+                    cx,
                 )
                 .into_any_element(),
             ),
@@ -260,7 +259,7 @@ impl AppShell {
         );
         let content = ui
             .panel_content("details-scroll")
-            .track_scroll(&self.today_screen.details_scroll)
+            .track_scroll(&self.state.details_scroll)
             .child(body);
         ui.panel(
             "details-panel",
@@ -617,7 +616,7 @@ mod tests {
             text_scale: TextScale::UNSCALED,
         };
         for slot in PaletteSlot::ALL {
-            let mut mark = AppShell::detail_mark(&ui, div(), Some(CategoryColor::Palette(slot)));
+            let mut mark = TodayScreen::detail_mark(&ui, div(), Some(CategoryColor::Palette(slot)));
             assert_eq!(
                 mark.style().background,
                 Some(colors.window.into()),
@@ -629,7 +628,7 @@ mod tests {
             );
             assert_eq!(swatch.style().background, Some(colors.window.into()));
         }
-        let mut duration = AppShell::title_duration(&ui, "1h 5m".into(), 60.);
+        let mut duration = TodayScreen::title_duration(&ui, "1h 5m".into(), 60.);
         assert_eq!(
             duration.style().text_style().font_features,
             Some(Widgets::tabular_figures())

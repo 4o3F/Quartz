@@ -10,7 +10,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-use super::{AppShell, Frame, stat_grid::StatGrid};
+use super::{Frame, TodayScreen, stat_grid::StatGrid};
 use crate::{
     app::{
         measure::TextMeasure,
@@ -224,7 +224,7 @@ fn stat_cells(summary: &DaySummary) -> [StatCell; STAT_CELL_COUNT] {
     ]
 }
 
-impl AppShell {
+impl TodayScreen {
     /// Page structure from `docs/design/redesign/src/quartz/shell.tsx::DashboardPage`.
     pub(super) fn render_today(
         &self,
@@ -261,8 +261,8 @@ impl AppShell {
         let date = self.formatter.text_with(
             Msg::TodayFullDate,
             &[
-                crate::format::Arg::Value.with(&self.today_screen.day.date().year().to_string()),
-                crate::format::Arg::Name.with(&self.formatter.date(self.today_screen.day.date())),
+                crate::format::Arg::Value.with(&self.state.day.date().year().to_string()),
+                crate::format::Arg::Name.with(&self.formatter.date(self.state.day.date())),
             ],
         );
         let head = div()
@@ -336,7 +336,7 @@ impl AppShell {
         let density = Density::Standard;
         let on_today = self
             .day_snapshot()
-            .is_none_or(|snapshot| self.today_screen.day.date() >= snapshot.logical_date);
+            .is_none_or(|snapshot| self.state.day.date() >= snapshot.logical_date);
         div()
             .relative()
             .flex()
@@ -350,7 +350,7 @@ impl AppShell {
                     ButtonContent::Icon(IconName::ChevronLeft),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if let Ok(date) = this.today_screen.day.date().yesterday() {
+                    if let Ok(date) = this.state.day.date().yesterday() {
                         this.select_date(date, cx);
                     }
                 })),
@@ -366,7 +366,7 @@ impl AppShell {
                         density,
                         ButtonContent::IconLabel(
                             IconName::Calendar,
-                            self.formatter.date(self.today_screen.day.date()),
+                            self.formatter.date(self.state.day.date()),
                         ),
                     )
                 } else {
@@ -375,7 +375,7 @@ impl AppShell {
                         density,
                         ButtonContent::IconLabel(
                             IconName::Calendar,
-                            self.formatter.date(self.today_screen.day.date()),
+                            self.formatter.date(self.state.day.date()),
                         ),
                     )
                 })
@@ -404,8 +404,8 @@ impl AppShell {
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(live) = &this.live
-                        && this.today_screen.day.date() < live.snapshot.logical_date
-                        && let Ok(date) = this.today_screen.day.date().tomorrow()
+                        && this.state.day.date() < live.snapshot.logical_date
+                        && let Ok(date) = this.state.day.date().tomorrow()
                     {
                         this.select_date(date, cx);
                     }
@@ -442,7 +442,7 @@ impl AppShell {
                     format!(
                         "{} {}",
                         self.formatter.text(Msg::TodayAnnotationsButton),
-                        self.today_screen.today_annotation_count(
+                        self.state.today_annotation_count(
                             #[cfg(feature = "preview")]
                             self.preview.is_some()
                         )
@@ -476,18 +476,18 @@ impl AppShell {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let views: [StatCellView; STAT_CELL_COUNT] = {
-            let mut cells = stat_cells(&self.today_screen.today_summary(
+            let mut cells = stat_cells(&self.state.today_summary(
                 #[cfg(feature = "preview")]
                 self.preview.as_ref(),
             ));
-            let switches = self.today_screen.day.switches_per_hour();
+            let switches = self.state.day.switches_per_hour();
             #[cfg(feature = "preview")]
             let switches = if self
                 .preview
                 .as_ref()
                 .is_some_and(|preview| preview.overview.is_some())
             {
-                self.today_screen
+                self.state
                     .today_summary(
                         #[cfg(feature = "preview")]
                         self.preview.as_ref(),
@@ -604,16 +604,8 @@ impl AppShell {
                 element
                     .id("today-unclassified-stat")
                     .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.set_page(super::Page::Rules, cx);
-                        this.rules_page().update(cx, |page, cx| {
-                            page.state
-                                .rules
-                                .set_active_tab(crate::model::RulesTab::Unclassified);
-                            page.open_unclassified_tab(cx);
-                            cx.notify();
-                        });
-                        cx.notify();
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(super::today_host::TodayEvent::OpenUnclassified);
                     })),
             )
         } else {

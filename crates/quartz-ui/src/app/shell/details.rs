@@ -5,7 +5,7 @@ mod fixture;
 
 use gpui_kit::{Context, Div, ParentElement as _, Styled as _, assets::IconName, div};
 
-use super::AppShell;
+use super::TodayScreen;
 use crate::{
     app::{
         metrics::Density,
@@ -18,7 +18,7 @@ use crate::{
 /// Width bounds of the common-title duration column.
 pub(super) const TITLE_VALUE_RANGE: ColumnRange = ColumnRange::new(32., 96.);
 
-impl AppShell {
+impl TodayScreen {
     pub(super) fn details_actions(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> Div {
         div()
             .flex()
@@ -31,7 +31,7 @@ impl AppShell {
                     ButtonContent::Icon(IconName::Ellipsis),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.today_screen.today_menu =
+                    this.state.today_menu =
                         Some(super::today::TodayMenu::Details(window.mouse_position()));
                     cx.notify();
                 })),

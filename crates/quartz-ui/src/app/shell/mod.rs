@@ -33,7 +33,9 @@ mod stat_grid;
 mod synced_input;
 mod timeline;
 mod today;
+mod today_host;
 mod today_screen;
+mod today_state;
 mod unclassified;
 mod week;
 mod week_host;
@@ -43,9 +45,9 @@ mod week_screen;
 use crate::model::Details;
 
 #[cfg(feature = "preview")]
-use gpui_kit::{StatefulInteractiveElement as _, prelude::FluentBuilder as _};
+use gpui_kit::{ScrollHandle, StatefulInteractiveElement as _, prelude::FluentBuilder as _};
 
-use std::{fmt, rc::Rc};
+use std::rc::Rc;
 
 use selfreg_screen::SelfRegScreen;
 use settings_screen::SettingsScreen;
@@ -53,9 +55,9 @@ use today_screen::TodayScreen;
 use week_screen::WeekScreen;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, Stateful,
-    Styled as _, Window, canvas, component::ActiveTheme as _, deferred, div, px,
+    AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Pixels, Point, Render, Stateful, Styled as _, Window,
+    component::ActiveTheme as _, deferred, div, px,
 };
 
 use super::{
@@ -69,7 +71,7 @@ use crate::{
     layout::{NavLayout, PanelPlacement, PanelState, ShellLayout},
     model::{Day, DaySource, DetailsSubject, SegmentId, TimeOfDay},
     text_scale::{LiveTextScale, TextScaleChange},
-    timeline_scale::{ScaleFactor, View},
+    timeline_scale::View,
 };
 
 /// Query generations retained across window destruction to reject late replies from older windows.
@@ -170,82 +172,6 @@ pub(super) struct Hover {
 pub(super) struct Frame<'a> {
     pub(super) measure: &'a TextMeasure<'a>,
     pub(super) arrangement: crate::layout::ChartArrangement,
-    pub(super) focus_two_columns: bool,
-}
-
-/// What a bounds-driven layer sees when it builds its elements during prepaint.
-pub(super) struct LayerCx<'a> {
-    pub(super) shell: &'a AppShell,
-    pub(super) entity: &'a Entity<AppShell>,
-    /// The laid-out bounds of the layer, in window coordinates.
-    pub(super) bounds: Bounds<Pixels>,
-    pub(super) window: &'a Window,
-    pub(super) app: &'a App,
-}
-
-impl fmt::Debug for LayerCx<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LayerCx")
-            .field("bounds", &self.bounds)
-            .finish_non_exhaustive()
-    }
-}
-
-impl LayerCx<'_> {
-    /// Runs `build` with the widgets, text measure and window scale factor of this frame.
-    pub(super) fn with_ui<R>(
-        &self,
-        build: impl FnOnce(&Widgets<'_>, &TextMeasure<'_>, ScaleFactor) -> R,
-    ) -> R {
-        let tokens = crate::app::system_theme::SystemTheme::tokens(self.app);
-        let theme = self.app.theme();
-        let ui = Widgets::new(&tokens, theme.mode, self.shell.text_scale.current());
-        let measure = TextMeasure::new(self.window, ui, theme.font_family.clone());
-        let scale = ScaleFactor::try_new(self.window.scale_factor())
-            .expect("GPUI reports a positive, finite window scale factor");
-        build(&ui, &measure, scale)
-    }
-
-    /// A listener that runs `handler` on the shell, as `Context::listener` does for the
-    /// render-time elements.
-    pub(super) fn listen<E>(
-        &self,
-        handler: impl Fn(&mut AppShell, &E, &mut Window, &mut Context<AppShell>) + 'static,
-    ) -> impl Fn(&E, &mut Window, &mut App) + 'static {
-        self.window.listener_for(self.entity, handler)
-    }
-}
-
-impl AppShell {
-    /// A canvas filling its parent whose elements are built from the parent's laid-out bounds,
-    /// during prepaint of the same frame. Nothing is measured one frame late and nothing
-    /// requests a frame by itself: the layer repaints exactly when its parent does.
-    pub(super) fn bounds_layer(
-        &self,
-        cx: &Context<Self>,
-        build: impl FnOnce(&LayerCx<'_>) -> AnyElement + 'static,
-    ) -> Canvas<AnyElement> {
-        let entity = cx.entity();
-        canvas(
-            move |bounds, window, app| {
-                let mut element = {
-                    let shell = entity.read(app);
-                    build(&LayerCx {
-                        shell,
-                        entity: &entity,
-                        bounds,
-                        window,
-                        app,
-                    })
-                };
-                element.prepaint_as_root(bounds.origin, bounds.size.into(), window, app);
-                element
-            },
-            |_, mut element, window, app| element.paint(window, app),
-        )
-        .absolute()
-        .size_full()
-    }
 }
 
 /// Initial state of the shell, so a preview can open any page.
@@ -292,61 +218,33 @@ impl OpenDetails {
     }
 }
 
-/// Root view of the main window; headless controller tests supply unit focus handles.
+/// Root view of the main window and host for independently rendered pages.
 #[derive(Debug)]
-pub(crate) struct AppShell<
-    Focus = FocusHandle,
-    Settings = Entity<SettingsScreen>,
-    Week = Entity<WeekScreen>,
-> {
-    app_icons: app_icons::AppIcons,
-    live: Option<live::LivePage>,
-    #[cfg(feature = "preview")]
-    preview: Option<preview::PreviewDay>,
+pub(crate) struct AppShell {
     #[cfg(feature = "preview")]
     component_gallery: bool,
     #[cfg(feature = "preview")]
     templates_gallery: bool,
+    #[cfg(feature = "preview")]
     preview_scroll: Option<ScrollHandle>,
-    today_screen: TodayScreen,
+    today_layers: today_host::TodayLayers,
     formatter: Formatter,
     tokens: Rc<Tokens>,
     page: Page,
-    /// The navigation the user chose; the layout may show the rail instead (07 section 2).
     nav: NavLayout,
     text_scale: LiveTextScale,
-    settings_screen: Settings,
-    settings_layers: Option<settings_host::SettingsLayers>,
+    settings_screen: Entity<SettingsScreen>,
+    settings_layers: settings_host::SettingsLayers,
     selfreg_enabled: Option<bool>,
     side_panel: Option<side_panel::SidePanel>,
-    /// The placement the previous frame used, to notice when the panel starts to float.
     placement: PanelPlacement,
-    /// Focus of the details panel, so `Esc` reaches it while it floats.
-    panel_focus: Focus,
-    /// Focus of the main area, where it returns when the panel closes.
-    root_focus: Focus,
-    rules_layers: Option<rules_host::RulesLayers>,
-    week_screen: Week,
-    selfreg_layers: Option<selfreg_host::SelfRegLayers>,
+    root_focus: FocusHandle,
+    rules_layers: rules_host::RulesLayers,
+    week_screen: Entity<WeekScreen>,
+    selfreg_layers: selfreg_host::SelfRegLayers,
 }
 
 impl AppShell {
-    pub(crate) fn query_generations(&self) -> QueryGenerations {
-        QueryGenerations {
-            day: self
-                .live
-                .as_ref()
-                .map_or_else(Default::default, |live| live.generation),
-            details: self.today_screen.detail_generation,
-        }
-    }
-    pub(crate) fn resume_queries(&mut self, previous: QueryGenerations) {
-        let next = previous.next();
-        if let Some(live) = &mut self.live {
-            live.generation = next.day;
-        }
-        self.today_screen.detail_generation = next.details;
-    }
     /// Builds the shell from its initial state; re-reads the text size whenever `window` is
     /// activated, since Windows has no notification the window can rely on while in the background.
     #[must_use]
@@ -355,8 +253,8 @@ impl AppShell {
             this.refresh_text_scale(cx);
         })
         .detach();
-        let today_screen = TodayScreen::new(init.day, init.details, init.range);
-        let side_panel = today_screen
+        let today_state = today_state::TodayState::new(init.day, init.details, init.range);
+        let side_panel = today_state
             .details
             .as_ref()
             .map(|_| side_panel::SidePanel::Details);
@@ -365,7 +263,7 @@ impl AppShell {
                 formatter: init.formatter,
                 tokens: init.tokens.clone(),
                 text_scale: init.text_scale.current(),
-                today: today_screen.day.date(),
+                today: today_state.day.date(),
                 first_weekday: None,
                 hour_cycle: None,
                 mode: cx.theme().mode,
@@ -377,20 +275,22 @@ impl AppShell {
                 formatter: init.formatter,
                 tokens: init.tokens.clone(),
                 text_scale: init.text_scale.current(),
-                today: today_screen.day.date(),
+                today: today_state.day.date(),
                 first_weekday: None,
                 mode: cx.theme().mode,
             },
             cx,
         );
+        let app_icons = cx.new(app_icons::AppIcons::new);
         let rules_layers = Self::new_rules(
             rules_screen::RulesContext {
                 formatter: init.formatter,
                 tokens: init.tokens.clone(),
                 text_scale: init.text_scale.current(),
-                today: today_screen.day.date(),
+                today: today_state.day.date(),
                 mode: cx.theme().mode,
             },
+            app_icons.clone(),
             cx,
         );
         let selfreg_layers = Self::new_selfreg(
@@ -402,42 +302,41 @@ impl AppShell {
             },
             cx,
         );
+        let today_layers = Self::new_today(
+            today_state,
+            today_screen::TodayContext {
+                formatter: init.formatter,
+                tokens: init.tokens.clone(),
+                text_scale: init.text_scale.current(),
+                mode: cx.theme().mode,
+            },
+            rules_layers.page.clone(),
+            app_icons,
+            cx,
+        );
         Self {
-            app_icons: Default::default(),
-            live: None,
-            #[cfg(feature = "preview")]
-            preview: None,
             #[cfg(feature = "preview")]
             component_gallery: false,
             #[cfg(feature = "preview")]
             templates_gallery: false,
+            #[cfg(feature = "preview")]
             preview_scroll: None,
-            today_screen,
+            today_layers,
             formatter: init.formatter,
             tokens: init.tokens,
             page: init.page,
             nav: NavLayout::Expanded,
             text_scale: init.text_scale,
             settings_screen,
-            settings_layers: Some(settings_layers),
+            settings_layers,
             selfreg_enabled: None,
             side_panel,
             placement: PanelPlacement::Closed,
-            panel_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
-            rules_layers: Some(rules_layers),
+            rules_layers,
             week_screen,
-            selfreg_layers: Some(selfreg_layers),
+            selfreg_layers,
         }
-    }
-
-    /// Shows the tooltip of `segment` as if the pointer were at `position`.
-    #[cfg(feature = "preview")]
-    pub(crate) fn show_tooltip(&mut self, segment: SegmentId, position: Point<Pixels>) {
-        self.today_screen.hover = Some(Hover {
-            target: HoverTarget::Segment(segment),
-            position,
-        });
     }
 
     /// The layout of a window `window` wide with the current navigation choice and panel.
@@ -461,28 +360,6 @@ impl AppShell {
         if self.text_scale.refresh() == TextScaleChange::Changed {
             cx.notify();
         }
-    }
-
-    fn select(&mut self, subject: DetailsSubject, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.open_side_panel(side_panel::SidePanel::Details, cx) {
-            return;
-        }
-        if matches!(self.today_screen.day.source(), DaySource::Live(_)) {
-            self.select_live_details(subject, cx);
-        } else {
-            self.today_screen.details = None;
-            #[cfg(any(test, feature = "preview"))]
-            {
-                self.today_screen.details = open_details(&self.today_screen.day, subject);
-            }
-        }
-        self.show_details_tab();
-        self.today_screen.hover = None;
-        self.today_screen.segment_menu = None;
-        if self.today_screen.details.is_some() {
-            window.focus(&self.panel_focus, cx);
-        }
-        cx.notify();
     }
 
     fn toggle_nav(&mut self, cx: &mut Context<Self>) {
@@ -540,10 +417,10 @@ impl AppShell {
             }
             self.page = page;
             self.sync_selfreg_data_context(cx);
-            self.today_screen.hover = None;
-            self.today_screen.pan = None;
-            self.today_screen.range_select = None;
-            self.today_screen.segment_menu = None;
+            self.today_page().update(cx, |page, cx| {
+                page.reset_navigation();
+                cx.notify();
+            });
             self.settings_screen
                 .update(cx, |page, cx| page.reset_navigation(cx));
 
@@ -573,18 +450,6 @@ impl AppShell {
             cx.notify();
         }
     }
-
-    fn set_hover(&mut self, target: HoverTarget, position: Point<Pixels>, cx: &mut Context<Self>) {
-        if self.today_screen.set_hover(target, position) {
-            cx.notify();
-        }
-    }
-
-    fn clear_hover(&mut self, target: HoverTarget, cx: &mut Context<Self>) {
-        if self.today_screen.clear_hover(target) {
-            cx.notify();
-        }
-    }
 }
 
 /// Opens the details of `subject`; `None` when it is not part of `day`, so no panel is open.
@@ -598,9 +463,6 @@ fn open_details(day: &Day, subject: DetailsSubject) -> Option<OpenDetails> {
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.bind_icon_view(cx);
-        self.sync_annotation_inputs_if_needed(window, cx);
-        self.sync_selection_inputs(window, cx);
         let (font_family, mode) = {
             let theme = cx.theme();
             (theme.font_family.clone(), theme.mode)
@@ -633,82 +495,35 @@ impl Render for AppShell {
         }
         let layout = self.layout_in(window);
         self.enter_placement(layout.panel, window, cx);
-        let measure = TextMeasure::new(window, ui, font_family.clone());
-        let frame = Frame {
-            measure: &measure,
-            focus_two_columns: layout.effective_width(
-                f32::from(window.viewport_size().width),
-                ui.text_scale.for_gpui(),
-                &ui.metrics.shell_sizes(),
-            ) >= 640.,
-            arrangement: layout.arrangement(
-                f32::from(window.viewport_size().width),
-                ui.text_scale.for_gpui(),
-                &ui.metrics.shell_sizes(),
-            ),
-        };
-        self.sync_settings_context(layout, frame.arrangement, cx);
+        let width = f32::from(window.viewport_size().width);
+        let arrangement =
+            layout.arrangement(width, ui.text_scale.for_gpui(), &ui.metrics.shell_sizes());
+        let focus_two_columns =
+            layout.effective_width(width, ui.text_scale.for_gpui(), &ui.metrics.shell_sizes())
+                >= 640.;
+        self.sync_today_context(layout, arrangement, cx);
+        self.sync_settings_context(layout, arrangement, cx);
         self.sync_week_context(cx);
-        self.sync_rules_context(layout, frame.arrangement, cx);
-        self.sync_selfreg_context(layout, frame.arrangement, frame.focus_two_columns, cx);
+        self.sync_rules_context(layout, arrangement, cx);
+        self.sync_selfreg_context(layout, arrangement, focus_two_columns, cx);
         let page = match self.page {
-            Page::Today => self.render_today(&ui, &frame, cx).into_any_element(),
+            Page::Today => self.today_page().clone().into_any_element(),
             Page::Week => self.week_screen.clone().into_any_element(),
             Page::Rules => self.rules_page().clone().into_any_element(),
             Page::SelfReg => self.selfreg_page().clone().into_any_element(),
             Page::Settings => self.settings_screen.clone().into_any_element(),
         };
-        let measure = TextMeasure::new(window, ui, font_family.clone());
-        let suppress_tooltip = self.today_screen.segment_menu.is_some()
-            || self
-                .today_screen
-                .range_select
-                .is_some_and(crate::timeline_scale::RangeSelectGesture::is_dragging);
-        let tooltip = match (self.page, layout.panel, suppress_tooltip) {
-            (Page::Today, PanelPlacement::Closed | PanelPlacement::Beside, false) => {
-                self.render_tooltip(&ui)
-            }
-            (Page::Today, _, _)
-            | (Page::Week | Page::Rules | Page::SelfReg | Page::Settings, _, _) => None,
-        };
-        let segment_menu = (self.page == Page::Today)
-            .then(|| self.render_segment_context_menu(&ui, cx))
-            .flatten();
         use side_panel::SidePanel;
-        let panel = match self.side_panel {
-            Some(SidePanel::CategoryEditor) => self
-                .rules_layers
-                .as_ref()
-                .map(|layers| layers.panel.clone().into_any_element()),
-            Some(SidePanel::SelfregForm | SidePanel::PolicySettle | SidePanel::Adjudication) => {
-                self.selfreg_layers
-                    .as_ref()
-                    .map(|layers| layers.panel.clone().into_any_element())
+        let panel = self.side_panel.map(|panel| match panel {
+            SidePanel::CategoryEditor => self.rules_layers.panel.clone().into_any_element(),
+            SidePanel::SelfregForm | SidePanel::PolicySettle | SidePanel::Adjudication => {
+                self.selfreg_layers.panel.clone().into_any_element()
             }
-            Some(SidePanel::Annotation) => Some(
-                self.render_annotations_panel(&ui, layout.panel, cx)
-                    .into_any_element(),
-            ),
-            Some(SidePanel::Details) => {
-                self.today_screen
-                    .details
-                    .as_ref()
-                    .map(|details| match &details.content {
-                        #[cfg(any(test, feature = "preview"))]
-                        PanelContent::Fixture(content) => self
-                            .render_details(&ui, &measure, content, layout.panel, cx)
-                            .into_any_element(),
-                        PanelContent::Live(panel) => self
-                            .render_live_details(&ui, &measure, panel, layout.panel, cx)
-                            .into_any_element(),
-                    })
+            SidePanel::Annotation | SidePanel::Details => {
+                self.today_layers.panel.clone().into_any_element()
             }
-            Some(SidePanel::SignalSourceCreate) => self
-                .settings_layers
-                .as_ref()
-                .map(|layers| layers.panel.clone().into_any_element()),
-            None => None,
-        };
+            SidePanel::SignalSourceCreate => self.settings_layers.panel.clone().into_any_element(),
+        });
         let (beside, overlay) = match layout.panel {
             PanelPlacement::Closed => (None, None),
             PanelPlacement::Beside => (panel, None),
@@ -758,8 +573,13 @@ impl Render for AppShell {
                         cx.stop_propagation();
                         return;
                     }
-                    if this.today_screen.calendar.take().is_some() {
-                        cx.notify();
+                    if this.today_page().update(cx, |page, cx| {
+                        let closed = page.state.calendar.take().is_some();
+                        if closed {
+                            cx.notify();
+                        }
+                        closed
+                    }) {
                         cx.stop_propagation();
                         return;
                     }
@@ -773,7 +593,10 @@ impl Render for AppShell {
                     }
                 }
                 if this.page == Page::Today
-                    && this.handle_today_key(event, cx) == rules::KeyHandled::Handled
+                    && this
+                        .today_page()
+                        .update(cx, |page, cx| page.handle_today_key(event, cx))
+                        == rules::KeyHandled::Handled
                 {
                     cx.stop_propagation();
                     return;
@@ -826,25 +649,11 @@ impl Render for AppShell {
                     ),
             )
             .children(overlay.map(|panel| deferred(self.overlay_layer(&ui, layout.nav, panel, cx))))
-            .children(tooltip.map(deferred))
-            .children(segment_menu.map(deferred))
-            .children(self.render_today_menu(&ui, cx).map(deferred))
-            .children(
-                self.rules_layers
-                    .as_ref()
-                    .map(|layers| deferred(layers.menus.clone())),
-            )
-            .children(self.render_delete_related_dialog(&ui, cx).map(deferred))
-            .children(
-                self.settings_layers
-                    .as_ref()
-                    .map(|layers| deferred(layers.dialogs.clone())),
-            )
-            .children(
-                self.selfreg_layers
-                    .as_ref()
-                    .map(|layers| deferred(layers.dialogs.clone())),
-            )
+            .child(deferred(self.today_layers.overlays.clone()))
+            .child(deferred(self.rules_layers.menus.clone()))
+            .child(deferred(self.today_layers.dialogs.clone()))
+            .child(deferred(self.settings_layers.dialogs.clone()))
+            .child(deferred(self.selfreg_layers.dialogs.clone()))
     }
 }
 

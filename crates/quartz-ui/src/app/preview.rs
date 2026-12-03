@@ -934,7 +934,7 @@ impl PreviewOptions {
                 let mut shell = AppShell::new(init, window, cx);
                 shell.configure_preview(self.state, self.scroll_y, window, cx);
                 if let Some(segment) = hover {
-                    shell.show_tooltip(segment, HOVER_POSITION);
+                    shell.show_tooltip(segment, HOVER_POSITION, cx);
                 }
                 shell
             })

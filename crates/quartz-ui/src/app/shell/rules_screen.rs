@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 use quartz_protocol::topic::LocalDate;
 
-use super::{AppShell, Page, rules_host::RulesEvent, rules_state::RulesState};
+use super::{Page, rules_host::RulesEvent, rules_state::RulesState};
 use crate::{
     app::{tokens::Tokens, widgets::Widgets},
     format::Formatter,
@@ -28,7 +28,7 @@ pub(super) struct RulesContext {
 #[derive(Debug)]
 pub(crate) struct RulesScreen {
     pub(super) state: RulesState,
-    pub(super) icon_host: gpui_kit::WeakEntity<AppShell>,
+    pub(super) app_icons: gpui_kit::Entity<super::app_icons::AppIcons>,
     pub(super) formatter: Formatter,
     pub(super) tokens: std::rc::Rc<Tokens>,
     pub(super) text_scale: TextScale,
@@ -50,12 +50,13 @@ pub(crate) struct RulesScreen {
 impl RulesScreen {
     pub(super) fn new(
         context: RulesContext,
-        icon_host: gpui_kit::WeakEntity<AppShell>,
+        app_icons: gpui_kit::Entity<super::app_icons::AppIcons>,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.observe(&app_icons, |_, _, cx| cx.notify()).detach();
         Self {
             state: RulesState::new(),
-            icon_host,
+            app_icons,
             formatter: context.formatter,
             tokens: context.tokens,
             text_scale: context.text_scale,

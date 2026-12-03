@@ -7,7 +7,7 @@ use gpui_kit::{
     div, px, relative,
 };
 
-use super::{AppShell, TITLE_VALUE_RANGE};
+use super::{TITLE_VALUE_RANGE, TodayScreen};
 use crate::{
     app::{
         measure::TextMeasure,
@@ -28,7 +28,7 @@ const TITLE_ROW_HEIGHT: f32 = 28.;
 /// Height of a title's proportion bar.
 const TITLE_BAR_HEIGHT: f32 = 4.;
 
-impl AppShell {
+impl TodayScreen {
     /// The panel; `placement` decides whether it takes width from the main area or floats over it.
     pub(in crate::app::shell) fn render_details(
         &self,
@@ -38,29 +38,31 @@ impl AppShell {
         placement: PanelPlacement,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let category = self.today_screen.day.category(details.category).color;
-        let body = ui
-            .panel_content("details-scroll")
-            .track_scroll(&self.today_screen.details_scroll)
-            .child(self.section(ui, Msg::DetailsWeek, self.week_chart(ui, details, category)))
-            .child(self.detail_segments(ui, details, cx))
-            .child(self.section(
-                ui,
-                Msg::DetailsTitles,
-                self.titles(ui, measure, details, category),
-            ))
-            .child(
-                ui.panel_section(
-                    Some(self.formatter.text_with(
-                        Msg::DetailsWhyCategory,
-                        &[Arg::Name.with(&self.formatter.category_name(
-                            &self.today_screen.day.category(details.category).name,
-                        ))],
-                    )),
-                    None,
-                )
-                .child(self.explanation(ui, details.explanation.as_ref())),
-            );
+        let category = self.state.day.category(details.category).color;
+        let body =
+            ui.panel_content("details-scroll")
+                .track_scroll(&self.state.details_scroll)
+                .child(self.section(ui, Msg::DetailsWeek, self.week_chart(ui, details, category)))
+                .child(self.detail_segments(ui, details, cx))
+                .child(self.section(
+                    ui,
+                    Msg::DetailsTitles,
+                    self.titles(ui, measure, details, category),
+                ))
+                .child(
+                    ui.panel_section(
+                        Some(self.formatter.text_with(
+                            Msg::DetailsWhyCategory,
+                            &[
+                                Arg::Name.with(&self.formatter.category_name(
+                                    &self.state.day.category(details.category).name,
+                                )),
+                            ],
+                        )),
+                        None,
+                    )
+                    .child(self.explanation(ui, details.explanation.as_ref())),
+                );
         ui.panel(
             "details-panel",
             placement,
@@ -75,7 +77,7 @@ impl AppShell {
     }
 
     fn details_header(&self, ui: &Widgets<'_>, details: &Details, cx: &mut Context<Self>) -> Div {
-        let app = self.today_screen.day.app(details.app);
+        let app = self.state.day.app(details.app);
         ui.panel_head(
             crate::app::widgets::HeaderOptions {
                 title: &app.name,
@@ -96,10 +98,11 @@ impl AppShell {
             Some(
                 self.application_icon(
                     ui,
-                    self.today_screen.day.protocol_app(app.id),
+                    self.state.day.protocol_app(app.id),
                     app.glyph.into(),
                     Density::Standard,
                     ui.palette.text_primary,
+                    cx,
                 )
                 .into_any_element(),
             ),
@@ -119,12 +122,12 @@ impl AppShell {
 
     fn detail_segments(&self, ui: &Widgets<'_>, details: &Details, cx: &Context<Self>) -> Div {
         let segments: Vec<_> = self
-            .today_screen
+            .state
             .day
             .lanes()
             .iter()
             .filter(|lane| lane.app == details.app)
-            .flat_map(|lane| self.today_screen.day.lane_segments(lane))
+            .flat_map(|lane| self.state.day.lane_segments(lane))
             .collect();
         ui.panel_section(
             Some(self.formatter.text(Msg::DetailsIntervals)),
@@ -141,7 +144,7 @@ impl AppShell {
         )
         .children(segments.into_iter().take(4).map(|segment| {
             let id = segment.id;
-            let category = self.today_screen.day.category(segment.category);
+            let category = self.state.day.category(segment.category);
             div()
                 .id(("detail-segment", id.get()))
                 .flex()
@@ -192,7 +195,7 @@ impl AppShell {
                             "{} · {}",
                             self.formatter.category_name(&category.name),
                             self.formatter.classification(
-                                &self.today_screen.day,
+                                &self.state.day,
                                 &segment.source,
                                 SourceText::Short
                             )
@@ -269,7 +272,7 @@ impl AppShell {
             .children(details.week.iter().map(|day| {
                 let name = match day.day {
                     BarDay::Earlier(weekday) => self.mini_bar_weekday(weekday),
-                    BarDay::Today => self.mini_bar_weekday(self.today_screen.day.date().weekday()),
+                    BarDay::Today => self.mini_bar_weekday(self.state.day.date().weekday()),
                 };
                 let text_color = match day.day {
                     BarDay::Earlier(_) => palette.text_secondary,

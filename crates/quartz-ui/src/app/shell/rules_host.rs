@@ -67,9 +67,12 @@ impl Render for RulesLayer {
 }
 
 impl AppShell {
-    pub(super) fn new_rules(context: RulesContext, cx: &mut Context<Self>) -> RulesLayers {
-        let icon_host = cx.entity().downgrade();
-        let page = cx.new(|cx| RulesScreen::new(context, icon_host, cx));
+    pub(super) fn new_rules(
+        context: RulesContext,
+        app_icons: Entity<super::app_icons::AppIcons>,
+        cx: &mut Context<Self>,
+    ) -> RulesLayers {
+        let page = cx.new(|cx| RulesScreen::new(context, app_icons, cx));
         cx.subscribe(&page, |this, _, event: &RulesEvent, cx| {
             match event {
                 RulesEvent::CategoriesChanged => this.sync_week_categories(cx),
@@ -84,7 +87,10 @@ impl AppShell {
                 RulesEvent::Mutated => this.on_week_rules_mutated(cx),
                 RulesEvent::LeavePage(page) => {
                     this.page = *page;
-                    this.today_screen.hover = None;
+                    this.today_page().update(cx, |page, cx| {
+                        page.state.hover = None;
+                        cx.notify();
+                    });
                     this.cancel_details(cx);
                 }
             }
@@ -97,11 +103,7 @@ impl AppShell {
     }
 
     pub(super) fn rules_page(&self) -> &Entity<RulesScreen> {
-        &self
-            .rules_layers
-            .as_ref()
-            .expect("window initializes Rules layers")
-            .page
+        &self.rules_layers.page
     }
 
     pub(super) fn sync_rules_context(
@@ -112,11 +114,11 @@ impl AppShell {
     ) {
         let formatter = self.formatter;
         let text_scale = self.text_scale.current();
-        let today = self.current_logical_today();
+        let today = self.current_logical_today(cx);
         let active = self.page == Page::Rules;
         let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
         let mode = cx.theme().mode;
-        let link = self.live.as_ref().map(|live| live.link.clone());
+        let link = self.live_link(cx);
         self.rules_page().update(cx, |page, cx| {
             let changed = !std::rc::Rc::ptr_eq(&page.tokens, &tokens)
                 || page.mode != mode
@@ -142,8 +144,8 @@ impl AppShell {
     }
 
     pub(super) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
-        let today = self.current_logical_today();
-        let link = self.live.as_ref().map(|live| live.link.clone());
+        let today = self.current_logical_today(cx);
+        let link = self.live_link(cx);
         self.rules_page().update(cx, |page, cx| {
             page.today = today;
             page.link = link;
@@ -193,8 +195,8 @@ impl AppShell {
     }
 
     fn sync_rules_data_context(&mut self, cx: &mut Context<Self>) {
-        let today = self.current_logical_today();
-        let link = self.live.as_ref().map(|live| live.link.clone());
+        let today = self.current_logical_today(cx);
+        let link = self.live_link(cx);
         let formatter = self.formatter;
         let active = self.page == Page::Rules;
         self.rules_page().update(cx, |page, _| {
@@ -206,9 +208,10 @@ impl AppShell {
     }
 
     pub(crate) fn day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {
-        self.on_annotations_day_changed(date, cx);
+        self.today_page()
+            .update(cx, |page, cx| page.on_annotations_day_changed(date, cx));
         self.on_week_day_changed(date, cx);
-        let today = self.current_logical_today();
+        let today = self.current_logical_today(cx);
         let active = self.page == Page::Rules;
         self.rules_page().update(cx, |page, cx| {
             page.today = today;
