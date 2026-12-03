@@ -70,7 +70,9 @@ impl PendingReply {
         id: quartz_protocol::RequestId,
     ) -> io::Result<Option<quartz_protocol::Response>> {
         let response = match self {
-            Self::Icon(received) => Some(Action::success_response(
+            Self::Icon(received) => Some(Action::respond::<
+                quartz_protocol::app_icon::AppIconRequest,
+            >(
                 id,
                 received
                     .await
@@ -118,7 +120,7 @@ impl PendingReply {
             }
             Self::Unsubscribe(received) => {
                 received.await.map_err(io::Error::other)?;
-                Some(Action::success_response(
+                Some(Action::respond::<quartz_protocol::topic::Unsubscribe>(
                     id,
                     quartz_protocol::topic::SubscribeResponse {},
                 ))
@@ -275,7 +277,10 @@ impl Connection {
                     Some(
                         match (self.services.ui)(super::UiCommand::FirstFrame { connection }) {
                             Ok(()) => {
-                                Action::success_response(id, quartz_protocol::status::AcceptedBody)
+                                Action::respond::<quartz_protocol::status::UiFirstFrameRequest>(
+                                    id,
+                                    quartz_protocol::status::AcceptedBody,
+                                )
                             }
                             Err(error) => {
                                 tracing::warn!(%error, "could not queue UI first frame");
@@ -295,9 +300,10 @@ impl Connection {
                         .id;
                     Some(
                         match (self.services.ui)(super::UiCommand::Hidden { connection }) {
-                            Ok(()) => {
-                                Action::success_response(id, quartz_protocol::status::AcceptedBody)
-                            }
+                            Ok(()) => Action::respond::<quartz_protocol::status::UiHiddenRequest>(
+                                id,
+                                quartz_protocol::status::AcceptedBody,
+                            ),
                             Err(error) => {
                                 tracing::warn!(%error, "could not queue UI hidden notification");
                                 Action::error_response(
@@ -310,11 +316,32 @@ impl Connection {
                 }
 
                 Action::Timed { id, command } => Some(match self.services.timed.call(command) {
-                    Ok(response) => Action::success_response(id, response),
+                    Ok(response) => match command {
+                        super::TimedCommand::Pause(_) => Action::respond::<
+                            quartz_protocol::timed::TrackingPauseRequest,
+                        >(id, response),
+                        super::TimedCommand::Resume => Action::respond::<
+                            quartz_protocol::timed::TrackingResumeRequest,
+                        >(id, response),
+                        super::TimedCommand::KeepTiming(_) => {
+                            Action::respond::<quartz_protocol::timed::TrackingKeepAliveRequest>(
+                                id, response,
+                            )
+                        }
+                        super::TimedCommand::EnablePrivacy(_)
+                        | super::TimedCommand::DisablePrivacy => {
+                            Action::respond::<quartz_protocol::timed::PrivacyModeSetRequest>(
+                                id, response,
+                            )
+                        }
+                    },
                     Err(error) => Action::error_response(Some(id), error),
                 }),
                 Action::Ui { id, command } => Some(match (self.services.ui)(command) {
-                    Ok(()) => Action::success_response(id, quartz_protocol::status::AcceptedBody),
+                    Ok(()) => Action::respond::<quartz_protocol::status::UiOpenRequest>(
+                        id,
+                        quartz_protocol::status::AcceptedBody,
+                    ),
                     Err(error) => {
                         tracing::warn!(%error, "could not queue IPC UI command");
                         Action::error_response(Some(id), ProtocolError::new(ErrorKind::Internal))
@@ -438,7 +465,7 @@ impl Connection {
                             .submit_subscribe(
                                 connection,
                                 subscription,
-                                Action::success_response(
+                                Action::respond::<quartz_protocol::topic::Subscribe>(
                                     id,
                                     quartz_protocol::topic::SubscribeResponse {},
                                 ),
@@ -507,7 +534,7 @@ impl Connection {
                                 Ok(reg) => {
                                     registration = Some(reg);
                                     browser_stream = Some(peer);
-                                    Some(Action::success_response(id, response))
+                                    Some(Action::respond::<quartz_protocol::Hello>(id, response))
                                 }
                                 Err(error) => {
                                     tracing::warn!(%error, "could not register browser stream");
@@ -538,9 +565,11 @@ impl Connection {
                             peer.key.clone(),
                             state,
                         ) {
-                            Ok(()) => {
-                                Action::success_response(id, quartz_protocol::status::AcceptedBody)
-                            }
+                            Ok(()) => Action::respond::<
+                                quartz_protocol::browser::BrowserStateRequest,
+                            >(
+                                id, quartz_protocol::status::AcceptedBody
+                            ),
                             Err(error) => Action::error_response(Some(id), error),
                         },
                     )
@@ -548,7 +577,9 @@ impl Connection {
                 Action::BrowserHostsStatus { id } => {
                     let streams = self.services.status.borrow().status.browser_streams.clone();
                     Some(match self.services.browser_hosts.status(&streams) {
-                        Ok(response) => Action::success_response(id, response),
+                        Ok(response) => Action::respond::<
+                            quartz_protocol::browser_hosts::BrowserHostsStatusRequest,
+                        >(id, response),
                         Err(error) => {
                             tracing::error!(%error, "could not handle browser_hosts.status request");
                             Action::error_response(
@@ -1023,7 +1054,7 @@ pub(crate) mod tests {
         let mut writer = OutboxTask::spawn(tokio::io::sink());
         writer
             .handle
-            .response(Action::success_response(
+            .response(Action::respond::<quartz_protocol::status::UiOpenRequest>(
                 RequestId(1),
                 quartz_protocol::status::AcceptedBody,
             ))

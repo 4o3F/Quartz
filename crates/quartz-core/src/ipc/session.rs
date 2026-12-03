@@ -11,6 +11,7 @@ use quartz_protocol::{
     UiState,
     browser::{BrowserHello, BrowserStateRequest},
     browser_hosts::BrowserHostsStatusRequest,
+    client_request::CoreRequest,
     status::{
         CoreStatusRequest, CoreStatusResponse, UiFirstFrameRequest, UiHiddenRequest, UiOpenRequest,
     },
@@ -183,9 +184,11 @@ impl Action {
             outcome: ResponseOutcome::Err { error },
         }
     }
-    fn success(id: RequestId, body: impl serde::Serialize) -> Self {
-        Self::Reply(Self::success_response(id, body))
+    /// Encodes the response schema associated with the decoded request.
+    pub(super) fn respond<R: CoreRequest>(id: RequestId, body: R::Response) -> Response {
+        Self::success_response(id, body)
     }
+    /// Encodes replies from ports that return a response enum or a raw JSON body.
     pub(super) fn success_response(id: RequestId, body: impl serde::Serialize) -> Response {
         match serde_json::to_value(body) {
             Ok(body) => Response {
@@ -286,7 +289,7 @@ impl ConnectionSession {
                     }
                     other => {
                         self.state = State::Ready(other.into());
-                        Action::success(id, response)
+                        Action::Reply(Action::respond::<Hello>(id, response))
                     }
                 }
             }
@@ -325,7 +328,7 @@ impl ConnectionSession {
                         if serde_json::from_value::<CoreStatusRequest>(request.body).is_err() {
                             return Action::error(Some(id), ErrorKind::BadRequest);
                         }
-                        Action::success(id, status)
+                        Action::Reply(Action::respond::<CoreStatusRequest>(id, status.clone()))
                     }
                     Op::UiHidden => {
                         if serde_json::from_value::<UiHiddenRequest>(request.body).is_err() {
@@ -366,8 +369,8 @@ impl ConnectionSession {
                         };
                         if subscription
                             .topics
-                            .contains(&quartz_protocol::topic::Topic::Selfreg)
-                            && role != Role::Ui
+                            .iter()
+                            .any(|topic| role.authorize_topic(topic).is_err())
                         {
                             return Action::error(Some(id), ErrorKind::Forbidden);
                         }
@@ -381,8 +384,8 @@ impl ConnectionSession {
                         };
                         if subscription
                             .topics
-                            .contains(&quartz_protocol::topic::Topic::Selfreg)
-                            && role != Role::Ui
+                            .iter()
+                            .any(|topic| role.authorize_topic(topic).is_err())
                         {
                             return Action::error(Some(id), ErrorKind::Forbidden);
                         }
@@ -561,6 +564,114 @@ mod tests {
             allowed: AllowedRoles::Quartz,
         }
     }
+    #[test]
+    fn typed_success_responses_preserve_wire_bytes() {
+        use quartz_protocol::{
+            status::AcceptedBody,
+            topic::{SubscribeResponse, Unsubscribe},
+        };
+        let accepted = r#"{"t":"res","id":42,"ok":true,"body":{"accepted":true}}"#;
+        let subscribed = r#"{"t":"res","id":42,"ok":true,"body":{}}"#;
+        for (response, expected) in [
+            (
+                Action::respond::<UiOpenRequest>(RequestId(42), AcceptedBody),
+                accepted,
+            ),
+            (
+                Action::respond::<UiFirstFrameRequest>(RequestId(42), AcceptedBody),
+                accepted,
+            ),
+            (
+                Action::respond::<UiHiddenRequest>(RequestId(42), AcceptedBody),
+                accepted,
+            ),
+            (
+                Action::respond::<Subscribe>(RequestId(42), SubscribeResponse {}),
+                subscribed,
+            ),
+            (
+                Action::respond::<Unsubscribe>(RequestId(42), SubscribeResponse {}),
+                subscribed,
+            ),
+        ] {
+            assert_eq!(
+                serde_json::to_string(&Envelope::Response(response)).expect("response JSON"),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_operation_precedes_authorization_for_every_ready_role() {
+        let publisher =
+            crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("unknown-op".into()));
+        let receiver = publisher.subscribe();
+        for role in [
+            ReadyRole::Ui {
+                state: UiState::Visible,
+            },
+            ReadyRole::Cli,
+            ReadyRole::Browser,
+            ReadyRole::External,
+        ] {
+            let mut session = ready(role);
+            assert_eq!(
+                session
+                    .receive(
+                        request(42, Op::Unknown, serde_json::json!({})),
+                        &receiver.borrow().status
+                    )
+                    .reply()
+                    .outcome,
+                ResponseOutcome::Err {
+                    error: ProtocolError::new(ErrorKind::UnknownOp)
+                }
+            );
+            assert!(!session.closing());
+        }
+    }
+
+    #[test]
+    fn subscription_permissions_apply_to_every_topic_and_operation() {
+        let publisher =
+            crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("topic-roles".into()));
+        let receiver = publisher.subscribe();
+        for role in [
+            ReadyRole::Ui {
+                state: UiState::Visible,
+            },
+            ReadyRole::Cli,
+            ReadyRole::Browser,
+            ReadyRole::External,
+        ] {
+            for topic in ["state", "selfreg", "control", "day:2026-12-03"] {
+                for op in [Op::Subscribe, Op::Unsubscribe] {
+                    let action = ready(role.clone()).receive(
+                        request(42, op, serde_json::json!({"topics":[topic]})),
+                        &receiver.borrow().status,
+                    );
+                    if role.role() == Role::Ui {
+                        assert!(
+                            matches!(
+                                action,
+                                Action::Subscribe { .. } | Action::Unsubscribe { .. }
+                            ),
+                            "{op:?} {topic}"
+                        );
+                    } else {
+                        assert_eq!(
+                            action.reply().outcome,
+                            ResponseOutcome::Err {
+                                error: ProtocolError::new(ErrorKind::Forbidden)
+                            },
+                            "{role:?} {op:?} {topic}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn role_authorization_and_dispatch_routing() {
         let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("roles".into()));

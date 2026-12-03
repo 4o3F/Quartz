@@ -28,8 +28,8 @@ use serde::{Serialize, de::DeserializeOwned};
 
 /// A request with a fixed operation and response type.
 pub trait CoreRequest: Serialize {
-    /// Response decoded after request identity correlation.
-    type Response: DeserializeOwned;
+    /// Response encoded by the server and decoded after request identity correlation.
+    type Response: Serialize + DeserializeOwned;
     /// Wire operation for this body.
     const OP: Op;
 

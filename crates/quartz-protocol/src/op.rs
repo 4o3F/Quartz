@@ -1,8 +1,8 @@
 //! Request operations, prefix families, and pushed control operations.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::selfreg::SelfregOpenReview;
+use crate::{Role, selfreg::SelfregOpenReview};
 
 const SELFREG_REVIEW_KEY: &str = "selfreg_review";
 
@@ -55,336 +55,268 @@ pub enum OpFamily {
 ///
 /// Unknown wire names decode to `Unknown`, preserving the enclosing request ID.
 /// Core-to-client pushes are represented separately by [`ControlOp`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, strum::VariantArray)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::VariantArray)]
 pub enum Op {
     /// The `hello` request.
-    #[serde(rename = "hello")]
     Hello,
     /// The `subscribe` request.
-    #[serde(rename = "subscribe")]
     Subscribe,
     /// Removes topics from this connection.
-    #[serde(rename = "unsubscribe")]
     Unsubscribe,
     /// The `core.status` request.
-    #[serde(rename = "core.status")]
     CoreStatus,
     /// Opens or activates the UI through the core.
-    #[serde(rename = "ui.open")]
     UiOpen,
     /// The `ui.first_frame` request.
-    #[serde(rename = "ui.first_frame")]
     UiFirstFrame,
     /// UI reports that its last window has closed.
-    #[serde(rename = "ui.hidden")]
     UiHidden,
     /// Requests an application icon lazily.
-    #[serde(rename = "app.icon")]
     AppIcon,
     /// The `query.facts` request.
-    #[serde(rename = "query.facts")]
     QueryFacts,
     /// The `query.day` request.
-    #[serde(rename = "query.day")]
     QueryDay,
     /// The `query.timeline` request.
-    #[serde(rename = "query.timeline")]
     QueryTimeline,
     /// The `query.range` request.
-    #[serde(rename = "query.range")]
     QueryRange,
     /// The `query.segment_detail` request.
-    #[serde(rename = "query.segment_detail")]
     QuerySegmentDetail,
     /// The `query.entity_detail` request.
-    #[serde(rename = "query.entity_detail")]
     QueryEntityDetail,
     /// The `query.unclassified` request.
-    #[serde(rename = "query.unclassified")]
     QueryUnclassified,
     /// The `query.annotations` request.
-    #[serde(rename = "query.annotations")]
     QueryAnnotations,
     /// The `query.pending_away` request.
-    #[serde(rename = "query.pending_away")]
     QueryPendingAway,
     /// The `rule_sets.tree` request.
-    #[serde(rename = "rule_sets.tree")]
     RuleSetsTree,
     /// The `rule_sets.get` request.
-    #[serde(rename = "rule_sets.get")]
     RuleSetsGet,
     /// The `rule_sets.set_enabled` request.
-    #[serde(rename = "rule_sets.set_enabled")]
     RuleSetsSetEnabled,
     /// The `rule_sets.delete` request.
-    #[serde(rename = "rule_sets.delete")]
     RuleSetsDelete,
     /// The `rule_sets.edit` request.
-    #[serde(rename = "rule_sets.edit")]
     RuleSetsEdit,
     /// The `rules.preview` request.
-    #[serde(rename = "rules.preview")]
     RulesPreview,
     /// The `rules_text.validate` request.
-    #[serde(rename = "rules_text.validate")]
     RulesTextValidate,
     /// The `rules_text.import` request.
-    #[serde(rename = "rules_text.import")]
     RulesTextImport,
     /// The `rules_text.export` request.
-    #[serde(rename = "rules_text.export")]
     RulesTextExport,
     /// The `categories.list` request.
-    #[serde(rename = "categories.list")]
     CategoriesList,
     /// The `categories.create` request.
-    #[serde(rename = "categories.create")]
     CategoriesCreate,
     /// The `categories.update` request.
-    #[serde(rename = "categories.update")]
     CategoriesUpdate,
     /// The `categories.archive` request.
-    #[serde(rename = "categories.archive")]
     CategoriesArchive,
     /// The `categories.reorder` request.
-    #[serde(rename = "categories.reorder")]
     CategoriesReorder,
     /// The `annotations.create` request.
-    #[serde(rename = "annotations.create")]
     AnnotationsCreate,
     /// The `annotations.update` request.
-    #[serde(rename = "annotations.update")]
     AnnotationsUpdate,
     /// The `annotations.delete` request.
-    #[serde(rename = "annotations.delete")]
     AnnotationsDelete,
     /// The `settings.get` request.
-    #[serde(rename = "settings.get")]
     SettingsGet,
     /// The `settings.set` request.
-    #[serde(rename = "settings.set")]
     SettingsSet,
     /// The `tracking.pause` request.
-    #[serde(rename = "tracking.pause")]
     TrackingPause,
     /// The `tracking.resume` request.
-    #[serde(rename = "tracking.resume")]
     TrackingResume,
     /// The `tracking.keep_alive` request.
-    #[serde(rename = "tracking.keep_alive")]
     TrackingKeepAlive,
     /// The `privacy_mode.set` request.
-    #[serde(rename = "privacy_mode.set")]
     PrivacyModeSet,
     /// The `data.info` request.
-    #[serde(rename = "data.info")]
     DataInfo,
     /// The `data.backup` request.
-    #[serde(rename = "data.backup")]
     DataBackup,
     /// The `data.compact` request.
-    #[serde(rename = "data.compact")]
     DataCompact,
     /// The `data.delete_range` request.
-    #[serde(rename = "data.delete_range")]
     DataDeleteRange,
-    #[serde(rename = "data.delete_subject")]
     DataDeleteSubject,
     /// The `browser.state` request.
-    #[serde(rename = "browser.state")]
     BrowserState,
     /// The `browser_hosts.status` request.
-    #[serde(rename = "browser_hosts.status")]
     BrowserHostsStatus,
-    #[serde(rename = "focus.chains")]
     FocusChains,
-    #[serde(rename = "focus.get")]
     FocusGet,
-    #[serde(rename = "focus.history")]
     FocusHistory,
-    #[serde(rename = "focus.create")]
     FocusCreate,
-    #[serde(rename = "focus.save_chain")]
     FocusSaveChain,
-    #[serde(rename = "focus.update")]
     FocusUpdate,
-    #[serde(rename = "focus.archive")]
     FocusArchive,
-    #[serde(rename = "focus.start")]
     FocusStart,
-    #[serde(rename = "focus.reserve")]
     FocusReserve,
-    #[serde(rename = "focus.immediate")]
     FocusImmediate,
-    #[serde(rename = "focus.complete")]
     FocusComplete,
-    #[serde(rename = "focus.abandon")]
     FocusAbandon,
-    #[serde(rename = "focus.report")]
     FocusReport,
-    #[serde(rename = "focus.judge_fail")]
     FocusJudgeFail,
-    #[serde(rename = "focus.preview_allow")]
     FocusPreviewAllow,
-    #[serde(rename = "focus.judge_allow")]
     FocusJudgeAllow,
-    #[serde(rename = "policy.library")]
     PolicyLibrary,
-    #[serde(rename = "policy.tree")]
     PolicyTree,
-    #[serde(rename = "policy.history")]
     PolicyHistory,
-    #[serde(rename = "policy.review")]
     PolicyReview,
-    #[serde(rename = "policy.create")]
     PolicyCreate,
-    #[serde(rename = "policy.update")]
     PolicyUpdate,
-    #[serde(rename = "policy.archive")]
     PolicyArchive,
-    #[serde(rename = "policy.light")]
     PolicyLight,
-    #[serde(rename = "policy.group_create")]
     PolicyGroupCreate,
-    #[serde(rename = "policy.group_relight_member")]
     PolicyGroupRelightMember,
-    #[serde(rename = "policy.strengthen")]
     PolicyStrengthen,
-    #[serde(rename = "policy.freeze")]
     PolicyFreeze,
-    #[serde(rename = "policy.unfreeze")]
     PolicyUnfreeze,
-    #[serde(rename = "policy.preview_extinguish")]
     PolicyPreviewExtinguish,
-    #[serde(rename = "policy.extinguish")]
     PolicyExtinguish,
-    #[serde(rename = "policy.evaluate")]
     PolicyEvaluate,
-    #[serde(rename = "policy.settle")]
     PolicySettle,
-    #[serde(rename = "signal.sources.list")]
     SignalSourcesList,
-    #[serde(rename = "signal.sources.create")]
     SignalSourcesCreate,
-    #[serde(rename = "signal.sources.update")]
     SignalSourcesUpdate,
-    #[serde(rename = "signal.sources.rotate")]
     SignalSourcesRotate,
-    #[serde(rename = "signal.sources.delete")]
     SignalSourcesDelete,
-    #[serde(rename = "signal.start")]
     SignalStart,
-    #[serde(rename = "signal.reserve")]
     SignalReserve,
-    #[serde(rename = "signal.immediate")]
     SignalImmediate,
-    #[serde(rename = "signal.report")]
     SignalReport,
-    #[serde(rename = "signal.policy_evidence")]
     SignalPolicyEvidence,
-    #[serde(rename = "signal.heartbeat")]
     SignalHeartbeat,
     /// A future or invalid request name; respond with `unknown_op`.
-    #[serde(other, skip_serializing)]
     Unknown,
 }
 
+// Columns: operation, wire name, permission family, additional role grants.
+// Unknown has no wire name and cannot be serialized.
+#[rustfmt::skip]
+const OPERATIONS: [(Op, &str, OpFamily, &[Role]); Op::Unknown as usize + 1] = [
+    (Op::Hello, "hello", OpFamily::Hello, &[]),
+    (Op::Subscribe, "subscribe", OpFamily::Subscribe, &[]),
+    (Op::Unsubscribe, "unsubscribe", OpFamily::Subscribe, &[]),
+    (Op::CoreStatus, "core.status", OpFamily::Core, &[]),
+    (Op::UiOpen, "ui.open", OpFamily::Ui, &[Role::Cli]),
+    (Op::UiFirstFrame, "ui.first_frame", OpFamily::Ui, &[]),
+    (Op::UiHidden, "ui.hidden", OpFamily::Ui, &[]),
+    (Op::AppIcon, "app.icon", OpFamily::App, &[]),
+    (Op::QueryFacts, "query.facts", OpFamily::Query, &[]),
+    (Op::QueryDay, "query.day", OpFamily::Query, &[]),
+    (Op::QueryTimeline, "query.timeline", OpFamily::Query, &[]),
+    (Op::QueryRange, "query.range", OpFamily::Query, &[]),
+    (Op::QuerySegmentDetail, "query.segment_detail", OpFamily::Query, &[]),
+    (Op::QueryEntityDetail, "query.entity_detail", OpFamily::Query, &[]),
+    (Op::QueryUnclassified, "query.unclassified", OpFamily::Query, &[]),
+    (Op::QueryAnnotations, "query.annotations", OpFamily::Query, &[]),
+    (Op::QueryPendingAway, "query.pending_away", OpFamily::Query, &[]),
+    (Op::RuleSetsTree, "rule_sets.tree", OpFamily::RuleSets, &[Role::Cli]),
+    (Op::RuleSetsGet, "rule_sets.get", OpFamily::RuleSets, &[Role::Cli]),
+    (Op::RuleSetsSetEnabled, "rule_sets.set_enabled", OpFamily::RuleSets, &[]),
+    (Op::RuleSetsDelete, "rule_sets.delete", OpFamily::RuleSets, &[]),
+    (Op::RuleSetsEdit, "rule_sets.edit", OpFamily::RuleSets, &[]),
+    (Op::RulesPreview, "rules.preview", OpFamily::Rules, &[]),
+    (Op::RulesTextValidate, "rules_text.validate", OpFamily::RulesText, &[Role::Cli]),
+    (Op::RulesTextImport, "rules_text.import", OpFamily::RulesText, &[]),
+    (Op::RulesTextExport, "rules_text.export", OpFamily::RulesText, &[Role::Cli]),
+    (Op::CategoriesList, "categories.list", OpFamily::Categories, &[]),
+    (Op::CategoriesCreate, "categories.create", OpFamily::Categories, &[]),
+    (Op::CategoriesUpdate, "categories.update", OpFamily::Categories, &[]),
+    (Op::CategoriesArchive, "categories.archive", OpFamily::Categories, &[]),
+    (Op::CategoriesReorder, "categories.reorder", OpFamily::Categories, &[]),
+    (Op::AnnotationsCreate, "annotations.create", OpFamily::Annotations, &[]),
+    (Op::AnnotationsUpdate, "annotations.update", OpFamily::Annotations, &[]),
+    (Op::AnnotationsDelete, "annotations.delete", OpFamily::Annotations, &[]),
+    (Op::SettingsGet, "settings.get", OpFamily::Settings, &[]),
+    (Op::SettingsSet, "settings.set", OpFamily::Settings, &[]),
+    (Op::TrackingPause, "tracking.pause", OpFamily::Tracking, &[]),
+    (Op::TrackingResume, "tracking.resume", OpFamily::Tracking, &[]),
+    (Op::TrackingKeepAlive, "tracking.keep_alive", OpFamily::Tracking, &[]),
+    (Op::PrivacyModeSet, "privacy_mode.set", OpFamily::PrivacyMode, &[]),
+    (Op::DataInfo, "data.info", OpFamily::Data, &[]),
+    (Op::DataBackup, "data.backup", OpFamily::Data, &[]),
+    (Op::DataCompact, "data.compact", OpFamily::Data, &[]),
+    (Op::DataDeleteRange, "data.delete_range", OpFamily::Data, &[]),
+    (Op::DataDeleteSubject, "data.delete_subject", OpFamily::Data, &[]),
+    (Op::BrowserState, "browser.state", OpFamily::Browser, &[]),
+    (Op::BrowserHostsStatus, "browser_hosts.status", OpFamily::BrowserHosts, &[]),
+    (Op::FocusChains, "focus.chains", OpFamily::Focus, &[Role::Cli]),
+    (Op::FocusGet, "focus.get", OpFamily::Focus, &[Role::Cli]),
+    (Op::FocusHistory, "focus.history", OpFamily::Focus, &[Role::Cli]),
+    (Op::FocusCreate, "focus.create", OpFamily::Focus, &[]),
+    (Op::FocusSaveChain, "focus.save_chain", OpFamily::Focus, &[]),
+    (Op::FocusUpdate, "focus.update", OpFamily::Focus, &[]),
+    (Op::FocusArchive, "focus.archive", OpFamily::Focus, &[]),
+    (Op::FocusStart, "focus.start", OpFamily::Focus, &[Role::Cli]),
+    (Op::FocusReserve, "focus.reserve", OpFamily::Focus, &[Role::Cli]),
+    (Op::FocusImmediate, "focus.immediate", OpFamily::Focus, &[Role::Cli]),
+    (Op::FocusComplete, "focus.complete", OpFamily::Focus, &[]),
+    (Op::FocusAbandon, "focus.abandon", OpFamily::Focus, &[]),
+    (Op::FocusReport, "focus.report", OpFamily::Focus, &[Role::Cli]),
+    (Op::FocusJudgeFail, "focus.judge_fail", OpFamily::Focus, &[Role::Cli]),
+    (Op::FocusPreviewAllow, "focus.preview_allow", OpFamily::Focus, &[]),
+    (Op::FocusJudgeAllow, "focus.judge_allow", OpFamily::Focus, &[]),
+    (Op::PolicyLibrary, "policy.library", OpFamily::Policy, &[Role::Cli]),
+    (Op::PolicyTree, "policy.tree", OpFamily::Policy, &[Role::Cli]),
+    (Op::PolicyHistory, "policy.history", OpFamily::Policy, &[Role::Cli]),
+    (Op::PolicyReview, "policy.review", OpFamily::Policy, &[Role::Cli]),
+    (Op::PolicyCreate, "policy.create", OpFamily::Policy, &[]),
+    (Op::PolicyUpdate, "policy.update", OpFamily::Policy, &[]),
+    (Op::PolicyArchive, "policy.archive", OpFamily::Policy, &[]),
+    (Op::PolicyLight, "policy.light", OpFamily::Policy, &[]),
+    (Op::PolicyGroupCreate, "policy.group_create", OpFamily::Policy, &[]),
+    (Op::PolicyGroupRelightMember, "policy.group_relight_member", OpFamily::Policy, &[]),
+    (Op::PolicyStrengthen, "policy.strengthen", OpFamily::Policy, &[]),
+    (Op::PolicyFreeze, "policy.freeze", OpFamily::Policy, &[]),
+    (Op::PolicyUnfreeze, "policy.unfreeze", OpFamily::Policy, &[]),
+    (Op::PolicyPreviewExtinguish, "policy.preview_extinguish", OpFamily::Policy, &[]),
+    (Op::PolicyExtinguish, "policy.extinguish", OpFamily::Policy, &[]),
+    (Op::PolicyEvaluate, "policy.evaluate", OpFamily::Policy, &[Role::Cli]),
+    (Op::PolicySettle, "policy.settle", OpFamily::Policy, &[]),
+    (Op::SignalSourcesList, "signal.sources.list", OpFamily::SignalSources, &[]),
+    (Op::SignalSourcesCreate, "signal.sources.create", OpFamily::SignalSources, &[]),
+    (Op::SignalSourcesUpdate, "signal.sources.update", OpFamily::SignalSources, &[]),
+    (Op::SignalSourcesRotate, "signal.sources.rotate", OpFamily::SignalSources, &[]),
+    (Op::SignalSourcesDelete, "signal.sources.delete", OpFamily::SignalSources, &[]),
+    (Op::SignalStart, "signal.start", OpFamily::Signal, &[]),
+    (Op::SignalReserve, "signal.reserve", OpFamily::Signal, &[]),
+    (Op::SignalImmediate, "signal.immediate", OpFamily::Signal, &[]),
+    (Op::SignalReport, "signal.report", OpFamily::Signal, &[]),
+    (Op::SignalPolicyEvidence, "signal.policy_evidence", OpFamily::Signal, &[]),
+    (Op::SignalHeartbeat, "signal.heartbeat", OpFamily::Signal, &[]),
+    (Op::Unknown, "", OpFamily::Unknown, &[]),
+];
+
 impl Op {
+    /// Returns the wire name, or `None` for an unrecognized operation.
+    #[must_use]
+    pub const fn name(self) -> Option<&'static str> {
+        if matches!(self, Self::Unknown) {
+            None
+        } else {
+            Some(OPERATIONS[self as usize].1)
+        }
+    }
+
     /// Returns the prefix family used for authorization.
     #[must_use]
     pub const fn family(self) -> OpFamily {
-        match self {
-            Self::Hello => OpFamily::Hello,
-            Self::Subscribe | Self::Unsubscribe => OpFamily::Subscribe,
-            Self::CoreStatus => OpFamily::Core,
-            Self::UiOpen | Self::UiFirstFrame | Self::UiHidden => OpFamily::Ui,
-            Self::QueryFacts
-            | Self::QueryDay
-            | Self::QueryTimeline
-            | Self::QueryRange
-            | Self::QuerySegmentDetail
-            | Self::QueryEntityDetail
-            | Self::QueryUnclassified
-            | Self::QueryPendingAway
-            | Self::QueryAnnotations => OpFamily::Query,
-            Self::RuleSetsTree
-            | Self::RuleSetsGet
-            | Self::RuleSetsSetEnabled
-            | Self::RuleSetsDelete
-            | Self::RuleSetsEdit => OpFamily::RuleSets,
-            Self::RulesPreview => OpFamily::Rules,
-            Self::RulesTextValidate | Self::RulesTextImport | Self::RulesTextExport => {
-                OpFamily::RulesText
-            }
-            Self::CategoriesList
-            | Self::CategoriesCreate
-            | Self::CategoriesUpdate
-            | Self::CategoriesArchive
-            | Self::CategoriesReorder => OpFamily::Categories,
-            Self::AnnotationsCreate | Self::AnnotationsUpdate | Self::AnnotationsDelete => {
-                OpFamily::Annotations
-            }
-            Self::SettingsGet | Self::SettingsSet => OpFamily::Settings,
-            Self::TrackingPause | Self::TrackingResume | Self::TrackingKeepAlive => {
-                OpFamily::Tracking
-            }
-            Self::PrivacyModeSet => OpFamily::PrivacyMode,
-            Self::DataInfo
-            | Self::DataBackup
-            | Self::DataCompact
-            | Self::DataDeleteRange
-            | Self::DataDeleteSubject => OpFamily::Data,
-            Self::BrowserState => OpFamily::Browser,
-            Self::BrowserHostsStatus => OpFamily::BrowserHosts,
-            Self::FocusChains
-            | Self::FocusGet
-            | Self::FocusHistory
-            | Self::FocusSaveChain
-            | Self::FocusCreate
-            | Self::FocusUpdate
-            | Self::FocusArchive
-            | Self::FocusStart
-            | Self::FocusReserve
-            | Self::FocusImmediate
-            | Self::FocusComplete
-            | Self::FocusAbandon
-            | Self::FocusReport
-            | Self::FocusJudgeFail
-            | Self::FocusPreviewAllow
-            | Self::FocusJudgeAllow => OpFamily::Focus,
-            Self::PolicyLibrary
-            | Self::PolicyTree
-            | Self::PolicyHistory
-            | Self::PolicyReview
-            | Self::PolicyCreate
-            | Self::PolicyUpdate
-            | Self::PolicyArchive
-            | Self::PolicyGroupCreate
-            | Self::PolicyGroupRelightMember
-            | Self::PolicyStrengthen
-            | Self::PolicyFreeze
-            | Self::PolicyUnfreeze
-            | Self::PolicyLight
-            | Self::PolicyPreviewExtinguish
-            | Self::PolicyExtinguish
-            | Self::PolicyEvaluate
-            | Self::PolicySettle => OpFamily::Policy,
-            Self::SignalStart
-            | Self::SignalReserve
-            | Self::SignalImmediate
-            | Self::SignalReport
-            | Self::SignalPolicyEvidence
-            | Self::SignalHeartbeat => OpFamily::Signal,
-            Self::SignalSourcesList
-            | Self::SignalSourcesCreate
-            | Self::SignalSourcesUpdate
-            | Self::SignalSourcesRotate
-            | Self::SignalSourcesDelete => OpFamily::SignalSources,
-            Self::AppIcon => OpFamily::App,
-            Self::Unknown => OpFamily::Unknown,
-        }
+        OPERATIONS[self as usize].2
     }
+
+    pub(crate) fn additional_roles(self) -> &'static [Role] {
+        OPERATIONS[self as usize].3
+    }
+
     pub const fn signal_path(self) -> Option<&'static str> {
         match self {
             Self::SignalStart => Some("/signal/start"),
@@ -395,6 +327,41 @@ impl Op {
             Self::SignalHeartbeat => Some("/signal/heartbeat"),
             _ => None,
         }
+    }
+}
+
+impl Serialize for Op {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.name() {
+            Some(name) => serializer.serialize_str(name),
+            None => Err(serde::ser::Error::custom(
+                "the enum variant Op::Unknown cannot be serialized",
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Op {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = Op;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("an IPC operation")
+            }
+
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(self, data: A) -> Result<Op, A::Error> {
+                use serde::de::VariantAccess;
+                let (name, variant) = data.variant::<String>()?;
+                variant.unit_variant()?;
+                Ok(OPERATIONS
+                    .iter()
+                    .find(|entry| entry.1 == name)
+                    .map_or(Op::Unknown, |entry| entry.0))
+            }
+        }
+        deserializer.deserialize_enum("Op", &[], Visitor)
     }
 }
 
@@ -441,5 +408,33 @@ impl ControlBody {
             .get(SELFREG_REVIEW_KEY)
             .map(|value| serde_json::from_value(value.clone()))
             .transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use strum::VariantArray;
+
+    #[test]
+    fn operation_table_covers_every_variant_in_order_with_unique_names() {
+        assert_eq!(OPERATIONS.len(), Op::VARIANTS.len());
+        let mut names = std::collections::BTreeSet::new();
+        for (&op, entry) in Op::VARIANTS.iter().zip(OPERATIONS) {
+            assert_eq!(op, entry.0, "operation table order");
+            assert!(names.insert(entry.1), "duplicate name: {}", entry.1);
+            if let Some(name) = op.name() {
+                assert_eq!(serde_json::to_value(op).expect("serialize"), name);
+                assert_eq!(
+                    serde_json::from_value::<Op>(serde_json::json!(name)).expect("deserialize"),
+                    op
+                );
+            }
+        }
+        assert!(serde_json::to_value(Op::Unknown).is_err());
+        assert_eq!(
+            serde_json::from_str::<Op>(r#""future.operation""#).expect("unknown"),
+            Op::Unknown
+        );
     }
 }
