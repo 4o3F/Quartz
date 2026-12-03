@@ -1,7 +1,8 @@
 use super::*;
-use crate::{ErrorKind, Hello, HelloRole, Role, topic::Topic};
+use crate::{ErrorKind, Hello, HelloRole, Op, Role, client_request::CoreRequest, topic::Topic};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use std::fmt;
 use strum::VariantArray;
 
 const ID: &str = "00000000-0000-0000-0000-000000000001";
