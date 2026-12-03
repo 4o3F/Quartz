@@ -10,8 +10,39 @@ use diesel::NullableExpressionMethods;
 use diesel::prelude::{ExpressionMethods, QueryDsl, RunQueryDsl, SelectableHelper};
 use quartz_domain::capture::{
     BrowserAudible, OpenWebInterval, PrivacyExplanation, PrivacyLabel, RowId, RunId, Timestamp,
-    UtcInstant, WebEndReason,
+    UtcInstant, WebEndReason, WebLevel,
 };
+
+// Stable schema v1 codes declared in enum_labels for web_intervals.
+const WEB_END_BROWSER_STATE_CODE: i32 = 1;
+const WEB_END_FOREGROUND_END_CODE: i32 = 2;
+const WEB_END_DISCONNECTED_CODE: i32 = 3;
+const WEB_END_GAP_CODE: i32 = 4;
+const WEB_END_POLICY_CHANGED_CODE: i32 = 5;
+const WEB_END_CRASH_RECOVERED_CODE: i32 = 6;
+const WEB_END_SHUTDOWN_CODE: i32 = 7;
+
+const WEB_LEVEL_FULL_CODE: i32 = 1;
+const WEB_LEVEL_DOMAIN_ONLY_CODE: i32 = 2;
+
+fn web_end_reason_code(reason: WebEndReason) -> i32 {
+    match reason {
+        WebEndReason::BrowserState => WEB_END_BROWSER_STATE_CODE,
+        WebEndReason::ForegroundEnd => WEB_END_FOREGROUND_END_CODE,
+        WebEndReason::Disconnected => WEB_END_DISCONNECTED_CODE,
+        WebEndReason::Gap => WEB_END_GAP_CODE,
+        WebEndReason::PolicyChanged => WEB_END_POLICY_CHANGED_CODE,
+        WebEndReason::CrashRecovered => WEB_END_CRASH_RECOVERED_CODE,
+        WebEndReason::Shutdown => WEB_END_SHUTDOWN_CODE,
+    }
+}
+
+fn web_level_code(level: WebLevel) -> i32 {
+    match level {
+        WebLevel::Full => WEB_LEVEL_FULL_CODE,
+        WebLevel::DomainOnly => WEB_LEVEL_DOMAIN_ONLY_CODE,
+    }
+}
 
 /// `web_intervals.link_status` code for `linked` (schema v1 `enum_labels`).
 const LINK_STATUS_LINKED: i32 = 1;
@@ -107,7 +138,7 @@ impl Capture<'_> {
         .set((
             web_intervals::end_utc_ms.eq(Some(end_utc_ms)),
             web_intervals::confirmed_utc_ms.eq(None::<i64>),
-            web_intervals::end_reason.eq(Some(reason.code())),
+            web_intervals::end_reason.eq(Some(web_end_reason_code(reason))),
         ))
         .execute(self.connection)?;
         id.require_open(web_intervals::table, count)?;
@@ -143,7 +174,7 @@ impl WebIntervalsRow {
             navigation_id: None,
             audible,
             link_status: LINK_STATUS_LINKED,
-            web_level: open.web_level.code(),
+            web_level: web_level_code(open.web_level),
             privacy_rule_id: None,
             privacy_label_key: None,
             privacy_label: None,
@@ -159,6 +190,65 @@ impl WebIntervalsRow {
                 Some(PrivacyLabel::Key(key)) => self.privacy_label_key = Some(key.clone()),
                 Some(PrivacyLabel::Text(text)) => self.privacy_label = Some(text.clone()),
                 None => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{migrations::Migrations, schema::enum_labels};
+    use diesel::{Connection, SqliteConnection};
+
+    #[test]
+    fn web_encodings_match_migrated_schema_labels() {
+        let mut connection = SqliteConnection::establish(":memory:").expect("memory database");
+        Migrations.apply_all(&mut connection).expect("schema v1");
+        for (column, encodings) in [
+            (
+                "web_intervals.end_reason",
+                vec![
+                    (
+                        web_end_reason_code(WebEndReason::BrowserState),
+                        "browser_state",
+                    ),
+                    (
+                        web_end_reason_code(WebEndReason::ForegroundEnd),
+                        "foreground_end",
+                    ),
+                    (
+                        web_end_reason_code(WebEndReason::Disconnected),
+                        "disconnected",
+                    ),
+                    (web_end_reason_code(WebEndReason::Gap), "gap"),
+                    (
+                        web_end_reason_code(WebEndReason::PolicyChanged),
+                        "policy_changed",
+                    ),
+                    (
+                        web_end_reason_code(WebEndReason::CrashRecovered),
+                        "crash_recovered",
+                    ),
+                    (web_end_reason_code(WebEndReason::Shutdown), "shutdown"),
+                ],
+            ),
+            (
+                "web_intervals.web_level",
+                vec![
+                    (web_level_code(WebLevel::Full), "full"),
+                    (web_level_code(WebLevel::DomainOnly), "domain_only"),
+                ],
+            ),
+        ] {
+            for (code, expected) in encodings {
+                let label = enum_labels::table
+                    .filter(enum_labels::enum_name.eq(column))
+                    .filter(enum_labels::code.eq(code))
+                    .select(enum_labels::label)
+                    .first::<String>(&mut connection)
+                    .expect("schema label for encoded value");
+                assert_eq!(label, expected, "{column} code {code}");
             }
         }
     }

@@ -10,14 +10,6 @@ use super::{
 use crate::rules::registry::RuleSnapshot;
 use std::{collections::BTreeSet, fmt, sync::Arc};
 
-const WEB_END_BROWSER_STATE_CODE: i32 = 1;
-const WEB_END_FOREGROUND_END_CODE: i32 = 2;
-const WEB_END_DISCONNECTED_CODE: i32 = 3;
-const WEB_END_GAP_CODE: i32 = 4;
-const WEB_END_POLICY_CHANGED_CODE: i32 = 5;
-const WEB_END_CRASH_RECOVERED_CODE: i32 = 6;
-const WEB_END_SHUTDOWN_CODE: i32 = 7;
-
 /// A stop notification only changes its own reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum StopReason {
@@ -115,7 +107,7 @@ pub enum IntervalEndReason {
     /// Capture stopped producing trustworthy foreground facts.
     CaptureGap,
 }
-/// Why a linked web interval row ended; codes match `web_intervals.end_reason`.
+/// Why a linked web interval ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WebEndReason {
     /// A browser state update changed the linked tab or web fields.
@@ -134,20 +126,6 @@ pub enum WebEndReason {
     Shutdown,
 }
 impl WebEndReason {
-    /// Returns the database schema code for `web_intervals.end_reason`.
-    #[must_use]
-    pub const fn code(self) -> i32 {
-        match self {
-            Self::BrowserState => WEB_END_BROWSER_STATE_CODE,
-            Self::ForegroundEnd => WEB_END_FOREGROUND_END_CODE,
-            Self::Disconnected => WEB_END_DISCONNECTED_CODE,
-            Self::Gap => WEB_END_GAP_CODE,
-            Self::PolicyChanged => WEB_END_POLICY_CHANGED_CODE,
-            Self::CrashRecovered => WEB_END_CRASH_RECOVERED_CODE,
-            Self::Shutdown => WEB_END_SHUTDOWN_CODE,
-        }
-    }
-
     pub(super) const fn from_interval_end(reason: IntervalEndReason) -> Self {
         match reason {
             IntervalEndReason::Switch

@@ -17,17 +17,41 @@ use super::{
     limits,
 };
 use crate::rules::registry::{RuleSnapshot, SnapshotEpoch};
-use crate::{
-    rules::{Field, FieldSnapshot},
-    text::NfcText,
-};
 use std::collections::BTreeSet;
+
+/// Retained foreground values available to monitoring after capture privacy filtering.
+pub struct MonitoringForeground {
+    /// Executable name reported for the retained application.
+    pub exe_name: Option<String>,
+    /// Stable application identity key.
+    pub identity_key: String,
+    /// Application display name.
+    pub display_name: String,
+    /// Foreground window class.
+    pub window_class: String,
+    /// Window title retained by the effective privacy policy.
+    pub title: Option<String>,
+    /// Domain retained for the linked browser tab.
+    pub domain: Option<String>,
+    /// Tab title retained by the effective privacy policy.
+    pub tab_title: Option<String>,
+}
+impl std::fmt::Debug for MonitoringForeground {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MonitoringForeground")
+            .field("has_title", &self.title.is_some())
+            .field("has_domain", &self.domain.is_some())
+            .field("has_tab_title", &self.tab_title.is_some())
+            .finish_non_exhaustive()
+    }
+}
 
 pub struct MonitoringInput {
     pub trusted: bool,
     pub required_batch: u64,
     pub interval: Option<RowId>,
-    pub fields: Option<FieldSnapshot>,
+    pub foreground: Option<MonitoringForeground>,
     pub availability: Vec<super::OpenAvailability>,
 }
 impl std::fmt::Debug for MonitoringInput {
@@ -122,7 +146,7 @@ impl CaptureCore {
             ),
             required_batch: self.ledger.emitted.get(),
             interval: None,
-            fields: None,
+            foreground: None,
             availability: self.availability.monitor_rows(),
         };
         let Some(row) = self.phase.interval() else {
@@ -138,34 +162,22 @@ impl CaptureCore {
         let Some(Foreground::Window { facts, .. }) = self.tracker.current() else {
             return input;
         };
-        let mut snapshot = FieldSnapshot::default();
-        if let Some(exe) = facts.exe_name {
-            snapshot.text.insert(Field::ExeName, NfcText::new(&exe));
-        }
-        snapshot
-            .text
-            .insert(Field::IdentityKey, NfcText::new(&facts.app.key()));
-        snapshot
-            .text
-            .insert(Field::DisplayName, NfcText::new(&facts.display_name));
-        snapshot
-            .text
-            .insert(Field::WindowClass, NfcText::new(&facts.class));
-        if let Some(title) = fields.title {
-            snapshot.text.insert(Field::RawTitle, NfcText::new(&title));
-        }
-        if let Some(web) = &self.open_web {
-            snapshot.domain = web
-                .fields
-                .domain
-                .as_deref()
-                .and_then(|domain| crate::domain_name::DomainName::parse(domain).ok());
-            if let Some(title) = &web.fields.tab_title {
-                snapshot.text.insert(Field::TabTitle, NfcText::new(title));
-            }
-        }
         input.interval = Some(row.id);
-        input.fields = Some(snapshot);
+        input.foreground = Some(MonitoringForeground {
+            exe_name: facts.exe_name,
+            identity_key: facts.app.key(),
+            display_name: facts.display_name,
+            window_class: facts.class,
+            title: fields.title,
+            domain: self
+                .open_web
+                .as_ref()
+                .and_then(|web| web.fields.domain.clone()),
+            tab_title: self
+                .open_web
+                .as_ref()
+                .and_then(|web| web.fields.tab_title.clone()),
+        });
         input
     }
     /// Starts a run and its first segment, requesting session initialization before foreground capture.

@@ -2,7 +2,7 @@ use super::*;
 use quartz_domain::{
     capture::{OpenAvailability, RunId, SegmentId, UtcInstant},
     rules::{
-        Enablement, FieldSnapshot, InstalledSet, ParseContext, RuleOrigin, RuleSet,
+        Enablement, InstalledSet, ParseContext, RuleOrigin, RuleSet,
         registry::{RegistryState, RuleRegistry, RuleSetDeletion, RuleSetState, RuleSetVersion},
     },
 };
@@ -36,16 +36,53 @@ fn input(exe: &str) -> MonitoringInput {
         trusted: true,
         required_batch: 5,
         interval: Some(RowId::from_persisted(7)),
-        fields: Some(FieldSnapshot {
-            text: BTreeMap::from([
-                (Field::ExeName, NfcText::new(exe)),
-                (Field::RawTitle, NfcText::new("PRIVATE TITLE")),
-            ]),
+        foreground: Some(MonitoringForeground {
+            exe_name: Some(exe.to_owned()),
+            identity_key: format!("exe:{exe}"),
+            display_name: exe.to_owned(),
+            window_class: "TestWindow".to_owned(),
+            title: Some("PRIVATE TITLE".to_owned()),
             domain: None,
+            tab_title: None,
         }),
         availability: Vec::new(),
     }
 }
+#[test]
+fn monitoring_projection_normalizes_retained_values_and_redacts_foreground_debug() {
+    let mut input = input("browser.exe");
+    let foreground = input.foreground.as_mut().expect("foreground");
+    foreground.title = Some("Cafe\u{301}".to_owned());
+    foreground.domain = Some("DOCS.GITHUB.COM.".to_owned());
+    foreground.tab_title = Some("Tab Cafe\u{301}".to_owned());
+    let fields = monitoring_fields(foreground);
+    for (field, expected) in [
+        (Field::ExeName, "browser.exe"),
+        (Field::IdentityKey, "exe:browser.exe"),
+        (Field::DisplayName, "browser.exe"),
+        (Field::WindowClass, "TestWindow"),
+        (Field::RawTitle, "Café"),
+        (Field::TabTitle, "Tab Café"),
+    ] {
+        assert_eq!(fields.text.get(&field), Some(&NfcText::new(expected)));
+    }
+    assert_eq!(
+        fields.domain.as_ref().map(|domain| domain.as_ascii()),
+        Some("docs.github.com")
+    );
+    let debug = format!("{foreground:?}");
+    for private in ["browser.exe", "GITHUB", "github", "Café", "TestWindow"] {
+        assert!(!debug.contains(private), "debug exposed {private}");
+    }
+    foreground.title = None;
+    foreground.tab_title = None;
+    foreground.domain = Some("invalid domain".to_owned());
+    let fields = monitoring_fields(foreground);
+    assert!(!fields.text.contains_key(&Field::RawTitle));
+    assert!(!fields.text.contains_key(&Field::TabTitle));
+    assert!(fields.domain.is_none());
+}
+
 fn rules(sources: &[&str]) -> Arc<RuleSnapshot> {
     let mut state = RegistryState::default();
     state.references.insert_category(CATEGORY, None, None);
@@ -165,15 +202,15 @@ fn realtime_and_historical_domain_classification_agree_for_retained_fields() {
             plan.rules = rules(&[&source]);
             let rules = plan.rules.clone();
             let mut realtime = input("browser.exe");
-            let fields = realtime.fields.as_mut().expect("retained fields");
+            let foreground = realtime.foreground.as_mut().expect("retained foreground");
             if level == facts::CaptureLevel::TitleHidden {
-                fields.text.remove(&Field::RawTitle);
+                foreground.title = None;
             }
-            fields.domain = domain
-                .map(|value| quartz_domain::domain_name::DomainName::parse(value).expect("domain"));
+            foreground.domain = domain.map(str::to_owned);
+            let fields = monitoring_fields(foreground);
             let realtime_category = rules
                 .classification()
-                .classify(fields)
+                .classify(&fields)
                 .map(|result| result.category);
             let mut pipeline = Pipeline::new(
                 QueryRange {
@@ -352,7 +389,7 @@ fn locked_and_idle_use_configured_threshold_then_grace_without_polling() {
             trusted: true,
             required_batch: 9,
             interval: None,
-            fields: None,
+            foreground: None,
             availability: vec![OpenAvailability {
                 id: RowId::from_persisted(8),
                 segment: SegmentId::from_persisted(1),

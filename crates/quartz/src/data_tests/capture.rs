@@ -2571,7 +2571,7 @@ fn web_interval_open_checkpoint_close_round_trips_with_interned_domain_and_title
     assert_eq!(webs[0].browser_window_id, Some(7));
     assert_eq!(webs[0].audible, 1);
     assert_eq!(webs[0].link_status, 1);
-    assert_eq!(webs[0].web_level, WebLevel::Full.code());
+    assert_eq!(webs[0].web_level, 1);
     assert_eq!(webs[0].tab_title_status, enums::TitleStatus::Ok);
     assert_eq!(webs[0].privacy_rule_id, None);
     assert_eq!(webs[0].privacy_label_key, None);
@@ -2636,11 +2636,11 @@ fn web_interval_open_checkpoint_close_round_trips_with_interned_domain_and_title
     assert_eq!(webs.len(), 2);
     assert_eq!(webs[0].end_utc_ms, Some(60_000));
     assert_eq!(webs[0].confirmed_utc_ms, None);
-    assert_eq!(webs[0].end_reason, Some(WebEndReason::BrowserState.code()));
+    assert_eq!(webs[0].end_reason, Some(1));
     assert_eq!(webs[1].start_utc_ms, 60_000);
     assert_eq!(webs[1].end_utc_ms, Some(70_000));
     assert_eq!(webs[1].confirmed_utc_ms, None);
-    assert_eq!(webs[1].end_reason, Some(WebEndReason::Disconnected.code()));
+    assert_eq!(webs[1].end_reason, Some(3));
     assert_eq!(webs[1].audible, 0);
     assert_eq!(webs[1].domain_id, Some(first_domain_id));
     assert_eq!(webs[1].tab_title_id, Some(first_title_id));
@@ -2701,7 +2701,7 @@ fn web_interval_domain_only_retains_domain_without_persisting_tab_title() {
 
     let webs = fixture.web_intervals();
     assert_eq!(webs.len(), 1);
-    assert_eq!(webs[0].web_level, WebLevel::DomainOnly.code());
+    assert_eq!(webs[0].web_level, 2);
     assert_eq!(webs[0].tab_title_id, None);
     assert_eq!(webs[0].tab_title_status, enums::TitleStatus::Redacted);
     assert_eq!(
@@ -2778,10 +2778,7 @@ fn crash_recovery_settles_open_web_interval_at_confirmation_and_bumps_web_day_ve
     assert_eq!(webs.len(), 1);
     assert_eq!(webs[0].end_utc_ms, Some(59_000));
     assert_eq!(webs[0].confirmed_utc_ms, None);
-    assert_eq!(
-        webs[0].end_reason,
-        Some(WebEndReason::CrashRecovered.code())
-    );
+    assert_eq!(webs[0].end_reason, Some(6));
 }
 
 #[test]
@@ -2849,7 +2846,7 @@ fn settle_persisted_rows_on_gap_closes_open_web_interval_with_gap_reason() {
     assert_eq!(webs.len(), 1);
     assert_eq!(webs[0].end_utc_ms, Some(59_000));
     assert_eq!(webs[0].confirmed_utc_ms, None);
-    assert_eq!(webs[0].end_reason, Some(WebEndReason::Gap.code()));
+    assert_eq!(webs[0].end_reason, Some(4));
     assert_eq!(
         fixture.intervals()[0].end_reason,
         Some(enums::IntervalEndReason::CaptureGap)

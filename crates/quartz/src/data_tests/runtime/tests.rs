@@ -3698,8 +3698,8 @@ fn browser_state_and_matching_foreground_persist_web_interval_end_to_end() {
     assert_eq!(row.browser_window_id, Some(7));
     assert_eq!(row.audible, 1);
     assert_eq!(row.link_status, 1);
-    assert_eq!(row.web_level, WebLevel::Full.code());
+    assert_eq!(row.web_level, 1);
     assert!(row.end_utc_ms.is_some());
     assert_eq!(row.confirmed_utc_ms, None);
-    assert_eq!(row.end_reason, Some(WebEndReason::Shutdown.code()));
+    assert_eq!(row.end_reason, Some(7));
 }

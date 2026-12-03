@@ -14,9 +14,6 @@ const FIREFOX_TITLE_SUFFIXES: &[&str] = &[" \u{2014} Mozilla Firefox", " - Mozil
 pub(super) const INTERNAL_BROWSER_DOMAIN: &str = "(internal)";
 pub(super) const LOCAL_FILE_BROWSER_DOMAIN: &str = "(local-file)";
 
-const WEB_LEVEL_FULL_CODE: i32 = 1;
-const WEB_LEVEL_DOMAIN_ONLY_CODE: i32 = 2;
-
 /// Supported browser families for extension stream linking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BrowserFamily {
@@ -179,17 +176,6 @@ pub enum WebLevel {
     Full,
     /// Retain domain only; tab title is redacted.
     DomainOnly,
-}
-
-impl WebLevel {
-    /// Returns the schema code for `web_intervals.web_level`.
-    #[must_use]
-    pub const fn code(self) -> i32 {
-        match self {
-            Self::Full => WEB_LEVEL_FULL_CODE,
-            Self::DomainOnly => WEB_LEVEL_DOMAIN_ONLY_CODE,
-        }
-    }
 }
 
 /// Strips one known trailing browser suffix from a foreground window title.

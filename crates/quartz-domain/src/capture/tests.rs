@@ -3364,6 +3364,16 @@ fn browser_unlinked_hides_title_then_restores_on_policy_changed_split_after_link
     assert_eq!(opened_web[0].tab_title_status, TitleStatus::Ok);
     assert_eq!(opened_web[0].web_level, WebLevel::Full);
     assert_eq!(opened_web[0].privacy, None);
+    let monitoring = fixture.core.monitoring_input();
+    assert_eq!(monitoring.interval, Some(opened_fg[0].id));
+    let foreground = monitoring.foreground.expect("retained foreground");
+    assert_eq!(foreground.exe_name.as_deref(), Some("chrome.exe"));
+    assert_eq!(foreground.display_name, "Browser");
+    assert_eq!(foreground.window_class, "BrowserWindow");
+    assert_eq!(foreground.title.as_deref(), Some("Docs - Google Chrome"));
+    assert_eq!(foreground.domain.as_deref(), Some("docs.example"));
+    assert_eq!(foreground.tab_title.as_deref(), Some("Docs"));
+    assert!(!format!("{foreground:?}").contains("Docs"));
     let cp = last_checkpoint(&linked).expect("linked checkpoint");
     assert_eq!(cp.interval, Some(opened_fg[0].id));
     assert_eq!(cp.web, Some(opened_web[0].id));
@@ -3422,6 +3432,14 @@ fn browser_web_domain_rules_hide_titles_keep_domain_only_and_skip_special_domain
     assert_eq!(bank_web[0].web_level, WebLevel::DomainOnly);
     assert!(bank_web[0].privacy.is_some());
     assert!(!format!("{bank:?}").contains("Secret Balance"));
+    let foreground = fixture
+        .core
+        .monitoring_input()
+        .foreground
+        .expect("retained foreground");
+    assert_eq!(foreground.domain.as_deref(), Some("portal.bank.example"));
+    assert!(foreground.title.is_none());
+    assert!(foreground.tab_title.is_none());
 
     // Explicit `domain_only` rule keeps domain and drops window and tab titles.
     let _ = fixture.send(
@@ -3829,13 +3847,7 @@ fn monitoring_input_retains_only_privacy_filtered_fields_and_committed_sequence_
     let input = fixture.core.monitoring_input();
     assert!(input.trusted);
     assert!(input.interval.is_some());
-    assert!(
-        !input
-            .fields
-            .expect("fields")
-            .text
-            .contains_key(&crate::rules::Field::RawTitle)
-    );
+    assert!(input.foreground.expect("foreground").title.is_none());
     assert_eq!(input.required_batch, step.batch.expect("batch").get());
     fixture.policy(
         &rule(
@@ -3847,7 +3859,7 @@ fn monitoring_input_retains_only_privacy_filtered_fields_and_committed_sequence_
     let _ = fixture.hook(at(20), window(1, "PRIVATE TITLE"));
     let excluded = fixture.core.monitoring_input();
     assert!(!excluded.trusted);
-    assert!(excluded.fields.is_none());
+    assert!(excluded.foreground.is_none());
     assert!(excluded.interval.is_none());
     assert!(!format!("{excluded:?}").contains("PRIVATE TITLE"));
 }

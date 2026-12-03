@@ -12,8 +12,8 @@ use quartz_domain::selfreg::{
 };
 use quartz_domain::{
     capture::{
-        AdvanceTimeError, AvailabilityReason, Deadline, MonitoringInput, MonoInstant, RowId,
-        StopReason, Timestamp,
+        AdvanceTimeError, AvailabilityReason, Deadline, MonitoringForeground, MonitoringInput,
+        MonoInstant, RowId, StopReason, Timestamp,
     },
     categories::{CategoryTendency, CategoryUuid, IncludeArchivedCategories},
     rules::{
@@ -292,7 +292,7 @@ impl Monitor {
     }
     pub(in crate::core::app) fn observe(
         &mut self,
-        mut input: MonitoringInput,
+        input: MonitoringInput,
         now: Timestamp,
         barrier: CaptureBarrier,
         deadlines: &mut AppDeadlines,
@@ -300,7 +300,8 @@ impl Monitor {
         if self.plan.tasks.is_empty() {
             return Ok(Vec::new());
         }
-        if let Some(fields) = &mut input.fields {
+        let mut fields = input.foreground.as_ref().map(monitoring_fields);
+        if let Some(fields) = &mut fields {
             let extracted = self.plan.rules.extraction().extract(fields).fields;
             for (field, value) in [
                 (Field::Document, extracted.document),
@@ -313,8 +314,7 @@ impl Monitor {
                 }
             }
         }
-        let tendency = input
-            .fields
+        let tendency = fields
             .as_ref()
             .and_then(|fields| self.plan.rules.classification().classify(fields))
             .and_then(|matched| self.plan.categories.get(&matched.category))
@@ -331,11 +331,8 @@ impl Monitor {
             )
             .ok()
             .and_then(|binding| self.plan.rules.precedents(binding));
-            let budget = entry.allowance(
-                rules,
-                input.fields.as_ref().filter(|_| input.trusted),
-                now.mono,
-            );
+            let budget =
+                entry.allowance(rules, fields.as_ref().filter(|_| input.trusted), now.mono);
             let allowed = budget.is_some_and(|budget| budget > 0);
             let mut suspicion = if input.trusted && !allowed {
                 suspicious(task, &input, now, tendency)?
@@ -351,7 +348,7 @@ impl Monitor {
                     (*due).max(cap_grace)
                 };
             }
-            if allowed || (input.trusted && suspicion.is_none() && input.fields.is_some()) {
+            if allowed || (input.trusted && suspicion.is_none() && fields.is_some()) {
                 entry.episode = Episode::Clear;
                 deadlines.cancel(key(task));
                 if let Some(budget) = budget.filter(|budget| *budget > 0 && *budget < u64::MAX) {
@@ -448,6 +445,27 @@ impl Monitor {
         }
         Ok(result)
     }
+}
+
+fn monitoring_fields(foreground: &MonitoringForeground) -> FieldSnapshot {
+    let mut snapshot = FieldSnapshot::default();
+    for (field, value) in [
+        (Field::ExeName, foreground.exe_name.as_deref()),
+        (Field::IdentityKey, Some(foreground.identity_key.as_str())),
+        (Field::DisplayName, Some(foreground.display_name.as_str())),
+        (Field::WindowClass, Some(foreground.window_class.as_str())),
+        (Field::RawTitle, foreground.title.as_deref()),
+        (Field::TabTitle, foreground.tab_title.as_deref()),
+    ] {
+        if let Some(value) = value {
+            snapshot.text.insert(field, NfcText::new(value));
+        }
+    }
+    snapshot.domain = foreground
+        .domain
+        .as_deref()
+        .and_then(|domain| quartz_domain::domain_name::DomainName::parse(domain).ok());
+    snapshot
 }
 
 fn key(task: &Task) -> DeadlineKey {

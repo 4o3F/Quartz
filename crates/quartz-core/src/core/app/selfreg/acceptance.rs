@@ -734,7 +734,7 @@ fn running_task_and_monitor_grace_only_schedule_one_shot_deadlines() {
         trusted: true,
         required_batch: 8,
         interval: None,
-        fields: None,
+        foreground: None,
         availability: vec![OpenAvailability {
             id: RowId::from_persisted(1),
             segment: SegmentId::from_persisted(1),
