@@ -32,3 +32,28 @@ impl ReadRequest {
         .map_err(|_| wire::ProtocolError::new(wire::ErrorKind::BadRequest))
     }
 }
+
+/// Typed results returned by self-regulation reads.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum ReadResponse {
+    Chains(wire::selfreg::FocusChainsResponse),
+    Get(Box<wire::selfreg::FocusGetResponse>),
+    History(wire::selfreg::SelfregHistoryResponse),
+    Library(wire::selfreg::PolicyLibraryResponse),
+    Tree(wire::selfreg::PolicyTreeResponse),
+    Review(wire::selfreg::PolicyReviewResponse),
+    Preview(wire::selfreg::PolicyPreviewExtinguishResponse),
+    Sources(wire::selfreg::SignalSourcesListResponse),
+    Snapshot(
+        #[serde(serialize_with = "serialize_snapshot")]
+        std::sync::Arc<wire::selfreg::SelfregSnapshot>,
+    ),
+}
+
+fn serialize_snapshot<S: serde::Serializer>(
+    snapshot: &wire::selfreg::SelfregSnapshot,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(snapshot, serializer)
+}

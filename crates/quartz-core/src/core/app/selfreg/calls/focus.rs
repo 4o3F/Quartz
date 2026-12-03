@@ -45,26 +45,28 @@ impl WriteRequest {
 #[derive(Debug)]
 pub struct WriteCall {
     pub request: WriteRequest,
-    pub reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>,
+    pub reply: tokio::sync::oneshot::Sender<Result<Response, wire::ProtocolError>>,
 }
 #[derive(Debug)]
 pub struct PreviewCall {
     pub request: wire::selfreg::FocusPreviewAllowRequest,
-    pub reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>,
+    pub reply: tokio::sync::oneshot::Sender<
+        Result<wire::selfreg::FocusPreviewAllowResponse, wire::ProtocolError>,
+    >,
 }
 impl SelfregPort {
-    pub fn focus(&self, request: WriteRequest) -> Result<Reply, wire::ProtocolError> {
+    pub fn focus(&self, request: WriteRequest) -> Result<Reply<Response>, wire::ProtocolError> {
         let (reply, received) = tokio::sync::oneshot::channel();
-        self.submit(SelfregAction::Focus(Box::new(WriteCall { request, reply })))
+        self.submit_call(SelfregAction::Focus(Box::new(WriteCall { request, reply })))
             .map_err(|_| error(wire::ErrorKind::Busy))?;
         Ok(received)
     }
     pub fn preview_focus(
         &self,
         request: wire::selfreg::FocusPreviewAllowRequest,
-    ) -> Result<Reply, wire::ProtocolError> {
+    ) -> Result<Reply<wire::selfreg::FocusPreviewAllowResponse>, wire::ProtocolError> {
         let (reply, received) = tokio::sync::oneshot::channel();
-        self.submit(SelfregAction::FocusPreview(Box::new(PreviewCall {
+        self.submit_call(SelfregAction::FocusPreview(Box::new(PreviewCall {
             request,
             reply,
         })))
@@ -93,4 +95,12 @@ pub fn protocol_error(error: crate::core::app::selfreg::Error) -> wire::Protocol
         | E::MachineCondition => wire::ErrorKind::BadRequest,
         _ => wire::ErrorKind::Internal,
     })
+}
+
+/// Response selected by the focus write operation.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum Response {
+    Receipt(wire::selfreg::SelfregReceipt),
+    Report(wire::selfreg::FocusReportResponse),
 }

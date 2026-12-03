@@ -27,7 +27,7 @@ fn write(
     data: &mut Data,
     request: WriteRequest,
     at: i64,
-) -> Result<serde_json::Value, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregReceipt, wire::ProtocolError> {
     let prepared = Selfreg::policy_request(request).map_err(protocol_error)?;
     let result = data
         .service
@@ -38,13 +38,13 @@ fn write(
             &now(at),
         )
         .map_err(protocol_error)?;
-    crate::core::app::selfreg::policy::response(&result.receipt)
+    crate::core::app::selfreg::calls::receipt(&result.receipt)
 }
 fn evaluate(
     data: &mut Data,
     request: wire::selfreg::PolicyEvaluateRequest,
     at: i64,
-) -> Result<serde_json::Value, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicyEvaluateResponse, wire::ProtocolError> {
     if !data.enabled {
         return Err(error(wire::ErrorKind::SelfregDisabled));
     }
@@ -87,7 +87,7 @@ fn policy_port(data: Arc<Mutex<Data>>, clock: Arc<AtomicI64>) -> SelfregPort {
                     .service
                     .preview_policy(request, &now(read_clock.load(Ordering::Relaxed)))
                     .map_err(protocol_error)
-                    .and_then(json);
+                    .map(crate::query::selfreg_reads::ReadResponse::Preview);
             }
             data.read(request)
         },
@@ -664,7 +664,7 @@ fn evaluation_yields_to_writes_rejects_overlap_and_returns_its_reader_on_cancel(
         }
     }
     let result = received.try_recv().expect("complete").expect("evaluation");
-    assert_eq!(result["version"], json!(version));
+    assert_eq!(result.version, version);
     assert_eq!(
         data.service.snapshot().expect("snapshot").last_event_id as u64,
         version.0 + 1

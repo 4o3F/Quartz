@@ -43,17 +43,23 @@ impl WriteRequest {
 #[derive(Debug)]
 pub struct WriteCall {
     pub request: WriteRequest,
-    pub reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>,
+    pub reply:
+        tokio::sync::oneshot::Sender<Result<wire::selfreg::SelfregReceipt, wire::ProtocolError>>,
 }
 #[derive(Debug)]
 pub struct EvaluateCall {
     pub request: wire::selfreg::PolicyEvaluateRequest,
-    pub reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>,
+    pub reply: tokio::sync::oneshot::Sender<
+        Result<wire::selfreg::PolicyEvaluateResponse, wire::ProtocolError>,
+    >,
 }
 impl SelfregPort {
-    pub fn policy(&self, request: WriteRequest) -> Result<Reply, wire::ProtocolError> {
+    pub fn policy(
+        &self,
+        request: WriteRequest,
+    ) -> Result<Reply<wire::selfreg::SelfregReceipt>, wire::ProtocolError> {
         let (reply, received) = tokio::sync::oneshot::channel();
-        self.submit(SelfregAction::Policy(Box::new(WriteCall {
+        self.submit_call(SelfregAction::Policy(Box::new(WriteCall {
             request,
             reply,
         })))
@@ -63,9 +69,9 @@ impl SelfregPort {
     pub fn evaluate_policy(
         &self,
         request: wire::selfreg::PolicyEvaluateRequest,
-    ) -> Result<Reply, wire::ProtocolError> {
+    ) -> Result<Reply<wire::selfreg::PolicyEvaluateResponse>, wire::ProtocolError> {
         let (reply, received) = tokio::sync::oneshot::channel();
-        self.submit(SelfregAction::PolicyEvaluate(Box::new(EvaluateCall {
+        self.submit_call(SelfregAction::PolicyEvaluate(Box::new(EvaluateCall {
             request,
             reply,
         })))

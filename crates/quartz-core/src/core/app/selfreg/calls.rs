@@ -17,8 +17,8 @@ use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
-pub use crate::query::selfreg_reads::ReadRequest;
-pub type Reply = oneshot::Receiver<Result<Value, wire::ProtocolError>>;
+pub use crate::query::selfreg_reads::{ReadRequest, ReadResponse};
+pub type Reply<T> = oneshot::Receiver<Result<T, wire::ProtocolError>>;
 pub fn error(kind: wire::ErrorKind) -> wire::ProtocolError {
     wire::ProtocolError::new(kind)
 }
@@ -54,7 +54,7 @@ pub fn execute(
     store: &mut Store,
     snapshot: Option<Arc<Snapshot>>,
     context: &common::Context,
-) -> Result<Value, wire::ProtocolError> {
+) -> Result<ReadResponse, wire::ProtocolError> {
     store.read_selfreg(|read| execute_read(request, read, snapshot, context))
 }
 fn execute_read(
@@ -62,14 +62,17 @@ fn execute_read(
     store: &mut SelfregRead<'_>,
     snapshot: Option<Arc<Snapshot>>,
     context: &common::Context,
-) -> Result<Value, wire::ProtocolError> {
+) -> Result<ReadResponse, wire::ProtocolError> {
     if let ReadRequest::Snapshot(instance_id) = request {
-        return read_snapshot(store, snapshot.as_deref(), context, instance_id).and_then(json);
+        return read_snapshot(store, snapshot.as_deref(), context, instance_id)
+            .map(|snapshot| ReadResponse::Snapshot(Arc::new(snapshot)));
     }
     let snapshot = snapshot.ok_or_else(|| error(wire::ErrorKind::SelfregDisabled))?;
     let version = view::version(&snapshot)?;
     match request {
-        ReadRequest::Chains(request) => json(view::chains(store, &snapshot, request)?),
+        ReadRequest::Chains(request) => Ok(ReadResponse::Chains(view::chains(
+            store, &snapshot, request,
+        )?)),
         ReadRequest::Get(request) => {
             let id = ObjectId::from(request.object.0);
             if !snapshot.ctdp.chains().contains_key(&id)
@@ -78,26 +81,30 @@ fn execute_read(
                 return Err(error(wire::ErrorKind::BadRequest));
             }
             let inputs = view::focus_inputs(store, &snapshot, &[&id])?;
-            json(wire::selfreg::FocusGetResponse {
-                state: view::focus(&inputs, &snapshot, &id)?,
-                version,
-            })
+            Ok(ReadResponse::Get(Box::new(
+                wire::selfreg::FocusGetResponse {
+                    state: view::focus(&inputs, &snapshot, &id)?,
+                    version,
+                },
+            )))
         }
         ReadRequest::FocusHistory(request) => view::history(
             store,
             &snapshot,
             (request.object, request.after, request.limit),
             storage::HistoryProtocol::Focus,
-        ),
+        )
+        .map(ReadResponse::History),
         ReadRequest::PolicyHistory(request) => view::history(
             store,
             &snapshot,
             (request.object, request.after, request.limit),
             storage::HistoryProtocol::Policy,
-        ),
+        )
+        .map(ReadResponse::History),
         ReadRequest::Sources(request) => crate::selfreg_external::list_sources(store, &request)
             .map_err(|e| e.protocol_error())
-            .and_then(json),
+            .map(ReadResponse::Sources),
         ReadRequest::Library(request) => {
             let mut policies = snapshot
                 .rsip
@@ -118,13 +125,15 @@ fn execute_read(
             } else {
                 None
             };
-            json(wire::selfreg::PolicyLibraryResponse {
-                policies,
-                next,
-                version,
-            })
+            Ok(ReadResponse::Library(
+                wire::selfreg::PolicyLibraryResponse {
+                    policies,
+                    next,
+                    version,
+                },
+            ))
         }
-        ReadRequest::Tree(_) => json(wire::selfreg::PolicyTreeResponse {
+        ReadRequest::Tree(_) => Ok(ReadResponse::Tree(wire::selfreg::PolicyTreeResponse {
             nodes: snapshot
                 .rsip
                 .tree()
@@ -145,7 +154,7 @@ fn execute_read(
                 .map_err(bad)?,
             logical_day: view::day(&context.logical_day)?,
             version,
-        }),
+        })),
         ReadRequest::Review(request) => {
             let day = view::parse_day(request.logical_day)?;
             let mut policies: Vec<wire::selfreg::PolicyReviewEntry> = snapshot
@@ -191,7 +200,7 @@ fn execute_read(
                     });
                 }
             }
-            json(wire::selfreg::PolicyReviewResponse {
+            Ok(ReadResponse::Review(wire::selfreg::PolicyReviewResponse {
                 logical_day: view::policy_day(&day)?,
                 policies,
                 version,
@@ -200,14 +209,14 @@ fn execute_read(
                     .policies()
                     .keys()
                     .all(|id| !snapshot.incomplete.contains(id)),
-            })
+            }))
         }
         ReadRequest::Preview(_) => Err(error(wire::ErrorKind::BadRequest)),
         ReadRequest::Snapshot(_) => Err(error(wire::ErrorKind::Internal)),
     }
 }
 impl SelfregPort {
-    pub fn read(&self, request: ReadRequest) -> Result<Reply, wire::ProtocolError> {
+    pub fn read(&self, request: ReadRequest) -> Result<Reply<ReadResponse>, wire::ProtocolError> {
         if self.life.is_stopped() {
             return Err(error(wire::ErrorKind::Busy));
         }
@@ -215,4 +224,24 @@ impl SelfregPort {
             .submit_selfreg(request)
             .map_err(|_| error(wire::ErrorKind::Busy))
     }
+}
+
+pub fn receipt(
+    receipt: &super::Receipt,
+) -> Result<wire::selfreg::SelfregReceipt, wire::ProtocolError> {
+    Ok(wire::selfreg::SelfregReceipt {
+        request_uuid: wire::selfreg::SelfregRequestUuid(receipt.request_uuid.clone().into()),
+        event_ids: receipt
+            .event_ids
+            .iter()
+            .map(|id| {
+                Ok(wire::selfreg::SelfregEventId(
+                    (*id).try_into().map_err(internal)?,
+                ))
+            })
+            .collect::<Result<_, wire::ProtocolError>>()?,
+        state_version: wire::selfreg::SelfregVersion(
+            receipt.state_version.try_into().map_err(internal)?,
+        ),
+    })
 }

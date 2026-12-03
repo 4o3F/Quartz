@@ -288,6 +288,7 @@ enum AdmittedSelfregAction {
 }
 #[derive(Debug)]
 pub enum SelfregResponse {
+    Handled,
     Receipt(selfreg::Receipt),
     State {
         mode: crate::store::selfreg::Enablement,
@@ -296,7 +297,25 @@ pub enum SelfregResponse {
 }
 struct SelfregRequest {
     action: SelfregAction,
-    reply: Sender<Result<SelfregResponse, selfreg::Error>>,
+    reply: SelfregCompletion,
+}
+#[derive(Default)]
+struct SelfregCompletion(Option<Sender<Result<SelfregResponse, selfreg::Error>>>);
+impl SelfregCompletion {
+    fn try_send(
+        &self,
+        result: Result<SelfregResponse, selfreg::Error>,
+    ) -> Result<(), crossbeam_channel::TrySendError<Result<SelfregResponse, selfreg::Error>>> {
+        match &self.0 {
+            Some(reply) => reply.try_send(result),
+            None => Ok(()),
+        }
+    }
+}
+impl From<Sender<Result<SelfregResponse, selfreg::Error>>> for SelfregCompletion {
+    fn from(reply: Sender<Result<SelfregResponse, selfreg::Error>>) -> Self {
+        Self(Some(reply))
+    }
 }
 #[derive(Debug, snafu::Snafu)]
 #[snafu(module)]
@@ -346,18 +365,22 @@ impl SelfregPort {
     pub fn test_focus(
         mut read: impl FnMut(
             selfreg::calls::ReadRequest,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        )
+            -> Result<selfreg::calls::ReadResponse, quartz_protocol::ProtocolError>
         + Send
         + 'static,
         mut write: impl FnMut(
             selfreg::calls::focus::WriteRequest,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        )
+            -> Result<selfreg::calls::focus::Response, quartz_protocol::ProtocolError>
         + Send
         + 'static,
         mut preview: impl FnMut(
             quartz_protocol::selfreg::FocusPreviewAllowRequest,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
-        + Send
+        ) -> Result<
+            quartz_protocol::selfreg::FocusPreviewAllowResponse,
+            quartz_protocol::ProtocolError,
+        > + Send
         + 'static,
     ) -> Self {
         let (sender, receiver) =
@@ -396,18 +419,23 @@ impl SelfregPort {
     pub fn test_policy(
         mut read: impl FnMut(
             selfreg::calls::ReadRequest,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        )
+            -> Result<selfreg::calls::ReadResponse, quartz_protocol::ProtocolError>
         + Send
         + 'static,
         mut write: impl FnMut(
             selfreg::calls::policy::WriteRequest,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
-        + Send
+        ) -> Result<
+            quartz_protocol::selfreg::SelfregReceipt,
+            quartz_protocol::ProtocolError,
+        > + Send
         + 'static,
         mut preview: impl FnMut(
             quartz_protocol::selfreg::PolicyEvaluateRequest,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
-        + Send
+        ) -> Result<
+            quartz_protocol::selfreg::PolicyEvaluateResponse,
+            quartz_protocol::ProtocolError,
+        > + Send
         + 'static,
     ) -> Self {
         let (sender, receiver) =
@@ -446,17 +474,21 @@ impl SelfregPort {
     pub fn test_external(
         mut read: impl FnMut(
             selfreg::calls::ReadRequest,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        )
+            -> Result<selfreg::calls::ReadResponse, quartz_protocol::ProtocolError>
         + Send
         + 'static,
         mut signal: impl FnMut(
             selfreg::calls::signal::Request,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
-        + Send
+        ) -> Result<
+            selfreg::calls::signal::Response,
+            quartz_protocol::ProtocolError,
+        > + Send
         + 'static,
         mut focus: impl FnMut(
             selfreg::calls::focus::WriteRequest,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        )
+            -> Result<selfreg::calls::focus::Response, quartz_protocol::ProtocolError>
         + Send
         + 'static,
     ) -> Self {
@@ -496,7 +528,8 @@ impl SelfregPort {
     pub fn test_reader(
         mut read: impl FnMut(
             selfreg::calls::ReadRequest,
-        ) -> Result<serde_json::Value, quartz_protocol::ProtocolError>
+        )
+            -> Result<selfreg::calls::ReadResponse, quartz_protocol::ProtocolError>
         + Send
         + 'static,
     ) -> Self {
@@ -530,14 +563,24 @@ impl SelfregPort {
         &self,
         action: SelfregAction,
     ) -> Result<Receiver<Result<SelfregResponse, selfreg::Error>>, SelfregAdmissionError> {
+        let (reply, receiver) = crossbeam_channel::bounded(CONTROL_CAPACITY);
+        self.admit(action, reply.into())?;
+        Ok(receiver)
+    }
+    fn submit_call(&self, action: SelfregAction) -> Result<(), SelfregAdmissionError> {
+        self.admit(action, SelfregCompletion::default())
+    }
+    fn admit(
+        &self,
+        action: SelfregAction,
+        reply: SelfregCompletion,
+    ) -> Result<(), SelfregAdmissionError> {
         if self.life.is_stopped() {
             return Err(SelfregAdmissionError::Busy);
         }
-        let (reply, receiver) = crossbeam_channel::bounded(CONTROL_CAPACITY);
         self.sender
             .try_send(SelfregRequest { action, reply })
-            .map_err(SelfregAdmissionError::from_send)?;
-        Ok(receiver)
+            .map_err(SelfregAdmissionError::from_send)
     }
 }
 #[derive(Debug)]

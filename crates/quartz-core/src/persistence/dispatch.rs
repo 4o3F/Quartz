@@ -305,7 +305,6 @@ impl std::fmt::Debug for SettingsPorts {
 }
 #[derive(Debug, Clone)]
 pub struct WritePort {
-    pub selfreg: Option<crate::core::app::SelfregPort>,
     completion: Option<CompletionWake>,
     sender: Sender<WriteCommand>,
     admission: std::sync::Arc<std::sync::Mutex<()>>,
@@ -330,7 +329,6 @@ impl WriteChannel {
         let purge_queued = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         Self {
             port: WritePort {
-                selfreg: None,
                 completion: None,
                 sender,
                 admission: Default::default(),
@@ -343,10 +341,6 @@ impl WriteChannel {
     }
 }
 impl WritePort {
-    pub fn with_selfreg(mut self, port: crate::core::app::SelfregPort) -> Self {
-        self.selfreg = Some(port);
-        self
-    }
     /// Coalesces nonblocking title-retention purge requests triggered by logical-day rollover.
     pub fn request_title_purge(&self) {
         use std::sync::atomic::Ordering;

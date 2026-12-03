@@ -11,7 +11,7 @@ pub(crate) const QUERY_CHANNEL_CAPACITY: usize = 8;
 pub enum QueryCommand {
     Selfreg {
         request: super::selfreg_reads::ReadRequest,
-        reply: oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+        reply: oneshot::Sender<Result<super::selfreg_reads::ReadResponse, ProtocolError>>,
     },
     Read {
         request: super::read::ReadRequest,
@@ -79,7 +79,10 @@ impl QueryPort {
     pub fn submit_selfreg(
         &self,
         request: super::selfreg_reads::ReadRequest,
-    ) -> Result<oneshot::Receiver<Result<serde_json::Value, ProtocolError>>, ProtocolError> {
+    ) -> Result<
+        oneshot::Receiver<Result<super::selfreg_reads::ReadResponse, ProtocolError>>,
+        ProtocolError,
+    > {
         let (reply, received) = oneshot::channel();
         self.send(QueryCommand::Selfreg { request, reply })?;
         Ok(received)

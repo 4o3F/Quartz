@@ -695,7 +695,7 @@ pub fn history(
         Option<NonZeroU32>,
     ),
     protocol: storage::HistoryProtocol,
-) -> Result<serde_json::Value, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregHistoryResponse, wire::ProtocolError> {
     let (id, after, size) = request;
     let relevant: Vec<_> = match protocol {
         storage::HistoryProtocol::Focus => snapshot
@@ -830,7 +830,7 @@ pub fn history(
         events.push(event);
     }
     let next = more.then(|| events.last().map(|event| event.id)).flatten();
-    json(wire::selfreg::SelfregHistoryResponse {
+    Ok(wire::selfreg::SelfregHistoryResponse {
         events,
         next,
         version: version(snapshot)?,

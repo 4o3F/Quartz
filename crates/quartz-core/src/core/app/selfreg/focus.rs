@@ -679,22 +679,8 @@ fn binding(
 pub fn response(
     request: &WriteRequest,
     receipt: &super::Receipt,
-) -> Result<serde_json::Value, wire::ProtocolError> {
-    let wire = wire::selfreg::SelfregReceipt {
-        request_uuid: wire::selfreg::SelfregRequestUuid(receipt.request_uuid.clone().into()),
-        event_ids: receipt
-            .event_ids
-            .iter()
-            .map(|id| {
-                Ok(wire::selfreg::SelfregEventId(
-                    (*id).try_into().map_err(calls::internal)?,
-                ))
-            })
-            .collect::<Result<_, wire::ProtocolError>>()?,
-        state_version: wire::selfreg::SelfregVersion(
-            receipt.state_version.try_into().map_err(calls::internal)?,
-        ),
-    };
+) -> Result<calls::focus::Response, wire::ProtocolError> {
+    let wire = calls::receipt(receipt)?;
     if let WriteRequest::Report(r) = request {
         let (wire::selfreg::FocusActivityRef::Task {
             object, generation, ..
@@ -702,19 +688,21 @@ pub fn response(
         | wire::selfreg::FocusActivityRef::Reservation {
             object, generation, ..
         }) = &r.target;
-        return calls::json(wire::selfreg::FocusReportResponse {
-            suspect: wire::selfreg::FocusSuspectRefView {
-                object: object.clone(),
-                generation: *generation,
-                event_id: *wire
-                    .event_ids
-                    .first()
-                    .ok_or_else(|| calls::error(wire::ErrorKind::Internal))?,
+        return Ok(calls::focus::Response::Report(
+            wire::selfreg::FocusReportResponse {
+                suspect: wire::selfreg::FocusSuspectRefView {
+                    object: object.clone(),
+                    generation: *generation,
+                    event_id: *wire
+                        .event_ids
+                        .first()
+                        .ok_or_else(|| calls::error(wire::ErrorKind::Internal))?,
+                },
+                receipt: wire,
             },
-            receipt: wire,
-        });
+        ));
     }
-    calls::json(wire)
+    Ok(calls::focus::Response::Receipt(wire))
 }
 
 /// Decides both definitions against a temporary state before persistence.

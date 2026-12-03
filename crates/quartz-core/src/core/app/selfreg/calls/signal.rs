@@ -1,4 +1,4 @@
-use super::{Reply, error, internal, json};
+use super::{Reply, error, internal};
 use crate::{
     core::app::{SelfregAction, SelfregPort},
     selfreg_external::{self as external, crypto::SecretProvider},
@@ -24,12 +24,12 @@ pub enum Request {
 #[derive(Debug)]
 pub struct Call {
     pub request: Request,
-    pub reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>,
+    pub reply: tokio::sync::oneshot::Sender<Result<Response, wire::ProtocolError>>,
 }
 impl SelfregPort {
-    pub fn signal(&self, request: Request) -> Result<Reply, wire::ProtocolError> {
+    pub fn signal(&self, request: Request) -> Result<Reply<Response>, wire::ProtocolError> {
         let (reply, received) = tokio::sync::oneshot::channel();
-        self.submit(SelfregAction::External(Box::new(Call { request, reply })))
+        self.submit_call(SelfregAction::External(Box::new(Call { request, reply })))
             .map_err(|_| error(wire::ErrorKind::Busy))?;
         Ok(received)
     }
@@ -40,7 +40,7 @@ impl Sources {
         conn: &mut storage::SelfregDb<'_>,
         registry: &mut external::Registry<C>,
         now: i64,
-    ) -> Result<serde_json::Value, wire::ProtocolError> {
+    ) -> Result<Response, wire::ProtocolError> {
         let source = |conn: &mut storage::SelfregTx<'_>, id: &wire::selfreg::ExternalSourceId| {
             conn.load_external_source(&id.to_string())
                 .map_err(internal)?
@@ -53,42 +53,48 @@ impl Sources {
                 let outcome = registry
                     .create(conn, r, now)
                     .map_err(|e| e.protocol_error())?;
-                json(wire::selfreg::SignalSourcesSecretResponse {
-                    source: source(conn, &outcome.receipt.source_id)?,
-                    receipt: outcome.receipt.receipt,
-                    secret: outcome.secret,
-                })
+                Ok(Response::Secret(
+                    wire::selfreg::SignalSourcesSecretResponse {
+                        source: source(conn, &outcome.receipt.source_id)?,
+                        receipt: outcome.receipt.receipt,
+                        secret: outcome.secret,
+                    },
+                ))
             }
             Self::Rotate(r) => {
                 let outcome = registry
                     .rotate(conn, r, now)
                     .map_err(|e| e.protocol_error())?;
-                json(wire::selfreg::SignalSourcesSecretResponse {
-                    source: source(conn, &outcome.receipt.source_id)?,
-                    receipt: outcome.receipt.receipt,
-                    secret: outcome.secret,
-                })
+                Ok(Response::Secret(
+                    wire::selfreg::SignalSourcesSecretResponse {
+                        source: source(conn, &outcome.receipt.source_id)?,
+                        receipt: outcome.receipt.receipt,
+                        secret: outcome.secret,
+                    },
+                ))
             }
             Self::Update(r) => {
                 let outcome = registry
                     .update(conn, r, now)
                     .map_err(|e| e.protocol_error())?;
-                json(wire::selfreg::SignalSourcesUpdateResponse {
-                    source: source(conn, &outcome.source_id)?,
-                    receipt: outcome.receipt,
-                })
+                Ok(Response::Update(
+                    wire::selfreg::SignalSourcesUpdateResponse {
+                        source: source(conn, &outcome.source_id)?,
+                        receipt: outcome.receipt,
+                    },
+                ))
             }
             Self::Delete(r) => registry
                 .delete(conn, r, now)
                 .map_err(|e| e.protocol_error())
-                .and_then(|r| json(r.receipt)),
+                .map(|r| Response::Receipt(r.receipt)),
         }
     }
 }
 pub fn response(
     request: &Request,
     receipt: &crate::core::app::selfreg::Receipt,
-) -> Result<serde_json::Value, wire::ProtocolError> {
+) -> Result<Response, wire::ProtocolError> {
     if let Request::Signal {
         op: wire::Op::SignalReport,
         envelope,
@@ -101,7 +107,7 @@ pub fn response(
         };
         let (wire::selfreg::FocusActivityRef::Task { generation, .. }
         | wire::selfreg::FocusActivityRef::Reservation { generation, .. }) = target;
-        return json(wire::selfreg::FocusReportResponse {
+        return Ok(Response::Report(wire::selfreg::FocusReportResponse {
             suspect: wire::selfreg::FocusSuspectRefView {
                 object,
                 generation,
@@ -114,8 +120,18 @@ pub fn response(
                     .map_err(internal)?,
                 ),
             },
-            receipt: serde_json::from_value(json(receipt)?).map_err(internal)?,
-        });
+            receipt: super::receipt(receipt)?,
+        }));
     }
-    json(receipt)
+    super::receipt(receipt).map(Response::Receipt)
+}
+
+/// Response selected by the external signal or source operation.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum Response {
+    Receipt(wire::selfreg::SelfregReceipt),
+    Report(wire::selfreg::FocusReportResponse),
+    Secret(wire::selfreg::SignalSourcesSecretResponse),
+    Update(wire::selfreg::SignalSourcesUpdateResponse),
 }

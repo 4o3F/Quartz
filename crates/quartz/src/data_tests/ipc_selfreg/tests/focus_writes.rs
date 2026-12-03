@@ -6,7 +6,7 @@ fn write(
     data: &mut Data,
     request: WriteRequest,
     at: i64,
-) -> Result<serde_json::Value, wire::ProtocolError> {
+) -> Result<crate::core::app::selfreg::calls::focus::Response, wire::ProtocolError> {
     let mut ctx = context();
     ctx.at = UtcMillis::new(at);
     let prepared = Selfreg::wire_request(request.clone()).map_err(protocol_error)?;
@@ -20,7 +20,7 @@ fn preview(
     data: &mut Data,
     request: wire::selfreg::FocusPreviewAllowRequest,
     at: i64,
-) -> Result<serde_json::Value, wire::ProtocolError> {
+) -> Result<wire::selfreg::FocusPreviewAllowResponse, wire::ProtocolError> {
     let mut ctx = context();
     ctx.at = UtcMillis::new(at);
     let input = data
@@ -39,7 +39,7 @@ fn preview(
     data.store
         .return_query_reader(job.finish().map_err(|e| error(e.kind()))?);
     ready.store(true, Ordering::Release);
-    json(result)
+    Ok(result)
 }
 fn focus_port(data: Arc<Mutex<Data>>, clock: Arc<AtomicI64>) -> SelfregPort {
     let read_data = data.clone();
@@ -575,6 +575,7 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
     assert_eq!((other[0].start, other[0].end), (1000, 7000));
     let current = data.service.snapshot().expect("snapshot").last_event_id;
     let report=write(&mut data,WriteRequest::decode(wire::Op::FocusReport,json!({"request_uuid":request(954),"expected_version":current,"target":task_target(3,953)})).expect("report request"),7000).expect("report");
+    let report = serde_json::to_value(report).expect("report JSON");
     let current = data.service.snapshot().expect("snapshot").last_event_id;
     write(&mut data,WriteRequest::decode(wire::Op::FocusJudgeFail,json!({"request_uuid":request(955),"expected_version":current,"suspect":report["suspect"]})).expect("judgment request"),8000).expect("reset");
     assert!(

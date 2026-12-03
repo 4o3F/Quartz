@@ -383,7 +383,7 @@ type SelfregFlight = std::pin::Pin<
                 Output = (
                     Option<PendingSubscription>,
                     Result<
-                        quartz_protocol::selfreg::SelfregSnapshot,
+                        Arc<quartz_protocol::selfreg::SelfregSnapshot>,
                         quartz_protocol::ProtocolError,
                     >,
                 ),
@@ -474,8 +474,13 @@ impl ConnectionRegistry {
                             quartz_protocol::ErrorKind::Internal,
                         ))
                     })
-                    .and_then(|body| {
-                        serde_json::from_value(body).map_err(super::selfreg::internal)
+                    .and_then(|body| match body {
+                        crate::core::app::selfreg::calls::ReadResponse::Snapshot(snapshot) => {
+                            Ok(snapshot)
+                        }
+                        _ => Err(quartz_protocol::ProtocolError::new(
+                            quartz_protocol::ErrorKind::Internal,
+                        )),
                     }),
                 Err(error) => Err(error),
             };
@@ -499,11 +504,14 @@ impl ConnectionRegistry {
     fn complete_selfreg(
         &mut self,
         pending: Option<PendingSubscription>,
-        result: Result<quartz_protocol::selfreg::SelfregSnapshot, quartz_protocol::ProtocolError>,
+        result: Result<
+            Arc<quartz_protocol::selfreg::SelfregSnapshot>,
+            quartz_protocol::ProtocolError,
+        >,
     ) {
         match (pending, result) {
             (Some(mut pending), Ok(snapshot)) => {
-                pending.selfreg_snapshot = Some(Arc::new(snapshot));
+                pending.selfreg_snapshot = Some(snapshot);
                 self.pending
                     .push_front(SubscriptionChange::Subscribe(pending));
             }
@@ -521,7 +529,6 @@ impl ConnectionRegistry {
                 let _ = pending.reply.send(result);
             }
             (None, Ok(snapshot)) => {
-                let snapshot = Arc::new(snapshot);
                 for connection in self
                     .connections
                     .values_mut()

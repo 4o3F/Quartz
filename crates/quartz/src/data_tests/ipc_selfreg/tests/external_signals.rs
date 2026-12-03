@@ -35,7 +35,7 @@ impl Harness {
     fn receive(
         &mut self,
         request: ExternalRequest,
-    ) -> Result<serde_json::Value, wire::ProtocolError> {
+    ) -> Result<crate::core::app::selfreg::calls::signal::Response, wire::ProtocolError> {
         match &request {
             ExternalRequest::Sources(source) => {
                 if !self.data.enabled {
@@ -80,7 +80,7 @@ impl Harness {
     fn focus(
         &mut self,
         request: crate::ipc::selfreg::focus::WriteRequest,
-    ) -> Result<serde_json::Value, wire::ProtocolError> {
+    ) -> Result<crate::core::app::selfreg::calls::focus::Response, wire::ProtocolError> {
         let command = Selfreg::wire_request(request.clone()).map_err(protocol_error)?;
         let result = self
             .data
@@ -434,7 +434,8 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
 fn a_failed_last_seen_write_rolls_back_signal_events_receipt_and_cache() {
     let mut harness = Harness::new();
     let source_request=ExternalRequest::decode(wire::Op::SignalSourcesCreate,json!({"request_uuid":request(3300),"expected_version":0,"name":"Atomic","scopes":{"kinds":["start"],"objects":[id(3)]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
-    let source = harness.receive(source_request).expect("source");
+    let source = serde_json::to_value(harness.receive(source_request).expect("source"))
+        .expect("source JSON");
     let signed = signature(
         &source,
         3301,

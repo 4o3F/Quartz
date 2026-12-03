@@ -66,13 +66,18 @@ impl wire::client_request::CoreRequest for ForwardRequest {
 #[derive(Debug)]
 pub struct Call {
     pub activation: Activation,
-    pub reply: Option<tokio::sync::oneshot::Sender<Result<serde_json::Value, wire::ProtocolError>>>,
+    pub reply: Option<
+        tokio::sync::oneshot::Sender<Result<wire::status::AcceptedBody, wire::ProtocolError>>,
+    >,
 }
 
 impl crate::core::app::SelfregPort {
-    pub fn toast(&self, activation: Activation) -> Result<calls::Reply, wire::ProtocolError> {
+    pub fn toast(
+        &self,
+        activation: Activation,
+    ) -> Result<calls::Reply<wire::status::AcceptedBody>, wire::ProtocolError> {
         let (reply, receiver) = tokio::sync::oneshot::channel();
-        self.submit(crate::core::app::SelfregAction::Toast(Box::new(Call {
+        self.submit_call(crate::core::app::SelfregAction::Toast(Box::new(Call {
             activation,
             reply: Some(reply),
         })))

@@ -275,8 +275,7 @@ impl CoreRuntime {
             .writes
             .clone()
             .with_settings(system, Arc::clone(&ui_port), ports.autostart)
-            .with_completion_wake(Arc::clone(&ports.wake))
-            .with_selfreg(workers.selfreg.clone());
+            .with_completion_wake(Arc::clone(&ports.wake));
         let timed = workers
             .sender
             .timed_port(Arc::clone(&ports.clock), day_offset);
@@ -292,6 +291,7 @@ impl CoreRuntime {
                 summary: Some(summary.task),
                 queries: workers.queries.clone(),
                 writes: workers.writes.clone(),
+                selfreg: Some(workers.selfreg.clone()),
                 versions: workers.versions.clone(),
                 status: status.subscribe(),
                 browser_streams,

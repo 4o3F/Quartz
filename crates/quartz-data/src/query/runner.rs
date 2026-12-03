@@ -12,16 +12,24 @@ enum ActiveJob {
     Focus(Box<RunningFocus>),
     Policy(Box<RunningPolicy>),
 }
-type FinishPolicy =
-    Box<dyn Fn(Vec<super::selfreg::Suggestion>) -> Result<serde_json::Value, ProtocolError> + Send>;
+type FinishPolicy = Box<
+    dyn Fn(
+            Vec<super::selfreg::Suggestion>,
+        ) -> Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>
+        + Send,
+>;
 struct RunningPolicy {
     job: super::selfreg::PolicyCheckJob,
     finish: FinishPolicy,
-    reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+    reply: tokio::sync::oneshot::Sender<
+        Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>,
+    >,
 }
 struct RunningFocus {
     job: super::selfreg_preview::Job,
-    reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+    reply: tokio::sync::oneshot::Sender<
+        Result<quartz_protocol::selfreg::FocusPreviewAllowResponse, ProtocolError>,
+    >,
 }
 struct RunningQuery {
     job: RunningJob,
@@ -56,10 +64,15 @@ impl QueryRunner {
     pub fn start_policy_job(
         &mut self,
         job: super::selfreg::PolicyCheckJob,
-        finish: impl Fn(Vec<super::selfreg::Suggestion>) -> Result<serde_json::Value, ProtocolError>
+        finish: impl Fn(
+            Vec<super::selfreg::Suggestion>,
+        )
+            -> Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>
         + Send
         + 'static,
-        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+        reply: tokio::sync::oneshot::Sender<
+            Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>,
+        >,
     ) {
         self.active = Some(ActiveJob::Policy(Box::new(RunningPolicy {
             job,
@@ -71,7 +84,9 @@ impl QueryRunner {
         &mut self,
         store: &mut Store,
         input: super::selfreg_preview::Input,
-        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+        reply: tokio::sync::oneshot::Sender<
+            Result<quartz_protocol::selfreg::FocusPreviewAllowResponse, ProtocolError>,
+        >,
     ) -> Result<(), RunQueryError> {
         if self.is_running() {
             let _ = reply.send(Err(ProtocolError::new(ErrorKind::Busy)));
@@ -213,10 +228,7 @@ impl QueryRunner {
                     Some(Err(ProtocolError::new(ErrorKind::Internal)))
                 } else {
                     match focus.job.advance() {
-                        Ok(Some(response)) => Some(
-                            serde_json::to_value(response)
-                                .map_err(|_| ProtocolError::new(ErrorKind::Internal)),
-                        ),
+                        Ok(Some(response)) => Some(Ok(response)),
                         Ok(None) => None,
                         Err(error) => Some(Err(ProtocolError::new(error.kind()))),
                     }

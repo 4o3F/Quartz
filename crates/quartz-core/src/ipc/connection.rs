@@ -57,7 +57,13 @@ impl Drop for PendingRegistration {
 }
 enum PendingReply {
     Icon(oneshot::Receiver<quartz_protocol::app_icon::AppIconResponse>),
-    Selfreg(super::selfreg::Reply),
+    Selfreg(super::selfreg::Reply<crate::query::selfreg_reads::ReadResponse>),
+    Focus(super::selfreg::Reply<crate::core::app::selfreg::calls::focus::Response>),
+    Policy(super::selfreg::Reply<quartz_protocol::selfreg::SelfregReceipt>),
+    External(super::selfreg::Reply<crate::core::app::selfreg::calls::signal::Response>),
+    FocusPreview(super::selfreg::Reply<quartz_protocol::selfreg::FocusPreviewAllowResponse>),
+    PolicyEvaluate(super::selfreg::Reply<quartz_protocol::selfreg::PolicyEvaluateResponse>),
+    Toast(super::selfreg::Reply<quartz_protocol::status::AcceptedBody>),
     Read(oneshot::Receiver<Result<crate::query::read::ReadResponse, ProtocolError>>),
     Write(oneshot::Receiver<Result<crate::persistence::dispatch::WriteResponse, ProtocolError>>),
     Query(oneshot::Receiver<Result<crate::query::QueryResponse, ProtocolError>>),
@@ -70,6 +76,11 @@ impl PendingReply {
         self,
         id: quartz_protocol::RequestId,
     ) -> io::Result<Option<quartz_protocol::Response>> {
+        use crate::{
+            core::app::selfreg::calls::{focus, signal},
+            query::selfreg_reads::ReadResponse,
+        };
+        use quartz_protocol::selfreg as wire;
         let response = match self {
             Self::Icon(received) => Some(Action::respond::<
                 quartz_protocol::app_icon::AppIconRequest,
@@ -84,9 +95,91 @@ impl PendingReply {
                     .await
                     .unwrap_or_else(|_| Err(ProtocolError::new(ErrorKind::Internal)))
                 {
-                    Ok(body) => Action::success_response(id, body),
+                    Ok(body) => match body {
+                        ReadResponse::Chains(body) => {
+                            Action::respond::<wire::FocusChainsRequest>(id, body)
+                        }
+                        ReadResponse::Get(body) => {
+                            Action::respond::<wire::FocusGetRequest>(id, *body)
+                        }
+                        ReadResponse::History(body) => {
+                            Action::respond::<wire::FocusHistoryRequest>(id, body)
+                        }
+                        ReadResponse::Library(body) => {
+                            Action::respond::<wire::PolicyLibraryRequest>(id, body)
+                        }
+                        ReadResponse::Tree(body) => {
+                            Action::respond::<wire::PolicyTreeRequest>(id, body)
+                        }
+                        ReadResponse::Review(body) => {
+                            Action::respond::<wire::PolicyReviewRequest>(id, body)
+                        }
+                        ReadResponse::Preview(body) => {
+                            Action::respond::<wire::PolicyPreviewExtinguishRequest>(id, body)
+                        }
+                        ReadResponse::Sources(body) => {
+                            Action::respond::<wire::SignalSourcesListRequest>(id, body)
+                        }
+                        ReadResponse::Snapshot(_) => Action::error_response(
+                            Some(id),
+                            ProtocolError::new(ErrorKind::Internal),
+                        ),
+                    },
                     Err(error) => Action::error_response(Some(id), error),
                 },
+            ),
+            Self::Focus(received) => Some(
+                match received
+                    .await
+                    .unwrap_or_else(|_| Err(ProtocolError::new(ErrorKind::Internal)))
+                {
+                    Ok(body) => match body {
+                        focus::Response::Receipt(body) => {
+                            Action::respond::<wire::FocusCreateRequest>(id, body)
+                        }
+                        focus::Response::Report(body) => {
+                            Action::respond::<wire::FocusReportRequest>(id, body)
+                        }
+                    },
+                    Err(error) => Action::error_response(Some(id), error),
+                },
+            ),
+            Self::External(received) => Some(
+                match received
+                    .await
+                    .unwrap_or_else(|_| Err(ProtocolError::new(ErrorKind::Internal)))
+                {
+                    Ok(body) => match body {
+                        signal::Response::Receipt(body) => {
+                            Action::respond::<wire::SignalStartRequest>(id, body)
+                        }
+                        signal::Response::Report(body) => {
+                            Action::respond::<wire::SignalReportRequest>(id, body)
+                        }
+                        signal::Response::Secret(body) => {
+                            Action::respond::<wire::SignalSourcesCreateRequest>(id, body)
+                        }
+                        signal::Response::Update(body) => {
+                            Action::respond::<wire::SignalSourcesUpdateRequest>(id, body)
+                        }
+                    },
+                    Err(error) => Action::error_response(Some(id), error),
+                },
+            ),
+            Self::Policy(received) => {
+                Some(super::selfreg::receive::<wire::PolicyCreateRequest>(id, received).await)
+            }
+            Self::FocusPreview(received) => {
+                Some(super::selfreg::receive::<wire::FocusPreviewAllowRequest>(id, received).await)
+            }
+            Self::PolicyEvaluate(received) => {
+                Some(super::selfreg::receive::<wire::PolicyEvaluateRequest>(id, received).await)
+            }
+            Self::Toast(received) => Some(
+                super::selfreg::receive::<crate::core::app::selfreg::toast::ForwardRequest>(
+                    id, received,
+                )
+                .await,
             ),
             Self::Read(received) => Some(
                 match received
@@ -370,73 +463,66 @@ impl Connection {
                 Action::External { id, request } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services
-                            .writes
                             .selfreg
                             .as_ref()
                             .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
                             .signal(request)
-                            .map(PendingReply::Selfreg)
+                            .map(PendingReply::External)
                     })
                 }
                 Action::Policy { id, request } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services
-                            .writes
                             .selfreg
                             .as_ref()
                             .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
                             .policy(request)
-                            .map(PendingReply::Selfreg)
+                            .map(PendingReply::Policy)
                     })
                 }
                 Action::PolicyEvaluate { id, request } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services
-                            .writes
                             .selfreg
                             .as_ref()
                             .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
                             .evaluate_policy(request)
-                            .map(PendingReply::Selfreg)
+                            .map(PendingReply::PolicyEvaluate)
                     })
                 }
                 Action::Focus { id, request } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services
-                            .writes
                             .selfreg
                             .as_ref()
                             .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
                             .focus(request)
-                            .map(PendingReply::Selfreg)
+                            .map(PendingReply::Focus)
                     })
                 }
                 Action::Toast { id, activation } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services
-                            .writes
                             .selfreg
                             .as_ref()
                             .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
                             .toast(activation)
-                            .map(PendingReply::Selfreg)
+                            .map(PendingReply::Toast)
                     })
                 }
                 Action::FocusPreview { id, request } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services
-                            .writes
                             .selfreg
                             .as_ref()
                             .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
                             .preview_focus(request)
-                            .map(PendingReply::Selfreg)
+                            .map(PendingReply::FocusPreview)
                     })
                 }
                 Action::Selfreg { id, request } => {
                     self.admit_request(id, &outbox, &mut requests, &tracker, || {
                         self.services
-                            .writes
                             .selfreg
                             .as_ref()
                             .ok_or_else(|| ProtocolError::new(ErrorKind::Busy))?
@@ -732,6 +818,7 @@ pub(crate) mod tests {
     fn connection(database: &TestDatabase, status: &StatusPublisher) -> Connection {
         Connection {
             services: Services {
+                selfreg: None,
                 icons: crate::app_icons::IconPort::unavailable(),
                 summary: None,
                 timed: crate::ipc::TimedPolicyPort::unavailable(),
@@ -1398,6 +1485,188 @@ pub(crate) mod tests {
         assert_eq!(response.id, Some(RequestId(2)));
         assert!(matches!(response.outcome, ResponseOutcome::Ok { .. }));
         cli.close().await;
+    }
+
+    #[tokio::test]
+    async fn selfreg_typed_replies_preserve_wire_bytes() {
+        use crate::{core::app::selfreg::calls, query::selfreg_reads::ReadResponse};
+        let fixtures: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../quartz-protocol/tests/fixtures/selfreg-responses.json"
+        ))
+        .expect("selfreg response fixtures");
+        fn received<T>(body: T) -> oneshot::Receiver<Result<T, ProtocolError>> {
+            let (reply, received) = oneshot::channel();
+            assert!(reply.send(Ok(body)).is_ok(), "reply receiver exists");
+            received
+        }
+        let cases = vec![
+            (
+                "focus_chains",
+                PendingReply::Selfreg(received(ReadResponse::Chains(
+                    serde_json::from_value(fixtures["focus_chains"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "focus_get",
+                PendingReply::Selfreg(received(ReadResponse::Get(
+                    serde_json::from_value(fixtures["focus_get"].clone()).expect("typed fixture"),
+                ))),
+            ),
+            (
+                "focus_get_reservation",
+                PendingReply::Selfreg(received(ReadResponse::Get(
+                    serde_json::from_value(fixtures["focus_get_reservation"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "policy_library",
+                PendingReply::Selfreg(received(ReadResponse::Library(
+                    serde_json::from_value(fixtures["policy_library"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "policy_tree",
+                PendingReply::Selfreg(received(ReadResponse::Tree(
+                    serde_json::from_value(fixtures["policy_tree"].clone()).expect("typed fixture"),
+                ))),
+            ),
+            (
+                "policy_review",
+                PendingReply::Selfreg(received(ReadResponse::Review(
+                    serde_json::from_value(fixtures["policy_review"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "policy_preview_extinguish",
+                PendingReply::Selfreg(received(ReadResponse::Preview(
+                    serde_json::from_value(fixtures["policy_preview_extinguish"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "signal_sources_list",
+                PendingReply::Selfreg(received(ReadResponse::Sources(
+                    serde_json::from_value(fixtures["signal_sources_list"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "focus_chains_empty",
+                PendingReply::Selfreg(received(ReadResponse::Chains(
+                    serde_json::from_value(fixtures["focus_chains_empty"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "policy_library_empty",
+                PendingReply::Selfreg(received(ReadResponse::Library(
+                    serde_json::from_value(fixtures["policy_library_empty"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "signal_sources_list_empty",
+                PendingReply::Selfreg(received(ReadResponse::Sources(
+                    serde_json::from_value(fixtures["signal_sources_list_empty"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "receipt",
+                PendingReply::Focus(received(calls::focus::Response::Receipt(
+                    serde_json::from_value(fixtures["receipt"].clone()).expect("typed fixture"),
+                ))),
+            ),
+            (
+                "focus_report",
+                PendingReply::Focus(received(calls::focus::Response::Report(
+                    serde_json::from_value(fixtures["focus_report"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "receipt",
+                PendingReply::External(received(calls::signal::Response::Receipt(
+                    serde_json::from_value(fixtures["receipt"].clone()).expect("typed fixture"),
+                ))),
+            ),
+            (
+                "focus_report",
+                PendingReply::External(received(calls::signal::Response::Report(
+                    serde_json::from_value(fixtures["focus_report"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "signal_sources_secret",
+                PendingReply::External(received(calls::signal::Response::Secret(
+                    serde_json::from_value(fixtures["signal_sources_secret"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "signal_sources_secret_replayed",
+                PendingReply::External(received(calls::signal::Response::Secret(
+                    serde_json::from_value(fixtures["signal_sources_secret_replayed"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "signal_sources_update",
+                PendingReply::External(received(calls::signal::Response::Update(
+                    serde_json::from_value(fixtures["signal_sources_update"].clone())
+                        .expect("typed fixture"),
+                ))),
+            ),
+            (
+                "receipt",
+                PendingReply::Policy(received(
+                    serde_json::from_value(fixtures["receipt"].clone()).expect("typed fixture"),
+                )),
+            ),
+            (
+                "policy_evaluate",
+                PendingReply::PolicyEvaluate(received(
+                    serde_json::from_value(fixtures["policy_evaluate"].clone())
+                        .expect("typed fixture"),
+                )),
+            ),
+            (
+                "policy_evaluate_empty",
+                PendingReply::PolicyEvaluate(received(
+                    serde_json::from_value(fixtures["policy_evaluate_empty"].clone())
+                        .expect("typed fixture"),
+                )),
+            ),
+            (
+                "focus_preview_allow",
+                PendingReply::FocusPreview(received(
+                    serde_json::from_value(fixtures["focus_preview_allow"].clone())
+                        .expect("typed fixture"),
+                )),
+            ),
+        ];
+        for (name, reply) in cases {
+            let id = quartz_protocol::RequestId(42);
+            let actual = reply.receive(id).await.expect("receive").expect("response");
+            let expected = quartz_protocol::Response {
+                id: Some(id),
+                outcome: quartz_protocol::ResponseOutcome::Ok {
+                    body: fixtures[name].clone(),
+                },
+            };
+            assert_eq!(
+                quartz_protocol::encode_json(&quartz_protocol::Envelope::Response(actual))
+                    .expect("typed bytes"),
+                quartz_protocol::encode_json(&quartz_protocol::Envelope::Response(expected))
+                    .expect("fixture bytes"),
+                "{name}"
+            );
+        }
     }
 }
 

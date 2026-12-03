@@ -39,7 +39,6 @@ impl SelfregRuntime {
             }
             if let app::deadlines::DeadlineOccurrence::Monitor(due) = &deadline.occurrence {
                 use quartz_domain::selfreg::signal::{Evidence, Signal, SignalKind, SignalSource};
-                let (reply, _receiver) = crossbeam_channel::bounded(1);
                 self.handle_request(
                     app::SelfregRequest {
                         action: app::SelfregAction::Monitor(Box::new(selfreg::MonitorCandidate {
@@ -62,7 +61,7 @@ impl SelfregRuntime {
                             },
                             expected_version: snapshot.last_event_id,
                         })),
-                        reply,
+                        reply: Default::default(),
                     },
                     database,
                 )?;

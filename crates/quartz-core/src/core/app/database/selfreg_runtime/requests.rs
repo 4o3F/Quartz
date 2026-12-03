@@ -7,7 +7,7 @@ use std::time::Duration;
 
 enum ExternalAdmission {
     Execute(Box<app::selfreg::Request>),
-    Reply(serde_json::Value),
+    Reply(Box<calls::signal::Response>),
 }
 
 impl SelfregRuntime {
@@ -128,7 +128,7 @@ impl SelfregRuntime {
                         AdmittedSelfregAction::Execute(command)
                     }
                     Ok(ExternalAdmission::Reply(body)) => {
-                        let _ = call.reply.send(Ok(body));
+                        let _ = call.reply.send(Ok(*body));
                         return Ok(());
                     }
                     Err(error) => {
@@ -195,7 +195,7 @@ impl SelfregRuntime {
                 if let Some(call) = policy {
                     let value = match &response {
                         app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
-                            app::selfreg::policy::response(receipt)
+                            calls::receipt(receipt)
                         }
                         _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
                     };
@@ -280,7 +280,7 @@ impl SelfregRuntime {
                         registry,
                         now.utc.get().as_millisecond(),
                     )
-                    .map(ExternalAdmission::Reply)
+                    .map(|response| ExternalAdmission::Reply(Box::new(response)))
             }
         }
     }

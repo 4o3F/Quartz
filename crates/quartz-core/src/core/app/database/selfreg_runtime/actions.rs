@@ -10,7 +10,7 @@ impl SelfregRuntime {
         &mut self,
         request: calls::ReadRequest,
         database: &mut DatabaseContext<'_>,
-    ) -> Result<serde_json::Value, quartz_protocol::ProtocolError> {
+    ) -> Result<calls::ReadResponse, quartz_protocol::ProtocolError> {
         if database.main.sender.is_stopped()
             || database.persistence.writer().shutdown().is_some()
             || matches!(
@@ -31,7 +31,7 @@ impl SelfregRuntime {
                         .ok_or_else(|| calls::error(quartz_protocol::ErrorKind::SelfregDisabled))?
                         .preview_policy(request, &context)
                         .map_err(calls::focus::protocol_error)
-                        .and_then(calls::json);
+                        .map(calls::ReadResponse::Preview);
                 }
                 // This loop cannot commit a write between the immutable snapshot and its read transaction.
                 let snapshot = self
@@ -50,7 +50,7 @@ impl SelfregRuntime {
                         .expect("bounded hotkey status lock")
                         .clone();
                     response.toast_feedback = self.toast_feedback;
-                    return calls::json(response);
+                    return Ok(calls::ReadResponse::Snapshot(std::sync::Arc::new(response)));
                 }
                 calls::execute(request, database.store, snapshot, &context)
             })
@@ -100,13 +100,7 @@ impl SelfregRuntime {
         };
         let Some(service) = &self.selfreg else {
             tracing::info!("ignored toast activation while selfreg is disabled");
-            return Ok((
-                SelfregResponse::State {
-                    mode: Enablement::Disabled,
-                    version: 0,
-                },
-                None,
-            ));
+            return Ok((SelfregResponse::Handled, None));
         };
         let snapshot = service.snapshot()?;
         match activation.action {
@@ -214,7 +208,7 @@ impl SelfregRuntime {
                 if let Some(reply) = call.reply {
                     let body = result
                         .as_ref()
-                        .map(|_| serde_json::json!({"accepted":true}))
+                        .map(|_| quartz_protocol::status::AcceptedBody)
                         .map_err(|_| {
                             quartz_protocol::ProtocolError::new(
                                 quartz_protocol::ErrorKind::Internal,
@@ -283,13 +277,7 @@ impl SelfregRuntime {
                         let _ = reply.send(Err(calls::focus::protocol_error(error)));
                     }
                 }
-                Ok((
-                    SelfregResponse::State {
-                        mode: Enablement::Enabled,
-                        version: 0,
-                    },
-                    None,
-                ))
+                Ok((SelfregResponse::Handled, None))
             }
             AdmittedSelfregAction::PolicyEvaluate(call) => {
                 let calls::policy::EvaluateCall { request, reply } = *call;
@@ -320,13 +308,7 @@ impl SelfregRuntime {
                         let _ = reply.send(Err(calls::focus::protocol_error(error)));
                     }
                 }
-                Ok((
-                    SelfregResponse::State {
-                        mode: Enablement::Enabled,
-                        version: 0,
-                    },
-                    None,
-                ))
+                Ok((SelfregResponse::Handled, None))
             }
             AdmittedSelfregAction::Monitor(candidate) => {
                 let request = selfreg::Request {

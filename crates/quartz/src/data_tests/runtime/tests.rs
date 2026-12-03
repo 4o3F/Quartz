@@ -131,6 +131,7 @@ mod selfreg_wiring {
                 .expect("admit")
                 .blocking_recv()
                 .expect("reply")
+                .and_then(crate::core::app::selfreg::calls::json)
                 .expect("write")
         };
         call(
@@ -147,6 +148,7 @@ mod selfreg_wiring {
         );
         let precedent = json!({"kind":"new","id":object(50),"text":"Allowed","machine_condition":{"id":"allowed","label":"Allowed","mode":"all","when":[{"field":"app.exe_name","op":"equals","value":"code.exe"}]}});
         let preview=port.preview_focus(serde_json::from_value(json!({"expected_version":3,"suspect":report["suspect"],"precedent":precedent,"scope":"application"})).expect("preview request")).expect("admit preview").blocking_recv().expect("preview reply").expect("preview");
+        let preview = serde_json::to_value(preview).expect("preview JSON");
         assert_eq!(preview["days"], 30);
         let receipt = call(
             wire::Op::FocusJudgeAllow,
@@ -171,6 +173,7 @@ mod selfreg_wiring {
             .expect("admit")
             .blocking_recv()
             .expect("reply")
+            .and_then(crate::core::app::selfreg::calls::json)
             .expect("write")
         };
         call(
@@ -190,6 +193,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("snapshot");
+        let snapshot = serde_json::to_value(snapshot).expect("snapshot JSON");
         let result = port
             .evaluate_policy(
                 serde_json::from_value(json!({"logical_day":snapshot["logical_day"]}))
@@ -199,8 +203,8 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("query reply")
             .expect("evaluate");
-        assert_eq!(result["suggestions"], json!([]));
-        assert_eq!(result["version"], 2);
+        assert!(result.suggestions.is_empty());
+        assert_eq!(result.version.0, 2);
         let preview = port
             .read(crate::ipc::selfreg::ReadRequest::Preview(
                 serde_json::from_value(json!({"object":object(10),"expected_version":2}))
@@ -210,6 +214,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("preview");
+        let preview = serde_json::to_value(preview).expect("preview JSON");
         let body = json!({"request_uuid":uuid(603),"expected_version":2,"object":object(10),"preview_token":preview["token"],"confirmation":"confirmed"});
         let receipt = call(wire::Op::PolicyExtinguish, body.clone());
         assert_eq!(receipt["state_version"], 3);
@@ -234,6 +239,7 @@ mod selfreg_wiring {
                 .expect("admit")
                 .blocking_recv()
                 .expect("reply")
+                .and_then(crate::core::app::selfreg::calls::json)
         };
         let source = call(wire::Op::SignalSourcesCreate,json!({"request_uuid":uuid(7001),"expected_version":0,"name":"Core test","scopes":{"kinds":["start","heartbeat"],"objects":[object(1)]},"rate":{"max_requests":100,"window_seconds":60}})).expect("source");
         let snapshot = port
@@ -244,6 +250,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("snapshot");
+        let snapshot = serde_json::to_value(snapshot).expect("snapshot JSON");
         let now = runtime
             .clock
             .read()
@@ -362,6 +369,7 @@ mod selfreg_wiring {
             .expect("read")
             .blocking_recv()
             .expect("reply")
+            .and_then(crate::core::app::selfreg::calls::json)
             .expect("snapshot")
     }
     #[test]
@@ -377,7 +385,10 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("accepted");
-        assert_eq!(reply["accepted"], true);
+        assert_eq!(
+            serde_json::to_value(reply).expect("accepted JSON"),
+            serde_json::json!({"accepted": true})
+        );
         let review = publication(&runtime);
         assert_eq!(review.intent, SelfregIntent::OpenReview);
         assert_eq!(review.review.expect("target"), target);
@@ -445,8 +456,9 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("history");
-        let history: quartz_protocol::selfreg::SelfregHistoryResponse =
-            serde_json::from_value(history).expect("history");
+        let crate::query::selfreg_reads::ReadResponse::History(history) = history else {
+            panic!("history response")
+        };
         assert!(
             history
                 .events
@@ -645,8 +657,9 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("history");
-        let history: wire::selfreg::SelfregHistoryResponse =
-            serde_json::from_value(history).expect("decode");
+        let crate::query::selfreg_reads::ReadResponse::History(history) = history else {
+            panic!("history response")
+        };
         assert_eq!(
             history
                 .events
@@ -709,8 +722,9 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("history");
-        let history: wire::selfreg::SelfregHistoryResponse =
-            serde_json::from_value(body).expect("history response");
+        let crate::query::selfreg_reads::ReadResponse::History(history) = body else {
+            panic!("history response")
+        };
         assert_eq!(
             history
                 .events
@@ -739,7 +753,13 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("snapshot");
-        assert_eq!(snapshot["hotkey_status"][0]["result"]["code"], 1409);
+        let crate::query::selfreg_reads::ReadResponse::Snapshot(snapshot) = snapshot else {
+            panic!("snapshot response")
+        };
+        assert!(matches!(
+            snapshot.hotkey_status[0].result,
+            quartz_protocol::settings::HotkeyRegistrationResult::Failed { code: 1409 }
+        ));
     }
     #[test]
     fn missing_or_archived_hotkey_chain_publishes_a_hint_without_protocol_writes() {
@@ -819,8 +839,9 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("chains");
-        let chains: quartz_protocol::selfreg::FocusChainsResponse =
-            serde_json::from_value(body).expect("chains response");
+        let crate::query::selfreg_reads::ReadResponse::Chains(chains) = body else {
+            panic!("chains response")
+        };
         assert_eq!(chains.chains.len(), 1);
         assert_eq!(chains.version.0, 1);
     }
@@ -1921,6 +1942,7 @@ fn io_write_replies_publish_committed_versions_and_rollback_keeps_versions() {
         quartz_protocol::InstanceId("write-test".into()),
     );
     let services = crate::core::app::ports::Services {
+        selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
@@ -2110,6 +2132,7 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
         quartz_protocol::InstanceId("category-integration".into()),
     );
     let services = crate::core::app::ports::Services {
+        selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
@@ -2182,6 +2205,7 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         quartz_protocol::InstanceId("annotation-integration".into()),
     );
     let services = crate::core::app::ports::Services {
+        selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
@@ -2421,6 +2445,7 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
     let mut channel = crate::core::app::ports::UiCommands::channel(Arc::new(|_| Ok(())));
     let services = crate::core::app::ports::Services {
+        selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
@@ -2555,6 +2580,7 @@ fn timed_ipc_admits_typed_capture_events_and_reports_busy_and_invalid_deadlines(
         overloaded: overloaded.clone(),
     };
     let services = crate::core::app::ports::Services {
+        selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: ingress.timed_port(
@@ -3012,6 +3038,7 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
     let channel = crate::core::app::ports::UiCommands::channel(Arc::new(|_| Ok(())));
     let services = crate::core::app::ports::Services {
+        selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
@@ -3288,6 +3315,7 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
         overloaded: Arc::new(AtomicBool::new(false)),
     };
     let services = crate::core::app::ports::Services {
+        selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),
@@ -3504,6 +3532,7 @@ fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
         overloaded: Arc::new(AtomicBool::new(false)),
     };
     let services = crate::core::app::ports::Services {
+        selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
         timed: crate::core::app::ports::timed::TimedPolicyPort::unavailable(),

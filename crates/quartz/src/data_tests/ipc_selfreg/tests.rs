@@ -166,7 +166,10 @@ impl Data {
             action,
         })));
     }
-    fn read(&mut self, request: ReadRequest) -> Result<serde_json::Value, wire::ProtocolError> {
+    fn read(
+        &mut self,
+        request: ReadRequest,
+    ) -> Result<crate::query::selfreg_reads::ReadResponse, wire::ProtocolError> {
         if self.enabled
             && let ReadRequest::Preview(request) = request
         {
@@ -174,7 +177,7 @@ impl Data {
                 .service
                 .preview_policy(request, &context())
                 .map_err(super::focus::protocol_error)
-                .and_then(super::json);
+                .map(crate::query::selfreg_reads::ReadResponse::Preview);
         }
         let snapshot = self
             .enabled
@@ -208,7 +211,8 @@ fn connection(
     let services = Services {
         icons: crate::app_icons::IconPort::unavailable(),
         summary: None,
-        writes: crate::ipc::WriteChannel::new().port.with_selfreg(port),
+        writes: crate::ipc::WriteChannel::new().port,
+        selfreg: Some(port),
         queries: database.port.clone(),
         versions: database.versions.clone(),
         status: status.subscribe(),
@@ -725,7 +729,9 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
         )
         .expect("page");
         assert!(serde_json::to_vec(&body).expect("encoded page").len() <= 768 * 1024);
-        let page: wire::selfreg::FocusChainsResponse = serde_json::from_value(body).expect("page");
+        let crate::query::selfreg_reads::ReadResponse::Chains(page) = body else {
+            panic!("chains response")
+        };
         assert!(!page.chains.is_empty());
         for chain in page.chains {
             assert_eq!(chain.precedents.len(), 131);
@@ -763,13 +769,14 @@ fn pending_reads_supply_task_minute_and_grace_without_writing_storage() {
     let mut data = Data::new();
     data.ctdp(ctdp::UserAction::Abandon(id(1)));
     data.forbid_writes();
-    let response: wire::selfreg::FocusGetResponse = serde_json::from_value(
-        data.read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
+    let crate::query::selfreg_reads::ReadResponse::Get(response) = data
+        .read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
             object: wire::selfreg::ProtocolObjectId(id(1).into()),
         }))
-        .expect("pending read"),
-    )
-    .expect("state");
+        .expect("pending read")
+    else {
+        panic!("focus state response")
+    };
     let pending = response.state.pending.first().expect("pending event");
     let summary = pending.summary.as_ref().expect("summary facts");
     assert_eq!(summary.task_elapsed_minute, Some(1));

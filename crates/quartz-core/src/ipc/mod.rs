@@ -40,7 +40,7 @@ impl Services {
             self.ui.clone(),
             self.browser_streams.clone(),
             self.browser.clone(),
-            self.writes.selfreg.clone(),
+            self.selfreg.clone(),
         )
     }
 }

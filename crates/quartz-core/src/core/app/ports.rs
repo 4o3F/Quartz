@@ -49,6 +49,7 @@ pub enum UiCommand {
 pub struct Services {
     pub icons: crate::app_icons::IconPort,
     pub summary: Option<summary::SummaryTask>,
+    pub selfreg: Option<super::SelfregPort>,
     pub writes: crate::persistence::dispatch::WritePort,
     pub queries: crate::query::dispatch::QueryPort,
     pub versions: crate::query::versions::VersionPort,

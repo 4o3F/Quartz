@@ -165,6 +165,7 @@ impl Harness {
             Some(self.service.snapshot().expect("snapshot")),
             &ctx(self.at),
         )
+        .and_then(super::calls::json)
         .expect("IPC view")
     }
     fn views(&mut self) -> Vec<serde_json::Value> {

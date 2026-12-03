@@ -345,14 +345,11 @@ impl Selfreg {
         })
     }
 }
-pub fn response(receipt: &super::Receipt) -> Result<serde_json::Value, wire::ProtocolError> {
-    calls::json(receipt)
-}
 pub(crate) fn evaluation_response(
     input: &EvaluationInput,
     suggestions: Vec<crate::query::selfreg::Suggestion>,
-) -> Result<serde_json::Value, wire::ProtocolError> {
-    use calls::{internal, json};
+) -> Result<wire::selfreg::PolicyEvaluateResponse, wire::ProtocolError> {
+    use calls::internal;
     let limit = input.request.limit.map_or(100, |n| n.get().min(1000)) as usize;
     let after = input.request.after.as_ref().map(ToString::to_string);
     let mut suggestions = suggestions.into_iter().filter(|s| {
@@ -418,11 +415,11 @@ pub(crate) fn evaluation_response(
     } else {
         None
     };
-    let result = json(wire::selfreg::PolicyEvaluateResponse {
+    let result = wire::selfreg::PolicyEvaluateResponse {
         suggestions: entries,
         next,
         version: input.version,
-    })?;
+    };
     if serde_json::to_vec(&result).map_err(internal)?.len() > crate::query::QUERY_MAX_RESPONSE_BYTES
     {
         return Err(calls::error(wire::ErrorKind::PageTooLarge));
@@ -437,7 +434,9 @@ pub trait StartPolicyExt {
         service: &Selfreg,
         input: EvaluationInput,
         rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
-        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+        reply: tokio::sync::oneshot::Sender<
+            Result<wire::selfreg::PolicyEvaluateResponse, ProtocolError>,
+        >,
     ) -> Result<(), RunQueryError>;
 }
 
@@ -448,7 +447,9 @@ impl StartPolicyExt for QueryRunner {
         service: &Selfreg,
         input: EvaluationInput,
         rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
-        reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, ProtocolError>>,
+        reply: tokio::sync::oneshot::Sender<
+            Result<wire::selfreg::PolicyEvaluateResponse, ProtocolError>,
+        >,
     ) -> Result<(), RunQueryError> {
         if self.is_running() {
             let _ = reply.send(Err(ProtocolError::new(ErrorKind::Busy)));

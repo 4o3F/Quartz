@@ -78,7 +78,7 @@ mod snapshots {
                 db.selfreg.toast_feedback = feedback;
                 let context = db.selfreg_context().expect("logical day");
                 let (selfreg, mut database) = db.selfreg_parts();
-                let mut actual = selfreg
+                let actual = selfreg
                     .read(
                         ReadRequest::Snapshot(quartz_protocol::InstanceId("snapshot-test".into())),
                         &mut database,
@@ -90,6 +90,7 @@ mod snapshots {
                     "start_utc_ms": context.logical_day.start.get(),
                     "end_utc_ms": context.logical_day.end.get(),
                 });
+                let mut actual = serde_json::to_value(actual).expect("snapshot JSON");
                 actual.sort_all_objects();
                 expected.sort_all_objects();
                 assert_eq!(actual, expected, "enabled={enabled}, feedback={feedback:?}");
@@ -202,7 +203,7 @@ mod monitors {
         let (reply, response) = bounded(1);
         db.selfreg_command(SelfregRequest {
             action: SelfregAction::Monitor(Box::new(candidate)),
-            reply,
+            reply: reply.into(),
         })
         .expect("defer");
         assert_eq!(db.selfreg.deferred_monitors.len(), 1);
