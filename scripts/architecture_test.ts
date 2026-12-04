@@ -489,3 +489,41 @@ Deno.test("real workspace satisfies the dependency, source and P3 architecture c
     ...sourceViolations(await readRustSources(repository)),
   ], []);
 });
+
+Deno.test("architecture rejects normal tokio dependencies in quartz-data", () => {
+  for (const target of [null, "cfg(windows)"]) {
+    equal(
+      dependencyViolations(metadata("quartz-data", [{
+        name: "tokio",
+        rename: "runtime",
+        target,
+        kind: null,
+        features: [],
+      } as CargoDependency])),
+      [
+        "quartz-data: forbidden normal dependency on tokio (query scheduling belongs in quartz-core)",
+      ],
+    );
+  }
+});
+
+Deno.test("architecture allows non-production tokio and core scheduling", () => {
+  for (const kind of ["dev", "build"] as const) {
+    equal(
+      dependencyViolations(metadata("quartz-data", [{
+        name: "tokio",
+        kind,
+        features: [],
+      }])),
+      [],
+    );
+  }
+  equal(
+    dependencyViolations(metadata("quartz-core", [{
+      name: "tokio",
+      kind: null,
+      features: [],
+    }])),
+    [],
+  );
+});

@@ -123,7 +123,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("focus-writes".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(focus_port(data.clone(), clock), &status, &database),
         ui(),
@@ -303,7 +303,7 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("precedent-limit".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(focus_port(data.clone(), clock), &status, &database),
         ui(),
@@ -401,7 +401,7 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("preview-token".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(focus_port(data.clone(), clock.clone()), &status, &database),
         ui(),
@@ -529,7 +529,7 @@ async fn cli_cannot_allow_or_modify_definitions_and_disabled_writes_fail() {
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("focus-roles".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let port = focus_port(data.clone(), clock);
     let mut cli = MemoryClient::connect(
         connection(port.clone(), &status, &database),
@@ -573,7 +573,7 @@ async fn metadata_changes_invalidate_previews_capture_appends_do_not_and_website
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("preview-facts".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(focus_port(data.clone(), clock), &status, &database),
         ui(),

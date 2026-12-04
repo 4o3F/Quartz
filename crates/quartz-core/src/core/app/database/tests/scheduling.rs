@@ -116,7 +116,7 @@ fn slow_failure_uses_completion_clock_and_leaves_other_channels_serviceable() {
             .kind,
         quartz_protocol::ErrorKind::Busy
     );
-    let queries = crate::query::dispatch::QueryChannel::new();
+    let queries = crate::persistence::query_dispatch::QueryChannel::new();
     fixture.database.queries = queries.receiver;
     let reply = queries
         .port

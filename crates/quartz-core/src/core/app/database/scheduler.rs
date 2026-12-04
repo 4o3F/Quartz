@@ -34,13 +34,13 @@ pub(in crate::core::app) struct DatabaseLoop {
     pub(in crate::core::app) selfreg: SelfregRuntime,
     pub(in crate::core::app) selfreg_requests: Receiver<crate::core::app::SelfregRequest>,
     // Release any active read snapshot before closing the writer connection.
-    pub(in crate::core::app) runner: crate::query::runner::QueryRunner,
+    pub(in crate::core::app) runner: crate::persistence::query_runner::QueryRunner,
     pub(in crate::core::app) store: Store,
     pub(in crate::core::app) registry: RegistryShell,
     pub(in crate::core::app) capture: CaptureCommitCoordinator,
     pub(in crate::core::app) user_writes: Receiver<crate::persistence::dispatch::WriteCommand>,
-    pub(in crate::core::app) queries: Receiver<crate::query::dispatch::QueryCommand>,
-    pub(in crate::core::app) versions: crate::query::versions::VersionPublisher,
+    pub(in crate::core::app) queries: Receiver<crate::persistence::query_dispatch::QueryCommand>,
+    pub(in crate::core::app) versions: crate::persistence::version_dispatch::VersionPublisher,
     pub(in crate::core::app) main: MainPort,
     pub(in crate::core::app) clock: Arc<dyn ClockReader>,
     pub(in crate::core::app) maintenance: MaintenanceScheduler,
@@ -49,9 +49,9 @@ pub(super) enum DatabaseInput {
     Deadlines(Vec<crate::core::app::deadlines::ProtocolDeadline>),
     Selfreg(crate::core::app::SelfregRequest),
     Write(Option<DatabaseCommand>),
-    Query(crate::query::dispatch::QueryCommand),
+    Query(crate::persistence::query_dispatch::QueryCommand),
     UserWrite(crate::persistence::dispatch::WriteCommand),
-    Versions(crate::query::versions::VersionCommand),
+    Versions(crate::persistence::version_dispatch::VersionCommand),
 }
 pub(super) enum DatabaseProgress {
     Continue,
@@ -140,7 +140,7 @@ impl DatabaseLoop {
     }
     pub(super) fn version_command(
         &mut self,
-        command: crate::query::versions::VersionCommand,
+        command: crate::persistence::version_dispatch::VersionCommand,
     ) -> Result<(), RunDatabaseLoopError> {
         self.user_write_executor().version_command(command)
     }
@@ -207,10 +207,9 @@ impl DatabaseLoop {
                         return Ok(());
                     }
                 }
-                DatabaseInput::Query(crate::query::dispatch::QueryCommand::Selfreg {
-                    request,
-                    reply,
-                }) => {
+                DatabaseInput::Query(
+                    crate::persistence::query_dispatch::QueryCommand::Selfreg { request, reply },
+                ) => {
                     let (selfreg, mut database) = self.selfreg_parts();
                     let _ = reply.send(selfreg.read(request, &mut database));
                 }
@@ -222,10 +221,10 @@ impl DatabaseLoop {
     }
     pub(super) fn query_command(
         &mut self,
-        command: crate::query::dispatch::QueryCommand,
+        command: crate::persistence::query_dispatch::QueryCommand,
     ) -> Result<(), RunDatabaseLoopError> {
         let mut command = command;
-        if let crate::query::dispatch::QueryCommand::Read {
+        if let crate::persistence::query_dispatch::QueryCommand::Read {
             settings: Some(settings),
             ..
         } = &mut command
@@ -406,7 +405,8 @@ impl DatabaseLoop {
 mod tests {
     use super::*;
     use crate::core::app::database::tests::Fixture;
-    use crate::query::{QueryRequest, QueryResponse, dispatch::QueryChannel};
+    use crate::persistence::query_dispatch::QueryChannel;
+    use crate::query::{QueryRequest, QueryResponse};
     use quartz_protocol::{
         query::{QueryRangeRequest, QueryRangeResponse, RangeBucket, RangeDimension},
         state::{HourCycle, LocaleSettings, Weekday},

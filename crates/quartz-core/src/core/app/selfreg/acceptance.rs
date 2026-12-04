@@ -1556,13 +1556,19 @@ fn selfreg_page_matches_complete_lists_and_first_history_pages() {
         mut body: serde_json::Value,
         items: &str,
     ) -> serde_json::Value {
-        let mut result = h.read(ReadRequest::decode(op, body.clone()).expect("read request"));
+        let mut result = h.read(
+            crate::persistence::query_dispatch::decode_selfreg_read(op, body.clone())
+                .expect("read request"),
+        );
         while !result.get("next").expect("next cursor").is_null() {
             let cursor = result.get_mut("next").expect("next cursor").take();
             body.as_object_mut()
                 .expect("request object")
                 .insert("after".to_owned(), cursor);
-            let mut next = h.read(ReadRequest::decode(op, body.clone()).expect("next request"));
+            let mut next = h.read(
+                crate::persistence::query_dispatch::decode_selfreg_read(op, body.clone())
+                    .expect("next request"),
+            );
             assert_eq!(
                 result.get("version").expect("version"),
                 next.get("version").expect("next version")
@@ -1609,15 +1615,17 @@ fn selfreg_page_matches_complete_lists_and_first_history_pages() {
             end_utc_ms: logical_day.end.get(),
         };
         let body = json!({"logical_day":day,"after":after,"policy_after":policy_after});
-        let actual =
-            h.read(ReadRequest::decode(wire::Op::SelfregPage, body).expect("page request"));
+        let actual = h.read(
+            crate::persistence::query_dispatch::decode_selfreg_read(wire::Op::SelfregPage, body)
+                .expect("page request"),
+        );
         let expected = json!({
             "chains": read_all(h, wire::Op::FocusChains, json!({"archived":"active"}), "chains"),
-            "history": h.read(ReadRequest::decode(wire::Op::FocusHistory, json!({"after":after})).expect("focus history request")),
+            "history": h.read(crate::persistence::query_dispatch::decode_selfreg_read(wire::Op::FocusHistory, json!({"after":after})).expect("focus history request")),
             "tree": h.read(ReadRequest::Tree(wire::selfreg::PolicyTreeRequest {})),
             "library": read_all(h, wire::Op::PolicyLibrary, json!({"archived":"active"}), "policies"),
-            "review": h.read(ReadRequest::decode(wire::Op::PolicyReview, json!({"logical_day":day})).expect("review request")),
-            "policy_history": h.read(ReadRequest::decode(wire::Op::PolicyHistory, json!({"after":policy_after})).expect("policy history request")),
+            "review": h.read(crate::persistence::query_dispatch::decode_selfreg_read(wire::Op::PolicyReview, json!({"logical_day":day})).expect("review request")),
+            "policy_history": h.read(crate::persistence::query_dispatch::decode_selfreg_read(wire::Op::PolicyHistory, json!({"after":policy_after})).expect("policy history request")),
             "version": h.version(),
         });
         assert_eq!(
@@ -1662,7 +1670,7 @@ fn selfreg_page_matches_complete_lists_and_first_history_pages() {
     });
     compare(&mut h, None, None);
     let logical_day = ctx(h.at).logical_day;
-    let first = h.read(ReadRequest::decode(wire::Op::SelfregPage, json!({
+    let first = h.read(crate::persistence::query_dispatch::decode_selfreg_read(wire::Op::SelfregPage, json!({
         "logical_day": {"date": logical_day.date, "start_utc_ms":logical_day.start.get(), "end_utc_ms":logical_day.end.get()},
     })).expect("first page request"));
     for history in ["history", "policy_history"] {

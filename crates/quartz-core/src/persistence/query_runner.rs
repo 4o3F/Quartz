@@ -1,5 +1,6 @@
 //! Resumable query ownership and reply delivery on the database thread.
-use super::{QueryJob, QueryResponse, RunQueryError, dispatch::QueryCommand};
+use super::query_dispatch::QueryCommand;
+use crate::query::{QueryJob, QueryResponse, RunQueryError};
 use crate::store::Store;
 use quartz_protocol::{ErrorKind, ProtocolError};
 
@@ -14,19 +15,19 @@ enum ActiveJob {
 }
 type FinishPolicy = Box<
     dyn Fn(
-            Vec<super::selfreg::Suggestion>,
+            Vec<crate::query::selfreg::Suggestion>,
         ) -> Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>
         + Send,
 >;
 struct RunningPolicy {
-    job: super::selfreg::PolicyCheckJob,
+    job: crate::query::selfreg::PolicyCheckJob,
     finish: FinishPolicy,
     reply: tokio::sync::oneshot::Sender<
         Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>,
     >,
 }
 struct RunningFocus {
-    job: super::selfreg_preview::Job,
+    job: crate::query::selfreg_preview::Job,
     reply: tokio::sync::oneshot::Sender<
         Result<quartz_protocol::selfreg::FocusPreviewAllowResponse, ProtocolError>,
     >,
@@ -41,7 +42,7 @@ struct StartedQuery {
 }
 enum RunningJob {
     Query(Box<QueryJob>),
-    Preview(Box<super::preview::PreviewJob>),
+    Preview(Box<crate::query::preview::PreviewJob>),
 }
 impl RunningJob {
     fn advance(&mut self) -> Result<Option<QueryResponse>, RunQueryError> {
@@ -63,9 +64,9 @@ impl QueryRunner {
     }
     pub fn start_policy_job(
         &mut self,
-        job: super::selfreg::PolicyCheckJob,
+        job: crate::query::selfreg::PolicyCheckJob,
         finish: impl Fn(
-            Vec<super::selfreg::Suggestion>,
+            Vec<crate::query::selfreg::Suggestion>,
         )
             -> Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>
         + Send
@@ -83,7 +84,7 @@ impl QueryRunner {
     pub fn start_focus(
         &mut self,
         store: &mut Store,
-        input: super::selfreg_preview::Input,
+        input: crate::query::selfreg_preview::Input,
         reply: tokio::sync::oneshot::Sender<
             Result<quartz_protocol::selfreg::FocusPreviewAllowResponse, ProtocolError>,
         >,
@@ -93,7 +94,7 @@ impl QueryRunner {
             return Ok(());
         }
         let mut reader = store.take_query_reader();
-        match super::selfreg_preview::Job::start(&mut reader, input) {
+        match crate::query::selfreg_preview::Job::start(&mut reader, input) {
             Ok(job) => {
                 self.active = Some(ActiveJob::Focus(Box::new(RunningFocus { job, reply })));
             }
@@ -175,8 +176,9 @@ impl QueryRunner {
                 mut progress,
             } => {
                 progress.mark_started();
-                let result = super::preview::PreviewJob::start(&mut reader, request, registry)
-                    .map(|job| RunningJob::Preview(Box::new(job.with_progress(progress))));
+                let result =
+                    crate::query::preview::PreviewJob::start(&mut reader, request, registry)
+                        .map(|job| RunningJob::Preview(Box::new(job.with_progress(progress))));
                 StartedQuery { result, reply }
             }
         };
@@ -290,21 +292,94 @@ impl QueryRunner {
     }
 }
 
-impl RunQueryError {
-    pub fn recover_reader(self, store: &mut Store) -> Self {
-        match store.reopen_query_reader() {
-            Ok(()) => self,
-            Err(source) => Self::RecoverReader {
-                source,
-                cleanup: Box::new(self),
-            },
-        }
-    }
-}
-
 #[cfg(any(windows, test, feature = "test-support"))]
 impl std::fmt::Debug for QueryRunner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("QueryRunner").finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        persistence::query_dispatch::QueryChannel, query::QueryRequest,
+        rules::registry::RegistryShell, store::query::test_support::QueryFixture,
+    };
+
+    #[test]
+    fn rejected_preparation_replies_and_leaves_reader_usable() {
+        let mut fixture = QueryFixture::new(1);
+        let registry = RegistryShell::open(
+            &mut fixture.store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("registry");
+        let channel = QueryChannel::new();
+        let mut runner = QueryRunner::default();
+        for (start, end, valid) in [(1, 0, false), (fixture.start, fixture.start + 1000, true)] {
+            let mut reply = channel
+                .port
+                .submit(QueryRequest::Annotations(
+                    quartz_protocol::annotations::QueryAnnotationsRequest {
+                        start_utc_ms: start,
+                        end_utc_ms: end,
+                    },
+                ))
+                .expect("query admitted");
+            runner
+                .start(
+                    &mut fixture.store,
+                    channel.receiver.try_recv().expect("queued query"),
+                    &registry,
+                    || Ok(quartz_protocol::state::Weekday::Monday),
+                )
+                .expect("query startup");
+            while runner.is_running() {
+                runner.step(&mut fixture.store).expect("query step");
+            }
+            let response = reply.try_recv().expect("completed reply");
+            if valid {
+                assert!(matches!(response, Ok(QueryResponse::Annotations(_))));
+            } else {
+                assert_eq!(
+                    response.expect_err("invalid range").kind,
+                    ErrorKind::InvalidRange
+                );
+            }
+            let reader = fixture
+                .store
+                .take_query_reader()
+                .expect("resident reader returned");
+            fixture.store.return_query_reader(reader);
+        }
+    }
+
+    #[test]
+    fn cancelled_query_is_skipped_before_reader_acquisition() {
+        let mut fixture = QueryFixture::new(0);
+        let registry = RegistryShell::open(
+            &mut fixture.store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("registry");
+        let channel = QueryChannel::new();
+        let reply = channel
+            .port
+            .submit(fixture.request_day())
+            .expect("query admitted");
+        drop(reply);
+        let reader = fixture.store.take_query_reader().expect("resident reader");
+        let mut runner = QueryRunner::default();
+        runner
+            .start(
+                &mut fixture.store,
+                channel.receiver.try_recv().expect("queued query"),
+                &registry,
+                || panic!("cancelled query must not prepare a calendar"),
+            )
+            .expect("cancelled query skipped");
+        assert!(!runner.is_running());
+        fixture.store.return_query_reader(reader);
     }
 }

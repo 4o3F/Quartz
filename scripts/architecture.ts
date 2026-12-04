@@ -113,6 +113,14 @@ export function dependencyViolations(metadata: CargoMetadata): string[] {
           } dependency on ${dependency.name} (platform calls belong in quartz)`,
         );
       }
+      if (
+        pkg.name === "quartz-data" && dependency.name === "tokio" &&
+        dependency.kind === null
+      ) {
+        violations.push(
+          "quartz-data: forbidden normal dependency on tokio (query scheduling belongs in quartz-core)",
+        );
+      }
       if (!dependency.name.startsWith("quartz")) continue;
       if (
         dependency.name === "quartz-data" &&

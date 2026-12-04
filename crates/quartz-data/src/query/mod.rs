@@ -5,8 +5,6 @@ pub mod calendar;
 pub mod classification;
 mod day_walker;
 mod details;
-#[cfg(any(windows, test, feature = "test-support"))]
-pub mod dispatch;
 pub(crate) mod documents;
 mod facts;
 pub mod focus_evidence;
@@ -22,8 +20,6 @@ pub mod progress;
 mod range;
 #[cfg(any(windows, test, feature = "test-support"))]
 pub mod read;
-#[cfg(any(windows, test, feature = "test-support"))]
-pub mod runner;
 pub mod selfreg;
 #[cfg(any(windows, test, feature = "test-support"))]
 pub mod selfreg_preview;
@@ -34,7 +30,7 @@ mod unclassified;
 pub mod versions;
 mod web;
 
-use crate::store::{ReadOnlyStore, query::ReadSnapshot, query_error::ReadQueryError};
+use crate::store::{ReadOnlyStore, Store, query::ReadSnapshot, query_error::ReadQueryError};
 use calendar::DayCalendar;
 use day_walker::DayWalker;
 use details::{EntityCalendar, EntityDetailAccumulator, EntitySelection, SegmentDetailProjection};
@@ -150,6 +146,17 @@ impl From<serde_json::Error> for RunQueryError {
     }
 }
 impl RunQueryError {
+    /// Reopens the resident reader after failed snapshot cleanup.
+    pub fn recover_reader(self, store: &mut Store) -> Self {
+        match store.reopen_query_reader() {
+            Ok(()) => self,
+            Err(source) => Self::RecoverReader {
+                source,
+                cleanup: Box::new(self),
+            },
+        }
+    }
+
     pub fn system_time_zone(
         read: impl FnOnce() -> Result<jiff::tz::TimeZone, jiff::Error>,
     ) -> Result<jiff::tz::TimeZone, Self> {
@@ -192,38 +199,6 @@ pub enum QueryRequest {
     Timeline(QueryTimelineRequest),
     SegmentDetail(QuerySegmentDetailRequest),
     EntityDetail(QueryEntityDetailRequest),
-}
-impl QueryRequest {
-    #[cfg(any(windows, test, feature = "test-support"))]
-    pub fn decode(
-        op: quartz_protocol::Op,
-        body: serde_json::Value,
-    ) -> Result<Self, serde_json::Error> {
-        match op {
-            quartz_protocol::Op::QueryAnnotations => {
-                serde_json::from_value(body).map(Self::Annotations)
-            }
-            quartz_protocol::Op::QueryFacts => serde_json::from_value(body).map(Self::Facts),
-            quartz_protocol::Op::QueryRange => serde_json::from_value(body).map(Self::Range),
-            quartz_protocol::Op::QueryUnclassified => {
-                serde_json::from_value(body).map(Self::Unclassified)
-            }
-            quartz_protocol::Op::QueryDay => serde_json::from_value(body).map(Self::Day),
-            quartz_protocol::Op::QueryPendingAway => {
-                serde_json::from_value(body).map(Self::PendingAway)
-            }
-            quartz_protocol::Op::QuerySegmentDetail => {
-                serde_json::from_value(body).map(Self::SegmentDetail)
-            }
-            quartz_protocol::Op::QueryEntityDetail => {
-                serde_json::from_value(body).map(Self::EntityDetail)
-            }
-            quartz_protocol::Op::QueryTimeline => serde_json::from_value(body).map(Self::Timeline),
-            _ => Err(<serde_json::Error as serde::de::Error>::custom(
-                "operation has no implemented query decoder",
-            )),
-        }
-    }
 }
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
@@ -676,7 +651,7 @@ impl QueryJob {
     }
     /// Attaches a per-request progress sink for UI-initiated multi-day queries.
     #[cfg(any(windows, test, feature = "test-support"))]
-    pub(crate) fn with_progress(mut self, progress: progress::ProgressSink) -> Self {
+    pub fn with_progress(mut self, progress: progress::ProgressSink) -> Self {
         self.progress = progress;
         self
     }

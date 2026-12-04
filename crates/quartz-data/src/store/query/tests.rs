@@ -2774,43 +2774,27 @@ fn reject_snapshot_rollback(reader: &mut ReadOnlyStore) {
 
 #[test]
 fn preparation_rollback_failure_returns_error_to_owner_and_recovers_reader() {
-    use crate::query::{dispatch::QueryCommand, runner::QueryRunner};
     let mut fixture = QueryFixture::new(1);
-    let rules = crate::rules::registry::RegistryShell::open(
-        &mut fixture.store,
-        quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
-    )
-    .expect("registry");
     reject_snapshot_rollback(fixture.store.reader.as_mut().expect("resident reader"));
-    let (reply, mut received) = tokio::sync::oneshot::channel();
-    let mut runner = QueryRunner::default();
-    let result = runner.start(
-        &mut fixture.store,
-        QueryCommand::Query {
-            request: QueryRequest::Annotations(
-                quartz_protocol::annotations::QueryAnnotationsRequest {
-                    start_utc_ms: 1,
-                    end_utc_ms: 0,
-                },
-            ),
-            reply,
-            progress: crate::query::progress::ProgressSink::disabled(),
-        },
-        &rules,
+    let rules = fixture.rules();
+    let mut reader = fixture.store.take_query_reader();
+    let error = crate::query::QueryJob::start(
+        &mut reader,
+        QueryRequest::Annotations(quartz_protocol::annotations::QueryAnnotationsRequest {
+            start_utc_ms: 1,
+            end_utc_ms: 0,
+        }),
+        rules,
         || Ok(quartz_protocol::state::Weekday::Monday),
-    );
-    assert!(
-        matches!(result, Err(RunQueryError::Cleanup { .. })),
-        "cleanup error reaches database owner"
-    );
-    assert_eq!(
-        received
-            .try_recv()
-            .expect("query reply")
-            .expect_err("cleanup failure")
-            .kind,
-        ErrorKind::Internal
-    );
+    )
+    .expect_err("rollback failure");
+    assert!(matches!(error, RunQueryError::Cleanup { .. }));
+    assert_eq!(error.kind(), ErrorKind::Internal);
+    if let Some(reader) = reader {
+        fixture.store.return_query_reader(reader);
+    }
+    let error = error.recover_reader(&mut fixture.store);
+    assert!(matches!(error, RunQueryError::Cleanup { .. }));
     assert!(
         fixture.store.reader.is_some(),
         "failed preparation must restore the resident reader"

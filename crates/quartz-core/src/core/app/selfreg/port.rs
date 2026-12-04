@@ -242,7 +242,7 @@ pub(in crate::core::app) type HotkeyStatus =
 
 #[derive(Clone)]
 pub struct SelfregPort {
-    pub(in crate::core::app) queries: crate::query::dispatch::QueryPort,
+    pub(in crate::core::app) queries: crate::persistence::query_dispatch::QueryPort,
     pub(in crate::core::app) sender: Sender<SelfregRequest>,
     pub(in crate::core::app) life: CaptureLife,
     pub(in crate::core::app) updates: tokio::sync::watch::Sender<()>,

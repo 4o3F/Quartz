@@ -86,8 +86,8 @@ pub struct Workers {
     pub commands: super::MainReceiver,
     pub(super) main: MainPort,
     pub writes: crate::persistence::dispatch::WritePort,
-    pub queries: crate::query::dispatch::QueryPort,
-    pub versions: crate::query::versions::VersionPort,
+    pub queries: crate::persistence::query_dispatch::QueryPort,
+    pub versions: crate::persistence::version_dispatch::VersionPort,
     pub selfreg: super::SelfregPort,
     shutdown: Sender<Shutdown>,
     finished: Receiver<()>,
@@ -252,16 +252,19 @@ impl Workers {
             at,
             clock,
         } = startup;
-        let queries = crate::query::dispatch::QueryChannel::new();
+        let queries = crate::persistence::query_dispatch::QueryChannel::new();
         let (monitor, monitor_plans) = super::MonitorPublisher::channel();
         let (deadline_publisher, deadline_requests) =
             super::deadlines::DeadlinePublisher::channel();
         let user_writes = crate::persistence::dispatch::WriteChannel::new();
-        let crate::query::versions::VersionChannel {
+        let crate::persistence::version_dispatch::VersionChannel {
             publisher: versions,
             port: version_updates,
-        } = crate::query::versions::VersionPublisher::open(&mut store, registry.snapshots())
-            .map_err(|source| StartWorkersError::Query { source })?;
+        } = crate::persistence::version_dispatch::VersionPublisher::open(
+            &mut store,
+            registry.snapshots(),
+        )
+        .map_err(|source| StartWorkersError::Query { source })?;
         let capture = CaptureLoop {
             deadlines: Default::default(),
             deadline_requests: deadline_publisher,

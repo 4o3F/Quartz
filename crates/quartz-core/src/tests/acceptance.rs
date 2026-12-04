@@ -1,12 +1,13 @@
 //! M4 acceptance tests (A1/A2): cross-view consistency, extraction cache parity,
 //! and subscribed day-version invalidation.
 
-use crate::persistence::test_support::CaptureFixture;
+use crate::persistence::{
+    test_support::CaptureFixture,
+    version_dispatch::{PublishedVersions, VersionChannel, VersionPort, VersionPublisher},
+};
 use crate::query::{
-    QueryJob, QueryRequest, QueryResponse, calendar,
-    classification::QueryCategoryRef,
-    preview::{PreviewJob, PreviewRequest},
-    versions::{PublishedVersions, VersionChannel, VersionPort, VersionPublisher},
+    QueryJob, QueryRequest, QueryResponse, calendar, classification::QueryCategoryRef,
+    preview::PreviewJob,
 };
 use crate::{
     persistence::{CheckpointCollection, Persistence, dispatch::WriteRequest},
@@ -98,7 +99,8 @@ fn run_preview(
     registry: &RegistryShell,
     body: serde_json::Value,
 ) -> wire::rules::RulesPreviewResponse {
-    let request = PreviewRequest::decode(body).expect("decode preview request");
+    let request =
+        crate::persistence::query_dispatch::decode_preview(body).expect("decode preview request");
     let mut reader = store.take_query_reader();
     let mut job = PreviewJob::start(&mut reader, request, registry).expect("start preview");
     let response = loop {

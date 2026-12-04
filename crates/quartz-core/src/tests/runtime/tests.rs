@@ -3034,10 +3034,10 @@ fn committed_classification_edit_immediately_splits_capture_without_another_obse
 #[test]
 fn rule_validation_dispatch_returns_diagnostics_without_publishing_or_saving_a_revision() {
     use crate::core::app::MainCommand;
-    use crate::query::read::{ReadRequest, ReadResponse};
+    use crate::query::read::ReadResponse;
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let request = ReadRequest::decode(quartz_protocol::Op::RulesTextValidate, serde_json::json!({
+    let request = crate::persistence::query_dispatch::decode_read(quartz_protocol::Op::RulesTextValidate, serde_json::json!({
         "key":"user.validation", "base_version":0,
         "text":"format='quartz-rules/1'\n[set]\nkey='user.validation'\nkind='privacy'\nname='Draft'\n"
     })).expect("typed validation");

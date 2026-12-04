@@ -208,7 +208,7 @@ fn port(data: Arc<Mutex<Data>>) -> SelfregPort {
 fn connection(
     port: SelfregPort,
     status: &StatusPublisher,
-    database: &crate::query::dispatch::test_support::TestDatabase,
+    database: &crate::persistence::query_dispatch::test_support::TestDatabase,
 ) -> Connection {
     let services = Services {
         icons: crate::app_icons::IconPort::unavailable(),
@@ -279,7 +279,7 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
     let data = Arc::new(Mutex::new(Data::new()));
     data.lock().expect("data").forbid_writes();
     let status = StatusPublisher::new(wire::InstanceId("selfreg-reads".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client =
         MemoryClient::connect(connection(port(data.clone()), &status, &database), ui()).await;
     let version = data
@@ -439,7 +439,7 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
 async fn cli_reads_but_cannot_subscribe_preview_or_list_sources() {
     let data = Arc::new(Mutex::new(Data::new()));
     let status = StatusPublisher::new(wire::InstanceId("selfreg-roles".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(port(data), &status, &database),
         wire::HelloRole::Cli,
@@ -473,7 +473,7 @@ async fn disabled_reads_fail_and_subscription_returns_a_complete_disabled_snapsh
         data.forbid_writes();
     }
     let status = StatusPublisher::new(wire::InstanceId("disabled".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client =
         MemoryClient::connect(connection(port(data.clone()), &status, &database), ui()).await;
     for (index, op) in [
@@ -532,7 +532,7 @@ async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive
     }
     let port = port(data.clone());
     let status = StatusPublisher::new(wire::InstanceId("selfreg-subscribe".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client =
         MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
     ok(rpc(
@@ -687,7 +687,7 @@ async fn publication_busy_retries_the_latest_snapshot_without_disconnecting() {
     })
     .build();
     let status = StatusPublisher::new(wire::InstanceId("busy".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client =
         MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
     ok(rpc(

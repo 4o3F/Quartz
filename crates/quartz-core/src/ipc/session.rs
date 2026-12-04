@@ -370,13 +370,16 @@ impl ConnectionSession {
                         Action::Unsubscribe { id, subscription }
                     }
                     Op::RuleSetsTree | Op::RuleSetsGet | Op::RulesTextExport => {
-                        match crate::rules::read::ReadRequest::decode(request.op, request.body) {
+                        match crate::persistence::query_dispatch::decode_rule_read(
+                            request.op,
+                            request.body,
+                        ) {
                             Ok(request) => Action::Rules { id, request },
                             Err(_) => Action::error(Some(id), ErrorKind::BadRequest),
                         }
                     }
                     Op::RulesPreview => {
-                        match crate::query::preview::PreviewRequest::decode(request.body) {
+                        match crate::persistence::query_dispatch::decode_preview(request.body) {
                             Ok(request) => Action::Preview { id, request },
                             Err(error) => Action::Reply(Action::error_response(Some(id), error)),
                         }
@@ -391,10 +394,13 @@ impl ConnectionSession {
                     | Op::QueryRange
                     | Op::QueryEntityDetail => Action::from_query(
                         id,
-                        crate::query::QueryRequest::decode(request.op, request.body),
+                        crate::persistence::query_dispatch::decode_query(request.op, request.body),
                     ),
                     Op::SettingsGet | Op::RulesTextValidate | Op::CategoriesList | Op::DataInfo => {
-                        match crate::query::read::ReadRequest::decode(request.op, request.body) {
+                        match crate::persistence::query_dispatch::decode_read(
+                            request.op,
+                            request.body,
+                        ) {
                             Ok(request) => Action::Read { id, request },
                             Err(_) => Action::error(Some(id), ErrorKind::BadRequest),
                         }

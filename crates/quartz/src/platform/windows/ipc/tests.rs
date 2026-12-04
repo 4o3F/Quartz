@@ -19,7 +19,7 @@ struct Fixture {
     name: PipeName,
     status: StatusPublisher,
     commands: Receiver<UiCommand>,
-    database: crate::query::dispatch::test_support::TestDatabase,
+    database: crate::persistence::query_dispatch::test_support::TestDatabase,
 }
 impl Fixture {
     fn new() -> Self {
@@ -30,9 +30,9 @@ impl Fixture {
     }
     fn with_query_port(
         timeouts: server::ConnectionTimeouts,
-        query_port: Option<crate::query::dispatch::QueryPort>,
+        query_port: Option<crate::persistence::query_dispatch::QueryPort>,
     ) -> Self {
-        let database = crate::query::dispatch::test_support::TestDatabase::start();
+        let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
         let suffix = windows::core::GUID::new().expect("unique pipe suffix");
         let name = PipeName::for_test(suffix);
         let status = StatusPublisher::new(quartz_protocol::InstanceId(format!("{suffix:?}")));
@@ -952,8 +952,8 @@ fn cli_queries_temporary_database_over_pipe() {
 }
 #[test]
 fn overloaded_database_returns_busy_over_pipe() {
-    let channel = crate::query::dispatch::QueryChannel::new();
-    channel.saturate(crate::query::QueryRequest::Day(
+    let channel = crate::persistence::query_dispatch::QueryChannel::new();
+    channel.saturate(quartz_data::query::QueryRequest::Day(
         quartz_protocol::query::QueryDayRequest {
             local_date: "2025-01-02".parse().expect("date"),
         },

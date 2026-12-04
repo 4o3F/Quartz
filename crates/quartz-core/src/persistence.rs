@@ -8,9 +8,12 @@ pub mod data;
 pub mod diagnostics;
 #[cfg(any(windows, test, feature = "test-support"))]
 pub mod dispatch;
+pub mod query_dispatch;
+pub(crate) mod query_runner;
 mod queue;
 #[cfg(any(windows, test, feature = "test-support"))]
 pub mod settings;
+pub mod version_dispatch;
 use queue::TransactionPlan;
 pub(crate) use queue::WriteQueue;
 

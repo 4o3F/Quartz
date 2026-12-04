@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    query::versions::{VersionPort, VersionPublisher},
+    persistence::version_dispatch::{VersionPort, VersionPublisher},
     store::query::test_support::QueryFixture,
 };
 use std::thread::JoinHandle;
@@ -30,7 +30,7 @@ impl TestDatabase {
         )
         .expect("rules");
         let snapshots = registry.snapshots();
-        let crate::query::versions::VersionChannel {
+        let crate::persistence::version_dispatch::VersionChannel {
             mut publisher,
             port: versions,
         } = VersionPublisher::open(&mut fixture.store, snapshots.clone()).expect("versions");
@@ -57,7 +57,7 @@ impl TestDatabase {
                     recv(channel.receiver) -> query => match query {
                         Ok(QueryCommand::RuleInputs {reply}) => { let result = fixture.store.rule_read_metadata().map(|metadata_version| crate::rules::read::ReadInputs {snapshot: snapshots.load(), metadata_version}).map_err(|_| ProtocolError::new(ErrorKind::Internal)); let _ = reply.send(result); }
                         Ok(command @ (QueryCommand::Query {..} | QueryCommand::Preview {..} | QueryCommand::Read {..} | QueryCommand::Selfreg {..})) => {
-                            let mut runner = crate::query::runner::QueryRunner::default();
+                            let mut runner = crate::persistence::query_runner::QueryRunner::default();
                             runner.start(&mut fixture.store, command, &registry, || Ok(quartz_protocol::state::Weekday::Monday)).expect("start query");
                             while runner.is_running() { runner.step(&mut fixture.store).expect("step query"); }
                         }

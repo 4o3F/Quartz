@@ -2,8 +2,8 @@
 
 use super::diagnostics::{WriteFailure, WriteFailureExt};
 use crate::{
-    core::autostart::AutostartPort,
-    query::{dispatch::QueryPort, read::SettingsReadContext},
+    core::autostart::AutostartPort, persistence::query_dispatch::QueryPort,
+    query::read::SettingsReadContext,
 };
 use quartz_protocol::settings::EffectiveUiSettings;
 use std::sync::Arc;
@@ -31,7 +31,8 @@ mod tests {
     use super::*;
     use crate::{
         core::autostart::test_support::{FakeRegistryFault, in_memory_autostart},
-        query::{dispatch::QueryChannel, read::ReadRequest},
+        persistence::query_dispatch::QueryChannel,
+        query::read::ReadRequest,
     };
     use quartz_protocol::ErrorKind;
 

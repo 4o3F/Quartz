@@ -43,16 +43,6 @@ pub enum ReadResponse {
     Export(wire::rules::RulesTextExportResponse),
 }
 impl ReadRequest {
-    pub fn decode(op: wire::Op, body: serde_json::Value) -> Result<Self, serde_json::Error> {
-        match op {
-            wire::Op::RulesTextExport => serde_json::from_value(body).map(Self::Export),
-            wire::Op::RuleSetsTree => serde_json::from_value(body).map(Self::Tree),
-            wire::Op::RuleSetsGet => serde_json::from_value(body).map(Self::Get),
-            _ => Err(<serde_json::Error as serde::de::Error>::custom(
-                "operation has no rule read decoder",
-            )),
-        }
-    }
     pub fn execute(self, inputs: ReadInputs) -> Result<ReadResponse, ProtocolError> {
         let versions = inputs.versions();
         match self {

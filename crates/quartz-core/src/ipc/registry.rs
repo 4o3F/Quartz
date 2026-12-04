@@ -106,7 +106,7 @@ impl RegistryHandle {
     #[cfg(any(test, feature = "test-support"))]
     pub fn start(
         status: watch::Receiver<PublishedStatus>,
-        versions: crate::query::versions::VersionPort,
+        versions: crate::persistence::version_dispatch::VersionPort,
         ui: UiPort,
         browser_streams: BrowserStreamsHandle,
         browser: BrowserCapturePort,
@@ -115,7 +115,7 @@ impl RegistryHandle {
     }
     pub(crate) fn start_with_selfreg(
         status: watch::Receiver<PublishedStatus>,
-        versions: crate::query::versions::VersionPort,
+        versions: crate::persistence::version_dispatch::VersionPort,
         ui: UiPort,
         browser_streams: BrowserStreamsHandle,
         browser: BrowserCapturePort,
@@ -338,7 +338,7 @@ struct ConnectionRegistry {
     ui: UiPort,
     receiver: mpsc::Receiver<RegistryMessage>,
     status: watch::Receiver<PublishedStatus>,
-    versions: crate::query::versions::VersionPort,
+    versions: crate::persistence::version_dispatch::VersionPort,
     browser_streams: BrowserStreamsHandle,
     browser: BrowserCapturePort,
     connections: BTreeMap<ConnectionId, Connection>,
@@ -373,7 +373,10 @@ enum VersionAction {
 }
 struct VersionCompletion {
     action: VersionAction,
-    result: Result<crate::query::versions::PublishedVersions, quartz_protocol::ProtocolError>,
+    result: Result<
+        crate::persistence::version_dispatch::PublishedVersions,
+        quartz_protocol::ProtocolError,
+    >,
 }
 type VersionFlight = std::pin::Pin<Box<dyn std::future::Future<Output = VersionCompletion> + Send>>;
 
@@ -903,7 +906,10 @@ impl ConnectionRegistry {
     fn complete_subscription(
         &mut self,
         pending: PendingSubscription,
-        prepared: Result<crate::query::versions::PublishedVersions, quartz_protocol::ProtocolError>,
+        prepared: Result<
+            crate::persistence::version_dispatch::PublishedVersions,
+            quartz_protocol::ProtocolError,
+        >,
     ) {
         let result = self.install_subscription(&pending, prepared);
         if result.is_err() {
@@ -917,7 +923,10 @@ impl ConnectionRegistry {
     fn install_subscription(
         &mut self,
         pending: &PendingSubscription,
-        prepared: Result<crate::query::versions::PublishedVersions, quartz_protocol::ProtocolError>,
+        prepared: Result<
+            crate::persistence::version_dispatch::PublishedVersions,
+            quartz_protocol::ProtocolError,
+        >,
     ) -> Result<(), QueueFrameError> {
         let connection = self
             .connections
@@ -1019,8 +1028,11 @@ mod tests {
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")
                 .snapshots();
-        let channel = crate::query::versions::VersionPublisher::open(&mut fixture.store, snapshots)
-            .expect("versions");
+        let channel = crate::persistence::version_dispatch::VersionPublisher::open(
+            &mut fixture.store,
+            snapshots,
+        )
+        .expect("versions");
         let registry = RegistryHandle::start(
             status.subscribe(),
             channel.port,
@@ -1065,7 +1077,7 @@ mod tests {
     async fn rejected_ui_registration_does_not_emit_disconnection() {
         let status =
             crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("rejected-ui".into()));
-        let database = crate::query::dispatch::test_support::TestDatabase::start();
+        let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
         let disconnected = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = disconnected.clone();
         let registry = RegistryHandle::start(
@@ -1112,9 +1124,11 @@ mod tests {
                 quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                     .expect("rules")
                     .snapshots();
-            let channel =
-                crate::query::versions::VersionPublisher::open(&mut fixture.store, snapshots)
-                    .expect("versions");
+            let channel = crate::persistence::version_dispatch::VersionPublisher::open(
+                &mut fixture.store,
+                snapshots,
+            )
+            .expect("versions");
             let registry = RegistryHandle::start(
                 status.subscribe(),
                 channel.port,
@@ -1174,9 +1188,11 @@ mod tests {
                 quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                     .expect("rules")
                     .snapshots();
-            let mut channel =
-                crate::query::versions::VersionPublisher::open(&mut fixture.store, snapshots)
-                    .expect("versions");
+            let mut channel = crate::persistence::version_dispatch::VersionPublisher::open(
+                &mut fixture.store,
+                snapshots,
+            )
+            .expect("versions");
             let writer = super::super::outbox::OutboxTask::spawn(tokio::io::sink());
             let date = "2026-11-20".parse().expect("date");
             let day = quartz_protocol::query::DayChanged {
@@ -1239,7 +1255,7 @@ mod tests {
     async fn subscribing_to_trays_today_survives_the_tray_advancing_to_tomorrow() {
         let status =
             crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("tray-rollover".into()));
-        let database = crate::query::dispatch::test_support::TestDatabase::start();
+        let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
         let today: quartz_protocol::topic::LocalDate = "2025-01-02".parse().expect("today");
         let tomorrow = today.tomorrow().expect("tomorrow");
         database
@@ -1301,7 +1317,7 @@ mod tests {
         runtime.block_on(async {
             let publisher =
                 crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("registry".into()));
-            let database = crate::query::dispatch::test_support::TestDatabase::start();
+            let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
             let versions = database.versions.clone();
             let registry = RegistryHandle::start(
                 publisher.subscribe(),
@@ -1334,9 +1350,11 @@ mod tests {
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")
                 .snapshots();
-        let mut channel =
-            crate::query::versions::VersionPublisher::open(&mut fixture.store, snapshots)
-                .expect("versions");
+        let mut channel = crate::persistence::version_dispatch::VersionPublisher::open(
+            &mut fixture.store,
+            snapshots,
+        )
+        .expect("versions");
         let updates = channel.port.updates.clone();
         let registry = RegistryHandle::start(
             status.subscribe(),
@@ -1393,9 +1411,11 @@ mod tests {
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")
                 .snapshots();
-        let mut channel =
-            crate::query::versions::VersionPublisher::open(&mut fixture.store, snapshots)
-                .expect("versions");
+        let mut channel = crate::persistence::version_dispatch::VersionPublisher::open(
+            &mut fixture.store,
+            snapshots,
+        )
+        .expect("versions");
         let registry = RegistryHandle::start(
             status.subscribe(),
             channel.port,
@@ -1461,8 +1481,10 @@ mod tests {
     struct SelfContainedVersions;
     impl SelfContainedVersions {
         async fn next(
-            requests: &crossbeam_channel::Receiver<crate::query::versions::VersionCommand>,
-        ) -> crate::query::versions::VersionCommand {
+            requests: &crossbeam_channel::Receiver<
+                crate::persistence::version_dispatch::VersionCommand,
+            >,
+        ) -> crate::persistence::version_dispatch::VersionCommand {
             tokio::time::timeout(RECONCILE_RETRY + TEST_BARRIER_TIMEOUT, async {
                 loop {
                     match requests.try_recv() {

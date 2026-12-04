@@ -361,7 +361,7 @@ impl CoreRuntime {
     pub fn selfreg(&self) -> super::SelfregPort {
         self.workers().selfreg.clone()
     }
-    pub fn versions(&self) -> crate::query::versions::VersionPort {
+    pub fn versions(&self) -> crate::persistence::version_dispatch::VersionPort {
         self.workers().versions.clone()
     }
     pub fn sender(&self) -> CaptureSender {

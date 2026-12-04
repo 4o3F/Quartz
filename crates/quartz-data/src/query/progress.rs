@@ -116,7 +116,8 @@ impl ProgressSink {
     }
 
     /// Starts the runtime clock when the database thread begins executing the job.
-    pub(crate) fn mark_started(&mut self) {
+    /// Starts execution timing after the request leaves the queue.
+    pub fn mark_started(&mut self) {
         if let Some(active) = &mut self.active {
             active.clock.reset();
         }

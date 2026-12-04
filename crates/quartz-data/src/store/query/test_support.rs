@@ -244,7 +244,7 @@ impl QueryFixture {
             }
         }
     }
-    pub(crate) fn append_fact(&mut self) {
+    pub fn append_fact(&mut self) {
         self.count += 1;
         let id = self.count;
         self.store
@@ -277,8 +277,7 @@ impl QueryFixture {
             version,
         );
     }
-    #[cfg(test)]
-    pub(crate) fn bump_metadata(&mut self) {
+    pub fn bump_metadata(&mut self) {
         let mut settings = crate::store::settings::Settings::new(&mut self.store.writer);
         let value = settings.metadata_version().expect("metadata query") + 1;
         settings

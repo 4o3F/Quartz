@@ -1,6 +1,6 @@
 //! The database thread publishes digests for the dates registered by I/O.
-use super::VersionState;
 use crate::query::RunQueryError;
+use crate::query::versions::VersionState;
 use crate::store::Store;
 use crossbeam_channel::{Receiver, Sender};
 use quartz_domain::rules::registry::SnapshotCell;
@@ -336,12 +336,12 @@ mod tests {
         assert!(port.updates.has_changed().expect("watch"));
         let after = port.updates.borrow();
         assert_ne!(
-            first.days[&affected].versions,
-            after.days[&affected].versions
+            first.days.get(&affected).expect("subscribed day").versions,
+            after.days.get(&affected).expect("subscribed day").versions
         );
         assert_eq!(
-            first.days[&unrelated].versions,
-            after.days[&unrelated].versions
+            first.days.get(&unrelated).expect("subscribed day").versions,
+            after.days.get(&unrelated).expect("subscribed day").versions
         );
         assert_eq!(publisher.state.settings.metadata_version, metadata);
     }
@@ -363,7 +363,10 @@ mod tests {
             .publish_days(&mut fixture.store, |_, _| Err(RunQueryError::InvalidRange))
             .expect("failed projection retains retry");
         let fresh = set_days(&mut publisher, &mut fixture.store, BTreeSet::from([date]));
-        assert_ne!(fresh.days[&date].versions, first.days[&date].versions);
+        assert_ne!(
+            fresh.days.get(&date).expect("subscribed day").versions,
+            first.days.get(&date).expect("subscribed day").versions
+        );
         port.updates.borrow_and_update();
         let projected = std::cell::Cell::new(0);
         publisher
@@ -423,15 +426,24 @@ mod tests {
             jiff::tz::TimeZone::get("America/Los_Angeles").expect("zone"),
         ] {
             publisher.state.time_zone = zone.clone();
-            let calendar = crate::query::details::EntityCalendar::in_zone(
-                date,
-                publisher.state.settings.day_start_offset,
+            let mut first_date = date;
+            for _ in 1..quartz_protocol::query::ENTITY_DETAIL_DAYS {
+                first_date = first_date.yesterday().expect("prior date");
+            }
+            let offset = publisher.state.settings.day_start_offset;
+            let mut range =
+                crate::query::calendar::DayCalendar::range_in_zone(date, offset, zone.clone())
+                    .expect("ending day");
+            range.start = crate::query::calendar::DayCalendar::range_in_zone(
+                first_date,
+                offset,
                 zone.clone(),
             )
-            .expect("calendar");
+            .expect("starting day")
+            .start;
             assert_eq!(
                 publisher.state.day(date).expect("day").versions,
-                publisher.state.digest(calendar.range).expect("digest")
+                publisher.state.digest(range).expect("digest")
             );
             let (reply, received) = oneshot::channel();
             publisher.receive_days(
@@ -448,122 +460,10 @@ mod tests {
                 .expect("reply")
                 .expect("subscription");
             assert_eq!(
-                subscribed.days[&date].versions,
-                publisher.state.digest(calendar.range).expect("digest")
+                subscribed.days.get(&date).expect("subscribed day").versions,
+                publisher.state.digest(range).expect("digest")
             );
             assert_eq!(publisher.state.time_zone, zone);
-        }
-    }
-    #[test]
-    fn bounded_digest_matches_full_scan_and_visits_only_intersecting_entries() {
-        let mut fixture = QueryFixture::new(0);
-        let snapshots = RuleRegistry::from_state(Default::default())
-            .expect("rules")
-            .snapshots();
-        let VersionChannel { mut publisher, .. } =
-            VersionPublisher::open(&mut fixture.store, snapshots).expect("publisher");
-        const HISTORY_DAYS: i64 = 10_000;
-        for source in VersionSource::all() {
-            for day in 0..HISTORY_DAYS {
-                publisher.state.days.insert(
-                    VersionKey {
-                        source,
-                        day: UtcDay(day),
-                    },
-                    day,
-                );
-            }
-        }
-        let sources: Vec<_> = VersionSource::all().collect();
-        assert!(
-            sources.windows(2).all(|pair| pair[0] < pair[1]),
-            "source order must match BTreeMap order"
-        );
-        for source in [VersionSource(1), VersionSource(3), VersionSource(5)] {
-            publisher.state.days.insert(
-                VersionKey {
-                    source,
-                    day: UtcDay(-1),
-                },
-                7,
-            );
-        }
-        publisher.state.days.insert(
-            VersionKey {
-                source: VersionSource(1),
-                day: UtcDay(-3),
-            },
-            8,
-        );
-        publisher.state.days.remove(&VersionKey {
-            source: VersionSource(2),
-            day: UtcDay(1),
-        });
-        publisher.state.days.remove(&VersionKey {
-            source: VersionSource(4),
-            day: UtcDay(2),
-        });
-        struct Case {
-            start: i64,
-            end: i64,
-            entries: usize,
-        }
-        let day_ms = quartz_domain::capture::limits::UTC_DAY_MS;
-        for case in [
-            Case {
-                start: 0,
-                end: day_ms,
-                entries: 5,
-            },
-            Case {
-                start: -3 * day_ms + 1,
-                end: 0,
-                entries: 4,
-            },
-            Case {
-                start: -2 * day_ms,
-                end: 3 * day_ms,
-                entries: 16,
-            },
-            Case {
-                start: day_ms + 1,
-                end: 2 * day_ms,
-                entries: 4,
-            },
-            Case {
-                start: -4 * day_ms,
-                end: -3 * day_ms,
-                entries: 0,
-            },
-            Case {
-                start: HISTORY_DAYS * day_ms,
-                end: (HISTORY_DAYS + 1) * day_ms,
-                entries: 0,
-            },
-        ] {
-            let range = crate::query::input::QueryRange {
-                start: case.start,
-                end: case.end,
-            };
-            let full = publisher
-                .state
-                .digest_entries(
-                    range,
-                    &publisher.state.time_zone,
-                    publisher.state.days.iter(),
-                )
-                .expect("reference digest");
-            let bounded = publisher
-                .state
-                .digest_entries(
-                    range,
-                    &publisher.state.time_zone,
-                    publisher.state.entries(range),
-                )
-                .expect("bounded digest");
-            assert_eq!(bounded.versions, full.versions, "range {range:?}");
-            assert_eq!(bounded.visited_entries, case.entries, "range {range:?}");
-            assert_eq!(full.visited_entries, publisher.state.days.len());
         }
     }
     #[test]
@@ -594,16 +494,25 @@ mod tests {
             Some(crate::query::calendar::DayStartOffset::try_from(240).expect("offset"))
         );
         assert_eq!(
-            port.updates.borrow().days[&date],
-            first.days[&date],
+            port.updates
+                .borrow()
+                .days
+                .get(&date)
+                .expect("subscribed day"),
+            first.days.get(&date).expect("subscribed day"),
             "keep the previous subscription snapshot"
         );
         publisher
             .publish(&mut fixture.store)
             .expect("retry without another input change");
         assert_ne!(
-            port.updates.borrow().days[&date].versions,
-            first.days[&date].versions
+            port.updates
+                .borrow()
+                .days
+                .get(&date)
+                .expect("subscribed day")
+                .versions,
+            first.days.get(&date).expect("subscribed day").versions
         );
     }
 
@@ -658,13 +567,30 @@ mod tests {
         publisher
             .publish(&mut fixture.store)
             .expect("publish versions");
-        let fact = port.updates.borrow().days[&date].clone();
-        assert_ne!(first.days[&date].versions, fact.versions);
+        let fact = port
+            .updates
+            .borrow()
+            .days
+            .get(&date)
+            .expect("subscribed day")
+            .clone();
+        assert_ne!(
+            first.days.get(&date).expect("subscribed day").versions,
+            fact.versions
+        );
         fixture.bump_metadata();
         publisher
             .publish(&mut fixture.store)
             .expect("publish versions");
-        assert_ne!(fact.versions, port.updates.borrow().days[&date].versions);
+        assert_ne!(
+            fact.versions,
+            port.updates
+                .borrow()
+                .days
+                .get(&date)
+                .expect("subscribed day")
+                .versions
+        );
         set_days(&mut publisher, &mut fixture.store, BTreeSet::new());
         assert!(port.updates.borrow().days.is_empty());
         fixture.bump_fact_version();
@@ -724,12 +650,26 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![today]
         );
-        let before = port.updates.borrow().days[&today].clone();
+        let before = port
+            .updates
+            .borrow()
+            .days
+            .get(&today)
+            .expect("subscribed day")
+            .clone();
         fixture.bump_fact_version();
         publisher
             .publish(&mut fixture.store)
             .expect("publish versions");
-        assert_ne!(port.updates.borrow().days[&today].versions, before.versions);
+        assert_ne!(
+            port.updates
+                .borrow()
+                .days
+                .get(&today)
+                .expect("subscribed day")
+                .versions,
+            before.versions
+        );
     }
     #[test]
     fn classification_install_and_upgrade_invalidate_subscribed_days() {
@@ -777,14 +717,34 @@ mod tests {
             .publish(&mut fixture.store)
             .expect("publish versions");
         assert_ne!(
-            first.days[&date].versions,
-            port.updates.borrow().days[&date].versions
+            first.days.get(&date).expect("subscribed day").versions,
+            port.updates
+                .borrow()
+                .days
+                .get(&date)
+                .expect("subscribed day")
+                .versions
         );
-        let upgraded = port.updates.borrow().days[&date].versions.clone();
+        let upgraded = port
+            .updates
+            .borrow()
+            .days
+            .get(&date)
+            .expect("subscribed day")
+            .versions
+            .clone();
         publisher
             .publish(&mut fixture.store)
             .expect("publish versions");
-        assert_eq!(upgraded, port.updates.borrow().days[&date].versions);
+        assert_eq!(
+            upgraded,
+            port.updates
+                .borrow()
+                .days
+                .get(&date)
+                .expect("subscribed day")
+                .versions
+        );
     }
 
     #[test]
@@ -826,7 +786,10 @@ mod tests {
         assert!(port.updates.has_changed().expect("watch open"));
         let updated = port.updates.borrow_and_update().clone();
         assert_eq!(updated.time_zone, tokyo);
-        assert_ne!(updated.days[&date].versions, initial.days[&date].versions);
+        assert_ne!(
+            updated.days.get(&date).expect("subscribed day").versions,
+            initial.days.get(&date).expect("subscribed day").versions
+        );
         port.refresh();
         let repeat = publisher.requests.try_recv().expect("repeat refresh");
         publisher
@@ -876,8 +839,13 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
             .publish(&mut fixture.store)
             .expect("publish extraction change");
         assert_ne!(
-            before.days[&date].versions,
-            port.updates.borrow().days[&date].versions
+            before.days.get(&date).expect("subscribed day").versions,
+            port.updates
+                .borrow()
+                .days
+                .get(&date)
+                .expect("subscribed day")
+                .versions
         );
     }
 
@@ -918,12 +886,23 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
             .expect("publish fact");
         let after_fact = port.updates.borrow().days.clone();
         assert_ne!(
-            after_fact[&affected].versions,
-            initial.days[&affected].versions
+            after_fact.get(&affected).expect("subscribed day").versions,
+            initial
+                .days
+                .get(&affected)
+                .expect("subscribed day")
+                .versions
         );
         assert_eq!(
-            after_fact[&unaffected].versions,
-            initial.days[&unaffected].versions
+            after_fact
+                .get(&unaffected)
+                .expect("subscribed day")
+                .versions,
+            initial
+                .days
+                .get(&unaffected)
+                .expect("subscribed day")
+                .versions
         );
         let midnight = "2025-01-03T00:00:00Z"
             .parse::<jiff::Timestamp>()
@@ -964,14 +943,23 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
             .expect("publish annotation");
         let after_ann = port.updates.borrow().days.clone();
         assert_ne!(
-            after_ann[&affected].versions,
-            after_fact[&affected].versions
+            after_ann.get(&affected).expect("subscribed day").versions,
+            after_fact.get(&affected).expect("subscribed day").versions
         );
-        assert_ne!(after_ann[&next].versions, after_fact[&next].versions);
-        assert_eq!(after_ann[&prior].versions, after_fact[&prior].versions);
+        assert_ne!(
+            after_ann.get(&next).expect("subscribed day").versions,
+            after_fact.get(&next).expect("subscribed day").versions
+        );
         assert_eq!(
-            after_ann[&unaffected].versions,
-            after_fact[&unaffected].versions
+            after_ann.get(&prior).expect("subscribed day").versions,
+            after_fact.get(&prior).expect("subscribed day").versions
+        );
+        assert_eq!(
+            after_ann.get(&unaffected).expect("subscribed day").versions,
+            after_fact
+                .get(&unaffected)
+                .expect("subscribed day")
+                .versions
         );
     }
 }

@@ -604,7 +604,7 @@ mod writes {
                 locale: None,
             };
             if read_only {
-                let channel = crate::query::dispatch::QueryChannel::new();
+                let channel = crate::persistence::query_dispatch::QueryChannel::new();
                 let queries = crate::persistence::settings::query_port(
                     channel.port,
                     system,

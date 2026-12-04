@@ -37,7 +37,7 @@ impl ClockReader for TestClock {
     }
 }
 pub(in crate::core::app) struct Fixture {
-    _versions: crate::query::versions::VersionPort,
+    _versions: crate::persistence::version_dispatch::VersionPort,
     pub(in crate::core::app) database: DatabaseLoop,
     _directory: tempfile::TempDir,
     pub(in crate::core::app) _commands: crate::core::app::MainReceiver,
@@ -100,7 +100,7 @@ impl Fixture {
         let result = match action {
             Action::Read { id, request } => {
                 assert_eq!(id, RequestId(2));
-                let channel = crate::query::dispatch::QueryChannel::new();
+                let channel = crate::persistence::query_dispatch::QueryChannel::new();
                 let mut reply = channel
                     .port
                     .submit_read(request)
@@ -287,11 +287,14 @@ impl Fixture {
         store.seed_categories().expect("builtin categories");
         let registry = RegistryShell::open(&mut store, UtcInstant::try_from(0).expect("UTC"))
             .expect("registry");
-        let crate::query::versions::VersionChannel {
+        let crate::persistence::version_dispatch::VersionChannel {
             publisher: versions,
             port,
-        } = crate::query::versions::VersionPublisher::open(&mut store, registry.snapshots())
-            .expect("versions");
+        } = crate::persistence::version_dispatch::VersionPublisher::open(
+            &mut store,
+            registry.snapshots(),
+        )
+        .expect("versions");
         Self {
             _versions: port,
             database: DatabaseLoop {

@@ -33,20 +33,6 @@ pub enum ReadResponse {
     RuleValidation(wire::rules::RulesTextValidateResponse),
 }
 impl ReadRequest {
-    pub fn decode(op: wire::Op, body: serde_json::Value) -> Result<Self, serde_json::Error> {
-        match op {
-            wire::Op::SettingsGet => {
-                serde_json::from_value::<wire::settings::SettingsGetRequest>(body)
-                    .map(|_| Self::SettingsGet)
-            }
-            wire::Op::CategoriesList => serde_json::from_value(body).map(Self::Categories),
-            wire::Op::RulesTextValidate => serde_json::from_value(body).map(Self::RuleValidation),
-            wire::Op::DataInfo => {
-                serde_json::from_value::<wire::data::DataInfoRequest>(body).map(|_| Self::DataInfo)
-            }
-            _ => unreachable!("read decoding follows operation dispatch"),
-        }
-    }
     pub fn execute(
         self,
         store: &mut Store,

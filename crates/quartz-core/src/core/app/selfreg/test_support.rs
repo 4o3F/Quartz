@@ -102,12 +102,12 @@ impl SelfregPortBuilder {
     pub fn build(mut self) -> SelfregPort {
         let (sender, receiver) =
             crossbeam_channel::bounded::<SelfregRequest>(SELFREG_REQUEST_CAPACITY);
-        let queries = crate::query::dispatch::QueryChannel::new();
+        let queries = crate::persistence::query_dispatch::QueryChannel::new();
         std::thread::spawn(move || {
             loop {
                 let request = crossbeam_channel::select! {
                     recv(queries.receiver) -> command => match command {
-                        Ok(crate::query::dispatch::QueryCommand::Selfreg { request, reply }) => {
+                        Ok(crate::persistence::query_dispatch::QueryCommand::Selfreg { request, reply }) => {
                             let _ = reply.send((self.read)(request));
                             continue;
                         }

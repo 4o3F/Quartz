@@ -85,7 +85,7 @@ impl Fixture {
         self.body("rule_sets.edit", "user.preview", text)
     }
     fn run(&mut self, body: Value) -> Result<wire::rules::RulesPreviewResponse, RunQueryError> {
-        let request = PreviewRequest::decode(body)?;
+        let request = preview_request(body)?;
         let mut reader = self.facts.store.take_query_reader();
         let mut job = match PreviewJob::start(&mut reader, request, &self.registry) {
             Ok(job) => job,
@@ -170,7 +170,7 @@ fn production_and_draft_totals_equal_query_day() {
     );
     let text = Fixture::text("classification", Fixture::classification());
     let body = fixture.edit_body(&text);
-    let draft = PreviewRequest::decode(body.clone())
+    let draft = preview_request(body.clone())
         .expect("decode")
         .mutation
         .draft(&fixture.registry)
@@ -282,7 +282,7 @@ fn website_rule_addition_shares_boundaries_with_a_domainless_before_snapshot() {
     let mut fixture = Fixture::with_websites();
     let body = fixture.edit_body(&Fixture::text("classification", Fixture::website()));
     let before = fixture.registry.snapshots().load();
-    let after = PreviewRequest::decode(body.clone())
+    let after = preview_request(body.clone())
         .expect("request")
         .mutation
         .draft(&fixture.registry)
@@ -362,7 +362,7 @@ fn website_rule_disable_and_delete_read_the_before_only_domain_dependency() {
             "start_date": FIXTURE_DATE,
             "end_date": "2025-01-03",
         });
-        let after = PreviewRequest::decode(body.clone())
+        let after = preview_request(body.clone())
             .expect("request")
             .mutation
             .draft(&fixture.registry)
@@ -621,7 +621,7 @@ fn protocol_rule_previews_are_rejected_before_taking_the_reader() {
         )
         .expect("valid protocol rules");
         for operation in ["rule_sets.edit", "rules_text.import"] {
-            let request = PreviewRequest::decode(fixture.body(operation, "user.preview", &text))
+            let request = preview_request(fixture.body(operation, "user.preview", &text))
                 .expect("preview request");
             let mut reader = fixture.facts.store.take_query_reader();
             let error = PreviewJob::start(&mut reader, request, &fixture.registry)
@@ -670,4 +670,10 @@ fn oversized_or_capped_samples_truncate_and_set_flag_without_error() {
     }))
     .expect("response fits within frame limit");
     assert!(encoded.len() <= wire::MAX_FRAME_LEN);
+}
+
+fn preview_request(body: Value) -> Result<PreviewRequest, ProtocolError> {
+    let request: wire::rules::RulesPreviewRequest =
+        serde_json::from_value(body).map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+    request.try_into()
 }

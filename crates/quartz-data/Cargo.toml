@@ -13,17 +13,15 @@ test-support = ["dep:tempfile", "quartz-domain/test-support"]
 
 [dependencies]
 tempfile = { workspace = true, optional = true }
-crossbeam-channel.workspace = true
 sha2.workspace = true
 num-traits.workspace = true
-tokio.workspace = true
 num_enum.workspace = true
 strum.workspace = true
 diesel.workspace = true
 diesel_migrations.workspace = true
 libsqlite3-sys.workspace = true
 jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
-quartz-protocol = { workspace = true, features = ["codec"] }
+quartz-protocol.workspace = true
 quartz-domain.workspace = true
 serde_json.workspace = true
 serde.workspace = true

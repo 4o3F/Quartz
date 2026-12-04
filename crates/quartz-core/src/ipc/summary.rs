@@ -1,11 +1,9 @@
 //! Tray refresh task on the transport's existing I/O runtime.
 
+use crate::persistence::{query_dispatch::QueryPort, version_dispatch::VersionPort};
 use crate::{
     core::app::ports::summary::SummaryTask,
-    query::{
-        QueryRequest, QueryResponse, calendar::DayCalendar, dispatch::QueryPort,
-        versions::VersionPort,
-    },
+    query::{QueryRequest, QueryResponse, calendar::DayCalendar},
     tray_summary::TraySummary,
 };
 use quartz_protocol::{
@@ -154,7 +152,7 @@ struct ComputedSummary {
 mod tests {
     use super::*;
     use crate::{
-        query::dispatch::{QueryChannel, test_support::TestDatabase},
+        persistence::query_dispatch::{QueryChannel, test_support::TestDatabase},
         store::query::test_support::QueryFixture,
     };
 
@@ -193,7 +191,7 @@ mod tests {
                 result = &mut compute => break result.expect("summary"),
                 _ = tokio::task::yield_now() => {
                     while let Ok(command) = channel.receiver.try_recv() {
-                        let crate::query::dispatch::QueryCommand::Query { request, reply, .. } = command else { panic!("summary submits a fact query") };
+                        let crate::persistence::query_dispatch::QueryCommand::Query { request, reply, .. } = command else { panic!("summary submits a fact query") };
                         let response = fixture.run(request).map_err(|error| ProtocolError::new(error.kind()));
                         reply.send(response).expect("query receiver");
                     }
@@ -267,7 +265,7 @@ mod tests {
             "main-side calls must not wait for the query or writer"
         );
         assert!(
-            matches!(slow_query, crate::query::dispatch::QueryCommand::Query { reply, .. } if !reply.is_closed())
+            matches!(slow_query, crate::persistence::query_dispatch::QueryCommand::Query { reply, .. } if !reply.is_closed())
         );
         task.abort();
         assert!(
@@ -311,7 +309,7 @@ mod tests {
 
     struct SummaryHarness {
         fixture: QueryFixture,
-        publisher: crate::query::versions::VersionPublisher,
+        publisher: crate::persistence::version_dispatch::VersionPublisher,
         queries: QueryChannel,
         snapshots: quartz_domain::rules::registry::SnapshotCell,
         queried: Option<quartz_protocol::topic::LocalDate>,
@@ -326,8 +324,11 @@ mod tests {
                             .expect("service version command");
                     }
                     while let Ok(command) = self.queries.receiver.try_recv() {
-                        let crate::query::dispatch::QueryCommand::Query { request, reply, .. } =
-                            command
+                        let crate::persistence::query_dispatch::QueryCommand::Query {
+                            request,
+                            reply,
+                            ..
+                        } = command
                         else {
                             panic!("summary submits fact queries")
                         };
@@ -353,7 +354,7 @@ mod tests {
     #[tokio::test]
     async fn tray_summary_refreshes_on_global_rule_change() {
         use crate::{
-            query::versions::{VersionChannel, VersionPublisher},
+            persistence::version_dispatch::{VersionChannel, VersionPublisher},
             rules::registry::RegistryShell,
         };
         use quartz_domain::{capture::UtcInstant, rules::registry::RegistryCommand};
@@ -419,7 +420,7 @@ mod tests {
 
     #[tokio::test]
     async fn tray_summary_follows_day_offset_and_timezone_updates() {
-        use crate::query::versions::{VersionChannel, VersionPublisher};
+        use crate::persistence::version_dispatch::{VersionChannel, VersionPublisher};
         use quartz_domain::rules::registry::RuleRegistry;
         use std::sync::atomic::{AtomicUsize, Ordering};
 

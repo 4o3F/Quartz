@@ -21,7 +21,7 @@ pub(crate) use quartz_core::{
 };
 #[cfg(test)]
 pub(crate) use quartz_data::rules;
-pub(crate) use quartz_data::{data_directory, query, store};
+pub(crate) use quartz_data::{data_directory, store};
 
 use std::{path::PathBuf, process::ExitCode};
 

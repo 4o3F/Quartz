@@ -104,7 +104,8 @@ impl VersionState {
     pub fn day(&self, date: LocalDate) -> Result<DayChanged, RunQueryError> {
         self.day_in_zone(date, &self.time_zone)
     }
-    fn day_in_zone(
+    /// Computes a logical day digest using one captured time zone.
+    pub fn day_in_zone(
         &self,
         date: LocalDate,
         zone: &jiff::tz::TimeZone,
@@ -116,13 +117,6 @@ impl VersionState {
         })
     }
 }
-
-#[cfg(any(windows, test, feature = "test-support"))]
-mod publisher;
-#[cfg(any(windows, test, feature = "test-support"))]
-pub use publisher::{
-    PublishedVersions, VersionChannel, VersionCommand, VersionPort, VersionPublisher,
-};
 
 #[cfg(test)]
 mod tests {
@@ -253,6 +247,108 @@ mod tests {
                 changed.digest(range).expect("digest"),
                 "every intersecting source invalidates references"
             );
+        }
+    }
+    #[test]
+    fn bounded_digest_matches_full_scan_and_visits_only_intersecting_entries() {
+        let mut fixture = crate::store::query::test_support::QueryFixture::new(0);
+        let mut state = VersionState::from_stored(
+            fixture.store.version_state().expect("versions"),
+            fixture.rules().hashes().clone(),
+        )
+        .expect("version state");
+        const HISTORY_DAYS: i64 = 10_000;
+        for source in VersionSource::all() {
+            for day in 0..HISTORY_DAYS {
+                state.days.insert(
+                    VersionKey {
+                        source,
+                        day: UtcDay(day),
+                    },
+                    day,
+                );
+            }
+        }
+        let sources: Vec<_> = VersionSource::all().collect();
+        assert!(
+            sources.windows(2).all(|pair| pair.first() < pair.get(1)),
+            "source order must match BTreeMap order"
+        );
+        for source in [VersionSource(1), VersionSource(3), VersionSource(5)] {
+            state.days.insert(
+                VersionKey {
+                    source,
+                    day: UtcDay(-1),
+                },
+                7,
+            );
+        }
+        state.days.insert(
+            VersionKey {
+                source: VersionSource(1),
+                day: UtcDay(-3),
+            },
+            8,
+        );
+        state.days.remove(&VersionKey {
+            source: VersionSource(2),
+            day: UtcDay(1),
+        });
+        state.days.remove(&VersionKey {
+            source: VersionSource(4),
+            day: UtcDay(2),
+        });
+        struct Case {
+            start: i64,
+            end: i64,
+            entries: usize,
+        }
+        let day_ms = quartz_domain::capture::limits::UTC_DAY_MS;
+        for case in [
+            Case {
+                start: 0,
+                end: day_ms,
+                entries: 5,
+            },
+            Case {
+                start: -3 * day_ms + 1,
+                end: 0,
+                entries: 4,
+            },
+            Case {
+                start: -2 * day_ms,
+                end: 3 * day_ms,
+                entries: 16,
+            },
+            Case {
+                start: day_ms + 1,
+                end: 2 * day_ms,
+                entries: 4,
+            },
+            Case {
+                start: -4 * day_ms,
+                end: -3 * day_ms,
+                entries: 0,
+            },
+            Case {
+                start: HISTORY_DAYS * day_ms,
+                end: (HISTORY_DAYS + 1) * day_ms,
+                entries: 0,
+            },
+        ] {
+            let range = crate::query::input::QueryRange {
+                start: case.start,
+                end: case.end,
+            };
+            let full = state
+                .digest_entries(range, &state.time_zone, state.days.iter())
+                .expect("reference digest");
+            let bounded = state
+                .digest_entries(range, &state.time_zone, state.entries(range))
+                .expect("bounded digest");
+            assert_eq!(bounded.versions, full.versions, "range {range:?}");
+            assert_eq!(bounded.visited_entries, case.entries, "range {range:?}");
+            assert_eq!(full.visited_entries, state.days.len());
         }
     }
 }

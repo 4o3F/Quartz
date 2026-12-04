@@ -776,14 +776,15 @@ mod tests {
             store
                 .seed_categories()
                 .expect("builtin categories for query server");
-            let database = crate::query::dispatch::test_support::TestDatabase::with_fixture(
-                crate::store::query::test_support::QueryFixture {
-                    store,
-                    directory,
-                    start: 0,
-                    count: 0,
-                },
-            );
+            let database =
+                crate::persistence::query_dispatch::test_support::TestDatabase::with_fixture(
+                    crate::store::query::test_support::QueryFixture {
+                        store,
+                        directory,
+                        start: 0,
+                        count: 0,
+                    },
+                );
             let status =
                 crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("dump-test".into()));
             let name =

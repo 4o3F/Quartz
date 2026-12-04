@@ -41,10 +41,10 @@ impl std::fmt::Debug for PreviewRequest {
             .finish_non_exhaustive()
     }
 }
-impl PreviewRequest {
-    pub fn decode(body: serde_json::Value) -> Result<Self, ProtocolError> {
-        let request: wire::rules::RulesPreviewRequest =
-            serde_json::from_value(body).map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+impl TryFrom<wire::rules::RulesPreviewRequest> for PreviewRequest {
+    type Error = ProtocolError;
+
+    fn try_from(request: wire::rules::RulesPreviewRequest) -> Result<Self, Self::Error> {
         request
             .validate_dates()
             .map_err(|_| ProtocolError::new(ErrorKind::InvalidRange))?;
@@ -54,7 +54,9 @@ impl PreviewRequest {
             end_date: request.end_date,
         })
     }
+}
 
+impl PreviewRequest {
     fn check_kind(&self, snapshot: &RuleSnapshot) -> Result<(), RunQueryError> {
         let key: domain::RuleSetKey = self
             .mutation
@@ -336,7 +338,8 @@ impl PreviewJob {
         })
     }
     #[cfg(any(windows, test, feature = "test-support"))]
-    pub(crate) fn with_progress(mut self, progress: super::progress::ProgressSink) -> Self {
+    /// Attaches the progress sink supplied by the query dispatcher.
+    pub fn with_progress(mut self, progress: super::progress::ProgressSink) -> Self {
         self.progress = progress;
         self
     }

@@ -52,7 +52,7 @@ fn evaluate(
         .service
         .policy_evaluation(request, &now(at), jiff::tz::TimeZone::UTC)
         .map_err(protocol_error)?;
-    let mut runner = crate::query::runner::QueryRunner::default();
+    let mut runner = crate::persistence::query_runner::QueryRunner::default();
     let (reply, mut received) = tokio::sync::oneshot::channel();
     runner
         .start_policy(
@@ -154,7 +154,7 @@ async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("policy-writes".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(policy_port(data.clone(), clock.clone()), &status, &database),
         ui(),
@@ -251,7 +251,7 @@ async fn extinguish_requires_an_issued_matching_current_unexpired_preview() {
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("policy-tickets".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(policy_port(data.clone(), clock.clone()), &status, &database),
         ui(),
@@ -326,7 +326,7 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("policy-settle".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(policy_port(data.clone(), clock.clone()), &status, &database),
         ui(),
@@ -440,7 +440,7 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
 async fn cli_reads_evaluation_but_cannot_write_any_policy_operation() {
     let data = Arc::new(Mutex::new(Data::new()));
     let status = StatusPublisher::new(wire::InstanceId("policy-cli".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(
             policy_port(data.clone(), Arc::new(AtomicI64::new(1000))),
@@ -487,7 +487,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
     let data = Arc::new(Mutex::new(initial));
     let clock = Arc::new(AtomicI64::new(1000));
     let status = StatusPublisher::new(wire::InstanceId("policy-automatic".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(policy_port(data.clone(), clock.clone()), &status, &database),
         ui(),
@@ -614,7 +614,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
 async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
     let data = Arc::new(Mutex::new(Data::new()));
     let status = StatusPublisher::new(wire::InstanceId("policy-errors".to_owned()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(
             policy_port(data.clone(), Arc::new(AtomicI64::new(1000))),
@@ -710,7 +710,7 @@ fn evaluation_yields_to_writes_rejects_overlap_and_returns_its_reader_on_cancel(
         .policy_evaluation(request.clone(), &now(1000), jiff::tz::TimeZone::UTC)
         .expect("input");
     let version = input.version;
-    let mut runner = crate::query::runner::QueryRunner::default();
+    let mut runner = crate::persistence::query_runner::QueryRunner::default();
     let (reply, mut received) = tokio::sync::oneshot::channel();
     runner
         .start_policy(
@@ -779,7 +779,7 @@ async fn protection_commands_persist_idempotently_and_recover() {
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(86_400_100));
     let status = StatusPublisher::new(wire::InstanceId("policy-protection".into()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(policy_port(data.clone(), clock.clone()), &status, &database),
         ui(),
@@ -872,7 +872,7 @@ async fn group_commands_snapshot_and_replay_preserve_members_and_daily_join() {
     let data = Arc::new(Mutex::new(Data::new()));
     let clock = Arc::new(AtomicI64::new(86_400_100));
     let status = StatusPublisher::new(wire::InstanceId("policy-groups".into()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(policy_port(data.clone(), clock.clone()), &status, &database),
         ui(),

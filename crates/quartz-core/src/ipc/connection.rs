@@ -62,7 +62,7 @@ enum PendingReply<'connection> {
     Read(oneshot::Receiver<Result<crate::query::read::ReadResponse, ProtocolError>>),
     Write(oneshot::Receiver<Result<crate::persistence::dispatch::WriteResponse, ProtocolError>>),
     Query(oneshot::Receiver<Result<crate::query::QueryResponse, ProtocolError>>),
-    Rules(crate::query::dispatch::RuleReadReply),
+    Rules(crate::persistence::query_dispatch::RuleReadReply),
     Subscribe(oneshot::Receiver<Result<(), super::outbox::QueueFrameError>>),
     Unsubscribe(oneshot::Receiver<()>),
 }
@@ -640,7 +640,7 @@ impl Connection {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{ipc::StatusPublisher, query::dispatch::test_support::TestDatabase};
+    use crate::{ipc::StatusPublisher, persistence::query_dispatch::test_support::TestDatabase};
     use futures_util::SinkExt;
     use quartz_protocol::{HelloRole, RequestId, ResponseOutcome};
     use std::sync::Arc;
@@ -928,9 +928,11 @@ pub(crate) mod tests {
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")
                 .snapshots();
-        let mut versions =
-            crate::query::versions::VersionPublisher::open(&mut fixture.store, snapshots)
-                .expect("versions");
+        let mut versions = crate::persistence::version_dispatch::VersionPublisher::open(
+            &mut fixture.store,
+            snapshots,
+        )
+        .expect("versions");
         let mut connection = connection(&database, &status);
         connection.services.versions = versions.port.clone();
         connection.registry = connection.services.start_registry();
@@ -1018,7 +1020,7 @@ pub(crate) mod tests {
     {
         let database = TestDatabase::start();
         let status = StatusPublisher::new(quartz_protocol::InstanceId("pending-disconnect".into()));
-        let queries = crate::query::dispatch::QueryChannel::new();
+        let queries = crate::persistence::query_dispatch::QueryChannel::new();
         let writes = crate::ipc::WriteChannel::new();
         let mut connection = connection(&database, &status);
         connection.services.queries = queries.port;
@@ -1086,7 +1088,8 @@ pub(crate) mod tests {
         tokio::time::timeout(TEST_CLOSE_TIMEOUT, client.close())
             .await
             .expect("disconnect is observed promptly");
-        let crate::query::dispatch::QueryCommand::Query { reply, .. } = pending_query else {
+        let crate::persistence::query_dispatch::QueryCommand::Query { reply, .. } = pending_query
+        else {
             panic!("query command");
         };
         assert!(

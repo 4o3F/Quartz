@@ -170,7 +170,7 @@ fn version(data: &Arc<Mutex<Harness>>) -> u64 {
 async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgment() {
     let data = Arc::new(Mutex::new(Harness::new()));
     let status = StatusPublisher::new(wire::InstanceId("external-e2e".into()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let port = port(data.clone());
     let mut ui_client =
         MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
@@ -283,7 +283,7 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
 async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
     let data = Arc::new(Mutex::new(Harness::new()));
     let status = StatusPublisher::new(wire::InstanceId("sources".into()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let port = port(data.clone());
     let mut ui_client =
         MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
@@ -375,7 +375,7 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
 async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order() {
     let data = Arc::new(Mutex::new(Harness::new()));
     let status = StatusPublisher::new(wire::InstanceId("signal-security".into()));
-    let database = crate::query::dispatch::test_support::TestDatabase::start();
+    let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let port = port(data.clone());
     let mut ui_client =
         MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;

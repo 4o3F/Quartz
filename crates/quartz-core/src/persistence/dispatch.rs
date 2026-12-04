@@ -525,9 +525,9 @@ mod tests {
     }
     #[test]
     fn dispatch_reads_use_query_channel_when_write_queue_is_full() {
-        use crate::query::{
-            dispatch::{QueryChannel, QueryCommand},
-            read::{ReadRequest, ReadResponse},
+        use crate::{
+            persistence::query_dispatch::{QueryChannel, QueryCommand},
+            query::read::ReadResponse,
         };
         let writes = WriteChannel::new();
         let mut pending = Vec::new();
@@ -561,7 +561,7 @@ mod tests {
             },
             crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe").0,
         );
-        let mut runner = crate::query::runner::QueryRunner::default();
+        let mut runner = crate::persistence::query_runner::QueryRunner::default();
         for (op, body) in [
             (quartz_protocol::Op::SettingsGet, serde_json::json!({})),
             (quartz_protocol::Op::CategoriesList, serde_json::json!({})),
@@ -573,7 +573,9 @@ mod tests {
         ] {
             let mut reply = queries
                 .port
-                .submit_read(ReadRequest::decode(op, body).expect("typed read"))
+                .submit_read(
+                    crate::persistence::query_dispatch::decode_read(op, body).expect("typed read"),
+                )
                 .expect("read admitted independently");
             let command = queries.receiver.try_recv().expect("query channel");
             assert!(matches!(command, QueryCommand::Read { .. }));

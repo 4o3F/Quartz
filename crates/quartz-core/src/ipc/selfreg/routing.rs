@@ -41,7 +41,9 @@ impl IpcCall {
             | Op::PolicyHistory
             | Op::PolicyReview
             | Op::PolicyPreviewExtinguish
-            | Op::SignalSourcesList => Self::Read(ReadRequest::decode(op, body)?),
+            | Op::SignalSourcesList => Self::Read(
+                crate::persistence::query_dispatch::decode_selfreg_read(op, body)?,
+            ),
             Op::FocusSaveChain
             | Op::FocusCreate
             | Op::FocusUpdate

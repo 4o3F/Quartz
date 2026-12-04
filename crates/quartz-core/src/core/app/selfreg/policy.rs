@@ -2,10 +2,7 @@ use super::{
     Command, Error, Selfreg, Snapshot,
     calls::{self, policy::WriteRequest},
 };
-use crate::{
-    query::{RunQueryError, runner::QueryRunner},
-    store::Store,
-};
+use crate::{persistence::query_runner::QueryRunner, query::RunQueryError, store::Store};
 use quartz_domain::rules::{self, RuleBody, RuleKind, RuleTarget, registry::RuleSnapshot};
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{

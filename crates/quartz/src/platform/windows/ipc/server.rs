@@ -784,7 +784,7 @@ mod tests {
             .build()
             .expect("production-size blocking pool");
         runtime.block_on(async {
-            let database = crate::query::dispatch::test_support::TestDatabase::start();
+            let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
             let pool = Arc::new(AuthenticationPool::new());
             let mut releases = Vec::new();
             let mut tasks = Vec::new();
@@ -1091,15 +1091,15 @@ mod tests {
 
     struct TestSlot {
         slot: Slot,
-        _queries: crossbeam_channel::Receiver<crate::query::dispatch::QueryCommand>,
-        _database: crate::query::dispatch::test_support::TestDatabase,
+        _queries: crossbeam_channel::Receiver<crate::persistence::query_dispatch::QueryCommand>,
+        _database: crate::persistence::query_dispatch::test_support::TestDatabase,
         _status: StatusPublisher,
     }
     fn slot() -> TestSlot {
         let suffix = windows::core::GUID::new().expect("test pipe suffix");
         let publisher = StatusPublisher::new(quartz_protocol::InstanceId(format!("{suffix:?}")));
-        let channel = crate::query::dispatch::QueryChannel::new();
-        let database = crate::query::dispatch::test_support::TestDatabase::start();
+        let channel = crate::persistence::query_dispatch::QueryChannel::new();
+        let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
         let received = database.versions.clone();
         TestSlot {
             _queries: channel.receiver,

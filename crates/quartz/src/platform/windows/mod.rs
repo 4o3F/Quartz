@@ -202,7 +202,7 @@ pub(crate) struct CoreProcess {
     embedding: bool,
     untriggered_changes: u64,
     summary: Option<crate::core::app::ports::summary::SummaryPort>,
-    versions: Option<crate::query::versions::VersionPort>,
+    versions: Option<crate::persistence::version_dispatch::VersionPort>,
 }
 impl CoreProcess {
     pub(crate) fn new() -> Self {
@@ -1157,21 +1157,24 @@ mod tests {
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")
                 .snapshots();
-        let crate::query::versions::VersionChannel { publisher, port } =
-            crate::query::versions::VersionPublisher::open(&mut fixture.store, snapshots)
-                .expect("versions");
+        let crate::persistence::version_dispatch::VersionChannel { publisher, port } =
+            crate::persistence::version_dispatch::VersionPublisher::open(
+                &mut fixture.store,
+                snapshots,
+            )
+            .expect("versions");
         let status = StatusPublisher::new(quartz_protocol::InstanceId("tz-refresh".into()));
         let mut process = CoreProcess::new();
         process.versions = Some(port);
         process.refresh_logical_day(
             &status,
-            RefreshLogicalDay::SetOffset(crate::query::calendar::DayStartOffset::MIDNIGHT),
+            RefreshLogicalDay::SetOffset(quartz_data::query::calendar::DayStartOffset::MIDNIGHT),
         );
         assert!(publisher.requests.try_recv().is_err());
         process.refresh_logical_day(&status, RefreshLogicalDay::ResetZone);
         assert!(matches!(
             publisher.requests.try_recv().expect("refresh command"),
-            crate::query::versions::VersionCommand::Refresh
+            crate::persistence::version_dispatch::VersionCommand::Refresh
         ));
     }
 }

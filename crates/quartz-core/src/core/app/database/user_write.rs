@@ -55,10 +55,12 @@ pub(super) struct UserWriteExecutor<'database> {
 impl UserWriteExecutor<'_> {
     pub(super) fn version_command(
         &mut self,
-        command: crate::query::versions::VersionCommand,
+        command: crate::persistence::version_dispatch::VersionCommand,
     ) -> Result<(), RunDatabaseLoopError> {
-        if matches!(command, crate::query::versions::VersionCommand::Refresh)
-            && self.database.store.has_committed_metadata()
+        if matches!(
+            command,
+            crate::persistence::version_dispatch::VersionCommand::Refresh
+        ) && self.database.store.has_committed_metadata()
         {
             self.database
                 .registry
