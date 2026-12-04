@@ -222,17 +222,17 @@ impl SelfregRuntime {
                 let result = self.prepare_external(&call.request, database);
                 match result {
                     Ok(ExternalAdmission::Execute(command)) => {
-                        admission.external_call = Some(call);
+                        *admission = AdmissionContext::External(call);
                         self.execute_selfreg(SelfregAction::Execute(command), database, admission)
                     }
                     Ok(ExternalAdmission::Reply(body)) => {
                         let _ = call.reply.send(Ok(*body));
-                        admission.replied = true;
+                        *admission = AdmissionContext::Replied;
                         Ok((SelfregResponse::Handled, None))
                     }
                     Err(error) => {
                         let _ = call.reply.send(Err(error));
-                        admission.replied = true;
+                        *admission = AdmissionContext::Replied;
                         Ok((SelfregResponse::Handled, None))
                     }
                 }
@@ -240,7 +240,7 @@ impl SelfregRuntime {
             SelfregAction::Focus(call) => {
                 match app::selfreg::Selfreg::wire_request(call.request.clone()) {
                     Ok(command) => {
-                        admission.focus = Some(call);
+                        *admission = AdmissionContext::Focus(call);
                         self.execute_selfreg(
                             SelfregAction::Execute(Box::new(command)),
                             database,
@@ -249,7 +249,7 @@ impl SelfregRuntime {
                     }
                     Err(error) => {
                         let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
-                        admission.replied = true;
+                        *admission = AdmissionContext::Replied;
                         Ok((SelfregResponse::Handled, None))
                     }
                 }
@@ -257,7 +257,7 @@ impl SelfregRuntime {
             SelfregAction::Policy(call) => {
                 match app::selfreg::Selfreg::policy_request(call.request.clone()) {
                     Ok(command) => {
-                        admission.policy = Some(call);
+                        *admission = AdmissionContext::Policy(call);
                         self.execute_selfreg(
                             SelfregAction::Execute(Box::new(command)),
                             database,
@@ -266,7 +266,7 @@ impl SelfregRuntime {
                     }
                     Err(error) => {
                         let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
-                        admission.replied = true;
+                        *admission = AdmissionContext::Replied;
                         Ok((SelfregResponse::Handled, None))
                     }
                 }

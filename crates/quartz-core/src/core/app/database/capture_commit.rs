@@ -1,8 +1,7 @@
-use super::selfreg_runtime::SelfregRuntime;
 use crate::{
     core::{
         app::{
-            DatabaseCommand, Feedback, MainCommand,
+            DatabaseCommand, Feedback,
             database::{
                 context::DatabaseContext,
                 error::{RunDatabaseLoopError, ShutdownDatabaseError},
@@ -70,36 +69,10 @@ impl CaptureCommitCoordinator {
             })
     }
 
-    pub(super) fn publish(
-        selfreg: &mut SelfregRuntime,
-        database: &mut DatabaseContext<'_>,
-        result: PersistenceResult,
-    ) -> Result<(), RunDatabaseLoopError> {
-        let advanced = selfreg.on_capture_committed(&result.feedback);
-        Self::trace_commit_latency(database.clock.as_ref(), &result);
-        database.publish_versions(selfreg)?;
-        if let Some(error) = result.failure() {
-            tracing::error!(%error, "capture write failed");
-        }
-        database
-            .main
-            .send(MainCommand::Persistence(result.state()))?;
-        if !result.feedback.is_empty() {
-            database
-                .feedback
-                .send(Feedback::Events(result.feedback))
-                .map_err(|_| RunDatabaseLoopError::Feedback)?;
-        }
-        if advanced {
-            selfreg.release_monitors(database)?;
-        }
-        Ok(())
-    }
-    pub(super) fn flush_and_publish(
-        selfreg: &mut SelfregRuntime,
+    pub(super) fn flush(
         database: &mut DatabaseContext<'_>,
         now: Timestamp,
-    ) -> Result<(), RunDatabaseLoopError> {
+    ) -> Result<PersistenceResult, RunDatabaseLoopError> {
         let checkpoints = Self::checkpoint_collection();
         let result = database
             .persistence
@@ -107,7 +80,7 @@ impl CaptureCommitCoordinator {
             .map_err(|source| RunDatabaseLoopError::Clock { source })?;
         Self::ensure_progress(&result)
             .map_err(|source| RunDatabaseLoopError::Stalled { source })?;
-        Self::publish(selfreg, database, result)
+        Ok(result)
     }
     pub(in crate::core::app) fn ensure_progress(
         result: &PersistenceResult,

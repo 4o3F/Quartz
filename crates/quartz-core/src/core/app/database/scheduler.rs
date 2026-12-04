@@ -2,11 +2,11 @@
 
 use super::{
     capture_commit::CaptureCommitCoordinator,
+    commit::{CommitEvent, WriteAdmission, dispatch_commit, flush_before_write},
     context::{DatabaseContext, wait_duration},
     error::{RunDatabaseLoopError, ShutdownDatabaseError},
-    maintenance::MaintenanceScheduler,
+    maintenance::{MaintenanceScheduler, StartupProgress},
     selfreg_runtime::SelfregRuntime,
-    user_write::UserWriteExecutor,
 };
 use crate::{
     core::{
@@ -105,13 +105,22 @@ impl DatabaseLoop {
         let (selfreg, mut database) = self.selfreg_parts();
         selfreg.sync_selfreg(&mut database)
     }
-    fn publish(&mut self, result: PersistenceResult) -> Result<(), RunDatabaseLoopError> {
+    fn publish(&mut self, mut result: PersistenceResult) -> Result<(), RunDatabaseLoopError> {
         let (selfreg, mut database) = self.selfreg_parts();
-        CaptureCommitCoordinator::publish(selfreg, &mut database, result)
+        dispatch_commit(
+            CommitEvent::CaptureCommitted(&mut result),
+            selfreg,
+            &mut database,
+        )
     }
     fn flush_and_publish(&mut self, now: Timestamp) -> Result<(), RunDatabaseLoopError> {
         let (selfreg, mut database) = self.selfreg_parts();
-        database.flush_and_publish(selfreg, now)
+        let mut result = database.flush_capture(now)?;
+        dispatch_commit(
+            CommitEvent::CaptureCommitted(&mut result),
+            selfreg,
+            &mut database,
+        )
     }
     pub(super) fn now(&self) -> Result<Timestamp, ReadClockError> {
         self.clock.read()
@@ -123,25 +132,75 @@ impl DatabaseLoop {
         wait_duration(self.clock.as_ref(), &self.capture.persistence, deadline)
     }
 
-    pub(super) fn user_write_executor(&mut self) -> UserWriteExecutor<'_> {
-        let (selfreg, maintenance, database) = self.database_parts();
-        UserWriteExecutor {
-            selfreg,
-            maintenance,
-            database,
-        }
-    }
     pub(super) fn write_command(
         &mut self,
         command: crate::persistence::dispatch::WriteCommand,
     ) -> Result<(), RunDatabaseLoopError> {
-        self.user_write_executor().write_command(command)
+        let (selfreg, maintenance, mut database) = self.database_parts();
+        maintenance.on_write(&command.request);
+        let mut admitted = flush_before_write(selfreg, &mut database, WriteAdmission::User)?;
+        if admitted && command.request.requires_idle_reader() {
+            while database.runner.is_running() {
+                if database.persistence.writer().shutdown().is_some() {
+                    admitted = false;
+                    break;
+                }
+                database
+                    .runner
+                    .step(database.store)
+                    .map_err(|source| RunDatabaseLoopError::Query { source })?;
+            }
+        }
+        let result = if admitted {
+            match database.execute_write(command.request, command.settings.as_ref()) {
+                Ok(write) => {
+                    let mut result = Ok(write.response);
+                    dispatch_commit(
+                        CommitEvent::UserWrite {
+                            commit: write.commit,
+                            result: &mut result,
+                            settings: command.settings.as_ref(),
+                        },
+                        selfreg,
+                        &mut database,
+                    )?;
+                    result
+                }
+                Err(error) => Err(error),
+            }
+        } else {
+            Err(quartz_protocol::ProtocolError::new(
+                quartz_protocol::ErrorKind::Busy,
+            ))
+        };
+        let succeeded = result.is_ok();
+        let _ = command.reply.send(result);
+        if let Some(wake) = &command.completion {
+            wake.wake(succeeded);
+        }
+        Ok(())
     }
     pub(super) fn version_command(
         &mut self,
         command: crate::persistence::version_dispatch::VersionCommand,
     ) -> Result<(), RunDatabaseLoopError> {
-        self.user_write_executor().version_command(command)
+        if matches!(
+            command,
+            crate::persistence::version_dispatch::VersionCommand::Refresh
+        ) && self.store.has_committed_metadata()
+        {
+            self.registry
+                .refresh_category_references(&mut self.store)
+                .map_err(|source| RunDatabaseLoopError::RefreshReferences { source })?;
+        }
+        if let Some(offset) = self
+            .versions
+            .receive(&mut self.store, command)
+            .map_err(|source| RunDatabaseLoopError::Query { source })?
+        {
+            self.main.send(MainCommand::DayOffsetChanged { offset })?;
+        }
+        Ok(())
     }
     pub(in crate::core::app) fn run(&mut self) -> Result<(), RunDatabaseLoopError> {
         if let Some(request) = self.capture.persistence.writer().shutdown() {
@@ -191,12 +250,15 @@ impl DatabaseLoop {
                     .map_err(|source| RunDatabaseLoopError::Query { source })?;
                 continue;
             }
-            let startup_purged = {
+            {
                 let (selfreg, maintenance, mut database) = self.database_parts();
-                maintenance.run_startup_if_ready(selfreg, &mut database)?
-            };
-            if startup_purged {
-                continue;
+                if let StartupProgress::Ran(event) = maintenance.run_startup_if_ready(&mut database)
+                {
+                    if let Some(event) = event {
+                        dispatch_commit(event, selfreg, &mut database)?;
+                    }
+                    continue;
+                }
             }
             match self.wait_for_input()? {
                 DatabaseInput::Deadlines(deadlines) => self.deadline_commands(deadlines)?,
@@ -231,6 +293,11 @@ impl DatabaseLoop {
                 if reply.is_closed() {
                     return Ok(());
                 }
+                // The loop accepts query input only after the runner returns its reader.
+                debug_assert!(
+                    !self.runner.is_running(),
+                    "read requires an idle query runner"
+                );
                 let settings =
                     settings.map(|inputs| inputs.into_context(self.selfreg.hotkey_status()));
                 let _ = reply.send(
@@ -279,32 +346,25 @@ impl DatabaseLoop {
         )
     }
     pub(super) fn wait_for_input(&self) -> Result<DatabaseInput, RunDatabaseLoopError> {
-        let wait = match self.capture.persistence.next_deadline() {
-            Some(deadline) => self.wait_duration(deadline)?,
-            None => Duration::MAX,
-        };
-        crossbeam_channel::select_biased! {
-            recv(self.capture.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
-            recv(self.user_writes) -> command => command.map(DatabaseInput::UserWrite).map_err(|_| RunDatabaseLoopError::Receive),
-            recv(self.versions.requests) -> command => command.map(DatabaseInput::Versions).map_err(|_| RunDatabaseLoopError::Receive),
-            recv(self.deadline_requests) -> deadlines => deadlines.map(DatabaseInput::Deadlines).map_err(|_| RunDatabaseLoopError::Receive),
-            recv(self.selfreg_requests) -> request => request.map(DatabaseInput::Selfreg).map_err(|_| RunDatabaseLoopError::Receive),
-            recv(self.queries) -> command => match command { Ok(command) => Ok(DatabaseInput::Query(command)), Err(_) => self.wait_for_writes() },
-            default(wait) => Ok(DatabaseInput::Write(None)),
-        }
-    }
-    fn wait_for_writes(&self) -> Result<DatabaseInput, RunDatabaseLoopError> {
-        let wait = match self.capture.persistence.next_deadline() {
-            Some(deadline) => self.wait_duration(deadline)?,
-            None => Duration::MAX,
-        };
-        crossbeam_channel::select_biased! {
-            recv(self.capture.writes) -> command => command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
-            recv(self.user_writes) -> command => command.map(DatabaseInput::UserWrite).map_err(|_| RunDatabaseLoopError::Receive),
-            recv(self.versions.requests) -> command => command.map(DatabaseInput::Versions).map_err(|_| RunDatabaseLoopError::Receive),
-            recv(self.deadline_requests) -> deadlines => deadlines.map(DatabaseInput::Deadlines).map_err(|_| RunDatabaseLoopError::Receive),
-            recv(self.selfreg_requests) -> request => request.map(DatabaseInput::Selfreg).map_err(|_| RunDatabaseLoopError::Receive),
-            default(wait) => Ok(DatabaseInput::Write(None)),
+        let disconnected = crossbeam_channel::never();
+        let mut queries = &self.queries;
+        loop {
+            let wait = match self.capture.persistence.next_deadline() {
+                Some(deadline) => self.wait_duration(deadline)?,
+                None => Duration::MAX,
+            };
+            crossbeam_channel::select_biased! {
+                recv(self.capture.writes) -> command => return command.map(|command| DatabaseInput::Write(Some(command))).map_err(|_| RunDatabaseLoopError::Receive),
+                recv(self.user_writes) -> command => return command.map(DatabaseInput::UserWrite).map_err(|_| RunDatabaseLoopError::Receive),
+                recv(self.versions.requests) -> command => return command.map(DatabaseInput::Versions).map_err(|_| RunDatabaseLoopError::Receive),
+                recv(self.deadline_requests) -> deadlines => return deadlines.map(DatabaseInput::Deadlines).map_err(|_| RunDatabaseLoopError::Receive),
+                recv(self.selfreg_requests) -> request => return request.map(DatabaseInput::Selfreg).map_err(|_| RunDatabaseLoopError::Receive),
+                recv(queries) -> command => match command {
+                    Ok(command) => return Ok(DatabaseInput::Query(command)),
+                    Err(_) => queries = &disconnected,
+                },
+                default(wait) => return Ok(DatabaseInput::Write(None)),
+            }
         }
     }
     fn handle_command(
@@ -472,8 +532,24 @@ mod tests {
         });
         let sunday = week_query(&mut fixture.database).expect("Sunday query");
         let tuesday = week_query(&mut fixture.database).expect("Tuesday query");
-        assert_eq!(sunday.buckets[0].end_date.to_string(), "2024-01-07");
-        assert_eq!(tuesday.buckets[0].end_date.to_string(), "2024-01-02");
+        assert_eq!(
+            sunday
+                .buckets
+                .first()
+                .expect("Sunday bucket")
+                .end_date
+                .to_string(),
+            "2024-01-07"
+        );
+        assert_eq!(
+            tuesday
+                .buckets
+                .first()
+                .expect("Tuesday bucket")
+                .end_date
+                .to_string(),
+            "2024-01-02"
+        );
         assert_ne!(sunday.versions, tuesday.versions);
         assert_eq!(calls.load(Ordering::Relaxed), 2);
     }
@@ -503,7 +579,15 @@ mod tests {
             .expect("explicit week start");
         let monday =
             week_query(&mut fixture.database).expect("explicit week start bypasses locale failure");
-        assert_eq!(monday.buckets[0].end_date.to_string(), "2024-01-08");
+        assert_eq!(
+            monday
+                .buckets
+                .first()
+                .expect("Monday bucket")
+                .end_date
+                .to_string(),
+            "2024-01-08"
+        );
         assert_eq!(calls.load(Ordering::Relaxed), 1);
     }
 }

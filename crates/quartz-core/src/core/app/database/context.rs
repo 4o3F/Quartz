@@ -1,7 +1,4 @@
-use super::{
-    capture_commit::CaptureCommitCoordinator, error::RunDatabaseLoopError,
-    selfreg_runtime::SelfregRuntime,
-};
+use super::{capture_commit::CaptureCommitCoordinator, error::RunDatabaseLoopError};
 use crate::{
     core::{
         app::{COMMIT_HEADROOM, Feedback, MainCommand, MainPort},
@@ -47,10 +44,7 @@ impl DatabaseContext<'_> {
             .map_err(|_| RunDatabaseLoopError::Feedback)
     }
 
-    pub(super) fn publish_versions(
-        &mut self,
-        selfreg: &mut SelfregRuntime,
-    ) -> Result<(), RunDatabaseLoopError> {
+    pub(super) fn publish_versions(&mut self) -> Result<bool, RunDatabaseLoopError> {
         let metadata_changed = self.store.has_committed_metadata();
         if metadata_changed {
             self.registry
@@ -64,17 +58,13 @@ impl DatabaseContext<'_> {
         {
             self.main.send(MainCommand::DayOffsetChanged { offset })?;
         }
-        if metadata_changed {
-            selfreg.refresh_monitoring(self)?;
-        }
-        Ok(())
+        Ok(metadata_changed)
     }
-    pub(super) fn flush_and_publish(
+    pub(super) fn flush_capture(
         &mut self,
-        selfreg: &mut SelfregRuntime,
         now: Timestamp,
-    ) -> Result<(), RunDatabaseLoopError> {
-        CaptureCommitCoordinator::flush_and_publish(selfreg, self, now)
+    ) -> Result<crate::persistence::PersistenceResult, RunDatabaseLoopError> {
+        CaptureCommitCoordinator::flush(self, now)
     }
     pub(super) fn now(&self) -> Result<Timestamp, ReadClockError> {
         self.clock.read()

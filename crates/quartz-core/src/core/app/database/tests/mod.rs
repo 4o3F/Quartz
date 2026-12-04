@@ -340,6 +340,10 @@ fn stalled_result() -> PersistenceResult {
 impl DatabaseLoop {
     fn publish_versions(&mut self) -> Result<(), RunDatabaseLoopError> {
         let (selfreg, mut database) = self.selfreg_parts();
-        database.publish_versions(selfreg)
+        super::commit::dispatch_commit(
+            super::commit::CommitEvent::VersionsChanged,
+            selfreg,
+            &mut database,
+        )
     }
 }

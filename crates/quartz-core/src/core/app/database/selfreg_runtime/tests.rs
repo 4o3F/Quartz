@@ -24,6 +24,56 @@ impl DatabaseLoop {
     }
 }
 
+#[test]
+fn selfreg_admission_commits_capture_and_publishes_before_reply() {
+    use crate::core::app::database::tests::Fixture;
+    use crate::persistence::PersistenceState;
+    use quartz_domain::capture::{CaptureCore, RunId};
+    use std::sync::Arc;
+
+    let mut fixture = Fixture::new();
+    let database = &mut fixture.database;
+    let at = database.now().expect("clock");
+    let run = RunId::new(1);
+    let started = CaptureCore::start(run, at).expect("capture");
+    let _ = database
+        .capture
+        .persistence
+        .accept(started.step.into_parts(run), at);
+    let (reply, response) = crossbeam_channel::bounded(1);
+    let observed = response.clone();
+    database.main.wake = Arc::new(move || {
+        assert!(
+            observed.is_empty(),
+            "publications precede the admission reply"
+        );
+    });
+    database
+        .selfreg_command(app::SelfregRequest {
+            action: app::SelfregAction::SetEnabled(
+                quartz_data::store::selfreg::Enablement::Enabled,
+            ),
+            reply: reply.into(),
+        })
+        .expect("admit selfreg write");
+    response
+        .try_recv()
+        .expect("reply channel")
+        .expect("enabled");
+    assert_eq!(
+        database.capture.persistence.state(),
+        PersistenceState::Ready
+    );
+    assert!(
+        database.selfreg.capture_committed.sequence > 0,
+        "capture barrier advances before admission completes"
+    );
+    assert!(
+        database.selfreg.selfreg.is_some(),
+        "enabled service is synchronized before replying"
+    );
+}
+
 mod snapshots {
     use crate::core::app::{database::tests::Fixture, selfreg::calls};
 

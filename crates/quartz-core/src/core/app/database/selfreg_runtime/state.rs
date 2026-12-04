@@ -24,7 +24,12 @@ impl SelfregRuntime {
                 let now = database
                     .now()
                     .map_err(|source| RunDatabaseLoopError::Clock { source })?;
-                database.flush_and_publish(self, now)?;
+                let mut result = database.flush_capture(now)?;
+                super::super::commit::dispatch_commit(
+                    super::super::commit::CommitEvent::CaptureCommitted(&mut result),
+                    self,
+                    database,
+                )?;
             }
             let Some(service) = &self.selfreg else {
                 continue;

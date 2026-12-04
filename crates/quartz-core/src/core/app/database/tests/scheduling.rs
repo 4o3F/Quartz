@@ -180,3 +180,28 @@ fn commit_wait_reserves_headroom_and_never_waits_past_the_deadline() {
         Duration::ZERO
     );
 }
+
+#[test]
+fn disconnected_query_input_still_waits_for_capture_deadline() {
+    use crate::core::app::database::tests::TestClock;
+    use quartz_data::store::capture::test_support::at;
+    use quartz_domain::capture::{CaptureCore, RunId};
+
+    let mut fixture = Fixture::new();
+    let database = &mut fixture.database;
+    let run = RunId::new(1);
+    let started = CaptureCore::start(run, at(0)).expect("capture");
+    let _ = database
+        .capture
+        .persistence
+        .accept(started.step.into_parts(run), at(0));
+    database.clock = Arc::new(TestClock(at(10_000)));
+    database.capture.writes = crossbeam_channel::never();
+    let (sender, queries) = crossbeam_channel::bounded(1);
+    database.queries = queries;
+    drop(sender);
+    assert!(matches!(
+        database.wait_for_input().expect("capture deadline"),
+        DatabaseInput::Write(None)
+    ));
+}

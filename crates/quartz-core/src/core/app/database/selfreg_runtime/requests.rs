@@ -1,7 +1,9 @@
 use super::SelfregRuntime;
 use crate::core::app;
+use crate::core::app::database::commit::{
+    CommitEvent, WriteAdmission, dispatch_commit, flush_before_write,
+};
 use crate::core::app::database::{context::DatabaseContext, error::RunDatabaseLoopError};
-use crate::persistence::PersistenceState;
 use app::selfreg::calls;
 use std::time::Duration;
 
@@ -12,11 +14,13 @@ pub(super) enum ExternalAdmission {
 
 /// Reply data retained while a wire command is admitted and executed.
 #[derive(Default)]
-pub(super) struct AdmissionContext {
-    pub(super) replied: bool,
-    pub(super) focus: Option<Box<calls::focus::WriteCall>>,
-    pub(super) policy: Option<Box<calls::policy::WriteCall>>,
-    pub(super) external_call: Option<Box<calls::signal::Call>>,
+pub(super) enum AdmissionContext {
+    #[default]
+    Internal,
+    Focus(Box<calls::focus::WriteCall>),
+    Policy(Box<calls::policy::WriteCall>),
+    External(Box<calls::signal::Call>),
+    Replied,
 }
 
 impl SelfregRuntime {
@@ -25,24 +29,9 @@ impl SelfregRuntime {
         mut request: app::SelfregRequest,
         database: &mut DatabaseContext<'_>,
     ) -> Result<(), RunDatabaseLoopError> {
-        loop {
-            if database.main.sender.is_stopped()
-                || database.persistence.writer().shutdown().is_some()
-                || matches!(
-                    database.persistence.state(),
-                    PersistenceState::Failed { .. }
-                )
-            {
-                let _ = request.reply.try_send(Err(app::selfreg::Error::Busy));
-                return Ok(());
-            }
-            if database.persistence.state() == PersistenceState::Ready {
-                break;
-            }
-            let now = database
-                .now()
-                .map_err(|source| RunDatabaseLoopError::Clock { source })?;
-            database.flush_and_publish(self, now)?;
+        if !flush_before_write(self, database, WriteAdmission::Selfreg)? {
+            let _ = request.reply.try_send(Err(app::selfreg::Error::Busy));
+            return Ok(());
         }
         if !matches!(&request.action, app::SelfregAction::SetEnabled(_)) {
             self.sync_selfreg(database)?;
@@ -127,43 +116,47 @@ impl SelfregRuntime {
         let mut admission = AdmissionContext::default();
         let result = self.execute_selfreg(request.action, database, &mut admission);
         database.store.limit_write_wait(Duration::MAX);
-        if admission.replied {
+        if matches!(admission, AdmissionContext::Replied) {
             return Ok(());
         }
         match result {
             Ok((response, publication)) => {
                 let published = if let Some(publication) = publication {
-                    self.publish_selfreg(publication, database)
-                        .and_then(|()| database.publish_versions(self))
+                    self.publish_selfreg(publication, database).and_then(|()| {
+                        dispatch_commit(CommitEvent::VersionsChanged, self, database)
+                    })
                 } else {
                     Ok(())
                 };
-                if let Some(call) = admission.focus {
-                    let value = match &response {
-                        app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
-                            app::selfreg::focus::response(&call.request, receipt)
-                        }
-                        _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
-                    };
-                    let _ = call.reply.send(value);
-                }
-                if let Some(call) = admission.policy {
-                    let value = match &response {
-                        app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
-                            calls::receipt(receipt)
-                        }
-                        _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
-                    };
-                    let _ = call.reply.send(value);
-                }
-                if let Some(call) = admission.external_call {
-                    let value = match &response {
-                        app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
-                            calls::signal::response(&call.request, receipt)
-                        }
-                        _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
-                    };
-                    let _ = call.reply.send(value);
+                match admission {
+                    AdmissionContext::Focus(call) => {
+                        let value = match &response {
+                            app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
+                                app::selfreg::focus::response(&call.request, receipt)
+                            }
+                            _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
+                        };
+                        let _ = call.reply.send(value);
+                    }
+                    AdmissionContext::Policy(call) => {
+                        let value = match &response {
+                            app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
+                                calls::receipt(receipt)
+                            }
+                            _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
+                        };
+                        let _ = call.reply.send(value);
+                    }
+                    AdmissionContext::External(call) => {
+                        let value = match &response {
+                            app::SelfregResponse::Receipt(receipt) if published.is_ok() => {
+                                calls::signal::response(&call.request, receipt)
+                            }
+                            _ => Err(calls::error(quartz_protocol::ErrorKind::Internal)),
+                        };
+                        let _ = call.reply.send(value);
+                    }
+                    AdmissionContext::Internal | AdmissionContext::Replied => {}
                 }
                 let _ = request.reply.try_send(Ok(response));
                 published?;
@@ -171,14 +164,20 @@ impl SelfregRuntime {
             Err(error) => {
                 let committed_failure =
                     matches!(error, app::selfreg::Error::PublishCommitted { .. });
-                if let Some(call) = admission.focus {
-                    let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
-                } else if let Some(call) = admission.policy {
-                    let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
-                } else if let Some(call) = admission.external_call {
-                    let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
-                } else {
-                    let _ = request.reply.try_send(Err(error));
+                match admission {
+                    AdmissionContext::Focus(call) => {
+                        let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
+                    }
+                    AdmissionContext::Policy(call) => {
+                        let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
+                    }
+                    AdmissionContext::External(call) => {
+                        let _ = call.reply.send(Err(calls::focus::protocol_error(error)));
+                    }
+                    AdmissionContext::Internal => {
+                        let _ = request.reply.try_send(Err(error));
+                    }
+                    AdmissionContext::Replied => {}
                 }
                 if committed_failure {
                     return Err(RunDatabaseLoopError::SelfregPublication);

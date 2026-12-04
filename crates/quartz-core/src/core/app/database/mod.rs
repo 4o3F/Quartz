@@ -1,4 +1,5 @@
 pub(super) mod capture_commit;
+mod commit;
 mod context;
 mod error;
 pub(super) mod maintenance;

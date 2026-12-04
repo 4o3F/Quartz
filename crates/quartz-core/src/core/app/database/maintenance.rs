@@ -1,8 +1,7 @@
-use super::selfreg_runtime::SelfregRuntime;
 use crate::{
     core::app::{
         COMMIT_HEADROOM,
-        database::{context::DatabaseContext, error::RunDatabaseLoopError},
+        database::{commit::CommitEvent, context::DatabaseContext},
     },
     persistence::{PersistenceState, dispatch::WriteRequest},
 };
@@ -19,6 +18,11 @@ use std::{
 pub(in crate::core::app) enum StartupPurge {
     Pending,
     Done,
+}
+
+pub(super) enum StartupProgress {
+    Waiting,
+    Ran(Option<CommitEvent<'static>>),
 }
 
 pub(in crate::core::app) struct MaintenanceScheduler {
@@ -45,28 +49,23 @@ impl MaintenanceScheduler {
 
     pub(super) fn run_startup_if_ready(
         &mut self,
-        selfreg: &mut SelfregRuntime,
         database: &mut DatabaseContext<'_>,
-    ) -> Result<bool, RunDatabaseLoopError> {
+    ) -> StartupProgress {
         if self.startup_purge == StartupPurge::Pending
             && database.persistence.state() == PersistenceState::Ready
         {
             self.startup_purge = StartupPurge::Done;
-            Self::run_startup_title_purge(selfreg, database)?;
-            return Ok(true);
+            return StartupProgress::Ran(Self::run_startup_title_purge(database));
         }
-        Ok(false)
+        StartupProgress::Waiting
     }
 
-    fn run_startup_title_purge(
-        selfreg: &mut SelfregRuntime,
-        database: &mut DatabaseContext<'_>,
-    ) -> Result<(), RunDatabaseLoopError> {
+    fn run_startup_title_purge(database: &mut DatabaseContext<'_>) -> Option<CommitEvent<'static>> {
         let now = match database.now() {
             Ok(now) => now,
             Err(error) => {
                 tracing::warn!(%error, "could not read clock for startup title retention purge");
-                return Ok(());
+                return None;
             }
         };
         database.store.limit_write_wait(COMMIT_HEADROOM);
@@ -74,11 +73,11 @@ impl MaintenanceScheduler {
             crate::persistence::data::purge_expired_titles_for_store(database.store, now.utc);
         database.store.limit_write_wait(Duration::MAX);
         match result {
-            Ok(_) => database.publish_versions(selfreg)?,
+            Ok(_) => return Some(CommitEvent::VersionsChanged),
             Err(error) => {
                 tracing::error!(%error, "startup title retention purge failed");
             }
         }
-        Ok(())
+        None
     }
 }
