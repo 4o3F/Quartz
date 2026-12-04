@@ -1,13 +1,18 @@
 //! Category wire conversion and database-actor execution.
 
 use super::dispatch::WriteResponse;
-use quartz_data::{
-    query::read::{category_entity, category_error},
-    store::{ExecuteCategoryCommandError, Store},
-};
+use quartz_data::store::{ExecuteCategoryCommandError, Store};
 use quartz_domain::categories::{self as domain, CategoryArchiveState};
 use quartz_protocol::ProtocolError;
 use quartz_schema as wire;
+fn category_error(error: ExecuteCategoryCommandError) -> ProtocolError {
+    super::data_error::data_error(quartz_data::query::read::category_error(error))
+}
+fn category_entity(
+    entity: domain::CategoryEntity,
+) -> Result<wire::categories::EditableCategory, ProtocolError> {
+    quartz_data::query::read::category_entity(entity).map_err(super::data_error::data_error)
+}
 
 /// Category transaction or snapshot selected by the IPC operation.
 #[derive(Debug)]

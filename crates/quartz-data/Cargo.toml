@@ -22,7 +22,6 @@ diesel.workspace = true
 diesel_migrations.workspace = true
 libsqlite3-sys.workspace = true
 jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
-quartz-protocol.workspace = true
 quartz-domain.workspace = true
 serde_json.workspace = true
 serde.workspace = true

@@ -132,8 +132,13 @@ pub struct OutboxHandle {
     budget: Arc<Mutex<SendBudget>>,
 }
 impl quartz_data::query::progress::ProgressReporter for OutboxHandle {
-    fn report(&self, progress: Progress) {
-        self.try_progress(progress);
+    fn report(&self, progress: quartz_data::query::progress::Progress) {
+        self.try_progress(Progress {
+            id: quartz_protocol::RequestId(progress.id),
+            done: progress.done,
+            total: progress.total,
+            unclassified: progress.unclassified,
+        });
     }
 }
 impl std::fmt::Debug for OutboxHandle {
@@ -558,6 +563,37 @@ enum WriteProgress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn query_progress_mapping_preserves_encoded_envelope() {
+        use futures_util::StreamExt;
+        use quartz_data::query::progress::ProgressReporter;
+        let (write, read) = tokio::io::duplex(4096);
+        let writer = OutboxTask::spawn(write);
+        let expected = Progress {
+            id: quartz_protocol::RequestId(u64::MAX),
+            done: 2,
+            total: 6,
+            unclassified: None,
+        };
+        writer
+            .handle
+            .report(quartz_data::query::progress::Progress {
+                id: u64::MAX,
+                done: 2,
+                total: 6,
+                unclassified: None,
+            });
+        let mut reader = tokio_util::codec::FramedRead::new(read, frame_codec());
+        let frame = reader
+            .next()
+            .await
+            .expect("progress frame")
+            .expect("encoded progress");
+        assert_eq!(
+            frame.as_ref(),
+            encode_json(&Envelope::Progress(expected)).expect("expected progress JSON")
+        );
+    }
     #[tokio::test(start_paused = true)]
     async fn unsubscribe_discards_throttle_and_resubscribe_pushes_immediately() {
         use futures_util::StreamExt;

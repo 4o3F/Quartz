@@ -1329,13 +1329,13 @@ fn read_errors_day_offsets_and_missing_readers_keep_internal_protocol_codes() {
     ] {
         let error = RunQueryError::from(source);
         assert!(matches!(error, RunQueryError::Read { .. }));
-        assert_eq!(error.kind(), quartz_protocol::ErrorKind::Internal);
+        assert_eq!(error.kind(), crate::error::DataErrorKind::Internal);
     }
     let error = RunQueryError::from(
         crate::query::calendar::DayStartOffset::try_from(-1).expect_err("invalid offset"),
     );
     assert!(matches!(error, RunQueryError::InvalidDayOffset));
-    assert_eq!(error.kind(), quartz_protocol::ErrorKind::Internal);
+    assert_eq!(error.kind(), crate::error::DataErrorKind::Internal);
     let request = QueryRequest::Day(QueryDayRequest {
         local_date: "2025-01-02".parse().expect("date"),
     });
@@ -1354,7 +1354,7 @@ fn read_errors_day_offsets_and_missing_readers_keep_internal_protocol_codes() {
         Ok(_) => panic!("a query requires a reader"),
     };
     assert!(matches!(error, RunQueryError::ReaderUnavailable));
-    assert_eq!(error.kind(), quartz_protocol::ErrorKind::Internal);
+    assert_eq!(error.kind(), crate::error::DataErrorKind::Internal);
 }
 
 impl pipeline::DerivedSegments {

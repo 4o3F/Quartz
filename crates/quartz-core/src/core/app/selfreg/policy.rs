@@ -493,7 +493,9 @@ impl StartPolicyExt for QueryRunner {
                     store.return_query_reader(reader);
                 }
                 let kind = match &error {
-                    Error::PolicyQuery { source } => source.kind(),
+                    Error::PolicyQuery { source } => {
+                        crate::persistence::data_error::data_kind(source.kind())
+                    }
                     _ => ErrorKind::Internal,
                 };
                 let _ = reply.send(Err(ProtocolError::new(kind)));

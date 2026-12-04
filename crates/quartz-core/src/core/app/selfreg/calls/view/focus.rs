@@ -48,7 +48,7 @@ pub(in crate::core::app::selfreg::calls) fn chains(
     let inputs = focus_inputs(store, snapshot, &ids)?;
     for id in ids {
         let state = focus(&inputs, snapshot, id)?;
-        let bytes = quartz_data::query::JsonBytes::measure(&state).map_err(internal)? + 1;
+        let bytes = quartz_data::budget::JsonBytes::measure(&state).map_err(internal)? + 1;
         if chains.len() >= limit(request.limit)
             || used_bytes.saturating_add(bytes) > MAX_FOCUS_PAGE_BYTES
         {

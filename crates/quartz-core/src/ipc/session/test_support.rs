@@ -63,7 +63,7 @@ pub(crate) fn selfreg(
 pub(crate) fn selfreg_read(
     op: Op,
     body: serde_json::Value,
-) -> Result<quartz_data::query::selfreg_reads::ReadRequest, ProtocolError> {
+) -> Result<crate::core::app::selfreg::calls::ReadRequest, ProtocolError> {
     match selfreg(op, body)? {
         super::super::selfreg::IpcCall::Read(request) => Ok(request),
         _ => Err(ProtocolError::new(ErrorKind::UnknownOp)),

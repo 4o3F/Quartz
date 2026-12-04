@@ -106,7 +106,7 @@ impl QueryRunner {
                 if let Some(reader) = reader {
                     store.return_query_reader(reader);
                 }
-                let kind = error.kind();
+                let kind = super::data_error::data_kind(error.kind());
                 let _ = reply.send(Err(ProtocolError::new(kind)));
                 if matches!(
                     error,
@@ -183,7 +183,7 @@ impl QueryRunner {
                 if let Some(reader) = reader {
                     store.return_query_reader(reader);
                 }
-                let _ = reply.send(Err(ProtocolError::new(error.kind())));
+                let _ = reply.send(Err(super::data_error::query_error(&error)));
                 match error {
                     RunQueryError::Cleanup { .. } => return Err(error.recover_reader(store)),
                     RunQueryError::ReaderUnavailable => return Err(error),
@@ -205,7 +205,7 @@ impl QueryRunner {
                     match policy.job.advance() {
                         Ok(Some(suggestions)) => Some((policy.finish)(suggestions)),
                         Ok(None) => None,
-                        Err(error) => Some(Err(ProtocolError::new(error.kind()))),
+                        Err(error) => Some(Err(super::data_error::query_error(&error))),
                     }
                 };
                 if let Some(result) = result {
@@ -231,7 +231,7 @@ impl QueryRunner {
                     match focus.job.advance() {
                         Ok(Some(response)) => Some(Ok(response)),
                         Ok(None) => None,
-                        Err(error) => Some(Err(ProtocolError::new(error.kind()))),
+                        Err(error) => Some(Err(super::data_error::query_error(&error))),
                     }
                 };
                 if let Some(result) = result {
@@ -263,7 +263,7 @@ impl QueryRunner {
                         Ok(None) => None,
                         Err(error) => {
                             tracing::warn!(%error, "could not compute query");
-                            Some(Err(ProtocolError::new(error.kind())))
+                            Some(Err(super::data_error::query_error(&error)))
                         }
                     }
                 };

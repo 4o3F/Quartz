@@ -330,7 +330,7 @@ impl RangeAccumulator {
                 dimension,
                 entity: group.entity,
                 active_ms: group.active_ms,
-                bytes: super::JsonBytes::measure(&wire)?,
+                bytes: crate::budget::JsonBytes::measure(&wire)?,
             });
         }
         retained.shrink_to_fit();
@@ -359,50 +359,12 @@ impl RangeAccumulator {
 
 impl RangeOutput {
     fn finish(mut self, max_bytes: usize) -> Result<QueryRangeResponse, RunQueryError> {
-        let mut counts: Vec<_> = self.groups.iter().map(Vec::len).collect();
-        let size = |base: usize, counts: &[usize]| {
-            base + self
-                .groups
-                .iter()
-                .zip(counts)
-                .map(|(groups, &count)| {
-                    groups[..count]
-                        .iter()
-                        .map(|group| group.bytes)
-                        .sum::<usize>()
-                        + count.saturating_sub(1)
-                })
-                .sum::<usize>()
-        };
-        let base = super::JsonBytes::measure(&self.response)?;
-        if size(base, &counts) > max_bytes {
-            self.response.truncated = true;
-            let base = super::JsonBytes::measure(&self.response)?;
-            let mut max_len = counts.iter().copied().max().unwrap_or(0);
-            // Match fit_range_response using cached sizes instead of full wire groups.
-            while max_len > 0 {
-                let next_cap = max_len / 2;
-                let previous = counts.clone();
-                for count in &mut counts {
-                    *count = (*count).min(next_cap);
-                }
-                let mut used = size(base, &counts);
-                if used <= max_bytes {
-                    'restore: for (index, &previous_count) in previous.iter().enumerate() {
-                        while counts[index] < previous_count {
-                            let bytes = self.groups[index][counts[index]].bytes + 1;
-                            if used.saturating_add(bytes) > max_bytes {
-                                break 'restore;
-                            }
-                            used += bytes;
-                            counts[index] += 1;
-                        }
-                    }
-                    break;
-                }
-                max_len = next_cap;
-            }
-        }
+        let counts = crate::budget::fit_range_group_counts(
+            &mut self.response,
+            &self.groups,
+            |group| group.bytes,
+            max_bytes,
+        )?;
         for ((bucket, groups), count) in self
             .response
             .buckets
@@ -473,7 +435,7 @@ mod tests {
                         dimension: group.identity.dimension(),
                         entity: group.entity,
                         active_ms: group.active_ms,
-                        bytes: super::super::JsonBytes::measure(&wire).expect("size"),
+                        bytes: crate::budget::JsonBytes::measure(&wire).expect("size"),
                     });
                 }
                 output.groups.push(groups);
@@ -488,17 +450,17 @@ mod tests {
         }
         for truncated in [false, true] {
             let full = output(truncated).finish(usize::MAX).expect("full response");
-            let full_bytes = super::super::JsonBytes::measure(&full).expect("size");
+            let full_bytes = crate::budget::JsonBytes::measure(&full).expect("size");
             for limit in
                 (0..=full_bytes + 1)
                     .step_by(37)
                     .chain([full_bytes - 1, full_bytes, full_bytes + 1])
             {
                 let expected =
-                    super::super::fit_range_response(full.clone(), limit).expect("wire paging");
+                    crate::budget::fit_range_response(full.clone(), limit).expect("wire paging");
                 let compact = output(truncated).finish(limit).expect("compact paging");
                 let actual =
-                    super::super::fit_range_response(compact, limit).expect("metadata paging");
+                    crate::budget::fit_range_response(compact, limit).expect("metadata paging");
                 assert_eq!(
                     serde_json::to_value(actual).expect("actual"),
                     serde_json::to_value(expected).expect("expected"),
@@ -610,7 +572,7 @@ mod tests {
                 RangeAccumulator::new(&request, Some(FirstWeekday(Weekday::Sunday)))
                     .expect_err("invalid dimensions")
                     .kind(),
-                quartz_protocol::ErrorKind::BadRequest
+                crate::error::DataErrorKind::BadRequest
             );
         }
     }

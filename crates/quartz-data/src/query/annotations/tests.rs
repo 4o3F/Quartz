@@ -1,4 +1,5 @@
 use super::*;
+use crate::budget::JsonBytes;
 use crate::{
     query::{QueryRequest, QueryResponse},
     store::{annotations::ExecuteAnnotationWritesError, query::test_support::QueryFixture},
@@ -322,7 +323,7 @@ fn annotation_range_requires_valid_endpoints_and_at_most_366_utc_days() {
             }));
         assert_eq!(
             result.expect_err("invalid range").kind(),
-            quartz_protocol::ErrorKind::InvalidRange
+            crate::error::DataErrorKind::InvalidRange
         );
     }
     for range in [

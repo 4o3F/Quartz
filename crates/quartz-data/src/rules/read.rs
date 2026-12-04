@@ -1,11 +1,11 @@
 //! Rule read projection and single-frame output over one immutable registry publication.
 
-use crate::query::{JsonBytes, fit_single_list};
+use crate::budget::{JsonBytes, fit_single_list};
+use crate::error::{DataError, DataErrorKind};
 use quartz_domain::rules::{
     self as domain,
     registry::{RuleSetDeletion, RuleSnapshot},
 };
-use quartz_protocol::{ErrorKind, ProtocolError};
 use quartz_schema::{
     self as wire,
     rules::{
@@ -48,7 +48,7 @@ impl ReadRequest {
         self,
         max_response_bytes: usize,
         inputs: ReadInputs,
-    ) -> Result<ReadResponse, ProtocolError> {
+    ) -> Result<ReadResponse, DataError> {
         let versions = inputs.versions();
         match self {
             Self::Export(request) => inputs
@@ -90,13 +90,13 @@ impl ReadInputs {
         max_response_bytes: usize,
         request: wire::rules::RulesTextExportRequest,
         versions: wire::query::QueryVersions,
-    ) -> Result<wire::rules::RulesTextExportResponse, ProtocolError> {
+    ) -> Result<wire::rules::RulesTextExportResponse, DataError> {
         let key: domain::RuleSetKey = request
             .key
             .parse()
-            .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+            .map_err(|_| DataError::new(DataErrorKind::BadRequest))?;
         let missing = || {
-            ProtocolError::new(ErrorKind::RuleSetNotFound {
+            DataError::new(DataErrorKind::RuleSetNotFound {
                 key: request.key.clone(),
             })
         };
@@ -106,7 +106,7 @@ impl ReadInputs {
         }
         let text = set.current.set.canonical_text();
         if text.len() > wire::rules::MAX_RULE_TEXT_BYTES {
-            return Err(ProtocolError::new(ErrorKind::BadRequest));
+            return Err(DataError::new(DataErrorKind::BadRequest));
         }
         let response = wire::rules::RulesTextExportResponse { text, versions };
         if JsonBytes::measure(&response).map_err(|_| Self::internal())? > max_response_bytes {
@@ -127,7 +127,7 @@ impl ReadInputs {
         max_response_bytes: usize,
         request: RuleSetsTreeRequest,
         versions: wire::query::QueryVersions,
-    ) -> Result<RuleSetsTreeResponse, ProtocolError> {
+    ) -> Result<RuleSetsTreeResponse, DataError> {
         let resolution = self
             .snapshot
             .resolution(Self::kind(request.kind))
@@ -205,13 +205,13 @@ impl ReadInputs {
         max_response_bytes: usize,
         request: RuleSetsGetRequest,
         versions: wire::query::QueryVersions,
-    ) -> Result<RuleSetsGetResponse, ProtocolError> {
+    ) -> Result<RuleSetsGetResponse, DataError> {
         let key: domain::RuleSetKey = request
             .key
             .parse()
-            .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+            .map_err(|_| DataError::new(DataErrorKind::BadRequest))?;
         let missing = || {
-            ProtocolError::new(ErrorKind::RuleSetNotFound {
+            DataError::new(DataErrorKind::RuleSetNotFound {
                 key: request.key.clone(),
             })
         };
@@ -266,7 +266,7 @@ impl ReadInputs {
         )
         .map_err(|_| Self::internal())
     }
-    fn root(&self, key: &str) -> Result<String, ProtocolError> {
+    fn root(&self, key: &str) -> Result<String, DataError> {
         let mut key: domain::RuleSetKey = key.parse().map_err(|_| Self::internal())?;
         let mut visited = BTreeSet::new();
         loop {
@@ -285,7 +285,7 @@ impl ReadInputs {
             }
         }
     }
-    fn entry(&self, entry: &domain::ResolvedEntry) -> Result<RuleSetEntry, ProtocolError> {
+    fn entry(&self, entry: &domain::ResolvedEntry) -> Result<RuleSetEntry, DataError> {
         let key = entry.key.parse().map_err(|_| Self::internal())?;
         let content = &self
             .snapshot
@@ -356,7 +356,7 @@ impl ReadInputs {
     fn entry_content(
         content: &domain::Content,
         position: domain::EntryPosition,
-    ) -> Result<wire::rules::RuleEntryContent, ProtocolError> {
+    ) -> Result<wire::rules::RuleEntryContent, DataError> {
         let (rule, mut fields) = match position {
             domain::EntryPosition::Rule(index) => (
                 &content.rule[index],
@@ -436,8 +436,8 @@ impl ReadInputs {
         }
         Ok(fields)
     }
-    fn internal() -> ProtocolError {
-        ProtocolError::new(ErrorKind::Internal)
+    fn internal() -> DataError {
+        DataError::new(DataErrorKind::Internal)
     }
 }
 

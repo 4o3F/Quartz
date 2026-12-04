@@ -221,7 +221,7 @@ impl VersionPublisher {
                 self.publication = PublicationState::Current;
                 Ok(published)
             })
-            .map_err(|error| ProtocolError::new(error.kind()));
+            .map_err(|error| super::data_error::query_error(&error));
         let _ = command.reply.send(result);
     }
     pub fn publish(

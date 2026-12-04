@@ -86,7 +86,10 @@ mod tests {
                 Err(TimeZone::get("Invalid/InjectedFailure").expect_err("injected zone error"))
             })
             .expect_err("zone unavailable");
-        assert_eq!(error.kind(), quartz_protocol::ErrorKind::Internal);
+        assert_eq!(
+            crate::persistence::data_error::query_error(&error).kind,
+            quartz_protocol::ErrorKind::Internal
+        );
         assert!(matches!(
             error,
             RunQueryError::ReadSystemTimeZoneError { .. }

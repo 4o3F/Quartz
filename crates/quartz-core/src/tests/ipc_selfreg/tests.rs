@@ -171,7 +171,7 @@ impl Data {
     fn read(
         &mut self,
         request: ReadRequest,
-    ) -> Result<quartz_data::query::selfreg_reads::ReadResponse, quartz_protocol::ProtocolError>
+    ) -> Result<crate::core::app::selfreg::calls::ReadResponse, quartz_protocol::ProtocolError>
     {
         use crate::core::app::selfreg::calls::{self, ReadResponse, ReadRoute};
         let snapshot = self
@@ -186,7 +186,8 @@ impl Data {
                 .read_selfreg(|read| {
                     calls::read_snapshot(read, snapshot.as_deref(), &context(), instance_id)
                 })
-                .map(|snapshot| ReadResponse::Snapshot(Arc::new(snapshot))),
+                .map(|snapshot| ReadResponse::Snapshot(Arc::new(snapshot)))
+                .map_err(crate::persistence::data_error::selfreg_read_error),
             ReadRoute::Preview(request) => {
                 if !self.enabled {
                     return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
@@ -831,7 +832,7 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
         )
         .expect("page");
         assert!(serde_json::to_vec(&body).expect("encoded page").len() <= 768 * 1024);
-        let quartz_data::query::selfreg_reads::ReadResponse::Chains(page) = body else {
+        let crate::core::app::selfreg::calls::ReadResponse::Chains(page) = body else {
             panic!("chains response")
         };
         assert!(!page.chains.is_empty());
@@ -876,7 +877,7 @@ fn pending_reads_supply_task_minute_and_grace_without_writing_storage() {
     let mut data = Data::new();
     data.ctdp(ctdp::UserAction::Abandon(id(1)));
     data.forbid_writes();
-    let quartz_data::query::selfreg_reads::ReadResponse::Get(response) = data
+    let crate::core::app::selfreg::calls::ReadResponse::Get(response) = data
         .read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
             object: wire::selfreg::ProtocolObjectId(id(1).into()),
         }))

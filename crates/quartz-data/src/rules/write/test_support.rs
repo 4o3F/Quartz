@@ -25,7 +25,7 @@ impl ValidationFixture {
         key: &str,
         base_version: u32,
         text: &str,
-    ) -> Result<wire::rules::RulesTextValidateResponse, ProtocolError> {
+    ) -> Result<wire::rules::RulesTextValidateResponse, DataError> {
         RuleMutation::validate(
             wire::rules::RulesTextValidateRequest {
                 key: key.into(),

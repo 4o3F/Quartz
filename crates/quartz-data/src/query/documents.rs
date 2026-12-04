@@ -475,7 +475,7 @@ mod tests {
             )
             .expect_err("tamper")
             .kind(),
-            quartz_protocol::ErrorKind::BadRequest
+            crate::error::DataErrorKind::BadRequest
         );
         assert_eq!(
             DocumentReference::validate(
@@ -486,7 +486,7 @@ mod tests {
             )
             .expect_err("stale")
             .kind(),
-            quartz_protocol::ErrorKind::StaleDocumentRef
+            crate::error::DataErrorKind::StaleDocumentRef
         );
         let different_range = ReferenceRange {
             start_utc_ms: 11,
@@ -501,7 +501,7 @@ mod tests {
             )
             .expect_err("range")
             .kind(),
-            quartz_protocol::ErrorKind::BadRequest
+            crate::error::DataErrorKind::BadRequest
         );
         for invalid in [
             "",
@@ -548,7 +548,7 @@ mod tests {
             )
             .expect_err("strict embedded range")
             .kind(),
-            quartz_protocol::ErrorKind::BadRequest
+            crate::error::DataErrorKind::BadRequest
         );
     }
 }

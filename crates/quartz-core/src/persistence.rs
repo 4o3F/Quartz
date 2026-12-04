@@ -2,6 +2,7 @@
 
 pub(crate) mod categories;
 pub(crate) mod data;
+pub(crate) mod data_error;
 pub(crate) mod diagnostics;
 pub mod dispatch;
 pub mod query_dispatch;

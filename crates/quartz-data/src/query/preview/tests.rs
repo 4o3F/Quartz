@@ -1,4 +1,5 @@
 use super::*;
+use crate::budget::JsonBytes;
 use crate::{
     query::QueryJob,
     store::query::test_support::{FIXTURE_DATE, QueryFixture, WebIntervalEnd},
@@ -544,7 +545,7 @@ fn seven_day_bound_and_invalid_dates_are_enforced() {
         bad["end_date"] = json!(end);
         assert_eq!(
             fixture.run(bad).expect_err("invalid range").kind(),
-            ErrorKind::InvalidRange
+            DataErrorKind::InvalidRange
         );
     }
 }
@@ -641,7 +642,7 @@ fn protocol_rule_previews_are_rejected_before_taking_the_reader() {
             )
             .expect_err("protocol previews are unsupported");
             assert!(matches!(error, RunQueryError::RejectQueryError {
-                    error: ProtocolError { kind: ErrorKind::BadRequest, msg: Some(ref message) }
+                    error: DataError { kind: DataErrorKind::BadRequest, msg: Some(ref message) }
                 } if message == "previews for precedent and policy_check rules are not supported"));
             fixture
                 .facts
@@ -674,28 +675,20 @@ fn oversized_or_capped_samples_truncate_and_set_flag_without_error() {
             extraction.document = Some(huge.clone());
         }
     }
-    let fitted = fit_to_frame(
+    let fitted = fit_preview_response(
         response,
         crate::store::test_support::QUERY_LIMITS.max_response_bytes,
     )
     .expect("frame fit");
     assert!(fitted.samples_truncated);
     assert!(fitted.samples.len() < 4);
-    let encoded = quartz_protocol::encode_json(&quartz_protocol::Envelope::Response(
-        quartz_protocol::Response {
-            id: Some(quartz_protocol::RequestId(1)),
-            outcome: quartz_protocol::ResponseOutcome::Ok {
-                body: serde_json::to_value(&fitted).expect("response JSON"),
-            },
-        },
-    ))
-    .expect("response fits within frame limit");
-    assert!(encoded.len() <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes);
+    let encoded = serde_json::to_vec(&fitted).expect("bounded preview JSON");
+    assert!(encoded.len() <= crate::store::test_support::QUERY_LIMITS.max_response_bytes);
 }
 
-fn preview_request(body: Value) -> Result<PreviewRequest, ProtocolError> {
+fn preview_request(body: Value) -> Result<PreviewRequest, DataError> {
     let request: wire::rules::RulesPreviewRequest =
-        serde_json::from_value(body).map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+        serde_json::from_value(body).map_err(|_| DataError::new(DataErrorKind::BadRequest))?;
     request.try_into()
 }
 

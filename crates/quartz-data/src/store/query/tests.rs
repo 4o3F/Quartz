@@ -1,7 +1,7 @@
 use super::*;
+use crate::error::DataErrorKind;
 use crate::query::{QueryJob, QueryRequest, QueryResponse, RunQueryError};
 use quartz_domain::calendar::DayStartOffset;
-use quartz_protocol::ErrorKind;
 use quartz_schema::query::Activity;
 use test_support::{FIXTURE_DATE, QueryFixture};
 
@@ -842,7 +842,7 @@ fn facts_pages_reassemble_dump_range_with_after_cursor_and_limit() {
                 .run(QueryRequest::Facts(request))
                 .expect_err("invalid facts limit")
                 .kind(),
-            ErrorKind::BadRequest
+            DataErrorKind::BadRequest
         );
     }
 }
@@ -1006,7 +1006,7 @@ fn segment_detail_returns_single_response_and_bounds_ranges() {
             .run(QueryRequest::SegmentDetail(request.clone()))
             .expect_err("span limit")
             .kind(),
-        ErrorKind::BadRequest
+        DataErrorKind::BadRequest
     );
     request.end_utc_ms = request.start_utc_ms;
     assert_eq!(
@@ -1014,7 +1014,7 @@ fn segment_detail_returns_single_response_and_bounds_ranges() {
             .run(QueryRequest::SegmentDetail(request))
             .expect_err("empty range")
             .kind(),
-        ErrorKind::BadRequest
+        DataErrorKind::BadRequest
     );
 }
 #[test]
@@ -1153,7 +1153,7 @@ pattern='\A(?P<document>detail)-title-[0-9]+\z'
             .run(QueryRequest::EntityDetail(document_request))
             .expect_err("stale document reference")
             .kind(),
-        ErrorKind::StaleDocumentRef
+        DataErrorKind::StaleDocumentRef
     );
 }
 
@@ -1525,7 +1525,7 @@ fn document_reference_rejects_tampering_missing_or_short_ranges_and_changed_inpu
                 .run(QueryRequest::EntityDetail(invalid))
                 .expect_err("invalid reference range")
                 .kind(),
-            ErrorKind::BadRequest
+            DataErrorKind::BadRequest
         );
     }
     let mut tampered = request.clone();
@@ -1542,7 +1542,7 @@ fn document_reference_rejects_tampering_missing_or_short_ranges_and_changed_inpu
             .run(QueryRequest::EntityDetail(tampered))
             .expect_err("checksum")
             .kind(),
-        ErrorKind::BadRequest
+        DataErrorKind::BadRequest
     );
     fixture.bump_fact_version();
     assert_eq!(
@@ -1550,7 +1550,7 @@ fn document_reference_rejects_tampering_missing_or_short_ranges_and_changed_inpu
             .run(QueryRequest::EntityDetail(request))
             .expect_err("stale reference")
             .kind(),
-        ErrorKind::StaleDocumentRef
+        DataErrorKind::StaleDocumentRef
     );
     let refreshed = fixture.document_ranking();
     let request = refreshed.detail_request(0);
@@ -1560,7 +1560,7 @@ fn document_reference_rejects_tampering_missing_or_short_ranges_and_changed_inpu
             .run(QueryRequest::EntityDetail(request))
             .expect_err("stale metadata")
             .kind(),
-        ErrorKind::StaleDocumentRef
+        DataErrorKind::StaleDocumentRef
     );
 }
 
@@ -1591,7 +1591,7 @@ fn title_hidden_and_excluded_facts_never_produce_document_rankings() {
                 .run(QueryRequest::EntityDetail(request.clone()))
                 .expect_err("old visible reference")
                 .kind(),
-            ErrorKind::StaleDocumentRef
+            DataErrorKind::StaleDocumentRef
         );
     }
 }
@@ -1765,7 +1765,7 @@ fn document_details_validate_versions_in_the_entire_original_timeline_range() {
             .run(QueryRequest::EntityDetail(request))
             .expect_err("original reference inputs changed")
             .kind(),
-        ErrorKind::StaleDocumentRef
+        DataErrorKind::StaleDocumentRef
     );
 }
 
@@ -2051,7 +2051,7 @@ fn unclassified_invalid_dates_and_search_return_bad_request_and_restore_the_read
             .run(QueryRequest::Unclassified(request.clone()))
             .expect_err("empty range")
             .kind(),
-        ErrorKind::BadRequest
+        DataErrorKind::BadRequest
     );
     request.end_date = "2026-01-04".parse().expect("date");
     assert_eq!(
@@ -2059,7 +2059,7 @@ fn unclassified_invalid_dates_and_search_return_bad_request_and_restore_the_read
             .run(QueryRequest::Unclassified(request.clone()))
             .expect_err("too many logical days")
             .kind(),
-        ErrorKind::BadRequest
+        DataErrorKind::BadRequest
     );
     request.end_date = request.start_date.tomorrow().expect("date");
     request.search = Some("界".repeat(quartz_schema::query::UNCLASSIFIED_MAX_SEARCH_SCALARS + 1));
@@ -2068,7 +2068,7 @@ fn unclassified_invalid_dates_and_search_return_bad_request_and_restore_the_read
             .run(QueryRequest::Unclassified(request))
             .expect_err("search bound")
             .kind(),
-        ErrorKind::BadRequest
+        DataErrorKind::BadRequest
     );
     let request = fixture.unclassified_request(UnclassifiedGroupBy::App);
     assert_eq!(fixture.unclassified(request).items.len(), 1);
@@ -2260,7 +2260,7 @@ fn range_rejects_empty_duplicate_dimensions_and_invalid_dates_as_bad_request() {
                 .run(QueryRequest::Range(request))
                 .expect_err("invalid range")
                 .kind(),
-            ErrorKind::BadRequest
+            DataErrorKind::BadRequest
         );
     }
     assert_eq!(fixture.range_page(original).buckets.len(), 1);
@@ -2622,7 +2622,7 @@ fn range_and_unclassified_document_refs_round_trip_across_a_366_day_dst_range() 
                 .run_in_zone(QueryRequest::EntityDetail(invalid), zone.clone())
                 .expect_err("reference bound")
                 .kind(),
-            ErrorKind::BadRequest
+            DataErrorKind::BadRequest
         );
     }
 }
@@ -2808,7 +2808,7 @@ fn preparation_rollback_failure_returns_error_to_owner_and_recovers_reader() {
     )
     .expect_err("rollback failure");
     assert!(matches!(error, RunQueryError::Cleanup { .. }));
-    assert_eq!(error.kind(), ErrorKind::Internal);
+    assert_eq!(error.kind(), DataErrorKind::Internal);
     if let Some(reader) = reader {
         fixture.store.return_query_reader(reader);
     }
@@ -3190,7 +3190,7 @@ fn web_read_version_change_expires_document_references() {
     fixture.bump_web_version();
     assert_eq!(
         fixture.run(request).expect_err("web input changed").kind(),
-        ErrorKind::StaleDocumentRef
+        DataErrorKind::StaleDocumentRef
     );
     let QueryResponse::Day(updated) = fixture.run(fixture.request_day()).expect("updated day")
     else {
@@ -3674,12 +3674,12 @@ fn supplied_response_budget_bounds_day_timeline_range_and_facts() {
     for request in requests {
         let mut limits = crate::store::test_support::QUERY_LIMITS;
         let full = fixture.run(request.clone()).expect("full response");
-        let budget = crate::query::JsonBytes::measure(&full).expect("full JSON") - 1;
+        let budget = crate::budget::JsonBytes::measure(&full).expect("full JSON") - 1;
         limits.max_response_bytes = budget;
         let bounded = fixture
             .run_with_limits(limits, request)
             .expect("bounded response");
-        assert!(crate::query::JsonBytes::measure(&bounded).expect("bounded JSON") <= budget);
+        assert!(crate::budget::JsonBytes::measure(&bounded).expect("bounded JSON") <= budget);
         match (full, bounded) {
             (QueryResponse::Day(full), QueryResponse::Day(bounded)) => {
                 assert!(bounded.truncated);

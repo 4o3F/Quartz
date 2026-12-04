@@ -1,9 +1,9 @@
 use super::super::session::Action;
+use crate::core::app::selfreg::calls::ReadResponse;
 use crate::core::app::selfreg::{
     calls::{Reply, focus, signal},
     toast::ForwardRequest,
 };
-use quartz_data::query::selfreg_reads::ReadResponse;
 use quartz_protocol::{ErrorKind, ProtocolError, RequestId, Response};
 use quartz_schema::selfreg as wire;
 

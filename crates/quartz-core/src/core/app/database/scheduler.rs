@@ -233,12 +233,16 @@ impl DatabaseLoop {
                 }
                 let settings =
                     settings.map(|inputs| inputs.into_context(self.selfreg.hotkey_status()));
-                let _ = reply.send(request.execute(
-                    crate::QUERY_LIMITS.max_response_bytes,
-                    &mut self.store,
-                    &self.registry,
-                    settings,
-                ));
+                let _ = reply.send(
+                    request
+                        .execute(
+                            crate::QUERY_LIMITS.max_response_bytes,
+                            &mut self.store,
+                            &self.registry,
+                            settings,
+                        )
+                        .map_err(crate::persistence::data_error::data_error),
+                );
                 Ok(())
             }
             QueryCommand::Run(work) => self

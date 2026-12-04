@@ -101,7 +101,7 @@ mod tests {
             |_| Err(TimeZone::get("Invalid/InjectedFailure").expect_err("injected encoding error")),
         )
         .expect_err("unencodable time zone");
-        assert_eq!(error.kind(), quartz_protocol::ErrorKind::Internal);
+        assert_eq!(error.kind(), crate::error::DataErrorKind::Internal);
         assert!(matches!(error, RunQueryError::EncodeTimeZoneError { .. }));
     }
     #[test]
@@ -193,7 +193,7 @@ mod tests {
                 )
                 .expect_err("invalid dates")
                 .kind(),
-                quartz_protocol::ErrorKind::BadRequest
+                crate::error::DataErrorKind::BadRequest
             );
         }
     }

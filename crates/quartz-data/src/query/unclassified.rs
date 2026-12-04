@@ -571,7 +571,7 @@ mod tests {
         request.end_date = "2025-01-05".parse().expect("end");
         let updates = Arc::new(Mutex::new(Vec::new()));
         let sink = ProgressSink::with_callback(
-            quartz_protocol::RequestId(1),
+            1,
             {
                 let updates = Arc::clone(&updates);
                 Arc::new(move |progress| updates.lock().expect("progress").push(progress))

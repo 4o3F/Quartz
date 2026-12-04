@@ -413,7 +413,7 @@ Deno.test("architecture accepts allowed source and ignores comments, literals an
     sourceViolations([{
       path: "crates/quartz-data/src/lib.rs",
       content: `use quartz_domain::Rule;
-use quartz_protocol as wire;
+use quartz_schema as wire;
 // use quartz_core::App;
 /* nested /* quartz_core */ quartz_core */
 const TEXT: &str = "quartz_core::App";
@@ -787,6 +787,51 @@ Deno.test("G5 permits schema serialization and shared value dependencies", () =>
           (name) => ({ name, kind: null, features: [] }),
         ),
       ),
+    ),
+    [],
+  );
+});
+
+Deno.test("G5 rejects data transport dependencies and source references", () => {
+  for (const kind of [null, "build", "dev"] as const) {
+    equal(
+      dependencyViolations(
+        metadata("quartz-data", [{
+          name: "quartz-protocol",
+          kind,
+          features: [],
+        }]),
+      ),
+      [
+        `quartz-data: forbidden ${
+          kind ?? "normal"
+        } dependency on quartz-protocol`,
+      ],
+    );
+  }
+  for (
+    const path of [
+      "crates/quartz-data/src/lib.rs",
+      "crates/quartz-data/src/query/tests.rs",
+    ]
+  ) {
+    equal(
+      sourceViolations([{
+        path,
+        content: "use quartz_protocol::ProtocolError;",
+      }]),
+      [
+        `${path}:1: quartz-data references forbidden crate quartz-protocol`,
+      ],
+    );
+  }
+  equal(
+    dependencyViolations(
+      metadata("quartz-data", [{
+        name: "quartz-schema",
+        kind: null,
+        features: [],
+      }]),
     ),
     [],
   );

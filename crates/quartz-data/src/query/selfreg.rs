@@ -1,16 +1,14 @@
 use super::{
     RunQueryError,
     classification::{Classifier, QueryCategoryRef},
-    input::{InputRow, QueryRange},
+    input::QueryRange,
     pipeline::{
         Activity, DerivedSegment, DerivedSegments, Pipeline, QUERY_BATCH_ROWS, SegmentFacts,
     },
     web::{WebPurpose, needs_web_rows},
 };
-use crate::store::{
-    ReadOnlyStore,
-    query::{ReadSnapshot, WebInterval},
-};
+use super::{fact_sweep::FactSweepDriver, timing::QueryTimer};
+use crate::store::{ReadOnlyStore, query::ReadSnapshot};
 use jiff::{
     civil::{Date, Time},
     tz::TimeZone,
@@ -494,9 +492,7 @@ struct Analysis {
     results: Vec<Suggestion>,
 }
 enum Stage {
-    Read(Box<Pipeline>),
-    ReadWeb(Box<Pipeline>),
-    Sweep(Box<Pipeline>),
+    Scan(Box<FactSweepDriver>),
     Index(Box<Analysis>),
     Evaluate(Box<Analysis>),
     Complete,
@@ -548,10 +544,10 @@ impl PolicyCheckJob {
         match prepare {
             Ok(categories) => Ok(Self {
                 snapshot,
-                stage: Stage::Read(Box::new(Pipeline::new(
+                stage: Stage::Scan(Box::new(FactSweepDriver::new(Pipeline::new(
                     day.range,
                     Classifier::new(rules.clone(), categories),
-                ))),
+                )))),
                 day,
                 requests,
                 read_web,
@@ -568,43 +564,15 @@ impl PolicyCheckJob {
     }
     pub fn advance(&mut self) -> Result<Option<Vec<Suggestion>>, RunQueryError> {
         match std::mem::replace(&mut self.stage, Stage::Complete) {
-            Stage::Read(mut pipeline) => {
-                match self.snapshot.read_batch(self.day.range)? {
-                    Some(rows) => {
-                        for row in pipeline.classify_rows(rows) {
-                            pipeline.ingest_classified(row)?;
-                        }
-                    }
-                    None => {
-                        pipeline.finish_input();
-                        self.stage = if self.read_web {
-                            Stage::ReadWeb(pipeline)
-                        } else {
-                            Stage::Sweep(pipeline)
-                        };
-                        return Ok(None);
-                    }
-                }
-                self.stage = Stage::Read(pipeline);
-            }
-            Stage::ReadWeb(mut pipeline) => {
-                let batch: Option<Vec<WebInterval>> =
-                    self.snapshot.read_web_batch(self.day.range)?;
-                match batch {
-                    Some(rows) => {
-                        let rows = rows.into_iter().map(InputRow::Web);
-                        for row in pipeline.classify_rows(rows) {
-                            pipeline.ingest_classified(row)?;
-                        }
-                        self.stage = Stage::ReadWeb(pipeline);
-                    }
-                    None => self.stage = Stage::Sweep(pipeline),
-                }
-            }
-            Stage::Sweep(mut pipeline) => {
-                if pipeline.advance() {
+            Stage::Scan(mut driver) => {
+                if let Some(derived) = driver.advance(
+                    &mut self.snapshot,
+                    self.day.range,
+                    self.read_web,
+                    &mut QueryTimer::disabled(),
+                )? {
                     self.stage = Stage::Index(Box::new(Analysis {
-                        derived: (*pipeline).into_segments(),
+                        derived: derived.primary,
                         requests: std::mem::take(&mut self.requests),
                         first_active: None,
                         first_unknown: None,
@@ -613,7 +581,7 @@ impl PolicyCheckJob {
                         results: Vec::new(),
                     }));
                 } else {
-                    self.stage = Stage::Sweep(pipeline);
+                    self.stage = Stage::Scan(driver);
                 }
             }
             Stage::Index(mut analysis) => {

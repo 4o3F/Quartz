@@ -1,7 +1,7 @@
 //! One encoded-byte budget shared by mutation failures and validation replies.
-use crate::query::JsonBytes;
+use crate::budget::JsonBytes;
+use crate::error::{DataError, DataErrorKind};
 use quartz_domain::rules as domain;
-use quartz_protocol::{ErrorKind, ProtocolError};
 use quartz_schema as wire;
 
 /// Structured `reason` the UI localizes for webpage fields classification rules cannot read yet.
@@ -13,25 +13,21 @@ enum DiagnosticLocations<'keys> {
     Submitted(&'keys [domain::RuleSetKey]),
 }
 impl Diagnostics {
-    pub(super) fn error(diagnostics: &[domain::Diagnostic]) -> ProtocolError {
+    pub(super) fn error(diagnostics: &[domain::Diagnostic]) -> DataError {
         Self::bounded(diagnostics, DiagnosticLocations::Text)
     }
     pub(super) fn tree(
         diagnostics: &[domain::Diagnostic],
         keys: &[domain::RuleSetKey],
-    ) -> ProtocolError {
+    ) -> DataError {
         Self::bounded(diagnostics, DiagnosticLocations::Submitted(keys))
     }
     fn bounded(
         diagnostics: &[domain::Diagnostic],
         locations: DiagnosticLocations<'_>,
-    ) -> ProtocolError {
-        let empty = ProtocolError::new(ErrorKind::RuleValidationFailed {
-            diagnostics: Vec::new(),
-            truncated: false,
-        });
+    ) -> DataError {
         let mut remaining = super::MAX_RULE_RESPONSE_BYTES
-            - JsonBytes::measure(&empty).expect("validation envelope is JSON-safe");
+            - b"{\"code\":\"rule_validation_failed\",\"diagnostics\":[],\"truncated\":false}".len();
         let mut items = Vec::new();
         for diagnostic in diagnostics.iter().take(wire::rules::MAX_RULE_DIAGNOSTICS) {
             let item = wire::rules::RuleDiagnostic {
@@ -67,7 +63,7 @@ impl Diagnostics {
             items.push(item);
         }
         let truncated = items.len() < diagnostics.len();
-        ProtocolError::new(ErrorKind::RuleValidationFailed {
+        DataError::new(DataErrorKind::RuleValidationFailed {
             diagnostics: items,
             truncated,
         })

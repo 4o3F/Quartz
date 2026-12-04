@@ -62,12 +62,14 @@ fn evaluate(
             data.rules.snapshots().load(),
             reply,
         )
-        .map_err(|e| error(e.kind()))?;
+        .map_err(|e| crate::persistence::data_error::query_error(&e))?;
     for _ in 0..1000 {
         if let Ok(result) = received.try_recv() {
             return result;
         }
-        runner.step(&mut data.store).map_err(|e| error(e.kind()))?;
+        runner
+            .step(&mut data.store)
+            .map_err(|e| crate::persistence::data_error::query_error(&e))?;
     }
     panic!("evaluation did not finish")
 }
@@ -86,7 +88,7 @@ fn policy_port(data: Arc<Mutex<Data>>, clock: Arc<AtomicI64>) -> SelfregPort {
                 .service
                 .preview_policy(request, &now(read_clock.load(Ordering::Relaxed)))
                 .map_err(protocol_error)
-                .map(quartz_data::query::selfreg_reads::ReadResponse::Preview);
+                .map(crate::core::app::selfreg::calls::ReadResponse::Preview);
         }
         data.read(request)
     })

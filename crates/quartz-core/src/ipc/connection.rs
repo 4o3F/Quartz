@@ -553,7 +553,7 @@ impl Connection {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(clock) = &progress_clock.clock {
             return quartz_data::query::progress::ProgressSink::with_clock(
-                id,
+                id.0,
                 outbox.clone(),
                 std::sync::Arc::clone(clock),
                 quartz_data::query::progress::PROGRESS_FIRST_DELAY,
@@ -562,7 +562,7 @@ impl Connection {
         }
         #[cfg(not(any(test, feature = "test-support")))]
         let _ = progress_clock;
-        quartz_data::query::progress::ProgressSink::new(id, outbox.clone())
+        quartz_data::query::progress::ProgressSink::new(id.0, outbox.clone())
     }
     fn admit_request<'connection>(
         &'connection self,

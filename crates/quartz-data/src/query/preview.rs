@@ -1,13 +1,17 @@
 //! Bounded two-snapshot previews over one retained SQLite read transaction.
 
 use super::{
-    JsonBytes, QueryResponse, RunQueryError,
+    QueryResponse, RunQueryError,
     classification::{Classifier, QueryCategoryRef},
     day_walker::DayWalker,
-    input::{InputRow, QueryRange},
+    fact_sweep::FactSweepDriver,
+    input::QueryRange,
     pipeline::{DerivedSegment, Pipeline, QUERY_BATCH_ROWS, SegmentFacts},
+    timing::QueryTimer,
     web::{WebPurpose, needs_web_rows},
 };
+use crate::budget::fit_preview_response;
+use crate::error::{DataError, DataErrorKind};
 use crate::{
     rules::{registry::RegistryShell, write::RuleMutation},
     store::{ReadOnlyStore, query::ReadSnapshot},
@@ -16,7 +20,6 @@ use quartz_domain::{
     facts::{CaptureLevel, Foreground},
     rules::{self as domain, registry::RuleSnapshot},
 };
-use quartz_protocol::{ErrorKind, ProtocolError};
 use quartz_schema as wire;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -38,12 +41,12 @@ impl std::fmt::Debug for PreviewRequest {
     }
 }
 impl TryFrom<wire::rules::RulesPreviewRequest> for PreviewRequest {
-    type Error = ProtocolError;
+    type Error = DataError;
 
     fn try_from(request: wire::rules::RulesPreviewRequest) -> Result<Self, Self::Error> {
         request
             .validate_dates()
-            .map_err(|_| ProtocolError::new(ErrorKind::InvalidRange))?;
+            .map_err(|_| DataError::new(DataErrorKind::InvalidRange))?;
         Ok(Self {
             mutation: request.mutation.into(),
             start_date: request.start_date,
@@ -58,7 +61,7 @@ impl PreviewRequest {
             .mutation
             .target_key()?
             .parse()
-            .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+            .map_err(|_| DataError::new(DataErrorKind::BadRequest))?;
         if let Some(entry) = snapshot.state().sets.get(&key) {
             check_preview_kind(entry.current.set.header.kind)?;
         }
@@ -84,8 +87,8 @@ impl PreviewRequest {
 }
 
 fn unsupported_preview_kind() -> RunQueryError {
-    ProtocolError {
-        kind: ErrorKind::BadRequest,
+    DataError {
+        kind: DataErrorKind::BadRequest,
         msg: Some("previews for precedent and policy_check rules are not supported".into()),
     }
     .into()
@@ -101,8 +104,8 @@ fn check_preview_kind(kind: domain::RuleKind) -> Result<(), RunQueryError> {
         }
     }
 }
-impl From<ProtocolError> for RunQueryError {
-    fn from(error: ProtocolError) -> Self {
+impl From<DataError> for RunQueryError {
+    fn from(error: DataError) -> Self {
         Self::RejectQueryError { error }
     }
 }
@@ -168,9 +171,7 @@ struct SampleOrder {
 
 #[derive(Debug)]
 enum Stage {
-    Read { before: Pipeline, after: Pipeline },
-    ReadWeb { before: Pipeline, after: Pipeline },
-    Sweep { before: Pipeline, after: Pipeline },
+    Scan(Box<FactSweepDriver>),
     Analyze(Box<AnalyzeDay>),
     Complete,
 }
@@ -230,13 +231,13 @@ impl PreviewJob {
                 .mutation
                 .target_key()?
                 .parse()
-                .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+                .map_err(|_| DataError::new(DataErrorKind::BadRequest))?;
             let after = request.mutation.draft(registry)?;
             let kind = after
                 .state()
                 .sets
                 .get(&key)
-                .ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?
+                .ok_or_else(|| DataError::new(DataErrorKind::Internal))?
                 .current
                 .set
                 .header
@@ -265,16 +266,16 @@ impl PreviewJob {
                         );
                     }
                 }
-                let stage = Stage::Read {
-                    before: Pipeline::new(
+                let stage = Stage::Scan(Box::new(FactSweepDriver::paired(
+                    Pipeline::new(
                         prepared.current,
                         Classifier::new(before.clone(), prepared.categories.clone()),
                     ),
-                    after: Pipeline::new(
+                    Pipeline::new(
                         prepared.current,
                         Classifier::new(after.clone(), prepared.categories.clone()),
                     ),
-                };
+                )));
                 let read_web = needs_web_rows(
                     before
                         .classification()
@@ -344,54 +345,15 @@ impl PreviewJob {
     }
     pub fn advance(&mut self) -> Result<Option<QueryResponse>, RunQueryError> {
         match std::mem::replace(&mut self.stage, Stage::Complete) {
-            Stage::Read {
-                mut before,
-                mut after,
-            } => match self.snapshot.read_batch(self.current)? {
-                Some(rows) => {
-                    for input in rows {
-                        let row = before.classified(input.clone());
-                        before.ingest_classified(row)?;
-                        let row = after.classified(input);
-                        after.ingest_classified(row)?;
-                    }
-                    self.stage = Stage::Read { before, after };
-                }
-                None => {
-                    before.finish_input();
-                    after.finish_input();
-                    self.stage = if self.read_web {
-                        Stage::ReadWeb { before, after }
-                    } else {
-                        Stage::Sweep { before, after }
-                    };
-                }
-            },
-            Stage::ReadWeb {
-                mut before,
-                mut after,
-            } => match self.snapshot.read_web_batch(self.current)? {
-                Some(rows) => {
-                    for row in rows {
-                        let input = InputRow::Web(row);
-                        let row = before.classified(input.clone());
-                        before.ingest_classified(row)?;
-                        let row = after.classified(input);
-                        after.ingest_classified(row)?;
-                    }
-                    self.stage = Stage::ReadWeb { before, after };
-                }
-                None => self.stage = Stage::Sweep { before, after },
-            },
-            Stage::Sweep {
-                mut before,
-                mut after,
-            } => {
-                let before_done = before.advance();
-                let after_done = after.advance();
-                if before_done && after_done {
-                    let before = before.into_segments();
-                    let after = after.into_segments();
+            Stage::Scan(mut driver) => {
+                if let Some(derived) = driver.advance(
+                    &mut self.snapshot,
+                    self.current,
+                    self.read_web,
+                    &mut QueryTimer::disabled(),
+                )? {
+                    let before = derived.primary;
+                    let after = derived.peer.ok_or(RunQueryError::InvalidRuleEntry)?;
                     self.stage = Stage::Analyze(Box::new(AnalyzeDay {
                         before: before.segments.into_iter(),
                         after: after.segments.into_iter(),
@@ -399,7 +361,7 @@ impl PreviewJob {
                         after_facts: after.facts,
                     }));
                 } else {
-                    self.stage = Stage::Sweep { before, after };
+                    self.stage = Stage::Scan(driver);
                 }
             }
             Stage::Analyze(mut day) => {
@@ -413,16 +375,16 @@ impl PreviewJob {
                         if let Some(range) = self.calendar.next_range() {
                             self.snapshot.restart_scan();
                             self.current = range;
-                            self.stage = Stage::Read {
-                                before: Pipeline::new(
+                            self.stage = Stage::Scan(Box::new(FactSweepDriver::paired(
+                                Pipeline::new(
                                     range,
                                     Classifier::new(self.before.clone(), self.categories.clone()),
                                 ),
-                                after: Pipeline::new(
+                                Pipeline::new(
                                     range,
                                     Classifier::new(self.after.clone(), self.categories.clone()),
                                 ),
-                            };
+                            )));
                             self.report_progress(done, total);
                             return Ok(None);
                         }
@@ -701,45 +663,11 @@ impl PreviewJob {
             samples: std::mem::take(&mut self.samples).into_values().collect(),
             samples_truncated: self.samples_truncated,
         };
-        fit_to_frame(response, self.max_response_bytes)
+        Ok(fit_preview_response(response, self.max_response_bytes)?)
     }
     pub fn finish(self) -> Result<ReadOnlyStore, RunQueryError> {
         Ok(self.snapshot.finish()?)
     }
-}
-
-fn fit_to_frame(
-    mut response: wire::rules::RulesPreviewResponse,
-    max_bytes: usize,
-) -> Result<wire::rules::RulesPreviewResponse, RunQueryError> {
-    if JsonBytes::measure(&response)? <= max_bytes {
-        return Ok(response);
-    }
-    let samples = std::mem::take(&mut response.samples);
-    response.samples_truncated = true;
-    let mut used = JsonBytes::measure(&response)?;
-    if used <= max_bytes {
-        for sample in samples {
-            let sample_bytes = JsonBytes::measure(&sample)? + 1;
-            if used.saturating_add(sample_bytes) > max_bytes {
-                break;
-            }
-            used += sample_bytes;
-            response.samples.push(sample);
-        }
-    } else {
-        let rules = std::mem::take(&mut response.rules);
-        let mut used = JsonBytes::measure(&response)?;
-        for rule in rules {
-            let rule_bytes = JsonBytes::measure(&rule)? + 1;
-            if used.saturating_add(rule_bytes) > max_bytes {
-                break;
-            }
-            used += rule_bytes;
-            response.rules.push(rule);
-        }
-    }
-    Ok(response)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

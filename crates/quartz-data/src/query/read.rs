@@ -1,11 +1,11 @@
 //! Small read-only operations admitted independently of user writes.
-use super::fit_single_list;
+use crate::budget::fit_single_list;
+use crate::error::{DataError, DataErrorKind};
 use crate::{
     rules::registry::RegistryShell,
     store::{Store, categories::ExecuteCategoryCommandError, diagnostics::WriteFailure},
 };
 use quartz_domain::categories::{self as domain, CategoryArchiveState, IncludeArchivedCategories};
-use quartz_protocol::{ErrorKind, ProtocolError};
 use quartz_schema as wire;
 
 /// System defaults, autostart state, and current hotkey registration for a settings read.
@@ -40,13 +40,13 @@ impl ReadRequest {
         store: &mut Store,
         registry: &RegistryShell,
         settings: Option<SettingsReadContext>,
-    ) -> Result<ReadResponse, ProtocolError> {
+    ) -> Result<ReadResponse, DataError> {
         match self {
             Self::SettingsGet => {
-                let context = settings.ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
+                let context = settings.ok_or_else(|| DataError::new(DataErrorKind::Internal))?;
                 let mut reader = store
                     .take_query_reader()
-                    .ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
+                    .ok_or_else(|| DataError::new(DataErrorKind::Internal))?;
                 let result = reader
                     .settings_response(context.system, context.autostart)
                     .map(|mut response| {
@@ -55,14 +55,14 @@ impl ReadRequest {
                         }
                         ReadResponse::Settings(response)
                     })
-                    .map_err(|error| WriteFailure::setting(&error).into_protocol_error());
+                    .map_err(|error| WriteFailure::setting(&error).into_data_error());
                 store.return_query_reader(reader);
                 result
             }
             Self::Categories(request) => {
                 let mut reader = store
                     .take_query_reader()
-                    .ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
+                    .ok_or_else(|| DataError::new(DataErrorKind::Internal))?;
                 let result = list_categories(max_response_bytes, &mut reader, request)
                     .map(ReadResponse::Categories);
                 store.return_query_reader(reader);
@@ -71,7 +71,7 @@ impl ReadRequest {
             Self::DataInfo => store
                 .data_info()
                 .map(ReadResponse::DataInfo)
-                .map_err(|error| WriteFailure::data_info(&error).into_protocol_error()),
+                .map_err(|error| WriteFailure::data_info(&error).into_data_error()),
             Self::RuleValidation(request) => {
                 crate::rules::write::RuleMutation::validate(request, registry)
                     .map(ReadResponse::RuleValidation)
@@ -82,20 +82,20 @@ impl ReadRequest {
 /// Converts a stored category into its editable wire representation.
 pub fn category_entity(
     entity: domain::CategoryEntity,
-) -> Result<wire::categories::EditableCategory, ProtocolError> {
+) -> Result<wire::categories::EditableCategory, DataError> {
     Ok(wire::categories::EditableCategory {
         uuid: entity
             .uuid
             .0
             .parse()
-            .map_err(|_| WriteFailure::Identity.into_protocol_error())?,
+            .map_err(|_| WriteFailure::Identity.into_data_error())?,
         builtin_key: entity.builtin_key,
         parent_uuid: entity
             .values
             .parent_uuid
             .map(|uuid| uuid.0.parse())
             .transpose()
-            .map_err(|_| WriteFailure::Identity.into_protocol_error())?,
+            .map_err(|_| WriteFailure::Identity.into_data_error())?,
         name: entity.values.name.map(String::from),
         color: entity.values.color,
         tendency: entity.values.tendency,
@@ -103,38 +103,38 @@ pub fn category_entity(
         archived: entity.archive_state == CategoryArchiveState::Archived,
     })
 }
-/// Maps category read and mutation failures to their existing protocol errors.
-pub fn category_error(error: ExecuteCategoryCommandError) -> ProtocolError {
+/// Classifies category read and mutation failures for the calling application.
+pub fn category_error(error: ExecuteCategoryCommandError) -> DataError {
     let kind = match error {
         ExecuteCategoryCommandError::Validation { source } => match source {
-            domain::EditCategoryError::NotFound => ErrorKind::CategoryNotFound,
-            domain::EditCategoryError::BuiltinIdentityViolation => ErrorKind::Forbidden,
-            domain::EditCategoryError::OrderOverflow => ErrorKind::VersionExhausted,
+            domain::EditCategoryError::NotFound => DataErrorKind::CategoryNotFound,
+            domain::EditCategoryError::BuiltinIdentityViolation => DataErrorKind::Forbidden,
+            domain::EditCategoryError::OrderOverflow => DataErrorKind::VersionExhausted,
             domain::EditCategoryError::BlankName
             | domain::EditCategoryError::NameTooLong
             | domain::EditCategoryError::ReservedName
             | domain::EditCategoryError::MissingName
             | domain::EditCategoryError::InvalidParent
             | domain::EditCategoryError::Cycle
-            | domain::EditCategoryError::ReorderSetMismatch => ErrorKind::BadRequest,
+            | domain::EditCategoryError::ReorderSetMismatch => DataErrorKind::BadRequest,
         },
         ExecuteCategoryCommandError::Database { source } => {
-            return WriteFailure::database(&source).into_protocol_error();
+            return WriteFailure::database(&source).into_data_error();
         }
         ExecuteCategoryCommandError::Version { source } => {
-            return WriteFailure::version(&source).into_protocol_error();
+            return WriteFailure::version(&source).into_data_error();
         }
         ExecuteCategoryCommandError::InvalidStoredCategory => {
-            return WriteFailure::StoredCategory.into_protocol_error();
+            return WriteFailure::StoredCategory.into_data_error();
         }
     };
-    ProtocolError::new(kind)
+    DataError::new(kind)
 }
 fn list_categories(
     max_response_bytes: usize,
     store: &mut crate::store::ReadOnlyStore,
     request: wire::categories::CategoriesListRequest,
-) -> Result<wire::categories::CategoriesListResponse, ProtocolError> {
+) -> Result<wire::categories::CategoriesListResponse, DataError> {
     let selection = if request.include_archived {
         IncludeArchivedCategories::Include
     } else {
@@ -161,7 +161,7 @@ fn list_categories(
         |r| &mut r.entities,
         |r| r.truncated = true,
     )
-    .map_err(|_| ProtocolError::new(ErrorKind::Internal))
+    .map_err(|_| DataError::new(DataErrorKind::Internal))
 }
 
 #[cfg(test)]
@@ -206,7 +206,7 @@ mod tests {
                     )
                     .expect_err("invalid stored setting")
                     .kind,
-                ErrorKind::Internal
+                DataErrorKind::Internal
             );
             let reader = store
                 .take_query_reader()
@@ -250,11 +250,11 @@ mod tests {
                 None,
             )
             .expect("category listing");
-        let budget = crate::query::JsonBytes::measure(&full).expect("category JSON") - 1;
+        let budget = crate::budget::JsonBytes::measure(&full).expect("category JSON") - 1;
         let bounded = request()
             .execute(budget, &mut fixture.store, &registry, None)
             .expect("bounded categories");
-        assert!(crate::query::JsonBytes::measure(&bounded).expect("bounded JSON") <= budget);
+        assert!(crate::budget::JsonBytes::measure(&bounded).expect("bounded JSON") <= budget);
         let (ReadResponse::Categories(full), ReadResponse::Categories(bounded)) = (full, bounded)
         else {
             panic!("category response");

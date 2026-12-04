@@ -1,5 +1,6 @@
 //! Write diagnostics contain typed failure classes and no stored values or database messages.
 
+use crate::error::{DataError, DataErrorKind};
 use crate::store::{
     data::{
         CompactDatabaseError, CreateManualBackupError, DeleteRangeError, PurgeTitlesError,
@@ -8,7 +9,6 @@ use crate::store::{
     settings::AccessSettingError,
     versions::BumpVersionError,
 };
-use quartz_protocol::{ErrorKind, ProtocolError};
 
 #[derive(Debug)]
 pub enum WriteFailure {
@@ -213,18 +213,18 @@ impl WriteFailure {
         }
     }
 
-    pub fn into_protocol_error(self) -> ProtocolError {
+    pub fn into_data_error(self) -> DataError {
         let kind = match &self {
             Self::Version(VersionFailure::DayExhausted | VersionFailure::MetadataExhausted) => {
-                ErrorKind::VersionExhausted
+                DataErrorKind::VersionExhausted
             }
             Self::Setting(setting) => {
                 tracing::error!(failure = ?setting, "database write failed");
-                return ProtocolError::new(ErrorKind::Internal);
+                return DataError::new(DataErrorKind::Internal);
             }
             Self::Autostart(autostart) => {
                 tracing::error!(failure = ?autostart, "autostart registry access failed");
-                return ProtocolError::new(ErrorKind::Internal);
+                return DataError::new(DataErrorKind::Internal);
             }
             Self::Database(database) => {
                 if let DatabaseFailure::Constraint(kind) = database {
@@ -232,22 +232,22 @@ impl WriteFailure {
                 } else {
                     tracing::error!(failure = ?self, "database write failed");
                 }
-                return ProtocolError::new(ErrorKind::Internal);
+                return DataError::new(DataErrorKind::Internal);
             }
             Self::Version(VersionFailure::InvalidRange | VersionFailure::AnnotationWork)
             | Self::Identity
             | Self::StoredCategory
-            | Self::StoredAnnotation => ErrorKind::Internal,
+            | Self::StoredAnnotation => DataErrorKind::Internal,
             Self::Rule(rule) => {
                 tracing::error!(failure = ?rule, "rule write failed");
-                return ProtocolError::new(ErrorKind::Internal);
+                return DataError::new(DataErrorKind::Internal);
             }
             Self::Data(data) => {
                 tracing::error!(failure = ?data, "data operation failed");
-                return ProtocolError::new(ErrorKind::Internal);
+                return DataError::new(DataErrorKind::Internal);
             }
         };
         tracing::error!(failure = ?self, "database write failed");
-        ProtocolError::new(kind)
+        DataError::new(kind)
     }
 }

@@ -5103,7 +5103,6 @@ dependencies = [
  "num-traits",
  "num_enum",
  "quartz-domain",
- "quartz-protocol",
  "quartz-schema",
  "serde",
  "serde_json",

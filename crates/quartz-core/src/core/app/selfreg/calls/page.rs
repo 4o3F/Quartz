@@ -13,7 +13,7 @@ use quartz_schema::selfreg::{
 const RESPONSE_OVERHEAD_BYTES: usize = 128;
 
 fn check_size(value: &impl serde::Serialize) -> Result<(), quartz_protocol::ProtocolError> {
-    let bytes = quartz_data::query::JsonBytes::measure(value).map_err(internal)?;
+    let bytes = quartz_data::budget::JsonBytes::measure(value).map_err(internal)?;
     if bytes > quartz_protocol::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES {
         return Err(super::error(quartz_protocol::ErrorKind::PageTooLarge));
     }
@@ -105,7 +105,7 @@ fn fit_history_pages(
     after: Option<SelfregEventId>,
     policy_after: Option<SelfregEventId>,
 ) -> Result<SelfregPageResponse, quartz_protocol::ProtocolError> {
-    while quartz_data::query::JsonBytes::measure(&response).map_err(internal)?
+    while quartz_data::budget::JsonBytes::measure(&response).map_err(internal)?
         > quartz_protocol::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES
     {
         let (history, after) =

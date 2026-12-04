@@ -1,6 +1,13 @@
 //! Throttled, lossy progress reporting for multi-day query jobs.
 
-use quartz_protocol::{Progress, RequestId};
+/// Query completion counts and an optional bounded partial result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Progress {
+    pub id: u64,
+    pub done: u32,
+    pub total: u32,
+    pub unclassified: Option<Box<quartz_schema::query::QueryUnclassifiedResponse>>,
+}
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
 use std::{
@@ -44,7 +51,7 @@ impl ProgressClock {
 }
 
 struct ActiveProgress {
-    id: RequestId,
+    id: u64,
     reporter: Box<dyn ProgressReporter>,
     clock: ProgressClock,
     first_delay: Duration,
@@ -67,7 +74,7 @@ impl ProgressSink {
     }
 
     /// Creates a throttled sink targeting the supplied reporter.
-    pub fn new(id: RequestId, reporter: impl ProgressReporter + 'static) -> Self {
+    pub fn new(id: u64, reporter: impl ProgressReporter + 'static) -> Self {
         Self {
             active: Some(ActiveProgress {
                 id,
@@ -85,7 +92,7 @@ impl ProgressSink {
 
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_clock(
-        id: RequestId,
+        id: u64,
         reporter: impl ProgressReporter + 'static,
         clock: Arc<dyn Fn() -> Duration + Send + Sync>,
         first_delay: Duration,
@@ -106,7 +113,7 @@ impl ProgressSink {
 
     #[cfg(test)]
     pub(crate) fn with_callback(
-        id: RequestId,
+        id: u64,
         callback: Arc<dyn Fn(Progress) + Send + Sync>,
         clock: Arc<dyn Fn() -> Duration + Send + Sync>,
         first_delay: Duration,
@@ -202,7 +209,7 @@ mod tests {
         let mut fixture = crate::store::query::test_support::QueryFixture::new(4);
         let emitted = Arc::new(Mutex::new(Vec::new()));
         let sink = ProgressSink::with_callback(
-            RequestId(7),
+            7,
             {
                 let emitted = Arc::clone(&emitted);
                 Arc::new(move |progress| {
@@ -248,7 +255,7 @@ mod tests {
         let emitted = Arc::new(Mutex::new(Vec::new()));
         let elapsed_ms = Arc::new(AtomicU64::new(0));
         let sink = ProgressSink::with_callback(
-            RequestId(11),
+            11,
             {
                 let emitted = Arc::clone(&emitted);
                 Arc::new(move |progress| {
@@ -296,13 +303,13 @@ mod tests {
             [
                 Progress {
                     unclassified: None,
-                    id: RequestId(11),
+                    id: 11,
                     done: 2,
                     total: 6,
                 },
                 Progress {
                     unclassified: None,
-                    id: RequestId(11),
+                    id: 11,
                     done: 4,
                     total: 6,
                 },
@@ -315,7 +322,7 @@ mod tests {
         let mut fixture = crate::store::query::test_support::QueryFixture::new(4);
         let emitted = Arc::new(Mutex::new(Vec::new()));
         let sink = ProgressSink::with_callback(
-            RequestId(12),
+            12,
             {
                 let emitted = Arc::clone(&emitted);
                 Arc::new(move |progress| emitted.lock().expect("updates").push(progress))
@@ -357,14 +364,9 @@ mod tests {
             assert_eq!(progress.done, u32::try_from(index + 1).expect("day count"));
             assert_eq!(progress.total, 6);
             assert_eq!(progress.unclassified.as_deref(), Some(&final_page));
-            let encoded = quartz_protocol::encode_json(&quartz_protocol::Envelope::Progress(
-                progress.clone(),
-            ))
-            .expect("bounded progress frame");
-            assert!(
-                encoded.len()
-                    < crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
-            );
+            let encoded = serde_json::to_vec(progress.unclassified.as_ref().expect("partial page"))
+                .expect("bounded partial page");
+            assert!(encoded.len() <= crate::store::test_support::QUERY_LIMITS.max_response_bytes);
         }
     }
 }

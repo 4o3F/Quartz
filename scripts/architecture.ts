@@ -26,7 +26,8 @@ export const dependencyWhitelist: Readonly<Record<string, readonly string[]>> =
       "quartz-types",
       "quartz-schema",
     ],
-    "quartz-data": ["quartz-domain", "quartz-protocol", "quartz-schema"],
+    // G5 keeps the storage engine independent of transport and envelope errors.
+    "quartz-data": ["quartz-domain", "quartz-schema"],
     "quartz-core": [
       "quartz-data",
       "quartz-domain",

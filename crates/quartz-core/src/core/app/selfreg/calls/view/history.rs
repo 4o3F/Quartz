@@ -140,7 +140,7 @@ pub fn history(
                 data: value,
             },
         };
-        let bytes = quartz_data::query::JsonBytes::measure(&event).map_err(internal)? + 1;
+        let bytes = quartz_data::budget::JsonBytes::measure(&event).map_err(internal)? + 1;
         if used_bytes.saturating_add(bytes) > MAX_FOCUS_PAGE_BYTES {
             if events.is_empty() {
                 return Err(error(quartz_protocol::ErrorKind::PageTooLarge));

@@ -185,7 +185,7 @@ mod tests {
                 _ = tokio::task::yield_now() => {
                     while let Ok(command) = channel.receiver.try_recv() {
                         let crate::persistence::query_dispatch::QueryCommand::Run(crate::persistence::query_dispatch::QueryWork::Query { request, reply, .. }) = command else { panic!("summary submits a fact query") };
-                        let response = fixture.run(request).map_err(|error| ProtocolError::new(error.kind()));
+                        let response = fixture.run(request).map_err(|error| crate::persistence::data_error::query_error(&error));
                         reply.send(response).expect("query receiver");
                     }
                 }
@@ -288,7 +288,9 @@ mod tests {
                     match job.advance() {
                         Ok(Some(response)) => break Ok(response),
                         Ok(None) => {}
-                        Err(error) => break Err(ProtocolError::new(error.kind())),
+                        Err(error) => {
+                            break Err(crate::persistence::data_error::query_error(&error));
+                        }
                     }
                 };
                 fixture
@@ -300,7 +302,7 @@ mod tests {
                 fixture
                     .store
                     .return_query_reader(reader.expect("reader returned after error"));
-                Err(ProtocolError::new(error.kind()))
+                Err(crate::persistence::data_error::query_error(&error))
             }
         }
     }

@@ -1,6 +1,7 @@
 //! Single-response snapshot annotation reader bounded by item cap and frame limit.
 
-use super::{JsonBytes, RunQueryError};
+use super::RunQueryError;
+use crate::budget::ListBudget;
 use crate::store::query::{AnnotationScan, ReadSnapshot};
 use quartz_domain::facts::QueryRange;
 use quartz_schema::{
@@ -10,11 +11,10 @@ use quartz_schema::{
 
 #[derive(Debug)]
 pub(super) struct AnnotationRead {
-    max_response_bytes: usize,
     scan: AnnotationScan,
     entities: Vec<SavedAnnotation>,
     versions: QueryVersions,
-    used_bytes: usize,
+    budget: ListBudget,
     truncated: bool,
 }
 impl AnnotationRead {
@@ -27,13 +27,12 @@ impl AnnotationRead {
             versions: versions.clone(),
             truncated: false,
         };
-        let used_bytes = JsonBytes::measure(&empty)?;
+        let budget = ListBudget::new(&empty, max_response_bytes)?;
         Ok(Self {
-            max_response_bytes,
             scan: AnnotationScan::default(),
             entities: Vec::new(),
             versions,
-            used_bytes,
+            budget,
             truncated: false,
         })
     }
@@ -50,12 +49,10 @@ impl AnnotationRead {
             self.truncated = true;
             return Ok(Some(self.finish()));
         }
-        let item_bytes = JsonBytes::measure(&entity)? + 1;
-        if self.used_bytes.saturating_add(item_bytes) > self.max_response_bytes {
+        if !self.budget.push(&entity)? {
             self.truncated = true;
             return Ok(Some(self.finish()));
         }
-        self.used_bytes += item_bytes;
         self.entities.push(entity);
         Ok(None)
     }

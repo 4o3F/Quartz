@@ -44,9 +44,17 @@ impl SelfregRuntime {
                         .map(calls::ReadResponse::Preview),
                     calls::ReadRoute::Snapshot(instance_id) => {
                         let snapshot = snapshot()?;
-                        let mut response = database.store.read_selfreg(|read| {
-                            calls::read_snapshot(read, snapshot.as_deref(), &context, instance_id)
-                        })?;
+                        let mut response = database
+                            .store
+                            .read_selfreg(|read| {
+                                calls::read_snapshot(
+                                    read,
+                                    snapshot.as_deref(),
+                                    &context,
+                                    instance_id,
+                                )
+                            })
+                            .map_err(crate::persistence::data_error::selfreg_read_error)?;
                         response.hotkey_status = self
                             .hotkey_status
                             .lock()

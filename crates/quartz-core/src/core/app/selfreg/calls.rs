@@ -16,7 +16,8 @@ use quartz_schema as wire;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
-pub use quartz_data::query::selfreg_reads::{ReadRequest, ReadResponse};
+mod reads;
+pub use reads::{ReadRequest, ReadResponse};
 /// Reads served from an immutable snapshot and one storage read transaction.
 #[derive(Debug)]
 pub(crate) enum ProjectionRequest {
@@ -103,7 +104,9 @@ pub(crate) fn execute(
     snapshot: Option<Arc<Snapshot>>,
     context: &common::Context,
 ) -> Result<ReadResponse, quartz_protocol::ProtocolError> {
-    store.read_selfreg(|read| execute_read(request, read, snapshot, context))
+    store
+        .read_selfreg(|read| execute_read(request, read, snapshot, context))
+        .map_err(crate::persistence::data_error::selfreg_read_error)
 }
 fn execute_read(
     request: ProjectionRequest,

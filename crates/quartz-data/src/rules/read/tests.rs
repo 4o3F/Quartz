@@ -202,7 +202,7 @@ fn deleted_sets_are_excluded_from_tree_and_current_reads() {
         .expect_err("deleted current set");
     assert_eq!(
         error.kind,
-        ErrorKind::RuleSetNotFound {
+        DataErrorKind::RuleSetNotFound {
             key: "user.history".into(),
         }
     );
@@ -449,7 +449,7 @@ impl Fixture {
     fn export_text(
         &mut self,
         request: wire::rules::RulesTextExportRequest,
-    ) -> Result<wire::rules::RulesTextExportResponse, ProtocolError> {
+    ) -> Result<wire::rules::RulesTextExportResponse, DataError> {
         let inputs = self.inputs();
         let versions = inputs.versions();
         inputs.export(
@@ -538,7 +538,7 @@ fn text_exports_preserve_saved_headers_and_overlays_after_reopening() {
             .export_text(Fixture::export_request(key))
             .expect_err("deleted current")
             .kind,
-        ErrorKind::RuleSetNotFound { key: key.into() }
+        DataErrorKind::RuleSetNotFound { key: key.into() }
     );
     fixture.run(RegistryCommand::Apply {
         key: key.parse().expect("key"),
@@ -790,7 +790,7 @@ fn rule_reads_use_the_supplied_response_budget() {
             ReadResponse::Export(_) => {
                 assert_eq!(
                     bounded.expect_err("export exceeds caller budget").kind,
-                    ErrorKind::Internal
+                    DataErrorKind::Internal
                 );
             }
             ReadResponse::Tree(full) => {

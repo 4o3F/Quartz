@@ -6,10 +6,10 @@ pub mod classification;
 mod day_walker;
 mod details;
 pub(crate) mod documents;
+mod fact_sweep;
 mod facts;
 pub mod focus_evidence;
 pub mod preview;
-pub mod selfreg_reads;
 #[cfg(test)]
 pub(crate) use facts::FINALIZE_BATCH_RECORDS;
 pub mod input;
@@ -27,14 +27,16 @@ mod unclassified;
 pub mod versions;
 mod web;
 
+use crate::budget::{fit_day_response, fit_range_response, fit_single_list, fit_two_lists};
+use crate::error::DataErrorKind;
 use crate::store::{ReadOnlyStore, Store, query::ReadSnapshot, query_error::ReadQueryError};
 use calendar::DayCalendar;
 use day_walker::DayWalker;
 use details::{EntityCalendar, EntityDetailAccumulator, EntitySelection, SegmentDetailProjection};
+use fact_sweep::FactSweepDriver;
 use input::QueryRange;
 use pipeline::{DayAccumulator, DerivedSegment, Pipeline, QUERY_BATCH_ROWS, TimelineProjection};
 use quartz_domain::time::MAX_QUERY_RANGE_MS;
-use quartz_protocol::ErrorKind;
 use quartz_schema::query::{
     DAY_MAX_APPLICATIONS, DAY_MAX_DOCUMENTS, DAY_MAX_WEBSITES, FACTS_DEFAULT_LIMIT,
     FACTS_MAX_LIMIT, PENDING_AWAY_MAX_RANGES, QueryDayRequest, QueryDayResponse,
@@ -68,10 +70,8 @@ pub struct QueryLimits {
 pub enum RunQueryError {
     #[snafu(display("invalid query range"))]
     InvalidRange,
-    #[snafu(display("query protocol request was rejected"))]
-    RejectQueryError {
-        error: quartz_protocol::ProtocolError,
-    },
+    #[snafu(display("query input was rejected"))]
+    RejectQueryError { error: crate::error::DataError },
     #[snafu(display("segment detail range exceeds its bound or has invalid endpoints"))]
     InvalidDetailRange,
     #[snafu(display("invalid unclassified query dates or search length"))]
@@ -160,17 +160,17 @@ impl RunQueryError {
     ) -> Result<jiff::tz::TimeZone, Self> {
         read().map_err(|source| Self::ReadSystemTimeZoneError { source })
     }
-    pub fn kind(&self) -> ErrorKind {
+    pub fn kind(&self) -> DataErrorKind {
         match self {
             Self::RejectQueryError { error } => error.kind.clone(),
-            Self::InvalidRange | Self::Calendar { .. } => ErrorKind::InvalidRange,
+            Self::InvalidRange | Self::Calendar { .. } => DataErrorKind::InvalidRange,
             Self::InvalidDetailRange
             | Self::InvalidDocumentRef
             | Self::InvalidUnclassifiedRequest
             | Self::InvalidRangeRequest
-            | Self::InvalidFactsRequest => ErrorKind::BadRequest,
-            Self::StaleDocumentRef => ErrorKind::StaleDocumentRef,
-            Self::PageTooLarge => ErrorKind::PageTooLarge,
+            | Self::InvalidFactsRequest => DataErrorKind::BadRequest,
+            Self::StaleDocumentRef => DataErrorKind::StaleDocumentRef,
+            Self::PageTooLarge => DataErrorKind::PageTooLarge,
             Self::ReadFirstWeekdayError
             | Self::InvalidDayOffset
             | Self::ReaderUnavailable
@@ -182,7 +182,7 @@ impl RunQueryError {
             | Self::Read { .. }
             | Self::ReadSystemTimeZoneError { .. }
             | Self::EncodeTimeZoneError { .. }
-            | Self::Encode { .. } => ErrorKind::Internal,
+            | Self::Encode { .. } => DataErrorKind::Internal,
         }
     }
 }
@@ -220,16 +220,16 @@ enum Stage {
         limit: usize,
     },
     FinalizeFacts(Box<facts::FinalizeFacts>),
-    Read(Pipeline),
-    ReadWeb(Pipeline),
-    Sweep(Pipeline),
-    Aggregate {
-        segments: Vec<DerivedSegment>,
-        cursor: usize,
-        facts: pipeline::SegmentFacts,
-        output: Aggregation,
-    },
+    Scan(Box<FactSweepDriver>),
+    Aggregate(Box<AggregateState>),
     Complete,
+}
+#[derive(Debug)]
+struct AggregateState {
+    segments: Vec<DerivedSegment>,
+    cursor: usize,
+    facts: pipeline::SegmentFacts,
+    output: Aggregation,
 }
 #[derive(Debug)]
 enum Aggregation {
@@ -369,10 +369,10 @@ impl QueryJob {
                         limit,
                     }
                 } else {
-                    Stage::Read(Pipeline::new(
+                    Stage::Scan(Box::new(FactSweepDriver::new(Pipeline::new(
                         prepared.scan_range,
                         classification::Classifier::new(rules, prepared.categories),
-                    ))
+                    ))))
                 },
                 request,
             }),
@@ -741,67 +741,22 @@ impl QueryJob {
                 }
                 Ok(Some(QueryResponse::Facts(finalizer.finish())))
             }
-            Stage::Read(mut pipeline) => {
-                match timer.measure(QueryStage::Read, || {
-                    self.snapshot
-                        .read_batch(self.scan_range)
-                        .map_err(RunQueryError::from)
-                })? {
-                    Some(rows) => {
-                        let rows =
-                            timer.measure(QueryStage::Classify, || pipeline.classify_rows(rows));
-                        timer.measure(QueryStage::Slice, || {
-                            for row in rows {
-                                pipeline.ingest_classified(row)?;
-                            }
-                            Ok::<(), RunQueryError>(())
-                        })?;
-                        self.stage = Stage::Read(pipeline);
-                    }
-                    None => {
-                        timer.measure(QueryStage::Slice, || pipeline.finish_input());
-                        self.stage = if self.web_read.is_some() {
-                            Stage::ReadWeb(pipeline)
-                        } else {
-                            Stage::Sweep(pipeline)
-                        };
-                    }
-                }
-                Ok(None)
-            }
-            Stage::ReadWeb(mut pipeline) => {
+            Stage::Scan(mut driver) => {
                 #[cfg(test)]
-                {
+                if driver.reading_web() {
                     self.web_read_batches += 1;
                 }
-                match timer.measure(QueryStage::Read, || {
-                    self.snapshot
-                        .read_web_batch(self.scan_range)
-                        .map_err(RunQueryError::from)
-                })? {
-                    Some(rows) => {
-                        let rows = timer.measure(QueryStage::Classify, || {
-                            pipeline.classify_rows(rows.into_iter().map(input::InputRow::Web))
-                        });
-                        timer.measure(QueryStage::Slice, || {
-                            for row in rows {
-                                pipeline.ingest_classified(row)?;
-                            }
-                            Ok::<(), RunQueryError>(())
-                        })?;
-                        self.stage = Stage::ReadWeb(pipeline);
-                    }
-                    None => {
-                        self.stage = Stage::Sweep(pipeline);
-                    }
-                }
-                Ok(None)
-            }
-            Stage::Sweep(mut pipeline) => {
-                if !timer.measure(QueryStage::Slice, || pipeline.advance()) {
-                    self.stage = Stage::Sweep(pipeline);
+                let Some(derived) = driver.advance(
+                    &mut self.snapshot,
+                    self.scan_range,
+                    self.web_read.is_some(),
+                    timer,
+                )?
+                else {
+                    self.stage = Stage::Scan(driver);
                     return Ok(None);
-                }
+                };
+                let derived = derived.primary;
                 let output = match &self.request {
                     QueryRequest::Range(_) => Aggregation::Range(
                         self.range_accumulator.take().expect("range fold retained"),
@@ -833,21 +788,21 @@ impl QueryJob {
                         Aggregation::Timeline(TimelineProjection::default())
                     }
                 };
-                let derived = timer.measure(QueryStage::Slice, || pipeline.into_segments());
-                self.stage = Stage::Aggregate {
+                self.stage = Stage::Aggregate(Box::new(AggregateState {
                     segments: derived.segments,
                     cursor: 0,
                     facts: derived.facts,
                     output,
-                };
+                }));
                 Ok(None)
             }
-            Stage::Aggregate {
-                segments,
-                mut cursor,
-                mut output,
-                facts,
-            } => {
+            Stage::Aggregate(state) => {
+                let AggregateState {
+                    segments,
+                    mut cursor,
+                    mut output,
+                    facts,
+                } = *state;
                 timer.measure(QueryStage::Aggregate, || {
                     let end = (cursor + QUERY_BATCH_ROWS).min(segments.len());
                     for segment in &segments[cursor..end] {
@@ -882,12 +837,12 @@ impl QueryJob {
                     if let Aggregation::EntityDetail(detail) = &output {
                         self.report_progress(detail.completed_days(), detail.total_days());
                     }
-                    self.stage = Stage::Aggregate {
+                    self.stage = Stage::Aggregate(Box::new(AggregateState {
                         segments,
                         cursor,
                         facts,
                         output,
-                    };
+                    }));
                     return Ok(None);
                 }
                 let next_day = self.day_walker.as_mut().and_then(|walker| {
@@ -907,7 +862,9 @@ impl QueryJob {
                     }
                     self.scan_range = range;
                     self.snapshot.restart_scan();
-                    self.stage = Stage::Read(facts.into_pipeline(range, segments));
+                    self.stage = Stage::Scan(Box::new(FactSweepDriver::new(
+                        facts.into_pipeline(range, segments),
+                    )));
                     self.report_progress(done, total);
                     return Ok(None);
                 }
@@ -1120,275 +1077,6 @@ impl QueryJob {
             }
         }
     }
-}
-
-/// Counts encoded bytes without retaining a serialized copy.
-#[derive(Debug, Default)]
-pub struct JsonBytes(usize);
-impl JsonBytes {
-    /// Measures the encoded JSON length without retaining the serialized bytes.
-    pub fn measure(value: &impl Serialize) -> Result<usize, serde_json::Error> {
-        let mut writer = Self::default();
-        serde_json::to_writer(&mut writer, value)?;
-        Ok(writer.0)
-    }
-}
-impl std::io::Write for JsonBytes {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0 = self
-            .0
-            .checked_add(bytes.len())
-            .ok_or_else(|| std::io::Error::other("encoded JSON size overflow"))?;
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-pub fn fit_single_list<R, T>(
-    mut response: R,
-    max_bytes: usize,
-    list: impl Fn(&mut R) -> &mut Vec<T>,
-    set_truncated: impl Fn(&mut R),
-) -> Result<R, serde_json::Error>
-where
-    R: Serialize,
-    T: Serialize,
-{
-    if JsonBytes::measure(&response)? <= max_bytes {
-        return Ok(response);
-    }
-    let items = std::mem::take(list(&mut response));
-    set_truncated(&mut response);
-    let mut used = JsonBytes::measure(&response)?;
-    if used <= max_bytes {
-        let mut kept = Vec::new();
-        for item in items {
-            let item_bytes = JsonBytes::measure(&item)? + 1;
-            if used.saturating_add(item_bytes) > max_bytes {
-                break;
-            }
-            used += item_bytes;
-            kept.push(item);
-        }
-        *list(&mut response) = kept;
-    }
-    Ok(response)
-}
-
-fn fit_two_lists<R, A, B>(
-    mut response: R,
-    max_bytes: usize,
-    first: impl Fn(&mut R) -> &mut Vec<A>,
-    second: impl Fn(&mut R) -> &mut Vec<B>,
-    set_truncated: impl Fn(&mut R),
-) -> Result<R, RunQueryError>
-where
-    R: Serialize,
-    A: Serialize,
-    B: Serialize,
-{
-    if JsonBytes::measure(&response)? <= max_bytes {
-        return Ok(response);
-    }
-    set_truncated(&mut response);
-    loop {
-        if JsonBytes::measure(&response)? <= max_bytes {
-            return Ok(response);
-        }
-        let first_len = first(&mut response).len();
-        let second_len = second(&mut response).len();
-        if first_len == 0 && second_len == 0 {
-            return Ok(response);
-        }
-        if first_len >= second_len {
-            let target = if first_len > second_len {
-                second_len
-            } else {
-                first_len / 2
-            };
-            let removed = first(&mut response).split_off(target);
-            let mut used = JsonBytes::measure(&response)?;
-            if used <= max_bytes {
-                let mut extra = Vec::new();
-                for item in removed {
-                    let item_bytes = JsonBytes::measure(&item)? + 1;
-                    if used.saturating_add(item_bytes) > max_bytes {
-                        break;
-                    }
-                    used += item_bytes;
-                    extra.push(item);
-                }
-                first(&mut response).extend(extra);
-                while JsonBytes::measure(&response)? > max_bytes {
-                    if first(&mut response).pop().is_none() {
-                        break;
-                    }
-                }
-                return Ok(response);
-            }
-        } else {
-            let target = first_len;
-            let removed = second(&mut response).split_off(target);
-            let mut used = JsonBytes::measure(&response)?;
-            if used <= max_bytes {
-                let mut extra = Vec::new();
-                for item in removed {
-                    let item_bytes = JsonBytes::measure(&item)? + 1;
-                    if used.saturating_add(item_bytes) > max_bytes {
-                        break;
-                    }
-                    used += item_bytes;
-                    extra.push(item);
-                }
-                second(&mut response).extend(extra);
-                while JsonBytes::measure(&response)? > max_bytes {
-                    if second(&mut response).pop().is_none() {
-                        break;
-                    }
-                }
-                return Ok(response);
-            }
-        }
-    }
-}
-
-fn fit_day_response(
-    mut response: QueryDayResponse,
-    max_bytes: usize,
-) -> Result<QueryDayResponse, RunQueryError> {
-    enum DayList {
-        Applications,
-        Documents,
-        Websites,
-    }
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum FitOutcome {
-        Fits,
-        TooLarge,
-    }
-    fn trim_to_fit<R, T>(
-        response: &mut R,
-        max_bytes: usize,
-        target: usize,
-        list: impl Fn(&mut R) -> &mut Vec<T>,
-    ) -> Result<FitOutcome, RunQueryError>
-    where
-        R: Serialize,
-        T: Serialize,
-    {
-        let removed = list(response).split_off(target);
-        let mut used = JsonBytes::measure(response)?;
-        if used > max_bytes {
-            return Ok(FitOutcome::TooLarge);
-        }
-        let mut extra = Vec::new();
-        for item in removed {
-            let item_bytes = JsonBytes::measure(&item)? + 1;
-            if used.saturating_add(item_bytes) > max_bytes {
-                break;
-            }
-            used += item_bytes;
-            extra.push(item);
-        }
-        list(response).extend(extra);
-        while JsonBytes::measure(response)? > max_bytes {
-            if list(response).pop().is_none() {
-                break;
-            }
-        }
-        Ok(FitOutcome::Fits)
-    }
-
-    if JsonBytes::measure(&response)? <= max_bytes {
-        return Ok(response);
-    }
-    response.truncated = true;
-    loop {
-        if JsonBytes::measure(&response)? <= max_bytes {
-            return Ok(response);
-        }
-        let app_len = response.applications.len();
-        let doc_len = response.documents.len();
-        let web_len = response.websites.len();
-        let max_len = app_len.max(doc_len).max(web_len);
-        if max_len == 0 {
-            return Ok(response);
-        }
-        let (longest, second_len) = if app_len == max_len {
-            (DayList::Applications, doc_len.max(web_len))
-        } else if doc_len == max_len {
-            (DayList::Documents, app_len.max(web_len))
-        } else {
-            (DayList::Websites, app_len.max(doc_len))
-        };
-        let target = if max_len > second_len {
-            second_len
-        } else {
-            max_len / 2
-        };
-        let outcome = match longest {
-            DayList::Applications => {
-                trim_to_fit(&mut response, max_bytes, target, |r| &mut r.applications)?
-            }
-            DayList::Documents => {
-                trim_to_fit(&mut response, max_bytes, target, |r| &mut r.documents)?
-            }
-            DayList::Websites => {
-                trim_to_fit(&mut response, max_bytes, target, |r| &mut r.websites)?
-            }
-        };
-        if outcome == FitOutcome::Fits {
-            return Ok(response);
-        }
-    }
-}
-
-fn fit_range_response(
-    mut response: QueryRangeResponse,
-    max_bytes: usize,
-) -> Result<QueryRangeResponse, RunQueryError> {
-    if JsonBytes::measure(&response)? <= max_bytes {
-        return Ok(response);
-    }
-    response.truncated = true;
-    let mut max_len = response
-        .buckets
-        .iter()
-        .map(|bucket| bucket.groups.len())
-        .max()
-        .unwrap_or(0);
-    while max_len > 0 {
-        let next_cap = max_len / 2;
-        let mut saved = Vec::new();
-        for (index, bucket) in response.buckets.iter_mut().enumerate() {
-            if bucket.groups.len() > next_cap {
-                saved.push((index, bucket.groups.split_off(next_cap)));
-            }
-        }
-        let mut used = JsonBytes::measure(&response)?;
-        if used <= max_bytes {
-            'restore: for (index, groups) in saved {
-                for group in groups {
-                    let bytes = JsonBytes::measure(&group)? + 1;
-                    if used.saturating_add(bytes) > max_bytes {
-                        break 'restore;
-                    }
-                    used += bytes;
-                    response.buckets[index].groups.push(group);
-                }
-            }
-            return Ok(response);
-        }
-        max_len = next_cap;
-    }
-    Ok(fit_single_list(
-        response,
-        max_bytes,
-        |r| &mut r.buckets,
-        |r| r.truncated = true,
-    )?)
 }
 
 #[derive(Debug)]

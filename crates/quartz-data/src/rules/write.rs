@@ -4,6 +4,7 @@ use super::{
     read::ReadInputs,
     registry::{RegistryShell, RunRegistryCommandError},
 };
+use crate::error::{DataError, DataErrorKind};
 use crate::{store::Store, store::diagnostics::WriteFailure};
 use quartz_domain::{
     capture::UtcInstant,
@@ -14,7 +15,6 @@ use quartz_domain::{
         },
     },
 };
-use quartz_protocol::{ErrorKind, ProtocolError};
 use quartz_schema as wire;
 
 #[derive(Clone, serde::Serialize)]
@@ -64,7 +64,7 @@ impl From<wire::rules::RulePreviewMutation> for RuleMutation {
     }
 }
 impl RuleMutation {
-    pub(crate) fn target_key(&self) -> Result<&str, ProtocolError> {
+    pub(crate) fn target_key(&self) -> Result<&str, DataError> {
         match self {
             Self::Edit(request) | Self::Import(request) => Ok(&request.key),
             Self::SetEnabled(request) => Ok(&request.key),
@@ -77,13 +77,13 @@ impl RuleMutation {
         registry: &mut RegistryShell,
         store: &mut Store,
         now: UtcInstant,
-    ) -> Result<wire::rules::RuleSetsWriteResponse, ProtocolError> {
+    ) -> Result<wire::rules::RuleSetsWriteResponse, DataError> {
         let prepared = self.prepare(TargetAccess::Write)?;
         prepared.targets.check_response_budget()?;
         // Read fallible response dependencies before committing.
         let metadata_version = store
             .rule_read_metadata()
-            .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
+            .map_err(|error| WriteFailure::setting(&error).into_data_error())?;
         let plan = registry
             .prepare_ipc(prepared.command)
             .map_err(|error| prepared.targets.targets_error(error))?;
@@ -122,7 +122,7 @@ impl RuleMutation {
     pub fn validate(
         request: wire::rules::RulesTextValidateRequest,
         registry: &RegistryShell,
-    ) -> Result<wire::rules::RulesTextValidateResponse, ProtocolError> {
+    ) -> Result<wire::rules::RulesTextValidateResponse, DataError> {
         let builtin = request.key.starts_with("builtin.");
         let mutation = Self::Edit(wire::rules::RuleSetsEditRequest {
             key: request.key,
@@ -143,9 +143,9 @@ impl RuleMutation {
                 diagnostics: Vec::new(),
                 truncated: false,
             }),
-            Err(ProtocolError {
+            Err(DataError {
                 kind:
-                    ErrorKind::RuleValidationFailed {
+                    DataErrorKind::RuleValidationFailed {
                         diagnostics,
                         truncated,
                     },
@@ -161,14 +161,14 @@ impl RuleMutation {
     pub(crate) fn draft(
         self,
         registry: &RegistryShell,
-    ) -> Result<std::sync::Arc<domain::registry::RuleSnapshot>, ProtocolError> {
+    ) -> Result<std::sync::Arc<domain::registry::RuleSnapshot>, DataError> {
         let prepared = self.prepare(TargetAccess::Write)?;
         prepared.targets.check_response_budget()?;
         registry
             .draft(prepared.command)
             .map_err(|error| prepared.targets.targets_error(error))
     }
-    fn prepare(self, access: TargetAccess<'_>) -> Result<PreparedMutation, ProtocolError> {
+    fn prepare(self, access: TargetAccess<'_>) -> Result<PreparedMutation, DataError> {
         let mut keys = Vec::new();
         let command = match self {
             Self::Edit(request) | Self::Import(request) => {
@@ -205,34 +205,34 @@ impl RuleMutation {
         };
         keys.sort();
         if keys.is_empty() {
-            return Err(ProtocolError::new(ErrorKind::BadRequest));
+            return Err(DataError::new(DataErrorKind::BadRequest));
         }
         if let Some(key) = keys.iter().find(|key| key.as_str().starts_with("builtin."))
             && !matches!(access, TargetAccess::Validate(registry) if registry.rule_origin(key) == Some(domain::RuleOrigin::Builtin))
         {
-            return Err(ProtocolError::new(ErrorKind::RuleSetReadOnly {
+            return Err(DataError::new(DataErrorKind::RuleSetReadOnly {
                 key: key.to_string(),
             }));
         }
         if let RegistryCommand::Apply { text, .. } = &command
             && text.len() > wire::rules::MAX_RULE_TEXT_BYTES
         {
-            return Err(ProtocolError::new(ErrorKind::BadRequest));
+            return Err(DataError::new(DataErrorKind::BadRequest));
         }
         Ok(PreparedMutation {
             command,
             targets: MutationTargets { keys },
         })
     }
-    fn key(key: String) -> Result<domain::RuleSetKey, ProtocolError> {
+    fn key(key: String) -> Result<domain::RuleSetKey, DataError> {
         let key: domain::RuleSetKey = key
             .parse()
-            .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
+            .map_err(|_| DataError::new(DataErrorKind::BadRequest))?;
         Ok(key)
     }
 }
 impl MutationTargets {
-    fn check_response_budget(&self) -> Result<(), ProtocolError> {
+    fn check_response_budget(&self) -> Result<(), DataError> {
         // Reserve the largest u32 revisions and the longer deletion flag before any write.
         let response = wire::rules::RuleSetsWriteResponse {
             sets: self
@@ -251,51 +251,55 @@ impl MutationTargets {
             .len()
             > crate::rules::MAX_RULE_RESPONSE_BYTES
         {
-            return Err(ProtocolError::new(ErrorKind::BadRequest));
+            return Err(DataError::new(DataErrorKind::BadRequest));
         }
         Ok(())
     }
-    fn targets_error(&self, error: RunRegistryCommandError) -> ProtocolError {
+    fn targets_error(&self, error: RunRegistryCommandError) -> DataError {
         let key = self
             .keys
             .first()
             .expect("prepared mutation has targets")
             .to_string();
         let kind = match error {
-            RunRegistryCommandError::TextTooLarge => ErrorKind::BadRequest,
+            RunRegistryCommandError::TextTooLarge => DataErrorKind::BadRequest,
             RunRegistryCommandError::Persist { source } => {
-                return WriteFailure::rule_persist(&source).into_protocol_error();
+                return WriteFailure::rule_persist(&source).into_data_error();
             }
             RunRegistryCommandError::Commit { source } => {
-                return WriteFailure::rule_commit(&source).into_protocol_error();
+                return WriteFailure::rule_commit(&source).into_data_error();
             }
             RunRegistryCommandError::Decide { source } => match source {
                 DecideRegistryCommandError::Stale {
                     key,
                     current_version,
                     ..
-                } => ErrorKind::RuleSetStale {
+                } => DataErrorKind::RuleSetStale {
                     key: key.to_string(),
                     current_version: wire::RuleSetVersion(current_version.unwrap_or(0)),
                 },
-                DecideRegistryCommandError::ReservedSet { key } => ErrorKind::RuleSetReadOnly {
+                DecideRegistryCommandError::ReservedSet { key } => DataErrorKind::RuleSetReadOnly {
                     key: key.to_string(),
                 },
-                DecideRegistryCommandError::HasChildren => ErrorKind::RuleSetHasChildren { key },
-                DecideRegistryCommandError::ChangeRuleKind => ErrorKind::RuleSetIdentity {
+                DecideRegistryCommandError::HasChildren => {
+                    DataErrorKind::RuleSetHasChildren { key }
+                }
+                DecideRegistryCommandError::ChangeRuleKind => DataErrorKind::RuleSetIdentity {
                     key,
                     field: wire::rules::RuleSetIdentityField::Kind,
                 },
-                DecideRegistryCommandError::ReparentSet => ErrorKind::RuleSetIdentity {
+                DecideRegistryCommandError::ReparentSet => DataErrorKind::RuleSetIdentity {
                     key,
                     field: wire::rules::RuleSetIdentityField::Parent,
                 },
                 DecideRegistryCommandError::MissingSet
-                | DecideRegistryCommandError::MissingRevision => ErrorKind::RuleSetNotFound { key },
+                | DecideRegistryCommandError::MissingRevision => {
+                    DataErrorKind::RuleSetNotFound { key }
+                }
                 DecideRegistryCommandError::RevisionOverflow
                 | DecideRegistryCommandError::EpochOverflow
                 | DecideRegistryCommandError::SiblingOrderOverflow { .. } => {
-                    ErrorKind::VersionExhausted
+                    DataErrorKind::VersionExhausted
                 }
                 DecideRegistryCommandError::Parse { source } => {
                     return super::diagnostic::Diagnostics::error(source.diagnostics());
@@ -313,7 +317,7 @@ impl MutationTargets {
                         domain::CompileRulesError::Domain { .. } => domain::DiagnosticCode::Value,
                         domain::CompileRulesError::KindMismatch => domain::DiagnosticCode::Set,
                     };
-                    ErrorKind::RuleValidationFailed {
+                    DataErrorKind::RuleValidationFailed {
                         diagnostics: vec![wire::rules::RuleDiagnostic {
                             code: code.as_str().into(),
                             path: String::new(),
@@ -324,15 +328,15 @@ impl MutationTargets {
                     }
                 }
                 DecideRegistryCommandError::Snapshot { source } => {
-                    return WriteFailure::rule_snapshot(&source).into_protocol_error();
+                    return WriteFailure::rule_snapshot(&source).into_data_error();
                 }
                 DecideRegistryCommandError::Identity { .. }
                 | DecideRegistryCommandError::IdentityMismatch
                 | DecideRegistryCommandError::RevisionConflict
-                | DecideRegistryCommandError::InvalidBuiltin => ErrorKind::BadRequest,
+                | DecideRegistryCommandError::InvalidBuiltin => DataErrorKind::BadRequest,
             },
         };
-        ProtocolError::new(kind)
+        DataError::new(kind)
     }
 }
 
@@ -353,8 +357,10 @@ mod tests {
             message: "private rule text".into(),
         };
         let error = super::super::diagnostic::Diagnostics::error(&[diagnostic]);
-        let encoded = serde_json::to_value(error).expect("error");
-        assert!(encoded["diagnostics"][0]["location"].is_null());
+        let DataErrorKind::RuleValidationFailed { diagnostics, .. } = error.kind else {
+            panic!("validation error");
+        };
+        assert!(diagnostics.first().expect("diagnostic").location.is_none());
     }
     #[test]
     fn unsupported_classification_fields_carry_a_localizable_reason() {
@@ -365,16 +371,29 @@ mod tests {
             location: domain::SourceLocation::database(&"user.test".parse().expect("key"), 1),
             message: message.into(),
         };
-        let encoded = serde_json::to_value(super::super::diagnostic::Diagnostics::error(&[
+        let error = super::super::diagnostic::Diagnostics::error(&[
             diagnostic(domain::UNSUPPORTED_CLASSIFICATION_FIELD),
             diagnostic("unknown or unavailable field"),
-        ]))
-        .expect("error");
+        ]);
+        let DataErrorKind::RuleValidationFailed { diagnostics, .. } = error.kind else {
+            panic!("validation error");
+        };
         assert_eq!(
-            encoded["diagnostics"][0]["params"]["reason"],
-            "unsupported_in_classification"
+            diagnostics
+                .first()
+                .expect("first diagnostic")
+                .params
+                .get("reason")
+                .map(String::as_str),
+            Some("unsupported_in_classification")
         );
-        assert!(encoded["diagnostics"][1]["params"].get("reason").is_none());
+        assert!(
+            diagnostics
+                .get(1)
+                .expect("second diagnostic")
+                .params
+                .is_empty()
+        );
     }
     #[test]
     fn internal_rule_failures_log_only_typed_causes() {
@@ -425,7 +444,7 @@ mod tests {
         for failure in failures {
             let error =
                 tracing::dispatcher::with_default(&subscriber, || targets.targets_error(failure));
-            assert_eq!(error.kind, ErrorKind::Internal);
+            assert_eq!(error.kind, DataErrorKind::Internal);
         }
         log.rewind().expect("rewind");
         let mut text = String::new();
@@ -523,14 +542,14 @@ mod tests {
                 .validate("user.draft", 0, "invalid text")
                 .expect_err("stale precedes parsing")
                 .kind,
-            ErrorKind::RuleSetStale { .. }
+            DataErrorKind::RuleSetStale { .. }
         ));
         assert!(matches!(
             fixture
                 .validate("user.draft", 1, &text.replace("classification", "privacy"))
                 .expect_err("kind identity")
                 .kind,
-            ErrorKind::RuleSetIdentity {
+            DataErrorKind::RuleSetIdentity {
                 field: wire::rules::RuleSetIdentityField::Kind,
                 ..
             }
@@ -544,7 +563,7 @@ mod tests {
                 )
                 .expect_err("parent identity")
                 .kind,
-            ErrorKind::RuleSetIdentity {
+            DataErrorKind::RuleSetIdentity {
                 field: wire::rules::RuleSetIdentityField::Parent,
                 ..
             }
@@ -554,7 +573,7 @@ mod tests {
                 .validate("user.other", 0, text)
                 .expect_err("key mismatch")
                 .kind,
-            ErrorKind::BadRequest
+            DataErrorKind::BadRequest
         );
         assert_eq!(
             fixture
@@ -565,7 +584,7 @@ mod tests {
                 )
                 .expect_err("oversize")
                 .kind,
-            ErrorKind::BadRequest
+            DataErrorKind::BadRequest
         );
         let reopened =
             crate::store::ReadOnlyStore::open(&fixture.directory.path().join("quartz.db"))
@@ -597,7 +616,7 @@ mod tests {
                     .validate(key, 0, &text)
                     .expect_err("stale builtin")
                     .kind,
-                ErrorKind::RuleSetStale { .. }
+                DataErrorKind::RuleSetStale { .. }
             ));
             assert!(matches!(
                 RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
@@ -612,7 +631,7 @@ mod tests {
                 )
                 .expect_err("builtin remains read-only")
                 .kind,
-                ErrorKind::RuleSetReadOnly { .. }
+                DataErrorKind::RuleSetReadOnly { .. }
             ));
         }
         assert!(std::sync::Arc::ptr_eq(

@@ -1,9 +1,10 @@
 use super::{
     RunQueryError,
     classification::{Classifier, QueryCategoryRef},
-    input::{InputRow, QueryRange},
+    input::QueryRange,
     pipeline::{Activity, DerivedSegments, Pipeline, QUERY_BATCH_ROWS},
 };
+use super::{fact_sweep::FactSweepDriver, timing::QueryTimer};
 use crate::store::{ReadOnlyStore, query::ReadSnapshot, selfreg::TaskWindow};
 use quartz_domain::rules::registry::RuleSnapshot;
 use quartz_domain::{
@@ -46,9 +47,7 @@ pub struct Job {
 }
 #[derive(Debug)]
 enum Stage {
-    Read(Box<Pipeline>),
-    Web(Box<Pipeline>),
-    Sweep(Box<Pipeline>),
+    Scan(Box<FactSweepDriver>),
     Evaluate {
         derived: Box<DerivedSegments>,
         cursor: usize,
@@ -110,10 +109,10 @@ impl Job {
             start: scan_start,
             end: next_day(scan_start, input.range.end),
         };
-        let stage = Stage::Read(Box::new(Pipeline::new(
+        let stage = Stage::Scan(Box::new(FactSweepDriver::new(Pipeline::new(
             scan,
             Classifier::new(input.rules.clone(), categories),
-        )));
+        ))));
         Ok(Self {
             max_response_bytes: limits.max_response_bytes,
             snapshot,
@@ -140,38 +139,19 @@ impl Job {
             return self.checked_response().map(Some);
         }
         match std::mem::replace(&mut self.stage, Stage::Complete) {
-            Stage::Read(mut pipeline) => match self.snapshot.read_batch(self.scan)? {
-                Some(rows) => {
-                    for row in pipeline.classify_rows(rows) {
-                        pipeline.ingest_classified(row)?;
-                    }
-                    self.stage = Stage::Read(pipeline);
-                }
-                None => {
-                    pipeline.finish_input();
-                    self.stage = Stage::Web(pipeline);
-                }
-            },
-            Stage::Web(mut pipeline) => match self.snapshot.read_web_batch(self.scan)? {
-                Some(rows) => {
-                    let rows = rows.into_iter().map(InputRow::Web);
-                    for row in pipeline.classify_rows(rows) {
-                        pipeline.ingest_classified(row)?;
-                    }
-                    self.stage = Stage::Web(pipeline);
-                }
-                None => {
-                    self.stage = Stage::Sweep(pipeline);
-                }
-            },
-            Stage::Sweep(mut pipeline) => {
-                if pipeline.advance() {
+            Stage::Scan(mut driver) => {
+                if let Some(derived) = driver.advance(
+                    &mut self.snapshot,
+                    self.scan,
+                    true,
+                    &mut QueryTimer::disabled(),
+                )? {
                     self.stage = Stage::Evaluate {
-                        derived: Box::new(pipeline.into_segments()),
+                        derived: Box::new(derived.primary),
                         cursor: 0,
                     };
                 } else {
-                    self.stage = Stage::Sweep(pipeline);
+                    self.stage = Stage::Scan(driver);
                 }
             }
             Stage::Evaluate { derived, cursor } => {
@@ -190,10 +170,10 @@ impl Job {
                         end: next_day(self.scan.end, self.input.range.end),
                     };
                     self.snapshot.restart_scan();
-                    self.stage = Stage::Read(Box::new(Pipeline::new(
+                    self.stage = Stage::Scan(Box::new(FactSweepDriver::new(Pipeline::new(
                         self.scan,
                         derived.facts.into_classifier(),
-                    )));
+                    ))));
                 } else {
                     self.finish_result();
                     return self.checked_response().map(Some);

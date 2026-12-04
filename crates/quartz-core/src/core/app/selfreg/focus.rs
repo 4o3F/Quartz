@@ -47,7 +47,7 @@ pub(super) fn validate_precedent_text(
 }
 
 fn precedent_bytes(text: &str) -> Result<usize, Error> {
-    Ok(quartz_data::query::JsonBytes::measure(&text)? + PRECEDENT_RECORD_OVERHEAD_BYTES)
+    Ok(quartz_data::budget::JsonBytes::measure(&text)? + PRECEDENT_RECORD_OVERHEAD_BYTES)
 }
 
 fn reject() -> Error {

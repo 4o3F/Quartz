@@ -34,7 +34,8 @@ impl WriteRequest {
             Self::Rules(request) => {
                 return request
                     .execute(registry, store, now)
-                    .map(WriteResponse::Rules);
+                    .map(WriteResponse::Rules)
+                    .map_err(crate::persistence::data_error::data_error);
             }
             Self::Categories(request) => return request.execute(store),
             Self::Data(request) => return request.execute(store, now, registry),
@@ -581,12 +582,16 @@ mod tests {
             else {
                 panic!("read command")
             };
-            let _ = sender.send(request.execute(
-                crate::QUERY_LIMITS.max_response_bytes,
-                &mut store,
-                &registry,
-                settings.map(|inputs| inputs.into_context(Vec::new())),
-            ));
+            let _ = sender.send(
+                request
+                    .execute(
+                        crate::QUERY_LIMITS.max_response_bytes,
+                        &mut store,
+                        &registry,
+                        settings.map(|inputs| inputs.into_context(Vec::new())),
+                    )
+                    .map_err(crate::persistence::data_error::data_error),
+            );
             let response = reply
                 .try_recv()
                 .expect("completed read")

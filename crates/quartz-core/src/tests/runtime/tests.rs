@@ -488,7 +488,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("history");
-        let quartz_data::query::selfreg_reads::ReadResponse::History(history) = history else {
+        let crate::core::app::selfreg::calls::ReadResponse::History(history) = history else {
             panic!("history response")
         };
         assert!(
@@ -711,7 +711,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("history");
-        let quartz_data::query::selfreg_reads::ReadResponse::History(history) = history else {
+        let crate::core::app::selfreg::calls::ReadResponse::History(history) = history else {
             panic!("history response")
         };
         assert_eq!(
@@ -776,7 +776,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("history");
-        let quartz_data::query::selfreg_reads::ReadResponse::History(history) = body else {
+        let crate::core::app::selfreg::calls::ReadResponse::History(history) = body else {
             panic!("history response")
         };
         assert_eq!(
@@ -807,7 +807,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("snapshot");
-        let quartz_data::query::selfreg_reads::ReadResponse::Snapshot(snapshot) = snapshot else {
+        let crate::core::app::selfreg::calls::ReadResponse::Snapshot(snapshot) = snapshot else {
             panic!("snapshot response")
         };
         assert!(matches!(
@@ -893,7 +893,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("chains");
-        let quartz_data::query::selfreg_reads::ReadResponse::Chains(chains) = body else {
+        let crate::core::app::selfreg::calls::ReadResponse::Chains(chains) = body else {
             panic!("chains response")
         };
         assert_eq!(chains.chains.len(), 1);

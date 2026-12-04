@@ -156,9 +156,7 @@ mod tests {
                 .read_selfreg(|read: &mut SelfregRead<'_>| {
                     read.adjudication_evidence(&pending, &SignalSource::Monitor, day)
                         .map_err(|_| {
-                            quartz_protocol::ProtocolError::new(
-                                quartz_protocol::ErrorKind::Internal,
-                            )
+                            crate::error::DataError::new(crate::error::DataErrorKind::Internal)
                         })
                 })
                 .expect("totals");

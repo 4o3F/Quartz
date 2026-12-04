@@ -29,40 +29,47 @@ impl std::fmt::Debug for SelfregRead<'_> {
         f.debug_struct("SelfregRead").finish_non_exhaustive()
     }
 }
+/// Failure acquiring or completing a storage read, or executing its caller's operation.
+#[derive(Debug, snafu::Snafu)]
+pub enum SelfregReadError<E> {
+    #[snafu(display("query reader is busy"))]
+    Unavailable,
+    #[snafu(display("could not complete storage read"))]
+    Storage,
+    #[snafu(display("read operation failed"))]
+    Operation { error: E },
+}
 impl super::super::ReadOnlyStore {
     /// Keeps all database lookups for one response in a committed SQLite snapshot.
-    pub fn selfreg_read<T>(
+    pub fn selfreg_read<T, E>(
         &mut self,
-        execute: impl FnOnce(&mut SelfregRead<'_>) -> Result<T, quartz_protocol::ProtocolError>,
-    ) -> Result<T, quartz_protocol::ProtocolError> {
+        execute: impl FnOnce(&mut SelfregRead<'_>) -> Result<T, E>,
+    ) -> Result<T, SelfregReadError<E>> {
         self.connection
             .transaction(|connection| {
                 execute(&mut SelfregRead { connection }).map_err(TransactionError::Operation)
             })
             .map_err(|error| match error {
-                TransactionError::Operation(error) => error,
-                TransactionError::Storage(_) => {
-                    quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)
-                }
+                TransactionError::Operation(error) => SelfregReadError::Operation { error },
+                TransactionError::Storage(_) => SelfregReadError::Storage,
             })
     }
 }
 impl super::super::Store {
     /// Uses the shared query reader and replaces it if transaction cleanup fails.
-    pub fn read_selfreg<T>(
+    pub fn read_selfreg<T, E>(
         &mut self,
-        execute: impl FnOnce(&mut SelfregRead<'_>) -> Result<T, quartz_protocol::ProtocolError>,
-    ) -> Result<T, quartz_protocol::ProtocolError> {
+        execute: impl FnOnce(&mut SelfregRead<'_>) -> Result<T, E>,
+    ) -> Result<T, SelfregReadError<E>> {
         use diesel::connection::{AnsiTransactionManager, TransactionManager};
         let mut reader = self
             .take_query_reader()
-            .ok_or_else(|| quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Busy))?;
+            .ok_or(SelfregReadError::Unavailable)?;
         let result = reader.selfreg_read(execute);
         if AnsiTransactionManager::is_broken_transaction_manager(&mut reader.connection) {
             drop(reader);
-            self.reopen_query_reader().map_err(|_| {
-                quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Internal)
-            })?;
+            self.reopen_query_reader()
+                .map_err(|_| SelfregReadError::Storage)?;
         } else {
             self.return_query_reader(reader);
         }

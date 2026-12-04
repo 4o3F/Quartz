@@ -1,5 +1,6 @@
 //! Database-thread execution and logical-date validation for `data.*` operations (04 §6.3).
 
+use super::diagnostics::WriteFailureExt;
 use super::{
     diagnostics::{DataFailure, WriteFailure},
     dispatch::WriteResponse,

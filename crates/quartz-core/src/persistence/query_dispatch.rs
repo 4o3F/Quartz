@@ -11,9 +11,9 @@ pub(crate) const QUERY_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug)]
 pub enum QueryCommand {
     Selfreg {
-        request: quartz_data::query::selfreg_reads::ReadRequest,
+        request: crate::core::app::selfreg::calls::ReadRequest,
         reply:
-            oneshot::Sender<Result<quartz_data::query::selfreg_reads::ReadResponse, ProtocolError>>,
+            oneshot::Sender<Result<crate::core::app::selfreg::calls::ReadResponse, ProtocolError>>,
     },
     Read {
         request: quartz_data::query::read::ReadRequest,
@@ -86,6 +86,7 @@ impl RuleReadReply {
         tokio::task::spawn_blocking(move || {
             self.request
                 .execute(crate::QUERY_LIMITS.max_response_bytes, inputs)
+                .map_err(super::data_error::data_error)
         })
         .await
         .map_err(|_| ProtocolError::new(ErrorKind::Internal))?
@@ -110,9 +111,9 @@ impl QueryPort {
 
     pub fn submit_selfreg(
         &self,
-        request: quartz_data::query::selfreg_reads::ReadRequest,
+        request: crate::core::app::selfreg::calls::ReadRequest,
     ) -> Result<
-        oneshot::Receiver<Result<quartz_data::query::selfreg_reads::ReadResponse, ProtocolError>>,
+        oneshot::Receiver<Result<crate::core::app::selfreg::calls::ReadResponse, ProtocolError>>,
         ProtocolError,
     > {
         let (reply, received) = oneshot::channel();

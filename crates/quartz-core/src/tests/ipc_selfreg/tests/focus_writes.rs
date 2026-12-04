@@ -31,15 +31,20 @@ fn preview(
     let mut reader = data.store.take_query_reader();
     let mut job =
         quartz_data::query::selfreg_preview::Job::start(crate::QUERY_LIMITS, &mut reader, input)
-            .map_err(|e| error(e.kind()))?;
+            .map_err(|e| crate::persistence::data_error::query_error(&e))?;
     let ready = job.ready();
     let result = loop {
-        if let Some(result) = job.advance().map_err(|e| error(e.kind()))? {
+        if let Some(result) = job
+            .advance()
+            .map_err(|e| crate::persistence::data_error::query_error(&e))?
+        {
             break result;
         }
     };
-    data.store
-        .return_query_reader(job.finish().map_err(|e| error(e.kind()))?);
+    data.store.return_query_reader(
+        job.finish()
+            .map_err(|e| crate::persistence::data_error::query_error(&e))?,
+    );
     ready.store(true, Ordering::Release);
     Ok(result)
 }

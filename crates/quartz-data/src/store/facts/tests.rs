@@ -413,7 +413,7 @@ fn direct_records_reject_the_same_missing_required_fields_as_json() {
         let query_error = crate::query::RunQueryError::Read {
             source: error.into(),
         };
-        assert_eq!(query_error.kind(), quartz_protocol::ErrorKind::Internal);
+        assert_eq!(query_error.kind(), crate::error::DataErrorKind::Internal);
     }
     let mut fact = Fact::new(FactKind::Foreground, Some(7), 10, Some(20), None).expect("fact");
     fact.details = Some(FactDetails::Interval {

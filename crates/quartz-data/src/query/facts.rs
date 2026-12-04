@@ -1,6 +1,7 @@
 //! Incremental ordering and frame-bounded wire conversion of raw facts.
 
-use super::{JsonBytes, RunQueryError};
+use super::RunQueryError;
+use crate::budget::ListBudget;
 use crate::store::facts::{Fact, FactKind as StoreFactKind};
 use quartz_schema::{
     facts::{FactKind, FactRecord, FactRowId, FactsCursor},
@@ -67,13 +68,12 @@ impl OrderedFacts {
                 id: FactRowId(i64::MIN),
             }),
         };
-        let used_bytes = JsonBytes::measure(&worst_case_empty)?;
+        let budget = ListBudget::new(&worst_case_empty, max_response_bytes)?;
         Ok(FinalizeFacts {
             remaining: self.rows.into_values(),
             records: Vec::new(),
             limit,
-            used_bytes,
-            max_bytes: max_response_bytes,
+            budget,
             more: false,
         })
     }
@@ -84,8 +84,7 @@ pub(super) struct FinalizeFacts {
     remaining: std::collections::btree_map::IntoValues<FactsCursor, Fact>,
     records: Vec<FactRecord>,
     limit: usize,
-    used_bytes: usize,
-    max_bytes: usize,
+    budget: ListBudget,
     more: bool,
 }
 impl FinalizeFacts {
@@ -103,15 +102,13 @@ impl FinalizeFacts {
                 source: source.into(),
             })?;
             drop(fact);
-            let record_bytes = JsonBytes::measure(&record)? + 1;
-            if self.used_bytes.saturating_add(record_bytes) > self.max_bytes {
+            if !self.budget.push(&record)? {
                 if self.records.is_empty() {
                     return Err(RunQueryError::PageTooLarge);
                 }
                 self.more = true;
                 return Ok(FinalizeProgress::Complete);
             }
-            self.used_bytes += record_bytes;
             self.records.push(record);
         }
         if self.records.len() >= self.limit {

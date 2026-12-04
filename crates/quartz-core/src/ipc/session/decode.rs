@@ -221,7 +221,10 @@ pub(super) fn request(request: Request, role: Role, status: &CoreStatusResponse)
         }
         Op::RulesPreview => {
             let request = decode!(quartz_schema::rules::RulesPreviewRequest);
-            match request.try_into() {
+            match request
+                .try_into()
+                .map_err(crate::persistence::data_error::data_error)
+            {
                 Ok(request) => Action::Preview { id, request },
                 Err(error) => Action::Reply(Action::error_response(Some(id), error)),
             }
