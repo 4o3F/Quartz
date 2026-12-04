@@ -94,7 +94,11 @@ impl QueryRunner {
             return Ok(());
         }
         let mut reader = store.take_query_reader();
-        match quartz_data::query::selfreg_preview::Job::start(&mut reader, input) {
+        match quartz_data::query::selfreg_preview::Job::start(
+            crate::QUERY_LIMITS,
+            &mut reader,
+            input,
+        ) {
             Ok(job) => {
                 self.active = Some(ActiveJob::Focus(Box::new(RunningFocus { job, reply })));
             }
@@ -147,8 +151,14 @@ impl QueryRunner {
                 mut progress,
             } => {
                 progress.mark_started();
-                let result = QueryJob::start(&mut reader, request, rules, read_first_weekday)
-                    .map(|job| RunningJob::Query(Box::new(job.with_progress(progress))));
+                let result = QueryJob::start(
+                    crate::QUERY_LIMITS,
+                    &mut reader,
+                    request,
+                    rules,
+                    read_first_weekday,
+                )
+                .map(|job| RunningJob::Query(Box::new(job.with_progress(progress))));
                 StartedQuery { result, reply }
             }
             QueryWork::Preview {
@@ -157,9 +167,13 @@ impl QueryRunner {
                 mut progress,
             } => {
                 progress.mark_started();
-                let result =
-                    quartz_data::query::preview::PreviewJob::start(&mut reader, request, registry)
-                        .map(|job| RunningJob::Preview(Box::new(job.with_progress(progress))));
+                let result = quartz_data::query::preview::PreviewJob::start(
+                    crate::QUERY_LIMITS,
+                    &mut reader,
+                    request,
+                    registry,
+                )
+                .map(|job| RunningJob::Preview(Box::new(job.with_progress(progress))));
                 StartedQuery { result, reply }
             }
         };

@@ -343,14 +343,17 @@ impl RangeAccumulator {
         });
         Ok(())
     }
-    pub(super) fn finish(mut self) -> Result<QueryRangeResponse, RunQueryError> {
+    pub(super) fn finish(
+        mut self,
+        max_response_bytes: usize,
+    ) -> Result<QueryRangeResponse, RunQueryError> {
         while self.current < self.buckets.len() {
             self.finish_bucket()?;
             self.current += 1;
         }
         self.output
             .expect("range output configured before scanning")
-            .finish(super::QUERY_MAX_RESPONSE_BYTES)
+            .finish(max_response_bytes)
     }
 }
 
@@ -581,7 +584,9 @@ mod tests {
             },
             QueryVersions("test".into()),
         );
-        let response = accumulator.finish().expect("empty response");
+        let response = accumulator
+            .finish(crate::store::test_support::QUERY_LIMITS.max_response_bytes)
+            .expect("empty response");
         assert!(!response.truncated);
         assert_eq!(response.buckets.len(), 3);
         assert!(
@@ -681,7 +686,9 @@ mod tests {
                 );
             }
         }
-        let response = accumulator.finish().expect("range response");
+        let response = accumulator
+            .finish(crate::store::test_support::QUERY_LIMITS.max_response_bytes)
+            .expect("range response");
         assert!(response.truncated);
         assert!(
             response

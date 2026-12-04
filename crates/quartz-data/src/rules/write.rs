@@ -760,9 +760,13 @@ mod tests {
             .draft(&registry)
             .expect("identity draft");
         let mut reader = fixture.store.take_query_reader();
-        let completed = QueryJob::start(&mut reader, request, draft, || {
-            Ok(quartz_protocol::state::Weekday::Monday)
-        })
+        let completed = QueryJob::start(
+            crate::store::test_support::QUERY_LIMITS,
+            &mut reader,
+            request,
+            draft,
+            || Ok(quartz_protocol::state::Weekday::Monday),
+        )
         .expect("draft day")
         .run_measured()
         .expect("draft query pipeline");

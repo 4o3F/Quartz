@@ -5,7 +5,7 @@ use crate::{
 };
 use quartz_domain::capture::UtcInstant;
 use quartz_protocol::{
-    BuiltinCategory, MAX_FRAME_LEN,
+    BuiltinCategory,
     annotations::{
         ANNOTATION_MAX_LABEL_SCALARS, ANNOTATION_MAX_NOTE_SCALARS, Annotation, AnnotationCategory,
         AnnotationId, AnnotationKind, AnnotationValues, AnnotationsCreateRequest,
@@ -69,7 +69,7 @@ impl EditingFixture {
             serde_json::to_vec(&response)
                 .expect("encoded response")
                 .len()
-                <= MAX_FRAME_LEN
+                <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
         );
         response
     }
@@ -401,6 +401,37 @@ fn write_limits_reject_oversized_text_and_read_truncates_at_frame_limit() {
     assert!(!response.entities.is_empty());
     assert!(response.entities.len() < usize::try_from(HEAVY_NOTES).expect("count"));
     assert!(
-        serde_json::to_vec(&response).expect("truncated JSON").len() <= QUERY_MAX_RESPONSE_BYTES
+        serde_json::to_vec(&response).expect("truncated JSON").len()
+            <= crate::store::test_support::QUERY_LIMITS.max_response_bytes
     );
+}
+
+#[test]
+fn annotation_read_uses_the_supplied_response_budget() {
+    let mut fixture = EditingFixture::new();
+    let entities = (1..=16)
+        .map(|id| {
+            let mut entity =
+                fixture.entity(id, AnnotationKind::Note, QueryRange { start: 0, end: 100 });
+            entity.values.note = Some("x".repeat(256));
+            entity
+        })
+        .collect();
+    fixture.write(entities, 10);
+    let request = fixture.request(QueryRange { start: 0, end: 100 });
+    let full = fixture.read(request.clone());
+    let mut limits = crate::store::test_support::QUERY_LIMITS;
+    limits.max_response_bytes = 2048;
+    let QueryResponse::Annotations(bounded) = fixture
+        .query
+        .run_with_limits(limits, QueryRequest::Annotations(request))
+        .expect("bounded annotations")
+    else {
+        panic!("annotation response");
+    };
+    assert!(bounded.truncated);
+    assert!(!bounded.entities.is_empty());
+    assert!(bounded.entities.len() < full.entities.len());
+    assert!(JsonBytes::measure(&bounded).expect("bounded annotation JSON") <= 2048);
+    assert_eq!(bounded.versions, full.versions);
 }

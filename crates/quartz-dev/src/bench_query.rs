@@ -676,6 +676,7 @@ impl<'path> BenchQuery<'path> {
             for request in &workload.requests {
                 let mut slot = Some(reader);
                 let mut job = QueryJob::start(
+                    quartz_core::QUERY_LIMITS,
                     &mut slot,
                     request.clone(),
                     rules.clone(),
@@ -711,6 +712,7 @@ impl<'path> BenchQuery<'path> {
                 let mut snapshot_reader = Some(reader);
                 let prepare_started = Instant::now();
                 let job = QueryJob::start(
+                    quartz_core::QUERY_LIMITS,
                     &mut snapshot_reader,
                     query.clone(),
                     rules.clone(),
@@ -778,6 +780,7 @@ impl<'path> BenchQuery<'path> {
         use quartz_protocol::query::{DetailEntity, QueryDayRequest, QueryEntityDetailRequest};
         let mut slot = Some(reader);
         let completed = QueryJob::start(
+            quartz_core::QUERY_LIMITS,
             &mut slot,
             QueryRequest::Day(QueryDayRequest { local_date }),
             rules.clone(),
@@ -804,6 +807,7 @@ impl<'path> BenchQuery<'path> {
         };
         let mut slot = Some(reader);
         let completed = QueryJob::start(
+            quartz_core::QUERY_LIMITS,
             &mut slot,
             QueryRequest::EntityDetail(request.clone()),
             rules,
@@ -1002,6 +1006,7 @@ mod tests {
             .expect("registry");
             let mut slot = Some(reader);
             let completed = quartz_data::query::QueryJob::start(
+                quartz_core::QUERY_LIMITS,
                 &mut slot,
                 quartz_data::query::QueryRequest::Timeline(
                     quartz_protocol::query::QueryTimelineRequest {
@@ -1088,7 +1093,7 @@ mod tests {
         )
         .expect("builtin data");
         store
-            .update_ui_settings(quartz_protocol::settings::SettingsSetRequest {
+            .update_ui_settings(quartz_data::store::SettingsPatch {
                 first_day_of_week: Some(quartz_protocol::settings::FirstDayOfWeekSetting::Monday),
                 ..Default::default()
             })
@@ -1128,6 +1133,7 @@ mod tests {
             },
         );
         let completed = quartz_data::query::QueryJob::start(
+            quartz_core::QUERY_LIMITS,
             &mut reader,
             request,
             shell.snapshots().load(),

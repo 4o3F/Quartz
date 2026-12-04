@@ -57,11 +57,14 @@ pub(crate) const QUERY_SEMANTICS_VERSION: u32 = 19;
 /// A 366-logical-day reference can include a backward UTC offset change of up to one day.
 const MAX_DOCUMENT_REFERENCE_MS: i64 =
     MAX_QUERY_RANGE_MS + quartz_domain::capture::limits::UTC_DAY_MS;
-/// Reserve space for the enclosing JSON response envelope (`t`, `id`, `ok`, `body`).
-const QUERY_ENVELOPE_RESERVE_BYTES: usize = 256;
-/// Maximum encoded JSON body size for a single-frame query response (1 MiB frame ceiling).
-pub const QUERY_MAX_RESPONSE_BYTES: usize =
-    quartz_protocol::MAX_FRAME_LEN - QUERY_ENVELOPE_RESERVE_BYTES;
+/// Caller-supplied byte limits for query output and document reference decoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueryLimits {
+    /// Encoded JSON body budget; callers must allow enough bytes for fixed response fields.
+    pub max_response_bytes: usize,
+    /// Maximum encoded document reference accepted as query input.
+    pub max_document_reference_bytes: usize,
+}
 
 #[derive(Debug, snafu::Snafu)]
 pub enum RunQueryError {
@@ -242,6 +245,7 @@ enum Aggregation {
 }
 #[derive(Debug)]
 pub struct QueryJob {
+    limits: QueryLimits,
     snapshot: ReadSnapshot,
     request: QueryRequest,
     range: QueryRange,
@@ -262,12 +266,14 @@ pub struct QueryJob {
 }
 impl QueryJob {
     pub fn start(
+        limits: QueryLimits,
         reader: &mut Option<ReadOnlyStore>,
         request: QueryRequest,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
     ) -> Result<Self, RunQueryError> {
         Self::start_reading_zone(
+            limits,
             reader,
             request,
             rules,
@@ -276,6 +282,7 @@ impl QueryJob {
         )
     }
     fn start_reading_zone(
+        limits: QueryLimits,
         reader: &mut Option<ReadOnlyStore>,
         request: QueryRequest,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
@@ -283,6 +290,7 @@ impl QueryJob {
         read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
     ) -> Result<Self, RunQueryError> {
         Self::start_in_zone(
+            limits,
             reader,
             request,
             rules,
@@ -291,6 +299,7 @@ impl QueryJob {
         )
     }
     pub fn start_in_zone(
+        limits: QueryLimits,
         reader: &mut Option<ReadOnlyStore>,
         request: QueryRequest,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
@@ -325,6 +334,7 @@ impl QueryJob {
             .ok_or(RunQueryError::ReaderUnavailable)?
             .snapshot();
         match Self::prepare(
+            limits,
             &mut snapshot,
             &request,
             rules.hashes(),
@@ -332,6 +342,7 @@ impl QueryJob {
             read_first_weekday,
         ) {
             Ok(prepared) => Ok(Self {
+                limits,
                 snapshot,
                 range: prepared.range,
                 reference_range: prepared.reference_range,
@@ -378,6 +389,7 @@ impl QueryJob {
         }
     }
     fn prepare(
+        limits: QueryLimits,
         snapshot: &mut ReadSnapshot,
         request: &QueryRequest,
         rule_hashes: &quartz_domain::rules::registry::SnapshotHashes,
@@ -585,6 +597,7 @@ impl QueryJob {
                 quartz_protocol::query::DetailEntity::Document { document_ref } => {
                     EntitySelection::Document {
                         identity: documents::DocumentReference::validate(
+                            limits.max_document_reference_bytes,
                             document_ref,
                             quartz_protocol::query::ReferenceRange {
                                 start_utc_ms: reference_range.start,
@@ -615,9 +628,10 @@ impl QueryJob {
             accumulator.start_output(response, reference, reference_versions);
         }
         let annotations = match request {
-            QueryRequest::Annotations(_) => {
-                Some(annotations::AnnotationRead::new(versions.clone())?)
-            }
+            QueryRequest::Annotations(_) => Some(annotations::AnnotationRead::new(
+                limits.max_response_bytes,
+                versions.clone(),
+            )?),
             _ => None,
         };
         let categories = if annotations.is_some() || facts.is_some() {
@@ -670,7 +684,7 @@ impl QueryJob {
             };
             fit_single_list(
                 page,
-                QUERY_MAX_RESPONSE_BYTES,
+                self.limits.max_response_bytes,
                 |page| &mut page.items,
                 |page| page.truncated = true,
             )
@@ -714,8 +728,9 @@ impl QueryJob {
                         Ok(None)
                     }
                     None => {
-                        let finalizer =
-                            timer.measure(QueryStage::PageEncode, || ordered.finalize(limit))?;
+                        let finalizer = timer.measure(QueryStage::PageEncode, || {
+                            ordered.finalize(self.limits.max_response_bytes, limit)
+                        })?;
                         self.stage = Stage::FinalizeFacts(Box::new(finalizer));
                         Ok(None)
                     }
@@ -911,7 +926,9 @@ impl QueryJob {
     }
     fn finish_aggregation(&self, output: Aggregation) -> Result<QueryResponse, RunQueryError> {
         Ok(match output {
-            Aggregation::Range(groups) => QueryResponse::Range(groups.finish()?),
+            Aggregation::Range(groups) => {
+                QueryResponse::Range(groups.finish(self.limits.max_response_bytes)?)
+            }
             Aggregation::Unclassified(groups) => {
                 let calendar = self.day_walker.as_ref().expect("fold calendar");
                 let reference_range = quartz_protocol::query::ReferenceRange {
@@ -1050,41 +1067,41 @@ impl QueryJob {
                 response
             }
             QueryResponse::Day(day) => {
-                QueryResponse::Day(fit_day_response(day, QUERY_MAX_RESPONSE_BYTES)?)
+                QueryResponse::Day(fit_day_response(day, self.limits.max_response_bytes)?)
             }
             QueryResponse::Timeline(timeline) => QueryResponse::Timeline(fit_single_list(
                 timeline,
-                QUERY_MAX_RESPONSE_BYTES,
+                self.limits.max_response_bytes,
                 |r| &mut r.segments,
                 |r| r.truncated = true,
             )?),
             QueryResponse::SegmentDetail(detail) => QueryResponse::SegmentDetail(fit_single_list(
                 detail,
-                QUERY_MAX_RESPONSE_BYTES,
+                self.limits.max_response_bytes,
                 |r| &mut r.intervals,
                 |r| r.truncated = true,
             )?),
             QueryResponse::EntityDetail(detail) => QueryResponse::EntityDetail(fit_two_lists(
                 detail,
-                QUERY_MAX_RESPONSE_BYTES,
+                self.limits.max_response_bytes,
                 |r| &mut r.rules,
                 |r| &mut r.extraction,
                 |r| r.truncated = true,
             )?),
             QueryResponse::Range(range) => {
-                QueryResponse::Range(fit_range_response(range, QUERY_MAX_RESPONSE_BYTES)?)
+                QueryResponse::Range(fit_range_response(range, self.limits.max_response_bytes)?)
             }
             QueryResponse::Unclassified(unclassified) => {
                 QueryResponse::Unclassified(fit_single_list(
                     unclassified,
-                    QUERY_MAX_RESPONSE_BYTES,
+                    self.limits.max_response_bytes,
                     |r| &mut r.items,
                     |r| r.truncated = true,
                 )?)
             }
             QueryResponse::PendingAway(away) => QueryResponse::PendingAway(fit_single_list(
                 away,
-                QUERY_MAX_RESPONSE_BYTES,
+                self.limits.max_response_bytes,
                 |r| &mut r.ranges,
                 |r| r.truncated = true,
             )?),

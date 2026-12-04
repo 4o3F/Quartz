@@ -12,8 +12,6 @@ use std::collections::{BTreeMap, btree_map::Entry};
 
 /// The prefix versions both the payload schema and its checksum domain.
 const REFERENCE_PREFIX: &str = "quartz.document.v1:";
-/// The frame bound also bounds work spent decoding an untrusted reference.
-const MAX_REFERENCE_BYTES: usize = quartz_protocol::MAX_FRAME_LEN;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -157,12 +155,13 @@ impl DocumentReference {
         encode_hex(&digest.finalize())
     }
     pub(super) fn validate(
+        max_reference_bytes: usize,
         reference: &DocumentRef,
         range: ReferenceRange,
         versions: &QueryVersions,
     ) -> Result<Self, RunQueryError> {
         let encoded = reference.as_str();
-        if encoded.len() > MAX_REFERENCE_BYTES {
+        if encoded.len() > max_reference_bytes {
             return Err(RunQueryError::InvalidDocumentRef);
         }
         let body = encoded
@@ -443,11 +442,24 @@ mod tests {
                 .expect("deterministic")
         );
         assert_eq!(
-            DocumentReference::validate(&reference, range, &versions)
-                .expect("decode")
-                .identity,
+            DocumentReference::validate(
+                crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes,
+                &reference,
+                range,
+                &versions
+            )
+            .expect("decode")
+            .identity,
             identity
         );
+        assert!(
+            DocumentReference::validate(reference.as_str().len(), &reference, range, &versions)
+                .is_ok()
+        );
+        assert!(matches!(
+            DocumentReference::validate(reference.as_str().len() - 1, &reference, range, &versions),
+            Err(RunQueryError::InvalidDocumentRef)
+        ));
         assert_eq!(
             serde_json::to_value(&reference).expect("wire"),
             reference.as_str()
@@ -455,15 +467,25 @@ mod tests {
         assert!(!format!("{reference:?}").contains("main.rs"));
         let tampered = DocumentRef::from_encoded(reference.as_str().replace("main.rs", "other.rs"));
         assert_eq!(
-            DocumentReference::validate(&tampered, range, &versions)
-                .expect_err("tamper")
-                .kind(),
+            DocumentReference::validate(
+                crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes,
+                &tampered,
+                range,
+                &versions
+            )
+            .expect_err("tamper")
+            .kind(),
             quartz_protocol::ErrorKind::BadRequest
         );
         assert_eq!(
-            DocumentReference::validate(&reference, range, &QueryVersions("changed".into()))
-                .expect_err("stale")
-                .kind(),
+            DocumentReference::validate(
+                crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes,
+                &reference,
+                range,
+                &QueryVersions("changed".into())
+            )
+            .expect_err("stale")
+            .kind(),
             quartz_protocol::ErrorKind::StaleDocumentRef
         );
         let different_range = ReferenceRange {
@@ -471,9 +493,14 @@ mod tests {
             ..range
         };
         assert_eq!(
-            DocumentReference::validate(&reference, different_range, &versions)
-                .expect_err("range")
-                .kind(),
+            DocumentReference::validate(
+                crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes,
+                &reference,
+                different_range,
+                &versions
+            )
+            .expect_err("range")
+            .kind(),
             quartz_protocol::ErrorKind::BadRequest
         );
         for invalid in [
@@ -484,6 +511,7 @@ mod tests {
         ] {
             assert!(
                 DocumentReference::validate(
+                    crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes,
                     &DocumentRef::from_encoded(invalid.into()),
                     range,
                     &versions
@@ -512,9 +540,14 @@ mod tests {
             DocumentReference::checksum(&payload)
         ));
         assert_eq!(
-            DocumentReference::validate(&reference, range, &versions)
-                .expect_err("strict embedded range")
-                .kind(),
+            DocumentReference::validate(
+                crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes,
+                &reference,
+                range,
+                &versions
+            )
+            .expect_err("strict embedded range")
+            .kind(),
             quartz_protocol::ErrorKind::BadRequest
         );
     }

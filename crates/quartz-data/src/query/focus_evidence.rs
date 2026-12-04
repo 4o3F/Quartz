@@ -8,6 +8,7 @@ use std::sync::Arc;
 /// Adds classified fields using the same bounded projection as segment detail.
 /// The database loop must keep servicing this read without committing intervening writes.
 pub fn complete(
+    limits: super::QueryLimits,
     store: &mut Store,
     rules: Arc<RuleSnapshot>,
     evidence: &mut FocusEvidence,
@@ -24,6 +25,7 @@ pub fn complete(
     }
     let mut reader = store.take_query_reader();
     let start = QueryJob::start(
+        limits,
         &mut reader,
         QueryRequest::SegmentDetail(wire::query::QuerySegmentDetailRequest {
             start_utc_ms: start,
@@ -161,6 +163,7 @@ mod tests {
             assert!(!evidence.incomplete);
             let rules = fixture.rules();
             complete(
+                crate::store::test_support::QUERY_LIMITS,
                 &mut fixture.store,
                 rules,
                 &mut evidence,
@@ -232,6 +235,7 @@ mod tests {
         let rules = fixture.rules();
         let bounds = Some((fixture.start, fixture.start + 130_000));
         complete(
+            crate::store::test_support::QUERY_LIMITS,
             &mut fixture.store,
             rules.clone(),
             &mut evidence,
@@ -245,6 +249,7 @@ mod tests {
         assert!(evidence.application_identity.is_none() && evidence.application.is_none());
         evidence.incomplete = false;
         complete(
+            crate::store::test_support::QUERY_LIMITS,
             &mut fixture.store,
             rules,
             &mut evidence,

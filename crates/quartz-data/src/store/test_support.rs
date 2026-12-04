@@ -106,3 +106,9 @@ pub use super::query::test_support as query;
 pub use super::rows::{IntervalsRow, WebIntervalsRow};
 
 pub use super::data::test_support as data;
+
+/// Fixed historical query limits used by storage fixtures independently of IPC configuration.
+pub const QUERY_LIMITS: crate::query::QueryLimits = crate::query::QueryLimits {
+    max_response_bytes: 1024 * 1024 - 256,
+    max_document_reference_bytes: 1024 * 1024,
+};

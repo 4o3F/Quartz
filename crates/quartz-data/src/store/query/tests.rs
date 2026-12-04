@@ -1,7 +1,7 @@
 use super::*;
 use crate::query::{QueryJob, QueryRequest, QueryResponse, RunQueryError};
 use quartz_domain::calendar::DayStartOffset;
-use quartz_protocol::{ErrorKind, MAX_FRAME_LEN, query::Activity};
+use quartz_protocol::{ErrorKind, query::Activity};
 use test_support::{FIXTURE_DATE, QueryFixture};
 
 fn collect_timeline(
@@ -13,7 +13,7 @@ fn collect_timeline(
         serde_json::to_vec(&response)
             .expect("encoded response")
             .len()
-            <= MAX_FRAME_LEN
+            <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
     );
     let QueryResponse::Timeline(page) = response else {
         panic!("timeline response")
@@ -135,7 +135,10 @@ fn day_and_timeline_match_pipeline_and_enforce_caps_with_truncated_flag() {
     assert_eq!(segments, expected);
     assert_eq!(segments.len(), 601);
     let response = fixture.run(fixture.request_day()).expect("day response");
-    assert!(serde_json::to_vec(&response).expect("day bytes").len() <= MAX_FRAME_LEN);
+    assert!(
+        serde_json::to_vec(&response).expect("day bytes").len()
+            <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
+    );
     let QueryResponse::Day(day) = response else {
         panic!("day response")
     };
@@ -387,6 +390,7 @@ fn missing_or_archived_category_returns_unclassified_without_trying_a_later_rule
         // Retain the installed rule snapshot after deletion; startup would recreate the missing builtin.
         let mut reader = fixture.store.take_query_reader();
         let job = QueryJob::start(
+            crate::store::test_support::QUERY_LIMITS,
             &mut reader,
             fixture.request_timeline(),
             shell.snapshots().load(),
@@ -812,7 +816,10 @@ fn facts_pages_reassemble_dump_range_with_after_cursor_and_limit() {
             let response = fixture
                 .run(QueryRequest::Facts(request.clone()))
                 .expect("facts page");
-            assert!(serde_json::to_vec(&response).expect("page JSON").len() <= MAX_FRAME_LEN);
+            assert!(
+                serde_json::to_vec(&response).expect("page JSON").len()
+                    <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
+            );
             let QueryResponse::Facts(page) = response else {
                 panic!("facts response")
             };
@@ -984,7 +991,10 @@ fn segment_detail_returns_single_response_and_bounds_ranges() {
     let mut fixture = QueryFixture::new(10);
     let mut request = segment_request(&fixture);
     let page = segment_page(&mut fixture, request.clone());
-    assert!(serde_json::to_vec(&page).expect("encoding").len() <= MAX_FRAME_LEN);
+    assert!(
+        serde_json::to_vec(&page).expect("encoding").len()
+            <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
+    );
     assert!(page.reference_range.is_some());
     assert!(!page.truncated);
     assert_eq!(page.intervals.len(), 10);
@@ -1236,7 +1246,10 @@ impl QueryFixture {
         let QueryResponse::Day(page) = self.run(request).expect("day ranking") else {
             panic!("day")
         };
-        assert!(serde_json::to_vec(&page).expect("day JSON").len() <= MAX_FRAME_LEN);
+        assert!(
+            serde_json::to_vec(&page).expect("day JSON").len()
+                <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
+        );
         DocumentRanking {
             applications: page.applications,
             documents: page.documents,
@@ -1249,7 +1262,10 @@ impl QueryFixture {
         request: quartz_protocol::query::QueryEntityDetailRequest,
     ) -> quartz_protocol::query::QueryEntityDetailResponse {
         let result = entity_page(self, request);
-        assert!(serde_json::to_vec(&result).expect("detail JSON").len() <= MAX_FRAME_LEN);
+        assert!(
+            serde_json::to_vec(&result).expect("detail JSON").len()
+                <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
+        );
         result
     }
     fn replace_document_title(&mut self, fact: i64, title: &str) {
@@ -1794,7 +1810,10 @@ impl QueryFixture {
         let response = self
             .run(QueryRequest::Unclassified(request))
             .expect("unclassified query");
-        assert!(serde_json::to_vec(&response).expect("wire").len() <= MAX_FRAME_LEN);
+        assert!(
+            serde_json::to_vec(&response).expect("wire").len()
+                <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
+        );
         let QueryResponse::Unclassified(page) = response else {
             panic!("unclassified response")
         };
@@ -2184,7 +2203,10 @@ impl QueryFixture {
         request: quartz_protocol::query::QueryRangeRequest,
     ) -> quartz_protocol::query::QueryRangeResponse {
         let response = self.run(QueryRequest::Range(request)).expect("range query");
-        assert!(serde_json::to_vec(&response).expect("wire").len() <= MAX_FRAME_LEN);
+        assert!(
+            serde_json::to_vec(&response).expect("wire").len()
+                <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
+        );
         let QueryResponse::Range(page) = response else {
             panic!("range response")
         };
@@ -2196,9 +2218,14 @@ impl QueryFixture {
         zone: jiff::tz::TimeZone,
     ) -> Result<QueryResponse, RunQueryError> {
         let mut reader = self.store.take_query_reader();
-        match QueryJob::start_in_zone(&mut reader, request, self.rules(), zone, || {
-            Ok(quartz_protocol::state::Weekday::Monday)
-        }) {
+        match QueryJob::start_in_zone(
+            crate::store::test_support::QUERY_LIMITS,
+            &mut reader,
+            request,
+            self.rules(),
+            zone,
+            || Ok(quartz_protocol::state::Weekday::Monday),
+        ) {
             Ok(job) => {
                 let completed = job.run_measured()?;
                 self.store.return_query_reader(completed.reader);
@@ -2213,7 +2240,7 @@ impl QueryFixture {
     }
     fn set_first_weekday(&mut self, first: quartz_protocol::settings::FirstDayOfWeekSetting) {
         crate::store::settings::Settings::new(&mut self.store.writer)
-            .update_ui(&quartz_protocol::settings::SettingsSetRequest {
+            .update_ui(&crate::store::SettingsPatch {
                 first_day_of_week: Some(first),
                 ..Default::default()
             })
@@ -2779,6 +2806,7 @@ fn preparation_rollback_failure_returns_error_to_owner_and_recovers_reader() {
     let rules = fixture.rules();
     let mut reader = fixture.store.take_query_reader();
     let error = crate::query::QueryJob::start(
+        crate::store::test_support::QUERY_LIMITS,
         &mut reader,
         QueryRequest::Annotations(quartz_protocol::annotations::QueryAnnotationsRequest {
             start_utc_ms: 1,
@@ -3637,4 +3665,54 @@ fn query_foreground_scan_continues_after_a_negative_fact_cursor() {
         .load_foreground_closed(&mut fixture.store.writer, range, row)
         .expect("negative cursor");
     assert!(after.is_empty());
+}
+
+#[test]
+fn supplied_response_budget_bounds_day_timeline_range_and_facts() {
+    let mut fixture = QueryFixture::new(128);
+    let requests = [
+        fixture.request_day(),
+        fixture.request_timeline(),
+        QueryRequest::Range(fixture.range_request(quartz_protocol::query::RangeBucket::Day)),
+        QueryRequest::Facts(quartz_protocol::query::QueryFactsRequest {
+            local_date: FIXTURE_DATE.parse().expect("fixture date"),
+            after: None,
+            limit: None,
+        }),
+    ];
+    for request in requests {
+        let mut limits = crate::store::test_support::QUERY_LIMITS;
+        let full = fixture.run(request.clone()).expect("full response");
+        let budget = crate::query::JsonBytes::measure(&full).expect("full JSON") - 1;
+        limits.max_response_bytes = budget;
+        let bounded = fixture
+            .run_with_limits(limits, request)
+            .expect("bounded response");
+        assert!(crate::query::JsonBytes::measure(&bounded).expect("bounded JSON") <= budget);
+        match (full, bounded) {
+            (QueryResponse::Day(full), QueryResponse::Day(bounded)) => {
+                assert!(bounded.truncated);
+                assert_eq!(bounded.versions, full.versions);
+                assert_eq!(bounded.metrics, full.metrics);
+            }
+            (QueryResponse::Timeline(full), QueryResponse::Timeline(bounded)) => {
+                assert!(bounded.truncated);
+                assert_eq!(bounded.versions, full.versions);
+                assert!(bounded.segments.len() < full.segments.len());
+            }
+            (QueryResponse::Range(full), QueryResponse::Range(bounded)) => {
+                assert!(bounded.truncated);
+                assert_eq!(bounded.versions, full.versions);
+                assert_eq!(
+                    bounded.buckets.first().expect("bounded bucket").active_ms,
+                    full.buckets.first().expect("full bucket").active_ms
+                );
+            }
+            (QueryResponse::Facts(full), QueryResponse::Facts(bounded)) => {
+                assert!(bounded.next_after.is_some());
+                assert!(bounded.facts.len() < full.facts.len());
+            }
+            _ => panic!("response kind changed with the byte budget"),
+        }
+    }
 }

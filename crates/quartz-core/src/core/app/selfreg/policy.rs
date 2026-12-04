@@ -444,8 +444,7 @@ pub(crate) fn evaluation_response(
         next,
         version: input.version,
     };
-    if serde_json::to_vec(&result).map_err(internal)?.len()
-        > quartz_data::query::QUERY_MAX_RESPONSE_BYTES
+    if serde_json::to_vec(&result).map_err(internal)?.len() > crate::QUERY_LIMITS.max_response_bytes
     {
         return Err(calls::error(wire::ErrorKind::PageTooLarge));
     }

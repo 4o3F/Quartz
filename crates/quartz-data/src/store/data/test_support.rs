@@ -1,10 +1,20 @@
 //! Shared database seeding helpers.
-use super::*;
 use crate::store::{
     enums::ApplicationKind,
     rows::{ApplicationsRow, CaptureRunsRow, ClockSegmentsRow},
     schema::{applications, capture_runs, clock_segments},
 };
+use crate::{
+    DataDirectory,
+    store::{
+        Store,
+        enums::{CaptureLevel, IntervalEndReason, IntervalKind, TitleStatus},
+        rows::IntervalsRow,
+        schema::intervals,
+    },
+};
+use diesel::{NullableExpressionMethods, RunQueryDsl};
+use quartz_domain::capture::limits::UTC_DAY_MS;
 pub fn open_test_store() -> (tempfile::TempDir, DataDirectory, Store) {
     let temp = tempfile::tempdir().expect("isolated store directory");
     let directory = DataDirectory::new(temp.path());

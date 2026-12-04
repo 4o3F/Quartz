@@ -102,6 +102,7 @@ impl Fixture {
     fn get(&mut self, key: &str, view: RuleView) -> RuleSetsGetResponse {
         self.inputs()
             .contents(
+                crate::store::test_support::QUERY_LIMITS.max_response_bytes,
                 RuleSetsGetRequest {
                     key: key.into(),
                     view,
@@ -114,6 +115,7 @@ impl Fixture {
         let inputs = self.inputs();
         inputs
             .tree(
+                crate::store::test_support::QUERY_LIMITS.max_response_bytes,
                 RuleSetsTreeRequest {
                     kind: RuleKind::Classification,
                 },
@@ -190,6 +192,7 @@ fn deleted_sets_are_excluded_from_tree_and_current_reads() {
     let inputs = fixture.inputs();
     let error = inputs
         .contents(
+            crate::store::test_support::QUERY_LIMITS.max_response_bytes,
             RuleSetsGetRequest {
                 key: "user.history".into(),
                 view: RuleView::Own,
@@ -368,6 +371,7 @@ fn startup_conflicts_report_both_authors_and_exclude_their_overlays() {
     };
     let tree = inputs
         .tree(
+            crate::store::test_support::QUERY_LIMITS.max_response_bytes,
             RuleSetsTreeRequest {
                 kind: RuleKind::Classification,
             },
@@ -389,6 +393,7 @@ fn startup_conflicts_report_both_authors_and_exclude_their_overlays() {
         );
         let page = inputs
             .contents(
+                crate::store::test_support::QUERY_LIMITS.max_response_bytes,
                 RuleSetsGetRequest {
                     key: key.into(),
                     view: RuleView::Own,
@@ -410,7 +415,11 @@ fn family_trees_reuse_evaluator_hashes_and_format_specific_fields() {
         RuleKind::Privacy,
     ] {
         let tree = inputs
-            .tree(RuleSetsTreeRequest { kind }, inputs.versions())
+            .tree(
+                crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+                RuleSetsTreeRequest { kind },
+                inputs.versions(),
+            )
             .expect("family tree");
         let hash = match kind {
             RuleKind::Classification => &inputs.snapshot.hashes().classification,
@@ -443,7 +452,11 @@ impl Fixture {
     ) -> Result<wire::rules::RulesTextExportResponse, ProtocolError> {
         let inputs = self.inputs();
         let versions = inputs.versions();
-        inputs.export(request, versions)
+        inputs.export(
+            crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+            request,
+            versions,
+        )
     }
     fn export_request(key: &str) -> wire::rules::RulesTextExportRequest {
         wire::rules::RulesTextExportRequest { key: key.into() }
@@ -551,6 +564,7 @@ fn policy_check_tree_and_entries_expose_selectable_rule_identity() {
     let inputs = fixture.inputs();
     let response = inputs
         .tree(
+            crate::store::test_support::QUERY_LIMITS.max_response_bytes,
             RuleSetsTreeRequest {
                 kind: RuleKind::PolicyCheck,
             },
@@ -585,6 +599,7 @@ fn precedent_entries_expose_session_caps() {
     for view in [RuleView::Own, RuleView::Effective] {
         let detail = inputs
             .contents(
+                crate::store::test_support::QUERY_LIMITS.max_response_bytes,
                 RuleSetsGetRequest {
                     key: "user.precedent".into(),
                     view,
@@ -742,4 +757,60 @@ fn own_disable_uses_the_latest_ancestor_replacement_condition() {
         disabled.content.target.as_deref(),
         Some("builtin.read-test/editor")
     );
+}
+
+#[test]
+fn rule_reads_use_the_supplied_response_budget() {
+    let mut fixture = Fixture::new();
+    let entries = (0..8)
+        .map(|id| Fixture::rule(&format!("rule-{id}"), 50))
+        .collect::<String>();
+    fixture.apply("user.budget", None, &entries, 0);
+    let requests = [
+        ReadRequest::Tree(RuleSetsTreeRequest {
+            kind: RuleKind::Classification,
+        }),
+        ReadRequest::Get(RuleSetsGetRequest {
+            key: "user.budget".into(),
+            view: RuleView::Own,
+        }),
+        ReadRequest::Export(Fixture::export_request("user.budget")),
+    ];
+    for request in requests {
+        let full = request
+            .clone()
+            .execute(
+                crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+                fixture.inputs(),
+            )
+            .expect("full rule response");
+        let budget = JsonBytes::measure(&full).expect("rule JSON") - 1;
+        let bounded = request.execute(budget, fixture.inputs());
+        match full {
+            ReadResponse::Export(_) => {
+                assert_eq!(
+                    bounded.expect_err("export exceeds caller budget").kind,
+                    ErrorKind::Internal
+                );
+            }
+            ReadResponse::Tree(full) => {
+                let bounded = bounded.expect("bounded tree");
+                assert!(JsonBytes::measure(&bounded).expect("tree JSON") <= budget);
+                let ReadResponse::Tree(bounded) = bounded else {
+                    panic!("tree response")
+                };
+                assert!(bounded.truncated);
+                assert_eq!(bounded.versions, full.versions);
+            }
+            ReadResponse::Get(full) => {
+                let bounded = bounded.expect("bounded contents");
+                assert!(JsonBytes::measure(&bounded).expect("contents JSON") <= budget);
+                let ReadResponse::Get(bounded) = bounded else {
+                    panic!("contents response")
+                };
+                assert!(bounded.truncated);
+                assert_eq!(bounded.versions, full.versions);
+            }
+        }
+    }
 }

@@ -22,11 +22,6 @@ use std::{
     sync::Arc,
 };
 
-/// Reserve space for the enclosing JSON response envelope (`t`, `id`, `ok`, `body`).
-const PREVIEW_ENVELOPE_RESERVE_BYTES: usize = 256;
-/// Maximum encoded JSON size of `RulesPreviewResponse` within the 1 MiB frame limit.
-const PREVIEW_MAX_RESPONSE_BYTES: usize = wire::MAX_FRAME_LEN - PREVIEW_ENVELOPE_RESERVE_BYTES;
-
 pub struct PreviewRequest {
     mutation: RuleMutation,
     start_date: wire::topic::LocalDate,
@@ -196,6 +191,7 @@ struct PreparedPreview {
 
 #[derive(Debug)]
 pub struct PreviewJob {
+    max_response_bytes: usize,
     snapshot: ReadSnapshot,
     before: Arc<RuleSnapshot>,
     after: Arc<RuleSnapshot>,
@@ -217,6 +213,7 @@ pub struct PreviewJob {
 }
 impl PreviewJob {
     pub fn start(
+        limits: super::QueryLimits,
         reader: &mut Option<ReadOnlyStore>,
         request: PreviewRequest,
         registry: &RegistryShell,
@@ -285,6 +282,7 @@ impl PreviewJob {
                     WebPurpose::ClassificationOnly,
                 );
                 Ok(Self {
+                    max_response_bytes: limits.max_response_bytes,
                     snapshot,
                     before,
                     after,
@@ -702,7 +700,7 @@ impl PreviewJob {
             samples: std::mem::take(&mut self.samples).into_values().collect(),
             samples_truncated: self.samples_truncated,
         };
-        fit_to_frame(response, PREVIEW_MAX_RESPONSE_BYTES)
+        fit_to_frame(response, self.max_response_bytes)
     }
     pub fn finish(self) -> Result<ReadOnlyStore, RunQueryError> {
         Ok(self.snapshot.finish()?)

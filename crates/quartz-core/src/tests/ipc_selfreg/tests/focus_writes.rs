@@ -29,8 +29,9 @@ fn preview(
         .preview_focus(&mut data.store, &data.rules, request, &ctx)
         .map_err(protocol_error)?;
     let mut reader = data.store.take_query_reader();
-    let mut job = quartz_data::query::selfreg_preview::Job::start(&mut reader, input)
-        .map_err(|e| error(e.kind()))?;
+    let mut job =
+        quartz_data::query::selfreg_preview::Job::start(crate::QUERY_LIMITS, &mut reader, input)
+            .map_err(|e| error(e.kind()))?;
     let ready = job.ready();
     let result = loop {
         if let Some(result) = job.advance().map_err(|e| error(e.kind()))? {

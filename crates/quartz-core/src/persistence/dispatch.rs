@@ -57,7 +57,7 @@ impl WriteRequest {
                 let ports = settings.ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
                 let autostart = ports.autostart;
                 let updated = store
-                    .update_settings(update)
+                    .update_settings(settings_patch(update))
                     .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
                 if updated.retention_changed == quartz_data::store::RetentionChange::Changed
                     && updated.title_retention != quartz_protocol::settings::TitleRetention::Forever
@@ -356,9 +356,67 @@ impl WritePort {
     }
 }
 
+/// Projects the wire request onto values owned by SQLite storage.
+fn settings_patch(
+    request: quartz_protocol::settings::SettingsSetRequest,
+) -> quartz_data::store::SettingsPatch {
+    quartz_data::store::SettingsPatch {
+        title_retention: request.title_retention,
+        resident: request.resident,
+        prewarm: request.prewarm,
+        language: request.language,
+        hour_cycle: request.hour_cycle,
+        first_day_of_week: request.first_day_of_week,
+        selfreg: request
+            .selfreg
+            .map(|update| quartz_data::store::SelfregSettingsPatch {
+                enabled: update.enabled,
+                hotkey_chain: update.hotkey_chain,
+                hotkeys: update.hotkeys,
+            }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn settings_patch_preserves_nested_updates_and_explicit_clears() {
+        let request = serde_json::from_value(serde_json::json!({
+            "autostart": true,
+            "language": "en",
+            "selfreg": {
+                "enabled": false,
+                "hotkey_chain": null,
+                "hotkeys": {"start": null, "reserve": {"modifiers": 3, "key": 112}}
+            }
+        }))
+        .expect("settings request");
+        let patch = settings_patch(request);
+        assert_eq!(
+            patch.language,
+            Some(quartz_protocol::settings::UiLanguageSetting::En)
+        );
+        assert!(patch.title_retention.is_none());
+        let selfreg = patch.selfreg.expect("stored self-control preferences");
+        assert_eq!(
+            selfreg.enabled,
+            Some(quartz_protocol::settings::SelfregEnabled::Disabled)
+        );
+        assert_eq!(selfreg.hotkey_chain, Some(None));
+        let hotkeys = selfreg.hotkeys.expect("partial hotkey update");
+        assert_eq!(hotkeys.start, Some(None));
+        assert_eq!(
+            hotkeys
+                .reserve
+                .expect("reserve update")
+                .expect("binding")
+                .key,
+            112
+        );
+        assert!(hotkeys.immediate.is_none());
+    }
+
     fn settings_port(
         channel: &WriteChannel,
     ) -> (WritePort, crate::core::autostart::test_support::FakeRunKey) {
@@ -523,7 +581,12 @@ mod tests {
             else {
                 panic!("read command")
             };
-            let _ = sender.send(request.execute(&mut store, &registry, settings));
+            let _ = sender.send(request.execute(
+                crate::QUERY_LIMITS.max_response_bytes,
+                &mut store,
+                &registry,
+                settings,
+            ));
             let response = reply
                 .try_recv()
                 .expect("completed read")

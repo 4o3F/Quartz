@@ -33,6 +33,7 @@ pub struct Input {
 }
 #[derive(Debug)]
 pub struct Job {
+    max_response_bytes: usize,
     snapshot: ReadSnapshot,
     input: Input,
     compiled: Option<CompiledRules>,
@@ -76,7 +77,11 @@ fn compile(rule: &Rule) -> Result<CompiledRules, RunQueryError> {
     .map_err(|_| RunQueryError::InvalidRuleEntry)
 }
 impl Job {
-    pub fn start(reader: &mut Option<ReadOnlyStore>, input: Input) -> Result<Self, RunQueryError> {
+    pub fn start(
+        limits: super::QueryLimits,
+        reader: &mut Option<ReadOnlyStore>,
+        input: Input,
+    ) -> Result<Self, RunQueryError> {
         let compiled = input.rule.as_ref().map(compile).transpose()?;
         let mut snapshot = reader
             .take()
@@ -110,6 +115,7 @@ impl Job {
             Classifier::new(input.rules.clone(), categories),
         )));
         Ok(Self {
+            max_response_bytes: limits.max_response_bytes,
             snapshot,
             input,
             compiled,
@@ -369,7 +375,7 @@ impl Job {
         if serde_json::to_vec(&self.input.response)
             .map_err(|source| RunQueryError::Encode { source })?
             .len()
-            > super::QUERY_MAX_RESPONSE_BYTES
+            > self.max_response_bytes
         {
             return Err(RunQueryError::PageTooLarge);
         }

@@ -378,3 +378,5 @@ pub(super) enum KeyTransaction {
     Commit,
     Rollback,
 }
+
+pub(super) use web::web_end_reason_code;

@@ -310,8 +310,12 @@ impl Harness {
             )
             .expect("prepare preview");
         let mut reader = self.data.store.take_query_reader();
-        let mut job =
-            quartz_data::query::selfreg_preview::Job::start(&mut reader, input).expect("preview");
+        let mut job = quartz_data::query::selfreg_preview::Job::start(
+            crate::QUERY_LIMITS,
+            &mut reader,
+            input,
+        )
+        .expect("preview");
         let ready = job.ready();
         let response = loop {
             if let Some(response) = job.advance().expect("batch") {

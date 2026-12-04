@@ -83,9 +83,12 @@ impl RuleReadReply {
             .received
             .await
             .map_err(|_| ProtocolError::new(ErrorKind::Internal))??;
-        tokio::task::spawn_blocking(move || self.request.execute(inputs))
-            .await
-            .map_err(|_| ProtocolError::new(ErrorKind::Internal))?
+        tokio::task::spawn_blocking(move || {
+            self.request
+                .execute(crate::QUERY_LIMITS.max_response_bytes, inputs)
+        })
+        .await
+        .map_err(|_| ProtocolError::new(ErrorKind::Internal))?
     }
 }
 impl std::fmt::Debug for QueryPort {

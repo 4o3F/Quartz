@@ -234,7 +234,12 @@ impl DatabaseLoop {
                 if let Some(settings) = &mut settings {
                     settings.hotkey_status = self.selfreg.hotkey_status();
                 }
-                let _ = reply.send(request.execute(&mut self.store, &self.registry, settings));
+                let _ = reply.send(request.execute(
+                    crate::QUERY_LIMITS.max_response_bytes,
+                    &mut self.store,
+                    &self.registry,
+                    settings,
+                ));
                 Ok(())
             }
             QueryCommand::Run(work) => self
@@ -491,7 +496,7 @@ mod tests {
         fixture
             .database
             .store
-            .update_ui_settings(quartz_protocol::settings::SettingsSetRequest {
+            .update_ui_settings(quartz_data::store::SettingsPatch {
                 first_day_of_week: Some(quartz_protocol::settings::FirstDayOfWeekSetting::Monday),
                 ..Default::default()
             })

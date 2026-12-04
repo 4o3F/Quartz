@@ -216,14 +216,25 @@ impl QueryFixture {
     }
     pub fn start(&mut self, request: QueryRequest) -> QueryJob {
         let mut reader = self.store.take_query_reader();
-        QueryJob::start(&mut reader, request, self.rules(), || {
-            Ok(quartz_protocol::state::Weekday::Monday)
-        })
+        QueryJob::start(
+            crate::store::test_support::QUERY_LIMITS,
+            &mut reader,
+            request,
+            self.rules(),
+            || Ok(quartz_protocol::state::Weekday::Monday),
+        )
         .expect("start snapshot query")
     }
     pub fn run(&mut self, request: QueryRequest) -> Result<QueryResponse, RunQueryError> {
+        self.run_with_limits(crate::store::test_support::QUERY_LIMITS, request)
+    }
+    pub fn run_with_limits(
+        &mut self,
+        limits: crate::query::QueryLimits,
+        request: QueryRequest,
+    ) -> Result<QueryResponse, RunQueryError> {
         let mut reader = self.store.take_query_reader();
-        match QueryJob::start(&mut reader, request, self.rules(), || {
+        match QueryJob::start(limits, &mut reader, request, self.rules(), || {
             Ok(quartz_protocol::state::Weekday::Monday)
         }) {
             Ok(mut job) => {

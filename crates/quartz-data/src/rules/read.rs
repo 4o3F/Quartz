@@ -1,6 +1,6 @@
 //! Rule read projection and single-frame output over one immutable registry publication.
 
-use crate::query::{JsonBytes, QUERY_MAX_RESPONSE_BYTES, fit_single_list};
+use crate::query::{JsonBytes, fit_single_list};
 use quartz_domain::rules::{
     self as domain,
     registry::{RuleSetDeletion, RuleSnapshot},
@@ -43,12 +43,22 @@ pub enum ReadResponse {
     Export(wire::rules::RulesTextExportResponse),
 }
 impl ReadRequest {
-    pub fn execute(self, inputs: ReadInputs) -> Result<ReadResponse, ProtocolError> {
+    pub fn execute(
+        self,
+        max_response_bytes: usize,
+        inputs: ReadInputs,
+    ) -> Result<ReadResponse, ProtocolError> {
         let versions = inputs.versions();
         match self {
-            Self::Export(request) => inputs.export(request, versions).map(ReadResponse::Export),
-            Self::Tree(request) => inputs.tree(request, versions).map(ReadResponse::Tree),
-            Self::Get(request) => inputs.contents(request, versions).map(ReadResponse::Get),
+            Self::Export(request) => inputs
+                .export(max_response_bytes, request, versions)
+                .map(ReadResponse::Export),
+            Self::Tree(request) => inputs
+                .tree(max_response_bytes, request, versions)
+                .map(ReadResponse::Tree),
+            Self::Get(request) => inputs
+                .contents(max_response_bytes, request, versions)
+                .map(ReadResponse::Get),
         }
     }
 }
@@ -76,6 +86,7 @@ impl ReadInputs {
     }
     fn export(
         &self,
+        max_response_bytes: usize,
         request: wire::rules::RulesTextExportRequest,
         versions: wire::query::QueryVersions,
     ) -> Result<wire::rules::RulesTextExportResponse, ProtocolError> {
@@ -97,7 +108,7 @@ impl ReadInputs {
             return Err(ProtocolError::new(ErrorKind::BadRequest));
         }
         let response = wire::rules::RulesTextExportResponse { text, versions };
-        if JsonBytes::measure(&response).map_err(|_| Self::internal())? > QUERY_MAX_RESPONSE_BYTES {
+        if JsonBytes::measure(&response).map_err(|_| Self::internal())? > max_response_bytes {
             return Err(Self::internal());
         }
         Ok(response)
@@ -112,6 +123,7 @@ impl ReadInputs {
     }
     fn tree(
         &self,
+        max_response_bytes: usize,
         request: RuleSetsTreeRequest,
         versions: wire::query::QueryVersions,
     ) -> Result<RuleSetsTreeResponse, ProtocolError> {
@@ -181,7 +193,7 @@ impl ReadInputs {
         };
         fit_single_list(
             response,
-            QUERY_MAX_RESPONSE_BYTES,
+            max_response_bytes,
             |r| &mut r.nodes,
             |r| r.truncated = true,
         )
@@ -189,6 +201,7 @@ impl ReadInputs {
     }
     fn contents(
         &self,
+        max_response_bytes: usize,
         request: RuleSetsGetRequest,
         versions: wire::query::QueryVersions,
     ) -> Result<RuleSetsGetResponse, ProtocolError> {
@@ -246,7 +259,7 @@ impl ReadInputs {
         };
         fit_single_list(
             response,
-            QUERY_MAX_RESPONSE_BYTES,
+            max_response_bytes,
             |r| &mut r.entries,
             |r| r.truncated = true,
         )

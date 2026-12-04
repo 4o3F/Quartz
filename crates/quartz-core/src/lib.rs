@@ -7,6 +7,7 @@ pub mod ipc;
 pub mod logging;
 pub mod persistence;
 mod process_id;
+mod query_limits;
 pub mod selfreg_external;
 mod tray_mark;
 mod tray_summary;
@@ -31,3 +32,5 @@ pub use tray_tooltip::{
 };
 
 pub use ui_state::{ExitUi, LaunchIntent, PowerSource, RegisterUi, UiControl, UiProcess, UiState};
+
+pub use query_limits::QUERY_LIMITS;

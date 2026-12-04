@@ -60,7 +60,10 @@ pub use identifiers::{ColumnName, EnumName, NamedTable, SchemaColumn, TableName}
 
 pub use query_error::ReadQueryError;
 
-pub use settings::{AccessSettingError, RetentionChange, SettingKey, Settings, UpdatedSettings};
+pub use settings::{
+    AccessSettingError, RetentionChange, SelfregSettingsPatch, SettingKey, Settings, SettingsPatch,
+    UpdatedSettings,
+};
 
 pub use versions::{
     BumpVersionError, CommittedVersions, FactVersion, QuerySettings, StoredVersions, UtcDay,

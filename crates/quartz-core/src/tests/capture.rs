@@ -1703,6 +1703,7 @@ impl Fixture {
     ) -> quartz_data::query::QueryResponse {
         let mut reader = self.store.take_query_reader();
         let mut job = quartz_data::query::QueryJob::start_in_zone(
+            crate::QUERY_LIMITS,
             &mut reader,
             request,
             self.rules.clone(),

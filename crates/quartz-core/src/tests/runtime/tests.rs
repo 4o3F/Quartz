@@ -315,8 +315,8 @@ mod selfreg_wiring {
         let directory = tempfile::tempdir().expect("directory");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
         store
-            .update_settings(quartz_protocol::settings::SettingsSetRequest {
-                selfreg: Some(quartz_protocol::settings::SelfregUpdate {
+            .update_settings(quartz_data::store::SettingsPatch {
+                selfreg: Some(quartz_data::store::SelfregSettingsPatch {
                     enabled: Some(quartz_protocol::settings::SelfregEnabled::Enabled),
                     hotkey_chain: Some(chain),
                     ..Default::default()

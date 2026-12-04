@@ -84,9 +84,14 @@ fn run_query_in_zone(
     zone: TimeZone,
 ) -> QueryResponse {
     let mut reader = store.take_query_reader();
-    let completed = QueryJob::start_in_zone(&mut reader, request, rules, zone, || {
-        Ok(quartz_protocol::state::Weekday::Monday)
-    })
+    let completed = QueryJob::start_in_zone(
+        crate::QUERY_LIMITS,
+        &mut reader,
+        request,
+        rules,
+        zone,
+        || Ok(quartz_protocol::state::Weekday::Monday),
+    )
     .expect("start query")
     .run_measured()
     .expect("complete query");
@@ -102,7 +107,8 @@ fn run_preview(
     let request = crate::ipc::test_support::preview(quartz_protocol::Op::RulesPreview, body)
         .expect("decode preview request");
     let mut reader = store.take_query_reader();
-    let mut job = PreviewJob::start(&mut reader, request, registry).expect("start preview");
+    let mut job = PreviewJob::start(crate::QUERY_LIMITS, &mut reader, request, registry)
+        .expect("start preview");
     let response = loop {
         match job.advance().expect("advance preview") {
             Some(QueryResponse::Preview(response)) => break response,

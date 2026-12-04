@@ -1,6 +1,6 @@
 //! Single-response snapshot annotation reader bounded by item cap and frame limit.
 
-use super::{JsonBytes, QUERY_MAX_RESPONSE_BYTES, RunQueryError};
+use super::{JsonBytes, RunQueryError};
 use crate::store::query::{AnnotationScan, ReadSnapshot};
 use quartz_domain::facts::QueryRange;
 use quartz_protocol::{
@@ -10,6 +10,7 @@ use quartz_protocol::{
 
 #[derive(Debug)]
 pub(super) struct AnnotationRead {
+    max_response_bytes: usize,
     scan: AnnotationScan,
     entities: Vec<SavedAnnotation>,
     versions: QueryVersions,
@@ -17,7 +18,10 @@ pub(super) struct AnnotationRead {
     truncated: bool,
 }
 impl AnnotationRead {
-    pub(super) fn new(versions: QueryVersions) -> Result<Self, RunQueryError> {
+    pub(super) fn new(
+        max_response_bytes: usize,
+        versions: QueryVersions,
+    ) -> Result<Self, RunQueryError> {
         let empty = QueryAnnotationsResponse {
             entities: Vec::new(),
             versions: versions.clone(),
@@ -25,6 +29,7 @@ impl AnnotationRead {
         };
         let used_bytes = JsonBytes::measure(&empty)?;
         Ok(Self {
+            max_response_bytes,
             scan: AnnotationScan::default(),
             entities: Vec::new(),
             versions,
@@ -46,7 +51,7 @@ impl AnnotationRead {
             return Ok(Some(self.finish()));
         }
         let item_bytes = JsonBytes::measure(&entity)? + 1;
-        if self.used_bytes.saturating_add(item_bytes) > QUERY_MAX_RESPONSE_BYTES {
+        if self.used_bytes.saturating_add(item_bytes) > self.max_response_bytes {
             self.truncated = true;
             return Ok(Some(self.finish()));
         }

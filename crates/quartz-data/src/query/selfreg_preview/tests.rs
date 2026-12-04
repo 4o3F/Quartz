@@ -49,7 +49,8 @@ fn input(
 }
 fn run(fixture: &mut QueryFixture, input: Input) -> wire::selfreg::FocusPreviewAllowResponse {
     let mut reader = fixture.store.take_query_reader();
-    let mut job = Job::start(&mut reader, input).expect("start");
+    let mut job =
+        Job::start(crate::store::test_support::QUERY_LIMITS, &mut reader, input).expect("start");
     let mut steps = 0;
     let result = loop {
         steps += 1;
@@ -481,4 +482,27 @@ fn conflicting_missing_and_special_web_pieces_have_no_domain_match() {
                 .all(|domain| domain == "allowed.example")
         );
     }
+}
+
+#[test]
+fn focus_preview_rejects_output_exceeding_the_supplied_budget() {
+    let mut fixture = QueryFixture::new(0);
+    let mut input = input(&mut fixture, Vec::new(), Vec::new());
+    input.rule = None;
+    input.range.end = input.range.start + 1000;
+    let mut limits = crate::store::test_support::QUERY_LIMITS;
+    limits.max_response_bytes = 1;
+    let mut reader = fixture.store.take_query_reader();
+    let mut job = Job::start(limits, &mut reader, input).expect("preview start");
+    let error = loop {
+        match job.advance() {
+            Ok(None) => {}
+            Ok(Some(_)) => panic!("oversized preview was accepted"),
+            Err(error) => break error,
+        }
+    };
+    fixture
+        .store
+        .return_query_reader(job.finish().expect("preview reader"));
+    assert!(matches!(error, RunQueryError::PageTooLarge));
 }

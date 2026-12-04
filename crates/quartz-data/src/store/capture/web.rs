@@ -25,7 +25,7 @@ const WEB_END_SHUTDOWN_CODE: i32 = 7;
 const WEB_LEVEL_FULL_CODE: i32 = 1;
 const WEB_LEVEL_DOMAIN_ONLY_CODE: i32 = 2;
 
-fn web_end_reason_code(reason: WebEndReason) -> i32 {
+pub(in crate::store) fn web_end_reason_code(reason: WebEndReason) -> i32 {
     match reason {
         WebEndReason::BrowserState => WEB_END_BROWSER_STATE_CODE,
         WebEndReason::ForegroundEnd => WEB_END_FOREGROUND_END_CODE,

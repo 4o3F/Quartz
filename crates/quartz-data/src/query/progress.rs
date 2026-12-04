@@ -216,6 +216,7 @@ mod tests {
         let mut reader = fixture.store.take_query_reader();
         let rules = fixture.rules();
         let mut job = crate::query::QueryJob::start(
+            crate::store::test_support::QUERY_LIMITS,
             &mut reader,
             crate::query::QueryRequest::Range(quartz_protocol::query::QueryRangeRequest {
                 start_date: crate::store::query::test_support::FIXTURE_DATE
@@ -267,6 +268,7 @@ mod tests {
         let mut reader = fixture.store.take_query_reader();
         let rules = fixture.rules();
         let mut job = crate::query::QueryJob::start(
+            crate::store::test_support::QUERY_LIMITS,
             &mut reader,
             crate::query::QueryRequest::Range(quartz_protocol::query::QueryRangeRequest {
                 start_date: "2025-01-02".parse().expect("start date"),
@@ -324,6 +326,7 @@ mod tests {
         );
         let mut reader = fixture.store.take_query_reader();
         let mut job = QueryJob::start(
+            crate::store::test_support::QUERY_LIMITS,
             &mut reader,
             QueryRequest::Unclassified(quartz_protocol::query::QueryUnclassifiedRequest {
                 start_date: "2025-01-02".parse().expect("start"),
@@ -358,7 +361,10 @@ mod tests {
                 progress.clone(),
             ))
             .expect("bounded progress frame");
-            assert!(encoded.len() < quartz_protocol::MAX_FRAME_LEN);
+            assert!(
+                encoded.len()
+                    < crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes
+            );
         }
     }
 }

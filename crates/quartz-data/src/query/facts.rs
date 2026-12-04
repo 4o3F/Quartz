@@ -1,6 +1,6 @@
 //! Incremental ordering and frame-bounded wire conversion of raw facts.
 
-use super::{JsonBytes, QUERY_MAX_RESPONSE_BYTES, RunQueryError};
+use super::{JsonBytes, RunQueryError};
 use crate::store::facts::{Fact, FactKind as StoreFactKind};
 use quartz_protocol::{
     facts::{FactKind, FactRecord, FactRowId, FactsCursor},
@@ -54,7 +54,11 @@ impl OrderedFacts {
             self.rows.insert(key, fact);
         }
     }
-    pub(super) fn finalize(self, limit: usize) -> Result<FinalizeFacts, RunQueryError> {
+    pub(super) fn finalize(
+        self,
+        max_response_bytes: usize,
+        limit: usize,
+    ) -> Result<FinalizeFacts, RunQueryError> {
         let worst_case_empty = QueryFactsResponse {
             facts: Vec::new(),
             next_after: Some(FactsCursor {
@@ -69,7 +73,7 @@ impl OrderedFacts {
             records: Vec::new(),
             limit,
             used_bytes,
-            max_bytes: QUERY_MAX_RESPONSE_BYTES,
+            max_bytes: max_response_bytes,
             more: false,
         })
     }

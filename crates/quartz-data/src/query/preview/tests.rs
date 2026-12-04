@@ -7,6 +7,7 @@ use quartz_domain::capture::UtcInstant;
 use serde_json::{Value, json};
 
 struct Fixture {
+    limits: crate::query::QueryLimits,
     facts: QueryFixture,
     registry: RegistryShell,
 }
@@ -15,7 +16,11 @@ impl Fixture {
         let mut facts = QueryFixture::new(count);
         let registry = RegistryShell::open(&mut facts.store, UtcInstant::try_from(0).expect("UTC"))
             .expect("registry");
-        Self { facts, registry }
+        Self {
+            limits: crate::store::test_support::QUERY_LIMITS,
+            facts,
+            registry,
+        }
     }
     fn text(kind: &str, rules: &str) -> String {
         format!(
@@ -87,7 +92,7 @@ impl Fixture {
     fn run(&mut self, body: Value) -> Result<wire::rules::RulesPreviewResponse, RunQueryError> {
         let request = preview_request(body)?;
         let mut reader = self.facts.store.take_query_reader();
-        let mut job = match PreviewJob::start(&mut reader, request, &self.registry) {
+        let mut job = match PreviewJob::start(self.limits, &mut reader, request, &self.registry) {
             Ok(job) => job,
             Err(error) => {
                 if let Some(reader) = reader {
@@ -109,9 +114,13 @@ impl Fixture {
     }
     fn day_with_rules(&mut self, rules: Arc<RuleSnapshot>) -> wire::query::QueryDayResponse {
         let mut reader = self.facts.store.take_query_reader();
-        let completed = QueryJob::start(&mut reader, self.facts.request_day(), rules, || {
-            Ok(quartz_protocol::state::Weekday::Monday)
-        })
+        let completed = QueryJob::start(
+            self.limits,
+            &mut reader,
+            self.facts.request_day(),
+            rules,
+            || Ok(quartz_protocol::state::Weekday::Monday),
+        )
         .expect("query day start")
         .run_measured()
         .expect("query day");
@@ -624,8 +633,13 @@ fn protocol_rule_previews_are_rejected_before_taking_the_reader() {
             let request = preview_request(fixture.body(operation, "user.preview", &text))
                 .expect("preview request");
             let mut reader = fixture.facts.store.take_query_reader();
-            let error = PreviewJob::start(&mut reader, request, &fixture.registry)
-                .expect_err("protocol previews are unsupported");
+            let error = PreviewJob::start(
+                crate::store::test_support::QUERY_LIMITS,
+                &mut reader,
+                request,
+                &fixture.registry,
+            )
+            .expect_err("protocol previews are unsupported");
             assert!(matches!(error, RunQueryError::RejectQueryError {
                     error: ProtocolError { kind: ErrorKind::BadRequest, msg: Some(ref message) }
                 } if message == "previews for precedent and policy_check rules are not supported"));
@@ -653,13 +667,18 @@ fn oversized_or_capped_samples_truncate_and_set_flag_without_error() {
         .expect("extraction preview");
     assert_eq!(response.samples.len(), 4);
     assert!(!response.samples_truncated);
-    let huge = "x".repeat(wire::MAX_FRAME_LEN / 4);
+    let huge =
+        "x".repeat(crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes / 4);
     for sample in &mut response.samples {
         if let wire::rules::RulePreviewOutput::Extraction { extraction } = &mut sample.after {
             extraction.document = Some(huge.clone());
         }
     }
-    let fitted = fit_to_frame(response, PREVIEW_MAX_RESPONSE_BYTES).expect("frame fit");
+    let fitted = fit_to_frame(
+        response,
+        crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+    )
+    .expect("frame fit");
     assert!(fitted.samples_truncated);
     assert!(fitted.samples.len() < 4);
     let encoded = wire::encode_json(&wire::Envelope::Response(wire::Response {
@@ -669,11 +688,27 @@ fn oversized_or_capped_samples_truncate_and_set_flag_without_error() {
         },
     }))
     .expect("response fits within frame limit");
-    assert!(encoded.len() <= wire::MAX_FRAME_LEN);
+    assert!(encoded.len() <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes);
 }
 
 fn preview_request(body: Value) -> Result<PreviewRequest, ProtocolError> {
     let request: wire::rules::RulesPreviewRequest =
         serde_json::from_value(body).map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
     request.try_into()
+}
+
+#[test]
+fn preview_job_uses_the_supplied_response_budget() {
+    let mut fixture = Fixture::new(4);
+    let body = fixture.edit_body(&Fixture::text("extraction", Fixture::extraction()));
+    let full = fixture.run(body.clone()).expect("full preview");
+    assert!(!full.samples.is_empty());
+    let budget = JsonBytes::measure(&full).expect("encoded preview") - 1;
+    fixture.limits.max_response_bytes = budget;
+    let fitted = fixture.run(body).expect("bounded preview");
+    assert!(fitted.samples_truncated);
+    assert!(fitted.samples.len() < full.samples.len());
+    assert!(JsonBytes::measure(&fitted).expect("encoded bounded preview") <= budget);
+    assert_eq!(fitted.totals, full.totals);
+    assert_eq!(fitted.document_change_count, full.document_change_count);
 }

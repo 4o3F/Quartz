@@ -119,6 +119,7 @@ pub(crate) fn execute(
     // The database loop cannot commit a write between these two read transactions.
     if let wire::selfreg::SelfregEvidenceView::Facts { first, last, .. } = loaded.pending.evidence {
         quartz_data::query::focus_evidence::complete(
+            crate::QUERY_LIMITS,
             store,
             rules,
             &mut loaded.evidence,

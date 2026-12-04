@@ -1,11 +1,32 @@
+use super::retention::TITLE_PURGE_CHUNK_DAYS;
 use super::test_support::{insert_closed_interval, open_test_store, seed_parents};
 use super::*;
 use crate::store::{
+    Store,
     enums::{AnnotationKind, ApplicationKind, GapReason, IntegerCode, TitleStatus},
+    enums::{
+        AvailabilityEndReason, AvailabilityReason, CaptureLevel, DataSource, IntervalEndReason,
+        IntervalKind,
+    },
+    raw::ConnectionSql,
+    rows::{
+        AnnotationsRow, AvailabilityIntervalsRow, CaptureGapsRow, IntervalsRow, WebIntervalsRow,
+    },
     rows::{ApplicationsRow, DataDayVersionsRow, TitlesRow},
+    schema::{annotations, availability_intervals, capture_gaps, intervals, web_intervals},
     schema::{applications, browser_streams, data_day_versions, domains, titles},
 };
+
 use diesel::connection::SimpleConnection;
+use diesel::{
+    ExpressionMethods, NullableExpressionMethods, QueryDsl, RunQueryDsl, SelectableHelper,
+};
+use quartz_domain::{
+    capture::{UtcInstant, limits::UTC_DAY_MS},
+    facts::QueryRange,
+};
+use quartz_protocol::data::BackupKind;
+use std::fs;
 
 fn insert_title(store: &mut Store, text: &str) -> i64 {
     diesel::insert_into(titles::table)
@@ -91,12 +112,30 @@ fn data_info_lists_and_classifies_backups_newest_first_and_ignores_other_files()
             "pre-migrate-0-1700000000000.db",
         ]
     );
-    assert_eq!(info.backups[0].kind, BackupKind::Manual);
-    assert_eq!(info.backups[0].bytes, 10);
-    assert_eq!(info.backups[1].kind, BackupKind::Migration);
-    assert_eq!(info.backups[1].created_utc_ms, 1_750_000_000_000);
-    assert_eq!(info.backups[2].kind, BackupKind::Manual);
-    assert_eq!(info.backups[3].kind, BackupKind::Migration);
+    assert_eq!(
+        info.backups.first().expect("expected stored row").kind,
+        BackupKind::Manual
+    );
+    assert_eq!(info.backups.first().expect("expected stored row").bytes, 10);
+    assert_eq!(
+        info.backups.get(1).expect("expected stored row").kind,
+        BackupKind::Migration
+    );
+    assert_eq!(
+        info.backups
+            .get(1)
+            .expect("expected stored row")
+            .created_utc_ms,
+        1_750_000_000_000
+    );
+    assert_eq!(
+        info.backups.get(2).expect("expected stored row").kind,
+        BackupKind::Manual
+    );
+    assert_eq!(
+        info.backups.get(3).expect("expected stored row").kind,
+        BackupKind::Migration
+    );
 }
 
 #[test]
@@ -427,13 +466,32 @@ fn delete_range_removes_clips_splits_cleans_dictionaries_and_bumps_affected_vers
             (5 * UTC_DAY_MS + 100, Some(5 * UTC_DAY_MS + 200), Some(100)),
         ]
     );
-    assert_eq!(remaining_intervals[0].id, Some(outside_before));
-    assert_eq!(remaining_intervals[1].id, Some(straddle_left));
-    assert_eq!(remaining_intervals[2].id, Some(enclosing));
-    let enclosing_right_id = remaining_intervals[3].id.expect("right split id");
+    assert_eq!(
+        remaining_intervals.first().expect("expected stored row").id,
+        Some(outside_before)
+    );
+    assert_eq!(
+        remaining_intervals.get(1).expect("expected stored row").id,
+        Some(straddle_left)
+    );
+    assert_eq!(
+        remaining_intervals.get(2).expect("expected stored row").id,
+        Some(enclosing)
+    );
+    let enclosing_right_id = remaining_intervals
+        .get(3)
+        .expect("expected stored row")
+        .id
+        .expect("right split id");
     assert_ne!(enclosing_right_id, enclosing);
-    assert_eq!(remaining_intervals[4].id, Some(straddle_right));
-    assert_eq!(remaining_intervals[5].id, Some(outside_after));
+    assert_eq!(
+        remaining_intervals.get(4).expect("expected stored row").id,
+        Some(straddle_right)
+    );
+    assert_eq!(
+        remaining_intervals.get(5).expect("expected stored row").id,
+        Some(outside_after)
+    );
 
     // Check web_intervals: inside deleted; enclosing split and right piece repointed to enclosing_right_id.
     let remaining_web = web_intervals::table
@@ -442,12 +500,48 @@ fn delete_range_removes_clips_splits_cleans_dictionaries_and_bumps_affected_vers
         .load::<WebIntervalsRow>(&mut store.writer)
         .expect("load web");
     assert_eq!(remaining_web.len(), 2);
-    assert_eq!(remaining_web[0].start_utc_ms, day2 - 400);
-    assert_eq!(remaining_web[0].end_utc_ms, Some(day2));
-    assert_eq!(remaining_web[0].interval_id, enclosing);
-    assert_eq!(remaining_web[1].start_utc_ms, day3);
-    assert_eq!(remaining_web[1].end_utc_ms, Some(day3 + 400));
-    assert_eq!(remaining_web[1].interval_id, enclosing_right_id);
+    assert_eq!(
+        remaining_web
+            .first()
+            .expect("expected stored row")
+            .start_utc_ms,
+        day2 - 400
+    );
+    assert_eq!(
+        remaining_web
+            .first()
+            .expect("expected stored row")
+            .end_utc_ms,
+        Some(day2)
+    );
+    assert_eq!(
+        remaining_web
+            .first()
+            .expect("expected stored row")
+            .interval_id,
+        enclosing
+    );
+    assert_eq!(
+        remaining_web
+            .get(1)
+            .expect("expected stored row")
+            .start_utc_ms,
+        day3
+    );
+    assert_eq!(
+        remaining_web
+            .get(1)
+            .expect("expected stored row")
+            .end_utc_ms,
+        Some(day3 + 400)
+    );
+    assert_eq!(
+        remaining_web
+            .get(1)
+            .expect("expected stored row")
+            .interval_id,
+        enclosing_right_id
+    );
 
     // Check availability: Locked split into 2 closed rows; open Idle kept same id and clamped invariants.
     let remaining_avail = availability_intervals::table
@@ -459,17 +553,41 @@ fn delete_range_removes_clips_splits_cleans_dictionaries_and_bumps_affected_vers
         .load::<AvailabilityIntervalsRow>(&mut store.writer)
         .expect("load availability");
     assert_eq!(remaining_avail.len(), 3);
-    let open_idle = &remaining_avail[0];
+    let open_idle = remaining_avail.first().expect("open idle row");
     assert_eq!(open_idle.id, Some(open_idle_id));
     assert_eq!(open_idle.start_utc_ms, day3);
     assert_eq!(open_idle.end_utc_ms, None);
     assert_eq!(open_idle.confirmed_utc_ms, Some(day3 + 120_000));
     assert!(open_idle.detected_utc_ms.expect("detected") >= open_idle.start_utc_ms);
     assert!(open_idle.last_input_utc_ms.expect("last_input") <= open_idle.start_utc_ms);
-    assert_eq!(remaining_avail[1].start_utc_ms, day2 - 200);
-    assert_eq!(remaining_avail[1].end_utc_ms, Some(day2));
-    assert_eq!(remaining_avail[2].start_utc_ms, day3);
-    assert_eq!(remaining_avail[2].end_utc_ms, Some(day3 + 200));
+    assert_eq!(
+        remaining_avail
+            .get(1)
+            .expect("expected stored row")
+            .start_utc_ms,
+        day2 - 200
+    );
+    assert_eq!(
+        remaining_avail
+            .get(1)
+            .expect("expected stored row")
+            .end_utc_ms,
+        Some(day2)
+    );
+    assert_eq!(
+        remaining_avail
+            .get(2)
+            .expect("expected stored row")
+            .start_utc_ms,
+        day3
+    );
+    assert_eq!(
+        remaining_avail
+            .get(2)
+            .expect("expected stored row")
+            .end_utc_ms,
+        Some(day3 + 200)
+    );
 
     // Check capture_gaps: enclosing split into 2 rows.
     let remaining_gaps = capture_gaps::table
@@ -479,11 +597,29 @@ fn delete_range_removes_clips_splits_cleans_dictionaries_and_bumps_affected_vers
         .expect("load gaps");
     assert_eq!(remaining_gaps.len(), 2);
     assert_eq!(
-        (remaining_gaps[0].start_utc_ms, remaining_gaps[0].end_utc_ms),
+        (
+            remaining_gaps
+                .first()
+                .expect("expected stored row")
+                .start_utc_ms,
+            remaining_gaps
+                .first()
+                .expect("expected stored row")
+                .end_utc_ms
+        ),
         (day2 - 100, day2)
     );
     assert_eq!(
-        (remaining_gaps[1].start_utc_ms, remaining_gaps[1].end_utc_ms),
+        (
+            remaining_gaps
+                .get(1)
+                .expect("expected stored row")
+                .start_utc_ms,
+            remaining_gaps
+                .get(1)
+                .expect("expected stored row")
+                .end_utc_ms
+        ),
         (day3, day3 + 100)
     );
 
@@ -495,20 +631,53 @@ fn delete_range_removes_clips_splits_cleans_dictionaries_and_bumps_affected_vers
         .expect("load annotations");
     assert_eq!(remaining_ann.len(), 2);
     assert_eq!(
-        remaining_ann[0].uuid,
+        remaining_ann.first().expect("expected stored row").uuid,
         "00000000-0000-4000-8000-000000000020"
     );
     assert_eq!(
-        (remaining_ann[0].start_utc_ms, remaining_ann[0].end_utc_ms),
+        (
+            remaining_ann
+                .first()
+                .expect("expected stored row")
+                .start_utc_ms,
+            remaining_ann
+                .first()
+                .expect("expected stored row")
+                .end_utc_ms
+        ),
         (day2 - 300, day2)
     );
-    assert_eq!(remaining_ann[0].updated_utc_ms, now.get().as_millisecond());
-    assert_ne!(remaining_ann[1].uuid, remaining_ann[0].uuid);
     assert_eq!(
-        (remaining_ann[1].start_utc_ms, remaining_ann[1].end_utc_ms),
+        remaining_ann
+            .first()
+            .expect("expected stored row")
+            .updated_utc_ms,
+        now.get().as_millisecond()
+    );
+    assert_ne!(
+        remaining_ann.get(1).expect("expected stored row").uuid,
+        remaining_ann.first().expect("expected stored row").uuid
+    );
+    assert_eq!(
+        (
+            remaining_ann
+                .get(1)
+                .expect("expected stored row")
+                .start_utc_ms,
+            remaining_ann
+                .get(1)
+                .expect("expected stored row")
+                .end_utc_ms
+        ),
         (day3, day3 + 300)
     );
-    assert_eq!(remaining_ann[1].created_utc_ms, now.get().as_millisecond());
+    assert_eq!(
+        remaining_ann
+            .get(1)
+            .expect("expected stored row")
+            .created_utc_ms,
+        now.get().as_millisecond()
+    );
 
     // Check dictionary cleanup: unreferenced titles & domains removed, referenced kept.
     let title_texts: Vec<String> = titles::table
@@ -631,16 +800,37 @@ fn delete_range_clips_open_foreground_interval_preserving_id_and_utc_midnight_sp
         .expect("load intervals");
     // Left remainder [day1 + 1000, day3) split at UTC midnight day2 into 2 closed rows + 1 open row at [day4, confirmed day4 + 5000).
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0].start_utc_ms, day1 + 1_000);
-    assert_eq!(rows[0].end_utc_ms, Some(2 * UTC_DAY_MS));
-    assert_eq!(rows[0].end_reason, Some(IntervalEndReason::MidnightSplit));
-    assert_eq!(rows[1].start_utc_ms, 2 * UTC_DAY_MS);
-    assert_eq!(rows[1].end_utc_ms, Some(day3));
-    assert_eq!(rows[1].end_reason, Some(IntervalEndReason::PolicyChanged));
-    assert_eq!(rows[2].id, Some(open_id));
-    assert_eq!(rows[2].start_utc_ms, day4);
-    assert_eq!(rows[2].end_utc_ms, None);
-    assert_eq!(rows[2].confirmed_utc_ms, Some(day4 + 5_000));
+    assert_eq!(
+        rows.first().expect("expected stored row").start_utc_ms,
+        day1 + 1_000
+    );
+    assert_eq!(
+        rows.first().expect("expected stored row").end_utc_ms,
+        Some(2 * UTC_DAY_MS)
+    );
+    assert_eq!(
+        rows.first().expect("expected stored row").end_reason,
+        Some(IntervalEndReason::MidnightSplit)
+    );
+    assert_eq!(
+        rows.get(1).expect("expected stored row").start_utc_ms,
+        2 * UTC_DAY_MS
+    );
+    assert_eq!(
+        rows.get(1).expect("expected stored row").end_utc_ms,
+        Some(day3)
+    );
+    assert_eq!(
+        rows.get(1).expect("expected stored row").end_reason,
+        Some(IntervalEndReason::PolicyChanged)
+    );
+    assert_eq!(rows.get(2).expect("expected stored row").id, Some(open_id));
+    assert_eq!(rows.get(2).expect("expected stored row").start_utc_ms, day4);
+    assert_eq!(rows.get(2).expect("expected stored row").end_utc_ms, None);
+    assert_eq!(
+        rows.get(2).expect("expected stored row").confirmed_utc_ms,
+        Some(day4 + 5_000)
+    );
     // Ensure closed-row foreign keys and integrity hold.
     store
         .writer

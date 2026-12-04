@@ -1,5 +1,5 @@
 //! Small read-only operations admitted independently of user writes.
-use super::{QUERY_MAX_RESPONSE_BYTES, fit_single_list};
+use super::fit_single_list;
 use crate::{
     rules::registry::RegistryShell,
     store::{Store, categories::ExecuteCategoryCommandError, diagnostics::WriteFailure},
@@ -35,6 +35,7 @@ pub enum ReadResponse {
 impl ReadRequest {
     pub fn execute(
         self,
+        max_response_bytes: usize,
         store: &mut Store,
         registry: &RegistryShell,
         settings: Option<SettingsReadContext>,
@@ -61,7 +62,8 @@ impl ReadRequest {
                 let mut reader = store
                     .take_query_reader()
                     .ok_or_else(|| ProtocolError::new(ErrorKind::Internal))?;
-                let result = list_categories(&mut reader, request).map(ReadResponse::Categories);
+                let result = list_categories(max_response_bytes, &mut reader, request)
+                    .map(ReadResponse::Categories);
                 store.return_query_reader(reader);
                 result
             }
@@ -128,6 +130,7 @@ pub fn category_error(error: ExecuteCategoryCommandError) -> ProtocolError {
     ProtocolError::new(kind)
 }
 fn list_categories(
+    max_response_bytes: usize,
     store: &mut crate::store::ReadOnlyStore,
     request: wire::categories::CategoriesListRequest,
 ) -> Result<wire::categories::CategoriesListResponse, ProtocolError> {
@@ -153,7 +156,7 @@ fn list_categories(
     };
     fit_single_list(
         response,
-        QUERY_MAX_RESPONSE_BYTES,
+        max_response_bytes,
         |r| &mut r.entities,
         |r| r.truncated = true,
     )
@@ -194,7 +197,12 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(
                 ReadRequest::SettingsGet
-                    .execute(&mut store, &registry, Some(context.clone()))
+                    .execute(
+                        crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+                        &mut store,
+                        &registry,
+                        Some(context.clone())
+                    )
                     .expect_err("invalid stored setting")
                     .kind,
                 ErrorKind::Internal
@@ -209,10 +217,49 @@ mod tests {
             .expect("restore valid settings");
         assert!(
             matches!(
-                ReadRequest::SettingsGet.execute(&mut store, &registry, Some(context)),
+                ReadRequest::SettingsGet.execute(
+                    crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+                    &mut store,
+                    &registry,
+                    Some(context)
+                ),
                 Ok(ReadResponse::Settings(_))
             ),
             "the reader remains usable after failure"
         );
+    }
+    #[test]
+    fn category_read_uses_the_supplied_response_budget() {
+        let mut fixture = crate::store::query::test_support::QueryFixture::new(0);
+        let registry = RegistryShell::open(
+            &mut fixture.store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("registry");
+        let request = || {
+            ReadRequest::Categories(wire::categories::CategoriesListRequest {
+                include_archived: false,
+            })
+        };
+        let full = request()
+            .execute(
+                crate::store::test_support::QUERY_LIMITS.max_response_bytes,
+                &mut fixture.store,
+                &registry,
+                None,
+            )
+            .expect("category listing");
+        let budget = crate::query::JsonBytes::measure(&full).expect("category JSON") - 1;
+        let bounded = request()
+            .execute(budget, &mut fixture.store, &registry, None)
+            .expect("bounded categories");
+        assert!(crate::query::JsonBytes::measure(&bounded).expect("bounded JSON") <= budget);
+        let (ReadResponse::Categories(full), ReadResponse::Categories(bounded)) = (full, bounded)
+        else {
+            panic!("category response");
+        };
+        assert!(bounded.truncated);
+        assert!(bounded.entities.len() < full.entities.len());
+        assert_eq!(bounded.versions, full.versions);
     }
 }

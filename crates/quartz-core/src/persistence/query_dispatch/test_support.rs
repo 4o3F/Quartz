@@ -53,7 +53,7 @@ impl TestDatabase {
                         Err(_) => return,
                     },
                     recv(channel.receiver) -> query => match query {
-                        Ok(QueryCommand::Read {request, settings, reply}) => { let _ = reply.send(request.execute(&mut fixture.store, &registry, settings)); }
+                        Ok(QueryCommand::Read {request, settings, reply}) => { let _ = reply.send(request.execute(crate::QUERY_LIMITS.max_response_bytes, &mut fixture.store, &registry, settings)); }
                         Ok(QueryCommand::Selfreg {..}) => panic!("selfreg reads require the selfreg runtime"),
                         Ok(QueryCommand::Run(work)) => {
                             let mut runner = crate::persistence::query_runner::QueryRunner::default();

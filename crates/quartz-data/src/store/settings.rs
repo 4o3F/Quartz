@@ -7,11 +7,28 @@ use quartz_domain::{
 };
 use quartz_protocol::settings::{
     FirstDayOfWeekSetting, HourCycleSetting, PrewarmEnabled, PrewarmOnBattery, PrewarmSettings,
-    ResidentEnabled, ResidentSettings, SettingsSetRequest, TitleRetention, UiLanguageSetting,
-    UiSettings,
+    ResidentEnabled, ResidentSettings, TitleRetention, UiLanguageSetting, UiSettings,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
+/// Partial update of values persisted by the store.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SettingsPatch {
+    pub title_retention: Option<TitleRetention>,
+    pub resident: Option<quartz_protocol::settings::ResidentUpdate>,
+    pub prewarm: Option<quartz_protocol::settings::PrewarmUpdate>,
+    pub language: Option<UiLanguageSetting>,
+    pub hour_cycle: Option<HourCycleSetting>,
+    pub first_day_of_week: Option<FirstDayOfWeekSetting>,
+    pub selfreg: Option<SelfregSettingsPatch>,
+}
+/// Stored self-control preferences; runtime registration status is computed by core.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SelfregSettingsPatch {
+    pub enabled: Option<quartz_protocol::settings::SelfregEnabled>,
+    pub hotkey_chain: Option<Option<quartz_protocol::selfreg::ProtocolObjectId>>,
+    pub hotkeys: Option<quartz_protocol::settings::HotkeyBindingsUpdate>,
+}
 /// Every supported settings row, including the obsolete recovery marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingKey {
@@ -144,10 +161,7 @@ impl Settings<'_> {
             hotkey_status: Vec::new(),
         })
     }
-    fn update_selfreg(
-        &mut self,
-        update: &quartz_protocol::settings::SelfregUpdate,
-    ) -> Result<(), AccessSettingError> {
+    fn update_selfreg(&mut self, update: &SelfregSettingsPatch) -> Result<(), AccessSettingError> {
         if let Some(value) = update.enabled {
             self.put(SettingKey::SelfregEnabled, &bool::from(value))?;
         }
@@ -343,7 +357,7 @@ impl Settings<'_> {
     }
     pub(super) fn update_ui(
         &mut self,
-        request: &SettingsSetRequest,
+        request: &SettingsPatch,
     ) -> Result<UiSettings, AccessSettingError> {
         if let Some(value) = request.resident.and_then(|resident| resident.enabled) {
             self.put(SettingKey::UiResidentEnabled, &value)?;
@@ -433,7 +447,7 @@ impl Store {
     }
     pub fn update_settings(
         &mut self,
-        request: SettingsSetRequest,
+        request: SettingsPatch,
     ) -> Result<UpdatedSettings, AccessSettingError> {
         self.write(|tx| {
             let before_selfreg = Settings::new(tx.connection).selfreg()?;
@@ -486,7 +500,7 @@ impl Store {
     #[cfg(any(test, feature = "test-support"))]
     pub fn update_ui_settings(
         &mut self,
-        request: SettingsSetRequest,
+        request: SettingsPatch,
     ) -> Result<UiSettings, AccessSettingError> {
         self.write(|tx| {
             let before = Settings::new(tx.connection).ui()?;
@@ -570,7 +584,7 @@ mod tests {
             UiLanguageSetting::En,
         ] {
             let ui = settings
-                .update_ui(&SettingsSetRequest {
+                .update_ui(&SettingsPatch {
                     language: Some(language),
                     ..Default::default()
                 })
@@ -583,7 +597,7 @@ mod tests {
             HourCycleSetting::H24,
         ] {
             let ui = settings
-                .update_ui(&SettingsSetRequest {
+                .update_ui(&SettingsPatch {
                     hour_cycle: Some(hour_cycle),
                     ..Default::default()
                 })
@@ -601,7 +615,7 @@ mod tests {
             FirstDayOfWeekSetting::Sunday,
         ] {
             let ui = settings
-                .update_ui(&SettingsSetRequest {
+                .update_ui(&SettingsPatch {
                     first_day_of_week: Some(first_day_of_week),
                     ..Default::default()
                 })
@@ -628,7 +642,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("settings database");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
         store
-            .update_settings(SettingsSetRequest {
+            .update_settings(SettingsPatch {
                 language: Some(UiLanguageSetting::En),
                 title_retention: Some(TitleRetention::Forever),
                 ..Default::default()
@@ -718,7 +732,7 @@ mod tests {
             .expect("corruption");
         assert!(
             store
-                .update_ui_settings(SettingsSetRequest {
+                .update_ui_settings(SettingsPatch {
                     language: Some(UiLanguageSetting::ZhCn),
                     ..Default::default()
                 })
@@ -765,7 +779,7 @@ mod tests {
         let before = Settings::new(&mut store.writer)
             .metadata_version()
             .expect("version");
-        let update = SettingsSetRequest {
+        let update = SettingsPatch {
             prewarm: Some(PrewarmUpdate {
                 enabled: Some(PrewarmEnabled::Disabled),
                 ..Default::default()
@@ -791,7 +805,7 @@ mod tests {
             before + 1
         );
         store
-            .update_ui_settings(SettingsSetRequest {
+            .update_ui_settings(SettingsPatch {
                 prewarm: Some(PrewarmUpdate {
                     on_battery: Some(PrewarmOnBattery::Allowed),
                     ..Default::default()
@@ -834,7 +848,7 @@ mod tests {
         Settings::new(&mut store.writer)
             .put_metadata_version(i64::MAX)
             .expect("exhaust metadata version");
-        let result = store.update_ui_settings(SettingsSetRequest {
+        let result = store.update_ui_settings(SettingsPatch {
             prewarm: Some(quartz_protocol::settings::PrewarmUpdate {
                 enabled: Some(PrewarmEnabled::Disabled),
                 ..Default::default()
@@ -859,7 +873,7 @@ mod tests {
         let before = Settings::new(&mut store.writer)
             .metadata_version()
             .expect("version");
-        let request = SettingsSetRequest {
+        let request = SettingsPatch {
             resident: Some(quartz_protocol::settings::ResidentUpdate {
                 enabled: Some(ResidentEnabled::Disabled),
             }),
@@ -902,7 +916,7 @@ mod tests {
             TitleRetention::Forever
         );
         let first = store
-            .update_settings(SettingsSetRequest {
+            .update_settings(SettingsPatch {
                 title_retention: Some(TitleRetention::Days90),
                 ..Default::default()
             })
@@ -911,7 +925,7 @@ mod tests {
         assert_eq!(first.retention_changed, RetentionChange::Changed);
 
         let repeat = store
-            .update_settings(SettingsSetRequest {
+            .update_settings(SettingsPatch {
                 title_retention: Some(TitleRetention::Days90),
                 ..Default::default()
             })
@@ -954,17 +968,21 @@ mod tests {
             store.selfreg_settings().expect("defaults"),
             quartz_protocol::settings::SelfregSettings::default()
         );
-        let request = serde_json::from_value(serde_json::json!({
-            "selfreg": {
-                "enabled": true,
-                "hotkey_chain": id,
-                "hotkeys": {
-                    "reserve": null,
-                    "start": { "modifiers": 3, "key": 112 }
-                }
-            }
-        }))
-        .expect("update");
+        let request = SettingsPatch {
+            selfreg: Some(SelfregSettingsPatch {
+                enabled: Some(quartz_protocol::settings::SelfregEnabled::Enabled),
+                hotkey_chain: Some(Some(id.parse().expect("chain ID"))),
+                hotkeys: Some(quartz_protocol::settings::HotkeyBindingsUpdate {
+                    reserve: Some(None),
+                    start: Some(Some(quartz_protocol::settings::HotkeyBinding {
+                        modifiers: 3,
+                        key: 112,
+                    })),
+                    ..Default::default()
+                }),
+            }),
+            ..Default::default()
+        };
         store.update_settings(request).expect("save");
         drop(store);
         let mut store = Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
@@ -978,12 +996,17 @@ mod tests {
             quartz_protocol::settings::SelfregEnabled::Enabled
         );
         store
-            .update_settings(
-                serde_json::from_value(
-                    serde_json::json!({"selfreg":{"hotkey_chain":null,"hotkeys":{"start":null}}}),
-                )
-                .expect("clear"),
-            )
+            .update_settings(SettingsPatch {
+                selfreg: Some(SelfregSettingsPatch {
+                    hotkey_chain: Some(None),
+                    hotkeys: Some(quartz_protocol::settings::HotkeyBindingsUpdate {
+                        start: Some(None),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
             .expect("save clear");
         let settings = store.selfreg_settings().expect("settings");
         assert!(
