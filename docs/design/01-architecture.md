@@ -92,28 +92,32 @@ crates/
 ├─ quartz-dev      开发工具入口：模拟数据生成与查询基准，不随发布包交付
 ├─ quartz-host     独立 Native Messaging 主机（M5），不链接 GPUI
 ├─ quartz-domain   纯逻辑：采集状态机、区间运算、规则匹配、提取、隐私与自控决策
-├─ quartz-protocol 消息类型、分帧编解码、操作表、角色授权与稳定错误码
-├─ quartz-types    叶子值类型：UUID、事实/应用/时钟段/分类 ID、颜色与共享简单枚举
+├─ quartz-schema   纯 serde IPC 请求、响应、事件与共享数据结构
+├─ quartz-protocol 消息信封、分帧编解码、操作表、角色授权、握手与稳定错误码
+├─ quartz-types    叶子值类型：UUID、事实/应用/时钟段/分类/链 ID、颜色、采集/浏览器/规则/标注等共享枚举
 ├─ quartz-pipe     共享命名管道客户端、对端进程身份校验、分帧与请求关联
 ├─ quartz-i18n     翻译资源、语言协商、复数、时长与日期格式化（10）
 └─ quartz-ui       GPUI 界面、页面实体与不依赖 GPUI 的交互模型
 ```
 
-工作区内的直接依赖方向如下；完整白名单见 `scripts/architecture.ts`，包括构建依赖、测试依赖与平台条件依赖。
+下表列出各 crate 的 `Cargo.toml` 中常规及平台条件 `[dependencies]` 的工作区直接依赖；均在 `scripts/architecture.ts` 的白名单内。守卫还检查构建依赖与测试依赖。
 
 | crate | 依赖的工作区 crate |
 |---|---|
-| `quartz` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-protocol`、`quartz-pipe`、`quartz-i18n`、`quartz-ui` |
-| `quartz-dev` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-protocol` |
-| `quartz-core` | `quartz-data`、`quartz-domain`、`quartz-protocol`、`quartz-pipe`、`quartz-i18n` |
-| `quartz-data` | `quartz-domain`、`quartz-protocol` |
-| `quartz-ui` | `quartz-protocol`、`quartz-types`、`quartz-pipe`、`quartz-i18n` |
-| `quartz-host` | `quartz-protocol`、`quartz-pipe` |
-| `quartz-pipe` | `quartz-protocol` |
-| `quartz-domain`、`quartz-protocol` | 各自只依赖 `quartz-types` |
-| `quartz-types`、`quartz-i18n` | 无工作区 crate 依赖 |
+| `quartz` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-i18n`、`quartz-pipe`、`quartz-protocol`、`quartz-schema`、`quartz-ui`（仅 Windows） |
+| `quartz-dev` | `quartz-core`、`quartz-data`、`quartz-domain`、`quartz-schema` |
+| `quartz-core` | `quartz-data`、`quartz-domain`、`quartz-i18n`、`quartz-pipe`、`quartz-protocol`、`quartz-schema` |
+| `quartz-data` | `quartz-domain`、`quartz-schema`、`quartz-types` |
+| `quartz-ui` | `quartz-i18n`、`quartz-pipe`、`quartz-protocol`、`quartz-schema`、`quartz-types` |
+| `quartz-host` | `quartz-pipe`、`quartz-protocol`、`quartz-schema` |
+| `quartz-pipe` | `quartz-protocol`、`quartz-schema` |
+| `quartz-protocol` | `quartz-schema` |
+| `quartz-schema` | `quartz-types` |
+| `quartz-domain` | `quartz-types` |
+| `quartz-types` | 无 |
+| `quartz-i18n` | 无 |
 
-`quartz-core` 公开 `core`、`ipc`、`logging`、`persistence`、`selfreg_external` 五个顶层模块，其余实现模块私有；进程身份、图标端口、托盘绘制与提示、界面状态机等契约从 crate 根重导出。`quartz-data` 在根公开 `query`、`rules`、`store` 门面并重导出数据目录类型；`store` 集中重导出存储类型与错误，`schema`、底层行类型与写连接仅在 crate 内可见。调用方直接导入这些契约，crate 根不再通过模块别名桥接其他 crate 的内部路径。
+`quartz-core` 公开 `core`、`ipc`、`logging`、`persistence`、`selfreg_external` 五个顶层模块，其余实现模块私有；进程身份、图标端口、托盘绘制与提示、界面状态机等契约从 crate 根重导出。`quartz-data` 在根公开 `budget`、`error`、`query`、`rules`、`store` 门面并重导出数据目录类型；`store` 集中重导出存储类型与错误，`schema`、底层行类型与写连接仅在 crate 内可见。调用方直接导入这些契约，crate 根不再通过模块别名桥接其他 crate 的内部路径。
 
 架构边界与依赖规则：
 
@@ -121,20 +125,22 @@ crates/
 
 | 守卫 | 约束 |
 |---|---|
-| G1 存储隔离 | 将 `quartz` 纳入存储隔离列表；连同核心、界面、协议、领域和值类型层，禁止直接引用数据库驱动，覆盖测试依赖与测试源码 |
+| G1 存储隔离 | 将 `quartz` 纳入存储隔离列表；连同核心、界面、协议、数据结构、领域和值类型层，禁止直接引用数据库驱动，覆盖测试依赖与测试源码 |
 | G2 crate 门面 | 禁止 `lib.rs` / `main.rs` 顶层通过公开 `use` 重导出其他 Quartz crate 的模块或通配路径；允许契约类型重导出与普通导入 |
 | G3 页面文件大小 | `quartz-ui/src/app/shell/` 下每个 Rust 文件最多 1200 个物理行，递归覆盖子目录，注释、空行、测试与预览代码均计入 |
 | G4 同步数据层 | 禁止 `quartz-data` 的生产依赖引入 `tokio`，查询调度由 `quartz-core` 承担 |
+| G5 传输隔离 | `quartz-schema` 禁止依赖 `quartz-protocol`、`tokio`、`tokio-util`、`bytes`、`futures` 和 `futures-util`；`quartz-data` 禁止依赖 `quartz-protocol` |
 | P3 核心隔离 | 禁止 `quartz-core/src/core/` 的生产模块引用 `crate::ipc`，排除测试模块 |
 | UI 预览隔离 | 显式预览模块之外禁止 `is_preview`、`is_focus_preview`、`is_policy_preview`、`preview_conflict`、`preview_item_failed`，包括受 `preview` feature 门控的代码；自引用测试依赖不得开启 `preview`。模块清单见 07 第 11 节 |
 
 - **纯领域层**：`quartz-domain` 接收外壳传入的时间、配置与信号，以 `decide`、`apply`、`replay` 分离命令决策与事件回放，不依赖 Windows、SQLite 或 GPUI。
 - **函数式核心与 I/O 执行分离（sans-IO）**：采集状态机、规则注册表与截止时间调度器在领域层决策；`quartz-core` 执行应用协调和提交顺序，`quartz-data` 执行数据库操作。查询管线在数据库线程使用只读连接，按批调度。
-- **存储封装**：生产 SQL 与数据库驱动集中在 `quartz-data`；`quartz`、`quartz-core`、`quartz-ui`、`quartz-protocol`、`quartz-domain` 和 `quartz-types` 禁止直接依赖 `diesel`、`diesel_migrations`、`rusqlite` 或 `libsqlite3-sys`。自控通过 `Store::selfreg()` 取得 `SelfregDb`，由 `immediate` 或 `transaction` 闭包提供 `SelfregTx`，不向调用层暴露 `SqliteConnection`。事件、请求回执与判例规则在同一事务提交，成功后发布内存快照。
-- **设置写入边界**：核心接收 `SettingsSetRequest`，经 `settings_patch` 转为仅含持久字段的 `SettingsPatch` 交给 `Store::update_settings`；自控部分使用 `SelfregSettingsPatch`。开机自启由核心调用平台端口，提交后的界面通知由核心发送。
-- **查询预算**：`quartz-core/src/query_limits.rs` 根据 `quartz_protocol::MAX_FRAME_LEN` 构造 `QUERY_LIMITS: QueryLimits`，预留 256 字节响应信封，并传入响应正文与文档引用的字节预算。`quartz-data` 按传入预算计算和裁剪，查询结果继续使用协议数据类型。
+- **存储封装**：生产 SQL 与数据库驱动集中在 `quartz-data`；`quartz`、`quartz-core`、`quartz-ui`、`quartz-protocol`、`quartz-schema`、`quartz-domain` 和 `quartz-types` 禁止直接依赖 `diesel`、`diesel_migrations`、`rusqlite` 或 `libsqlite3-sys`。自控通过 `Store::selfreg()` 取得 `SelfregDb`，由 `immediate` 或 `transaction` 闭包提供 `SelfregTx`，不向调用层暴露 `SqliteConnection`。事件、请求回执与判例规则在同一事务提交，成功后发布内存快照。
+- **设置读写边界**：核心接收 `SettingsSetRequest`，经 `settings_patch` 转为仅含持久字段的 `SettingsPatch` 交给 `Store::update_settings`；自控部分使用 `SelfregSettingsPatch`。设置读取携带系统默认值与准入时读取的自启状态，执行时由 `persistence/settings.rs` 的 `SettingsReadInputs::into_context` 加入热键状态，生成数据层的 `SettingsReadContext`。开机自启使用 `core/app/ports/autostart.rs` 的 `AutostartPort`，提交后的界面通知由核心发送。
+- **查询预算**：`quartz-core/src/query_limits.rs` 根据 `quartz_protocol::MAX_FRAME_LEN` 构造 `QUERY_LIMITS: QueryLimits`，预留 256 字节响应信封，并传入响应正文与文档引用的字节预算。`quartz-data/src/budget.rs` 按传入预算测量 JSON 字节数并裁剪响应，查询结果使用 `quartz-schema` 数据类型。
+- **数据错误边界**：`quartz-data/src/error.rs` 定义 `DataError` 与 `DataErrorKind`；核心在 `persistence/data_error.rs` 将数据错误与查询错误映射为 `ProtocolError`。
 - **平台注入与条件编译**：`quartz-core`、`quartz-data` 的平台无关模块直接编译；`quartz-ui` 的 `app`、`launch` 与 Windows 错误适配仅在 Windows 编译，模型、格式化、布局等模块在 Windows 或测试构建中编译，公共依赖集中在常规 `[dependencies]`。核心使用的 Win32 调用实现在 `quartz/src/platform/windows/`。bin 装配 `PlatformPorts`，注入区域设置、密钥生成与保护、应用图标提取、自启及浏览器注册等端口；`quartz-core` 不依赖 Windows API crate。
-- **类型边界**：`ApplicationId`、`ClockSegmentId`、`CategoryId`、`CategoryUuid` 统一定义在 `quartz-types`，由领域层与协议层重导出；序列化仍使用原有整数或字符串。复合领域结构与线协议结构分别定义，以显式 `From` / `TryFrom` 或字段转换连接。`op.rs` 的常量表统一声明操作名、操作族与附加角色；服务端用 `respond::<R: CoreRequest>` 绑定请求与响应类型。跨层转换不经 JSON 编解码往返。
+- **类型边界**：`ApplicationId`、`ClockSegmentId`、`CategoryId`、`CategoryUuid` 统一定义在 `quartz-types`，由领域层与数据结构层按需重导出；序列化仍使用原有整数或字符串。采集、浏览器、规则动作、标注、事实种类、`GapReason` 与 `ExtractionStatus` 等叶子枚举也在 `quartz-types`；需持久化的共享整数枚举由数据层的 `SqlCode<T>` / `SqlOptionalCode<T>` 适配。复合领域结构与线协议结构分别定义，以显式 `From` / `TryFrom` 或字段转换连接。`quartz-protocol/src/op.rs` 的常量表统一声明操作名、操作族与附加角色；服务端用 `respond::<R: CoreRequest>` 绑定请求与响应类型。跨层转换不经 JSON 编解码往返。
 - **IPC 解码与路由**：`ipc/session/decode.rs` 在握手后检查操作与角色，并按操作一次解码为写入、读取、查询、自控或控制命令。`session/body.rs` 用类型化字段区分缺省、合法值与无效值，处理设置授权和 toast 分支；连接层提交命令并等待类型化回复。详见 04 第 5 节。
 - **自控服务与聚合**：`Services::selfreg` 独立于写端口，`SelfregPort` 的读写均返回类型化响应；订阅注册表取得类型化快照，经 outbox 的 `watch` 合并推送。`focus.evidence` 在核心汇总裁决证据，`selfreg.page` 返回同一已提交版本的页面快照，续页与帧预算见 04 第 6.4 节。
 - **界面隔离**：`quartz` 通过 `quartz-ui` 入口启动界面。`quartz-ui/src/model/` 不引用 GPUI；规则、自控等交互模型更新状态并返回 `Effect`，页面实体执行异步请求与渲染。`AppShell` 管理标题栏、导航、窗口布局和 `Option<SidePanel>`，各页的 Context、Event 与 host 适配见 07 第 2.6 节。
@@ -155,8 +161,10 @@ crates/
 | `quartz-data::store::data` | `info`、`backup`、`compact`、`retention`、`files` 分别处理概况、备份、压缩、标题清理与文件操作；`delete_range` 按前台、可用状态、网页、缺口和标注拆分裁剪，共用 `clipping` |
 | `quartz-data::rules::registry` | 规则注册表外壳：单写者事务执行与不可变快照发布（第 6.2 节） |
 | `quartz-core::persistence::{query_dispatch, query_runner, version_dispatch}` | `query_dispatch` 接收类型化请求，管理有界查询通道与异步回复；`query_runner` 在数据库线程推进 `QueryWork` 并交付结果；`version_dispatch` 管理日期订阅与版本摘要发布 |
-| `quartz-data::query` | 同步快照读取、可分批推进的查询任务、切片聚合、版本摘要计算与单帧截断；结果继续使用协议数据类型，不启用 `codec` 或依赖 `tokio` |
-| `quartz-core::ipc` | 会话状态机、授权、订阅注册表、连接 outbox 与 CLI 客户端 |
+| `quartz-data::query` | 同步快照读取、可分批推进的查询任务、切片聚合、版本摘要计算与响应字节裁剪；`query::fact_sweep::FactSweepDriver` 推进事实读取、网页读取与切片，结果使用 `quartz-schema` 数据类型 |
+| `quartz-domain::capture::core` | `CaptureCore` 组合 `availability`、`batch`、`clock`、`foreground`、`gaps`、`monitoring`、`timed_policy`、`web` 子模块，处理采集状态与写入计划 |
+| `quartz-domain::rules::evaluate` | `classify`、`compile`、`explain`、`extract`、`fields`、`matching` 分别负责分类、编译、解释、提取、字段与匹配 |
+| `quartz-core::ipc` | 会话状态机、授权、订阅注册表、连接 outbox 与 CLI 客户端；`registry::subscriptions::SubscriptionReconciler` 负责订阅准入、日期版本协调与自控推送重试 |
 
 `crates/quartz-protocol/tests/fixtures/browser_contract.json` 是浏览器扩展与 Rust 协议测试共同读取的契约，覆盖规范化常量、请求正文和完整消息字节；扩展测试位于 `extension/src/{protocol,state}_test.js`，Rust 测试位于 `quartz-protocol/tests/browser_contract.rs`。
 

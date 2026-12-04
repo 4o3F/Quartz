@@ -124,11 +124,12 @@ cargo.exe check -j 1 -p quartz --target-dir target/windows
 cargo.exe test -j 1 -p quartz-ui -- --test-threads=1
 cargo.exe test -j 1 -p quartz-i18n -- --test-threads=1
 cargo.exe test -j 1 -p quartz-protocol -- --test-threads=1
+cargo.exe test -p quartz-core app_icons --target-dir target/windows -- --test-threads=1
 cargo.exe test -p quartz app_icon --target-dir target/windows -- --test-threads=1
-cargo.exe test -j 1 -p quartz store::tests -- --test-threads=1
-cargo.exe test -j 1 -p quartz store::raw::tests -- --test-threads=1
-cargo.exe test -j 1 -p quartz store::selfreg::notice::tests -- --test-threads=1
-cargo.exe test -j 1 -p quartz ipc::selfreg::tests -- --test-threads=1
+cargo.exe test -j 1 -p quartz-data store::tests -- --test-threads=1
+cargo.exe test -j 1 -p quartz-data store::raw::tests -- --test-threads=1
+cargo.exe test -j 1 -p quartz-data store::selfreg::notice::tests -- --test-threads=1
+cargo.exe test -j 1 -p quartz-core ipc::selfreg::tests -- --test-threads=1
 cargo.exe test -j 1 -p quartz platform::windows::instance::tests -- --test-threads=1
 cargo.exe test -j 1 -p quartz conflicting_session_reaches_the_startup_report -- --test-threads=1
 cargo.exe test -j 1 -p quartz toast_embedding_startup_failure_reports_without_launching_error_ui -- --test-threads=1

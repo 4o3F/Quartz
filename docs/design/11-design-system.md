@@ -284,7 +284,7 @@ WinUI 资源写作 `#AARRGGBB`。下表已换成主题 JSON 使用的 `#RRGGBBAA
 
 相位（Phase）标志以 24 单位网格、两个对角偏移圆和中间通道构成。≤16 px、20–32 px、≥48 px 三档通道宽分别为 1.8、1.2、0.8。应用内使用 `scripts/brand-marks.py` 按 2 倍分辨率预渲染的 PNG（`QuartzMark-{small,display}-{light,dark}.png`），按文字颜色明暗选浅色或深色版本：标题栏 16 px，连接页 48 px。`quartz.ico` 使用墨底双色图标并嵌入 exe。
 
-托盘由 `crates/quartz/src/tray_mark.rs` 按任务栏主题与 DPI 运行时绘制并缓存，浅任务栏用深色，深任务栏用白色。左上系统状态位与右下自控状态位独立组合：
+托盘由 `crates/quartz-core/src/tray_mark.rs` 按任务栏主题与 DPI 运行时绘制并缓存，浅任务栏用深色，深任务栏用白色。左上系统状态位与右下自控状态位独立组合：
 
 | 位置 | 状态 | 图形 |
 |---|---|---|

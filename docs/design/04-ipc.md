@@ -1,6 +1,6 @@
 # 04 IPC 协议
 
-核心是唯一的服务端，界面与 CLI（以及 M5 的 `quartz-host.exe`）均为客户端。所有 wire 消息类型、错误码、操作名与常量以 `crates/quartz-protocol/src/` 为准；本文记录传输与安全边界、协议不变量、角色权限、已实现操作及 M7 新增接口规范。
+核心是唯一的服务端，界面与 CLI（以及 M5 的 `quartz-host.exe`）均为客户端。请求、响应和事件正文以 `crates/quartz-schema/src/` 为准；消息信封、操作与角色授权、握手请求、错误码、分帧及请求绑定以 `crates/quartz-protocol/src/` 为准；本文记录传输与安全边界、协议不变量、角色权限、已实现操作及 M7 新增接口规范。
 
 ## 1. 传输
 
@@ -22,7 +22,7 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 - **单帧上限**：`MAX_FRAME_LEN = 1 MiB`（`crates/quartz-protocol/src/frame.rs`）。先检查长度头再分配缓冲区；超限时回发 `frame_too_large` 错误帧并断开。
 - **短读与半帧**：编解码器处理任意切分；连接断开时丢弃半帧。格式与浏览器 Native Messaging 兼容（Windows 上同为 u32 小端）。
 - **错误帧后关闭**：连接级错误帧排入发送后限时（500 ms）写出并刷新（最多占用 1 个临时刷新线程）再调用 `DisconnectNamedPipe` 清理并复用槽位；超时或异常则停用槽位待资源释放后恢复，不影响其余槽位、采集和数据库写入。
-- **管线化与背压**：每个连接按帧到达顺序受理请求并并发等待回复，最多 64 个在途待响应请求，超出返回 `busy`。客户端单次发送写入与刷新受 2 秒期限约束，未完成即标记连接失效；已发送完成的请求若等待超时或取消，仅移除在途编号并丢弃迟到响应，连接可继续使用。
+- **管线化与背压**：每个连接按帧到达顺序受理请求并并发等待回复，最多 `MAX_IN_FLIGHT_REQUESTS = 64` 个在途待响应请求（`crates/quartz-protocol/src/lib.rs`），超出返回 `busy`。客户端单次发送写入与刷新受 2 秒期限约束，未完成即标记连接失效；已发送完成的请求若等待超时或取消，仅移除在途编号并丢弃迟到响应，连接可继续使用。
 
 ## 3. 消息信封与错误
 
@@ -71,7 +71,7 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 | `selfreg_preview_stale` | 判例或熄灭预览依赖已变化 | 无 |
 | `selfreg_disabled` | 自控协议未启用 | 无 |
 
-管道建立前的核心启动致命错误通过 `quartz.exe ui --core-error <code> [--backup-path <路径>...]` 传递给 UI，代码定义在 `crates/quartz-protocol/src/startup_error.rs`（`newer_database`、`migration_failed`、`other_session`、`core_start_failed`）。
+管道建立前的核心启动致命错误通过 `quartz.exe ui --core-error <code> [--backup-path <路径>...]` 传递给 UI，代码定义在 `crates/quartz-schema/src/startup_error.rs`（`newer_database`、`migration_failed`、`other_session`、`core_start_failed`）。
 
 ### 3.1 版本与数值
 
@@ -82,7 +82,7 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 ## 4. 握手
 
-定义见 `crates/quartz-protocol/src/handshake.rs`。
+握手请求与角色载荷校验见 `crates/quartz-protocol/src/handshake.rs`；版本范围、UI 状态与响应数据结构见 `crates/quartz-schema/src/handshake.rs`。
 
 - 连接后 5 秒内第一帧必须是 `hello`，否则断开；握手完成后重复发送 `hello` 返回 `bad_request` 且保持连接。
 - 双方各声明闭区间 `proto: {min, max}`（`min <= max`），协商取交集中的最高版本；无交集则返回 `proto_mismatch`（附核心 `supported` 与 `core_version`）并断开。当前协议版本为 1，与数据库 schema 版本独立演进。
@@ -115,7 +115,7 @@ M7 的 `quartz signal` 适配器使用 `external` 角色，仍通过当前用户
 
 ## 6. 消息清单
 
-所有请求与响应字段以 `crates/quartz-protocol/src/`（`op.rs`、`query.rs`、`rules.rs`、`categories.rs`、`annotations.rs`、`settings.rs`、`timed.rs`、`data.rs`、`status.rs`、`facts.rs`、`selfreg/`）为准。
+请求与响应正文以 `crates/quartz-schema/src/`（`query.rs`、`rules.rs`、`categories.rs`、`annotations.rs`、`settings.rs`、`timed.rs`、`data.rs`、`status.rs`、`facts.rs`、`browser.rs`、`selfreg/` 等）为准；操作名与请求响应绑定分别见 `crates/quartz-protocol/src/op.rs` 和 `client_request.rs`。
 
 ### 6.1 核心与界面控制
 
@@ -281,7 +281,7 @@ HTTP webhook 监听器留待以后，默认关闭、默认仅绑定 `127.0.0.1`�
 
 ## 7. 订阅
 
-`subscribe` 与 `unsubscribe` 接受 `{topics}` 并返回 `{}`（权威定义：`crates/quartz-protocol/src/topic.rs`）；非法主题返回 `bad_request`。
+`subscribe` 与 `unsubscribe` 接受 `{topics}` 并返回 `{}`（权威定义：`crates/quartz-schema/src/topic.rs`）；非法主题返回 `bad_request`。
 
 | `topic` | 推送内容 | 节流与合并 |
 |---|---|---|
@@ -289,6 +289,8 @@ HTTP webhook 监听器留待以后，默认关闭、默认仅绑定 `127.0.0.1`�
 | `day:<YYYY-MM-DD>` | 指定逻辑日的数据版本摘要 `{date, versions}` | 订阅后立即推快照；此后每日期 ≥5 s，仅保留最新值 |
 | `control` | `body.op` 指定的界面生命周期控制事件 | 不节流、不合并；对已握手 `ui` 连接隐式发送 |
 | `selfreg`（M7，仅 UI） | 协议启停、状态版本、多链与国策摘要、待裁决及逻辑日结算状态；无密钥或证据原文 | 订阅后立即推完整快照；此后每连接 ≥250 ms，仅保留最新值，不推秒级倒计时 |
+
+`crates/quartz-core/src/ipc/registry/subscriptions.rs` 的 `SubscriptionReconciler` 处理订阅准入、日期版本协调与自控推送重试。
 
 **慢客户端与 Outbox 不变量**（实现见 `crates/quartz-core/src/ipc/outbox.rs`、`registry.rs`）：
 
@@ -307,7 +309,7 @@ M7 的 `selfreg` 快照在协议事务提交后发布，携带核心实例 ID �
 
 ## 9. 测试
 
-线协议快照位于 `quartz-protocol/tests/`，分帧与消息类型测试位于该 crate 的对应模块；会话、自控路由与回复适配测试位于 `quartz-core/src/ipc/`，跨运行时集成测试位于 `quartz-core/src/tests/`。
+线协议快照位于 `quartz-protocol/tests/`，信封、授权与分帧测试位于该 crate 的对应模块，正文数据类型的模块测试位于 `quartz-schema/src/`；会话、自控路由与回复适配测试位于 `quartz-core/src/ipc/`，跨运行时集成测试位于 `quartz-core/src/tests/`。
 
 - **分帧编解码**：边界长度（0 与 1 MiB）、超限拒绝不预分配、短读与半帧、非 UTF-8、深层嵌套 JSON。
 - **身份与权限**：非 Quartz 可执行文件、跨用户/跨会话连接被拒；`cli` 调用非白名单写操作返回 `forbidden`；未知操作先于权限返回 `unknown_op`。

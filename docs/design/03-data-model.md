@@ -70,7 +70,7 @@
 
 ### 2.9 枚举编码与排查视图（`enum_labels`、`*_v`）
 
-- Rust 枚举通过 `IntegerCode` 显式声明编码与标签，单元测试校验其与迁移写入的 `enum_labels` 完全一致；读到未知编码直接报错。
+- 采集、浏览器、规则动作、标注、事实种类、`GapReason`、`ExtractionStatus` 等叶子枚举定义在 `quartz-types`。`quartz-data/src/store/enums.rs` 的 `IntegerCode` 统一整数编码与标签，`SqlCode<T>` / `SqlOptionalCode<T>` 为需持久化的共享整数枚举适配 Diesel，后者保留 SQL `NULL`；单元测试校验编码与迁移中的 `enum_labels` 一致，未知编码直接报错。
 - 迁移提供的 `intervals_v`、`availability_intervals_v`、`web_intervals_v`、`capture_gaps_v`、`annotations_v` 仅作人工排查只读视图，核心代码不读取视图。
 
 ### 2.10 自控协议与外部源（M7）
@@ -133,7 +133,9 @@
 - 使用 `diesel`（SQLite + `returning_clauses_for_sqlite_3_35`）与 `diesel_migrations`，静态链接 `libsqlite3-sys`（`bundled`），启动校验 `sqlite_version() >= 3.51.3`。
 - `store/schema.rs` 由 `diesel print-schema` + `crates/quartz-data/schema.patch` 生成提交，行模型标注 `#[diesel(check_for_backend(Sqlite))]`。
 - 写事务统一使用 `immediate_transaction` 避免升级写锁冲突；字典表用 `on_conflict().do_update()` + `RETURNING id`；原始 SQL 集中在 `store::raw` 并由测试校验。
-- diesel 仅限 `quartz::store` 模块，不泄漏到 `quartz-domain` / `quartz-protocol`。`store` 只负责持久化与类型转换（以及作为写入约束的 `store::annotations` 校验与裁剪），不持有业务规则判断；备份通过 `VACUUM INTO` 生成一致紧凑副本。
+- diesel 集中在 `quartz-data` 的存储实现中。`store` 只负责持久化与类型转换（以及作为写入约束的 `store::annotations` 校验与裁剪），不持有业务规则判断；备份通过 `VACUUM INTO` 生成一致紧凑副本。
+
+数据层在 `crates/quartz-data/src/error.rs` 定义 `DataError` / `DataErrorKind`，查询错误也返回数据层错误分类；`crates/quartz-core/src/persistence/data_error.rs` 将其转换为协议错误。
 
 ### 4.6 容量估算
 
@@ -143,7 +145,9 @@
 
 ### 5.1 管线
 
-所有聚合、时间轴、详情、规则预览与自律历史检查共用同一查询管线（实现见 `crates/quartz-data/src/query/`）：
+所有聚合、时间轴、详情、规则预览与自律历史检查共用同一查询管线（实现见 `crates/quartz-data/src/query/`）。`fact_sweep.rs` 的 `FactSweepDriver` 分批推进事实读取、网页读取与切片；规则预览可同时推进修改前后的两份规则快照。调度由核心承担，数据层同步返回进度与结果。
+
+查询结果使用 `quartz-schema` 数据类型；`crates/quartz-data/src/budget.rs` 按核心传入的字节预算测量与裁剪 JSON 正文。处理步骤如下：
 
 ```text
 1. 一致 WAL 读快照读取事实、可用状态、缺口、标注及所属时钟段，按需读取已关联网页（开放行止于确认点）

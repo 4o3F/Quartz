@@ -76,6 +76,9 @@ quartz-domain::selfreg（纯逻辑模块，无 Windows、SQLite、GPUI 依赖）
   ├─ rsip：国策树、递归熄灭、国策库、内化天数、每日结算
   └─ signal：信号、来源、种类与对象作用域校验
 
+quartz-schema::selfreg
+  └─ 专注、国策、页面快照、历史事件与外部信号的 serde 请求和响应类型
+
 quartz-core
   ├─ core::app::selfreg：命令处理、纯函数决策与内存派生状态
   │    ├─ command、error、snapshot：请求、错误与已提交快照
@@ -118,13 +121,13 @@ CTDP 的 `state::apply` 先校验事件上下文，再按定义、预约、任�
 
 裁决证据由核心的 `focus.evidence` 查询汇总时长、来源与事实缺失状态，再沿用片段详情查询取得应用、标题、文档、分类和域名。UI 接收聚合结果，在 `model/selfreg/adjudication` 中处理裁决与判例范围选择；证据读取与隐私处理集中在核心。
 
-`calls/view.rs` 保留共享的对象、版本与逻辑日转换，`focus`、`policy`、`history`、`summary` 子模块分别组装对应视图。`quartz-protocol/src/selfreg/focus.rs` 用 `focus_definition_family!` 从同一字段声明生成请求和 View 类型族；请求在各层拒绝未知字段，View 接受未来新增字段，字段顺序与序列化形式由线协议快照测试固定。
+`calls/view.rs` 保留共享的对象、版本与逻辑日转换，`focus`、`policy`、`history`、`summary` 子模块分别组装对应视图。`quartz-schema/src/selfreg/focus.rs` 用 `focus_definition_family!` 从同一字段声明生成请求和 View 类型族；请求在各层拒绝未知字段，View 接受未来新增字段，字段顺序与序列化形式由线协议快照测试固定。
 
 监视候选随采集提交屏障进入数据库线程，运行内编号转换为已提交事实 ID 后才能写事件与通知。派生缓存仅在内存中，按最后事件序号与回放版本标识，启动时重建。
 
 ## 5. 数据模型
 
-持久化的主链与预约链整数标识使用 `quartz-types::ChainId(pub i64)`，由 `quartz-protocol::selfreg` 重导出，在存储、核心与界面之间传递；`#[serde(transparent)]` 使其在线协议中仍编码为整数。领域中的对象 UUID 继续使用 `ObjectId`。
+持久化的主链与预约链整数标识使用 `quartz-types::ChainId(pub i64)`，由 `quartz-schema::selfreg` 重导出，在存储、核心与界面之间传递；`#[serde(transparent)]` 使其在线协议中仍编码为整数。领域中的对象 UUID 继续使用 `ObjectId`。
 
 `policy_group_created` 原子记录组定义、成员、容错数和树位置，并占用每日加入次数；`policy_group_member_failed` 记录成员未满足的逻辑日；`policy_group_member_relit` 恢复失败成员并占用每日加入次数。重放按记录值恢复组与成员状态。每日加入唯一索引同时覆盖普通点亮、创建组及重新点亮成员；每日最终结算唯一索引同时覆盖普通结算、强化归零与组成员失败。组结算等待所有未失败且未冻结成员提交结果，再按失败数量派生结果。
 
