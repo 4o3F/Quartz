@@ -1,10 +1,12 @@
 pub mod auth;
+mod client;
 pub mod crypto;
 mod rate;
 #[cfg(test)]
 mod tests;
 
 pub use auth::{AuthTime, VerifiedSignal};
+pub use client::{SignError, activity, sign};
 use crypto::{CryptoError, SecretProvider};
 use quartz_data::store::selfreg::{self as storage, ExternalSourceRecord};
 use quartz_domain::selfreg::signal::{RequestId, UtcMillis};

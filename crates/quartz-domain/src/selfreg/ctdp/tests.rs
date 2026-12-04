@@ -1522,3 +1522,50 @@ fn tray_abandon_replays_and_rejects_external_sources_and_absent_sessions() {
     );
     assert!(apply(&before, &events[0]).is_err());
 }
+
+#[test]
+fn precedent_limits_count_characters_and_encoded_bytes_per_generation() {
+    let mut harness = Harness::default();
+    harness.user(UserAction::CreateChain(chain(1, TaskSpec::Open)), 0);
+    harness.start(1, 1);
+    harness
+        .state
+        .validate_precedent_text(&object(1), &"界".repeat(2000))
+        .expect("2000 characters");
+    assert_eq!(
+        harness
+            .state
+            .validate_precedent_text(&object(1), &"界".repeat(2001)),
+        Err(JudgmentError::PrecedentTextTooLong.into())
+    );
+    for i in 0..21 {
+        harness.send(1, SignalKind::ReportSuspected, 10 + i * 2);
+        let text = format!("{i:04}{}", "\x01".repeat(1996));
+        harness
+            .state
+            .validate_precedent_text(&object(1), &text)
+            .expect("within budget");
+        harness.allow(
+            1,
+            PrecedentChoice::New(precedent(1000 + i as u64, &text)),
+            11 + i * 2,
+        );
+    }
+    let boundary = format!("{}aaaa", "\x01".repeat(814));
+    harness
+        .state
+        .validate_precedent_text(&object(1), &boundary)
+        .expect("exact byte budget");
+    assert_eq!(
+        harness
+            .state
+            .validate_precedent_text(&object(1), &(boundary + "a")),
+        Err(JudgmentError::PrecedentBudgetExceeded.into())
+    );
+    harness.send(1, SignalKind::ReportSuspected, 60);
+    harness.fail(1, 61);
+    harness
+        .state
+        .validate_precedent_text(&object(1), &"界".repeat(2000))
+        .expect("new generation budget");
+}

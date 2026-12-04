@@ -1,36 +1,21 @@
+use super::conversion::{object, reject, stale, uuid};
 use super::{
     Command, Error, Selfreg, Snapshot,
     calls::{self, policy::WriteRequest},
 };
 use crate::persistence::query_runner::QueryRunner;
 use quartz_data::{query::RunQueryError, store::Store};
-use quartz_domain::rules::{self, RuleBody, RuleKind, RuleTarget, registry::RuleSnapshot};
+use quartz_domain::rules::registry::RuleSnapshot;
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     rsip,
-    signal::{ObjectId, RequestId, UtcMillis},
+    signal::{ObjectId, UtcMillis},
 };
 use quartz_protocol::{ErrorKind, ProtocolError};
 use quartz_schema as wire;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
 
-fn reject() -> Error {
-    Error::Focus {
-        kind: quartz_protocol::ErrorKind::BadRequest,
-    }
-}
-fn stale() -> Error {
-    Error::Focus {
-        kind: quartz_protocol::ErrorKind::SelfregPreviewStale,
-    }
-}
-fn object(value: &wire::selfreg::ProtocolObjectId) -> ObjectId {
-    value.0.clone().into()
-}
-fn uuid(value: &wire::selfreg::SelfregRequestUuid) -> RequestId {
-    value.0.clone().into()
-}
 fn policy_definition(value: wire::selfreg::PolicyDefinition) -> rsip::PolicyDefinition {
     let check = |value: wire::selfreg::SelfregRuleReference| rsip::PolicyCheckRef {
         full_name: value.full_name,
@@ -66,31 +51,7 @@ fn definition(
     definition
         .validate()
         .map_err(|source| Error::Rsip { source })?;
-    if let rsip::EvaluationMode::Automatic { check }
-    | rsip::EvaluationMode::AutomaticSuggestion { check } = &definition.evaluation
-    {
-        let target = check
-            .full_name
-            .parse::<RuleTarget>()
-            .map_err(|_| reject())?;
-        let set = snapshot
-            .state()
-            .sets()
-            .get(target.set_key())
-            .ok_or_else(reject)?;
-        let version = set.versions.get(&check.version).ok_or_else(reject)?;
-        let header = version.header.as_ref().unwrap_or(&set.current.set.header);
-        if header.kind != RuleKind::PolicyCheck
-            || set.current.enabled != rules::Enablement::Enabled
-            || set.deletion != rules::registry::RuleSetDeletion::Active
-            || !version.content.rule.iter().any(|rule| {
-                rule.id == target.rule_id().as_str()
-                    && matches!(rule.body, RuleBody::PolicyCheck { .. })
-            })
-        {
-            return Err(reject());
-        }
-    }
+    definition.validate_checks(snapshot).map_err(|_| reject())?;
     Ok(definition)
 }
 fn day(value: &wire::selfreg::SelfregLogicalDay) -> common::LogicalDay {
@@ -635,6 +596,46 @@ mod tests {
             .snapshots()
             .load()
     }
+    #[test]
+    fn automatic_checks_require_a_saved_enabled_policy_check() {
+        let rules = snapshot(
+            "{kind='duration_limit',start='00:00',end='23:59',max_duration_ms=2000}",
+            "",
+        );
+        for suggestion in [false, true] {
+            for (full_name, version, valid) in [
+                ("user.check/one", 1, true),
+                ("user.classification/one", 1, false),
+                ("user.check/missing", 1, false),
+                ("user.check/one", 2, false),
+                ("invalid", 1, false),
+            ] {
+                let check = rsip::PolicyCheckRef {
+                    full_name: full_name.into(),
+                    version,
+                };
+                let definition = rsip::PolicyDefinition {
+                    version: 1,
+                    id: object(1),
+                    name: "Policy".into(),
+                    description: "Check".into(),
+                    kind: rsip::PolicyKind::Active,
+                    strengthenable: None,
+                    evaluation: if suggestion {
+                        rsip::EvaluationMode::AutomaticSuggestion { check }
+                    } else {
+                        rsip::EvaluationMode::Automatic { check }
+                    },
+                };
+                assert_eq!(
+                    definition.validate_checks(&rules).is_ok(),
+                    valid,
+                    "{full_name}@{version}"
+                );
+            }
+        }
+    }
+
     fn fixture_day(
         fixture: &quartz_data::store::test_support::query::QueryFixture,
     ) -> (LogicalDay, TimeZone) {

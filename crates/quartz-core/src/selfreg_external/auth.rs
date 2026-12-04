@@ -133,7 +133,10 @@ struct Identity<'a> {
     request_uuid: &'a str,
 }
 pub fn mac(key: &SecretKey, path: &str, timestamp: &str, body: &str) -> Hmac<Sha256> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key.bytes()).expect("32-byte hmac key");
+    let mut padded = hmac::digest::Key::<Hmac<Sha256>>::default();
+    padded[..32].copy_from_slice(key.bytes());
+    let mut mac = Hmac::<Sha256>::new(&padded);
+    super::crypto::wipe(&mut padded);
     for part in [
         b"POST\n".as_slice(),
         path.as_bytes(),

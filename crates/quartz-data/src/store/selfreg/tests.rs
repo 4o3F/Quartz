@@ -106,6 +106,7 @@ fn selfreg_handle_maps_begin_failures_without_sql_error_bounds_on_the_caller() {
                 access: SelfregTx {
                     connection: tx.connection,
                 },
+                pending_effects: &mut Default::default(),
             };
             let result = nested.immediate::<(), TransactionTestError>(|_| {
                 panic!("nested IMMEDIATE transaction must reject before executing")
@@ -314,5 +315,104 @@ fn selfreg_event_kind_covers_every_stored_domain_variant() {
             .map(|kind| <&str>::from(*kind))
             .collect(),
         "fixture must exercise every stored event kind"
+    );
+}
+
+#[test]
+fn enablement_publishes_only_changed_committed_versions_and_preserves_setting_bytes() {
+    use crate::{
+        data_directory::DataDirectory,
+        store::{Store, schema::settings},
+    };
+    use diesel::{ExpressionMethods, QueryDsl};
+    let directory = tempfile::tempdir().expect("database");
+    let data = DataDirectory::new(directory.path());
+    let mut store = Store::open(&data).expect("store");
+    let before = store.selfreg_metadata_version().expect("metadata version");
+    store.take_committed_versions();
+    for (mode, encoded, changed) in [
+        (Enablement::Enabled, "true", false),
+        (Enablement::Disabled, "false", true),
+        (Enablement::Disabled, "false", false),
+    ] {
+        store.set_selfreg_enabled(mode).expect("set enablement");
+        let bytes = settings::table
+            .filter(settings::key.eq("selfreg.enabled"))
+            .select(settings::value)
+            .first::<String>(&mut store.writer)
+            .expect("stored boolean");
+        assert_eq!(bytes.as_bytes(), encoded.as_bytes());
+        let versions = store.take_committed_versions();
+        assert_eq!(versions.metadata_version, changed.then_some(before + 1));
+        assert!(versions.facts.is_empty());
+    }
+    assert_eq!(
+        store.selfreg_metadata_version().expect("version"),
+        before + 1
+    );
+    drop(store);
+    let mut reopened = Store::open(&data).expect("reopen");
+    assert!(!reopened.selfreg_enabled().expect("persisted enablement"));
+    assert_eq!(
+        reopened
+            .selfreg_metadata_version()
+            .expect("persisted version"),
+        before + 1
+    );
+}
+
+#[test]
+fn enablement_rolls_back_with_failed_versioning_and_keeps_prior_committed_effects() {
+    use crate::{
+        data_directory::DataDirectory,
+        store::{Store, settings::Settings},
+    };
+    let directory = tempfile::tempdir().expect("database");
+    let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+    store
+        .set_selfreg_enabled(Enablement::Disabled)
+        .expect("disable");
+    let committed = store.selfreg_metadata_version().expect("committed version");
+    Settings::new(&mut store.writer)
+        .put_metadata_version(i64::MAX)
+        .expect("exhaust version");
+    assert!(store.set_selfreg_enabled(Enablement::Enabled).is_err());
+    assert!(!store.selfreg_enabled().expect("rolled back enablement"));
+    assert_eq!(
+        store.selfreg_metadata_version().expect("unchanged version"),
+        i64::MAX
+    );
+    assert_eq!(
+        store.take_committed_versions().metadata_version,
+        Some(committed)
+    );
+    assert!(store.take_committed_versions().metadata_version.is_none());
+}
+
+#[test]
+fn enablement_overwrites_corrupt_values_and_publishes_the_repair() {
+    use crate::{
+        data_directory::DataDirectory,
+        store::{Store, schema::settings},
+    };
+    use diesel::{ExpressionMethods, QueryDsl};
+    let directory = tempfile::tempdir().expect("database");
+    let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
+    store
+        .set_selfreg_enabled(Enablement::Disabled)
+        .expect("disable");
+    let before = store.selfreg_metadata_version().expect("version");
+    store.take_committed_versions();
+    diesel::update(settings::table.filter(settings::key.eq("selfreg.enabled")))
+        .set(settings::value.eq("invalid JSON"))
+        .execute(&mut store.writer)
+        .expect("corrupt setting");
+    store
+        .set_selfreg_enabled(Enablement::Enabled)
+        .expect("replace corrupt setting");
+    assert!(store.selfreg_enabled().expect("repaired setting"));
+    assert_eq!(
+        store.take_committed_versions().metadata_version,
+        Some(before + 1)
     );
 }

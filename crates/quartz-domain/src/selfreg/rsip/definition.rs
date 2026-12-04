@@ -1,6 +1,7 @@
 //! 国策定义与不透明检查引用。
 
 use super::Error;
+use crate::rules::{self, RuleBody, RuleKind, RuleTarget, registry::RuleSnapshot};
 use crate::selfreg::signal::ObjectId;
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +38,38 @@ pub struct PolicyDefinition {
 }
 
 impl PolicyDefinition {
+    pub fn validate_checks(&self, snapshot: &RuleSnapshot) -> Result<(), Error> {
+        if let EvaluationMode::Automatic { check } | EvaluationMode::AutomaticSuggestion { check } =
+            &self.evaluation
+        {
+            let target = check
+                .full_name
+                .parse::<RuleTarget>()
+                .map_err(|_| Error::InvalidPolicyCheck)?;
+            let set = snapshot
+                .state()
+                .sets()
+                .get(target.set_key())
+                .ok_or(Error::InvalidPolicyCheck)?;
+            let version = set
+                .versions
+                .get(&check.version)
+                .ok_or(Error::InvalidPolicyCheck)?;
+            let header = version.header.as_ref().unwrap_or(&set.current.set.header);
+            if header.kind != RuleKind::PolicyCheck
+                || set.current.enabled != rules::Enablement::Enabled
+                || set.deletion != rules::registry::RuleSetDeletion::Active
+                || !version.content.rule.iter().any(|rule| {
+                    rule.id == target.rule_id().as_str()
+                        && matches!(rule.body, RuleBody::PolicyCheck { .. })
+                })
+            {
+                return Err(Error::InvalidPolicyCheck);
+            }
+        }
+        Ok(())
+    }
+
     /// 校验配置版本、文字及检查引用。
     ///
     /// # Errors

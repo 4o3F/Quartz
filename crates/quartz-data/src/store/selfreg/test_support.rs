@@ -64,6 +64,7 @@ impl SelfregDb<'_> {
         self.access.connection.transaction(|connection| {
             execute(&mut SelfregDb {
                 access: SelfregTx { connection },
+                pending_effects: self.pending_effects,
             });
             Ok(())
         })

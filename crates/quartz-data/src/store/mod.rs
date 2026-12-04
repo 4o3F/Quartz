@@ -42,8 +42,7 @@ pub use categories::{
 };
 
 pub use diagnostics::{
-    AutostartFailure, DataFailure, DatabaseFailure, RuleFailure, SettingFailure, VersionFailure,
-    WriteFailure,
+    DataFailure, DatabaseFailure, RuleFailure, SettingFailure, VersionFailure, WriteFailure,
 };
 
 pub use enums::{
@@ -201,6 +200,27 @@ struct WriteTx<'connection> {
     effects: &'connection mut versions::TxEffects,
 }
 
+impl WriteTx<'_> {
+    fn commit<T, E>(
+        connection: &mut SqliteConnection,
+        pending_effects: &mut versions::TxEffects,
+        execute: impl FnOnce(&mut WriteTx<'_>) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        E: From<diesel::result::Error>,
+    {
+        let mut effects = versions::TxEffects::default();
+        let value = connection.immediate_transaction(|connection| {
+            execute(&mut WriteTx {
+                connection,
+                effects: &mut effects,
+            })
+        })?;
+        pending_effects.merge(effects);
+        Ok(value)
+    }
+}
+
 impl Store {
     #[cfg(any(test, feature = "test-support"))]
     pub fn capture<'connection>(
@@ -219,15 +239,7 @@ impl Store {
     where
         E: From<diesel::result::Error>,
     {
-        let mut effects = versions::TxEffects::default();
-        let value = self.writer.immediate_transaction(|connection| {
-            execute(&mut WriteTx {
-                connection,
-                effects: &mut effects,
-            })
-        })?;
-        self.pending_effects.merge(effects);
-        Ok(value)
+        WriteTx::commit(&mut self.writer, &mut self.pending_effects, execute)
     }
 
     pub fn capture_transaction<T, E>(

@@ -1,4 +1,5 @@
 use super::calls::{self, focus::WriteRequest};
+use super::conversion::{object, reject, stale, uuid};
 use super::{Command, Error, Selfreg, Snapshot, storage};
 use quartz_domain::rules::{
     self, Content, ParseContext, Rule, RuleBody, RuleKind, RuleOrigin, RuleSet, SetHeader,
@@ -7,7 +8,7 @@ use quartz_domain::rules::{
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
     ctdp,
-    signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource},
+    signal::{Evidence, ObjectId, Signal, SignalKind, SignalSource},
 };
 use quartz_schema as wire;
 use quartz_schema::selfreg::ChainId;
@@ -21,44 +22,21 @@ use std::{
     time::Duration,
 };
 
-const MAX_PRECEDENT_TEXT_CHARS: usize = 2000;
-const MAX_GENERATION_PRECEDENT_BYTES: usize = 256 * 1024;
-const PRECEDENT_RECORD_OVERHEAD_BYTES: usize = 256;
-
 pub(super) fn validate_precedent_text(
     state: &ctdp::State,
     object: &ObjectId,
     text: &str,
 ) -> Result<(), Error> {
-    if text.chars().count() > MAX_PRECEDENT_TEXT_CHARS {
-        return Err(reject());
-    }
-    let existing_bytes: usize = state
-        .precedents(object)
-        .map_err(|source| Error::Ctdp { source })?
-        .iter()
-        .try_fold(0, |bytes, record| {
-            precedent_bytes(&record.precedent.text).map(|size| bytes + size)
-        })?;
-    if existing_bytes + precedent_bytes(text)? > MAX_GENERATION_PRECEDENT_BYTES {
-        return Err(reject());
-    }
-    Ok(())
-}
-
-fn precedent_bytes(text: &str) -> Result<usize, Error> {
-    Ok(quartz_data::budget::JsonBytes::measure(&text)? + PRECEDENT_RECORD_OVERHEAD_BYTES)
-}
-
-fn reject() -> Error {
-    Error::Focus {
-        kind: quartz_protocol::ErrorKind::BadRequest,
-    }
-}
-fn stale() -> Error {
-    Error::Focus {
-        kind: quartz_protocol::ErrorKind::SelfregPreviewStale,
-    }
+    state
+        .validate_precedent_text(object, text)
+        .map_err(|source| match source {
+            ctdp::Error::Judgment {
+                source:
+                    ctdp::JudgmentError::PrecedentTextTooLong
+                    | ctdp::JudgmentError::PrecedentBudgetExceeded,
+            } => reject(),
+            source => Error::Ctdp { source },
+        })
 }
 fn hierarchy(value: wire::selfreg::FocusHierarchy) -> Result<ctdp::Hierarchy, Error> {
     if value.version != 1 {
@@ -99,12 +77,6 @@ fn hierarchy(value: wire::selfreg::FocusHierarchy) -> Result<ctdp::Hierarchy, Er
             })
             .collect::<Result<_, Error>>()?,
     })
-}
-fn object(value: &wire::selfreg::ProtocolObjectId) -> ObjectId {
-    value.0.clone().into()
-}
-fn uuid(value: &wire::selfreg::SelfregRequestUuid) -> RequestId {
-    value.0.clone().into()
 }
 fn duration(value: std::num::NonZeroU64) -> Duration {
     Duration::from_millis(value.get())

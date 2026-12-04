@@ -15,7 +15,6 @@ pub enum WriteFailure {
     Database(DatabaseFailure),
     Version(VersionFailure),
     Setting(SettingFailure),
-    Autostart(AutostartFailure),
     Identity,
     StoredCategory,
     StoredAnnotation,
@@ -33,16 +32,6 @@ pub enum DataFailure {
     TimeZone,
     ReadVersions,
     DigestVersions,
-}
-#[derive(Debug)]
-pub enum AutostartFailure {
-    ResolveExecutable,
-    EncodeExecutablePath,
-    ReadRegistry,
-    WriteRegistry,
-    DeleteRegistry,
-    ConvertRegistryLength,
-    DecodeRegistryValue,
 }
 #[derive(Debug)]
 pub enum RuleFailure {
@@ -220,10 +209,6 @@ impl WriteFailure {
             }
             Self::Setting(setting) => {
                 tracing::error!(failure = ?setting, "database write failed");
-                return DataError::new(DataErrorKind::Internal);
-            }
-            Self::Autostart(autostart) => {
-                tracing::error!(failure = ?autostart, "autostart registry access failed");
                 return DataError::new(DataErrorKind::Internal);
             }
             Self::Database(database) => {

@@ -293,6 +293,13 @@ fn signed_payloads_preserve_wire_bytes_and_identity_for_every_kind() {
             r#"{{"kind":"{kind}","source_id":"{SOURCE}","request_uuid":"{UUID}","expected_version":7,"object":{object},"at":1000,"evidence":{{"kind":"present"}}{suffix}}}"#
         );
         assert_eq!(signed.body.as_bytes(), expected.as_bytes(), "{kind}");
+        if kind == "start" {
+            assert_eq!(
+                signed.signature.as_str(),
+                "3a1c8dce5ad8c8e0c387bc3465774798a6b5bf01764b7344cab51a1a3181c1c7"
+            );
+            assert_eq!(signed.timestamp.as_str(), "1");
+        }
         assert_eq!(signed.source_id, command.source, "{kind}");
         assert_eq!(signed.request_uuid, context.uuid, "{kind}");
     }

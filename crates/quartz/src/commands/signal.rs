@@ -1,7 +1,6 @@
 use clap::{Args, ValueEnum};
-use hmac::Mac;
 use quartz_core::selfreg_external::{
-    auth::mac,
+    self as external, activity,
     crypto::{SecretKey, SecretProvider, wipe},
 };
 use quartz_schema as wire;
@@ -106,60 +105,10 @@ pub(crate) fn sign(
     now_ms: i64,
     key: &SecretKey,
 ) -> Result<wire::selfreg::SignedSignal, Error> {
-    let body = serde_json::to_string(payload).map_err(|source| Error::Json { source })?;
-    let (source_id, request_uuid) = match payload {
-        wire::selfreg::ExternalSignal::Start {
-            source_id,
-            request_uuid,
-            ..
-        }
-        | wire::selfreg::ExternalSignal::Reserve {
-            source_id,
-            request_uuid,
-            ..
-        }
-        | wire::selfreg::ExternalSignal::Immediate {
-            source_id,
-            request_uuid,
-            ..
-        }
-        | wire::selfreg::ExternalSignal::Report {
-            source_id,
-            request_uuid,
-            ..
-        }
-        | wire::selfreg::ExternalSignal::PolicyEvidence {
-            source_id,
-            request_uuid,
-            ..
-        }
-        | wire::selfreg::ExternalSignal::Heartbeat {
-            source_id,
-            request_uuid,
-            ..
-        } => (source_id, request_uuid),
-    };
-    let timestamp: wire::selfreg::SignalTimestamp = now_ms
-        .div_euclid(1000)
-        .to_string()
-        .try_into()
-        .map_err(|_| Error::Clock)?;
-    let signature = quartz_domain::text::encode_hex(
-        &mac(
-            key,
-            op.signal_path().ok_or(Error::Arguments)?,
-            timestamp.as_str(),
-            &body,
-        )
-        .finalize()
-        .into_bytes(),
-    );
-    Ok(wire::selfreg::SignedSignal {
-        source_id: source_id.clone(),
-        request_uuid: request_uuid.clone(),
-        body,
-        timestamp,
-        signature: signature.try_into().map_err(|_| Error::Arguments)?,
+    external::sign(op, payload, now_ms, key).map_err(|error| match error {
+        external::SignError::Json { source } => Error::Json { source },
+        external::SignError::Clock => Error::Clock,
+        external::SignError::Arguments => Error::Arguments,
     })
 }
 pub(crate) fn read_secret(input: impl Read) -> Result<SecretKey, Error> {
@@ -373,32 +322,6 @@ fn random_uuid() -> Result<wire::selfreg::SelfregRequestUuid, Error> {
     Ok(wire::selfreg::SelfregRequestUuid(
         wire::Uuid::from_random_bytes(bytes),
     ))
-}
-fn activity(state: &wire::selfreg::FocusObjectState) -> Option<wire::selfreg::FocusActivityRef> {
-    let object = match &state.definition {
-        wire::selfreg::FocusDefinitionView::Chain { definition } => &definition.id,
-        wire::selfreg::FocusDefinitionView::Reservation { definition } => &definition.id,
-    };
-    let task = |task: &wire::selfreg::FocusTaskState| wire::selfreg::FocusActivityRef::Task {
-        object: object.clone(),
-        generation: state.generation,
-        session_uuid: task.session_uuid.clone(),
-    };
-    let reservation =
-        |r: &wire::selfreg::FocusReservationState| wire::selfreg::FocusActivityRef::Reservation {
-            object: object.clone(),
-            generation: r.generation,
-            stage: r.stage,
-        };
-    match &state.phase {
-        wire::selfreg::FocusPhase::Running { task: t } => Some(task(t)),
-        wire::selfreg::FocusPhase::Waiting { reservation: r } => Some(reservation(r)),
-        wire::selfreg::FocusPhase::AwaitingJudgment { active } => Some(match active {
-            wire::selfreg::FocusActivity::Task { task: t } => task(t),
-            wire::selfreg::FocusActivity::Reservation { reservation: r } => reservation(r),
-        }),
-        wire::selfreg::FocusPhase::Ready => None,
-    }
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ pub mod tray;
 pub(crate) const REPLAY_VERSION: u32 = 2;
 
 mod command;
+mod conversion;
 mod decision;
 mod error;
 mod loading;

@@ -1,6 +1,9 @@
 //! Bounded I/O and main-thread admission to the database writer.
 
-use super::{data::DataRequest, diagnostics::WriteFailure};
+use super::{
+    data::DataRequest,
+    diagnostics::{AutostartFailure, WriteFailure},
+};
 use crate::persistence::diagnostics::WriteFailureExt;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use quartz_data::store::{
@@ -464,7 +467,7 @@ impl WritePort {
                 Some(desired) => ports.autostart.set(desired),
                 None => ports.autostart.state(),
             }
-            .map_err(|error| WriteFailure::autostart(&error).into_protocol_error())?;
+            .map_err(|error| AutostartFailure::from(&error).into_protocol_error())?;
             Some(PreparedSettings {
                 system: ports.system,
                 notify: ports.notify.clone(),

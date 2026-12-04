@@ -149,6 +149,10 @@ impl Settings<'_> {
         Ok(self.get(SettingKey::SelfregEnabled)?.unwrap_or(true))
     }
 
+    pub(crate) fn put_selfreg_enabled(&mut self, enabled: bool) -> Result<(), AccessSettingError> {
+        self.put(SettingKey::SelfregEnabled, &enabled)
+    }
+
     fn selfreg(&mut self) -> Result<quartz_schema::settings::SelfregSettings, AccessSettingError> {
         Ok(quartz_schema::settings::SelfregSettings {
             enabled: self.selfreg_enabled()?.into(),
@@ -165,7 +169,7 @@ impl Settings<'_> {
     }
     fn update_selfreg(&mut self, update: &SelfregSettingsPatch) -> Result<(), AccessSettingError> {
         if let Some(value) = update.enabled {
-            self.put(SettingKey::SelfregEnabled, &bool::from(value))?;
+            self.put_selfreg_enabled(bool::from(value))?;
         }
         if let Some(value) = &update.hotkey_chain {
             self.put(

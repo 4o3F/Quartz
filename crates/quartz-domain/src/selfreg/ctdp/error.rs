@@ -87,6 +87,10 @@ pub enum EventError {
 pub enum JudgmentError {
     #[snafu(display("precedent text must not be blank"))]
     InvalidPrecedentText,
+    #[snafu(display("precedent text exceeds 2000 characters"))]
+    PrecedentTextTooLong,
+    #[snafu(display("generation precedent text exceeds 256 KiB"))]
+    PrecedentBudgetExceeded,
     #[snafu(display("invalid machine condition reference"))]
     InvalidMachineCondition,
     #[snafu(display("precedent text already exists as {id}"))]

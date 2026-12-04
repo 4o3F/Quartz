@@ -1,8 +1,8 @@
 //! 文字判例与不透明机器规则引用。
 
-use super::Error;
+use super::{Error, State};
 use crate::selfreg::ctdp::JudgmentError;
-use crate::selfreg::signal::RequestId;
+use crate::selfreg::signal::{ObjectId, RequestId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -82,4 +82,54 @@ pub struct PrecedentRecord {
     pub precedent: Precedent,
     pub generation: u64,
     pub reuse_count: u64,
+}
+
+const MAX_PRECEDENT_TEXT_CHARS: usize = 2000;
+const MAX_GENERATION_PRECEDENT_BYTES: usize = 256 * 1024;
+const PRECEDENT_RECORD_OVERHEAD_BYTES: usize = 256;
+
+fn precedent_bytes(text: &str) -> usize {
+    2 + text
+        .bytes()
+        .map(|byte| match byte {
+            b'"' | b'\\' | b'\x08' | b'\t' | b'\n' | b'\x0c' | b'\r' => 2,
+            0..=0x1f => 6,
+            _ => 1,
+        })
+        .sum::<usize>()
+        + PRECEDENT_RECORD_OVERHEAD_BYTES
+}
+
+impl State {
+    pub fn validate_precedent_text(&self, object: &ObjectId, text: &str) -> Result<(), Error> {
+        if text.chars().count() > MAX_PRECEDENT_TEXT_CHARS {
+            return Err(JudgmentError::PrecedentTextTooLong.into());
+        }
+        let existing_bytes: usize = self
+            .precedents(object)?
+            .iter()
+            .map(|record| precedent_bytes(&record.precedent.text))
+            .sum();
+        if existing_bytes + precedent_bytes(text) > MAX_GENERATION_PRECEDENT_BYTES {
+            return Err(JudgmentError::PrecedentBudgetExceeded.into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn precedent_budget_matches_encoded_json_for_utf8_and_every_control_character() {
+        let text: String = (0..=31)
+            .filter_map(char::from_u32)
+            .chain("时间\"\\/".chars())
+            .collect();
+        assert_eq!(
+            precedent_bytes(&text),
+            serde_json::to_vec(&text).expect("JSON string").len() + PRECEDENT_RECORD_OVERHEAD_BYTES
+        );
+    }
 }

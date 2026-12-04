@@ -1,7 +1,7 @@
 //! Self-regulation enablement and metadata settings.
 use super::{Error, SelfregDb, SelfregTx};
-use crate::store::settings::Settings;
-use diesel::{ExpressionMethods, RunQueryDsl, SqliteConnection};
+use crate::store::settings::{AccessSettingError, SettingKey, Settings};
+use diesel::SqliteConnection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Enablement {
@@ -16,6 +16,7 @@ impl crate::store::Store {
             access: SelfregTx {
                 connection: &mut self.writer,
             },
+            pending_effects: &mut self.pending_effects,
         }
     }
 
@@ -30,21 +31,29 @@ impl crate::store::Store {
     }
 
     pub fn set_selfreg_enabled(&mut self, mode: Enablement) -> Result<(), Error> {
-        use crate::store::{schema::settings, settings::SettingKey};
-        self.writer.immediate_transaction(|connection| {
-            let value = match mode {
-                Enablement::Enabled => "true",
-                Enablement::Disabled => "false",
+        self.write(|tx| {
+            let value = mode == Enablement::Enabled;
+            let mut settings = Settings::new(tx.connection);
+            let changed = match settings.selfreg_enabled() {
+                Ok(before) => before != value,
+                Err(AccessSettingError::Json {
+                    key: SettingKey::SelfregEnabled,
+                    ..
+                }) => true,
+                Err(source) => return Err(Error::Setting { source }),
             };
-            diesel::insert_into(settings::table)
-                .values((
-                    settings::key.eq(SettingKey::SelfregEnabled.as_str()),
-                    settings::value.eq(value),
-                ))
-                .on_conflict(settings::key)
-                .do_update()
-                .set(settings::value.eq(value))
-                .execute(connection)?;
+            settings
+                .put_selfreg_enabled(value)
+                .map_err(|source| Error::Setting { source })?;
+            if changed {
+                tx.effects
+                    .bump_metadata(tx.connection)
+                    .map_err(|source| Error::Setting {
+                        source: AccessSettingError::Version {
+                            source: Box::new(source),
+                        },
+                    })?;
+            }
             Ok(())
         })
     }

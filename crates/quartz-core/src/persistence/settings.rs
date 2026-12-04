@@ -1,6 +1,6 @@
 //! Platform context for settings reads admitted through the query channel.
 
-use super::diagnostics::{WriteFailure, WriteFailureExt};
+use super::diagnostics::AutostartFailure;
 use crate::{persistence::ports::AutostartPort, persistence::query_dispatch::QueryPort};
 use quartz_data::query::read::SettingsReadContext;
 use quartz_schema::settings::{AutostartEnabled, EffectiveUiSettings, HotkeyRegistration};
@@ -34,7 +34,7 @@ pub fn query_port(
     queries.with_settings_reader(move || {
         let autostart = autostart
             .state()
-            .map_err(|error| WriteFailure::autostart(&error).into_protocol_error())?;
+            .map_err(|error| AutostartFailure::from(&error).into_protocol_error())?;
         Ok(SettingsReadInputs { system, autostart })
     })
 }

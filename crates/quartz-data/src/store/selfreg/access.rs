@@ -23,6 +23,7 @@ use serde::Serialize;
 /// Read access and transaction entry points on the writer connection.
 pub struct SelfregDb<'connection> {
     pub(super) access: SelfregTx<'connection>,
+    pub(super) pending_effects: &'connection mut crate::store::versions::TxEffects,
 }
 
 impl std::fmt::Debug for SelfregDb<'_> {
@@ -209,12 +210,13 @@ impl SelfregDb<'_> {
         &mut self,
         execute: impl FnOnce(&mut SelfregTx<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.access
-            .connection
-            .immediate_transaction(|connection| {
-                execute(&mut SelfregTx { connection }).map_err(TransactionError::Operation)
+        crate::store::WriteTx::commit(self.access.connection, self.pending_effects, |tx| {
+            execute(&mut SelfregTx {
+                connection: tx.connection,
             })
-            .map_err(TransactionError::into_error)
+            .map_err(TransactionError::Operation)
+        })
+        .map_err(TransactionError::into_error)
     }
 
     /// Reads and replays storage in one deferred transaction.
