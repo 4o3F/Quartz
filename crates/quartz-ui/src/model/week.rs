@@ -244,7 +244,7 @@ impl WeekData {
         let catalog_positions: BTreeMap<wire::Uuid, usize> = catalog
             .map(|catalog| {
                 catalog
-                    .items
+                    .items()
                     .iter()
                     .enumerate()
                     .map(|(index, item)| (item.uuid.clone(), index))

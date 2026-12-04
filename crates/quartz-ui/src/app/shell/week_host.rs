@@ -32,8 +32,8 @@ impl AppShell {
 
     pub(super) fn sync_week_categories(&mut self, cx: &mut Context<Self>) {
         let week = self.week_screen.clone();
-        self.rules_page().update(cx, |rules, cx| {
-            let categories = rules.state.rules.categories();
+        self.categories.update(cx, |store, cx| {
+            let categories = store.model().categories();
             week.update(cx, |page, cx| {
                 if page.categories.as_ref() != categories {
                     page.categories = categories.cloned();

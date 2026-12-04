@@ -342,7 +342,7 @@ impl RulesScreen {
         let validation_section = self.render_validation_state(ui, &session.validation);
         let action_bar = self.render_import_action_bar(ui, session, cx);
         let preview_section =
-            self.render_preview_state(ui, &session.preview, session.preview_range);
+            self.render_preview_state(ui, &session.preview, session.preview_range, cx);
 
         card.child(header)
             .children(notices)

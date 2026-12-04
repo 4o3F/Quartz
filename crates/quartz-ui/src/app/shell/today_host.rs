@@ -137,14 +137,14 @@ impl AppShell {
     pub(super) fn new_today(
         state: TodayState,
         context: TodayContext,
-        rules: Entity<super::rules_screen::RulesScreen>,
+        categories: Entity<super::categories::CategoryStore>,
         app_icons: Entity<super::app_icons::AppIcons>,
         cx: &mut Context<Self>,
     ) -> TodayLayers {
         let host = TodayHost {
             shell: cx.entity().downgrade(),
         };
-        let page = cx.new(|cx| TodayScreen::new(state, context, rules, app_icons, host, cx));
+        let page = cx.new(|cx| TodayScreen::new(state, context, categories, app_icons, host, cx));
         cx.subscribe(&page, |this, _, event: &TodayEvent, cx| {
             match event {
                 TodayEvent::Panel(Some(panel)) => {

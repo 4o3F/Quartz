@@ -2,8 +2,8 @@
 
 use super::{
     DaySource, DetailsSubject, Frame, HoverTarget, Page, PanelContent,
+    categories::CategoryStore,
     live::LivePage,
-    rules_screen::RulesScreen,
     side_panel::SidePanel,
     today_host::{TodayEvent, TodayHost},
     today_state::TodayState,
@@ -47,7 +47,7 @@ pub(crate) struct TodayScreen {
     pub(super) arrangement: ChartArrangement,
     pub(super) root_focus: FocusHandle,
     pub(super) panel_focus: FocusHandle,
-    rules: Entity<RulesScreen>,
+    categories: Entity<CategoryStore>,
     host: TodayHost,
     pub(super) app_icons: Entity<super::app_icons::AppIcons>,
 }
@@ -56,12 +56,12 @@ impl TodayScreen {
     pub(super) fn new(
         state: TodayState,
         context: TodayContext,
-        rules: Entity<RulesScreen>,
+        categories: Entity<CategoryStore>,
         app_icons: Entity<super::app_icons::AppIcons>,
         host: TodayHost,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&rules, |_, _, cx| cx.notify()).detach();
+        cx.observe(&categories, |_, _, cx| cx.notify()).detach();
         cx.observe(&app_icons, |_, _, cx| cx.notify()).detach();
         Self {
             state,
@@ -79,13 +79,13 @@ impl TodayScreen {
             arrangement: ChartArrangement::Stacked,
             root_focus: cx.focus_handle(),
             panel_focus: cx.focus_handle(),
-            rules,
+            categories,
             host,
             app_icons,
         }
     }
-    pub(super) fn rules_page(&self) -> &Entity<RulesScreen> {
-        &self.rules
+    pub(super) fn category_store(&self) -> &Entity<CategoryStore> {
+        &self.categories
     }
     pub(super) fn select(
         &mut self,

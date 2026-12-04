@@ -1630,7 +1630,7 @@ impl TodayScreen {
                 })
         });
 
-        let category_rows = match self.rules_page().read(cx).state.rules.categories_state() {
+        let category_rows = match self.category_store().read(cx).model().categories_state() {
             LoadState::Loading => div()
                 .px(space.s)
                 .py(space.xs)

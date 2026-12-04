@@ -3,6 +3,7 @@
 
 pub(crate) mod annotation_editor;
 mod application;
+pub(crate) mod categories;
 mod category;
 mod day;
 mod details;
@@ -74,17 +75,14 @@ pub(crate) use rule_import::{
     ExtractImportKeyError, ImportAction, ImportOutcome, ImportTarget, RuleImport, RuleImportEffect,
     RuleImportSession,
 };
+pub(crate) use rules::{
+    ConditionItem, ConditionPolarity, EntryConditionSummary, PrivacyEffectSummary, RuleEntryLabel,
+};
 #[cfg(windows)]
 pub(crate) use rules::{
-    ArchiveConfirmation, ArchivedVisibility, CategoryEditorDraft, CategoryEditorMode, CategoryItem,
-    CategoryMutation, CategoryOrigin, DeleteConfirmation, FlatTreeRow, LoadState, MutationActivity,
-    NodeEnablement, ReorderDirection, RuleEntryDetail, RuleSetDetail, RuleSetEnablement, RuleTree,
-    RuleTreeNode, RulesEffect, RulesKeyAction, RulesMutation, RulesPage, RulesTab, TreeDirection,
-    ValidateCategoryNameError,
-};
-pub(crate) use rules::{
-    CategoryCatalog, ConditionItem, ConditionPolarity, EntryConditionSummary, PrivacyEffectSummary,
-    ResolvedCategory, RuleEntryLabel,
+    DeleteConfirmation, FlatTreeRow, LoadState, MutationActivity, NodeEnablement, RuleEntryDetail,
+    RuleSetDetail, RuleSetEnablement, RuleTree, RuleTreeNode, RulesEffect, RulesKeyAction,
+    RulesMutation, RulesPage, RulesTab, TreeDirection,
 };
 pub(crate) use segment::{ClassificationSource, Segment, SegmentId};
 #[cfg(windows)]
@@ -118,3 +116,10 @@ pub(crate) use week::{
 
 #[cfg(test)]
 pub(crate) mod fixture;
+
+#[cfg(windows)]
+pub(crate) use categories::{
+    ArchiveConfirmation, ArchivedVisibility, CategoryEditorDraft, CategoryEditorMode, CategoryItem,
+    CategoryMutation, CategoryOrigin, ReorderDirection, ValidateCategoryNameError,
+};
+pub(crate) use categories::{CategoryCatalog, ResolvedCategory};

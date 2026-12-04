@@ -30,8 +30,8 @@ use crate::{
         AnnotationList, AnnotationWriteNotice, DayTimeContext, DeleteConfirmState,
         EndpointBoundary, EndpointRole, FoldChoice, LoadState, MutationActivity, OutsideDayHint,
         SavedAnnotationRow, TodayPanelTab, ValidateAnnotationDraftError,
-        ValidateAnnotationTimeError, format_note_excerpt, resolve_annotation_category,
-        rules::CategoryArchiveState,
+        ValidateAnnotationTimeError, categories::CategoryArchiveState, format_note_excerpt,
+        resolve_annotation_category,
     },
 };
 
@@ -321,11 +321,11 @@ impl TodayScreen {
         cx: &mut Context<Self>,
     ) {
         self.state.ensure_annotation_day_context();
-        let rules = self.rules_page().clone();
+        let rules = self.category_store().clone();
         let effect = self.state.annotation_editor.quick_classify(
             range,
             category,
-            rules.read(cx).state.rules.categories(),
+            rules.read(cx).model().categories(),
             generate_annotation_id,
         );
         self.run_annotation_editor_effect(effect, cx);
@@ -352,10 +352,10 @@ impl TodayScreen {
         if !self.open_side_panel(super::side_panel::SidePanel::Annotation, cx) {
             return;
         }
-        let rules = self.rules_page().clone();
+        let rules = self.category_store().clone();
         self.state
             .annotation_editor
-            .open_edit(&uuid, rules.read(cx).state.rules.categories());
+            .open_edit(&uuid, rules.read(cx).model().categories());
         self.state.annotation_inputs.mark_dirty();
         self.ensure_categories_loaded_for_annotations(cx);
         cx.notify();
@@ -788,7 +788,7 @@ impl TodayScreen {
                 );
         }
 
-        let catalog = self.rules_page().read(cx).state.rules.categories();
+        let catalog = self.category_store().read(cx).model().categories();
         div()
             .flex()
             .flex_col()
@@ -1392,7 +1392,7 @@ impl TodayScreen {
         let space = &ui.metrics.space;
         let palette = ui.palette;
 
-        let (archived_note, tray) = match self.rules_page().read(cx).state.rules.categories_state()
+        let (archived_note, tray) = match self.category_store().read(cx).model().categories_state()
         {
             LoadState::Loading => (
                 None,

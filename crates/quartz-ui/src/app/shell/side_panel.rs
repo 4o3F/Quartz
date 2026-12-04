@@ -46,7 +46,7 @@ impl AppShell {
             let focus = if self.side_panel == Some(SidePanel::SignalSourceCreate) {
                 self.settings_screen.read(cx).panel_focus.clone()
             } else if self.side_panel == Some(SidePanel::CategoryEditor) {
-                self.rules_page().read(cx).panel_focus.clone()
+                self.categories.read(cx).focus().clone()
             } else if matches!(
                 self.side_panel,
                 Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
@@ -107,8 +107,8 @@ impl AppShell {
     pub(super) fn handle_side_panel_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.side_panel {
             Some(SidePanel::CategoryEditor) => {
-                self.rules_page()
-                    .update(cx, |page, cx| page.cancel_category_editor(cx));
+                self.categories
+                    .update(cx, |store, cx| store.cancel_editor(cx));
                 cx.notify();
                 return;
             }

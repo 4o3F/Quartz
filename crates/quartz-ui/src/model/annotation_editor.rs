@@ -14,9 +14,8 @@ use crate::{
     link::{LoadDataError, LoadDataErrorCode, LocalFailureCode, UtcRange},
     model::{
         CategoryColor, CategoryName, PageVisibility,
-        rules::{
-            CategoryArchiveState, CategoryCatalog, CategoryOrigin, LoadState, MutationActivity,
-        },
+        categories::{CategoryArchiveState, CategoryCatalog, CategoryOrigin},
+        rules::{LoadState, MutationActivity},
     },
 };
 
@@ -547,7 +546,7 @@ pub(crate) fn resolve_annotation_category(
         wire::annotations::AnnotationCategory::Builtin { key } => {
             let builtin = *key;
             if let Some(item) = catalog.and_then(|cat| {
-                cat.items
+                cat.items()
                     .iter()
                     .find(|item| item.origin == CategoryOrigin::Builtin(builtin))
             }) {
@@ -1161,7 +1160,7 @@ impl AnnotationEditor {
                 let builtin = *key;
                 catalog.and_then(|items| {
                     items
-                        .items
+                        .items()
                         .iter()
                         .find(|item| item.origin == CategoryOrigin::Builtin(builtin))
                         .map(|item| item.uuid.clone())

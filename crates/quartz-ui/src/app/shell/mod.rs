@@ -4,6 +4,7 @@ mod adjudicate_panel;
 mod annotation_editor;
 mod app_icons;
 mod calendar;
+mod categories;
 mod charts;
 mod details;
 mod details_more;
@@ -240,6 +241,7 @@ pub(crate) struct AppShell {
     placement: PanelPlacement,
     root_focus: FocusHandle,
     rules_layers: rules_host::RulesLayers,
+    categories: Entity<categories::CategoryStore>,
     week_screen: Entity<WeekScreen>,
     selfreg_layers: selfreg_host::SelfRegLayers,
 }
@@ -282,6 +284,7 @@ impl AppShell {
             cx,
         );
         let app_icons = cx.new(app_icons::AppIcons::new);
+        let categories = cx.new(|cx| categories::CategoryStore::new(init.formatter, cx));
         let rules_layers = Self::new_rules(
             rules_screen::RulesContext {
                 formatter: init.formatter,
@@ -291,6 +294,7 @@ impl AppShell {
                 mode: cx.theme().mode,
             },
             app_icons.clone(),
+            categories.clone(),
             cx,
         );
         let selfreg_layers = Self::new_selfreg(
@@ -310,7 +314,7 @@ impl AppShell {
                 text_scale: init.text_scale.current(),
                 mode: cx.theme().mode,
             },
-            rules_layers.page.clone(),
+            categories.clone(),
             app_icons,
             cx,
         );
@@ -334,6 +338,7 @@ impl AppShell {
             placement: PanelPlacement::Closed,
             root_focus: cx.focus_handle(),
             rules_layers,
+            categories,
             week_screen,
             selfreg_layers,
         }
@@ -412,7 +417,9 @@ impl AppShell {
                     self.side_panel == Some(side_panel::SidePanel::CategoryEditor);
                 self.rules_page().update(cx, |rules, cx| {
                     if category_panel_open {
-                        rules.state.rules.close_category_editor();
+                        rules.categories.update(cx, |store, cx| {
+                            store.close_panel(cx);
+                        });
                     }
                     rules.active = false;
                     cx.notify();

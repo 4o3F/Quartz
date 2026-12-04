@@ -1079,7 +1079,7 @@ impl RulesScreen {
         let validation_section = self.render_validation_state(ui, &session.validation);
         let action_bar = self.render_editor_action_bar(ui, session, cx);
         let preview_section =
-            self.render_preview_state(ui, &session.preview, session.preview_range);
+            self.render_preview_state(ui, &session.preview, session.preview_range, cx);
 
         div()
             .flex()
@@ -1560,6 +1560,7 @@ impl RulesScreen {
         ui: &Widgets<'_>,
         preview: &PreviewState,
         preview_range: Option<(LocalDate, LocalDate)>,
+        cx: &Context<Self>,
     ) -> Option<Div> {
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -1617,7 +1618,7 @@ impl RulesScreen {
                 )
             }
             PreviewState::Ready(response) => {
-                Some(self.render_preview_results(ui, preview_range, response))
+                Some(self.render_preview_results(ui, preview_range, response, cx))
             }
         }
     }
@@ -1627,6 +1628,7 @@ impl RulesScreen {
         ui: &Widgets<'_>,
         preview_range: Option<(LocalDate, LocalDate)>,
         response: &RulesPreviewResponse,
+        cx: &Context<Self>,
     ) -> Div {
         let space = &ui.metrics.space;
         let palette = ui.palette;
@@ -1679,7 +1681,7 @@ impl RulesScreen {
                         .child(div().ramp(ui, Ramp::Body).tabular_figures().child(value))
                 }),
             );
-        let category_rows = self.render_preview_category_totals(ui, response);
+        let category_rows = self.render_preview_category_totals(ui, response, cx);
         let rules_block = self.render_preview_rules(ui, &response.rules);
         #[cfg(not(feature = "preview"))]
         let show_samples = true;
@@ -1722,6 +1724,7 @@ impl RulesScreen {
         &self,
         ui: &Widgets<'_>,
         response: &RulesPreviewResponse,
+        cx: &Context<Self>,
     ) -> Option<Div> {
         let mut totals: BTreeMap<String, (i64, i64)> = BTreeMap::new();
         let mut order = Vec::new();
@@ -1760,11 +1763,12 @@ impl RulesScreen {
                 .children(order.into_iter().filter_map(|name| {
                     let (before, after) = totals.remove(&name)?;
                     let color = self
-                        .state
-                        .rules
+                        .categories
+                        .read(cx)
+                        .model()
                         .categories()
                         .and_then(|catalog| {
-                            catalog.items.iter().find(|item| {
+                            catalog.items().iter().find(|item| {
                                 self.formatter.category_name(&item.display_name) == name
                             })
                         })

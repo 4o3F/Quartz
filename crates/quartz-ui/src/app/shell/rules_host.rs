@@ -18,7 +18,6 @@ use crate::{
 
 #[derive(Debug)]
 pub(super) enum RulesEvent {
-    CategoriesChanged,
     CategoryPanel(bool),
     Mutated,
     LeavePage(Page),
@@ -52,15 +51,22 @@ impl Render for RulesLayer {
                     .flex()
                     .h_full()
                     .flex_shrink_0()
-                    .track_focus(&page.panel_focus)
-                    .children(page.state.rules.category_editor().map(|draft| {
-                        page.render_category_editor_pane(&ui, draft, page.placement, cx)
+                    .child(page.categories.update(cx, |store, cx| {
+                        div().track_focus(store.focus()).children(
+                            store.model().category_editor().map(|draft| {
+                                store.render_category_editor_pane(&ui, draft, page.placement, cx)
+                            }),
+                        )
                     }))
             } else {
                 div()
                     .absolute()
                     .inset_0()
                     .children(page.render_rules_menu(&ui, cx))
+                    .children(
+                        page.categories
+                            .update(cx, |store, cx| store.render_menu(&ui, cx)),
+                    )
             }
         })
     }
@@ -70,12 +76,30 @@ impl AppShell {
     pub(super) fn new_rules(
         context: RulesContext,
         app_icons: Entity<super::app_icons::AppIcons>,
+        categories: Entity<super::categories::CategoryStore>,
         cx: &mut Context<Self>,
     ) -> RulesLayers {
-        let page = cx.new(|cx| RulesScreen::new(context, app_icons, cx));
+        cx.subscribe(
+            &categories,
+            |this, _, event: &super::categories::CategoryEvent, cx| {
+                match event {
+                    super::categories::CategoryEvent::Changed => this.sync_week_categories(cx),
+                    super::categories::CategoryEvent::Panel(true) => {
+                        this.open_side_panel(SidePanel::CategoryEditor, cx);
+                    }
+                    super::categories::CategoryEvent::Panel(false) => {
+                        if this.side_panel == Some(SidePanel::CategoryEditor) {
+                            this.side_panel = None;
+                        }
+                    }
+                }
+                cx.notify();
+            },
+        )
+        .detach();
+        let page = cx.new(|cx| RulesScreen::new(context, app_icons, categories, cx));
         cx.subscribe(&page, |this, _, event: &RulesEvent, cx| {
             match event {
-                RulesEvent::CategoriesChanged => this.sync_week_categories(cx),
                 RulesEvent::CategoryPanel(true) => {
                     this.open_side_panel(SidePanel::CategoryEditor, cx);
                 }
@@ -136,6 +160,10 @@ impl AppShell {
             page.today = today;
             page.arrangement = arrangement;
             page.placement = layout.panel;
+            page.categories.update(cx, |store, cx| {
+                store.sync_layout(text_scale, arrangement, cx);
+                store.sync_context(formatter, link.clone(), active, cx)
+            });
             page.link = link;
             if changed {
                 cx.notify();
@@ -146,6 +174,9 @@ impl AppShell {
     pub(super) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
         let today = self.current_logical_today(cx);
         let link = self.live_link(cx);
+        self.categories.update(cx, |store, cx| {
+            store.sync_context(self.formatter, link.clone(), true, cx)
+        });
         self.rules_page().update(cx, |page, cx| {
             page.today = today;
             page.link = link;
@@ -157,20 +188,13 @@ impl AppShell {
 
     pub(super) fn ensure_rules_categories(&mut self, cx: &mut Context<Self>) {
         self.sync_rules_data_context(cx);
-        self.rules_page().update(cx, |page, cx| {
-            let effect = page.state.rules.ensure_categories_loaded();
-            page.run_rules_effect(effect, cx);
-            cx.notify();
-        });
+        self.categories
+            .update(cx, |store, cx| store.ensure_loaded(cx));
     }
 
     pub(super) fn reload_rules_categories(&mut self, cx: &mut Context<Self>) {
         self.sync_rules_data_context(cx);
-        self.rules_page().update(cx, |page, cx| {
-            let effect = page.state.rules.reload_categories();
-            page.run_rules_effect(effect, cx);
-            cx.notify();
-        });
+        self.categories.update(cx, |store, cx| store.reload(cx));
     }
 
     pub(super) fn open_privacy_rule(
@@ -199,6 +223,9 @@ impl AppShell {
         let link = self.live_link(cx);
         let formatter = self.formatter;
         let active = self.page == Page::Rules;
+        self.categories.update(cx, |store, cx| {
+            store.sync_context(formatter, link.clone(), active, cx)
+        });
         self.rules_page().update(cx, |page, _| {
             page.today = today;
             page.link = link;
@@ -231,7 +258,7 @@ impl AppShell {
     }
 
     pub(super) fn close_rules_category_panel(&mut self, cx: &mut Context<Self>) -> bool {
-        self.rules_page()
-            .update(cx, |page, cx| page.close_category_panel(cx))
+        self.categories
+            .update(cx, |store, cx| store.close_panel(cx))
     }
 }

@@ -1,0 +1,1486 @@
+//! Category catalog, editor and mutation state without GPUI dependencies.
+use super::rules::{LoadState, MutationActivity, MutationNotice};
+use crate::{
+    link::{LoadDataError, LoadDataErrorCode},
+    model::{BuiltinCategory, CategoryColor, CategoryName, PaletteSlot, Tendency},
+};
+use quartz_protocol::{self as wire, ErrorKind};
+use std::collections::{BTreeMap, BTreeSet};
+/// Maximum category name length in Unicode scalar values (04 §6.3.5).
+const MAX_CATEGORY_NAME_SCALARS: usize = 256;
+/// Reserved prefix for canonical built-in category identifiers.
+const BUILTIN_IDENTIFIER_PREFIX: &str = "builtin:";
+/// Monotonic generation counter for dropping late category responses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(crate) struct CategoryGeneration(u64);
+
+impl CategoryGeneration {
+    /// Returns the next monotonic generation.
+    #[must_use]
+    pub(crate) const fn next(self) -> Self {
+        Self(self.0.saturating_add(1))
+    }
+
+    /// Returns whether `incoming` matches the active generation.
+    #[must_use]
+    pub(crate) const fn accepts(self, incoming: Self) -> bool {
+        self.0 == incoming.0
+    }
+}
+
+/// Whether archived categories are visible in the categories list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ArchivedVisibility {
+    #[default]
+    Hidden,
+    Visible,
+}
+
+impl ArchivedVisibility {
+    /// Returns the opposite visibility state.
+    #[must_use]
+    pub(crate) const fn toggled(self) -> Self {
+        match self {
+            Self::Hidden => Self::Visible,
+            Self::Visible => Self::Hidden,
+        }
+    }
+}
+
+/// Archive status of a category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CategoryArchiveState {
+    Active,
+    Archived,
+}
+
+impl CategoryArchiveState {
+    /// Maps the wire boolean flag into a typed archive state.
+    #[must_use]
+    pub(crate) const fn from_wire(archived: bool) -> Self {
+        if archived {
+            Self::Archived
+        } else {
+            Self::Active
+        }
+    }
+}
+
+/// Origin of a category: built-in or user-created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CategoryOrigin {
+    Builtin(BuiltinCategory),
+    User,
+}
+
+/// Direction of sibling reordering inside the categories list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReorderDirection {
+    Up,
+    Down,
+}
+
+/// Failure when mapping `categories.list` into a [`CategoryCatalog`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, snafu::Snafu)]
+pub(crate) enum MapCategoriesError {
+    #[snafu(display("category list contained a duplicate UUID"))]
+    DuplicateUuid,
+    #[snafu(display("user category is missing a display name"))]
+    MissingName,
+    #[snafu(display("category list contained a parent cycle"))]
+    ParentCycle,
+}
+
+/// Client-side validation failure for a category name input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, snafu::Snafu)]
+pub(crate) enum ValidateCategoryNameError {
+    #[snafu(display("category name cannot be blank"))]
+    Blank,
+    #[snafu(display("category name exceeds the maximum length"))]
+    TooLong,
+    #[snafu(display("category name uses a reserved identifier"))]
+    Reserved,
+}
+
+/// Outcome of resolving a rule entry's category UUID against the loaded catalog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ResolvedCategory {
+    Active {
+        name: CategoryName,
+        color: CategoryColor,
+    },
+    Missing,
+}
+
+/// One category row mapped from `categories.list`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CategoryItem {
+    pub(crate) uuid: wire::Uuid,
+    pub(crate) parent_uuid: Option<wire::Uuid>,
+    pub(crate) origin: CategoryOrigin,
+    pub(crate) custom_name: Option<String>,
+    pub(crate) display_name: CategoryName,
+    pub(crate) color: CategoryColor,
+    pub(crate) tendency: Tendency,
+    pub(crate) archive_state: CategoryArchiveState,
+    pub(crate) depth: usize,
+}
+
+/// Loaded category catalog in server hierarchy preorder.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct CategoryCatalog {
+    items: Vec<CategoryItem>,
+    truncated: bool,
+}
+
+impl CategoryCatalog {
+    pub(crate) fn items(&self) -> &[CategoryItem] {
+        &self.items
+    }
+    pub(crate) fn truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// Maps a `categories.list` response into a typed catalog.
+    ///
+    /// # Errors
+    /// Returns [`MapCategoriesError`] if UUIDs repeat, a user category lacks a name, or parent
+    /// pointers form a cycle.
+    pub(crate) fn from_protocol(
+        response: wire::categories::CategoriesListResponse,
+    ) -> Result<Self, MapCategoriesError> {
+        let mut parent_by_uuid: BTreeMap<wire::Uuid, Option<wire::Uuid>> = BTreeMap::new();
+        for entity in &response.entities {
+            if parent_by_uuid
+                .insert(entity.uuid.clone(), entity.parent_uuid.clone())
+                .is_some()
+            {
+                return Err(MapCategoriesError::DuplicateUuid);
+            }
+        }
+
+        let mut items = Vec::with_capacity(response.entities.len());
+        for entity in response.entities {
+            let depth = compute_category_depth(&entity.uuid, &parent_by_uuid)?;
+            let origin = match entity.builtin_key {
+                Some(builtin) => CategoryOrigin::Builtin(builtin),
+                None => CategoryOrigin::User,
+            };
+            let custom_name = entity
+                .name
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty());
+            let display_name = match (origin, &custom_name) {
+                (_, Some(name)) => CategoryName::Custom(name.clone()),
+                (CategoryOrigin::Builtin(builtin), None) => CategoryName::Builtin(builtin),
+                (CategoryOrigin::User, None) => return Err(MapCategoriesError::MissingName),
+            };
+            items.push(CategoryItem {
+                uuid: entity.uuid,
+                parent_uuid: entity.parent_uuid,
+                origin,
+                custom_name,
+                display_name,
+                color: entity.color,
+                tendency: entity.tendency,
+                archive_state: CategoryArchiveState::from_wire(entity.archived),
+                depth,
+            });
+        }
+
+        Ok(Self {
+            items,
+            truncated: response.truncated,
+        })
+    }
+
+    /// Looks up a category by UUID.
+    #[must_use]
+    pub(crate) fn find(&self, uuid: &wire::Uuid) -> Option<&CategoryItem> {
+        self.items.iter().find(|item| &item.uuid == uuid)
+    }
+
+    /// Active (non-archived) categories in server preorder.
+    #[must_use]
+    pub(crate) fn active_items(&self) -> Vec<&CategoryItem> {
+        self.items
+            .iter()
+            .filter(|item| item.archive_state == CategoryArchiveState::Active)
+            .collect()
+    }
+
+    /// Archived categories in server preorder.
+    #[must_use]
+    pub(crate) fn archived_items(&self) -> Vec<&CategoryItem> {
+        self.items
+            .iter()
+            .filter(|item| item.archive_state == CategoryArchiveState::Archived)
+            .collect()
+    }
+
+    /// Resolves a rule entry's category UUID to its active name and color, or marks it missing
+    /// when unknown or archived.
+    #[must_use]
+    pub(crate) fn resolve(&self, uuid: &wire::Uuid) -> ResolvedCategory {
+        match self.find(uuid) {
+            Some(item) if item.archive_state == CategoryArchiveState::Active => {
+                ResolvedCategory::Active {
+                    name: item.display_name.clone(),
+                    color: item.color,
+                }
+            }
+            Some(_) | None => ResolvedCategory::Missing,
+        }
+    }
+
+    /// Whether an active category can move in `direction` among its active siblings.
+    #[must_use]
+    pub(crate) fn can_reorder(&self, uuid: &wire::Uuid, direction: ReorderDirection) -> bool {
+        self.reorder_request(uuid, direction).is_some()
+    }
+
+    /// Builds a `categories.reorder` request swapping `uuid` with its adjacent active sibling
+    /// while preserving every sibling (including archived ones) under the same parent.
+    #[must_use]
+    pub(crate) fn reorder_request(
+        &self,
+        uuid: &wire::Uuid,
+        direction: ReorderDirection,
+    ) -> Option<wire::categories::CategoriesReorderRequest> {
+        let item = self.find(uuid)?;
+        if self.truncated || item.archive_state != CategoryArchiveState::Active {
+            return None;
+        }
+        let parent_uuid = item.parent_uuid.clone();
+        let mut all_siblings: Vec<wire::Uuid> = Vec::new();
+        let mut active_positions: Vec<usize> = Vec::new();
+        for candidate in &self.items {
+            if candidate.parent_uuid == parent_uuid {
+                let index = all_siblings.len();
+                all_siblings.push(candidate.uuid.clone());
+                if candidate.archive_state == CategoryArchiveState::Active {
+                    active_positions.push(index);
+                }
+            }
+        }
+        let active_index = active_positions
+            .iter()
+            .position(|&idx| all_siblings.get(idx).is_some_and(|sibling| sibling == uuid))?;
+        let target_active_index = match direction {
+            ReorderDirection::Up => active_index.checked_sub(1)?,
+            ReorderDirection::Down => {
+                let next = active_index.checked_add(1)?;
+                (next < active_positions.len()).then_some(next)?
+            }
+        };
+        let from_pos = *active_positions.get(active_index)?;
+        let to_pos = *active_positions.get(target_active_index)?;
+        all_siblings.swap(from_pos, to_pos);
+        Some(wire::categories::CategoriesReorderRequest {
+            parent_uuid,
+            uuids: all_siblings,
+        })
+    }
+
+    /// Inserts an active sibling at a gap before or after another active sibling.
+    /// Archived siblings retain their slots; moving across parents is rejected.
+    #[must_use]
+    pub(crate) fn drop_request(
+        &self,
+        uuid: &wire::Uuid,
+        target: &wire::Uuid,
+        after: bool,
+    ) -> Option<wire::categories::CategoriesReorderRequest> {
+        let item = self.find(uuid)?;
+        let target_item = self.find(target)?;
+        if self.truncated
+            || item.archive_state != CategoryArchiveState::Active
+            || target_item.archive_state != CategoryArchiveState::Active
+            || item.parent_uuid != target_item.parent_uuid
+        {
+            return None;
+        }
+        let siblings: Vec<_> = self
+            .items
+            .iter()
+            .filter(|candidate| candidate.parent_uuid == item.parent_uuid)
+            .collect();
+        let mut active: Vec<_> = siblings
+            .iter()
+            .filter(|candidate| candidate.archive_state == CategoryArchiveState::Active)
+            .map(|candidate| candidate.uuid.clone())
+            .collect();
+        let from = active.iter().position(|candidate| candidate == uuid)?;
+        let gap = active.iter().position(|candidate| candidate == target)? + usize::from(after);
+        let to = gap - usize::from(from < gap);
+        if from == to {
+            return None;
+        }
+        let moved = active.remove(from);
+        active.insert(to, moved);
+        let mut active = active.into_iter();
+        let uuids = siblings
+            .iter()
+            .map(|candidate| {
+                if candidate.archive_state == CategoryArchiveState::Active {
+                    active.next()
+                } else {
+                    Some(candidate.uuid.clone())
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(wire::categories::CategoriesReorderRequest {
+            parent_uuid: item.parent_uuid.clone(),
+            uuids,
+        })
+    }
+
+    /// Places an insertion after a category below its visible descendants.
+    pub(crate) fn drop_anchor(&self, target: &wire::Uuid, after: bool) -> Option<&CategoryItem> {
+        let index = self.items.iter().position(|item| &item.uuid == target)?;
+        let target = self.items.get(index)?;
+        if !after {
+            return Some(target);
+        }
+        self.items
+            .get(index + 1..)?
+            .iter()
+            .take_while(|item| item.depth > target.depth)
+            .filter(|item| item.archive_state == CategoryArchiveState::Active)
+            .last()
+            .or(Some(target))
+    }
+
+    /// Next recommended palette color for a newly created category.
+    #[must_use]
+    pub(crate) fn next_default_color(&self) -> CategoryColor {
+        let used: Vec<CategoryColor> = self
+            .active_items()
+            .into_iter()
+            .map(|item| item.color)
+            .collect();
+        CategoryColor::Palette(PaletteSlot::first_unused(&used).unwrap_or(PaletteSlot::numbered(1)))
+    }
+}
+
+fn compute_category_depth(
+    uuid: &wire::Uuid,
+    parent_by_uuid: &BTreeMap<wire::Uuid, Option<wire::Uuid>>,
+) -> Result<usize, MapCategoriesError> {
+    let mut visited = BTreeSet::new();
+    visited.insert(uuid);
+    let mut depth = 0_usize;
+    let mut current = uuid;
+    while let Some(Some(parent)) = parent_by_uuid.get(current) {
+        if !parent_by_uuid.contains_key(parent) {
+            break;
+        }
+        if !visited.insert(parent) {
+            return Err(MapCategoriesError::ParentCycle);
+        }
+        depth = depth.saturating_add(1);
+        current = parent;
+    }
+    Ok(depth)
+}
+
+fn is_reserved_category_name(value: &str) -> bool {
+    if value.starts_with(BUILTIN_IDENTIFIER_PREFIX) {
+        return true;
+    }
+    value.parse::<wire::Uuid>().is_ok()
+}
+
+fn validate_category_name(raw: &str) -> Result<String, ValidateCategoryNameError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ValidateCategoryNameError::Blank);
+    }
+    if trimmed.chars().count() > MAX_CATEGORY_NAME_SCALARS {
+        return Err(ValidateCategoryNameError::TooLong);
+    }
+    if is_reserved_category_name(trimmed) {
+        return Err(ValidateCategoryNameError::Reserved);
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Whether the category editor is creating a new category or updating an existing one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CategoryEditorMode {
+    Create {
+        uuid: wire::Uuid,
+    },
+    Edit {
+        uuid: wire::Uuid,
+        origin: CategoryOrigin,
+        parent_uuid: Option<wire::Uuid>,
+    },
+}
+
+/// Mutable form state of the category editor card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CategoryEditorDraft {
+    mode: CategoryEditorMode,
+    name_input: String,
+    color: CategoryColor,
+    tendency: Tendency,
+    validation_error: Option<ValidateCategoryNameError>,
+}
+
+impl CategoryEditorDraft {
+    pub(crate) fn mode(&self) -> &CategoryEditorMode {
+        &self.mode
+    }
+    pub(crate) fn name_input(&self) -> &str {
+        &self.name_input
+    }
+    pub(crate) fn color(&self) -> CategoryColor {
+        self.color
+    }
+    pub(crate) fn tendency(&self) -> Tendency {
+        self.tendency
+    }
+    pub(crate) fn validation_error(&self) -> Option<ValidateCategoryNameError> {
+        self.validation_error
+    }
+}
+
+/// Inline confirmation state for archiving a category.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) enum ArchiveConfirmation {
+    #[default]
+    Idle,
+    Pending {
+        uuid: wire::Uuid,
+    },
+}
+
+/// Typed category mutation emitted by [`Categories`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CategoryMutation {
+    Create(wire::categories::CategoriesCreateRequest),
+    Update(wire::categories::CategoriesUpdateRequest),
+    Archive(wire::categories::CategoriesArchiveRequest),
+    Reorder(wire::categories::CategoriesReorderRequest),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CategoryEffect {
+    None,
+    LoadCategories {
+        generation: CategoryGeneration,
+    },
+    MutateCategory {
+        mutation: CategoryMutation,
+        generation: CategoryGeneration,
+    },
+}
+/// Catalog and editor transitions. In-flight replies are checked against their generation.
+#[derive(Debug)]
+pub(crate) struct Categories {
+    categories_state: LoadState<CategoryCatalog>,
+    categories_generation: CategoryGeneration,
+    category_mutation_generation: CategoryGeneration,
+    archived_visibility: ArchivedVisibility,
+    category_editor: Option<CategoryEditorDraft>,
+    archive_confirm: ArchiveConfirmation,
+    category_mutating: MutationActivity,
+    category_mutation_notice: Option<MutationNotice>,
+}
+impl Default for Categories {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Categories {
+    pub(crate) fn new() -> Self {
+        Self {
+            categories_state: LoadState::Loading,
+            categories_generation: CategoryGeneration::default(),
+            category_mutation_generation: CategoryGeneration::default(),
+            archived_visibility: ArchivedVisibility::default(),
+            category_editor: None,
+            archive_confirm: ArchiveConfirmation::Idle,
+            category_mutating: MutationActivity::Idle,
+            category_mutation_notice: None,
+        }
+    }
+    pub(crate) fn open(&mut self) -> CategoryEffect {
+        self.category_editor = None;
+        self.reload_categories()
+    }
+    pub(crate) fn cancel(&mut self) -> CategoryEffect {
+        if matches!(self.archive_confirm, ArchiveConfirmation::Pending { .. }) {
+            self.cancel_archive_category();
+        } else {
+            self.close_category_editor();
+        }
+        CategoryEffect::None
+    }
+    /// Forces a fresh load of the category list, invalidating older in-flight responses.
+    #[must_use]
+    pub(crate) fn reload_categories(&mut self) -> CategoryEffect {
+        self.categories_generation = self.categories_generation.next();
+        self.categories_state = LoadState::Loading;
+        self.archive_confirm = ArchiveConfirmation::Idle;
+        self.category_mutation_notice = None;
+        CategoryEffect::LoadCategories {
+            generation: self.categories_generation,
+        }
+    }
+
+    /// Loads categories if they have never been requested yet or need recovery after stale/error.
+    #[must_use]
+    #[cfg(windows)]
+    pub(crate) fn ensure_categories_loaded(&mut self) -> CategoryEffect {
+        let never_loaded = self.categories_generation == CategoryGeneration::default();
+        if never_loaded
+            || matches!(
+                self.categories_state,
+                LoadState::Failed(_) | LoadState::Stale
+            )
+        {
+            self.reload_categories()
+        } else {
+            CategoryEffect::None
+        }
+    }
+
+    /// Applies the result of a `categories.list` load, ignoring stale generations.
+    pub(crate) fn apply_categories_loaded(
+        &mut self,
+        generation: CategoryGeneration,
+        result: Result<wire::categories::CategoriesListResponse, LoadDataError>,
+    ) {
+        if !self.categories_generation.accepts(generation) {
+            return;
+        }
+        match result {
+            Ok(response) => match CategoryCatalog::from_protocol(response) {
+                Ok(catalog) => {
+                    if let ArchiveConfirmation::Pending { uuid } = &self.archive_confirm
+                        && catalog
+                            .find(uuid)
+                            .is_none_or(|item| item.archive_state != CategoryArchiveState::Active)
+                    {
+                        self.archive_confirm = ArchiveConfirmation::Idle;
+                    }
+                    self.categories_state = LoadState::Ready(catalog);
+                }
+                Err(_) => {
+                    self.categories_state = LoadState::Failed(LoadDataError::InvalidData);
+                }
+            },
+            Err(LoadDataError::Stale) => {
+                self.categories_state = LoadState::Stale;
+            }
+            Err(error) => {
+                self.categories_state = LoadState::Failed(error);
+            }
+        }
+    }
+
+    /// Toggles whether archived categories are shown below the active category list.
+    pub(crate) fn toggle_archived_visibility(&mut self) {
+        self.archived_visibility = self.archived_visibility.toggled();
+    }
+
+    /// Opens the category editor in create mode with a client-generated UUID.
+    pub(crate) fn begin_create_category(&mut self, uuid: wire::Uuid) {
+        if self.category_mutating == MutationActivity::Busy {
+            return;
+        }
+        let color = self.categories().map_or(
+            CategoryColor::Palette(PaletteSlot::numbered(1)),
+            CategoryCatalog::next_default_color,
+        );
+        self.archive_confirm = ArchiveConfirmation::Idle;
+        self.category_mutation_notice = None;
+        self.category_editor = Some(CategoryEditorDraft {
+            mode: CategoryEditorMode::Create { uuid },
+            name_input: String::new(),
+            color,
+            tendency: Tendency::Neutral,
+            validation_error: None,
+        });
+    }
+
+    /// Opens the category editor for an existing category.
+    pub(crate) fn begin_edit_category(&mut self, uuid: &wire::Uuid) {
+        if self.category_mutating == MutationActivity::Busy {
+            return;
+        }
+        let Some(item) = self.categories().and_then(|catalog| catalog.find(uuid)) else {
+            return;
+        };
+        let draft = CategoryEditorDraft {
+            mode: CategoryEditorMode::Edit {
+                uuid: item.uuid.clone(),
+                origin: item.origin,
+                parent_uuid: item.parent_uuid.clone(),
+            },
+            name_input: item.custom_name.clone().unwrap_or_default(),
+            color: item.color,
+            tendency: item.tendency,
+            validation_error: None,
+        };
+        self.archive_confirm = ArchiveConfirmation::Idle;
+        self.category_mutation_notice = None;
+        self.category_editor = Some(draft);
+    }
+
+    /// Closes the category editor without saving.
+    pub(crate) fn close_category_editor(&mut self) {
+        if self.category_mutating == MutationActivity::Busy {
+            return;
+        }
+        self.category_editor = None;
+    }
+
+    /// Updates the draft name text and clears any prior validation notice.
+    pub(crate) fn set_category_editor_name(&mut self, name: String) {
+        if let Some(draft) = &mut self.category_editor {
+            draft.name_input = name;
+            draft.validation_error = None;
+        }
+    }
+
+    /// Clears a renamed built-in category's custom name so saving restores the localized default.
+    pub(crate) fn reset_builtin_editor_name(&mut self) {
+        if let Some(draft) = &mut self.category_editor
+            && matches!(
+                draft.mode,
+                CategoryEditorMode::Edit {
+                    origin: CategoryOrigin::Builtin(_),
+                    ..
+                }
+            )
+        {
+            draft.name_input.clear();
+            draft.validation_error = None;
+        }
+    }
+
+    /// Selects a palette color inside the category editor.
+    pub(crate) fn set_category_editor_color(&mut self, color: CategoryColor) {
+        if let Some(draft) = &mut self.category_editor {
+            draft.color = color;
+        }
+    }
+
+    /// Selects a focus tendency inside the category editor.
+    pub(crate) fn set_category_editor_tendency(&mut self, tendency: Tendency) {
+        if let Some(draft) = &mut self.category_editor {
+            draft.tendency = tendency;
+        }
+    }
+
+    /// Validates the category editor draft client-side and emits a create or update mutation.
+    #[must_use]
+    pub(crate) fn submit_category_editor(&mut self) -> CategoryEffect {
+        if self.category_mutating == MutationActivity::Busy {
+            return CategoryEffect::None;
+        }
+        let Some(draft) = &mut self.category_editor else {
+            return CategoryEffect::None;
+        };
+        let mutation = match &draft.mode {
+            CategoryEditorMode::Create { uuid } => {
+                let name = match validate_category_name(&draft.name_input) {
+                    Ok(name) => name,
+                    Err(error) => {
+                        draft.validation_error = Some(error);
+                        return CategoryEffect::None;
+                    }
+                };
+                CategoryMutation::Create(wire::categories::CategoriesCreateRequest {
+                    entity: wire::categories::NewCategory {
+                        uuid: uuid.clone(),
+                        parent_uuid: None,
+                        name: Some(name),
+                        color: draft.color,
+                        tendency: draft.tendency,
+                    },
+                })
+            }
+            CategoryEditorMode::Edit {
+                uuid,
+                origin,
+                parent_uuid,
+            } => {
+                let name = match origin {
+                    CategoryOrigin::User => match validate_category_name(&draft.name_input) {
+                        Ok(name) => Some(name),
+                        Err(error) => {
+                            draft.validation_error = Some(error);
+                            return CategoryEffect::None;
+                        }
+                    },
+                    CategoryOrigin::Builtin(_) => {
+                        if draft.name_input.trim().is_empty() {
+                            None
+                        } else {
+                            match validate_category_name(&draft.name_input) {
+                                Ok(name) => Some(name),
+                                Err(error) => {
+                                    draft.validation_error = Some(error);
+                                    return CategoryEffect::None;
+                                }
+                            }
+                        }
+                    }
+                };
+                CategoryMutation::Update(wire::categories::CategoriesUpdateRequest {
+                    entity: wire::categories::CategoryEdit {
+                        uuid: uuid.clone(),
+                        parent_uuid: parent_uuid.clone(),
+                        name,
+                        color: draft.color,
+                        tendency: draft.tendency,
+                    },
+                })
+            }
+        };
+        self.category_mutation_notice = None;
+        self.category_mutating = MutationActivity::Busy;
+        self.category_mutation_generation = self.category_mutation_generation.next();
+        CategoryEffect::MutateCategory {
+            mutation,
+            generation: self.category_mutation_generation,
+        }
+    }
+
+    /// Opens the inline archive confirmation for an active category.
+    pub(crate) fn request_archive_category(&mut self, uuid: &wire::Uuid) {
+        if self.category_mutating == MutationActivity::Busy {
+            return;
+        }
+        let Some(item) = self.categories().and_then(|catalog| catalog.find(uuid)) else {
+            return;
+        };
+        if item.archive_state != CategoryArchiveState::Active {
+            return;
+        }
+        let uuid = item.uuid.clone();
+        self.category_mutation_notice = None;
+        self.archive_confirm = ArchiveConfirmation::Pending { uuid };
+    }
+
+    /// Dismisses any pending inline archive confirmation.
+    pub(crate) fn cancel_archive_category(&mut self) {
+        self.archive_confirm = ArchiveConfirmation::Idle;
+    }
+
+    /// Executes `categories.archive` only when inline confirmation is pending for `uuid`.
+    #[must_use]
+    pub(crate) fn confirm_archive_category(&mut self, uuid: &wire::Uuid) -> CategoryEffect {
+        if self.category_mutating == MutationActivity::Busy {
+            return CategoryEffect::None;
+        }
+        let ArchiveConfirmation::Pending { uuid: pending } = &self.archive_confirm else {
+            return CategoryEffect::None;
+        };
+        if pending != uuid {
+            return CategoryEffect::None;
+        }
+        let Some(item) = self.categories().and_then(|catalog| catalog.find(uuid)) else {
+            self.archive_confirm = ArchiveConfirmation::Idle;
+            return CategoryEffect::None;
+        };
+        if item.archive_state != CategoryArchiveState::Active {
+            self.archive_confirm = ArchiveConfirmation::Idle;
+            return CategoryEffect::None;
+        }
+        let uuid = item.uuid.clone();
+        self.archive_confirm = ArchiveConfirmation::Idle;
+        self.category_mutation_notice = None;
+        self.category_mutating = MutationActivity::Busy;
+        self.category_mutation_generation = self.category_mutation_generation.next();
+        CategoryEffect::MutateCategory {
+            mutation: CategoryMutation::Archive(wire::categories::CategoriesArchiveRequest {
+                uuid,
+                archived: true,
+            }),
+            generation: self.category_mutation_generation,
+        }
+    }
+
+    /// Restores an archived category back to active status.
+    #[must_use]
+    pub(crate) fn restore_category(&mut self, uuid: &wire::Uuid) -> CategoryEffect {
+        if self.category_mutating == MutationActivity::Busy {
+            return CategoryEffect::None;
+        }
+        let Some(item) = self.categories().and_then(|catalog| catalog.find(uuid)) else {
+            return CategoryEffect::None;
+        };
+        if item.archive_state != CategoryArchiveState::Archived {
+            return CategoryEffect::None;
+        }
+        let uuid = item.uuid.clone();
+        self.archive_confirm = ArchiveConfirmation::Idle;
+        self.category_mutation_notice = None;
+        self.category_mutating = MutationActivity::Busy;
+        self.category_mutation_generation = self.category_mutation_generation.next();
+        CategoryEffect::MutateCategory {
+            mutation: CategoryMutation::Archive(wire::categories::CategoriesArchiveRequest {
+                uuid,
+                archived: false,
+            }),
+            generation: self.category_mutation_generation,
+        }
+    }
+
+    /// Moves an active category up or down among its siblings; no-op at sibling bounds.
+    #[must_use]
+    pub(crate) fn reorder_category(
+        &mut self,
+        uuid: &wire::Uuid,
+        direction: ReorderDirection,
+    ) -> CategoryEffect {
+        if self.category_mutating == MutationActivity::Busy {
+            return CategoryEffect::None;
+        }
+        let Some(request) = self
+            .categories()
+            .and_then(|catalog| catalog.reorder_request(uuid, direction))
+        else {
+            return CategoryEffect::None;
+        };
+        self.archive_confirm = ArchiveConfirmation::Idle;
+        self.category_mutation_notice = None;
+        self.category_mutating = MutationActivity::Busy;
+        self.category_mutation_generation = self.category_mutation_generation.next();
+        CategoryEffect::MutateCategory {
+            mutation: CategoryMutation::Reorder(request),
+            generation: self.category_mutation_generation,
+        }
+    }
+
+    /// Submits one complete sibling order for a drag drop.
+    #[must_use]
+    pub(crate) fn drop_category(
+        &mut self,
+        uuid: &wire::Uuid,
+        target: &wire::Uuid,
+        after: bool,
+    ) -> CategoryEffect {
+        if self.category_mutating == MutationActivity::Busy {
+            return CategoryEffect::None;
+        }
+        let Some(request) = self
+            .categories()
+            .and_then(|catalog| catalog.drop_request(uuid, target, after))
+        else {
+            return CategoryEffect::None;
+        };
+        self.archive_confirm = ArchiveConfirmation::Idle;
+        self.category_mutation_notice = None;
+        self.category_mutating = MutationActivity::Busy;
+        self.category_mutation_generation = self.category_mutation_generation.next();
+        CategoryEffect::MutateCategory {
+            mutation: CategoryMutation::Reorder(request),
+            generation: self.category_mutation_generation,
+        }
+    }
+
+    /// Applies the outcome of a category mutation; success closes the editor and reloads the list.
+    #[must_use]
+    pub(crate) fn apply_category_mutation_finished(
+        &mut self,
+        generation: CategoryGeneration,
+        result: Result<(), LoadDataError>,
+    ) -> CategoryEffect {
+        if !self.category_mutation_generation.accepts(generation) {
+            return CategoryEffect::None;
+        }
+        self.category_mutating = MutationActivity::Idle;
+        match result {
+            Ok(()) => {
+                self.category_editor = None;
+                self.reload_categories()
+            }
+            Err(error) => {
+                if matches!(
+                    error.code(),
+                    LoadDataErrorCode::Protocol(ErrorKind::CategoryNotFound)
+                ) {
+                    self.category_editor = None;
+                    let effect = self.reload_categories();
+                    self.category_mutation_notice = Some(MutationNotice { error });
+                    return effect;
+                }
+                if matches!(error, LoadDataError::Stale)
+                    || matches!(
+                        error.code(),
+                        LoadDataErrorCode::Protocol(
+                            ErrorKind::RuleSetStale { .. } | ErrorKind::StaleDocumentRef
+                        )
+                    )
+                {
+                    self.category_editor = None;
+                    self.categories_state = LoadState::Stale;
+                } else {
+                    self.category_mutation_notice = Some(MutationNotice { error });
+                }
+                CategoryEffect::None
+            }
+        }
+    }
+
+    /// Resolves a rule entry's category UUID against the loaded category catalog.
+    #[must_use]
+    pub(crate) fn resolve_entry_category(&self, uuid: &wire::Uuid) -> ResolvedCategory {
+        match self.categories() {
+            Some(catalog) => catalog.resolve(uuid),
+            None => ResolvedCategory::Missing,
+        }
+    }
+
+    /// Loaded category catalog, if ready.
+    #[must_use]
+    pub(crate) fn categories(&self) -> Option<&CategoryCatalog> {
+        match &self.categories_state {
+            LoadState::Ready(catalog) => Some(catalog),
+            LoadState::Loading | LoadState::Failed(_) | LoadState::Stale => None,
+        }
+    }
+
+    /// Current category list load state.
+    #[must_use]
+    pub(crate) const fn categories_state(&self) -> &LoadState<CategoryCatalog> {
+        &self.categories_state
+    }
+
+    /// Active (non-archived) categories in server preorder.
+    #[must_use]
+    pub(crate) fn active_categories(&self) -> Vec<&CategoryItem> {
+        self.categories()
+            .map_or_else(Vec::new, CategoryCatalog::active_items)
+    }
+
+    /// Archived categories currently visible according to the archived visibility toggle.
+    #[must_use]
+    pub(crate) fn visible_archived_categories(&self) -> Vec<&CategoryItem> {
+        match self.archived_visibility {
+            ArchivedVisibility::Hidden => Vec::new(),
+            ArchivedVisibility::Visible => self
+                .categories()
+                .map_or_else(Vec::new, CategoryCatalog::archived_items),
+        }
+    }
+
+    /// Total number of archived categories in the loaded catalog.
+    #[must_use]
+    pub(crate) fn archived_category_count(&self) -> usize {
+        self.categories()
+            .map_or(0, |catalog| catalog.archived_items().len())
+    }
+
+    /// Whether archived categories are currently expanded.
+    #[must_use]
+    pub(crate) const fn archived_visibility(&self) -> ArchivedVisibility {
+        self.archived_visibility
+    }
+
+    /// Open category editor draft, if any.
+    #[must_use]
+    pub(crate) const fn category_editor(&self) -> Option<&CategoryEditorDraft> {
+        self.category_editor.as_ref()
+    }
+
+    /// Active inline archive confirmation state.
+    #[must_use]
+    pub(crate) const fn archive_confirmation(&self) -> &ArchiveConfirmation {
+        &self.archive_confirm
+    }
+
+    /// Whether a category mutation is currently in flight.
+    #[must_use]
+    pub(crate) const fn category_mutating(&self) -> MutationActivity {
+        self.category_mutating
+    }
+
+    /// Inline category mutation failure notice, if any.
+    #[must_use]
+    pub(crate) const fn category_mutation_notice(&self) -> Option<&MutationNotice> {
+        self.category_mutation_notice.as_ref()
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quartz_protocol::{
+        BuiltinCategory as WireBuiltinCategory, CategoryTendency, Uuid,
+        categories::{CategoriesListResponse, EditableCategory},
+        query::QueryVersions,
+    };
+    fn uuid(suffix: u16) -> Uuid {
+        format!("00000000-0000-4000-8000-{suffix:012}")
+            .parse()
+            .expect("valid test UUID")
+    }
+
+    fn editable_category(
+        suffix: u16,
+        parent: Option<u16>,
+        builtin_key: Option<WireBuiltinCategory>,
+        name: Option<&str>,
+        color: &str,
+        tendency: CategoryTendency,
+        archived: bool,
+    ) -> EditableCategory {
+        EditableCategory {
+            uuid: uuid(suffix),
+            builtin_key,
+            parent_uuid: parent.map(uuid),
+            name: name.map(str::to_owned),
+            color: color.parse().expect("valid category color"),
+            tendency,
+            sort_order: i64::from(suffix),
+            archived,
+        }
+    }
+
+    fn loaded_categories_page() -> Categories {
+        let mut page = Categories::new();
+        let CategoryEffect::LoadCategories {
+            generation: categories_generation,
+        } = page.reload_categories()
+        else {
+            panic!("opening the page must request categories");
+        };
+        let response = CategoriesListResponse {
+            entities: vec![
+                editable_category(
+                    1,
+                    None,
+                    Some(WireBuiltinCategory::Development),
+                    None,
+                    "cat.8",
+                    CategoryTendency::Focus,
+                    false,
+                ),
+                editable_category(
+                    2,
+                    Some(1),
+                    None,
+                    Some("Backend"),
+                    "cat.2",
+                    CategoryTendency::Focus,
+                    false,
+                ),
+                editable_category(
+                    3,
+                    None,
+                    None,
+                    Some("Old client"),
+                    "cat.9",
+                    CategoryTendency::Neutral,
+                    true,
+                ),
+                editable_category(
+                    4,
+                    None,
+                    Some(WireBuiltinCategory::Learning),
+                    Some("Deep study"),
+                    "cat.1",
+                    CategoryTendency::Focus,
+                    false,
+                ),
+            ],
+            versions: QueryVersions("categories.v1:4".to_owned()),
+            truncated: false,
+        };
+        page.apply_categories_loaded(categories_generation, Ok(response));
+        page
+    }
+
+    #[test]
+    fn category_list_mapping_and_archived_filtering() {
+        let mut page = loaded_categories_page();
+        assert_eq!(page.archived_visibility(), ArchivedVisibility::Hidden);
+        assert_eq!(page.archived_category_count(), 1);
+
+        let active = page.active_categories();
+        assert_eq!(active.len(), 3);
+        let dev = active.first().expect("development");
+        assert_eq!(
+            dev.origin,
+            CategoryOrigin::Builtin(BuiltinCategory::Development)
+        );
+        assert_eq!(
+            dev.display_name,
+            CategoryName::Builtin(BuiltinCategory::Development)
+        );
+        assert_eq!(dev.color, CategoryColor::Palette(PaletteSlot::numbered(8)));
+        assert_eq!(dev.tendency, Tendency::Focus);
+        assert_eq!(dev.depth, 0);
+
+        let backend = active.get(1).expect("backend child");
+        assert_eq!(backend.origin, CategoryOrigin::User);
+        assert_eq!(
+            backend.display_name,
+            CategoryName::Custom("Backend".to_owned())
+        );
+        assert_eq!(backend.depth, 1);
+
+        let learning = active.get(2).expect("renamed builtin");
+        assert_eq!(
+            learning.origin,
+            CategoryOrigin::Builtin(BuiltinCategory::Learning)
+        );
+        assert_eq!(
+            learning.display_name,
+            CategoryName::Custom("Deep study".to_owned())
+        );
+        assert_eq!(learning.custom_name.as_deref(), Some("Deep study"));
+        assert!(!page.categories().expect("catalog").truncated);
+
+        assert!(
+            page.visible_archived_categories().is_empty(),
+            "archived categories stay hidden until toggled visible"
+        );
+        page.toggle_archived_visibility();
+        assert_eq!(page.archived_visibility(), ArchivedVisibility::Visible);
+        let archived = page.visible_archived_categories();
+        assert_eq!(archived.len(), 1);
+        assert_eq!(
+            archived.first().expect("archived").display_name,
+            CategoryName::Custom("Old client".to_owned())
+        );
+    }
+
+    #[test]
+    fn create_category_rejects_blank_and_reserved_names_without_request() {
+        let mut page = loaded_categories_page();
+        let new_id = uuid(99);
+        page.begin_create_category(new_id.clone());
+        assert_eq!(
+            page.category_editor().expect("editor").color,
+            CategoryColor::Palette(PaletteSlot::numbered(3)),
+            "default color picks the first unused palette slot"
+        );
+
+        page.set_category_editor_name("   \t ".to_owned());
+        assert_eq!(
+            page.submit_category_editor(),
+            CategoryEffect::None,
+            "blank name must not emit a create request"
+        );
+        assert_eq!(
+            page.category_editor().expect("editor").validation_error,
+            Some(ValidateCategoryNameError::Blank)
+        );
+
+        page.set_category_editor_name("builtin:development".to_owned());
+        assert_eq!(page.submit_category_editor(), CategoryEffect::None);
+        assert_eq!(
+            page.category_editor().expect("editor").validation_error,
+            Some(ValidateCategoryNameError::Reserved)
+        );
+
+        page.set_category_editor_name("x".repeat(MAX_CATEGORY_NAME_SCALARS + 1));
+        assert_eq!(page.submit_category_editor(), CategoryEffect::None);
+        assert_eq!(
+            page.category_editor().expect("editor").validation_error,
+            Some(ValidateCategoryNameError::TooLong)
+        );
+
+        page.set_category_editor_name("  Research  ".to_owned());
+        page.set_category_editor_color(CategoryColor::Palette(PaletteSlot::numbered(5)));
+        page.set_category_editor_tendency(Tendency::Focus);
+        let effect = page.submit_category_editor();
+        assert!(matches!(
+            effect,
+            CategoryEffect::MutateCategory {
+                mutation: CategoryMutation::Create(wire::categories::CategoriesCreateRequest {
+                    entity: wire::categories::NewCategory {
+                        ref uuid,
+                        parent_uuid: None,
+                        ref name,
+                        ref color,
+                        tendency: CategoryTendency::Focus,
+                    }
+                }),
+                ..
+            } if *uuid == new_id && name.as_deref() == Some("Research") && *color == CategoryColor::Palette(PaletteSlot::numbered(5))
+        ));
+    }
+
+    #[test]
+    fn archive_category_requires_inline_confirmation() {
+        let mut page = loaded_categories_page();
+        let target = uuid(2);
+
+        assert_eq!(
+            page.confirm_archive_category(&target),
+            CategoryEffect::None,
+            "archive without prior confirmation request must do nothing"
+        );
+        assert_eq!(page.archive_confirmation(), &ArchiveConfirmation::Idle);
+
+        page.request_archive_category(&target);
+        assert_eq!(
+            page.archive_confirmation(),
+            &ArchiveConfirmation::Pending {
+                uuid: target.clone()
+            }
+        );
+        assert_eq!(
+            page.confirm_archive_category(&uuid(1)),
+            CategoryEffect::None,
+            "confirming a different category must do nothing"
+        );
+
+        let effect = page.confirm_archive_category(&target);
+        assert!(matches!(
+            effect,
+            CategoryEffect::MutateCategory {
+                mutation: CategoryMutation::Archive(wire::categories::CategoriesArchiveRequest {
+                    ref uuid,
+                    archived: true,
+                }),
+                ..
+            } if *uuid == target
+        ));
+        assert_eq!(page.archive_confirmation(), &ArchiveConfirmation::Idle);
+    }
+
+    #[test]
+    fn reorder_up_at_top_is_a_noop_and_preserves_archived_siblings() {
+        let mut page = loaded_categories_page();
+        let top_root = uuid(1);
+        let second_active_root = uuid(4);
+        let archived_root = uuid(3);
+        let only_child = uuid(2);
+
+        let catalog = page.categories().expect("catalog");
+        assert!(!catalog.can_reorder(&top_root, ReorderDirection::Up));
+        assert!(catalog.can_reorder(&top_root, ReorderDirection::Down));
+        assert!(catalog.can_reorder(&second_active_root, ReorderDirection::Up));
+        assert!(!catalog.can_reorder(&second_active_root, ReorderDirection::Down));
+
+        assert_eq!(
+            page.reorder_category(&top_root, ReorderDirection::Up),
+            CategoryEffect::None,
+            "moving up at the top of a sibling group is a no-op"
+        );
+        assert_eq!(
+            page.reorder_category(&second_active_root, ReorderDirection::Down),
+            CategoryEffect::None,
+            "moving down at the bottom of a sibling group is a no-op"
+        );
+        assert_eq!(
+            page.reorder_category(&only_child, ReorderDirection::Up),
+            CategoryEffect::None
+        );
+
+        let effect = page.reorder_category(&second_active_root, ReorderDirection::Up);
+        assert!(matches!(
+            effect,
+            CategoryEffect::MutateCategory {
+                mutation: CategoryMutation::Reorder(wire::categories::CategoriesReorderRequest {
+                    parent_uuid: None,
+                    ref uuids,
+                }),
+                ..
+            } if *uuids == vec![second_active_root.clone(), archived_root.clone(), top_root.clone()]
+        ));
+    }
+
+    #[test]
+    fn category_drop_gap_math_preserves_archives_and_rejects_other_parents() {
+        let page = loaded_categories_page();
+        let catalog = page.categories().expect("catalog");
+        assert_eq!(
+            catalog
+                .drop_anchor(&uuid(1), false)
+                .expect("before parent")
+                .uuid,
+            uuid(1)
+        );
+        assert_eq!(
+            catalog
+                .drop_anchor(&uuid(1), true)
+                .expect("after subtree")
+                .uuid,
+            uuid(2)
+        );
+        assert_eq!(
+            catalog
+                .drop_anchor(&uuid(4), true)
+                .expect("after leaf")
+                .uuid,
+            uuid(4)
+        );
+        for (from, target, after) in [(1, 1, false), (1, 1, true), (1, 4, false), (4, 1, true)] {
+            assert!(
+                catalog
+                    .drop_request(&uuid(from), &uuid(target), after)
+                    .is_none()
+            );
+        }
+        for (from, target, after) in [(1, 4, true), (4, 1, false)] {
+            let request = catalog
+                .drop_request(&uuid(from), &uuid(target), after)
+                .expect("move");
+            assert_eq!(request.uuids, vec![uuid(4), uuid(3), uuid(1)]);
+        }
+        for (from, target) in [(3, 1), (1, 3), (2, 1), (1, 2), (99, 1), (1, 99)] {
+            assert!(
+                catalog
+                    .drop_request(&uuid(from), &uuid(target), false)
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn category_drop_moves_across_multiple_siblings_in_one_request() {
+        let page = loaded_categories_page();
+        let mut catalog = page.categories().expect("catalog").clone();
+        let template = catalog.find(&uuid(4)).expect("active root").clone();
+        for id in [5, 6] {
+            let mut item = template.clone();
+            item.uuid = uuid(id);
+            catalog.items.push(item);
+        }
+        for (from, target, after, expected) in [
+            (1, 6, false, vec![4, 3, 5, 1, 6]),
+            (1, 6, true, vec![4, 3, 5, 6, 1]),
+            (6, 4, false, vec![1, 3, 6, 4, 5]),
+            (6, 4, true, vec![1, 3, 4, 6, 5]),
+        ] {
+            let request = catalog
+                .drop_request(&uuid(from), &uuid(target), after)
+                .expect("move");
+            assert_eq!(
+                request.uuids,
+                expected.into_iter().map(uuid).collect::<Vec<_>>()
+            );
+        }
+        catalog.truncated = true;
+        assert!(catalog.drop_request(&uuid(1), &uuid(6), true).is_none());
+        let mut page = loaded_categories_page();
+        assert!(matches!(
+            page.drop_category(&uuid(1), &uuid(4), true),
+            CategoryEffect::MutateCategory {
+                mutation: CategoryMutation::Reorder(_),
+                ..
+            }
+        ));
+        assert_eq!(
+            page.drop_category(&uuid(4), &uuid(1), false),
+            CategoryEffect::None
+        );
+    }
+
+    #[test]
+    fn category_mutation_success_reloads_list_and_errors_preserve_state() {
+        let mut page = loaded_categories_page();
+        page.begin_edit_category(&uuid(4));
+        page.reset_builtin_editor_name();
+        let CategoryEffect::MutateCategory {
+            mutation,
+            generation,
+        } = page.submit_category_editor()
+        else {
+            panic!("resetting builtin name and saving emits update mutation");
+        };
+        assert!(matches!(
+            mutation,
+            CategoryMutation::Update(wire::categories::CategoriesUpdateRequest {
+                entity: wire::categories::CategoryEdit { name: None, .. }
+            })
+        ));
+        assert_eq!(page.category_mutating(), MutationActivity::Busy);
+
+        let reload = page.apply_category_mutation_finished(generation, Ok(()));
+        assert_eq!(page.category_mutating(), MutationActivity::Idle);
+        assert!(page.category_editor().is_none());
+        assert!(
+            matches!(reload, CategoryEffect::LoadCategories { .. }),
+            "successful category mutation must reload the category list"
+        );
+        assert!(matches!(page.categories_state(), LoadState::Loading));
+
+        // Failed mutation surfaces an inline notice without wiping loaded categories.
+        let mut failing_page = loaded_categories_page();
+        let CategoryEffect::MutateCategory { generation, .. } =
+            failing_page.restore_category(&uuid(3))
+        else {
+            panic!("restoring archived category emits mutation");
+        };
+        assert_eq!(
+            failing_page
+                .apply_category_mutation_finished(generation, Err(LoadDataError::InvalidData)),
+            CategoryEffect::None
+        );
+        assert!(failing_page.category_mutation_notice().is_some());
+        assert!(failing_page.categories().is_some());
+    }
+
+    #[test]
+    fn rule_entry_category_resolution_handles_active_archived_and_unknown() {
+        let mut page = loaded_categories_page();
+        assert_eq!(
+            page.resolve_entry_category(&uuid(1)),
+            ResolvedCategory::Active {
+                name: CategoryName::Builtin(BuiltinCategory::Development),
+                color: CategoryColor::Palette(PaletteSlot::numbered(8)),
+            }
+        );
+        assert_eq!(
+            page.resolve_entry_category(&uuid(2)),
+            ResolvedCategory::Active {
+                name: CategoryName::Custom("Backend".to_owned()),
+                color: CategoryColor::Palette(PaletteSlot::numbered(2)),
+            }
+        );
+        assert_eq!(
+            page.resolve_entry_category(&uuid(3)),
+            ResolvedCategory::Missing,
+            "archived categories resolve as missing on rule entries"
+        );
+        assert_eq!(
+            page.resolve_entry_category(&uuid(999)),
+            ResolvedCategory::Missing,
+            "unknown category UUIDs resolve as missing without raw UUID fallback"
+        );
+
+        page.begin_edit_category(&uuid(1));
+        assert!(page.category_editor().is_some());
+        assert_eq!(page.cancel(), CategoryEffect::None);
+        assert!(page.category_editor().is_none());
+    }
+
+    #[test]
+    fn category_not_found_closes_editor_preserves_notice_and_reloads() {
+        let mut page = loaded_categories_page();
+        page.begin_edit_category(&uuid(2));
+        page.set_category_editor_name("Renamed".to_owned());
+        let CategoryEffect::MutateCategory { generation, .. } = page.submit_category_editor()
+        else {
+            panic!("expected category update mutation");
+        };
+
+        let not_found = LoadDataError::from(crate::link::RequestCoreError::Call {
+            source: quartz_pipe::CallCoreError::Protocol {
+                kind: ErrorKind::CategoryNotFound,
+            },
+        });
+        let effect = page.apply_category_mutation_finished(generation, Err(not_found));
+        assert!(matches!(effect, CategoryEffect::LoadCategories { .. }));
+        assert!(page.category_editor().is_none());
+        assert!(matches!(page.categories_state(), LoadState::Loading));
+        assert_eq!(
+            page.category_mutation_notice()
+                .expect("not-found notice")
+                .error
+                .code(),
+            LoadDataErrorCode::Protocol(ErrorKind::CategoryNotFound)
+        );
+    }
+}

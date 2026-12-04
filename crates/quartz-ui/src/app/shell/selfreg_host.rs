@@ -161,7 +161,7 @@ impl AppShell {
         let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
         let mode = cx.theme().mode;
         let text_scale = self.text_scale.current();
-        let categories = self.rules_page().read(cx).state.rules.categories().cloned();
+        let categories = self.categories.read(cx).model().categories().cloned();
         self.selfreg_page().update(cx, |page, cx| {
             let changed = !std::rc::Rc::ptr_eq(&page.tokens, &tokens)
                 || page.mode != mode
