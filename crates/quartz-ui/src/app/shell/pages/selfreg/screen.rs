@@ -26,6 +26,7 @@ pub(in crate::app::shell) struct SelfRegScreen {
 
     #[cfg(feature = "preview")]
     pub(super) preview_scroll: Option<gpui_kit::ScrollHandle>,
+    pub(super) tree: super::policy_tree::PolicyTree,
     pub(super) selfreg: SelfRegPage,
     pub(super) selfreg_view: View,
     pub(super) adjudication: AdjudicationView,
@@ -45,8 +46,7 @@ impl SelfRegScreen {
 
     pub(in crate::app::shell) fn close_policy_state(&mut self) {
         self.selfreg.close_policy_panel();
-        self.selfreg_view.policy_expiry = None;
-        self.selfreg_view.policy_preview = None;
+        self.tree.cancel_preview();
     }
 
     pub(in crate::app::shell) fn select_selfreg_tab(&mut self, tab: Tab) {
@@ -101,7 +101,7 @@ impl SelfRegScreen {
             self.selfreg_view.dirty,
             target,
         );
-        if outcome == LeaveOutcome::BlockAndPrompt && !self.selfreg.busy {
+        if outcome == LeaveOutcome::BlockAndPrompt && !self.selfreg.busy() {
             let page = cx.entity();
             cx.defer(move |cx| {
                 page.update(cx, |page, cx| {
@@ -169,6 +169,7 @@ impl SelfRegScreen {
 
             #[cfg(feature = "preview")]
             preview_scroll: None,
+            tree: Default::default(),
             selfreg: Default::default(),
             selfreg_view: Default::default(),
             adjudication: Default::default(),
@@ -237,7 +238,7 @@ impl SelfRegScreen {
             .map(crate::app::shell::pages::selfreg::view::Write::Policy)
     }
     pub(in crate::app::shell) fn settlement_available(&self) -> bool {
-        match &self.selfreg.policies.panel {
+        match &self.selfreg.policies().panel() {
             Some(crate::app::shell::pages::selfreg::view::PolicyPanel::Settle(object)) => self
                 .selfreg
                 .settlement_policies()
@@ -273,29 +274,30 @@ impl SelfRegScreen {
     pub(in crate::app::shell) fn tree_key(&mut self, key: &str, cx: &gpui_kit::App) -> bool {
         let shell = self.context.read(cx).clone();
 
-        if self.selfreg.busy {
+        if self.selfreg.busy() {
             return false;
         }
-        if key == "escape" && self.selfreg.policies.panel.is_some() {
+        if key == "escape" && self.selfreg.policies().panel().is_some() {
             self.close_policy_state();
             return true;
         }
         if self.selfreg_view.tab != Tab::Policies
             || shell.panel == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
-            || self.selfreg.policies.panel.is_some()
+            || self.selfreg.policies().panel().is_some()
         {
             return false;
         }
         match key {
-            "up" | "down" => self.selfreg.policies.move_selection(key == "up"),
+            "up" | "down" => self.selfreg.policies_mut().move_selection(key == "up"),
             "enter" => {
-                if let Some(object) = self.selfreg.policies.tree_selected.clone() {
+                if let Some(object) = self.selfreg.policies().tree_selected().clone() {
                     if !self.cancel_panel(shell.panel) {
                         return false;
                     }
                     self.close_policy_state();
-                    self.selfreg.policies.panel =
-                        Some(crate::app::shell::pages::selfreg::view::PolicyPanel::Settle(object));
+                    self.selfreg.policies_mut().set_panel(Some(
+                        crate::app::shell::pages::selfreg::view::PolicyPanel::Settle(object),
+                    ));
 
                     true
                 } else {
@@ -320,7 +322,7 @@ impl SelfRegScreen {
         use crate::app::shell::side_panel::SidePanel;
         let current = shell.panel;
         let next = matches!(
-            self.selfreg.policies.panel,
+            self.selfreg.policies().panel(),
             Some(crate::app::shell::pages::selfreg::view::PolicyPanel::Settle(_))
         )
         .then_some(SidePanel::PolicySettle);
@@ -379,8 +381,9 @@ impl SelfRegScreen {
             return false;
         }
         self.close_policy_state();
-        self.selfreg.policies.panel =
-            Some(crate::app::shell::pages::selfreg::view::PolicyPanel::Settle(object));
+        self.selfreg.policies_mut().set_panel(Some(
+            crate::app::shell::pages::selfreg::view::PolicyPanel::Settle(object),
+        ));
         true
     }
     pub(in crate::app::shell) fn close_unavailable_settlement(
@@ -402,14 +405,14 @@ impl SelfRegScreen {
         cx: &mut gpui_kit::Context<Self>,
     ) -> bool {
         if matches!(
-            self.selfreg.policies.panel,
+            self.selfreg.policies().panel(),
             Some(
                 crate::app::shell::pages::selfreg::view::PolicyPanel::GroupCreate
                     | crate::app::shell::pages::selfreg::view::PolicyPanel::Freeze(_)
                     | crate::app::shell::pages::selfreg::view::PolicyPanel::Extinguish(_)
             )
         ) {
-            if !self.selfreg.busy {
+            if !self.selfreg.busy() {
                 self.close_policy_panel(cx);
                 cx.notify();
             }
@@ -474,11 +477,13 @@ impl SelfRegScreen {
                         .track_focus(&self.panel_focus)
                         .into_any_element(),
                     Form::Policy(_) => self
+                        .policy_tree()
                         .render_policy_form_panel(ui, shell.placement, cx)
                         .into_any_element(),
                 })
             }
             Some(SidePanel::PolicySettle) => self
+                .policy_tree()
                 .render_policy_panel(ui, shell.placement, cx)
                 .map(|panel| panel.into_any_element()),
             Some(SidePanel::Adjudication) => Some(
@@ -493,12 +498,9 @@ impl SelfRegScreen {
 impl SelfRegScreen {
     pub(in crate::app::shell) fn pending_count(&self) -> u64 {
         self.selfreg
-            .snapshot
+            .snapshot()
             .as_ref()
             .map_or(0, |snapshot| snapshot.pending_count)
-    }
-    pub(in crate::app::shell) fn catalog_loading(&mut self) {
-        self.selfreg.loading = true;
     }
     pub(in crate::app::shell) fn apply_chains(
         &mut self,
@@ -506,15 +508,11 @@ impl SelfRegScreen {
     ) {
         self.selfreg.apply_chains(chains);
     }
-    pub(in crate::app::shell) fn catalog_failed(&mut self, error: crate::link::LoadDataErrorCode) {
-        self.selfreg.loading = false;
-        self.selfreg.error = Some(error);
-    }
     pub(in crate::app::shell) fn ignores_snapshot(
         &self,
         snapshot: &wire::selfreg::SelfregSnapshot,
     ) -> bool {
-        self.selfreg.snapshot.as_ref().is_some_and(|old| {
+        self.selfreg.snapshot().as_ref().is_some_and(|old| {
             old.instance_id == snapshot.instance_id && old.version > snapshot.version
         })
     }
@@ -527,5 +525,34 @@ impl SelfRegScreen {
     }
     pub(in crate::app::shell) fn version_conflict(&mut self) {
         self.selfreg.version_conflict();
+    }
+}
+
+impl SelfRegScreen {
+    pub(super) fn policy_tree(&self) -> super::policy_tree::PolicyTreeView<'_> {
+        self.tree.view(
+            &self.selfreg,
+            &self.context,
+            &self.selfreg_view,
+            &self.panel_focus,
+        )
+    }
+    pub(super) fn policy_model(&mut self) -> &mut SelfRegPage {
+        &mut self.selfreg
+    }
+    pub(super) fn policy_form_mut(&mut self) -> &mut Option<Form> {
+        &mut self.selfreg_view.form
+    }
+    pub(super) fn mark_policy_form_dirty(&mut self) {
+        self.selfreg_view.dirty = true;
+    }
+    pub(super) fn set_selfreg_menu(&mut self, menu: Option<wire::selfreg::ProtocolObjectId>) {
+        self.selfreg_view.menu = menu;
+    }
+    pub(super) fn policy_panel(
+        &self,
+        cx: &gpui_kit::App,
+    ) -> Option<crate::app::shell::side_panel::SidePanel> {
+        self.context.read(cx).panel
     }
 }

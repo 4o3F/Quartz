@@ -61,29 +61,43 @@ pub(crate) enum Effect {
 
 #[derive(Debug, Default)]
 pub(crate) struct SelfRegPage {
-    pub policies: PoliciesPage,
-    pub busy: bool,
-    pub page_loading: bool,
-    pub page_error: Option<LoadDataError>,
-    pub validation: Option<Msg>,
-    pub goal_values: BTreeMap<wire::selfreg::ProtocolObjectId, String>,
-    pub count_values: BTreeMap<wire::selfreg::ProtocolObjectId, String>,
-    pub display_at: i64,
-    pub loaded_version: Option<wire::selfreg::SelfregVersion>,
-    pub instance: Option<wire::InstanceId>,
-    pub generation: u64,
-    pub reload_pending: bool,
-    pub abandon: Option<AbandonConfirmation>,
-
-    pub snapshot: Option<wire::selfreg::SelfregSnapshot>,
-    pub chains: Vec<wire::selfreg::FocusObjectState>,
-    pub pending_notice: Option<PendingNotice>,
-    pub history: Option<wire::selfreg::SelfregHistoryResponse>,
-    pub review: Option<wire::selfreg::PolicyReviewResponse>,
-    pub loading: bool,
-    pub error: Option<crate::link::LoadDataErrorCode>,
-    pub conflicted: bool,
+    load: PageLoadState,
+    pub(super) policies: PoliciesPage,
+    pub(super) session: PageSession,
+    pub(super) draft: FocusDraft,
+    pub(super) data: FocusData,
 }
+#[derive(Debug, Default)]
+pub(super) struct PageSession {
+    pub(super) busy: bool,
+    pub(super) display_at: i64,
+    pub(super) instance: Option<wire::InstanceId>,
+    pub(super) conflicted: bool,
+}
+#[derive(Debug, Default)]
+pub(super) struct FocusDraft {
+    pub(super) validation: Option<Msg>,
+    pub(super) goals: BTreeMap<wire::selfreg::ProtocolObjectId, String>,
+    pub(super) counts: BTreeMap<wire::selfreg::ProtocolObjectId, String>,
+    pub(super) abandon: Option<AbandonConfirmation>,
+}
+#[derive(Debug, Default)]
+pub(super) struct FocusData {
+    pub(super) snapshot: Option<wire::selfreg::SelfregSnapshot>,
+    pub(super) chains: Vec<wire::selfreg::FocusObjectState>,
+    pub(super) pending_notice: Option<PendingNotice>,
+    pub(super) history: Option<wire::selfreg::SelfregHistoryResponse>,
+    pub(super) review: Option<wire::selfreg::PolicyReviewResponse>,
+}
+#[derive(Debug, Default)]
+struct PageLoadState {
+    loading: bool,
+    error: Option<LoadDataError>,
+    version: Option<wire::selfreg::SelfregVersion>,
+    generation: u64,
+    reload_pending: bool,
+}
+
 /// Latest pending focus judgment and the number of outstanding judgments.
 #[derive(Clone)]
 pub(crate) struct PendingNotice {
@@ -102,7 +116,8 @@ impl std::fmt::Debug for PendingNotice {
 }
 impl SelfRegPage {
     pub(crate) fn refresh_pending_notice(&mut self) {
-        self.pending_notice = self
+        self.data.pending_notice = self
+            .data
             .chains
             .iter()
             .flat_map(|state| state.pending.iter().map(move |pending| (state, pending)))
@@ -116,51 +131,54 @@ impl SelfRegPage {
                     }
                     _ => String::new(),
                 },
-                count: self.chains.iter().map(|state| state.pending.len()).sum(),
+                count: self
+                    .data
+                    .chains
+                    .iter()
+                    .map(|state| state.pending.len())
+                    .sum(),
             });
     }
 }
 impl SelfRegPage {
     pub fn apply_snapshot(&mut self, snapshot: wire::selfreg::SelfregSnapshot) {
-        if self.snapshot.as_ref().is_some_and(|old| {
+        if self.data.snapshot.as_ref().is_some_and(|old| {
             old.instance_id == snapshot.instance_id && old.version > snapshot.version
         }) {
             return;
         }
         if !snapshot.enabled
             || self
+                .data
                 .snapshot
                 .as_ref()
                 .is_some_and(|old| old.instance_id != snapshot.instance_id)
         {
-            self.conflicted = false;
-            self.chains.clear();
-            self.pending_notice = None;
-            self.history = None;
-            self.review = None;
+            self.session.conflicted = false;
+            self.data.chains.clear();
+            self.data.pending_notice = None;
+            self.data.history = None;
+            self.data.review = None;
         }
-        self.snapshot = Some(snapshot);
-        self.loading = false;
+        self.data.snapshot = Some(snapshot);
     }
     pub fn apply_chains(&mut self, response: wire::selfreg::FocusChainsResponse) {
         if self
+            .data
             .snapshot
             .as_ref()
             .is_some_and(|s| s.version > response.version)
         {
             return;
         }
-        if let Some(snapshot) = &mut self.snapshot {
+        if let Some(snapshot) = &mut self.data.snapshot {
             snapshot.version = response.version;
         }
-        self.chains = response.chains;
+        self.data.chains = response.chains;
         self.refresh_pending_notice();
-        self.loading = false;
-        self.error = None;
     }
     pub fn version_conflict(&mut self) {
-        self.conflicted = true;
-        self.loading = true;
+        self.session.conflicted = true;
     }
 }
 
@@ -174,12 +192,13 @@ impl SelfRegPage {
         if !self.write_ready() {
             return None;
         }
-        let expected_version = self.snapshot.as_ref()?.version;
+        let expected_version = self.data.snapshot.as_ref()?.version;
         let state = self
+            .data
             .chains
             .iter()
             .find(|s| object_id(s) == object && !s.archived)?;
-        if !focus_available(state, action, self.display_at) {
+        if !focus_available(state, action, self.session.display_at) {
             return None;
         }
         match action {
@@ -201,7 +220,8 @@ impl SelfRegPage {
                     expected_version,
                     object: object.clone(),
                     goal: self
-                        .goal_values
+                        .draft
+                        .goals
                         .get(object)
                         .filter(|s| !s.trim().is_empty())
                         .cloned(),
@@ -218,7 +238,8 @@ impl SelfRegPage {
                     return None;
                 }
                 let count = match self
-                    .count_values
+                    .draft
+                    .counts
                     .get(object)
                     .filter(|s| !s.trim().is_empty())
                 {
@@ -290,12 +311,12 @@ impl SelfRegPage {
         new_chain_id: Option<wire::selfreg::ProtocolObjectId>,
     ) -> Option<ChainForm> {
         let form = if let Some(id) = object {
-            let state = self.chains.iter().find(|s| object_id(s) == id)?;
+            let state = self.data.chains.iter().find(|s| object_id(s) == id)?;
             let wire::selfreg::FocusDefinitionView::Chain { definition } = &state.definition else {
                 return None;
             };
             let definition = conversions::chain(definition);
-            let reservation = self.chains.iter().find_map(|s| match &s.definition {
+            let reservation = self.data.chains.iter().find_map(|s| match &s.definition {
                 wire::selfreg::FocusDefinitionView::Reservation { definition }
                     if definition.target_chain == *id && !s.archived =>
                 {
@@ -404,61 +425,63 @@ pub(crate) fn activity(
 
 impl SelfRegPage {
     pub(crate) fn write_ready(&self) -> bool {
-        !self.busy
-            && !self.page_loading
+        !self.session.busy
+            && !self.load.loading
             && self
+                .data
                 .snapshot
                 .as_ref()
-                .is_some_and(|snapshot| self.loaded_version == Some(snapshot.version))
+                .is_some_and(|snapshot| self.load.version == Some(snapshot.version))
     }
 
     pub(crate) fn sync_instance(&mut self) -> bool {
-        let Some(snapshot) = &self.snapshot else {
+        let Some(snapshot) = &self.data.snapshot else {
             return false;
         };
-        let Some(previous) = &self.instance else {
-            self.instance = Some(snapshot.instance_id.clone());
+        let Some(previous) = &self.session.instance else {
+            self.session.instance = Some(snapshot.instance_id.clone());
             return false;
         };
         if previous == &snapshot.instance_id {
             return false;
         }
-        self.instance = Some(snapshot.instance_id.clone());
-        self.loaded_version = None;
-        self.page_loading = false;
-        self.busy = false;
-        self.reload_pending = false;
-        self.generation = self.generation.wrapping_add(1);
-        self.abandon = None;
+        self.session.instance = Some(snapshot.instance_id.clone());
+        self.load.version = None;
+        self.load.loading = false;
+        self.session.busy = false;
+        self.load.reload_pending = false;
+        self.load.generation = self.load.generation.wrapping_add(1);
+        self.draft.abandon = None;
         self.policies.reset_data();
-        self.conflicted = false;
+        self.session.conflicted = false;
         true
     }
 
     /// Clear page interaction state when self-regulation is disabled.
     pub(crate) fn disable(&mut self) {
         self.policies = PoliciesPage::default();
-        self.busy = false;
-        self.page_loading = false;
-        self.page_error = None;
-        self.validation = None;
-        self.goal_values.clear();
-        self.count_values.clear();
-        self.display_at = 0;
-        self.loaded_version = None;
+        self.session.busy = false;
+        self.load.loading = false;
+        self.load.error = None;
+        self.draft.validation = None;
+        self.draft.goals.clear();
+        self.draft.counts.clear();
+        self.session.display_at = 0;
+        self.load.version = None;
         // Invalidate requests that can complete after self-regulation is enabled again.
-        self.generation = self.generation.wrapping_add(1);
-        self.reload_pending = false;
-        self.abandon = None;
-        self.conflicted = false;
+        self.load.generation = self.load.generation.wrapping_add(1);
+        self.load.reload_pending = false;
+        self.draft.abandon = None;
+        self.session.conflicted = false;
     }
 
     pub(crate) fn refresh_snapshot(&mut self, at: i64) -> Effect {
-        self.display_at = at;
+        self.session.display_at = at;
         if self
+            .data
             .snapshot
             .as_ref()
-            .is_some_and(|snapshot| Some(snapshot.version) != self.loaded_version)
+            .is_some_and(|snapshot| Some(snapshot.version) != self.load.version)
         {
             Effect::ReloadPage
         } else {
@@ -467,11 +490,11 @@ impl SelfRegPage {
     }
 
     pub(crate) fn open_page(&mut self, connection: PageConnection) -> Effect {
-        if self.page_loading {
-            self.reload_pending = true;
+        if self.load.loading {
+            self.load.reload_pending = true;
             return Effect::None;
         }
-        let Some(snapshot) = &self.snapshot else {
+        let Some(snapshot) = &self.data.snapshot else {
             return Effect::None;
         };
         if connection == PageConnection::Unavailable {
@@ -479,26 +502,27 @@ impl SelfRegPage {
         }
         let day = self
             .policies
-            .review_day
+            .review_day()
             .as_ref()
             .unwrap_or(&snapshot.logical_day)
             .clone();
         let policy_after = self
             .policies
-            .history
+            .history()
             .as_ref()
             .and_then(|h| h.events.last())
             .map(|event| event.id);
         let after = self
+            .data
             .history
             .as_ref()
             .and_then(|h| h.events.last())
             .map(|e| e.id);
-        self.generation = self.generation.wrapping_add(1);
-        self.page_loading = true;
-        self.page_error = None;
+        self.load.generation = self.load.generation.wrapping_add(1);
+        self.load.loading = true;
+        self.load.error = None;
         Effect::LoadPage(PageLoad {
-            generation: self.generation,
+            generation: self.load.generation,
             day,
             after,
             policy_after,
@@ -511,14 +535,14 @@ impl SelfRegPage {
         result: Result<wire::selfreg::SelfregPageResponse, LoadDataError>,
         at: i64,
     ) -> Option<Effect> {
-        if self.generation != load.generation {
+        if self.load.generation != load.generation {
             return None;
         }
-        self.page_loading = false;
+        self.load.loading = false;
         Some(match result {
             Ok(data) => self.apply_page(data, load.after, load.policy_after, at),
             Err(error) => {
-                self.page_error = Some(error);
+                self.load.error = Some(error);
                 Effect::None
             }
         })
@@ -532,23 +556,24 @@ impl SelfRegPage {
         at: i64,
     ) -> Effect {
         if self
+            .data
             .snapshot
             .as_ref()
             .is_some_and(|s| s.version > data.version)
         {
-            self.reload_pending = true;
+            self.load.reload_pending = true;
             return Effect::None;
         }
-        self.loaded_version = Some(data.version);
+        self.load.version = Some(data.version);
         self.apply_chains(data.chains);
         if after.is_some()
-            && let Some(history) = &mut self.history
+            && let Some(history) = &mut self.data.history
         {
             history.events.extend(data.history.events);
             history.version = data.history.version;
             history.history_complete &= data.history.history_complete;
         } else {
-            self.history = Some(data.history);
+            self.data.history = Some(data.history);
         }
         self.policies.apply_page(
             data.tree,
@@ -557,13 +582,13 @@ impl SelfRegPage {
             policy_after,
             data.review.logical_day.clone(),
         );
-        self.review = Some(data.review);
-        self.display_at = at;
+        self.data.review = Some(data.review);
+        self.session.display_at = at;
         Effect::RefreshReviewTarget
     }
 
     pub(crate) fn finish_page_load(&mut self) -> Effect {
-        if std::mem::take(&mut self.reload_pending) {
+        if std::mem::take(&mut self.load.reload_pending) {
             Effect::ReloadPage
         } else {
             Effect::None
@@ -582,14 +607,15 @@ impl SelfRegPage {
 
     pub(crate) fn abandon_ready(&self) -> bool {
         self.write_ready()
-            && self.abandon.as_ref().is_some_and(|confirmation| {
-                self.snapshot
+            && self.draft.abandon.as_ref().is_some_and(|confirmation| {
+                self.data
+                    .snapshot
                     .as_ref()
                     .is_some_and(|snapshot| snapshot.version == confirmation.version)
-                    && self.chains.iter().any(|state| {
+                    && self.data.chains.iter().any(|state| {
                         object_id(state) == &confirmation.object
                             && state.generation == confirmation.generation
-                            && focus_available(state, FocusAction::Abandon, self.display_at)
+                            && focus_available(state, FocusAction::Abandon, self.session.display_at)
                     })
             })
     }
@@ -601,7 +627,7 @@ impl SelfRegPage {
         if !self.abandon_ready() {
             return Effect::None;
         }
-        let Some(confirmation) = &self.abandon else {
+        let Some(confirmation) = &self.draft.abandon else {
             return Effect::None;
         };
         let Some(FocusWrite::Abandon(mut request)) =
@@ -610,7 +636,7 @@ impl SelfRegPage {
             return Effect::None;
         };
         request.tray_confirmation = true;
-        self.abandon = None;
+        self.draft.abandon = None;
         Effect::SendWrite(FocusWrite::Abandon(request))
     }
 
@@ -619,13 +645,13 @@ impl SelfRegPage {
         form: &ChainForm,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Effect {
-        let Some(version) = self.snapshot.as_ref().map(|s| s.version) else {
+        let Some(version) = self.data.snapshot.as_ref().map(|s| s.version) else {
             return Effect::None;
         };
         match form.save_request(request_uuid, version) {
             Ok(request) => Effect::SendWrite(FocusWrite::Save(Box::new(request))),
             Err(message) => {
-                self.validation = Some(message);
+                self.draft.validation = Some(message);
                 Effect::None
             }
         }
@@ -635,18 +661,18 @@ impl SelfRegPage {
         if !self.write_ready() {
             return false;
         }
-        self.busy = true;
-        self.conflicted = false;
-        self.page_error = None;
-        self.validation = None;
+        self.session.busy = true;
+        self.session.conflicted = false;
+        self.load.error = None;
+        self.draft.validation = None;
         true
     }
 
     pub(crate) fn accept_write_completion(&mut self, instance: &Option<wire::InstanceId>) -> bool {
-        if &self.instance != instance {
+        if &self.session.instance != instance {
             return false;
         }
-        self.busy = false;
+        self.session.busy = false;
         true
     }
 
@@ -656,13 +682,13 @@ impl SelfRegPage {
     ) -> Effect {
         match result {
             Ok(receipt) => {
-                if let Some(snapshot) = &mut self.snapshot {
+                if let Some(snapshot) = &mut self.data.snapshot {
                     snapshot.version = snapshot.version.max(receipt.state_version);
                 }
                 Effect::ReloadPage
             }
             Err(error) => {
-                self.page_error = Some(error);
+                self.load.error = Some(error);
                 Effect::None
             }
         }
@@ -681,3 +707,144 @@ pub(crate) fn append_history_page(
 
 #[cfg(test)]
 mod tests;
+
+impl SelfRegPage {
+    pub(crate) fn page_loading(&self) -> bool {
+        self.load.loading
+    }
+    pub(crate) fn page_error(&self) -> Option<&LoadDataError> {
+        self.load.error.as_ref()
+    }
+    pub(crate) fn set_page_error(&mut self, error: Option<LoadDataError>) {
+        self.load.error = error;
+    }
+    pub(crate) fn loaded_version(&self) -> Option<wire::selfreg::SelfregVersion> {
+        self.load.version
+    }
+}
+
+#[cfg(any(test, feature = "preview"))]
+impl SelfRegPage {
+    pub(crate) fn set_loaded_version(&mut self, version: Option<wire::selfreg::SelfregVersion>) {
+        self.load.version = version;
+    }
+}
+
+#[cfg(feature = "preview")]
+impl SelfRegPage {
+    pub(crate) fn set_page_loading(&mut self, loading: bool) {
+        self.load.loading = loading;
+    }
+}
+
+impl SelfRegPage {
+    pub(crate) fn policies(&self) -> &PoliciesPage {
+        &self.policies
+    }
+    pub(crate) fn policies_mut(&mut self) -> &mut PoliciesPage {
+        &mut self.policies
+    }
+    pub(crate) fn busy(&self) -> bool {
+        self.session.busy
+    }
+    #[cfg(test)]
+    pub(crate) fn set_busy(&mut self, value: bool) {
+        self.session.busy = value;
+    }
+    pub(crate) fn display_at(&self) -> i64 {
+        self.session.display_at
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn set_display_at(&mut self, value: i64) {
+        self.session.display_at = value;
+    }
+    pub(crate) fn instance(&self) -> &Option<wire::InstanceId> {
+        &self.session.instance
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn set_instance(&mut self, value: Option<wire::InstanceId>) {
+        self.session.instance = value;
+    }
+    pub(crate) fn conflicted(&self) -> bool {
+        self.session.conflicted
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn set_conflicted(&mut self, value: bool) {
+        self.session.conflicted = value;
+    }
+    pub(crate) fn validation(&self) -> Option<Msg> {
+        self.draft.validation
+    }
+    pub(crate) fn set_validation(&mut self, value: Option<Msg>) {
+        self.draft.validation = value;
+    }
+    pub(crate) fn abandon(&self) -> &Option<AbandonConfirmation> {
+        &self.draft.abandon
+    }
+    pub(crate) fn set_abandon(&mut self, value: Option<AbandonConfirmation>) {
+        self.draft.abandon = value;
+    }
+    pub(crate) fn snapshot(&self) -> &Option<wire::selfreg::SelfregSnapshot> {
+        &self.data.snapshot
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn set_snapshot(&mut self, value: Option<wire::selfreg::SelfregSnapshot>) {
+        self.data.snapshot = value;
+    }
+    pub(crate) fn chains(&self) -> &[wire::selfreg::FocusObjectState] {
+        &self.data.chains
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn set_chains(&mut self, value: Vec<wire::selfreg::FocusObjectState>) {
+        self.data.chains = value;
+    }
+    pub(crate) fn pending_notice(&self) -> &Option<PendingNotice> {
+        &self.data.pending_notice
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn set_pending_notice(&mut self, value: Option<PendingNotice>) {
+        self.data.pending_notice = value;
+    }
+    pub(crate) fn history(&self) -> &Option<wire::selfreg::SelfregHistoryResponse> {
+        &self.data.history
+    }
+    pub(crate) fn review(&self) -> &Option<wire::selfreg::PolicyReviewResponse> {
+        &self.data.review
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn set_review(&mut self, value: Option<wire::selfreg::PolicyReviewResponse>) {
+        self.data.review = value;
+    }
+    pub(crate) fn set_goal_value(
+        &mut self,
+        object: wire::selfreg::ProtocolObjectId,
+        value: String,
+    ) {
+        self.draft.goals.insert(object, value);
+    }
+    pub(crate) fn set_count_value(
+        &mut self,
+        object: wire::selfreg::ProtocolObjectId,
+        value: String,
+    ) {
+        self.draft.counts.insert(object, value);
+    }
+    #[cfg(feature = "preview")]
+    pub(crate) fn snapshot_mut(&mut self) -> &mut Option<wire::selfreg::SelfregSnapshot> {
+        &mut self.data.snapshot
+    }
+}
+
+#[cfg(feature = "preview")]
+impl SelfRegPage {
+    pub(crate) fn chains_mut(&mut self) -> &mut [wire::selfreg::FocusObjectState] {
+        &mut self.data.chains
+    }
+}
+
+#[cfg(feature = "preview")]
+impl SelfRegPage {
+    pub(crate) fn review_mut(&mut self) -> &mut Option<wire::selfreg::PolicyReviewResponse> {
+        &mut self.data.review
+    }
+}

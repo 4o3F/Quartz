@@ -13,20 +13,20 @@ use gpui_kit::{
     point, prelude::FluentBuilder as _, px,
 };
 
-impl SelfRegScreen {
-    pub(in crate::app::shell) fn render_policy_page(
+impl PolicyTreeView<'_> {
+    pub(in crate::app::shell::pages::selfreg) fn render_policy_page(
         &self,
         ui: &Widgets<'_>,
         head: AnyElement,
-        cx: &Context<Self>,
+        cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
         let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
         let mut has_banners = false;
-        if self.selfreg.page_error.is_some() || self.selfreg.conflicted {
+        if self.selfreg.page_error().is_some() || self.selfreg.conflicted() {
             has_banners = true;
-            let title = shell.formatter.text(if self.selfreg.conflicted {
+            let title = shell.formatter.text(if self.selfreg.conflicted() {
                 Msg::FocusStateChanged
             } else {
                 Msg::FocusLoadFailure
@@ -34,7 +34,7 @@ impl SelfRegScreen {
             banners = banners.child(
                 ui.info_bar(
                     InfoBarOptions {
-                        style: if self.selfreg.conflicted {
+                        style: if self.selfreg.conflicted() {
                             InfoBarStyle::Caution
                         } else {
                             InfoBarStyle::Critical
@@ -53,14 +53,14 @@ impl SelfRegScreen {
                 ),
             );
         }
-        if !self.selfreg.policies.rows.is_empty() {
+        if !self.selfreg.policies().rows().is_empty() {
             has_banners = true;
             banners = banners.child(self.render_policy_banner(ui, cx));
         }
         let mut page = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
         if !self.selfreg_visible(cx) {
             page = page.child(shell.formatter.text(Msg::SelfregPageDisabled));
-        } else if self.selfreg.page_loading && self.selfreg.loaded_version.is_none() {
+        } else if self.selfreg.page_loading() && self.selfreg.loaded_version().is_none() {
             page = page.child(
                 ui.card()
                     .p(ui.metrics.rhythm.card_padding)
@@ -80,10 +80,10 @@ impl SelfRegScreen {
             .child(page)
             .into_any_element()
     }
-    pub(in crate::app::shell) fn render_policy_head_action(
+    pub(in crate::app::shell::pages::selfreg) fn render_policy_head_action(
         &self,
         ui: &Widgets<'_>,
-        cx: &Context<Self>,
+        cx: &Context<SelfRegScreen>,
     ) -> Div {
         let shell = self.context.read(cx).clone();
 
@@ -100,32 +100,28 @@ impl SelfRegScreen {
             .on_click(cx.listener(|this, _, _, cx| this.open_policy_settlement(cx))),
         )
     }
-    pub(in crate::app::shell) fn render_policy_banner(
-        &self,
-        ui: &Widgets<'_>,
-        cx: &gpui_kit::App,
-    ) -> Div {
+    pub(super) fn render_policy_banner(&self, ui: &Widgets<'_>, cx: &gpui_kit::App) -> Div {
         let shell = self.context.read(cx).clone();
 
-        let lit = self.selfreg.policies.lit_today;
-        let live_lit = self.selfreg.snapshot.as_ref().and_then(|snapshot| {
+        let lit = self.selfreg.policies().lit_today();
+        let live_lit = self.selfreg.snapshot().as_ref().and_then(|snapshot| {
             self.selfreg
-                .policies
-                .rows
+                .policies()
+                .rows()
                 .iter()
                 .map(|row| &row.policy)
-                .chain(self.selfreg.policies.library.iter())
+                .chain(self.selfreg.policies().library().iter())
                 .find(|policy| {
                     self.selfreg
-                        .policies
+                        .policies()
                         .latest_activation(&policy.definition.id)
                         .is_some_and(|event| event.logical_day.date == snapshot.logical_day.date)
                 })
         });
         let name = if lit {
             self.selfreg
-                .policies
-                .rows
+                .policies()
+                .rows()
                 .iter()
                 .find(|row| self.policy_lit_today(&row.policy))
                 .map(|row| row.policy.definition.name.as_str())
@@ -170,15 +166,11 @@ impl SelfRegScreen {
         ))
     }
 
-    pub(in crate::app::shell) fn render_policy_tree(
-        &self,
-        ui: &Widgets<'_>,
-        cx: &Context<Self>,
-    ) -> Div {
+    pub(super) fn render_policy_tree(&self, ui: &Widgets<'_>, cx: &Context<SelfRegScreen>) -> Div {
         let shell = self.context.read(cx).clone();
 
         let library = self.render_policy_library(ui, cx);
-        if self.selfreg.policies.rows.is_empty() {
+        if self.selfreg.policies().rows().is_empty() {
             let empty = ui.card().p(ui.metrics.rhythm.card_padding).child(ui.empty(
                 EmptyOptions {
                     title: &shell.formatter.text(Msg::PolicyEmptyTitle),
@@ -239,10 +231,10 @@ impl SelfRegScreen {
             ],
         )
     }
-    fn render_lit_policies(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
+    fn render_lit_policies(&self, ui: &Widgets<'_>, cx: &Context<SelfRegScreen>) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
-        let count = self.selfreg.policies.rows.len().to_string();
+        let count = self.selfreg.policies().rows().len().to_string();
         let description = if let Some(parent) = self.selfreg.policy_parent() {
             shell.formatter.text_with(
                 Msg::PolicyTreeSummary,
@@ -261,7 +253,7 @@ impl SelfRegScreen {
             .flex_col()
             .px(ui.metrics.space.s)
             .pb(ui.metrics.space.s);
-        for (index, row) in self.selfreg.policies.rows.iter().enumerate() {
+        for (index, row) in self.selfreg.policies().rows().iter().enumerate() {
             list = list.child(self.render_policy_node(ui, index, row, cx));
             if row.policy.group.is_some() {
                 list = list.child(self.render_group_tree_members(ui, row, cx));
@@ -285,18 +277,18 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         index: usize,
         row: &wire::selfreg::PolicyTreeRow,
-        cx: &Context<Self>,
+        cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
         let policy = &row.policy;
-        let selected = self.selfreg.policies.tree_selected.as_ref().or(self
+        let selected = self.selfreg.policies().tree_selected().as_ref().or(self
             .selfreg
-            .policies
-            .parent
+            .policies()
+            .parent()
             .as_ref())
             == Some(&policy.definition.id);
-        let parent = self.selfreg.policies.parent.as_ref() == Some(&policy.definition.id);
+        let parent = self.selfreg.policies().parent().as_ref() == Some(&policy.definition.id);
         let mut title = div()
             .flex()
             .items_center()
@@ -320,11 +312,11 @@ impl SelfRegScreen {
         }
         let lit_today = self
             .selfreg
-            .policies
+            .policies()
             .latest_activation(&policy.definition.id)
-            .zip(self.selfreg.snapshot.as_ref())
+            .zip(self.selfreg.snapshot().as_ref())
             .is_some_and(|(event, snapshot)| event.logical_day.date == snapshot.logical_day.date);
-        if self.selfreg.policies.lit_today && (lit_today || self.policy_lit_today(policy)) {
+        if self.selfreg.policies().lit_today() && (lit_today || self.policy_lit_today(policy)) {
             title =
                 title.child(ui.chip(ChipTone::Accent, shell.formatter.text(Msg::PolicyTodayLit)));
         }
@@ -380,20 +372,22 @@ impl SelfRegScreen {
             .child(self.render_policy_node_chevron(ui, row, cx))
             .child(text.into_any_element())
             .children(
-                (self.selfreg_view.menu.as_ref() == Some(&policy.definition.id))
+                (self.menu.as_ref() == Some(&policy.definition.id))
                     .then(|| self.render_policy_node_menu(ui, &policy.definition.id, cx)),
             )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, _, cx| {
-                    this.selfreg_view.menu = Some(menu_id.clone());
+                    this.set_selfreg_menu(Some(menu_id.clone()));
                     cx.notify();
                     cx.stop_propagation();
                 }),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.selfreg.policies.tree_selected = Some(id.clone());
-                this.selfreg_view.menu = None;
+                this.policy_model()
+                    .policies_mut()
+                    .set_tree_selected(Some(id.clone()));
+                this.set_selfreg_menu(None);
                 cx.notify();
             }))
             .into_any_element()
@@ -402,7 +396,7 @@ impl SelfRegScreen {
         &self,
         ui: &Widgets<'_>,
         object: &wire::selfreg::ProtocolObjectId,
-        cx: &Context<Self>,
+        cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
         let edit = object.clone();
         let parent = object.clone();
@@ -422,23 +416,25 @@ impl SelfRegScreen {
             .child(
                 self.selfreg_button(ui, "policy-menu-edit", Msg::SelfregEdit, cx)
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.selfreg_view.menu = None;
+                        this.set_selfreg_menu(None);
                         this.edit_policy(Some(&edit), window, cx);
                     })),
             )
             .child(
                 self.selfreg_button(ui, "policy-menu-parent", Msg::SelfregParent, cx)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selfreg.policies.parent = Some(parent.clone());
-                        this.selfreg_view.menu = None;
+                        this.policy_model()
+                            .policies_mut()
+                            .set_parent(Some(parent.clone()));
+                        this.set_selfreg_menu(None);
                         cx.notify();
                     })),
             )
             .child(
                 self.selfreg_button(ui, "policy-menu-root", Msg::PolicyRoot, cx)
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.selfreg.policies.parent = None;
-                        this.selfreg_view.menu = None;
+                        this.policy_model().policies_mut().set_parent(None);
+                        this.set_selfreg_menu(None);
                         cx.notify();
                     })),
             )
@@ -452,7 +448,7 @@ impl SelfRegScreen {
     ) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
-        if let Some(day) = &self.selfreg.policies.review_day {
+        if let Some(day) = &self.selfreg.policies().review_day() {
             if policy.frozen_on(&day.date.to_string()) {
                 return ui
                     .chip(
@@ -461,11 +457,11 @@ impl SelfRegScreen {
                     )
                     .into_any_element();
             }
-            if self.selfreg.review.as_ref().is_some_and(|r| {
+            if self.selfreg.review().as_ref().is_some_and(|r| {
                 r.policies
                     .iter()
                     .any(|p| p.policy.definition.id == policy.definition.id && p.strength_reset)
-            }) || self.selfreg.policies.history.as_ref().is_some_and(|h| {
+            }) || self.selfreg.policies().history().as_ref().is_some_and(|h| {
                 h.events.iter().any(|e| {
                     e.object == policy.definition.id
                         && e.payload.kind() == wire::selfreg::SelfregEventKind::PolicyStrengthReset
@@ -482,7 +478,7 @@ impl SelfRegScreen {
         }
         let review_result = self
             .selfreg
-            .review
+            .review()
             .as_ref()
             .and_then(|r| {
                 r.policies
@@ -490,24 +486,24 @@ impl SelfRegScreen {
                     .find(|p| p.policy.definition.id == policy.definition.id)
             })
             .map(|p| p.result);
-        let result = if self.selfreg.policies.history.is_some() {
-            self.selfreg.snapshot.as_ref().and_then(|snapshot| {
+        let result = if self.selfreg.policies().history().is_some() {
+            self.selfreg.snapshot().as_ref().and_then(|snapshot| {
                 self.selfreg
-                    .policies
+                    .policies()
                     .result_on(&policy.definition.id, snapshot.logical_day.date)
             })
         } else {
             review_result
         };
         let result = self
-            .selfreg_view
+            .state
             .policy_cards
             .get(&policy.definition.id)
             .map_or(result, |card| card.today_result);
         let suggestion = self
             .selfreg
-            .policies
-            .suggestions
+            .policies()
+            .suggestions()
             .iter()
             .find(|s| s.policy == policy.definition.id);
         let (tone, label, icon) = if suggestion
@@ -557,7 +553,7 @@ impl SelfRegScreen {
                 .into_any_element()
         }
     }
-    fn render_policy_library(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
+    fn render_policy_library(&self, ui: &Widgets<'_>, cx: &Context<SelfRegScreen>) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
         let new = ui
@@ -575,9 +571,9 @@ impl SelfRegScreen {
             .flex_col()
             .px(ui.metrics.space.s)
             .pb(ui.metrics.space.s);
-        for (index, policy) in self.selfreg.policies.library_policies().enumerate() {
+        for (index, policy) in self.selfreg.policies().library_policies().enumerate() {
             let content = ButtonContent::Label(String::new());
-            let enabled = self.selfreg.policies.can_light() && self.selfreg_write_ready(cx);
+            let enabled = self.selfreg.policies().can_light() && self.selfreg_write_ready(cx);
             let join = if enabled {
                 ui.accent_button(("policy-join", index), Density::Compact, content)
             } else {
@@ -631,7 +627,7 @@ impl SelfRegScreen {
                 .child(join);
             list = list.child(row.into_any_element());
         }
-        if self.selfreg.policies.lit_today {
+        if self.selfreg.policies().lit_today() {
             list = list.child(
                 div()
                     .ramp(ui, Ramp::Caption)
@@ -675,16 +671,18 @@ impl SelfRegScreen {
         )
         .into_any_element()
     }
-    fn render_policy_detail(&self, ui: &Widgets<'_>, cx: &Context<Self>) -> AnyElement {
+    fn render_policy_detail(&self, ui: &Widgets<'_>, cx: &Context<SelfRegScreen>) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
         let Some(policy) = self
             .selfreg
-            .policies
-            .rows
+            .policies()
+            .rows()
             .iter()
-            .find(|r| Some(&r.policy.definition.id) == self.selfreg.policies.tree_selected.as_ref())
-            .or_else(|| self.selfreg.policies.rows.first())
+            .find(|r| {
+                Some(&r.policy.definition.id) == self.selfreg.policies().tree_selected().as_ref()
+            })
+            .or_else(|| self.selfreg.policies().rows().first())
             .map(|r| &r.policy)
         else {
             return div().into_any_element();
@@ -692,7 +690,7 @@ impl SelfRegScreen {
         if policy.group.is_some() {
             return self.render_policy_group_detail(ui, policy, cx);
         }
-        let parent = self.selfreg.policies.parent.as_ref() == Some(&policy.definition.id);
+        let parent = self.selfreg.policies().parent().as_ref() == Some(&policy.definition.id);
         let mut chips = div()
             .flex()
             .flex_wrap()
@@ -745,7 +743,9 @@ impl SelfRegScreen {
                 Msg::SelfregParent
             }))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.selfreg.policies.parent = Some(parent_id.clone());
+                this.policy_model()
+                    .policies_mut()
+                    .set_parent(Some(parent_id.clone()));
                 cx.notify();
             }));
         let extinguish_id = policy.definition.id.clone();
@@ -843,17 +843,14 @@ impl SelfRegScreen {
                     .child(policy.definition.description.clone()),
             )
             .child(stats);
-        if self.selfreg.policies.history.is_some()
-            || self
-                .selfreg_view
-                .policy_cards
-                .contains_key(&policy.definition.id)
+        if self.selfreg.policies().history().is_some()
+            || self.state.policy_cards.contains_key(&policy.definition.id)
         {
             card = card.child(self.render_policy_history(ui, policy, cx));
         }
         card.into_any_element()
     }
-    pub(in crate::app::shell) fn render_policy_stats(
+    pub(super) fn render_policy_stats(
         &self,
         ui: &Widgets<'_>,
         policy: &wire::selfreg::PolicyState,
@@ -861,7 +858,7 @@ impl SelfRegScreen {
     ) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
-        let rows = &self.selfreg.policies.rows;
+        let rows = &self.selfreg.policies().rows();
         let children = rows
             .iter()
             .position(|row| row.policy.definition.id == policy.definition.id)
@@ -907,11 +904,11 @@ impl SelfRegScreen {
             .child(days.into_any_element());
         let activation = self
             .selfreg
-            .policies
+            .policies()
             .latest_activation(&policy.definition.id);
         let activation_date = activation.map(|event| event.logical_day.date.to_string());
         let activation_date = self
-            .selfreg_view
+            .state
             .policy_cards
             .get(&policy.definition.id)
             .map_or(activation_date, |card| card.activation_date.clone());
@@ -921,8 +918,8 @@ impl SelfRegScreen {
                 .as_ref()
                 .and_then(|id| {
                     self.selfreg
-                        .policies
-                        .rows
+                        .policies()
+                        .rows()
                         .iter()
                         .find(|row| row.policy.definition.id == *id)
                 })
@@ -975,7 +972,7 @@ impl SelfRegScreen {
         }
         stats.into_any_element()
     }
-    pub(in crate::app::shell) fn render_policy_history(
+    pub(super) fn render_policy_history(
         &self,
         ui: &Widgets<'_>,
         policy: &wire::selfreg::PolicyState,
@@ -986,16 +983,16 @@ impl SelfRegScreen {
         let mut strip = div().flex().gap(px(2.));
         let states = self
             .selfreg
-            .snapshot
+            .snapshot()
             .as_ref()
             .map(|snapshot| {
                 self.selfreg
-                    .policies
+                    .policies()
                     .recent_results(&policy.definition.id, snapshot.logical_day.date)
             })
             .unwrap_or_default();
         let states = self
-            .selfreg_view
+            .state
             .policy_cards
             .get(&policy.definition.id)
             .map_or(states, |card| card.recent_results.clone());
@@ -1077,7 +1074,7 @@ impl SelfRegScreen {
             })
             .when(state == 3, |d| d.bg(ui.palette.stroke_control))
     }
-    pub(in crate::app::shell) fn policy_chip(
+    pub(super) fn policy_chip(
         &self,
         ui: &Widgets<'_>,
         tone: ChipTone,
@@ -1101,17 +1098,17 @@ impl SelfRegScreen {
     }
 }
 
-impl SelfRegScreen {
+impl PolicyTreeView<'_> {
     pub(in crate::app::shell::pages::selfreg) fn policy_lit_today(
         &self,
         policy: &wire::selfreg::PolicyState,
     ) -> bool {
         let today = self
             .selfreg
-            .snapshot
+            .snapshot()
             .as_ref()
             .map(|snapshot| snapshot.logical_day.date);
-        self.selfreg_view
+        self.state
             .policy_cards
             .get(&policy.definition.id)
             .and_then(|card| card.lit_on)

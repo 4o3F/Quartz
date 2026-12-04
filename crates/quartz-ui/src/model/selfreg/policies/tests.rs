@@ -15,16 +15,19 @@ fn policy_history_uses_the_latest_result_for_each_day() {
         })).expect("policy event")
     };
     let mut page = PoliciesPage {
-        history: Some(wire::selfreg::SelfregHistoryResponse {
-            events: vec![
-                event(1, "policy_lit", "pending"),
-                event(2, "policy_settled", "satisfied"),
-                event(3, "policy_settled", "unsatisfied"),
-            ],
-            next: None,
-            version: wire::selfreg::SelfregVersion(3),
-            history_complete: true,
-        }),
+        data: PolicyData {
+            history: Some(wire::selfreg::SelfregHistoryResponse {
+                events: vec![
+                    event(1, "policy_lit", "pending"),
+                    event(2, "policy_settled", "satisfied"),
+                    event(3, "policy_settled", "unsatisfied"),
+                ],
+                next: None,
+                version: wire::selfreg::SelfregVersion(3),
+                history_complete: true,
+            }),
+            ..Default::default()
+        },
         ..Default::default()
     };
     assert_eq!(
@@ -39,7 +42,7 @@ fn policy_history_uses_the_latest_result_for_each_day() {
     assert_eq!(results.len(), 14);
     assert_eq!(results.last(), Some(&1));
     assert!(results.iter().take(13).all(|state| *state == 3));
-    if let Some(history) = &mut page.history {
+    if let Some(history) = &mut page.data.history {
         history.history_complete = false;
     }
     assert!(
@@ -76,12 +79,15 @@ fn policies_history_reads_activation_and_results_from_wire_fixture() {
         let date = event.logical_day.date;
         let id = event.id;
         let page = PoliciesPage {
-            history: Some(wire::selfreg::SelfregHistoryResponse {
-                events: vec![event],
-                next: None,
-                version: wire::selfreg::SelfregVersion(1),
-                history_complete: true,
-            }),
+            data: PolicyData {
+                history: Some(wire::selfreg::SelfregHistoryResponse {
+                    events: vec![event],
+                    next: None,
+                    version: wire::selfreg::SelfregVersion(1),
+                    history_complete: true,
+                }),
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert_eq!(
@@ -127,11 +133,14 @@ fn extinguish_preview_expires_at_five_minutes_and_rejects_clock_rollback() {
 #[test]
 fn daily_limit_and_versioned_preview() {
     let mut page = PoliciesPage {
-        lit_today: true,
+        data: PolicyData {
+            lit_today: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     assert!(!page.can_light());
-    page.lit_today = false;
+    page.data.lit_today = false;
     assert!(page.can_light());
     let policy: wire::selfreg::ProtocolObjectId =
         "00000000-0000-4000-8000-000000000001".parse().expect("id");
@@ -186,16 +195,32 @@ fn tree_retains_depth_and_internalization_and_suggestions_do_not_settle() {
     let mut page = PoliciesPage::default();
     page.apply_tree(tree);
     assert!(!page.can_light());
-    assert_eq!(page.rows.first().expect("row").depth, 7);
-    let before = page.rows.clone();
+    assert_eq!(page.data.rows.first().expect("row").depth, 7);
+    let before = page.data.rows.clone();
     page.apply_suggestions(wire::selfreg::PolicyEvaluateResponse {
         suggestions: vec![],
         next: None,
         version: wire::selfreg::SelfregVersion(3),
     });
-    assert_eq!(page.rows, before);
-    assert_eq!(page.rows.first().expect("row").policy.internalized_days, 12);
-    let policy = page.rows.first().expect("row").policy.definition.id.clone();
+    assert_eq!(page.data.rows, before);
+    assert_eq!(
+        page.data
+            .rows
+            .first()
+            .expect("row")
+            .policy
+            .internalized_days,
+        12
+    );
+    let policy = page
+        .data
+        .rows
+        .first()
+        .expect("row")
+        .policy
+        .definition
+        .id
+        .clone();
     assert!(!page.accept_preview(
         policy.clone(),
         wire::selfreg::PolicyPreviewExtinguishResponse {
@@ -243,12 +268,12 @@ fn uuid() -> wire::selfreg::SelfregRequestUuid {
     wire::selfreg::SelfregRequestUuid(id(9).0)
 }
 fn enabled_page() -> SelfRegPage {
-    SelfRegPage {
-        snapshot: Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot")),
-        loaded_version: Some(wire::selfreg::SelfregVersion(1)),
-        instance: Some(wire::InstanceId("test".into())),
-        ..Default::default()
-    }
+    let mut page = SelfRegPage::default();
+    page.data.snapshot = Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"))
+    ;
+    page.session.instance = Some(wire::InstanceId("test".into()));
+    page.set_loaded_version(Some(wire::selfreg::SelfregVersion(1)));
+    page
 }
 #[test]
 fn policy_definitions_validate_rule_references() {
@@ -277,11 +302,11 @@ fn accepted_page_updates_policy_sections_and_appends_policy_history() {
         screen.apply_page(response.clone(), None, None, 100),
         super::super::chains::Effect::RefreshReviewTarget
     ));
-    assert_eq!(screen.policies.rows, response.tree.nodes);
-    assert_eq!(screen.policies.library, response.library.policies);
-    assert_eq!(screen.policies.lit_today, response.tree.lit_today);
+    assert_eq!(screen.policies.data.rows, response.tree.nodes);
+    assert_eq!(screen.policies.data.library, response.library.policies);
+    assert_eq!(screen.policies.data.lit_today, response.tree.lit_today);
     assert_eq!(
-        screen.policies.review_day.as_ref(),
+        screen.policies.settlement.day.as_ref(),
         Some(&response.review.logical_day)
     );
     let mut update = response.clone();
@@ -316,14 +341,14 @@ fn accepted_page_updates_policy_sections_and_appends_policy_history() {
         ),
         super::super::chains::Effect::RefreshReviewTarget
     ));
-    assert_eq!(screen.policies.history.as_ref(), Some(&history));
+    assert_eq!(screen.policies.data.history.as_ref(), Some(&history));
 }
 #[test]
 fn daily_limit_and_extinguish_confirmation_use_the_preview_ticket() {
     let mut page = enabled_page();
-    page.policies.lit_today = true;
+    page.policies.data.lit_today = true;
     assert!(page.light_write(id(3), uuid()).is_none());
-    page.policies.version = wire::selfreg::SelfregVersion(1);
+    page.policies.data.version = wire::selfreg::SelfregVersion(1);
     assert!(page.policies.accept_preview(
         id(3),
         wire::selfreg::PolicyPreviewExtinguishResponse {
@@ -333,7 +358,7 @@ fn daily_limit_and_extinguish_confirmation_use_the_preview_ticket() {
         },
         100
     ));
-    page.policies.panel = Some(PolicyPanel::Extinguish(id(3)));
+    page.policies.dialog.panel = Some(PolicyPanel::Extinguish(id(3)));
     let Some(PolicyWrite::Extinguish(request)) = page.extinguish_write(uuid(), 101) else {
         panic!("extinguish")
     };
@@ -347,7 +372,7 @@ fn daily_limit_and_extinguish_confirmation_use_the_preview_ticket() {
 #[test]
 fn stale_preview_version_cannot_extinguish_a_new_snapshot() {
     let mut page = enabled_page();
-    page.policies.version = wire::selfreg::SelfregVersion(1);
+    page.policies.data.version = wire::selfreg::SelfregVersion(1);
     assert!(page.policies.accept_preview(
         id(3),
         wire::selfreg::PolicyPreviewExtinguishResponse {
@@ -357,8 +382,8 @@ fn stale_preview_version_cannot_extinguish_a_new_snapshot() {
         },
         100
     ));
-    page.policies.panel = Some(PolicyPanel::Extinguish(id(3)));
-    page.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
+    page.policies.dialog.panel = Some(PolicyPanel::Extinguish(id(3)));
+    page.data.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
     assert!(page.extinguish_write(uuid(), 101).is_none());
 }
 
@@ -370,9 +395,9 @@ fn policy(number: u8) -> wire::selfreg::PolicyState {
 }
 fn settlement_page() -> SelfRegPage {
     let mut page = enabled_page();
-    page.policies.review_day = page.snapshot.as_ref().map(|s| s.logical_day.clone());
-    page.policies.panel = Some(PolicyPanel::Settle(id(1)));
-    page.policies.rows = vec![wire::selfreg::PolicyTreeRow {
+    page.policies.settlement.day = page.data.snapshot.as_ref().map(|s| s.logical_day.clone());
+    page.policies.dialog.panel = Some(PolicyPanel::Settle(id(1)));
+    page.policies.data.rows = vec![wire::selfreg::PolicyTreeRow {
         policy: policy(1),
         depth: 0,
     }];
@@ -384,7 +409,7 @@ fn create_and_update_preserve_definition_and_use_their_existing_version_rules() 
     let mut page = enabled_page();
     let mut form = PolicyForm::new(id(3));
     assert!(matches!(page.save_policy(&form, uuid()), Effect::None));
-    assert_eq!(page.validation, Some(Msg::SelfregFormNameError));
+    assert_eq!(page.draft.validation, Some(Msg::SelfregFormNameError));
     form.name = " Walk ".into();
     form.description = "Daily walk".into();
     let definition = form.definition().expect("valid definition");
@@ -441,11 +466,11 @@ fn automatic_strengthenable_form_round_trips_and_validates_description() {
 #[test]
 fn lighting_uses_selected_parent_and_rejects_stale_archived_or_lit_entries() {
     let mut page = enabled_page();
-    page.policies.version = wire::selfreg::SelfregVersion(1);
-    page.policies.parent = Some(id(2));
+    page.policies.data.version = wire::selfreg::SelfregVersion(1);
+    page.policies.tree.parent = Some(id(2));
     let mut entry = policy(3);
     entry.lit = false;
-    page.policies.library.push(entry);
+    page.policies.data.library.push(entry);
     let Some(PolicyWrite::Light(request)) = page.light_write(id(3), uuid()) else {
         panic!("light request");
     };
@@ -453,28 +478,32 @@ fn lighting_uses_selected_parent_and_rejects_stale_archived_or_lit_entries() {
     assert_eq!(request.expected_version, wire::selfreg::SelfregVersion(1));
     assert!(request.explanation.is_none());
     page.policies
+        .data
         .library
         .first_mut()
         .expect("library entry")
         .archived = true;
     assert!(page.light_write(id(3), uuid()).is_none());
     page.policies
+        .data
         .library
         .first_mut()
         .expect("library entry")
         .archived = false;
     page.policies
+        .data
         .library
         .first_mut()
         .expect("library entry")
         .lit = true;
     assert!(page.light_write(id(3), uuid()).is_none());
     page.policies
+        .data
         .library
         .first_mut()
         .expect("library entry")
         .lit = false;
-    page.policies.version = wire::selfreg::SelfregVersion(0);
+    page.policies.data.version = wire::selfreg::SelfregVersion(0);
     assert!(page.light_write(id(3), uuid()).is_none());
 }
 
@@ -482,7 +511,7 @@ fn lighting_uses_selected_parent_and_rejects_stale_archived_or_lit_entries() {
 fn group_selection_clamps_tolerance_and_builds_sorted_members() {
     let mut page = enabled_page();
     page.policies.open_group();
-    page.policies.group_name = " Evening ".into();
+    page.policies.group.name = " Evening ".into();
     page.policies.toggle_group_member(&id(3));
     assert!(!page.policies.group_valid());
     page.policies.toggle_group_member(&id(1));
@@ -499,19 +528,19 @@ fn group_selection_clamps_tolerance_and_builds_sorted_members() {
     assert_eq!(request.members, vec![id(1), id(3)]);
     assert_eq!(request.tolerance, 1);
     page.policies.toggle_group_member(&id(3));
-    assert_eq!(page.policies.group_tolerance, 0);
+    assert_eq!(page.policies.group.tolerance, 0);
 }
 
 #[test]
 fn freeze_validation_and_requests_preserve_dates_reason_and_version() {
     let mut page = enabled_page();
     page.open_freeze(id(1));
-    assert_eq!(page.policies.freeze_until, "2026-11-29");
+    assert_eq!(page.policies.freeze.until, "2026-11-29");
     assert!(!page.freeze_valid());
-    page.policies.freeze_reason = " Travel ".into();
-    page.policies.freeze_until = "2026-11-28".into();
+    page.policies.freeze.reason = " Travel ".into();
+    page.policies.freeze.until = "2026-11-28".into();
     assert!(!page.freeze_valid());
-    page.policies.freeze_until = "2026-12-01".into();
+    page.policies.freeze.until = "2026-12-01".into();
     assert!(page.freeze_valid());
     let Effect::SendWrite(PolicyWrite::Freeze(request)) = page.apply_freeze(id(1), uuid()) else {
         panic!("freeze request");
@@ -537,22 +566,22 @@ fn freeze_validation_and_requests_preserve_dates_reason_and_version() {
 #[test]
 fn preview_completion_is_bound_to_instance_panel_version_and_expiry() {
     let mut page = enabled_page();
-    page.policies.version = wire::selfreg::SelfregVersion(1);
-    page.policies.settlement_extinguish = true;
+    page.policies.data.version = wire::selfreg::SelfregVersion(1);
+    page.policies.settlement.extinguish = true;
     let Effect::Preview(load) = page.begin_policy_preview(id(1), 100) else {
         panic!("preview effect");
     };
-    assert!(page.busy);
-    assert!(page.policies.settlement_extinguish);
-    page.instance = Some(wire::InstanceId("restarted".into()));
+    assert!(page.session.busy);
+    assert!(page.policies.settlement.extinguish);
+    page.session.instance = Some(wire::InstanceId("restarted".into()));
     assert!(!page.accept_policy_preview_completion(&load));
-    page.instance = load.instance.clone();
-    page.policies.panel = Some(PolicyPanel::Freeze(id(1)));
+    page.session.instance = load.instance.clone();
+    page.policies.dialog.panel = Some(PolicyPanel::Freeze(id(1)));
     assert!(!page.accept_policy_preview_completion(&load));
-    page.policies.panel = Some(PolicyPanel::Extinguish(id(1)));
+    page.policies.dialog.panel = Some(PolicyPanel::Extinguish(id(1)));
     assert!(page.accept_policy_preview_completion(&load));
-    assert!(!page.busy);
-    assert!(!page.policies.preview_loading);
+    assert!(!page.session.busy);
+    assert!(!page.policies.dialog.loading);
     let response = wire::selfreg::PolicyPreviewExtinguishResponse {
         token: wire::selfreg::SelfregPreviewToken("ticket".into()),
         policies: vec![id(1)],
@@ -562,7 +591,7 @@ fn preview_completion_is_bound_to_instance_panel_version_and_expiry() {
         page.finish_policy_preview(load, Ok(response)),
         Effect::PreviewExpiry(300_100)
     ));
-    page.policies.review_day = page.snapshot.as_ref().map(|s| s.logical_day.clone());
+    page.policies.settlement.day = page.data.snapshot.as_ref().map(|s| s.logical_day.clone());
     let Some(PolicyWrite::Settle(request)) = page.extinguish_write(uuid(), 101) else {
         panic!("settlement extinguish");
     };
@@ -586,11 +615,11 @@ fn closing_preview_releases_only_its_own_busy_state() {
         Effect::Preview(_)
     ));
     page.close_policy_panel();
-    assert!(!page.busy);
-    assert!(!page.policies.preview_loading);
-    page.busy = true;
+    assert!(!page.session.busy);
+    assert!(!page.policies.dialog.loading);
+    page.session.busy = true;
     page.close_policy_panel();
-    assert!(page.busy);
+    assert!(page.session.busy);
 }
 
 #[test]
@@ -603,7 +632,7 @@ fn settlement_requires_all_choices_orders_members_before_groups_and_skips_comple
         tolerance: 0,
         members: vec![member],
     });
-    page.policies.rows.push(wire::selfreg::PolicyTreeRow {
+    page.policies.data.rows.push(wire::selfreg::PolicyTreeRow {
         policy: group,
         depth: 0,
     });
@@ -611,7 +640,7 @@ fn settlement_requires_all_choices_orders_members_before_groups_and_skips_comple
         page.begin_policy_settlement(|| Some(uuid())),
         Effect::None
     ));
-    assert!(!page.busy);
+    assert!(!page.session.busy);
     page.policies
         .select_result(id(1), wire::selfreg::PolicyCheckResult::Satisfied);
     page.policies
@@ -645,8 +674,8 @@ fn settlement_requires_all_choices_orders_members_before_groups_and_skips_comple
             error: Some(LoadDataError::Stale)
         }
     ));
-    assert!(page.policies.settlement_completed.contains(&id(1)));
-    assert!(page.policies.pending_group_extinguish.is_none());
+    assert!(page.policies.settlement.completed.contains(&id(1)));
+    assert!(page.policies.settlement.pending_group.is_none());
     let Effect::Settle(retry) = page.begin_policy_settlement(|| Some(uuid())) else {
         panic!("retry batch");
     };
@@ -678,10 +707,10 @@ fn settlement_requires_all_choices_orders_members_before_groups_and_skips_comple
             error: None
         }
     ));
-    assert!(page.policies.panel.is_none());
-    assert!(page.policies.settlement_results.is_empty());
-    assert!(page.policies.settlement_completed.is_empty());
-    assert_eq!(page.policies.pending_group_extinguish, Some(id(2)));
+    assert!(page.policies.dialog.panel.is_none());
+    assert!(page.policies.settlement.results.is_empty());
+    assert!(page.policies.settlement.completed.is_empty());
+    assert_eq!(page.policies.settlement.pending_group, Some(id(2)));
 }
 
 #[test]
@@ -693,11 +722,11 @@ fn settlement_failure_to_allocate_ids_and_restarted_completions_leave_state_inta
         page.begin_policy_settlement(|| None),
         Effect::None
     ));
-    assert!(!page.busy);
+    assert!(!page.session.busy);
     let Effect::Settle(batch) = page.begin_policy_settlement(|| Some(uuid())) else {
         panic!("settlement batch");
     };
-    page.instance = Some(wire::InstanceId("new".into()));
+    page.session.instance = Some(wire::InstanceId("new".into()));
     assert!(matches!(
         page.finish_policy_settlement(
             &batch.instance,
@@ -708,9 +737,9 @@ fn settlement_failure_to_allocate_ids_and_restarted_completions_leave_state_inta
         ),
         Effect::None
     ));
-    assert!(page.policies.settlement_completed.is_empty());
+    assert!(page.policies.settlement.completed.is_empty());
     assert_eq!(
-        page.snapshot.as_ref().expect("snapshot").version,
+        page.data.snapshot.as_ref().expect("snapshot").version,
         wire::selfreg::SelfregVersion(1)
     );
 }
@@ -718,9 +747,14 @@ fn settlement_failure_to_allocate_ids_and_restarted_completions_leave_state_inta
 #[test]
 fn completed_day_settlement_skips_failed_and_frozen_policies() {
     let mut page = settlement_page();
-    page.policies.review_day.as_mut().expect("review day").date =
-        "2026-11-28".parse().expect("previous day");
     page.policies
+        .settlement
+        .day
+        .as_mut()
+        .expect("review day")
+        .date = "2026-11-28".parse().expect("previous day");
+    page.policies
+        .data
         .rows
         .first_mut()
         .expect("first policy")
@@ -734,11 +768,11 @@ fn completed_day_settlement_skips_failed_and_frozen_policies() {
         reason: "Travel".into(),
         ended_early: false,
     });
-    page.policies.rows.push(wire::selfreg::PolicyTreeRow {
+    page.policies.data.rows.push(wire::selfreg::PolicyTreeRow {
         policy: frozen,
         depth: 0,
     });
-    page.policies.rows.push(wire::selfreg::PolicyTreeRow {
+    page.policies.data.rows.push(wire::selfreg::PolicyTreeRow {
         policy: policy(3),
         depth: 0,
     });
@@ -760,48 +794,48 @@ fn completed_day_settlement_skips_failed_and_frozen_policies() {
 #[test]
 fn instance_reset_clears_policy_data_and_retains_existing_interaction_values() {
     let mut page = settlement_page();
-    page.policies.parent = Some(id(1));
-    page.policies.tree_selected = Some(id(1));
-    page.policies.group_name = "Evening".into();
-    page.policies.version = wire::selfreg::SelfregVersion(9);
-    page.policies.pending_group_extinguish = Some(id(1));
-    page.snapshot.as_mut().expect("snapshot").instance_id = wire::InstanceId("new".into());
+    page.policies.tree.parent = Some(id(1));
+    page.policies.tree.selected = Some(id(1));
+    page.policies.group.name = "Evening".into();
+    page.policies.data.version = wire::selfreg::SelfregVersion(9);
+    page.policies.settlement.pending_group = Some(id(1));
+    page.data.snapshot.as_mut().expect("snapshot").instance_id = wire::InstanceId("new".into());
     assert!(page.sync_instance());
     page.close_policy_panel();
-    assert!(page.policies.rows.is_empty());
+    assert!(page.policies.data.rows.is_empty());
     assert_eq!(
-        page.policies.version,
+        page.policies.data.version,
         wire::selfreg::SelfregVersion::default()
     );
-    assert!(page.policies.pending_group_extinguish.is_none());
-    assert!(page.policies.panel.is_none());
-    assert_eq!(page.policies.parent, Some(id(1)));
-    assert_eq!(page.policies.tree_selected, Some(id(1)));
-    assert_eq!(page.policies.group_name, "Evening");
+    assert!(page.policies.settlement.pending_group.is_none());
+    assert!(page.policies.dialog.panel.is_none());
+    assert_eq!(page.policies.tree.parent, Some(id(1)));
+    assert_eq!(page.policies.tree.selected, Some(id(1)));
+    assert_eq!(page.policies.group.name, "Evening");
     page.disable();
-    assert!(page.policies.parent.is_none());
-    assert!(page.policies.group_name.is_empty());
+    assert!(page.policies.tree.parent.is_none());
+    assert!(page.policies.group.name.is_empty());
 }
 
 #[test]
 fn keyboard_selection_wraps_and_library_filters_exclude_archived_and_lit_entries() {
     let mut page = settlement_page();
-    page.policies.rows.push(wire::selfreg::PolicyTreeRow {
+    page.policies.data.rows.push(wire::selfreg::PolicyTreeRow {
         policy: policy(2),
         depth: 0,
     });
     assert!(page.policies.move_selection(true));
-    assert_eq!(page.policies.tree_selected, Some(id(1)));
+    assert_eq!(page.policies.tree.selected, Some(id(1)));
     assert!(page.policies.move_selection(true));
-    assert_eq!(page.policies.tree_selected, Some(id(2)));
+    assert_eq!(page.policies.tree.selected, Some(id(2)));
     assert!(page.policies.move_selection(false));
-    assert_eq!(page.policies.tree_selected, Some(id(1)));
+    assert_eq!(page.policies.tree.selected, Some(id(1)));
     let mut unlit = policy(3);
     unlit.lit = false;
     let mut archived = unlit.clone();
     archived.definition.id = id(4);
     archived.archived = true;
-    page.policies.library = vec![policy(1), unlit, archived];
+    page.policies.data.library = vec![policy(1), unlit, archived];
     assert_eq!(
         page.policies
             .library_policies()
@@ -809,14 +843,14 @@ fn keyboard_selection_wraps_and_library_filters_exclude_archived_and_lit_entries
             .collect::<Vec<_>>(),
         vec![id(3)]
     );
-    page.policies.rows.clear();
+    page.policies.data.rows.clear();
     assert!(!page.policies.move_selection(false));
 }
 
 #[test]
 fn stale_preview_response_reports_an_error_and_keeps_confirmation_disabled() {
     let mut page = enabled_page();
-    page.policies.version = wire::selfreg::SelfregVersion(1);
+    page.policies.data.version = wire::selfreg::SelfregVersion(1);
     let Effect::Preview(load) = page.begin_policy_preview(id(1), 100) else {
         panic!("preview load");
     };
@@ -830,7 +864,7 @@ fn stale_preview_response_reports_an_error_and_keeps_confirmation_disabled() {
         page.finish_policy_preview(load, Ok(response)),
         Effect::None
     ));
-    assert!(matches!(page.page_error, Some(LoadDataError::Stale)));
+    assert!(matches!(page.page_error(), Some(LoadDataError::Stale)));
     assert!(page.extinguish_write(uuid(), 101).is_none());
 }
 
@@ -842,12 +876,12 @@ fn evaluation_rejects_old_core_success_and_error_without_releasing_current_work(
             page.begin_policy_evaluation(),
             Effect::Evaluate(_)
         ));
-        let old_instance = page.instance.clone();
+        let old_instance = page.session.instance.clone();
         let suggestion = wire::selfreg::PolicySuggestion {
             policy: id(1),
             configuration_version: 1,
             check: None,
-            logical_day: page.policies.review_day.clone().expect("review day"),
+            logical_day: page.policies.settlement.day.clone().expect("review day"),
             result: wire::selfreg::PolicyCheckResult::Satisfied,
             evidence: wire::selfreg::PolicyCheckEvidence {
                 first_fact: None,
@@ -860,14 +894,14 @@ fn evaluation_rejects_old_core_success_and_error_without_releasing_current_work(
         let response = wire::selfreg::PolicyEvaluateResponse {
             suggestions: vec![suggestion],
             next: None,
-            version: page.policies.version,
+            version: page.policies.data.version,
         };
-        page.snapshot.as_mut().expect("snapshot").instance_id =
+        page.data.snapshot.as_mut().expect("snapshot").instance_id =
             wire::InstanceId("restarted".into());
         assert!(page.sync_instance());
         // A restarted core can reach the same data version as its predecessor.
-        page.policies.version = response.version;
-        page.policies.review_day = page.snapshot.as_ref().map(|s| s.logical_day.clone());
+        page.policies.data.version = response.version;
+        page.policies.settlement.day = page.data.snapshot.as_ref().map(|s| s.logical_day.clone());
         assert!(matches!(
             page.begin_policy_evaluation(),
             Effect::Evaluate(_)
@@ -880,32 +914,39 @@ fn evaluation_rejects_old_core_success_and_error_without_releasing_current_work(
 
         page.finish_policy_evaluation(&old_instance, result, true);
 
-        assert!(page.busy);
-        assert!(page.policies.suggestions.is_empty());
-        assert!(page.page_error.is_none());
-        let current_instance = page.instance.clone();
+        assert!(page.session.busy);
+        assert!(page.policies.data.suggestions.is_empty());
+        assert!(page.page_error().is_none());
+        let current_instance = page.session.instance.clone();
         page.finish_policy_evaluation(&current_instance, Ok(response.clone()), true);
-        assert!(!page.busy);
-        assert_eq!(page.policies.suggestions, response.suggestions);
+        assert!(!page.session.busy);
+        assert_eq!(page.policies.data.suggestions, response.suggestions);
     }
 }
 
 #[test]
 fn evaluation_uses_the_selected_day_and_clears_busy_when_hidden() {
     let mut page = settlement_page();
-    page.policies.review_day.as_mut().expect("review day").date =
-        "2026-11-28".parse().expect("selected day");
+    page.policies
+        .settlement
+        .day
+        .as_mut()
+        .expect("review day")
+        .date = "2026-11-28".parse().expect("selected day");
     let Effect::Evaluate(day) = page.begin_policy_evaluation() else {
         panic!("evaluate request");
     };
     assert_eq!(day.date.to_string(), "2026-11-28");
-    assert!(page.busy);
-    let instance = page.instance.clone();
+    assert!(page.session.busy);
+    let instance = page.session.instance.clone();
     page.finish_policy_evaluation(&instance, Err(LoadDataError::InvalidData), false);
-    assert!(!page.busy);
-    assert!(page.page_error.is_none());
+    assert!(!page.session.busy);
+    assert!(page.page_error().is_none());
     page.finish_policy_evaluation(&instance, Err(LoadDataError::InvalidData), true);
-    assert!(matches!(page.page_error, Some(LoadDataError::InvalidData)));
+    assert!(matches!(
+        page.page_error(),
+        Some(LoadDataError::InvalidData)
+    ));
 }
 
 #[test]

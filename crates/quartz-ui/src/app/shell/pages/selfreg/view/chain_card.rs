@@ -27,7 +27,7 @@ impl SelfRegScreen {
         let wire::selfreg::FocusDefinitionView::Chain { definition } = &state.definition else {
             return div().into_any_element();
         };
-        let reservation = self.selfreg.chains.iter().find(|state| !state.archived && matches!(&state.definition, wire::selfreg::FocusDefinitionView::Reservation { definition: reservation } if reservation.target_chain == definition.id));
+        let reservation = self.selfreg.chains().iter().find(|state| !state.archived && matches!(&state.definition, wire::selfreg::FocusDefinitionView::Reservation { definition: reservation } if reservation.target_chain == definition.id));
         let (well, actions) = if let Some(pending) = state.pending.first() {
             self.render_pending_chain_activity(ui, index, state, pending, cx)
         } else if let wire::selfreg::FocusPhase::Running { task } = &state.phase {
@@ -330,7 +330,7 @@ impl SelfRegScreen {
             .task_times
             .get(id)
             .copied()
-            .unwrap_or(self.selfreg.display_at);
+            .unwrap_or(self.selfreg.display_at());
         let mut well = self.focus_well(ui);
         let mut actions = div().flex().flex_wrap().gap(ui.metrics.space.s);
 
@@ -438,7 +438,8 @@ impl SelfRegScreen {
                 .text_color(ui.palette.text_tertiary)
                 .child(shell.formatter.text(Msg::FocusAsOpened)),
         );
-        let immediate = focus_available(reserved, FocusAction::Immediate, self.selfreg.display_at);
+        let immediate =
+            focus_available(reserved, FocusAction::Immediate, self.selfreg.display_at());
         let object = if immediate {
             object_id(reserved).clone()
         } else {
@@ -535,7 +536,7 @@ impl SelfRegScreen {
             {
                 well = well
                     .child(shell.formatter.text(Msg::SelfregCount))
-                    .child(Input::new(input).disabled(self.selfreg.busy).w(px(120.)));
+                    .child(Input::new(input).disabled(self.selfreg.busy()).w(px(120.)));
             }
             actions = actions.child(self.selfreg_write_button(
                 ui,
@@ -654,7 +655,7 @@ impl SelfRegScreen {
                 (FocusAction::Report, Msg::SelfregReport),
                 (FocusAction::Abandon, Msg::SelfregAbandon),
             ] {
-                if focus_available(target, action, self.selfreg.display_at) {
+                if focus_available(target, action, self.selfreg.display_at()) {
                     let object = object_id(target).clone();
                     menu = menu.child(self.selfreg_write_button(
                         ui,

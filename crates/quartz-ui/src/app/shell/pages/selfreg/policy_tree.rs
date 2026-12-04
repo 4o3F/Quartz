@@ -1,3 +1,5 @@
+//! Policy tree rendering and the state of its dialogs and preview tasks.
+
 mod form;
 mod group;
 mod group_detail;
@@ -5,223 +7,149 @@ mod panel;
 mod protection;
 mod render;
 
-use crate::{
-    app::{
-        shell::pages::selfreg::{
-            SelfRegScreen,
-            view::{Form, PolicyForm, PolicyPanel, Write},
-        },
-        widgets::Widgets,
-    },
-    format::{Arg, Msg},
-    model::selfreg::policies::{self, Effect},
+use super::{
+    SelfRegScreen,
+    view::{Form, View},
 };
-use gpui_kit::{Context, Window};
+use crate::{
+    app::{shell::shell_context::ShellContext, widgets::Widgets},
+    format::{Arg, Msg},
+    model::selfreg::{
+        chains::SelfRegPage,
+        policies::{PolicyForm, PolicyPanel},
+    },
+};
+use gpui_kit::{
+    Context, Entity, FocusHandle, Task,
+    component::input::{InputState, TextareaState},
+};
 use quartz_protocol as wire;
+use std::collections::BTreeMap;
 
-impl SelfRegScreen {
-    pub(in crate::app::shell) fn edit_policy(
+#[derive(Debug, Default)]
+pub(super) struct PolicyTree {
+    policy_cards: BTreeMap<wire::selfreg::ProtocolObjectId, super::view::PolicyCard>,
+    suggestion_caption: Option<Msg>,
+    group_name_input: Option<Entity<InputState>>,
+    freeze_until_input: Option<Entity<InputState>>,
+    freeze_reason_input: Option<Entity<InputState>>,
+    policy_preview: Option<Task<()>>,
+    policy_expiry: Option<Task<()>>,
+}
+
+#[derive(Debug)]
+pub(super) struct PolicyTreeView<'a> {
+    context: &'a Entity<ShellContext>,
+    selfreg: &'a SelfRegPage,
+    state: &'a PolicyTree,
+    form: &'a Option<Form>,
+    inputs: &'a BTreeMap<super::view::Field, Entity<InputState>>,
+    marker: &'a Option<Entity<TextareaState>>,
+    menu: &'a Option<wire::selfreg::ProtocolObjectId>,
+    panel_focus: &'a FocusHandle,
+    time_pattern: Option<&'a str>,
+    time_labels: &'a BTreeMap<i64, String>,
+}
+
+impl PolicyTree {
+    pub(super) fn view<'a>(
+        &'a self,
+        model: &'a SelfRegPage,
+        context: &'a Entity<ShellContext>,
+        form: &'a View,
+        panel_focus: &'a FocusHandle,
+    ) -> PolicyTreeView<'a> {
+        PolicyTreeView {
+            context,
+            selfreg: model,
+            state: self,
+            form: &form.form,
+            inputs: &form.inputs,
+            marker: &form.marker,
+            menu: &form.menu,
+            panel_focus,
+            time_pattern: form.time_pattern.as_deref(),
+            time_labels: &form.time_labels,
+        }
+    }
+    pub(super) fn cancel_preview(&mut self) {
+        self.policy_preview = None;
+        self.policy_expiry = None;
+    }
+    #[cfg(feature = "preview")]
+    pub(super) fn set_policy_cards(
         &mut self,
-        object: Option<&wire::selfreg::ProtocolObjectId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        value: BTreeMap<wire::selfreg::ProtocolObjectId, super::view::PolicyCard>,
     ) {
-        if !self.selfreg_visible(cx) || self.selfreg.busy {
-            return;
-        }
-        let Some(form) = self.selfreg.policy_form(
-            object,
-            if object.is_none() {
-                crate::app::shell::pages::selfreg::view::object_uuid()
-            } else {
-                None
-            },
-        ) else {
-            return;
-        };
-        self.close_policy_panel(cx);
-        self.show_selfreg_form(Form::Policy(form), window, cx);
-        self.load_policy_rule_choices(cx);
+        self.policy_cards = value;
     }
-    pub(in crate::app::shell) fn save_policy_form(&mut self, cx: &mut Context<Self>) {
-        let Some(Form::Policy(form)) = &self.selfreg_view.form else {
-            return;
-        };
-        let Some(request_uuid) = crate::app::shell::pages::selfreg::view::request_uuid() else {
-            return;
-        };
-        let effect = self.selfreg.save_policy(form, request_uuid);
-        self.run_policy_effect(effect, cx);
-        cx.notify();
+    #[cfg(feature = "preview")]
+    pub(super) fn set_suggestion_caption(&mut self, value: Option<Msg>) {
+        self.suggestion_caption = value;
     }
-    pub(in crate::app::shell) fn preview_extinguish(
+    #[cfg(feature = "preview")]
+    pub(super) fn group_name_input(&self) -> &Option<Entity<InputState>> {
+        &self.group_name_input
+    }
+    pub(super) fn set_group_name_input(&mut self, value: Option<Entity<InputState>>) {
+        self.group_name_input = value;
+    }
+    pub(super) fn set_freeze_until_input(&mut self, value: Option<Entity<InputState>>) {
+        self.freeze_until_input = value;
+    }
+    pub(super) fn set_freeze_reason_input(&mut self, value: Option<Entity<InputState>>) {
+        self.freeze_reason_input = value;
+    }
+    pub(super) fn set_policy_preview(&mut self, value: Option<Task<()>>) {
+        self.policy_preview = value;
+    }
+    pub(super) fn set_policy_expiry(&mut self, value: Option<Task<()>>) {
+        self.policy_expiry = value;
+    }
+    #[cfg(feature = "preview")]
+    pub(super) fn insert_card(
         &mut self,
-        object: wire::selfreg::ProtocolObjectId,
-        cx: &mut Context<Self>,
+        id: wire::selfreg::ProtocolObjectId,
+        card: super::view::PolicyCard,
     ) {
-        let shell = self.context.read(cx).clone();
-
-        if !self.selfreg_write_ready(cx) || shell.link.is_none() {
-            return;
-        }
-        if shell.panel == Some(crate::app::shell::side_panel::SidePanel::PolicySettle) {
-            self.set_panel(None, cx);
-        }
-        self.selfreg_view.policy_preview = None;
-        self.selfreg_view.policy_expiry = None;
-        let effect = self
-            .selfreg
-            .begin_policy_preview(object, crate::app::shell::pages::selfreg::view::now());
-        self.run_policy_effect(effect, cx);
-        cx.notify();
-    }
-    pub(in crate::app::shell) fn evaluate_policies(&mut self, cx: &mut Context<Self>) {
-        let shell = self.context.read(cx).clone();
-
-        if self.selfreg.busy || !self.selfreg_visible(cx) || shell.link.is_none() {
-            return;
-        }
-        let effect = self.selfreg.begin_policy_evaluation();
-        self.run_policy_effect(effect, cx);
-        cx.notify();
-    }
-    pub(in crate::app::shell) fn run_policy_effect(
-        &mut self,
-        effect: Effect,
-        cx: &mut Context<Self>,
-    ) {
-        let shell = self.context.read(cx).clone();
-
-        match effect {
-            Effect::None => {}
-            Effect::SendWrite(write) => self.run_selfreg_write(Write::Policy(write), cx),
-            Effect::Reload { close_panel, error } => {
-                if close_panel {
-                    self.close_policy_panel(cx);
-                }
-                self.open_selfreg_page(cx);
-                self.selfreg.page_error = error;
-            }
-            Effect::PreviewExpiry(expires_at) => {
-                let delay = cx
-                    .background_executor()
-                    .timer(std::time::Duration::from_millis(
-                        u64::try_from(
-                            expires_at
-                                .saturating_sub(crate::app::shell::pages::selfreg::view::now())
-                                .max(0),
-                        )
-                        .unwrap_or(0),
-                    ));
-                self.selfreg_view.policy_expiry = Some(cx.spawn(async move |this, cx| {
-                    delay.await;
-                    let _ = this.update(cx, |_, cx| cx.notify());
-                }));
-            }
-            Effect::Preview(load) => {
-                let Some(link) = shell.link.clone() else {
-                    return;
-                };
-                self.selfreg_view.policy_preview = Some(cx.spawn(async move |this, cx| {
-                    let result = link.policy_preview_extinguish(load.request.clone()).await;
-                    let _ = this.update(cx, |this, cx| {
-                        if !this.selfreg.accept_policy_preview_completion(&load) {
-                            return;
-                        }
-                        this.selfreg_view.policy_preview = None;
-                        if !this.selfreg_visible(cx) {
-                            return;
-                        }
-                        let effect = this.selfreg.finish_policy_preview(load, result);
-                        this.run_policy_effect(effect, cx);
-                        cx.notify();
-                    });
-                }));
-            }
-            Effect::Evaluate(day) => {
-                let Some(link) = shell.link.clone() else {
-                    return;
-                };
-                let instance = self.selfreg.instance.clone();
-                cx.spawn(async move |this, cx| {
-                    let result = async {
-                        let mut response = link
-                            .policy_evaluate(wire::selfreg::PolicyEvaluateRequest {
-                                logical_day: day.clone(),
-                                after: None,
-                                limit: None,
-                            })
-                            .await?;
-                        while let Some(after) = response.next.take() {
-                            let next = link
-                                .policy_evaluate(wire::selfreg::PolicyEvaluateRequest {
-                                    logical_day: day.clone(),
-                                    after: Some(after),
-                                    limit: None,
-                                })
-                                .await?;
-                            if next.version != response.version {
-                                return Err(crate::link::LoadDataError::Stale);
-                            }
-                            response.suggestions.extend(next.suggestions);
-                            response.next = next.next;
-                        }
-                        Ok::<_, crate::link::LoadDataError>(response)
-                    }
-                    .await;
-                    let _ = this.update(cx, |this, cx| {
-                        let visible = this.selfreg_visible(cx);
-                        this.selfreg
-                            .finish_policy_evaluation(&instance, result, visible);
-                        if visible {
-                            cx.notify();
-                        }
-                    });
-                })
-                .detach();
-            }
-            Effect::Settle(batch) => {
-                let Some(link) = shell.link.clone() else {
-                    return;
-                };
-                cx.spawn(async move |this, cx| {
-                    let mut version = batch.version;
-                    let mut failure = None;
-                    let mut completed = Vec::new();
-                    for mut request in batch.requests {
-                        request.expected_version = version;
-                        let object = request.object.clone();
-                        match link.policy_settle(request).await {
-                            Ok(receipt) => {
-                                version = receipt.state_version;
-                                completed.push(object);
-                            }
-                            Err(error) => {
-                                failure = Some(error);
-                                break;
-                            }
-                        }
-                    }
-                    let _ = this.update(cx, |this, cx| {
-                        let effect = this.selfreg.finish_policy_settlement(
-                            &batch.instance,
-                            version,
-                            completed,
-                            batch.proposal,
-                            failure,
-                        );
-                        if matches!(effect, Effect::None) {
-                            return;
-                        }
-                        this.run_policy_effect(effect, cx);
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-        }
+        self.policy_cards.insert(id, card);
     }
 }
+
+impl PolicyTreeView<'_> {
+    fn selfreg_visible(&self, cx: &gpui_kit::App) -> bool {
+        self.context.read(cx).enabled == Some(true)
+    }
+    fn selfreg_write_ready(&self, cx: &gpui_kit::App) -> bool {
+        self.selfreg_visible(cx) && self.selfreg.write_ready()
+    }
+    fn selfreg_button(
+        &self,
+        ui: &Widgets<'_>,
+        id: impl Into<gpui_kit::ElementId>,
+        label: Msg,
+        cx: &gpui_kit::App,
+    ) -> crate::app::widgets::Button {
+        super::view::page_button(
+            ui,
+            id,
+            label,
+            self.context.read(cx).formatter,
+            self.selfreg.busy() || !self.selfreg_visible(cx),
+        )
+    }
+    fn deadline_time(&self, at: i64, cx: &gpui_kit::App) -> String {
+        let shell = self.context.read(cx);
+        super::view::format_deadline_time(
+            at,
+            self.time_labels,
+            self.time_pattern,
+            shell.formatter,
+            shell.hour_cycle,
+        )
+    }
+}
+
 pub(in crate::app::shell) fn result_msg(result: wire::selfreg::PolicyCheckResult) -> Msg {
     match result {
         wire::selfreg::PolicyCheckResult::Satisfied => Msg::SelfregSatisfied,

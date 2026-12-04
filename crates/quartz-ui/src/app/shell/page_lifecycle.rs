@@ -16,7 +16,7 @@ pub(super) fn selfreg_leave_outcome(
     dirty: bool,
     target: Page,
 ) -> LeaveOutcome {
-    if page.busy || (target != Page::SelfReg && dirty) {
+    if page.busy() || (target != Page::SelfReg && dirty) {
         LeaveOutcome::BlockAndPrompt
     } else {
         LeaveOutcome::Allow
@@ -28,7 +28,7 @@ pub(super) fn selfreg_panel_can_close(
     panel: Option<super::side_panel::SidePanel>,
 ) -> bool {
     use super::side_panel::SidePanel;
-    !page.busy
+    !page.busy()
         || !matches!(
             panel,
             Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
@@ -112,7 +112,7 @@ mod tests {
             selfreg_leave_outcome(&page, true, Page::SelfReg),
             LeaveOutcome::Allow
         );
-        page.busy = true;
+        page.set_busy(true);
         for target in [
             Page::Today,
             Page::Week,
@@ -140,11 +140,11 @@ mod tests {
             SidePanel::PolicySettle,
         ] {
             assert!(selfreg_panel_can_close(&page, Some(panel)));
-            page.busy = true;
+            page.set_busy(true);
             assert!(!selfreg_panel_can_close(&page, Some(panel)));
-            page.busy = false;
+            page.set_busy(false);
         }
-        page.busy = true;
+        page.set_busy(true);
         assert!(selfreg_panel_can_close(&page, None));
         assert!(selfreg_panel_can_close(&page, Some(SidePanel::Details)));
     }

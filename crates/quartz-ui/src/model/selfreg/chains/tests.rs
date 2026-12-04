@@ -15,11 +15,10 @@ fn uuid() -> wire::selfreg::SelfregRequestUuid {
     wire::selfreg::SelfregRequestUuid(id(9).0)
 }
 fn enabled_page() -> SelfRegPage {
-    SelfRegPage {
-        snapshot: Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot")),
-        loaded_version: Some(wire::selfreg::SelfregVersion(1)),
-        ..Default::default()
-    }
+    let mut page = SelfRegPage::default();
+    page.data.snapshot = Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":1,"enabled":true,"focus":[],"policies":[],"pending_count":0,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"));
+    page.set_loaded_version(Some(wire::selfreg::SelfregVersion(1)));
+    page
 }
 fn sent(effect: Effect) -> Option<FocusWrite> {
     match effect {
@@ -51,8 +50,8 @@ fn chain() -> wire::selfreg::FocusObjectState {
 #[test]
 fn chain_actions_use_current_version_goal_and_exact_session() {
     let mut page = enabled_page();
-    page.chains.push(chain());
-    page.goal_values.insert(id(1), "Finish replay tests".into());
+    page.data.chains.push(chain());
+    page.draft.goals.insert(id(1), "Finish replay tests".into());
     let Some(FocusWrite::Start(request)) =
         sent(page.apply_focus(&id(1), FocusAction::Start, uuid()))
     else {
@@ -60,7 +59,7 @@ fn chain_actions_use_current_version_goal_and_exact_session() {
     };
     assert_eq!(request.goal.as_deref(), Some("Finish replay tests"));
     assert_eq!(request.expected_version, wire::selfreg::SelfregVersion(1));
-    page.chains.first_mut().expect("chain").phase = wire::selfreg::FocusPhase::Running {
+    page.data.chains.first_mut().expect("chain").phase = wire::selfreg::FocusPhase::Running {
         task: wire::selfreg::FocusTaskState {
             session_uuid: uuid(),
             started_at: 0,
@@ -96,19 +95,19 @@ fn chain_actions_use_current_version_goal_and_exact_session() {
 #[test]
 fn writes_wait_for_page_reload_and_matching_snapshot_version() {
     let mut page = enabled_page();
-    page.chains.push(chain());
+    page.data.chains.push(chain());
     assert!(page.write_ready());
-    page.page_loading = true;
+    page.load.loading = true;
     assert!(!page.write_ready());
     assert!(sent(page.apply_focus(&id(1), FocusAction::Start, uuid())).is_none());
-    page.page_loading = false;
-    page.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
+    page.load.loading = false;
+    page.data.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
     assert!(!page.write_ready());
     assert!(sent(page.apply_focus(&id(1), FocusAction::Start, uuid())).is_none());
-    page.loaded_version = Some(wire::selfreg::SelfregVersion(2));
+    page.load.version = Some(wire::selfreg::SelfregVersion(2));
     assert!(page.write_ready());
     assert!(sent(page.apply_focus(&id(1), FocusAction::Start, uuid())).is_some());
-    page.loaded_version = None;
+    page.load.version = None;
     assert!(!page.write_ready());
 }
 
@@ -143,15 +142,15 @@ fn reservation_actions_preserve_count_stage_and_generation() {
         definition: reservation,
     })
     .expect("view");
-    page.chains.push(state);
-    page.count_values.insert(id(2), "3".into());
+    page.data.chains.push(state);
+    page.draft.counts.insert(id(2), "3".into());
     let Some(FocusWrite::Reserve(request)) =
         sent(page.apply_focus(&id(2), FocusAction::Reserve, uuid()))
     else {
         panic!("reserve")
     };
     assert_eq!(request.count.expect("count").get(), 3);
-    page.chains.first_mut().expect("reservation").phase = wire::selfreg::FocusPhase::Waiting {
+    page.data.chains.first_mut().expect("reservation").phase = wire::selfreg::FocusPhase::Waiting {
         reservation: wire::selfreg::FocusReservationState {
             issued_by: uuid(),
             generation: wire::selfreg::ChainGeneration(2),
@@ -167,7 +166,7 @@ fn reservation_actions_preserve_count_stage_and_generation() {
     };
     assert_eq!(request.stage, 0);
     assert_eq!(request.generation, wire::selfreg::ChainGeneration(2));
-    let reservation = reservation_activity(&page.chains.first().expect("reservation").phase)
+    let reservation = reservation_activity(&page.data.chains.first().expect("reservation").phase)
         .expect("activity")
         .clone();
     for phase in [
@@ -178,10 +177,10 @@ fn reservation_actions_preserve_count_stage_and_generation() {
             active: wire::selfreg::FocusActivity::Reservation { reservation },
         },
     ] {
-        page.chains.first_mut().expect("reservation").phase = phase;
+        page.data.chains.first_mut().expect("reservation").phase = phase;
         for action in [FocusAction::Complete, FocusAction::Abandon] {
             assert!(!focus_available(
-                page.chains.first().expect("reservation"),
+                page.data.chains.first().expect("reservation"),
                 action,
                 0
             ));
@@ -288,30 +287,30 @@ fn abandon_confirmation_requires_current_generation_and_explicit_confirmation() 
             task: wire::selfreg::FocusTaskSpecView::Open,
         },
     };
-    page.chains.push(state);
-    page.abandon = Some(AbandonConfirmation {
+    page.data.chains.push(state);
+    page.draft.abandon = Some(AbandonConfirmation {
         object: id(1),
         generation: wire::selfreg::ChainGeneration(1),
         version: wire::selfreg::SelfregVersion(1),
     });
     assert!(!page.abandon_ready());
     assert!(sent(page.apply_confirm_abandon(uuid())).is_none());
-    page.abandon = Some(AbandonConfirmation {
+    page.draft.abandon = Some(AbandonConfirmation {
         object: id(1),
         generation: wire::selfreg::ChainGeneration(2),
         version: wire::selfreg::SelfregVersion(1),
     });
-    page.abandon.as_mut().expect("confirmation").version = wire::selfreg::SelfregVersion(0);
+    page.draft.abandon.as_mut().expect("confirmation").version = wire::selfreg::SelfregVersion(0);
     assert!(!page.abandon_ready());
     assert!(sent(page.apply_confirm_abandon(uuid())).is_none());
-    page.abandon.as_mut().expect("confirmation").version = wire::selfreg::SelfregVersion(1);
+    page.draft.abandon.as_mut().expect("confirmation").version = wire::selfreg::SelfregVersion(1);
     assert!(page.abandon_ready());
     let Some(FocusWrite::Abandon(request)) = sent(page.apply_confirm_abandon(uuid())) else {
         panic!("confirmed abandonment");
     };
     assert!(request.tray_confirmation);
     assert_eq!(request.expected_version, wire::selfreg::SelfregVersion(1));
-    assert!(page.abandon.is_none());
+    assert!(page.draft.abandon.is_none());
     assert!(sent(page.apply_confirm_abandon(uuid())).is_none());
 }
 
@@ -329,19 +328,23 @@ fn page_response_maps_all_sections_and_appends_history_updates() {
         screen.apply_page(response.clone(), None, None, 100),
         Effect::RefreshReviewTarget
     ));
-    assert_eq!(screen.loaded_version, Some(response.version));
-    assert_eq!(screen.chains, response.chains.chains);
-    assert_eq!(screen.history.as_ref(), Some(&response.history));
-    assert_eq!(screen.review.as_ref(), Some(&response.review));
+    assert_eq!(screen.loaded_version(), Some(response.version));
+    assert_eq!(screen.data.chains, response.chains.chains);
+    assert_eq!(screen.data.history.as_ref(), Some(&response.history));
+    assert_eq!(screen.data.review.as_ref(), Some(&response.review));
     assert_eq!(
-        screen.review.as_ref().map(|review| &review.logical_day),
+        screen
+            .data
+            .review
+            .as_ref()
+            .map(|review| &review.logical_day),
         Some(&response.review.logical_day)
     );
-    assert_eq!(screen.policies.rows, response.tree.nodes);
-    assert_eq!(screen.policies.library, response.library.policies);
-    assert_eq!(screen.policies.lit_today, response.tree.lit_today);
+    assert_eq!(screen.policies.rows(), &response.tree.nodes);
+    assert_eq!(screen.policies.library(), &response.library.policies);
+    assert_eq!(screen.policies.lit_today(), response.tree.lit_today);
     assert_eq!(
-        screen.policies.history.as_ref(),
+        screen.policies.history().as_ref(),
         Some(&response.policy_history)
     );
 
@@ -378,11 +381,11 @@ fn page_response_maps_all_sections_and_appends_history_updates() {
         ),
         Effect::RefreshReviewTarget
     ));
-    assert_eq!(screen.history.as_ref(), Some(&history));
+    assert_eq!(screen.data.history.as_ref(), Some(&history));
     assert_eq!(
         screen
             .policies
-            .history
+            .history()
             .as_ref()
             .expect("policy history")
             .events
@@ -404,15 +407,15 @@ fn page_older_than_subscription_requests_reload_without_applying() {
             .expect("page response");
     let mut page = enabled_page();
     let screen = &mut page;
-    screen.snapshot.as_mut().expect("snapshot").version =
+    screen.data.snapshot.as_mut().expect("snapshot").version =
         wire::selfreg::SelfregVersion(response.version.0 + 1);
     assert!(matches!(
         screen.apply_page(response, None, None, 100),
         Effect::None
     ));
-    assert!(screen.reload_pending);
-    assert!(screen.chains.is_empty());
-    assert!(screen.history.is_none());
+    assert!(screen.load.reload_pending);
+    assert!(screen.data.chains.is_empty());
+    assert!(screen.data.history.is_none());
 }
 
 #[test]
@@ -450,18 +453,24 @@ fn page_keeps_latest_multi_chain_snapshot_and_resets_on_restart() {
     page.apply_snapshot(snapshot.clone());
     page.version_conflict();
     page.apply_snapshot(snapshot.clone());
-    assert!(page.conflicted);
+    assert!(page.session.conflicted);
     let mut old = snapshot.clone();
     old.version = wire::selfreg::SelfregVersion(8);
     old.pending_count = 0;
     page.apply_snapshot(old);
-    assert!(page.conflicted);
-    assert_eq!(page.snapshot.as_ref().expect("snapshot").pending_count, 3);
-    assert_eq!(page.snapshot.as_ref().expect("snapshot").focus.len(), 2);
+    assert!(page.session.conflicted);
+    assert_eq!(
+        page.data.snapshot.as_ref().expect("snapshot").pending_count,
+        3
+    );
+    assert_eq!(
+        page.data.snapshot.as_ref().expect("snapshot").focus.len(),
+        2
+    );
     let mut newer = snapshot.clone();
     newer.version = wire::selfreg::SelfregVersion(10);
     page.apply_snapshot(newer);
-    assert!(page.conflicted);
+    assert!(page.session.conflicted);
     page.version_conflict();
     page.apply_chains(wire::selfreg::FocusChainsResponse {
         chains: vec![],
@@ -469,16 +478,16 @@ fn page_keeps_latest_multi_chain_snapshot_and_resets_on_restart() {
         version: wire::selfreg::SelfregVersion(11),
     });
     assert_eq!(
-        page.snapshot.as_ref().expect("snapshot").version,
+        page.data.snapshot.as_ref().expect("snapshot").version,
         wire::selfreg::SelfregVersion(11)
     );
-    assert!(page.conflicted);
+    assert!(page.session.conflicted);
     page.apply_chains(wire::selfreg::FocusChainsResponse {
         chains: vec![],
         next: None,
         version: wire::selfreg::SelfregVersion(11),
     });
-    assert!(page.conflicted);
+    assert!(page.session.conflicted);
     page.version_conflict();
     page.apply_chains(wire::selfreg::FocusChainsResponse {
         chains: vec![],
@@ -486,23 +495,23 @@ fn page_keeps_latest_multi_chain_snapshot_and_resets_on_restart() {
         version: wire::selfreg::SelfregVersion(9),
     });
     assert_eq!(
-        page.snapshot.as_ref().expect("snapshot").version,
+        page.data.snapshot.as_ref().expect("snapshot").version,
         wire::selfreg::SelfregVersion(11)
     );
-    assert!(page.conflicted);
+    assert!(page.session.conflicted);
     let mut restarted = snapshot;
     restarted.instance_id = wire::InstanceId("run2".into());
     restarted.version = wire::selfreg::SelfregVersion(1);
     page.apply_snapshot(restarted.clone());
-    assert!(!page.conflicted);
+    assert!(!page.session.conflicted);
     assert_eq!(
-        page.snapshot.as_ref().expect("snapshot").version,
+        page.data.snapshot.as_ref().expect("snapshot").version,
         wire::selfreg::SelfregVersion(1)
     );
     page.version_conflict();
     restarted.enabled = false;
     page.apply_snapshot(restarted);
-    assert!(!page.conflicted);
+    assert!(!page.session.conflicted);
 }
 
 fn page_response() -> wire::selfreg::SelfregPageResponse {
@@ -518,13 +527,14 @@ fn page_response() -> wire::selfreg::SelfregPageResponse {
 fn loading_captures_cursors_coalesces_reload_and_reports_errors() {
     let mut page = enabled_page();
     let response = page_response();
-    page.history = Some(response.history.clone());
-    page.page_error = Some(LoadDataError::InvalidData);
+    page.data.history = Some(response.history.clone());
+    page.load.error = Some(LoadDataError::InvalidData);
     let policy_after = Some(wire::selfreg::SelfregEventId(99));
-    page.policies.review_day = Some(response.review.logical_day.clone());
-    page.policies.history = Some(response.policy_history.clone());
     page.policies
-        .history
+        .set_review_day(Some(response.review.logical_day.clone()));
+    page.policies.seed_history(response.policy_history.clone());
+    page.policies
+        .history_mut()
         .as_mut()
         .expect("policy history")
         .events
@@ -540,20 +550,20 @@ fn loading_captures_cursors_coalesces_reload_and_reports_errors() {
     );
     assert_eq!(load.policy_after, policy_after);
     assert_eq!(load.day, response.review.logical_day);
-    assert!(page.page_loading);
-    assert!(page.page_error.is_none());
+    assert!(page.load.loading);
+    assert!(page.load.error.is_none());
     assert!(matches!(
         page.open_page(PageConnection::Available),
         Effect::None
     ));
-    assert_eq!(page.generation, load.generation);
-    assert!(page.reload_pending);
+    assert_eq!(page.load.generation, load.generation);
+    assert!(page.load.reload_pending);
     assert!(matches!(
         page.apply_page_loaded(&load, Err(LoadDataError::InvalidData), 100),
         Some(Effect::None)
     ));
-    assert!(!page.page_loading);
-    assert!(matches!(page.page_error, Some(LoadDataError::InvalidData)));
+    assert!(!page.load.loading);
+    assert!(matches!(page.load.error, Some(LoadDataError::InvalidData)));
     assert!(matches!(page.finish_page_load(), Effect::ReloadPage));
     assert!(matches!(page.finish_page_load(), Effect::None));
 }
@@ -562,52 +572,52 @@ fn loading_captures_cursors_coalesces_reload_and_reports_errors() {
 fn restart_invalidates_loads_and_write_completions_from_the_previous_instance() {
     let mut page = enabled_page();
     assert!(!page.sync_instance());
-    let instance = page.instance.clone();
+    let instance = page.session.instance.clone();
     let Effect::LoadPage(old_load) = page.open_page(PageConnection::Available) else {
         panic!("old load");
     };
-    let mut snapshot = page.snapshot.clone().expect("snapshot");
+    let mut snapshot = page.data.snapshot.clone().expect("snapshot");
     snapshot.instance_id = wire::InstanceId("restarted".into());
     snapshot.version = wire::selfreg::SelfregVersion(0);
     page.apply_snapshot(snapshot);
     assert!(page.sync_instance());
-    assert!(page.loaded_version.is_none());
+    assert!(page.load.version.is_none());
     let Effect::LoadPage(current_load) = page.open_page(PageConnection::Available) else {
         panic!("current load");
     };
-    page.busy = true;
+    page.session.busy = true;
     assert!(!page.accept_write_completion(&instance));
-    assert!(page.busy);
+    assert!(page.session.busy);
     assert!(
         page.apply_page_loaded(&old_load, Ok(page_response()), 100)
             .is_none()
     );
-    assert!(page.page_loading);
-    assert!(page.chains.is_empty());
-    assert!(page.page_error.is_none());
+    assert!(page.load.loading);
+    assert!(page.data.chains.is_empty());
+    assert!(page.load.error.is_none());
     assert!(matches!(
         page.apply_page_loaded(&current_load, Ok(page_response()), 200),
         Some(Effect::RefreshReviewTarget)
     ));
-    assert!(!page.page_loading);
-    assert_eq!(page.display_at, 200);
+    assert!(!page.load.loading);
+    assert_eq!(page.session.display_at, 200);
 }
 
 #[test]
 fn write_bookkeeping_blocks_duplicates_keeps_versions_monotonic_and_retains_errors() {
     let mut page = enabled_page();
     assert!(!page.sync_instance());
-    page.conflicted = true;
-    page.validation = Some(Msg::SelfregFormNameError);
-    page.page_error = Some(LoadDataError::InvalidData);
+    page.session.conflicted = true;
+    page.draft.validation = Some(Msg::SelfregFormNameError);
+    page.load.error = Some(LoadDataError::InvalidData);
     assert!(page.begin_write());
     assert!(!page.begin_write());
-    assert!(!page.conflicted);
-    assert!(page.validation.is_none());
-    assert!(page.page_error.is_none());
-    let instance = page.instance.clone();
+    assert!(!page.session.conflicted);
+    assert!(page.draft.validation.is_none());
+    assert!(page.load.error.is_none());
+    let instance = page.session.instance.clone();
     assert!(page.accept_write_completion(&instance));
-    assert!(!page.busy);
+    assert!(!page.session.busy);
     assert!(matches!(
         page.finish_write(Ok(wire::selfreg::SelfregReceipt {
             request_uuid: uuid(),
@@ -617,7 +627,7 @@ fn write_bookkeeping_blocks_duplicates_keeps_versions_monotonic_and_retains_erro
         Effect::ReloadPage
     ));
     assert_eq!(
-        page.snapshot.as_ref().expect("snapshot").version,
+        page.data.snapshot.as_ref().expect("snapshot").version,
         wire::selfreg::SelfregVersion(1)
     );
     assert!(page.begin_write());
@@ -626,8 +636,8 @@ fn write_bookkeeping_blocks_duplicates_keeps_versions_monotonic_and_retains_erro
         page.finish_write(Err(LoadDataError::InvalidData)),
         Effect::None
     ));
-    assert!(matches!(page.page_error, Some(LoadDataError::InvalidData)));
-    assert_eq!(page.loaded_version, Some(wire::selfreg::SelfregVersion(1)));
+    assert!(matches!(page.load.error, Some(LoadDataError::InvalidData)));
+    assert_eq!(page.load.version, Some(wire::selfreg::SelfregVersion(1)));
 }
 
 #[test]
@@ -635,7 +645,7 @@ fn saving_builds_booking_and_archival_in_one_write_and_keeps_validation_errors()
     let mut page = enabled_page();
     let mut form = ChainForm::new(id(1), id(2));
     assert!(matches!(page.save_chain(&form, uuid()), Effect::None));
-    assert_eq!(page.validation, Some(Msg::SelfregFormNameError));
+    assert_eq!(page.draft.validation, Some(Msg::SelfregFormNameError));
     form.name = " Research ".into();
     form.marker = " At desk ".into();
     form.reservation = ReservationMode::Two;
@@ -692,34 +702,34 @@ fn disabling_invalidates_loads_without_reusing_their_generation_after_reenable()
         page.apply_page_loaded(&old_load, Ok(page_response()), 100)
             .is_none()
     );
-    assert!(page.page_loading);
-    assert!(page.chains.is_empty());
-    assert!(page.page_error.is_none());
+    assert!(page.load.loading);
+    assert!(page.data.chains.is_empty());
+    assert!(page.load.error.is_none());
     assert!(matches!(
         page.apply_page_loaded(&current_load, Ok(page_response()), 200),
         Some(Effect::RefreshReviewTarget)
     ));
-    assert!(!page.page_loading);
-    assert_eq!(page.display_at, 200);
+    assert!(!page.load.loading);
+    assert_eq!(page.session.display_at, 200);
 }
 
 #[test]
 fn disable_clears_interaction_state_and_preserves_the_observed_instance() {
     let mut page = enabled_page();
     assert!(!page.sync_instance());
-    page.busy = true;
-    page.page_loading = true;
-    page.goal_values.insert(id(1), "Research".into());
-    page.count_values.insert(id(2), "3".into());
-    page.page_error = Some(LoadDataError::InvalidData);
+    page.session.busy = true;
+    page.load.loading = true;
+    page.draft.goals.insert(id(1), "Research".into());
+    page.draft.counts.insert(id(2), "3".into());
+    page.load.error = Some(LoadDataError::InvalidData);
     page.disable();
-    assert!(!page.busy);
-    assert!(!page.page_loading);
-    assert!(page.loaded_version.is_none());
-    assert!(page.goal_values.is_empty());
-    assert!(page.count_values.is_empty());
-    assert!(page.page_error.is_none());
-    assert_eq!(page.instance, Some(wire::InstanceId("test".into())));
+    assert!(!page.session.busy);
+    assert!(!page.load.loading);
+    assert!(page.load.version.is_none());
+    assert!(page.draft.goals.is_empty());
+    assert!(page.draft.counts.is_empty());
+    assert!(page.load.error.is_none());
+    assert_eq!(page.session.instance, Some(wire::InstanceId("test".into())));
 }
 
 #[test]
@@ -729,37 +739,84 @@ fn disconnected_open_defers_an_existing_load_without_starting_a_new_one() {
         page.open_page(PageConnection::Unavailable),
         Effect::None
     ));
-    assert!(!page.page_loading);
-    assert_eq!(page.generation, 0);
-    page.page_loading = true;
+    assert!(!page.load.loading);
+    assert_eq!(page.load.generation, 0);
+    page.load.loading = true;
     assert!(matches!(
         page.open_page(PageConnection::Unavailable),
         Effect::None
     ));
-    assert!(page.reload_pending);
-    assert_eq!(page.generation, 0);
+    assert!(page.load.reload_pending);
+    assert_eq!(page.load.generation, 0);
 }
 
 #[test]
 fn snapshot_refresh_updates_the_clock_and_requests_only_missing_page_versions() {
     let mut page = enabled_page();
     assert!(matches!(page.refresh_snapshot(100), Effect::None));
-    assert_eq!(page.display_at, 100);
-    page.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
+    assert_eq!(page.session.display_at, 100);
+    page.data.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(2);
     assert!(matches!(page.refresh_snapshot(200), Effect::ReloadPage));
-    assert_eq!(page.display_at, 200);
-    page.snapshot = None;
+    assert_eq!(page.session.display_at, 200);
+    page.data.snapshot = None;
     assert!(matches!(page.refresh_snapshot(300), Effect::None));
 }
 
 #[test]
 fn first_instance_observation_preserves_in_flight_page_state() {
     let mut page = enabled_page();
-    page.page_loading = true;
-    page.busy = true;
+    page.load.loading = true;
+    page.session.busy = true;
     assert!(!page.sync_instance());
-    assert_eq!(page.instance, Some(wire::InstanceId("test".into())));
-    assert!(page.page_loading);
-    assert!(page.busy);
-    assert_eq!(page.loaded_version, Some(wire::selfreg::SelfregVersion(1)));
+    assert_eq!(page.session.instance, Some(wire::InstanceId("test".into())));
+    assert!(page.load.loading);
+    assert!(page.session.busy);
+    assert_eq!(page.load.version, Some(wire::selfreg::SelfregVersion(1)));
+}
+
+#[test]
+fn snapshot_and_catalog_updates_leave_the_page_request_in_flight() {
+    let mut page = enabled_page();
+    let Effect::LoadPage(load) = page.open_page(PageConnection::Available) else {
+        panic!("page request starts");
+    };
+    let snapshot = page.snapshot().as_ref().expect("snapshot").clone();
+    page.apply_snapshot(snapshot);
+    page.apply_chains(wire::selfreg::FocusChainsResponse {
+        chains: Vec::new(),
+        next: None,
+        version: wire::selfreg::SelfregVersion(1),
+    });
+    assert!(page.page_loading());
+    assert!(!page.write_ready());
+    assert!(matches!(
+        page.apply_page_loaded(&load, Err(LoadDataError::InvalidData), 100),
+        Some(Effect::None)
+    ));
+    assert!(!page.page_loading());
+    assert!(matches!(
+        page.page_error(),
+        Some(LoadDataError::InvalidData)
+    ));
+}
+
+#[test]
+fn catalog_updates_preserve_the_page_error_until_the_next_page_request() {
+    let mut page = enabled_page();
+    page.set_page_error(Some(LoadDataError::InvalidData));
+    page.apply_chains(wire::selfreg::FocusChainsResponse {
+        chains: Vec::new(),
+        next: None,
+        version: wire::selfreg::SelfregVersion(1),
+    });
+    assert!(matches!(
+        page.page_error(),
+        Some(LoadDataError::InvalidData)
+    ));
+    assert!(matches!(
+        page.open_page(PageConnection::Available),
+        Effect::LoadPage(_)
+    ));
+    assert!(page.page_error().is_none());
+    assert!(page.page_loading());
 }

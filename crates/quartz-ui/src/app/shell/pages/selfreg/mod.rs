@@ -1,5 +1,6 @@
 mod adjudicate_panel;
 pub(in crate::app::shell) mod host;
+mod policy_actions;
 mod policy_tree;
 mod screen;
 mod view;

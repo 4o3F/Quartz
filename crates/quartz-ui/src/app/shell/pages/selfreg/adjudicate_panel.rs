@@ -70,7 +70,7 @@ impl SelfRegScreen {
         if !self.selfreg_visible(cx) {
             return;
         }
-        if !self.selfreg.busy {
+        if !self.selfreg.busy() {
             if let Some(intent) = self.adjudication.state.intent.take() {
                 self.load_adjudication(Target::Link(intent), cx);
             }
@@ -132,7 +132,7 @@ impl SelfRegScreen {
     fn load_adjudication(&mut self, target: Target, cx: &mut Context<Self>) {
         let shell = self.context.read(cx).clone();
 
-        if !self.selfreg.busy && shell.link.is_some() {
+        if !self.selfreg.busy() && shell.link.is_some() {
             cx.emit(crate::app::shell::pages::selfreg::host::SelfRegEvent::Review(target));
         }
     }

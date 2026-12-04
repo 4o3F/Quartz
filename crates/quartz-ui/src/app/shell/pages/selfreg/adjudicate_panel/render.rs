@@ -69,7 +69,7 @@ impl SelfRegScreen {
             subtitle.push_str(&format!(
                 " · {} · {source}",
                 self.selfreg
-                    .chains
+                    .chains()
                     .iter()
                     .flat_map(|s| &s.pending)
                     .find(|p| p.target.event_id == ready.target.event_id)
@@ -472,7 +472,7 @@ impl SelfRegScreen {
             let failed = matches!(self.adjudication.state.panel, Panel::Failed);
             subtitle = self
                 .selfreg
-                .chains
+                .chains()
                 .iter()
                 .find_map(|s| match &s.definition {
                     wire::selfreg::FocusDefinitionView::Chain { definition } => {

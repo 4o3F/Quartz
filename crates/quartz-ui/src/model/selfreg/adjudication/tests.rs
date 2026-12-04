@@ -303,12 +303,12 @@ fn current(state: &Adjudication) -> &Ready {
     ready
 }
 fn page() -> SelfRegPage {
-    SelfRegPage {
-        snapshot: Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":8,"enabled":true,"focus":[],"policies":[],"pending_count":1,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot")),
-        loaded_version: Some(wire::selfreg::SelfregVersion(8)),
-        chains: vec![loaded().state],
-        ..Default::default()
-    }
+    let mut page = SelfRegPage::default();
+    page.data.snapshot = Some(serde_json::from_value(serde_json::json!({"instance_id":"test","version":8,"enabled":true,"focus":[],"policies":[],"pending_count":1,"logical_day":{"date":"2026-11-29","start_utc_ms":0,"end_utc_ms":86400000}})).expect("snapshot"))
+    ;
+    page.data.chains = vec![loaded().state];
+    page.set_loaded_version(Some(wire::selfreg::SelfregVersion(8)));
+    page
 }
 fn preview_load(state: &mut Adjudication, at: i64) -> PreviewLoad {
     let Effect::Preview(load) = state.begin_preview(at) else {
@@ -513,7 +513,7 @@ fn judgment_effects_block_duplicates_and_restore_editing_after_failure() {
         Effect::None
     ));
     state.select_outcome(true);
-    page.conflicted = true;
+    page.session.conflicted = true;
     state.error = Some(LoadDataError::InvalidData);
     let Effect::SendWrite {
         generation,
@@ -524,8 +524,8 @@ fn judgment_effects_block_duplicates_and_restore_editing_after_failure() {
     };
     assert_eq!(request.expected_version, wire::selfreg::SelfregVersion(8));
     assert_eq!(request.suspect, current(&state).target);
-    assert!(page.busy);
-    assert!(!page.conflicted);
+    assert!(page.session.busy);
+    assert!(!page.session.conflicted);
     assert!(state.error.is_none());
     assert!(matches!(
         state.begin_submit(&mut page, uuid(9), 100, PageConnection::Available),
@@ -539,13 +539,13 @@ fn judgment_effects_block_duplicates_and_restore_editing_after_failure() {
             cancel_expiry: false
         })
     ));
-    assert!(!page.busy);
+    assert!(!page.session.busy);
     assert_eq!(current(&state).model.submission, Submission::Editing);
     assert!(current(&state).model.preview().is_none());
     assert!(state.error.is_some());
     state.select_outcome(false);
-    page.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(9);
-    page.loaded_version = Some(wire::selfreg::SelfregVersion(9));
+    page.data.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(9);
+    page.set_loaded_version(Some(wire::selfreg::SelfregVersion(9)));
     let Effect::SendWrite {
         generation,
         write: ReviewWrite::Fail(request),
@@ -566,10 +566,10 @@ fn judgment_effects_block_duplicates_and_restore_editing_after_failure() {
             cancel_expiry: true
         })
     ));
-    assert!(!page.busy);
+    assert!(!page.session.busy);
     assert!(matches!(state.panel, Panel::Handled));
     assert_eq!(
-        page.snapshot.as_ref().expect("snapshot").version,
+        page.data.snapshot.as_ref().expect("snapshot").version,
         wire::selfreg::SelfregVersion(10)
     );
 }
@@ -593,7 +593,7 @@ fn stale_write_completion_does_not_change_replacement_panel_or_page() {
     );
     assert!(matches!(state.panel, Panel::Loading));
     assert!(state.error.is_none());
-    assert!(page.busy);
+    assert!(page.session.busy);
 }
 
 #[test]
@@ -608,15 +608,15 @@ fn refreshing_target_waits_for_the_current_page_before_marking_handled() {
         state.finish_preview(load, Ok(response)),
         Some(Effect::PreviewExpiry(_))
     ));
-    page.chains.first_mut().expect("chain").pending.clear();
-    page.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(9);
+    page.data.chains.first_mut().expect("chain").pending.clear();
+    page.data.snapshot.as_mut().expect("snapshot").version = wire::selfreg::SelfregVersion(9);
     assert!(matches!(state.refresh_target(&page), Effect::None));
     assert_eq!(
         current(&state).model.version(),
         wire::selfreg::SelfregVersion(9)
     );
     assert!(current(&state).model.preview().is_none());
-    page.loaded_version = Some(wire::selfreg::SelfregVersion(9));
+    page.set_loaded_version(Some(wire::selfreg::SelfregVersion(9)));
     assert!(matches!(state.refresh_target(&page), Effect::CancelExpiry));
     assert!(matches!(state.panel, Panel::Handled));
 }
@@ -697,14 +697,14 @@ fn unavailable_connection_reports_an_error_and_allows_submission_retry() {
                 source: crate::link::RequestCoreError::Disconnected
             })
         ));
-        assert!(!page.busy);
+        assert!(!page.session.busy);
         assert!(matches!(
             state.begin_submit(&mut page, uuid(9), 101, PageConnection::Available),
             Effect::SendWrite { .. }
         ));
         assert_eq!(current(&state).model.submission, Submission::Submitting);
         assert!(state.error.is_none());
-        assert!(page.busy);
+        assert!(page.session.busy);
     }
 }
 

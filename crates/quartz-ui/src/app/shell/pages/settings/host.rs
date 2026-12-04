@@ -6,20 +6,15 @@ use gpui_kit::{
 };
 use quartz_protocol as wire;
 
-use crate::{
-    app::{
-        shell::{AppShell, Page, pages::settings::SettingsScreen, side_panel::SidePanel},
-        widgets::Widgets,
-    },
-    link::LoadDataErrorCode,
+use crate::app::{
+    shell::{AppShell, Page, pages::settings::SettingsScreen, side_panel::SidePanel},
+    widgets::Widgets,
 };
 
 #[derive(Debug)]
 pub(in crate::app::shell) enum SettingsEvent {
     Enabled(bool),
-    CatalogLoading,
     Chains(wire::selfreg::FocusChainsResponse),
-    CatalogError(LoadDataErrorCode),
     SourcePanel(bool),
 }
 impl EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -84,20 +79,10 @@ impl AppShell {
                     this.selfreg_enabled = Some(*enabled);
                     this.on_selfreg_snapshot(cx);
                 }
-                SettingsEvent::CatalogLoading => this.selfreg_page().update(cx, |page, cx| {
-                    page.catalog_loading();
-                    cx.notify();
-                }),
                 SettingsEvent::Chains(chains) => this.selfreg_page().update(cx, |page, cx| {
                     page.apply_chains(chains.clone());
                     cx.notify();
                 }),
-                SettingsEvent::CatalogError(error) => {
-                    this.selfreg_page().update(cx, |page, cx| {
-                        page.catalog_failed(error.clone());
-                        cx.notify();
-                    });
-                }
                 SettingsEvent::SourcePanel(true) => {
                     this.open_side_panel(SidePanel::SignalSourceCreate, cx);
                 }

@@ -366,11 +366,18 @@ impl Adjudication {
         let Panel::Ready(ready) = &mut self.panel else {
             return Effect::None;
         };
-        let version = page.snapshot.as_ref().map_or(ready.model.version(), |s| {
-            s.version.max(ready.model.version())
-        });
-        if page.loaded_version.is_some_and(|loaded| loaded >= version)
+        let version = page
+            .data
+            .snapshot
+            .as_ref()
+            .map_or(ready.model.version(), |s| {
+                s.version.max(ready.model.version())
+            });
+        if page
+            .loaded_version()
+            .is_some_and(|loaded| loaded >= version)
             && let Some(state) = page
+                .data
                 .chains
                 .iter()
                 .find(|s| chains::object_id(s) == &ready.target.object)
@@ -585,9 +592,13 @@ impl Adjudication {
         let write = match ready.outcome {
             Some(true) => ready.allow(uuid, at).map(ReviewWrite::Allow),
             Some(false) => {
-                let version = page.snapshot.as_ref().map_or(ready.model.version(), |s| {
-                    s.version.max(ready.model.version())
-                });
+                let version = page
+                    .data
+                    .snapshot
+                    .as_ref()
+                    .map_or(ready.model.version(), |s| {
+                        s.version.max(ready.model.version())
+                    });
                 ready.fail(uuid, version).map(ReviewWrite::Fail)
             }
             None => None,
@@ -604,8 +615,8 @@ impl Adjudication {
                 )
                 .unwrap_or(Effect::None);
         }
-        page.busy = true;
-        page.conflicted = false;
+        page.session.busy = true;
+        page.session.conflicted = false;
         self.error = None;
         Effect::SendWrite {
             generation: self.generation,
@@ -622,11 +633,11 @@ impl Adjudication {
         if generation != self.generation {
             return None;
         }
-        page.busy = false;
+        page.session.busy = false;
         let cancel_expiry = result.is_ok();
         match result {
             Ok(receipt) => {
-                if let Some(snapshot) = &mut page.snapshot {
+                if let Some(snapshot) = &mut page.data.snapshot {
                     snapshot.version = snapshot.version.max(receipt.state_version);
                 }
                 self.panel = Panel::Handled;

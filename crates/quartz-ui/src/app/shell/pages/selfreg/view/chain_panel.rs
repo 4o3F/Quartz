@@ -275,7 +275,7 @@ impl SelfRegScreen {
             Field::StageTwo => Msg::FocusStageTwo,
             _ => Msg::FocusPerCount,
         });
-        let error = if self.selfreg.validation.is_some() {
+        let error = if self.selfreg.validation().is_some() {
             match field {
                 Field::Name if form.name.trim().is_empty() => Some(Msg::SelfregFormNameError),
                 Field::Marker if form.marker.trim().is_empty() => Some(Msg::SelfregFormMarkerError),
@@ -307,7 +307,7 @@ impl SelfRegScreen {
                     | Field::StageTwo
                     | Field::PerCount
             ),
-            state: if self.selfreg.busy {
+            state: if self.selfreg.busy() {
                 ControlState::Disabled
             } else {
                 ControlState::Rest
@@ -329,7 +329,7 @@ impl SelfRegScreen {
                         .p_0()
                         .h(ui.line_height(Ramp::Body) * 2.)
                         .ramp(ui, Ramp::Body)
-                        .disabled(self.selfreg.busy),
+                        .disabled(self.selfreg.busy()),
                     Some(&format!("{} / 200", form.marker.chars().count())),
                 )
                 .into_any_element()
@@ -342,7 +342,7 @@ impl SelfRegScreen {
                         .bordered(false)
                         .p_0()
                         .ramp(ui, Ramp::Body)
-                        .disabled(self.selfreg.busy),
+                        .disabled(self.selfreg.busy()),
                 );
                 let input = if matches!(
                     field,
@@ -398,7 +398,7 @@ impl SelfRegScreen {
         if let Some(Form::Chain(form)) = &self.selfreg_view.form
             && let Err(error) = form.validate_complete()
         {
-            self.selfreg.validation = Some(error);
+            self.selfreg.set_validation(Some(error));
             cx.notify();
             return;
         }
@@ -413,11 +413,11 @@ impl SelfRegScreen {
     ) -> Option<Div> {
         let shell = self.context.read(cx).clone();
 
-        if let Some(confirmation) = &self.selfreg.abandon {
+        if let Some(confirmation) = &self.selfreg.abandon() {
             let title = shell.formatter.text(Msg::SelfregAbandon);
             let name = self
                 .selfreg
-                .chains
+                .chains()
                 .iter()
                 .find(|state| object_id(state) == &confirmation.object)
                 .and_then(|state| {
@@ -447,7 +447,7 @@ impl SelfRegScreen {
                     ButtonContent::Label(shell.formatter.text(Msg::SelfregCancel)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.selfreg.abandon = None;
+                    this.selfreg.set_abandon(None);
                     cx.notify();
                 })),
                 ui.button_in_state(

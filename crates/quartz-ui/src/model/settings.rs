@@ -511,31 +511,48 @@ pub(crate) enum SettingsEffect {
     },
 }
 
-/// Pure state machine for the Settings page (07 section 7).
 #[derive(Debug)]
-pub(crate) struct SettingsPage {
-    state: SettingsLoadState,
-    load_generation: SettingsGeneration,
-    save_generation: SettingsGeneration,
-    pending_save: PendingSave,
+struct RequestState<T> {
+    state: T,
+    generation: SettingsGeneration,
+}
+
+#[derive(Debug)]
+struct SettingsSave {
+    generation: SettingsGeneration,
+    pending: PendingSave,
     general_error: Option<SettingFailure>,
     general_change: Option<GeneralSettingChange>,
     recording_error: Option<LoadDataError>,
     retention_confirm: RetentionConfirm,
-    data_info: DataInfoLoadState,
-    data_info_generation: SettingsGeneration,
-    core_status: CoreStatusLoadState,
-    core_status_generation: SettingsGeneration,
-    data_op: DataOperation,
-    data_op_generation: SettingsGeneration,
+}
+
+#[derive(Debug)]
+struct DataOpState {
+    operation: DataOperation,
+    generation: SettingsGeneration,
     backup_error: Option<LoadDataError>,
     compact_notice: CompactNotice,
-    delete_start: Option<wire::topic::LocalDate>,
-    delete_end: Option<wire::topic::LocalDate>,
-    delete_confirm: DeleteRangeConfirm,
-    delete_notice: DeleteNotice,
-    browser_hosts: BrowserHostsLoadState,
-    browser_hosts_generation: SettingsGeneration,
+}
+
+#[derive(Debug)]
+struct DeleteRangeDraft {
+    start: Option<wire::topic::LocalDate>,
+    end: Option<wire::topic::LocalDate>,
+    confirm: DeleteRangeConfirm,
+    notice: DeleteNotice,
+}
+
+/// Settings requests, edits and maintenance operations keep independent generations.
+#[derive(Debug)]
+pub(crate) struct SettingsPage {
+    settings: RequestState<SettingsLoadState>,
+    save: SettingsSave,
+    data_info: RequestState<DataInfoLoadState>,
+    core_status: RequestState<CoreStatusLoadState>,
+    maintenance: DataOpState,
+    deletion: DeleteRangeDraft,
+    browser_hosts: RequestState<BrowserHostsLoadState>,
 }
 
 impl Default for SettingsPage {
@@ -549,41 +566,55 @@ impl SettingsPage {
     #[must_use]
     pub(crate) fn new() -> Self {
         Self {
-            state: SettingsLoadState::Loading,
-            load_generation: SettingsGeneration::default(),
-            save_generation: SettingsGeneration::default(),
-            pending_save: PendingSave::Idle,
-            general_error: None,
-            general_change: None,
-            recording_error: None,
-            retention_confirm: RetentionConfirm::None,
-            data_info: DataInfoLoadState::Loading,
-            data_info_generation: SettingsGeneration::default(),
-            core_status: CoreStatusLoadState::Loading,
-            core_status_generation: SettingsGeneration::default(),
-            data_op: DataOperation::Idle,
-            data_op_generation: SettingsGeneration::default(),
-            backup_error: None,
-            compact_notice: CompactNotice::None,
-            delete_start: None,
-            delete_end: None,
-            delete_confirm: DeleteRangeConfirm::None,
-            delete_notice: DeleteNotice::None,
-            browser_hosts: BrowserHostsLoadState::Loading,
-            browser_hosts_generation: SettingsGeneration::default(),
+            settings: RequestState {
+                state: SettingsLoadState::Loading,
+                generation: SettingsGeneration::default(),
+            },
+            save: SettingsSave {
+                generation: SettingsGeneration::default(),
+                pending: PendingSave::Idle,
+                general_error: None,
+                general_change: None,
+                recording_error: None,
+                retention_confirm: RetentionConfirm::None,
+            },
+            data_info: RequestState {
+                state: DataInfoLoadState::Loading,
+                generation: SettingsGeneration::default(),
+            },
+            core_status: RequestState {
+                state: CoreStatusLoadState::Loading,
+                generation: SettingsGeneration::default(),
+            },
+            maintenance: DataOpState {
+                operation: DataOperation::Idle,
+                generation: SettingsGeneration::default(),
+                backup_error: None,
+                compact_notice: CompactNotice::None,
+            },
+            deletion: DeleteRangeDraft {
+                start: None,
+                end: None,
+                confirm: DeleteRangeConfirm::None,
+                notice: DeleteNotice::None,
+            },
+            browser_hosts: RequestState {
+                state: BrowserHostsLoadState::Loading,
+                generation: SettingsGeneration::default(),
+            },
         }
     }
 
     /// Current load state of `settings.get`.
     #[must_use]
     pub(crate) const fn state(&self) -> &SettingsLoadState {
-        &self.state
+        &self.settings.state
     }
 
     /// Currently displayed settings values once loaded.
     #[must_use]
     pub(crate) const fn values(&self) -> Option<&SettingsValues> {
-        match &self.state {
+        match &self.settings.state {
             SettingsLoadState::Ready(values) => Some(values),
             SettingsLoadState::Loading | SettingsLoadState::Failed(_) => None,
         }
@@ -591,7 +622,7 @@ impl SettingsPage {
 
     pub(crate) const fn saving_retention(&self) -> bool {
         matches!(
-            self.pending_save,
+            self.save.pending,
             PendingSave::InFlight {
                 group: SaveGroup::Recording,
                 ..
@@ -600,13 +631,13 @@ impl SettingsPage {
     }
 
     pub(crate) const fn general_change(&self) -> Option<GeneralSettingChange> {
-        self.general_change
+        self.save.general_change
     }
 
     /// Title retention value shown in the dropdown (reflects pending confirmation target if open).
     #[must_use]
     pub(crate) const fn displayed_title_retention(&self) -> Option<wire::settings::TitleRetention> {
-        match self.retention_confirm {
+        match self.save.retention_confirm {
             RetentionConfirm::Pending { target } => Some(target),
             RetentionConfirm::None => match self.values() {
                 Some(values) => Some(values.title_retention),
@@ -618,10 +649,14 @@ impl SettingsPage {
     /// Inline error shown inside the General card after a failed update.
     #[must_use]
     pub(crate) fn general_error(&self) -> Option<&LoadDataError> {
-        self.general_error.as_ref().map(|failure| &failure.error)
+        self.save
+            .general_error
+            .as_ref()
+            .map(|failure| &failure.error)
     }
     pub(crate) fn general_error_message(&self) -> Msg {
-        self.general_error
+        self.save
+            .general_error
             .as_ref()
             .map_or(Msg::SettingsSaveFailed, |failure| failure.message)
     }
@@ -629,19 +664,19 @@ impl SettingsPage {
     /// Inline error shown inside the Recording card after a failed retention update.
     #[must_use]
     pub(crate) const fn recording_error(&self) -> Option<&LoadDataError> {
-        self.recording_error.as_ref()
+        self.save.recording_error.as_ref()
     }
 
     /// Pending inline confirmation when shortening title retention.
     #[must_use]
     pub(crate) const fn retention_confirm(&self) -> RetentionConfirm {
-        self.retention_confirm
+        self.save.retention_confirm
     }
 
     /// Whether a `settings.set` update is currently in flight.
     #[must_use]
     pub(crate) const fn save_activity(&self) -> SaveActivity {
-        match self.pending_save {
+        match self.save.pending {
             PendingSave::Idle => SaveActivity::Idle,
             PendingSave::InFlight { .. } => SaveActivity::Saving,
         }
@@ -650,61 +685,61 @@ impl SettingsPage {
     /// Current load state of `data.info`.
     #[must_use]
     pub(crate) const fn data_info(&self) -> &DataInfoLoadState {
-        &self.data_info
+        &self.data_info.state
     }
 
     /// Current load state of `core.status`.
     #[must_use]
     pub(crate) const fn core_status(&self) -> &CoreStatusLoadState {
-        &self.core_status
+        &self.core_status.state
     }
 
     /// Currently active long-running data maintenance operation.
     #[must_use]
     pub(crate) const fn data_operation(&self) -> DataOperation {
-        self.data_op
+        self.maintenance.operation
     }
 
     /// Inline error from the last failed manual backup request.
     #[must_use]
     pub(crate) const fn backup_error(&self) -> Option<&LoadDataError> {
-        self.backup_error.as_ref()
+        self.maintenance.backup_error.as_ref()
     }
 
     /// Latest success or failure notice from database compaction.
     #[must_use]
     pub(crate) const fn compact_notice(&self) -> &CompactNotice {
-        &self.compact_notice
+        &self.maintenance.compact_notice
     }
 
     /// Selected inclusive start date for deletion.
     #[must_use]
     pub(crate) const fn delete_start(&self) -> Option<wire::topic::LocalDate> {
-        self.delete_start
+        self.deletion.start
     }
 
     /// Selected inclusive end date for deletion.
     #[must_use]
     pub(crate) const fn delete_end(&self) -> Option<wire::topic::LocalDate> {
-        self.delete_end
+        self.deletion.end
     }
 
     /// Active inline confirmation block for date-range deletion.
     #[must_use]
     pub(crate) const fn delete_confirm(&self) -> DeleteRangeConfirm {
-        self.delete_confirm
+        self.deletion.confirm
     }
 
     /// Latest success or failure notice from date-range deletion.
     #[must_use]
     pub(crate) const fn delete_notice(&self) -> &DeleteNotice {
-        &self.delete_notice
+        &self.deletion.notice
     }
 
     /// Current load state of `browser_hosts.status`.
     #[must_use]
     pub(crate) const fn browser_hosts(&self) -> &BrowserHostsLoadState {
-        &self.browser_hosts
+        &self.browser_hosts.state
     }
 
     /// Validates the currently picked start and end dates against `logical_today`.
@@ -716,7 +751,7 @@ impl SettingsPage {
         &self,
         logical_today: wire::topic::LocalDate,
     ) -> Result<ValidatedDeleteRange, ValidateDeleteRangeError> {
-        let (Some(start), Some(end)) = (self.delete_start, self.delete_end) else {
+        let (Some(start), Some(end)) = (self.deletion.start, self.deletion.end) else {
             return Err(ValidateDeleteRangeError::MissingDates);
         };
         build_delete_range_request(start, end, logical_today)
@@ -725,51 +760,51 @@ impl SettingsPage {
     /// Requests fresh settings from core when opening or retrying the Settings page.
     #[must_use]
     pub(crate) fn open(&mut self) -> SettingsEffect {
-        self.load_generation = self.load_generation.next();
-        if !matches!(self.state, SettingsLoadState::Ready(_)) {
-            self.state = SettingsLoadState::Loading;
+        self.settings.generation = self.settings.generation.next();
+        if !matches!(self.settings.state, SettingsLoadState::Ready(_)) {
+            self.settings.state = SettingsLoadState::Loading;
         }
-        self.general_error = None;
-        self.recording_error = None;
-        self.retention_confirm = RetentionConfirm::None;
+        self.save.general_error = None;
+        self.save.recording_error = None;
+        self.save.retention_confirm = RetentionConfirm::None;
         SettingsEffect::LoadSettings {
-            generation: self.load_generation,
+            generation: self.settings.generation,
         }
     }
 
     /// Requests fresh `data.info` metadata for the Data and About cards.
     #[must_use]
     pub(crate) fn load_data_info(&mut self) -> SettingsEffect {
-        self.data_info_generation = self.data_info_generation.next();
-        if !matches!(self.data_info, DataInfoLoadState::Ready(_)) {
-            self.data_info = DataInfoLoadState::Loading;
+        self.data_info.generation = self.data_info.generation.next();
+        if !matches!(self.data_info.state, DataInfoLoadState::Ready(_)) {
+            self.data_info.state = DataInfoLoadState::Loading;
         }
         SettingsEffect::LoadDataInfo {
-            generation: self.data_info_generation,
+            generation: self.data_info.generation,
         }
     }
 
     /// Requests fresh `core.status` metadata for the About card.
     #[must_use]
     pub(crate) fn load_core_status(&mut self) -> SettingsEffect {
-        self.core_status_generation = self.core_status_generation.next();
-        if !matches!(self.core_status, CoreStatusLoadState::Ready(_)) {
-            self.core_status = CoreStatusLoadState::Loading;
+        self.core_status.generation = self.core_status.generation.next();
+        if !matches!(self.core_status.state, CoreStatusLoadState::Ready(_)) {
+            self.core_status.state = CoreStatusLoadState::Loading;
         }
         SettingsEffect::LoadCoreStatus {
-            generation: self.core_status_generation,
+            generation: self.core_status.generation,
         }
     }
 
     /// Requests fresh `browser_hosts.status` metadata for the Browser card.
     #[must_use]
     pub(crate) fn load_browser_hosts(&mut self) -> SettingsEffect {
-        self.browser_hosts_generation = self.browser_hosts_generation.next();
-        if !matches!(self.browser_hosts, BrowserHostsLoadState::Ready(_)) {
-            self.browser_hosts = BrowserHostsLoadState::Loading;
+        self.browser_hosts.generation = self.browser_hosts.generation.next();
+        if !matches!(self.browser_hosts.state, BrowserHostsLoadState::Ready(_)) {
+            self.browser_hosts.state = BrowserHostsLoadState::Loading;
         }
         SettingsEffect::LoadBrowserHosts {
-            generation: self.browser_hosts_generation,
+            generation: self.browser_hosts.generation,
         }
     }
 
@@ -780,23 +815,23 @@ impl SettingsPage {
         generation: SettingsGeneration,
         result: Result<wire::settings::SettingsResponse, LoadDataError>,
     ) {
-        if !self.load_generation.accepts(generation) {
+        if !self.settings.generation.accepts(generation) {
             return;
         }
-        if matches!(self.pending_save, PendingSave::InFlight { .. }) {
+        if matches!(self.save.pending, PendingSave::InFlight { .. }) {
             return;
         }
         match result {
             Ok(response) => {
-                self.state = SettingsLoadState::Ready(SettingsValues::from(response));
-                self.general_error = None;
-                self.recording_error = None;
+                self.settings.state = SettingsLoadState::Ready(SettingsValues::from(response));
+                self.save.general_error = None;
+                self.save.recording_error = None;
             }
             Err(error) => {
-                if matches!(self.state, SettingsLoadState::Ready(_)) {
-                    self.general_error = Some(error.into());
+                if matches!(self.settings.state, SettingsLoadState::Ready(_)) {
+                    self.save.general_error = Some(error.into());
                 } else {
-                    self.state = SettingsLoadState::Failed(error);
+                    self.settings.state = SettingsLoadState::Failed(error);
                 }
             }
         }
@@ -808,16 +843,16 @@ impl SettingsPage {
         generation: SettingsGeneration,
         result: Result<wire::data::DataInfoResponse, LoadDataError>,
     ) {
-        if !self.data_info_generation.accepts(generation) {
+        if !self.data_info.generation.accepts(generation) {
             return;
         }
         match result {
             Ok(response) => {
-                self.data_info = DataInfoLoadState::Ready(DataInfoView::from(response));
+                self.data_info.state = DataInfoLoadState::Ready(DataInfoView::from(response));
             }
             Err(error) => {
-                if !matches!(self.data_info, DataInfoLoadState::Ready(_)) {
-                    self.data_info = DataInfoLoadState::Failed(error);
+                if !matches!(self.data_info.state, DataInfoLoadState::Ready(_)) {
+                    self.data_info.state = DataInfoLoadState::Failed(error);
                 }
             }
         }
@@ -829,16 +864,16 @@ impl SettingsPage {
         generation: SettingsGeneration,
         result: Result<wire::status::CoreStatusResponse, LoadDataError>,
     ) {
-        if !self.core_status_generation.accepts(generation) {
+        if !self.core_status.generation.accepts(generation) {
             return;
         }
         match result {
             Ok(response) => {
-                self.core_status = CoreStatusLoadState::Ready(response);
+                self.core_status.state = CoreStatusLoadState::Ready(response);
             }
             Err(error) => {
-                if !matches!(self.core_status, CoreStatusLoadState::Ready(_)) {
-                    self.core_status = CoreStatusLoadState::Failed(error);
+                if !matches!(self.core_status.state, CoreStatusLoadState::Ready(_)) {
+                    self.core_status.state = CoreStatusLoadState::Failed(error);
                 }
             }
         }
@@ -850,7 +885,7 @@ impl SettingsPage {
         recording: bool,
         stop_reason: Option<wire::status::StopReason>,
     ) {
-        if let CoreStatusLoadState::Ready(status) = &mut self.core_status {
+        if let CoreStatusLoadState::Ready(status) = &mut self.core_status.state {
             status.recording = recording;
             status.stop_reason = stop_reason;
         }
@@ -862,16 +897,16 @@ impl SettingsPage {
         generation: SettingsGeneration,
         result: Result<wire::browser_hosts::BrowserHostsStatusResponse, LoadDataError>,
     ) {
-        if !self.browser_hosts_generation.accepts(generation) {
+        if !self.browser_hosts.generation.accepts(generation) {
             return;
         }
         match result {
             Ok(response) => {
-                self.browser_hosts = BrowserHostsLoadState::Ready(response.hosts);
+                self.browser_hosts.state = BrowserHostsLoadState::Ready(response.hosts);
             }
             Err(error) => {
-                if !matches!(self.browser_hosts, BrowserHostsLoadState::Ready(_)) {
-                    self.browser_hosts = BrowserHostsLoadState::Failed(error);
+                if !matches!(self.browser_hosts.state, BrowserHostsLoadState::Ready(_)) {
+                    self.browser_hosts.state = BrowserHostsLoadState::Failed(error);
                 }
             }
         }
@@ -879,7 +914,7 @@ impl SettingsPage {
 
     /// Keeps per-browser live connection flags synchronized with `StateSnapshot` pushes.
     pub(crate) fn sync_browser_streams(&mut self, streams: &[wire::status::BrowserStream]) {
-        if let BrowserHostsLoadState::Ready(hosts) = &mut self.browser_hosts {
+        if let BrowserHostsLoadState::Ready(hosts) = &mut self.browser_hosts.state {
             for host in hosts {
                 host.connected = if streams.iter().any(|stream| stream.browser == host.browser) {
                     wire::browser_hosts::BrowserHostConnection::Connected
@@ -892,11 +927,11 @@ impl SettingsPage {
 
     /// Revalidates open date-range confirmation if the logical day changes.
     pub(crate) fn on_logical_date_changed(&mut self, logical_today: wire::topic::LocalDate) {
-        if let DeleteRangeConfirm::Pending(range) = self.delete_confirm
+        if let DeleteRangeConfirm::Pending(range) = self.deletion.confirm
             && build_delete_range_request(range.start_inclusive, range.end_inclusive, logical_today)
                 .is_err()
         {
-            self.delete_confirm = DeleteRangeConfirm::None;
+            self.deletion.confirm = DeleteRangeConfirm::None;
         }
     }
 
@@ -904,10 +939,10 @@ impl SettingsPage {
     /// and rollback snapshot.
     #[must_use]
     pub(crate) fn change_general(&mut self, change: GeneralSettingChange) -> SettingsEffect {
-        if matches!(self.pending_save, PendingSave::InFlight { .. }) {
+        if matches!(self.save.pending, PendingSave::InFlight { .. }) {
             return SettingsEffect::None;
         }
-        let SettingsLoadState::Ready(current) = &mut self.state else {
+        let SettingsLoadState::Ready(current) = &mut self.settings.state else {
             return SettingsEffect::None;
         };
         if !current.differs_from_general(change) {
@@ -915,17 +950,17 @@ impl SettingsPage {
         }
         let previous = *current;
         current.apply_general_change(change);
-        self.general_change = Some(change);
-        self.general_error = None;
-        self.save_generation = self.save_generation.next();
-        self.pending_save = PendingSave::InFlight {
-            generation: self.save_generation,
+        self.save.general_change = Some(change);
+        self.save.general_error = None;
+        self.save.generation = self.save.generation.next();
+        self.save.pending = PendingSave::InFlight {
+            generation: self.save.generation,
             previous,
             group: SaveGroup::General,
         };
         SettingsEffect::SaveSettings {
             request: change.into_request(),
-            generation: self.save_generation,
+            generation: self.save.generation,
         }
     }
 
@@ -936,24 +971,24 @@ impl SettingsPage {
         &mut self,
         target: wire::settings::TitleRetention,
     ) -> SettingsEffect {
-        if matches!(self.pending_save, PendingSave::InFlight { .. }) {
+        if matches!(self.save.pending, PendingSave::InFlight { .. }) {
             return SettingsEffect::None;
         }
-        let SettingsLoadState::Ready(current) = &self.state else {
+        let SettingsLoadState::Ready(current) = &self.settings.state else {
             return SettingsEffect::None;
         };
         match classify_retention_change(current.title_retention, target) {
             RetentionTransition::Unchanged => {
-                self.retention_confirm = RetentionConfirm::None;
+                self.save.retention_confirm = RetentionConfirm::None;
                 SettingsEffect::None
             }
             RetentionTransition::Shorter => {
-                self.recording_error = None;
-                self.retention_confirm = RetentionConfirm::Pending { target };
+                self.save.recording_error = None;
+                self.save.retention_confirm = RetentionConfirm::Pending { target };
                 SettingsEffect::None
             }
             RetentionTransition::Longer => {
-                self.retention_confirm = RetentionConfirm::None;
+                self.save.retention_confirm = RetentionConfirm::None;
                 self.begin_title_retention_save(target)
             }
         }
@@ -962,26 +997,26 @@ impl SettingsPage {
     /// Confirms a pending shorter title retention selection and emits `settings.set`.
     #[must_use]
     pub(crate) fn confirm_title_retention(&mut self) -> SettingsEffect {
-        if matches!(self.pending_save, PendingSave::InFlight { .. }) {
+        if matches!(self.save.pending, PendingSave::InFlight { .. }) {
             return SettingsEffect::None;
         }
-        let RetentionConfirm::Pending { target } = self.retention_confirm else {
+        let RetentionConfirm::Pending { target } = self.save.retention_confirm else {
             return SettingsEffect::None;
         };
-        self.retention_confirm = RetentionConfirm::None;
+        self.save.retention_confirm = RetentionConfirm::None;
         self.begin_title_retention_save(target)
     }
 
     /// Dismisses a pending shorter title retention confirmation without saving.
     pub(crate) fn cancel_title_retention(&mut self) {
-        self.retention_confirm = RetentionConfirm::None;
+        self.save.retention_confirm = RetentionConfirm::None;
     }
 
     fn begin_title_retention_save(
         &mut self,
         target: wire::settings::TitleRetention,
     ) -> SettingsEffect {
-        let SettingsLoadState::Ready(current) = &mut self.state else {
+        let SettingsLoadState::Ready(current) = &mut self.settings.state else {
             return SettingsEffect::None;
         };
         if current.title_retention == target {
@@ -989,10 +1024,10 @@ impl SettingsPage {
         }
         let previous = *current;
         current.title_retention = target;
-        self.recording_error = None;
-        self.save_generation = self.save_generation.next();
-        self.pending_save = PendingSave::InFlight {
-            generation: self.save_generation,
+        self.save.recording_error = None;
+        self.save.generation = self.save.generation.next();
+        self.save.pending = PendingSave::InFlight {
+            generation: self.save.generation,
             previous,
             group: SaveGroup::Recording,
         };
@@ -1001,7 +1036,7 @@ impl SettingsPage {
                 title_retention: Some(target),
                 ..Default::default()
             },
-            generation: self.save_generation,
+            generation: self.save.generation,
         }
     }
 
@@ -1016,27 +1051,27 @@ impl SettingsPage {
             generation: active,
             previous,
             group,
-        } = self.pending_save
+        } = self.save.pending
         else {
             return;
         };
         if !active.accepts(generation) {
             return;
         }
-        self.pending_save = PendingSave::Idle;
+        self.save.pending = PendingSave::Idle;
         match result {
             Ok(response) => {
-                self.state = SettingsLoadState::Ready(SettingsValues::from(response));
+                self.settings.state = SettingsLoadState::Ready(SettingsValues::from(response));
                 match group {
-                    SaveGroup::General => self.general_error = None,
-                    SaveGroup::Recording => self.recording_error = None,
+                    SaveGroup::General => self.save.general_error = None,
+                    SaveGroup::Recording => self.save.recording_error = None,
                 }
             }
             Err(error) => {
-                self.state = SettingsLoadState::Ready(previous);
+                self.settings.state = SettingsLoadState::Ready(previous);
                 match group {
-                    SaveGroup::General => self.general_error = Some(error.into()),
-                    SaveGroup::Recording => self.recording_error = Some(error),
+                    SaveGroup::General => self.save.general_error = Some(error.into()),
+                    SaveGroup::Recording => self.save.recording_error = Some(error),
                 }
             }
         }
@@ -1045,14 +1080,14 @@ impl SettingsPage {
     /// Triggers `data.backup` unless another data maintenance operation is already running.
     #[must_use]
     pub(crate) fn start_backup(&mut self) -> SettingsEffect {
-        if self.data_op.is_busy() {
+        if self.maintenance.operation.is_busy() {
             return SettingsEffect::None;
         }
-        self.backup_error = None;
-        self.data_op = DataOperation::BackingUp;
-        self.data_op_generation = self.data_op_generation.next();
+        self.maintenance.backup_error = None;
+        self.maintenance.operation = DataOperation::BackingUp;
+        self.maintenance.generation = self.maintenance.generation.next();
         SettingsEffect::Backup {
-            generation: self.data_op_generation,
+            generation: self.maintenance.generation,
         }
     }
 
@@ -1063,18 +1098,19 @@ impl SettingsPage {
         generation: SettingsGeneration,
         result: Result<wire::data::BackupEntry, LoadDataError>,
     ) -> SettingsEffect {
-        if self.data_op != DataOperation::BackingUp || !self.data_op_generation.accepts(generation)
+        if self.maintenance.operation != DataOperation::BackingUp
+            || !self.maintenance.generation.accepts(generation)
         {
             return SettingsEffect::None;
         }
-        self.data_op = DataOperation::Idle;
+        self.maintenance.operation = DataOperation::Idle;
         match result {
             Ok(_) => {
-                self.backup_error = None;
+                self.maintenance.backup_error = None;
                 self.load_data_info()
             }
             Err(error) => {
-                self.backup_error = Some(error);
+                self.maintenance.backup_error = Some(error);
                 SettingsEffect::None
             }
         }
@@ -1083,14 +1119,14 @@ impl SettingsPage {
     /// Triggers `data.compact` unless another data maintenance operation is already running.
     #[must_use]
     pub(crate) fn start_compact(&mut self) -> SettingsEffect {
-        if self.data_op.is_busy() {
+        if self.maintenance.operation.is_busy() {
             return SettingsEffect::None;
         }
-        self.compact_notice = CompactNotice::None;
-        self.data_op = DataOperation::Compacting;
-        self.data_op_generation = self.data_op_generation.next();
+        self.maintenance.compact_notice = CompactNotice::None;
+        self.maintenance.operation = DataOperation::Compacting;
+        self.maintenance.generation = self.maintenance.generation.next();
         SettingsEffect::Compact {
-            generation: self.data_op_generation,
+            generation: self.maintenance.generation,
         }
     }
 
@@ -1101,18 +1137,19 @@ impl SettingsPage {
         generation: SettingsGeneration,
         result: Result<wire::data::DataCompactResponse, LoadDataError>,
     ) -> SettingsEffect {
-        if self.data_op != DataOperation::Compacting || !self.data_op_generation.accepts(generation)
+        if self.maintenance.operation != DataOperation::Compacting
+            || !self.maintenance.generation.accepts(generation)
         {
             return SettingsEffect::None;
         }
-        self.data_op = DataOperation::Idle;
+        self.maintenance.operation = DataOperation::Idle;
         match result {
             Ok(response) => {
-                self.compact_notice = CompactNotice::Succeeded(response);
+                self.maintenance.compact_notice = CompactNotice::Succeeded(response);
                 self.load_data_info()
             }
             Err(error) => {
-                self.compact_notice = CompactNotice::Failed(error);
+                self.maintenance.compact_notice = CompactNotice::Failed(error);
                 SettingsEffect::None
             }
         }
@@ -1128,9 +1165,9 @@ impl SettingsPage {
             return;
         };
         let capped = date.min(yesterday);
-        self.delete_start = Some(capped);
-        self.delete_confirm = DeleteRangeConfirm::None;
-        self.delete_notice = DeleteNotice::None;
+        self.deletion.start = Some(capped);
+        self.deletion.confirm = DeleteRangeConfirm::None;
+        self.deletion.notice = DeleteNotice::None;
     }
 
     /// Sets the inclusive deletion end date, capped at yesterday relative to `logical_today`.
@@ -1143,25 +1180,25 @@ impl SettingsPage {
             return;
         };
         let capped = date.min(yesterday);
-        self.delete_end = Some(capped);
-        self.delete_confirm = DeleteRangeConfirm::None;
-        self.delete_notice = DeleteNotice::None;
+        self.deletion.end = Some(capped);
+        self.deletion.confirm = DeleteRangeConfirm::None;
+        self.deletion.notice = DeleteNotice::None;
     }
 
     /// Opens the inline confirmation block for the current valid range without issuing a request.
     pub(crate) fn request_delete_range(&mut self, logical_today: wire::topic::LocalDate) {
-        if self.data_op.is_busy() {
+        if self.maintenance.operation.is_busy() {
             return;
         }
         if let Ok(validated) = self.delete_range_validation(logical_today) {
-            self.delete_notice = DeleteNotice::None;
-            self.delete_confirm = DeleteRangeConfirm::Pending(validated);
+            self.deletion.notice = DeleteNotice::None;
+            self.deletion.confirm = DeleteRangeConfirm::Pending(validated);
         }
     }
 
     /// Dismisses the inline date-range deletion confirmation block.
     pub(crate) fn cancel_delete_range(&mut self) {
-        self.delete_confirm = DeleteRangeConfirm::None;
+        self.deletion.confirm = DeleteRangeConfirm::None;
     }
 
     /// Confirms date-range deletion after inline confirmation and emits `data.delete_range`.
@@ -1170,10 +1207,10 @@ impl SettingsPage {
         &mut self,
         logical_today: wire::topic::LocalDate,
     ) -> SettingsEffect {
-        if self.data_op.is_busy() {
+        if self.maintenance.operation.is_busy() {
             return SettingsEffect::None;
         }
-        let DeleteRangeConfirm::Pending(pending) = self.delete_confirm else {
+        let DeleteRangeConfirm::Pending(pending) = self.deletion.confirm else {
             return SettingsEffect::None;
         };
         let Ok(validated) = build_delete_range_request(
@@ -1181,16 +1218,16 @@ impl SettingsPage {
             pending.end_inclusive,
             logical_today,
         ) else {
-            self.delete_confirm = DeleteRangeConfirm::None;
+            self.deletion.confirm = DeleteRangeConfirm::None;
             return SettingsEffect::None;
         };
-        self.delete_confirm = DeleteRangeConfirm::None;
-        self.delete_notice = DeleteNotice::None;
-        self.data_op = DataOperation::Deleting;
-        self.data_op_generation = self.data_op_generation.next();
+        self.deletion.confirm = DeleteRangeConfirm::None;
+        self.deletion.notice = DeleteNotice::None;
+        self.maintenance.operation = DataOperation::Deleting;
+        self.maintenance.generation = self.maintenance.generation.next();
         SettingsEffect::DeleteRange {
             request: validated.request,
-            generation: self.data_op_generation,
+            generation: self.maintenance.generation,
         }
     }
 
@@ -1201,19 +1238,21 @@ impl SettingsPage {
         generation: SettingsGeneration,
         result: Result<wire::data::DataDeleteRangeResponse, LoadDataError>,
     ) -> SettingsEffect {
-        if self.data_op != DataOperation::Deleting || !self.data_op_generation.accepts(generation) {
+        if self.maintenance.operation != DataOperation::Deleting
+            || !self.maintenance.generation.accepts(generation)
+        {
             return SettingsEffect::None;
         }
-        self.data_op = DataOperation::Idle;
+        self.maintenance.operation = DataOperation::Idle;
         match result {
             Ok(response) => {
-                self.delete_notice = DeleteNotice::Succeeded {
+                self.deletion.notice = DeleteNotice::Succeeded {
                     deleted_ms: response.deleted_ms,
                 };
                 self.load_data_info()
             }
             Err(error) => {
-                self.delete_notice = DeleteNotice::Failed(error);
+                self.deletion.notice = DeleteNotice::Failed(error);
                 SettingsEffect::None
             }
         }

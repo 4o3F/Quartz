@@ -1,5 +1,7 @@
 //! GPUI-free policy-tree state, forms and transitions.
 
+mod state;
+
 pub(crate) use super::policy_form::{Evaluation, PolicyForm};
 use super::{chains::SelfRegPage, conversions};
 use crate::{format::Msg, link::LoadDataError};
@@ -16,33 +18,59 @@ pub(crate) enum PolicyPanel {
 
 #[derive(Debug, Default)]
 pub(crate) struct PoliciesPage {
-    pub settlement_extinguish: bool,
-    pub pending_group_extinguish: Option<wire::selfreg::ProtocolObjectId>,
-    pub group_name: String,
-    pub group_members: BTreeSet<wire::selfreg::ProtocolObjectId>,
-    pub group_tolerance: u64,
-    pub group_expanded: BTreeSet<wire::selfreg::ProtocolObjectId>,
-    pub freeze_until: String,
-    pub freeze_reason: String,
-    pub settlement_completed: BTreeSet<wire::selfreg::ProtocolObjectId>,
-    pub settlement_results:
-        BTreeMap<wire::selfreg::ProtocolObjectId, wire::selfreg::PolicyCheckResult>,
-    pub rule_choices: Vec<(String, String, u32)>,
-    pub rule_choices_open: bool,
-    pub rule_choices_loading: bool,
-    pub panel: Option<PolicyPanel>,
-    pub parent: Option<wire::selfreg::ProtocolObjectId>,
-    pub tree_selected: Option<wire::selfreg::ProtocolObjectId>,
-    pub review_day: Option<wire::selfreg::SelfregLogicalDayView>,
-    pub preview_loading: bool,
-    pub rows: Vec<wire::selfreg::PolicyTreeRow>,
-    pub library: Vec<wire::selfreg::PolicyState>,
-    pub lit_today: bool,
-    pub version: wire::selfreg::SelfregVersion,
-    pub suggestions: Vec<wire::selfreg::PolicySuggestion>,
-    pub loading: bool,
-    pub history: Option<wire::selfreg::SelfregHistoryResponse>,
+    group: GroupDraft,
+    tree: TreeState,
+    freeze: FreezeDraft,
+    settlement: SettlementDraft,
+    rules: RuleChoices,
+    dialog: PolicyDialog,
+    data: PolicyData,
+}
+#[derive(Debug, Default)]
+struct GroupDraft {
+    name: String,
+    members: BTreeSet<wire::selfreg::ProtocolObjectId>,
+    tolerance: u64,
+}
+#[derive(Debug, Default)]
+struct TreeState {
+    expanded: BTreeSet<wire::selfreg::ProtocolObjectId>,
+    parent: Option<wire::selfreg::ProtocolObjectId>,
+    selected: Option<wire::selfreg::ProtocolObjectId>,
+}
+#[derive(Debug, Default)]
+struct FreezeDraft {
+    until: String,
+    reason: String,
+}
+#[derive(Debug, Default)]
+struct SettlementDraft {
+    extinguish: bool,
+    pending_group: Option<wire::selfreg::ProtocolObjectId>,
+    completed: BTreeSet<wire::selfreg::ProtocolObjectId>,
+    results: BTreeMap<wire::selfreg::ProtocolObjectId, wire::selfreg::PolicyCheckResult>,
+    day: Option<wire::selfreg::SelfregLogicalDayView>,
+}
+#[derive(Debug, Default)]
+struct RuleChoices {
+    choices: Vec<(String, String, u32)>,
+    open: bool,
+    loading: bool,
+}
+#[derive(Debug, Default)]
+struct PolicyDialog {
+    panel: Option<PolicyPanel>,
+    loading: bool,
     preview: Option<ExtinguishPreview>,
+}
+#[derive(Debug, Default)]
+struct PolicyData {
+    rows: Vec<wire::selfreg::PolicyTreeRow>,
+    library: Vec<wire::selfreg::PolicyState>,
+    lit_today: bool,
+    version: wire::selfreg::SelfregVersion,
+    suggestions: Vec<wire::selfreg::PolicySuggestion>,
+    history: Option<wire::selfreg::SelfregHistoryResponse>,
 }
 #[derive(Debug)]
 struct ExtinguishPreview {
@@ -55,32 +83,45 @@ impl PoliciesPage {
         &self,
         policy: &wire::selfreg::ProtocolObjectId,
     ) -> Option<&wire::selfreg::SelfregEventRecord> {
-        self.history.as_ref()?.events.iter().rev().find(|event| {
-            event.object == *policy
-                && matches!(
-                    event.payload.kind(),
-                    wire::selfreg::SelfregEventKind::PolicyLit
-                        | wire::selfreg::SelfregEventKind::PolicyGroupCreated
-                        | wire::selfreg::SelfregEventKind::PolicyGroupMemberRelit
-                )
-        })
+        self.data
+            .history
+            .as_ref()?
+            .events
+            .iter()
+            .rev()
+            .find(|event| {
+                event.object == *policy
+                    && matches!(
+                        event.payload.kind(),
+                        wire::selfreg::SelfregEventKind::PolicyLit
+                            | wire::selfreg::SelfregEventKind::PolicyGroupCreated
+                            | wire::selfreg::SelfregEventKind::PolicyGroupMemberRelit
+                    )
+            })
     }
     pub fn result_on(
         &self,
         policy: &wire::selfreg::ProtocolObjectId,
         date: wire::topic::LocalDate,
     ) -> Option<wire::selfreg::PolicyCheckResult> {
-        let event = self.history.as_ref()?.events.iter().rev().find(|event| {
-            event.object == *policy
-                && event.logical_day.date == date
-                && matches!(
-                    event.payload.kind(),
-                    wire::selfreg::SelfregEventKind::PolicySettled
-                        | wire::selfreg::SelfregEventKind::PolicyStrengthReset
-                        | wire::selfreg::SelfregEventKind::PolicyGroupMemberFailed
-                        | wire::selfreg::SelfregEventKind::SettlementDeferred
-                )
-        })?;
+        let event = self
+            .data
+            .history
+            .as_ref()?
+            .events
+            .iter()
+            .rev()
+            .find(|event| {
+                event.object == *policy
+                    && event.logical_day.date == date
+                    && matches!(
+                        event.payload.kind(),
+                        wire::selfreg::SelfregEventKind::PolicySettled
+                            | wire::selfreg::SelfregEventKind::PolicyStrengthReset
+                            | wire::selfreg::SelfregEventKind::PolicyGroupMemberFailed
+                            | wire::selfreg::SelfregEventKind::SettlementDeferred
+                    )
+            })?;
         if matches!(
             event.payload.kind(),
             wire::selfreg::SelfregEventKind::PolicyStrengthReset
@@ -106,6 +147,7 @@ impl PoliciesPage {
                     Some(wire::selfreg::PolicyCheckResult::Unsatisfied) => 1,
                     Some(wire::selfreg::PolicyCheckResult::Unknown) => 2,
                     None if self
+                        .data
                         .history
                         .as_ref()
                         .is_some_and(|history| !history.history_complete) =>
@@ -118,23 +160,22 @@ impl PoliciesPage {
             .collect()
     }
     pub fn apply_tree(&mut self, tree: wire::selfreg::PolicyTreeResponse) {
-        if tree.version < self.version {
+        if tree.version < self.data.version {
             return;
         }
-        if self.version != tree.version {
-            self.preview = None;
+        if self.data.version != tree.version {
+            self.dialog.preview = None;
         }
-        self.version = tree.version;
-        self.rows = tree.nodes;
-        self.lit_today = tree.lit_today;
-        self.loading = false;
+        self.data.version = tree.version;
+        self.data.rows = tree.nodes;
+        self.data.lit_today = tree.lit_today;
     }
     pub fn can_light(&self) -> bool {
-        !self.loading && !self.lit_today
+        !self.data.lit_today
     }
     pub fn apply_library(&mut self, library: wire::selfreg::PolicyLibraryResponse) {
-        if library.version >= self.version {
-            self.library = library.policies;
+        if library.version >= self.data.version {
+            self.data.library = library.policies;
         }
     }
     pub fn accept_preview(
@@ -143,10 +184,10 @@ impl PoliciesPage {
         response: wire::selfreg::PolicyPreviewExtinguishResponse,
         requested_at: i64,
     ) -> bool {
-        if response.version != self.version || response.policies.first() != Some(&policy) {
+        if response.version != self.data.version || response.policies.first() != Some(&policy) {
             return false;
         }
-        self.preview = Some(ExtinguishPreview {
+        self.dialog.preview = Some(ExtinguishPreview {
             policy,
             response,
             requested_at,
@@ -154,17 +195,21 @@ impl PoliciesPage {
         true
     }
     pub fn preview_policies(&self) -> Option<&[wire::selfreg::ProtocolObjectId]> {
-        self.preview
+        self.dialog
+            .preview
             .as_ref()
             .map(|p| p.response.policies.as_slice())
     }
     pub fn preview_requested_at(&self) -> Option<i64> {
-        self.preview.as_ref().map(|preview| preview.requested_at)
+        self.dialog
+            .preview
+            .as_ref()
+            .map(|preview| preview.requested_at)
     }
     pub fn can_extinguish(&self, policy: &wire::selfreg::ProtocolObjectId, now: i64) -> bool {
-        self.preview.as_ref().is_some_and(|p| {
+        self.dialog.preview.as_ref().is_some_and(|p| {
             &p.policy == policy
-                && p.response.version == self.version
+                && p.response.version == self.data.version
                 && now >= p.requested_at
                 && now.saturating_sub(p.requested_at) < 300_000
         })
@@ -175,9 +220,9 @@ impl PoliciesPage {
         policy: &wire::selfreg::ProtocolObjectId,
         now: i64,
     ) -> Option<wire::selfreg::PolicyExtinguishRequest> {
-        let preview = self.preview.as_ref()?;
+        let preview = self.dialog.preview.as_ref()?;
         if &preview.policy != policy
-            || preview.response.version != self.version
+            || preview.response.version != self.data.version
             || now < preview.requested_at
             || now.saturating_sub(preview.requested_at) >= 300_000
         {
@@ -185,15 +230,15 @@ impl PoliciesPage {
         }
         Some(wire::selfreg::PolicyExtinguishRequest {
             request_uuid,
-            expected_version: self.version,
+            expected_version: self.data.version,
             object: policy.clone(),
             confirmation: wire::selfreg::UserConfirmation::Confirmed,
             preview_token: preview.response.token.clone(),
         })
     }
     pub fn apply_suggestions(&mut self, response: wire::selfreg::PolicyEvaluateResponse) {
-        if response.version == self.version {
-            self.suggestions = response.suggestions;
+        if response.version == self.data.version {
+            self.data.suggestions = response.suggestions;
         }
     }
 }
@@ -207,19 +252,20 @@ impl SelfRegPage {
         if !self.write_ready() || !self.policies.can_light() {
             return None;
         }
-        if self.snapshot.as_ref()?.version != self.policies.version {
+        if self.data.snapshot.as_ref()?.version != self.policies.data.version {
             return None;
         }
         let state = self
             .policies
+            .data
             .library
             .iter()
             .find(|p| p.definition.id == object && !p.archived && !p.lit)?;
         Some(PolicyWrite::Light(wire::selfreg::PolicyLightRequest {
             request_uuid,
-            expected_version: self.policies.version,
+            expected_version: self.policies.data.version,
             object: state.definition.id.clone(),
-            parent: self.policies.parent.clone(),
+            parent: self.policies.tree.parent.clone(),
             explanation: None,
         }))
     }
@@ -232,17 +278,17 @@ impl SelfRegPage {
         if !self.write_ready() {
             return None;
         }
-        if self.snapshot.as_ref()?.version != self.policies.version {
+        if self.data.snapshot.as_ref()?.version != self.policies.data.version {
             return None;
         }
-        let PolicyPanel::Extinguish(object) = self.policies.panel.as_ref()? else {
+        let PolicyPanel::Extinguish(object) = self.policies.dialog.panel.as_ref()? else {
             return None;
         };
         self.policies
             .extinguish_request(request_uuid, object, now)
             .map(|request| {
-                if self.policies.settlement_extinguish
-                    && let Some(day) = &self.policies.review_day
+                if self.policies.settlement.extinguish
+                    && let Some(day) = &self.policies.settlement.day
                 {
                     PolicyWrite::Settle(wire::selfreg::PolicySettleRequest {
                         request_uuid: request.request_uuid,
@@ -253,6 +299,7 @@ impl SelfRegPage {
                         confirmation: request.confirmation,
                         history_choice: None,
                         timing: if self
+                            .data
                             .snapshot
                             .as_ref()
                             .is_some_and(|snapshot| snapshot.logical_day.date == day.date)
@@ -272,14 +319,15 @@ impl SelfRegPage {
 
     pub(crate) fn policy_early(&self) -> bool {
         self.policies
-            .review_day
+            .settlement
+            .day
             .as_ref()
-            .zip(self.snapshot.as_ref())
+            .zip(self.data.snapshot.as_ref())
             .is_some_and(|(d, s)| d.date == s.logical_day.date)
     }
 
     pub(crate) fn settlement_policies(&self) -> Vec<&wire::selfreg::PolicyState> {
-        let roots: Vec<_> = if let Some(review) = &self.review {
+        let roots: Vec<_> = if let Some(review) = &self.data.review {
             review
                 .policies
                 .iter()
@@ -287,7 +335,7 @@ impl SelfRegPage {
                 .map(|p| &p.policy)
                 .collect()
         } else {
-            self.policies.rows.iter().map(|r| &r.policy).collect()
+            self.policies.data.rows.iter().map(|r| &r.policy).collect()
         };
         let mut policies = Vec::new();
         for policy in roots {
@@ -300,7 +348,8 @@ impl SelfRegPage {
     }
 
     pub(crate) fn policy_date(&self) -> String {
-        self.snapshot
+        self.data
+            .snapshot
             .as_ref()
             .map(|s| s.logical_day.date.to_string())
             .unwrap_or_default()
@@ -324,9 +373,10 @@ impl SelfRegPage {
 
     pub(crate) fn policy_parent(&self) -> Option<&wire::selfreg::PolicyState> {
         self.policies
+            .data
             .rows
             .iter()
-            .find(|r| Some(&r.policy.definition.id) == self.policies.parent.as_ref())
+            .find(|r| Some(&r.policy.definition.id) == self.policies.tree.parent.as_ref())
             .map(|r| &r.policy)
     }
 
@@ -338,9 +388,10 @@ impl SelfRegPage {
         let form = if let Some(object) = object {
             let policy = self
                 .policies
+                .data
                 .library
                 .iter()
-                .chain(self.policies.rows.iter().map(|r| &r.policy))
+                .chain(self.policies.data.rows.iter().map(|r| &r.policy))
                 .find(|p| &p.definition.id == object)?;
             if policy.group.is_some() || policy.member_of.is_some() {
                 return None;
@@ -392,15 +443,15 @@ impl PoliciesPage {
         review_day: wire::selfreg::SelfregLogicalDayView,
     ) {
         if after.is_some()
-            && let Some(current) = &mut self.history
+            && let Some(current) = &mut self.data.history
         {
             current.events.extend(history.events);
             current.version = history.version;
             current.history_complete &= history.history_complete;
         } else {
-            self.history = Some(history);
+            self.data.history = Some(history);
         }
-        self.review_day = Some(review_day);
+        self.settlement.day = Some(review_day);
         self.apply_tree(tree);
         self.apply_library(library);
     }
@@ -465,10 +516,10 @@ pub(crate) fn logical_day(
 
 impl SelfRegPage {
     pub(crate) fn close_policy_panel(&mut self) {
-        self.policies.panel = None;
-        self.policies.settlement_extinguish = false;
-        if std::mem::take(&mut self.policies.preview_loading) {
-            self.busy = false;
+        self.policies.dialog.panel = None;
+        self.policies.settlement.extinguish = false;
+        if std::mem::take(&mut self.policies.dialog.loading) {
+            self.session.busy = false;
         }
     }
 
@@ -477,7 +528,7 @@ impl SelfRegPage {
         form: &PolicyForm,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Effect {
-        let Some(expected_version) = self.snapshot.as_ref().map(|s| s.version) else {
+        let Some(expected_version) = self.data.snapshot.as_ref().map(|s| s.version) else {
             return Effect::None;
         };
         match form.definition() {
@@ -495,7 +546,7 @@ impl SelfRegPage {
                 })
             }),
             Err(message) => {
-                self.validation = Some(message);
+                self.draft.validation = Some(message);
                 Effect::None
             }
         }
@@ -506,7 +557,7 @@ impl SelfRegPage {
         object: wire::selfreg::ProtocolObjectId,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Effect {
-        let Some(snapshot) = &self.snapshot else {
+        let Some(snapshot) = &self.data.snapshot else {
             return Effect::None;
         };
         Effect::SendWrite(PolicyWrite::Strengthen(
@@ -523,7 +574,7 @@ impl SelfRegPage {
         object: wire::selfreg::ProtocolObjectId,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Effect {
-        let Some(snapshot) = &self.snapshot else {
+        let Some(snapshot) = &self.data.snapshot else {
             return Effect::None;
         };
         Effect::SendWrite(PolicyWrite::Unfreeze(
@@ -536,19 +587,20 @@ impl SelfRegPage {
     }
 
     pub(crate) fn open_freeze(&mut self, object: wire::selfreg::ProtocolObjectId) {
-        self.policies.freeze_until = self.policy_date();
-        self.policies.freeze_reason.clear();
-        self.policies.panel = Some(PolicyPanel::Freeze(object));
+        self.policies.freeze.until = self.policy_date();
+        self.policies.freeze.reason.clear();
+        self.policies.dialog.panel = Some(PolicyPanel::Freeze(object));
     }
 
     pub(crate) fn freeze_valid(&self) -> bool {
         self.policies
-            .freeze_until
+            .freeze
+            .until
             .parse::<wire::topic::LocalDate>()
             .is_ok()
-            && self.policies.freeze_until >= self.policy_date()
-            && !self.policies.freeze_reason.trim().is_empty()
-            && !self.busy
+            && self.policies.freeze.until >= self.policy_date()
+            && !self.policies.freeze.reason.trim().is_empty()
+            && !self.session.busy
     }
 
     pub(crate) fn apply_freeze(
@@ -556,10 +608,10 @@ impl SelfRegPage {
         object: wire::selfreg::ProtocolObjectId,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Effect {
-        let Some(snapshot) = &self.snapshot else {
+        let Some(snapshot) = &self.data.snapshot else {
             return Effect::None;
         };
-        let Ok(until) = self.policies.freeze_until.parse() else {
+        let Ok(until) = self.policies.freeze.until.parse() else {
             return Effect::None;
         };
         Effect::SendWrite(PolicyWrite::Freeze(wire::selfreg::PolicyFreezeRequest {
@@ -568,7 +620,7 @@ impl SelfRegPage {
             object,
             from: snapshot.logical_day.date,
             until,
-            reason: self.policies.freeze_reason.trim().to_owned(),
+            reason: self.policies.freeze.reason.trim().to_owned(),
         }))
     }
 
@@ -577,7 +629,7 @@ impl SelfRegPage {
         object: wire::selfreg::ProtocolObjectId,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Effect {
-        let Some(snapshot) = &self.snapshot else {
+        let Some(snapshot) = &self.data.snapshot else {
             return Effect::None;
         };
         Effect::SendWrite(PolicyWrite::GroupCreate(
@@ -585,10 +637,10 @@ impl SelfRegPage {
                 request_uuid,
                 expected_version: snapshot.version,
                 object,
-                name: self.policies.group_name.trim().to_owned(),
-                members: self.policies.group_members.iter().cloned().collect(),
-                tolerance: self.policies.group_tolerance,
-                parent: self.policies.parent.clone(),
+                name: self.policies.group.name.trim().to_owned(),
+                members: self.policies.group.members.iter().cloned().collect(),
+                tolerance: self.policies.group.tolerance,
+                parent: self.policies.tree.parent.clone(),
             },
         ))
     }
@@ -599,7 +651,7 @@ impl SelfRegPage {
         member: wire::selfreg::ProtocolObjectId,
         request_uuid: wire::selfreg::SelfregRequestUuid,
     ) -> Effect {
-        let Some(snapshot) = &self.snapshot else {
+        let Some(snapshot) = &self.data.snapshot else {
             return Effect::None;
         };
         Effect::SendWrite(PolicyWrite::GroupRelightMember(
@@ -617,31 +669,31 @@ impl SelfRegPage {
         object: wire::selfreg::ProtocolObjectId,
         requested_at: i64,
     ) -> Effect {
-        let settlement_extinguish = self.policies.settlement_extinguish;
+        let settlement_extinguish = self.policies.settlement.extinguish;
         self.close_policy_panel();
-        self.policies.settlement_extinguish = settlement_extinguish;
-        self.policies.panel = Some(PolicyPanel::Extinguish(object.clone()));
-        self.policies.preview_loading = true;
-        self.busy = true;
-        self.page_error = None;
+        self.policies.settlement.extinguish = settlement_extinguish;
+        self.policies.dialog.panel = Some(PolicyPanel::Extinguish(object.clone()));
+        self.policies.dialog.loading = true;
+        self.session.busy = true;
+        self.set_page_error(None);
         Effect::Preview(PreviewLoad {
             request: wire::selfreg::PolicyPreviewExtinguishRequest {
                 object,
-                expected_version: self.policies.version,
+                expected_version: self.policies.data.version,
             },
-            instance: self.instance.clone(),
+            instance: self.session.instance.clone(),
             requested_at,
         })
     }
 
     pub(crate) fn accept_policy_preview_completion(&mut self, load: &PreviewLoad) -> bool {
-        if self.instance != load.instance
-            || !matches!(&self.policies.panel, Some(PolicyPanel::Extinguish(current)) if current == &load.request.object)
+        if self.session.instance != load.instance
+            || !matches!(&self.policies.dialog.panel, Some(PolicyPanel::Extinguish(current)) if current == &load.request.object)
         {
             return false;
         }
-        self.policies.preview_loading = false;
-        self.busy = false;
+        self.policies.dialog.loading = false;
+        self.session.busy = false;
         true
     }
 
@@ -653,6 +705,7 @@ impl SelfRegPage {
         match result {
             Ok(response) => {
                 if self
+                    .data
                     .snapshot
                     .as_ref()
                     .is_some_and(|s| s.version != response.version)
@@ -662,24 +715,24 @@ impl SelfRegPage {
                         load.requested_at,
                     )
                 {
-                    self.page_error = Some(LoadDataError::Stale);
+                    self.set_page_error(Some(LoadDataError::Stale));
                     Effect::None
                 } else {
                     Effect::PreviewExpiry(load.requested_at.saturating_add(300_000))
                 }
             }
             Err(error) => {
-                self.page_error = Some(error);
+                self.set_page_error(Some(error));
                 Effect::None
             }
         }
     }
 
     pub(crate) fn begin_policy_evaluation(&mut self) -> Effect {
-        let Some(day) = self.policies.review_day.as_ref().map(logical_day) else {
+        let Some(day) = self.policies.settlement.day.as_ref().map(logical_day) else {
             return Effect::None;
         };
-        self.busy = true;
+        self.session.busy = true;
         Effect::Evaluate(day)
     }
 
@@ -694,7 +747,7 @@ impl SelfRegPage {
         }
         match result {
             Ok(response) => self.policies.apply_suggestions(response),
-            Err(error) => self.page_error = Some(error),
+            Err(error) => self.set_page_error(Some(error)),
         }
     }
 
@@ -705,8 +758,8 @@ impl SelfRegPage {
         let Some(batch) = self.policy_settlement_batch(request_uuid) else {
             return Effect::None;
         };
-        self.busy = true;
-        self.page_error = None;
+        self.session.busy = true;
+        self.set_page_error(None);
         Effect::Settle(batch)
     }
 
@@ -716,8 +769,8 @@ impl SelfRegPage {
     ) -> Option<SettlementBatch> {
         let policies = self.settlement_policies();
         let mut requests = Vec::new();
-        let snapshot = self.snapshot.as_ref()?;
-        let day = self.policies.review_day.as_ref()?;
+        let snapshot = self.data.snapshot.as_ref()?;
+        let day = self.policies.settlement.day.as_ref()?;
         let results = selected_policy_results(
             policies
                 .iter()
@@ -727,8 +780,8 @@ impl SelfRegPage {
                         && !policy.frozen_on(&day.date.to_string())
                 })
                 .map(|policy| &policy.definition.id),
-            &self.policies.settlement_results,
-            &self.policies.settlement_completed,
+            &self.policies.settlement.results,
+            &self.policies.settlement.completed,
         )?;
         for (object, result) in results {
             let uuid = request_uuid()?;
@@ -752,7 +805,8 @@ impl SelfRegPage {
         for policy in policies.iter().filter(|p| p.group.is_some()) {
             if self
                 .policies
-                .settlement_completed
+                .settlement
+                .completed
                 .contains(&policy.definition.id)
             {
                 continue;
@@ -787,7 +841,7 @@ impl SelfRegPage {
                         .iter()
                         .filter(|member| {
                             member.failed
-                                || (self.policies.settlement_results.get(&member.definition.id)
+                                || (self.policies.settlement.results.get(&member.definition.id)
                                     == Some(&wire::selfreg::PolicyCheckResult::Unsatisfied)
                                     && (member.strength == 0
                                         || member.thaw_on(&day.date.to_string()))
@@ -803,7 +857,7 @@ impl SelfRegPage {
             requests,
             proposal,
             version: snapshot.version,
-            instance: self.instance.clone(),
+            instance: self.session.instance.clone(),
         })
     }
 
@@ -815,20 +869,20 @@ impl SelfRegPage {
         proposal: Option<wire::selfreg::ProtocolObjectId>,
         failure: Option<LoadDataError>,
     ) -> Effect {
-        if &self.instance != instance {
+        if &self.session.instance != instance {
             return Effect::None;
         }
-        self.busy = false;
-        self.policies.settlement_completed.extend(completed);
-        if let Some(snapshot) = &mut self.snapshot {
+        self.session.busy = false;
+        self.policies.settlement.completed.extend(completed);
+        if let Some(snapshot) = &mut self.data.snapshot {
             snapshot.version = snapshot.version.max(version);
         }
         let close_panel = failure.is_none();
         if close_panel {
-            self.policies.settlement_completed.clear();
+            self.policies.settlement.completed.clear();
             self.close_policy_panel();
-            self.policies.settlement_results.clear();
-            self.policies.pending_group_extinguish = proposal;
+            self.policies.settlement.results.clear();
+            self.policies.settlement.pending_group = proposal;
         }
         Effect::Reload {
             close_panel,
@@ -839,96 +893,101 @@ impl SelfRegPage {
 
 impl PoliciesPage {
     pub(crate) fn open_group(&mut self) {
-        self.group_name.clear();
-        self.group_members.clear();
-        self.group_tolerance = 0;
-        self.panel = Some(PolicyPanel::GroupCreate);
+        self.group.name.clear();
+        self.group.members.clear();
+        self.group.tolerance = 0;
+        self.dialog.panel = Some(PolicyPanel::GroupCreate);
     }
     pub(crate) fn group_valid(&self) -> bool {
-        !self.group_name.trim().is_empty()
-            && self.group_members.len() >= 2
-            && self.group_tolerance < u64::try_from(self.group_members.len()).unwrap_or(u64::MAX)
+        !self.group.name.trim().is_empty()
+            && self.group.members.len() >= 2
+            && self.group.tolerance < u64::try_from(self.group.members.len()).unwrap_or(u64::MAX)
     }
     pub(crate) fn toggle_group_member(&mut self, id: &wire::selfreg::ProtocolObjectId) {
-        if !self.group_members.remove(id) {
-            self.group_members.insert(id.clone());
+        if !self.group.members.remove(id) {
+            self.group.members.insert(id.clone());
         }
-        self.group_tolerance = self
-            .group_tolerance
-            .min(u64::try_from(self.group_members.len().saturating_sub(1)).unwrap_or(u64::MAX));
+        self.group.tolerance = self
+            .group
+            .tolerance
+            .min(u64::try_from(self.group.members.len().saturating_sub(1)).unwrap_or(u64::MAX));
     }
     pub(crate) fn tolerance_available(&self, increase: bool) -> bool {
         if increase {
-            self.group_tolerance + 1 < u64::try_from(self.group_members.len()).unwrap_or(u64::MAX)
+            self.group.tolerance + 1 < u64::try_from(self.group.members.len()).unwrap_or(u64::MAX)
         } else {
-            self.group_tolerance > 0
+            self.group.tolerance > 0
         }
     }
     pub(crate) fn change_tolerance(&mut self, increase: bool) {
         if increase {
-            self.group_tolerance += 1;
+            self.group.tolerance += 1;
         } else {
-            self.group_tolerance = self.group_tolerance.saturating_sub(1);
+            self.group.tolerance = self.group.tolerance.saturating_sub(1);
         }
     }
     pub(crate) fn toggle_group_expanded(&mut self, id: &wire::selfreg::ProtocolObjectId) {
-        if !self.group_expanded.remove(id) {
-            self.group_expanded.insert(id.clone());
+        if !self.tree.expanded.remove(id) {
+            self.tree.expanded.insert(id.clone());
         }
     }
     pub(crate) fn begin_settlement(&mut self) {
-        self.settlement_results.clear();
-        self.settlement_completed.clear();
+        self.settlement.results.clear();
+        self.settlement.completed.clear();
     }
     pub(crate) fn select_result(
         &mut self,
         id: wire::selfreg::ProtocolObjectId,
         result: wire::selfreg::PolicyCheckResult,
     ) {
-        self.settlement_results.insert(id, result);
+        self.settlement.results.insert(id, result);
     }
     pub(crate) fn begin_rule_choices(&mut self) {
-        self.rule_choices.clear();
-        self.rule_choices_loading = true;
+        self.rules.choices.clear();
+        self.rules.loading = true;
     }
 }
 
 impl PoliciesPage {
     pub(crate) fn reset_data(&mut self) {
-        self.rows = Vec::new();
-        self.library = Vec::new();
-        self.lit_today = false;
-        self.version = wire::selfreg::SelfregVersion::default();
-        self.suggestions = Vec::new();
-        self.loading = false;
-        self.history = None;
-        self.preview = None;
-        self.pending_group_extinguish = None;
+        self.data.rows = Vec::new();
+        self.data.library = Vec::new();
+        self.data.lit_today = false;
+        self.data.version = wire::selfreg::SelfregVersion::default();
+        self.data.suggestions = Vec::new();
+        self.data.history = None;
+        self.dialog.preview = None;
+        self.settlement.pending_group = None;
     }
 }
 
 impl PoliciesPage {
     pub(crate) fn move_selection(&mut self, up: bool) -> bool {
-        if self.rows.is_empty() {
+        if self.data.rows.is_empty() {
             return false;
         }
         let current = self
+            .data
             .rows
             .iter()
-            .position(|r| Some(&r.policy.definition.id) == self.tree_selected.as_ref());
+            .position(|r| Some(&r.policy.definition.id) == self.tree.selected.as_ref());
         let next = match current {
-            Some(index) if up => index.checked_sub(1).unwrap_or(self.rows.len() - 1),
+            Some(index) if up => index.checked_sub(1).unwrap_or(self.data.rows.len() - 1),
             Some(index) => index
                 .checked_add(1)
-                .filter(|n| *n < self.rows.len())
+                .filter(|n| *n < self.data.rows.len())
                 .unwrap_or(0),
             None => 0,
         };
-        self.tree_selected = self.rows.get(next).map(|r| r.policy.definition.id.clone());
+        self.tree.selected = self
+            .data
+            .rows
+            .get(next)
+            .map(|r| r.policy.definition.id.clone());
         true
     }
     pub(crate) fn library_policies(&self) -> impl Iterator<Item = &wire::selfreg::PolicyState> {
-        self.library.iter().filter(|p| !p.lit && !p.archived)
+        self.data.library.iter().filter(|p| !p.lit && !p.archived)
     }
     pub(crate) fn group_candidates(&self) -> impl Iterator<Item = &wire::selfreg::PolicyState> {
         self.library_policies()
@@ -938,7 +997,7 @@ impl PoliciesPage {
 
 impl SelfRegPage {
     pub(crate) fn review_days(&self) -> Vec<wire::selfreg::SelfregLogicalDayView> {
-        let Some(history) = &self.history else {
+        let Some(history) = &self.data.history else {
             return vec![];
         };
         let mut dates = history
@@ -948,7 +1007,7 @@ impl SelfRegPage {
             .collect::<Vec<_>>();
         dates.sort_by_key(|d| d.start_utc_ms);
         dates.dedup_by_key(|d| d.start_utc_ms);
-        if let Some(snapshot) = &self.snapshot
+        if let Some(snapshot) = &self.data.snapshot
             && !dates
                 .iter()
                 .any(|d| d.start_utc_ms == snapshot.logical_day.start_utc_ms)
@@ -959,12 +1018,12 @@ impl SelfRegPage {
     }
     pub(crate) fn group_member_satisfied(&self, member: &wire::selfreg::PolicyState) -> bool {
         let date = self.policy_date();
-        let result = self.snapshot.as_ref().and_then(|snapshot| {
+        let result = self.data.snapshot.as_ref().and_then(|snapshot| {
             self.policies
                 .result_on(&member.definition.id, snapshot.logical_day.date)
         });
         result == Some(wire::selfreg::PolicyCheckResult::Satisfied)
-            || self.review.as_ref().is_some_and(|review| {
+            || self.data.review.as_ref().is_some_and(|review| {
                 review.logical_day.date.to_string() == date
                     && review.policies.iter().any(|entry| {
                         entry.policy.definition.id == member.definition.id
@@ -976,10 +1035,10 @@ impl SelfRegPage {
         &mut self,
         result: Result<Vec<(String, String, u32)>, LoadDataError>,
     ) {
-        self.policies.rule_choices_loading = false;
+        self.policies.rules.loading = false;
         match result {
-            Ok(choices) => self.policies.rule_choices = choices,
-            Err(error) => self.page_error = Some(error),
+            Ok(choices) => self.policies.rules.choices = choices,
+            Err(error) => self.set_page_error(Some(error)),
         }
     }
 }

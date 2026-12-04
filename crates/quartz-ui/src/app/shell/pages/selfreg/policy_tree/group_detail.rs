@@ -8,19 +8,19 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-impl SelfRegScreen {
-    pub(in crate::app::shell) fn render_policy_node_chevron(
+impl PolicyTreeView<'_> {
+    pub(super) fn render_policy_node_chevron(
         &self,
         ui: &Widgets<'_>,
         row: &wire::selfreg::PolicyTreeRow,
-        cx: &Context<Self>,
+        cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
         let policy = &row.policy;
         if policy.group.is_some() {
             let id = policy.definition.id.clone();
-            let expanded = self.selfreg.policies.group_expanded.contains(&id);
+            let expanded = self.selfreg.policies().group_expanded().contains(&id);
             return ui
                 .icon_button(
                     format!("group-toggle-{id}"),
@@ -38,7 +38,9 @@ impl SelfRegScreen {
                     ControlState::Rest,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selfreg.policies.toggle_group_expanded(&id);
+                    this.policy_model()
+                        .policies_mut()
+                        .toggle_group_expanded(&id);
                     cx.stop_propagation();
                     cx.notify();
                 }))
@@ -53,8 +55,8 @@ impl SelfRegScreen {
             .flex_shrink_0()
             .when(
                 self.selfreg
-                    .policies
-                    .rows
+                    .policies()
+                    .rows()
                     .iter()
                     .any(|r| r.policy.parent.as_ref() == Some(&policy.definition.id)),
                 |d| {
@@ -67,11 +69,11 @@ impl SelfRegScreen {
             )
             .into_any_element()
     }
-    pub(in crate::app::shell) fn render_policy_group_detail(
+    pub(super) fn render_policy_group_detail(
         &self,
         ui: &Widgets<'_>,
         policy: &wire::selfreg::PolicyState,
-        cx: &Context<Self>,
+        cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
@@ -123,11 +125,8 @@ impl SelfRegScreen {
             .child(head)
             .child(self.render_policy_stats(ui, policy, cx))
             .child(self.render_group_detail_members(ui, policy, cx));
-        if self.selfreg.policies.history.is_some()
-            || self
-                .selfreg_view
-                .policy_cards
-                .contains_key(&policy.definition.id)
+        if self.selfreg.policies().history().is_some()
+            || self.state.policy_cards.contains_key(&policy.definition.id)
         {
             card = card.child(self.render_policy_history(ui, policy, cx));
         }
@@ -137,7 +136,7 @@ impl SelfRegScreen {
         &self,
         ui: &Widgets<'_>,
         policy: &wire::selfreg::PolicyState,
-        cx: &Context<Self>,
+        cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
@@ -157,7 +156,7 @@ impl SelfRegScreen {
                 cx,
             ));
         }
-        if self.selfreg.policies.lit_today && group.members.iter().any(|member| member.failed) {
+        if self.selfreg.policies().lit_today() && group.members.iter().any(|member| member.failed) {
             section = section.child(
                 div()
                     .ramp(ui, Ramp::Caption)
@@ -172,7 +171,7 @@ impl SelfRegScreen {
         ui: &Widgets<'_>,
         group: &wire::selfreg::ProtocolObjectId,
         member: &wire::selfreg::PolicyState,
-        cx: &Context<Self>,
+        cx: &Context<SelfRegScreen>,
     ) -> AnyElement {
         let shell = self.context.read(cx).clone();
 
@@ -205,7 +204,7 @@ impl SelfRegScreen {
         if member.failed {
             let group = group.clone();
             let member = member.definition.id.clone();
-            let enabled = !self.selfreg.policies.lit_today && !self.selfreg.busy;
+            let enabled = !self.selfreg.policies().lit_today() && !self.selfreg.busy();
             row = row.child(
                 ui.button_in_state(
                     format!("group-relight-{member}"),
@@ -227,7 +226,7 @@ impl SelfRegScreen {
         }
         row.into_any_element()
     }
-    pub(in crate::app::shell) fn render_group_return_member(
+    pub(super) fn render_group_return_member(
         &self,
         ui: &Widgets<'_>,
         member: &wire::selfreg::PolicyState,

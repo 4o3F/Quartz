@@ -65,7 +65,7 @@ impl Render for SelfRegLayer {
                     .absolute()
                     .inset_0()
                     .children(page.render_focus_dialog(&ui, cx))
-                    .children(page.render_policy_dialog(&ui, cx))
+                    .children(page.policy_tree().render_policy_dialog(&ui, cx))
             }
         })
     }
@@ -185,7 +185,7 @@ impl AppShell {
                     .selfreg_page()
                     .read(cx)
                     .selfreg
-                    .snapshot
+                    .snapshot()
                     .as_ref()
                     .is_some_and(|snapshot| snapshot.version > source_version))
         {
@@ -261,11 +261,13 @@ impl AppShell {
             self.selfreg_page().update(cx, |page, cx| {
                 page.selfreg_view.tab = Tab::Focus;
                 page.selfreg_view.menu = None;
-                page.selfreg.abandon = Some(crate::model::selfreg::chains::AbandonConfirmation {
-                    object,
-                    generation,
-                    version,
-                });
+                page.selfreg.set_abandon(Some(
+                    crate::model::selfreg::chains::AbandonConfirmation {
+                        object,
+                        generation,
+                        version,
+                    },
+                ));
                 page.open_selfreg_page(cx);
                 cx.notify();
             });
@@ -281,7 +283,7 @@ impl AppShell {
     }
 
     fn open_adjudication(&mut self, target: Target, cx: &mut Context<Self>) {
-        if self.live_link(cx).is_none() || self.selfreg_page().read(cx).selfreg.busy {
+        if self.live_link(cx).is_none() || self.selfreg_page().read(cx).selfreg.busy() {
             return;
         }
         if !self.open_side_panel(SidePanel::Adjudication, cx) {

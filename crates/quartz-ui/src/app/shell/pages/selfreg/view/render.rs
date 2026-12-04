@@ -25,10 +25,10 @@ impl SelfRegScreen {
 
         let head = self.render_selfreg_head(ui, cx);
         if self.selfreg_view.tab == Tab::Policies {
-            return self.render_policy_page(ui, head, cx);
+            return self.policy_tree().render_policy_page(ui, head, cx);
         }
         let mut banners = div().flex().flex_col().gap(ui.metrics.space.s);
-        if self.selfreg.page_error.is_some() {
+        if self.selfreg.page_error().is_some() {
             banners = banners.child(
                 ui.info_bar(
                     InfoBarOptions {
@@ -46,7 +46,7 @@ impl SelfRegScreen {
                     None,
                 ),
             );
-        } else if self.selfreg.conflicted {
+        } else if self.selfreg.conflicted() {
             banners = banners.child(
                 ui.info_bar(
                     InfoBarOptions {
@@ -68,7 +68,7 @@ impl SelfRegScreen {
                     None,
                 ),
             );
-        } else if self.selfreg.chains.iter().any(|s| !s.history_complete) {
+        } else if self.selfreg.chains().iter().any(|s| !s.history_complete) {
             banners = banners.child(ui.info_bar(
                 InfoBarOptions {
                     style: InfoBarStyle::Caution,
@@ -80,7 +80,7 @@ impl SelfRegScreen {
                 None,
                 None,
             ));
-        } else if let Some(pending) = &self.selfreg.pending_notice {
+        } else if let Some(pending) = &self.selfreg.pending_notice() {
             let count = pending.count;
             let target = pending.target.clone();
             let name = &pending.name;
@@ -146,15 +146,15 @@ impl SelfRegScreen {
                 ),
             );
         }
-        let has_banners = self.selfreg.page_error.is_some()
-            || self.selfreg.conflicted
+        let has_banners = self.selfreg.page_error().is_some()
+            || self.selfreg.conflicted()
             || self.adjudication.state.notice.is_some()
-            || self.selfreg.chains.iter().any(|s| !s.history_complete)
-            || self.selfreg.pending_notice.is_some();
+            || self.selfreg.chains().iter().any(|s| !s.history_complete)
+            || self.selfreg.pending_notice().is_some();
         let mut content = ui.dashboard_page(head, has_banners.then(|| banners.into_any_element()));
         if !self.selfreg_visible(cx) {
             content = content.child(shell.formatter.text(Msg::SelfregPageDisabled));
-        } else if self.selfreg.page_loading && self.selfreg.loaded_version.is_none() {
+        } else if self.selfreg.page_loading() && self.selfreg.loaded_version().is_none() {
             let mut cards = div()
                 .grid()
                 .grid_cols(if shell.focus_two_columns { 2 } else { 1 })
@@ -246,7 +246,7 @@ impl SelfRegScreen {
                 meta: None,
             },
             if self.selfreg_view.tab == Tab::Policies {
-                self.render_policy_head_action(ui, cx)
+                self.policy_tree().render_policy_head_action(ui, cx)
             } else {
                 div().child(new_chain)
             },
@@ -262,7 +262,7 @@ impl SelfRegScreen {
             .flex_col()
             .gap(ui.metrics.rhythm.section_gap)
             .min_w(px(0.));
-        if self.selfreg.chains.iter().all(|s| {
+        if self.selfreg.chains().iter().all(|s| {
             s.archived
                 || !matches!(
                     s.definition,
@@ -308,7 +308,7 @@ impl SelfRegScreen {
             .gap(ui.metrics.rhythm.card_gap);
         for (index, state) in self
             .selfreg
-            .chains
+            .chains()
             .iter()
             .filter(|state| !state.archived)
             .enumerate()
@@ -325,7 +325,7 @@ impl SelfRegScreen {
             }
         }
         list = list.child(grid);
-        if self.selfreg.page_error.is_none() {
+        if self.selfreg.page_error().is_none() {
             list = list.child(self.render_daily_review(ui, cx));
         }
         list.into_any_element()
@@ -427,10 +427,10 @@ impl SelfRegScreen {
                     .ramp(ui, Ramp::Subtitle)
                     .child(shell.formatter.text(Msg::SelfregDailyReview)),
             );
-        if let Some(day) = &self.selfreg.policies.review_day {
+        if let Some(day) = &self.selfreg.policies().review_day() {
             card = card.child(day.date.to_string());
         }
-        if let Some(history) = &self.selfreg.history {
+        if let Some(history) = &self.selfreg.history() {
             let dates = self.selfreg.review_days();
             let mut choices = div().flex().flex_wrap().gap(space.s);
             for (index, day) in dates.into_iter().enumerate() {
@@ -441,7 +441,9 @@ impl SelfRegScreen {
                         ButtonContent::Label(day.date.to_string()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selfreg.policies.review_day = Some(day.clone());
+                        this.selfreg
+                            .policies_mut()
+                            .set_review_day(Some(day.clone()));
                         this.open_selfreg_page(cx);
                     })),
                 )
@@ -452,8 +454,8 @@ impl SelfRegScreen {
                 .iter()
                 .filter(|e| {
                     self.selfreg
-                        .policies
-                        .review_day
+                        .policies()
+                        .review_day()
                         .as_ref()
                         .is_some_and(|d| e.logical_day == *d)
                 })
@@ -479,7 +481,7 @@ impl SelfRegScreen {
                 );
             }
         }
-        if let Some(review) = &self.selfreg.review {
+        if let Some(review) = &self.selfreg.review() {
             let settled = review
                 .policies
                 .iter()
@@ -510,7 +512,7 @@ impl SelfRegScreen {
                                 self.selfreg_button(
                                     ui,
                                     ("selfreg-early-settle", index),
-                                    if self.selfreg.snapshot.as_ref().is_some_and(|s| {
+                                    if self.selfreg.snapshot().as_ref().is_some_and(|s| {
                                         s.logical_day.date == review.logical_day.date
                                     }) {
                                         Msg::SelfregEarlySettleAction
@@ -539,21 +541,13 @@ impl SelfRegScreen {
         label: Msg,
         cx: &gpui_kit::App,
     ) -> crate::app::widgets::Button {
-        let shell = self.context.read(cx).clone();
-
-        let label = if label == Msg::SelfregReserve {
-            ButtonContent::DesignIconLabel(
-                crate::app::icons::DesignIcon::CalendarClock,
-                shell.formatter.text(label),
-            )
-        } else {
-            ButtonContent::Label(shell.formatter.text(label))
-        };
-        if self.selfreg.busy || !self.selfreg_visible(cx) {
-            ui.disabled_button(id, Density::Compact, label)
-        } else {
-            ui.button(id, Density::Compact, label)
-        }
+        page_button(
+            ui,
+            id,
+            label,
+            self.context.read(cx).formatter,
+            self.selfreg.busy() || !self.selfreg_visible(cx),
+        )
     }
     pub(in crate::app::shell) fn selfreg_write_button<L>(
         &self,
@@ -591,5 +585,27 @@ fn source_msg(source: &wire::selfreg::SelfregSignalSource) -> Msg {
         | wire::selfreg::SelfregSignalSource::Cli
         | wire::selfreg::SelfregSignalSource::Tray
         | wire::selfreg::SelfregSignalSource::Hotkey => Msg::SelfregSourceUser,
+    }
+}
+
+pub(in crate::app::shell::pages::selfreg) fn page_button(
+    ui: &Widgets<'_>,
+    id: impl Into<ElementId>,
+    label: Msg,
+    formatter: crate::format::Formatter,
+    disabled: bool,
+) -> crate::app::widgets::Button {
+    let label = if label == Msg::SelfregReserve {
+        ButtonContent::DesignIconLabel(
+            crate::app::icons::DesignIcon::CalendarClock,
+            formatter.text(label),
+        )
+    } else {
+        ButtonContent::Label(formatter.text(label))
+    };
+    if disabled {
+        ui.disabled_button(id, Density::Compact, label)
+    } else {
+        ui.button(id, Density::Compact, label)
     }
 }

@@ -225,7 +225,6 @@ impl SettingsScreen {
                         this.accept_selfreg_settings(response.selfreg.unwrap_or_default(), cx)
                     }
                     Err(error) => {
-                        cx.emit(SettingsEvent::CatalogError(error.code()));
                         this.selfreg_settings_write_error(error, cx);
                     }
                 }
@@ -247,7 +246,6 @@ impl SettingsScreen {
         self.selfreg_inputs.data_generation = self.selfreg_inputs.data_generation.wrapping_add(1);
         let generation = self.selfreg_inputs.data_generation;
         self.selfreg_settings.sources_loading = true;
-        cx.emit(SettingsEvent::CatalogLoading);
         cx.spawn(async move |this, cx| {
             let result = load_catalogs(&link).await;
             let _ = this.update(cx, |this, cx| {
@@ -268,7 +266,6 @@ impl SettingsScreen {
                         cx.emit(SettingsEvent::Chains(chains));
                     }
                     Err(error) => {
-                        cx.emit(SettingsEvent::CatalogError(error.code()));
                         this.selfreg_settings.error = Some(error);
                     }
                 }

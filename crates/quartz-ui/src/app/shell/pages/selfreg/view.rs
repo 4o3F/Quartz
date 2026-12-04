@@ -7,7 +7,6 @@ mod tests;
 
 use crate::format::Arg;
 pub(in crate::app::shell) use crate::model::selfreg::policies::Evaluation;
-pub(in crate::app::shell) use crate::model::selfreg::policies::PolicyForm;
 pub(in crate::app::shell) use crate::model::selfreg::policies::PolicyPanel;
 use crate::model::selfreg::policies::{PolicyWrite, logical_day};
 use crate::{
@@ -22,7 +21,7 @@ use crate::{
 pub(in crate::app::shell) use forms::Field;
 pub(in crate::app::shell) use forms::Form;
 use gpui_kit::{
-    AppContext as _, Context, Entity, Task, Window,
+    AppContext as _, Context, Entity, Window,
     component::input::{InputEvent, InputState, TextareaState},
 };
 use quartz_protocol as wire;
@@ -42,11 +41,6 @@ pub(in crate::app::shell) struct View {
     pub task_times: BTreeMap<wire::selfreg::ProtocolObjectId, i64>,
     pub pending_labels: BTreeMap<wire::selfreg::ProtocolObjectId, String>,
     pub review_timeline: Option<ReviewTimeline>,
-    pub policy_cards: BTreeMap<wire::selfreg::ProtocolObjectId, PolicyCard>,
-    pub suggestion_caption: Option<Msg>,
-    pub group_name_input: Option<Entity<InputState>>,
-    pub freeze_until_input: Option<Entity<InputState>>,
-    pub freeze_reason_input: Option<Entity<InputState>>,
     pub start_flyout: Option<wire::selfreg::ProtocolObjectId>,
     pub menu: Option<wire::selfreg::ProtocolObjectId>,
     pub form: Option<Form>,
@@ -55,8 +49,6 @@ pub(in crate::app::shell) struct View {
     pub goals: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
     pub counts: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
     pub open_review: Option<wire::selfreg::FocusSuspectRef>,
-    pub policy_preview: Option<Task<()>>,
-    pub policy_expiry: Option<Task<()>>,
     pub leave: Option<Page>,
     pub dirty: bool,
 }
@@ -184,9 +176,9 @@ impl SelfRegScreen {
                         this.run_focus_effect(effect, cx);
                         if (this.context.read(cx).page == crate::app::shell::Page::SelfReg)
                             && this.selfreg_write_ready(cx)
-                            && this.selfreg.page_error.is_none()
+                            && this.selfreg.page_error().is_none()
                             && let Some(group) =
-                                this.selfreg.policies.pending_group_extinguish.take()
+                                this.selfreg.policies_mut().take_pending_group_extinguish()
                         {
                             this.preview_extinguish(group, cx);
                         }
@@ -218,7 +210,7 @@ impl SelfRegScreen {
             Write::Focus(_) => None,
         };
         let policy_commit = matches!(&write, Write::Policy(write) if write.is_form_save());
-        let instance = self.selfreg.instance.clone();
+        let instance = self.selfreg.instance().clone();
         if !self.selfreg.begin_write() {
             return;
         }
@@ -296,7 +288,7 @@ impl SelfRegScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selfreg.busy || !self.selfreg_visible(cx) {
+        if self.selfreg.busy() || !self.selfreg_visible(cx) {
             return;
         }
         let Some(reservation_id) = object_uuid() else {
@@ -342,14 +334,14 @@ impl SelfRegScreen {
                 {
                     form.set_field(textarea_field, input.read(cx).value().to_string());
                     this.selfreg_view.dirty = true;
-                    this.selfreg.validation = None;
+                    this.selfreg.set_validation(None);
                     cx.notify();
                 }
             })
             .detach();
             self.selfreg_view.marker = Some(input);
         }
-        self.selfreg.validation = None;
+        self.selfreg.set_validation(None);
         self.selfreg_view.dirty = false;
         let fields = match &form {
             Form::Chain(_) => vec![
@@ -380,7 +372,7 @@ impl SelfRegScreen {
                     if let Some(form) = &mut this.selfreg_view.form {
                         form.set_field(field, input.read(cx).value().to_string());
                         this.selfreg_view.dirty = true;
-                        this.selfreg.validation = None;
+                        this.selfreg.set_validation(None);
                     }
                     cx.notify();
                 }
@@ -412,7 +404,8 @@ impl SelfRegScreen {
         if !(shell.page == crate::app::shell::Page::SelfReg) || !self.selfreg_visible(cx) {
             return;
         }
-        for state in &self.selfreg.chains {
+        let mut default_counts = Vec::new();
+        for state in self.selfreg.chains() {
             let id = object_id(state).clone();
             if !self.selfreg_view.goals.contains_key(&id) {
                 let input = cx.new(|cx| {
@@ -422,8 +415,7 @@ impl SelfRegScreen {
                 cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
                         this.selfreg
-                            .goal_values
-                            .insert(object.clone(), input.read(cx).value().to_string());
+                            .set_goal_value(object.clone(), input.read(cx).value().to_string());
                     }
                 })
                 .detach();
@@ -439,18 +431,20 @@ impl SelfRegScreen {
                 });
                 input.update(cx, |state, cx| state.set_value("1", window, cx));
                 let object = id.clone();
-                self.selfreg.count_values.insert(id.clone(), "1".into());
+                default_counts.push(id.clone());
                 cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
                         this.selfreg
-                            .count_values
-                            .insert(object.clone(), input.read(cx).value().to_string());
+                            .set_count_value(object.clone(), input.read(cx).value().to_string());
                         cx.notify();
                     }
                 })
                 .detach();
                 self.selfreg_view.counts.insert(id, input);
             }
+        }
+        for id in default_counts {
+            self.selfreg.set_count_value(id, "1".into());
         }
     }
 }
@@ -503,26 +497,19 @@ async fn load_page(
 
 impl SelfRegScreen {
     pub(in crate::app::shell) fn deadline_time(&self, at: i64, cx: &gpui_kit::App) -> String {
-        let shell = self.context.read(cx).clone();
-
-        if let Some(label) = self.selfreg_view.time_labels.get(&at) {
-            return label.clone();
-        }
-        if let Some(pattern) = &self.selfreg_view.time_pattern {
-            return jiff::Timestamp::from_millisecond(at)
-                .map(|at| at.strftime(pattern).to_string())
-                .unwrap_or_else(|_| at.to_string());
-        }
-        let cycle = shell.hour_cycle;
-        shell
-            .formatter
-            .backup_timestamp(at, &jiff::tz::TimeZone::system(), cycle)
-            .unwrap_or_else(|| at.to_string())
+        let shell = self.context.read(cx);
+        format_deadline_time(
+            at,
+            &self.selfreg_view.time_labels,
+            self.selfreg_view.time_pattern.as_deref(),
+            shell.formatter,
+            shell.hour_cycle,
+        )
     }
     pub(in crate::app::shell) fn deadline_label(&self, at: i64, cx: &gpui_kit::App) -> String {
         let shell = self.context.read(cx).clone();
 
-        let minutes = u64::try_from(at.saturating_sub(self.selfreg.display_at).max(0))
+        let minutes = u64::try_from(at.saturating_sub(self.selfreg.display_at()).max(0))
             .unwrap_or(0)
             .div_ceil(60_000);
         shell.formatter.text_with(
@@ -534,3 +521,26 @@ impl SelfRegScreen {
         )
     }
 }
+
+pub(super) fn format_deadline_time(
+    at: i64,
+    labels: &BTreeMap<i64, String>,
+    pattern: Option<&str>,
+    formatter: crate::format::Formatter,
+    hour_cycle: Option<wire::state::HourCycle>,
+) -> String {
+    if let Some(label) = labels.get(&at) {
+        return label.clone();
+    }
+    if let Some(pattern) = pattern {
+        return jiff::Timestamp::from_millisecond(at)
+            .map(|at| at.strftime(pattern).to_string())
+            .unwrap_or_else(|_| at.to_string());
+    }
+    let cycle = hour_cycle;
+    formatter
+        .backup_timestamp(at, &jiff::tz::TimeZone::system(), cycle)
+        .unwrap_or_else(|| at.to_string())
+}
+
+pub(super) use render::page_button;
