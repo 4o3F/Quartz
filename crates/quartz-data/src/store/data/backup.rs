@@ -2,7 +2,7 @@
 
 use crate::store::{BackupName, Store, raw::ConnectionSql};
 use quartz_domain::capture::UtcInstant;
-use quartz_protocol::data::{BackupEntry, BackupKind};
+use quartz_schema::data::{BackupEntry, BackupKind};
 use snafu::{OptionExt, ResultExt, Snafu};
 use std::{fs, path::PathBuf};
 

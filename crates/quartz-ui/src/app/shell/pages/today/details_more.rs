@@ -13,7 +13,7 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     Styled as _, div,
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 #[derive(Debug)]
 pub(in crate::app::shell) struct DeleteRelated {

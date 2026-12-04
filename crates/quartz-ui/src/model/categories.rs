@@ -4,7 +4,8 @@ use crate::{
     link::{LoadDataError, LoadDataErrorCode},
     model::{BuiltinCategory, CategoryColor, CategoryName, PaletteSlot, Tendency},
 };
-use quartz_protocol::{self as wire, ErrorKind};
+use quartz_protocol::ErrorKind;
+use quartz_schema as wire;
 use std::collections::{BTreeMap, BTreeSet};
 /// Maximum category name length in Unicode scalar values (04 §6.3.5).
 const MAX_CATEGORY_NAME_SCALARS: usize = 256;
@@ -1011,7 +1012,7 @@ impl Categories {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::{
+    use quartz_schema::{
         BuiltinCategory as WireBuiltinCategory, CategoryTendency, Uuid,
         categories::{CategoriesListResponse, EditableCategory},
         query::QueryVersions,

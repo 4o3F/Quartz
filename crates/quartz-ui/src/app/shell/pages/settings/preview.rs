@@ -101,7 +101,7 @@ impl crate::app::shell::pages::settings::SettingsScreen {
                 generation,
                 Err(LoadDataError::from(crate::link::RequestCoreError::Call {
                     source: quartz_pipe::CallCoreError::Protocol {
-                        kind: wire::ErrorKind::Internal,
+                        kind: quartz_protocol::ErrorKind::Internal,
                     },
                 })),
             );

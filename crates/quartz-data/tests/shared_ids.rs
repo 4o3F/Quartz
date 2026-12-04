@@ -1,5 +1,5 @@
 use quartz_domain::{categories, facts};
-use quartz_protocol::query;
+use quartz_schema::query;
 
 #[test]
 fn persisted_ids_pass_between_domain_and_protocol_without_conversion() {

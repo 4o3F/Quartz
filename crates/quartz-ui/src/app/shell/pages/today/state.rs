@@ -1,7 +1,7 @@
 //! State owned by the Today page, including details, annotations and timeline interactions.
 
 use gpui_kit::{Pixels, Point, ScrollHandle};
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 use crate::{
     app::shell::{
@@ -393,7 +393,7 @@ impl TodayState {
 }
 
 impl TodayState {
-    pub(in crate::app::shell) fn date(&self) -> quartz_protocol::topic::LocalDate {
+    pub(in crate::app::shell) fn date(&self) -> quartz_schema::topic::LocalDate {
         self.day.date()
     }
     pub(in crate::app::shell) fn has_details(&self) -> bool {

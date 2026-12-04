@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{fmt, future::Future, pin::Pin};
 
-use quartz_protocol::{
+use quartz_schema::{
     browser::BrowserKind,
     browser_hosts::{
         BrowserHostConnection, BrowserHostEntry, BrowserHostRegistration,
@@ -916,7 +916,7 @@ pub mod test_support {
 #[cfg(test)]
 mod tests {
     use super::{test_support::*, *};
-    use quartz_protocol::status::BrowserStreamId;
+    use quartz_schema::status::BrowserStreamId;
 
     fn refreshed_status(
         port: &dyn BrowserHostsPort,

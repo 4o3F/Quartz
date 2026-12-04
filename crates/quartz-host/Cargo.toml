@@ -12,6 +12,7 @@ name = "quartz-host"
 path = "src/main.rs"
 
 [dependencies]
+quartz-schema.workspace = true
 quartz-pipe.workspace = true
 quartz-protocol.workspace = true
 serde.workspace = true

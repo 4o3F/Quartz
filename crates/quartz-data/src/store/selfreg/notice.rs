@@ -77,7 +77,7 @@ impl SelfregTx<'_> {
         pending: &PendingViolation,
         task_start: Option<i64>,
         grace_ms: Option<u64>,
-    ) -> Result<quartz_protocol::selfreg::FocusEventSummary, Error> {
+    ) -> Result<quartz_schema::selfreg::FocusEventSummary, Error> {
         let observation = self.notice_read(pending)?;
         summarize(pending, task_start, grace_ms, observation, |start| {
             foreground_summary(self.connection, pending, task_start, start)
@@ -127,7 +127,7 @@ type ForegroundRow = (
     Option<i64>,
 );
 type ForegroundSummary = (
-    Option<quartz_protocol::selfreg::FocusEventTrigger>,
+    Option<quartz_schema::selfreg::FocusEventTrigger>,
     Option<u64>,
 );
 
@@ -137,8 +137,8 @@ pub(super) fn summarize(
     grace_ms: Option<u64>,
     observation: Option<Observation>,
     foreground: impl FnOnce(&mut i64) -> Result<ForegroundSummary, Error>,
-) -> Result<quartz_protocol::selfreg::FocusEventSummary, Error> {
-    use quartz_protocol::selfreg::FocusEventTrigger;
+) -> Result<quartz_schema::selfreg::FocusEventSummary, Error> {
+    use quartz_schema::selfreg::FocusEventTrigger;
     let mut start = pending
         .metadata
         .signal_at
@@ -167,7 +167,7 @@ pub(super) fn summarize(
         }
         None => foreground(&mut start)?,
     };
-    Ok(quartz_protocol::selfreg::FocusEventSummary {
+    Ok(quartz_schema::selfreg::FocusEventSummary {
         task_elapsed_minute: task_start
             .and_then(|task_start| u64::try_from(start.checked_sub(task_start)?).ok())
             .map(|elapsed| elapsed / 60_000 + 1),
@@ -185,7 +185,7 @@ fn foreground_summary(
     start: &mut i64,
 ) -> Result<
     (
-        Option<quartz_protocol::selfreg::FocusEventTrigger>,
+        Option<quartz_schema::selfreg::FocusEventTrigger>,
         Option<u64>,
     ),
     Error,
@@ -229,7 +229,7 @@ pub(super) fn summarize_foreground(
     start: &mut i64,
     rows: &[ForegroundRow],
 ) -> ForegroundSummary {
-    use quartz_protocol::selfreg::FocusEventTrigger;
+    use quartz_schema::selfreg::FocusEventTrigger;
     let Some((app, title, first_start, _, _)) = rows.first() else {
         return (None, None);
     };
@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(event_summary.grace_ms, Some(15_000));
         assert_eq!(
             event_summary.trigger,
-            Some(quartz_protocol::selfreg::FocusEventTrigger::Domain {
+            Some(quartz_schema::selfreg::FocusEventTrigger::Domain {
                 host: "bilibili.com".into()
             })
         );
@@ -388,7 +388,7 @@ mod tests {
         assert_eq!(observed.observed_ms, Some(135_000));
         assert_eq!(
             observed.trigger,
-            Some(quartz_protocol::selfreg::FocusEventTrigger::Application {
+            Some(quartz_schema::selfreg::FocusEventTrigger::Application {
                 name: "Editor".into()
             })
         );
@@ -402,7 +402,7 @@ mod tests {
         .expect("title summary");
         assert_eq!(
             observed.trigger,
-            Some(quartz_protocol::selfreg::FocusEventTrigger::Title {
+            Some(quartz_schema::selfreg::FocusEventTrigger::Title {
                 title: "Research".into()
             })
         );

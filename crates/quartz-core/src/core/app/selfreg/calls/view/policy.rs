@@ -3,7 +3,7 @@ use super::{Evidence, Observation, day, millis, object, rsip, rule_reference, wi
 
 pub(super) fn policy_definition(
     value: &rsip::PolicyDefinition,
-) -> Result<wire::selfreg::PolicyDefinitionView, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicyDefinitionView, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::PolicyDefinitionView {
         version: value.version,
         id: object(&value.id)?,
@@ -38,7 +38,7 @@ pub(super) fn frozen_range(value: &rsip::FrozenRange) -> wire::selfreg::PolicyFr
 pub fn policy(
     state: &rsip::State,
     value: &rsip::PolicyState,
-) -> Result<wire::selfreg::PolicyState, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicyState, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::PolicyState {
         definition: policy_definition(&value.definition)?,
         configuration_version: value.configuration_version,
@@ -69,7 +69,7 @@ pub fn policy(
                             let member = state.policy(id).map_err(super::internal)?;
                             policy(state, member)
                         })
-                        .collect::<Result<_, wire::ProtocolError>>()?,
+                        .collect::<Result<_, quartz_protocol::ProtocolError>>()?,
                 })
             })
             .transpose()?,
@@ -87,7 +87,7 @@ pub(in crate::core::app::selfreg::calls) fn result(
 pub(in crate::core::app::selfreg::calls) fn suggestion(
     policy: &rsip::PolicyState,
     value: &rsip::Suggestion,
-) -> Result<wire::selfreg::PolicySuggestion, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicySuggestion, quartz_protocol::ProtocolError> {
     let (first_fact, last_fact, duration_ms) = match &value.evidence {
         Evidence::FactRange { first, last } | Evidence::AvailabilityRange { first, last } => {
             (Some(*first), Some(*last), 0)

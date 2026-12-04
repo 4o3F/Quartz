@@ -52,8 +52,8 @@ pub(in crate::app::shell::pages::today) fn timeline_classify_menu_keeps_only_rea
         None,
         Some(""),
         Some(" "),
-        Some(quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN),
-        Some(quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN),
+        Some(quartz_schema::browser::INTERNAL_BROWSER_DOMAIN),
+        Some(quartz_schema::browser::LOCAL_FILE_BROWSER_DOMAIN),
     ] {
         let menu = SegmentContextMenu::new(range, position, domain);
         assert!(menu.domain.is_none());
@@ -117,11 +117,11 @@ pub(in crate::app::shell::pages::today) fn live_day_for_test(
             start: day_start,
             end: day_end,
         },
-        reference_range: Some(quartz_protocol::query::ReferenceRange {
+        reference_range: Some(quartz_schema::query::ReferenceRange {
             start_utc_ms: day_start,
             end_utc_ms: day_end,
         }),
-        metrics: quartz_protocol::query::DayMetrics {
+        metrics: quartz_schema::query::DayMetrics {
             active_ms: 3_600_000,
             focus_ratio: 1.0,
             distract_ratio: 0.0,
@@ -129,7 +129,7 @@ pub(in crate::app::shell::pages::today) fn live_day_for_test(
             longest_focus_ms: 3_600_000,
             switches_per_hour: 0.0,
         },
-        hours: vec![quartz_protocol::query::HourStack {
+        hours: vec![quartz_schema::query::HourStack {
             start_utc_ms: day_start,
             end_utc_ms: day_end,
             local_start: "2026-11-21T00:00:00+00:00[UTC]".into(),

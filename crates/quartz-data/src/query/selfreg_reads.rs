@@ -1,5 +1,5 @@
 //! Self-regulation read requests admitted through the query channel.
-use quartz_protocol as wire;
+use quartz_schema as wire;
 #[derive(Debug)]
 pub enum ReadRequest {
     Page(wire::selfreg::SelfregPageRequest),

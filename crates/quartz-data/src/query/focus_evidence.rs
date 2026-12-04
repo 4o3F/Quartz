@@ -2,7 +2,7 @@
 use super::{QueryJob, QueryRequest, QueryResponse, RunQueryError};
 use crate::store::Store;
 use quartz_domain::{facts::FactId, rules::registry::RuleSnapshot};
-use quartz_protocol::{self as wire, selfreg::FocusEvidence};
+use quartz_schema::{self as wire, selfreg::FocusEvidence};
 use std::sync::Arc;
 
 /// Adds classified fields using the same bounded projection as segment detail.
@@ -155,7 +155,11 @@ mod tests {
                 .store
                 .read_selfreg(|read: &mut SelfregRead<'_>| {
                     read.adjudication_evidence(&pending, &SignalSource::Monitor, day)
-                        .map_err(|_| wire::ProtocolError::new(wire::ErrorKind::Internal))
+                        .map_err(|_| {
+                            quartz_protocol::ProtocolError::new(
+                                quartz_protocol::ErrorKind::Internal,
+                            )
+                        })
                 })
                 .expect("totals");
             assert_eq!(evidence.duration_ms, 2000);

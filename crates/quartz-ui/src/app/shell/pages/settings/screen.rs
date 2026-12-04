@@ -5,8 +5,8 @@ use gpui_kit::{
     Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     ScrollHandle, Styled as _, Window, div,
 };
-use quartz_protocol as wire;
-use quartz_protocol::{settings::TitleRetention, topic::LocalDate};
+use quartz_schema as wire;
+use quartz_schema::{settings::TitleRetention, topic::LocalDate};
 
 use crate::{
     app::shell::{
@@ -94,7 +94,7 @@ impl SettingsScreen {
 
 impl SettingsScreen {
     pub(in crate::app::shell) fn reset_selfreg_instance_state(&mut self) {
-        self.selfreg_settings.source_version = quartz_protocol::selfreg::SelfregVersion::default();
+        self.selfreg_settings.source_version = quartz_schema::selfreg::SelfregVersion::default();
         self.selfreg_settings.conflicted = false;
     }
     pub(in crate::app::shell) fn reset_navigation_state(&mut self) {
@@ -356,7 +356,7 @@ impl SettingsScreen {
     }
     pub(in crate::app::shell) fn observe_recording_snapshot(
         &mut self,
-        snapshot: &quartz_protocol::state::StateSnapshot,
+        snapshot: &quartz_schema::state::StateSnapshot,
         date_changed: bool,
         cx: &mut Context<Self>,
     ) {

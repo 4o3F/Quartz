@@ -7,7 +7,7 @@ use crate::{
 use diesel::connection::SimpleConnection;
 use quartz_domain::rules::registry::{RegistryCommand, RuleRegistry, RuleWarning};
 use quartz_domain::rules::{ParseContext, RuleBody};
-use quartz_protocol::selfreg::ChainId;
+use quartz_schema::selfreg::ChainId;
 use std::{fs, sync::Arc};
 
 fn source(key: &str, label: &str) -> String {

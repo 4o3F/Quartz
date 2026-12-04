@@ -320,7 +320,7 @@ impl ReadSnapshot {
     }
     pub(crate) fn first_day_of_week(
         &mut self,
-    ) -> Result<quartz_protocol::settings::FirstDayOfWeekSetting, ReadQueryError> {
+    ) -> Result<quartz_schema::settings::FirstDayOfWeekSetting, ReadQueryError> {
         Ok(super::settings::Settings::new(self.connection()).first_day_of_week()?)
     }
     pub(crate) fn settings(&mut self) -> Result<QuerySettings, ReadQueryError> {
@@ -489,7 +489,7 @@ impl ReadSnapshot {
                 id: FactId::from(row.id.ok_or(ReadQueryError::InvalidFacts)?),
             });
             result.push(InputRow::Annotation(QueryAnnotation {
-                id: quartz_protocol::annotations::AnnotationId(
+                id: quartz_schema::annotations::AnnotationId(
                     row.uuid.parse().map_err(|_| ReadQueryError::InvalidFacts)?,
                 ),
                 kind: row.kind.into(),

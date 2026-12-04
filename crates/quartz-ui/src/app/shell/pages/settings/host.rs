@@ -4,7 +4,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Window, div,
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 use crate::app::{
     shell::{AppShell, Page, pages::settings::SettingsScreen, side_panel::SidePanel},

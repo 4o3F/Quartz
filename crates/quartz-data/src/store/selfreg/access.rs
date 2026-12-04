@@ -18,7 +18,7 @@ use quartz_domain::capture::UtcInstant;
 use quartz_domain::facts::QueryRange;
 use quartz_domain::selfreg::signal::{ObjectId, RequestId, SignalSource, UtcMillis};
 use quartz_domain::selfreg::{ctdp, rsip};
-use quartz_protocol::selfreg::ChainId;
+use quartz_schema::selfreg::ChainId;
 use serde::Serialize;
 
 /// Read access and transaction entry points on the writer connection.

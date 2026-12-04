@@ -7,7 +7,7 @@ mod preview;
 use std::{collections::BTreeMap, time::Duration};
 
 use jiff::{ToSpan as _, civil::Weekday};
-use quartz_protocol::{self as wire, topic::LocalDate};
+use quartz_schema::{self as wire, topic::LocalDate};
 use snafu::Snafu;
 
 use crate::{

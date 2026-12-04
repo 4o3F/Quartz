@@ -2,7 +2,7 @@
 
 use super::RunQueryError;
 use quartz_domain::text::{NfcText, encode_hex};
-use quartz_protocol::query::{
+use quartz_schema::query::{
     ApplicationId, DocumentRank, DocumentRef, ExtractionStatus, QueryVersions, ReferenceRange,
     TimelineSegment, TitleExtraction,
 };
@@ -250,10 +250,10 @@ mod tests {
             end_utc_ms: 1,
             duration_ms: 1,
             clock_segment_id: None,
-            activity: quartz_protocol::query::Activity::Active,
-            category: quartz_protocol::query::CategoryRef::Unclassified,
-            category_source: quartz_protocol::query::CategorySource::Unclassified,
-            app: Some(quartz_protocol::query::ApplicationRef {
+            activity: quartz_schema::query::Activity::Active,
+            category: quartz_schema::query::CategoryRef::Unclassified,
+            category_source: quartz_schema::query::CategorySource::Unclassified,
+            app: Some(quartz_schema::query::ApplicationRef {
                 id: ApplicationId(1),
                 exe_name: Some("editor.exe".into()),
                 display_name: "Editor".into(),

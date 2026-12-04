@@ -249,7 +249,7 @@ pub(crate) fn insert_event(
         .first(connection)?)
 }
 
-impl From<ProtocolEventKind> for quartz_protocol::selfreg::SelfregEventKind {
+impl From<ProtocolEventKind> for quartz_schema::selfreg::SelfregEventKind {
     fn from(kind: ProtocolEventKind) -> Self {
         match kind {
             ProtocolEventKind::ChainCreated => Self::ChainCreated,

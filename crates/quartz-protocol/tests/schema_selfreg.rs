@@ -1,5 +1,24 @@
-use super::*;
-use crate::{ErrorKind, Hello, HelloRole, Op, Role, client_request::CoreRequest, topic::Topic};
+use quartz_protocol::{ErrorKind, Hello, HelloRole, Op, Role, client_request::CoreRequest};
+use quartz_schema::selfreg::{
+    ChainId, ExternalSignal, FocusAbandonRequest, FocusArchiveRequest, FocusChainsRequest,
+    FocusCompleteRequest, FocusCreateRequest, FocusDefinitionView, FocusEventSummary,
+    FocusEventTrigger, FocusEvidenceRequest, FocusGetRequest, FocusHistoryRequest,
+    FocusImmediateRequest, FocusJudgeAllowRequest, FocusJudgeFailRequest, FocusPendingSuspect,
+    FocusPreviewAllowRequest, FocusReportRequest, FocusReserveRequest, FocusSaveChainRequest,
+    FocusStartRequest, FocusUpdateRequest, OneTimeSourceSecret, PolicyArchiveRequest,
+    PolicyCheckResult, PolicyCreateRequest, PolicyDefinitionView, PolicyEvaluateRequest,
+    PolicyExtinguishRequest, PolicyFreezeRequest, PolicyGroupCreateRequest,
+    PolicyGroupRelightMemberRequest, PolicyHistoryRequest, PolicyLibraryRequest,
+    PolicyLightRequest, PolicyPreviewExtinguishRequest, PolicyReviewRequest, PolicySettleRequest,
+    PolicySettlementTiming, PolicyStrengthenRequest, PolicyTreeRequest, PolicyUnfreezeRequest,
+    PolicyUnmetAction, PolicyUpdateRequest, PrecedentText, SelfregEventKind, SelfregEventPayload,
+    SelfregHistoryResponse, SelfregPageRequest, SelfregReceipt, SelfregSnapshot, SelfregVersion,
+    SignalHeartbeatRequest, SignalImmediateRequest, SignalPolicyEvidenceRequest,
+    SignalReportRequest, SignalReserveRequest, SignalSignature, SignalSourcesCreateRequest,
+    SignalSourcesDeleteRequest, SignalSourcesListRequest, SignalSourcesRotateRequest,
+    SignalSourcesSecretResponse, SignalSourcesUpdateRequest, SignalStartRequest, SignalTimestamp,
+};
+use quartz_schema::topic::Topic;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::fmt;
@@ -256,11 +275,11 @@ fn every_new_operation_has_a_typed_round_trip_request_and_response_binding() {
         .filter(|op| {
             matches!(
                 op.family(),
-                crate::OpFamily::Selfreg
-                    | crate::OpFamily::Focus
-                    | crate::OpFamily::Policy
-                    | crate::OpFamily::Signal
-                    | crate::OpFamily::SignalSources
+                quartz_protocol::OpFamily::Selfreg
+                    | quartz_protocol::OpFamily::Focus
+                    | quartz_protocol::OpFamily::Policy
+                    | quartz_protocol::OpFamily::Signal
+                    | quartz_protocol::OpFamily::SignalSources
             )
         })
         .copied()
@@ -332,7 +351,7 @@ fn signed_body_keeps_every_byte_and_debug_output_redacts_credentials() {
     for &op in Op::VARIANTS {
         assert_eq!(
             op.signal_path().is_some(),
-            op.family() == crate::OpFamily::Signal
+            op.family() == quartz_protocol::OpFamily::Signal
         );
     }
 }
@@ -471,15 +490,17 @@ fn new_error_codes_round_trip_without_disclosing_source_state() {
         serde_json::to_value(ErrorKind::SignalRejected).expect("rejected"),
         json!({"code":"signal_rejected"})
     );
-    let update = round_trip::<crate::settings::SettingsSetRequest>(
+    let update = round_trip::<quartz_schema::settings::SettingsSetRequest>(
         json!({"selfreg":{"enabled":true},"future_setting":1}),
     );
     assert_eq!(
         update.selfreg.expect("update").enabled,
-        Some(crate::settings::SelfregEnabled::Enabled)
+        Some(quartz_schema::settings::SelfregEnabled::Enabled)
     );
     for value in [json!({"selfreg":null}), json!({"selfreg":{"enabled":null}})] {
-        assert!(serde_json::from_value::<crate::settings::SettingsSetRequest>(value).is_err());
+        assert!(
+            serde_json::from_value::<quartz_schema::settings::SettingsSetRequest>(value).is_err()
+        );
     }
 }
 
@@ -542,7 +563,7 @@ fn pending_event_summary_is_optional_and_round_trips() {
 #[test]
 fn selfreg_payload_accessors_preserve_wire_data_and_handle_unknown_values() {
     let history: SelfregHistoryResponse =
-        serde_json::from_str(include_str!("../../tests/fixtures/selfreg-history.json"))
+        serde_json::from_str(include_str!("fixtures/selfreg-history.json"))
             .expect("history fixture");
     for record in history.events {
         let before = serde_json::to_vec(&record.payload).expect("payload bytes");

@@ -8,7 +8,7 @@ use gpui_kit::{
     AppContext as _, Context, Window,
     component::input::{InputEvent, InputState},
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 impl SelfRegScreen {
     pub(in crate::app::shell) fn edit_policy(

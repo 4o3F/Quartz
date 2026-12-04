@@ -8,10 +8,10 @@ pub(super) use gpui_kit::Context;
 pub(super) use gpui_kit::Window;
 pub(super) use gpui_kit::point;
 pub(super) use gpui_kit::px;
-pub(super) use quartz_protocol as wire;
-pub(super) use quartz_protocol::state::LocaleSettings;
-pub(super) use quartz_protocol::state::StateSnapshot;
-pub(super) use quartz_protocol::status::StopReason;
+pub(super) use quartz_schema as wire;
+pub(super) use quartz_schema::state::LocaleSettings;
+pub(super) use quartz_schema::state::StateSnapshot;
+pub(super) use quartz_schema::status::StopReason;
 
 pub(super) use crate::app::preview::PreviewState;
 pub(super) use crate::app::preview::TodayPreviewState;

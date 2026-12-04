@@ -21,7 +21,7 @@ pub(in crate::core::app) struct SelfregRuntime {
     deferred_monitors: std::collections::VecDeque<app::SelfregRequest>,
     capture_committed: app::selfreg::CaptureBarrier,
     hotkey_status: app::HotkeyStatus,
-    toast_feedback: Option<quartz_protocol::selfreg::ToastFeedback>,
+    toast_feedback: Option<quartz_schema::selfreg::ToastFeedback>,
     monitor: app::MonitorPublisher,
     selfreg_updates: tokio::sync::watch::Sender<()>,
 }
@@ -56,7 +56,7 @@ impl SelfregRuntime {
 
     pub(in crate::core::app) fn hotkey_status(
         &self,
-    ) -> Vec<quartz_protocol::settings::HotkeyRegistration> {
+    ) -> Vec<quartz_schema::settings::HotkeyRegistration> {
         self.hotkey_status
             .lock()
             .expect("bounded hotkey status lock")

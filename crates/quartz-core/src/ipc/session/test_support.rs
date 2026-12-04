@@ -1,7 +1,7 @@
 use super::*;
 pub(crate) fn action(op: Op, body: serde_json::Value) -> Result<Action, ProtocolError> {
     let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("decode-test".into()));
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("decode-test".into()));
     let status = publisher.subscribe();
     let mut session = ConnectionSession {
         state: State::Ready(ReadyRole::Ui {

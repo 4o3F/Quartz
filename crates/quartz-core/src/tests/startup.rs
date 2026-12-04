@@ -41,7 +41,7 @@ fn startup_failure_preserves_versions_and_backup_through_the_ui_report() {
     .report();
     assert_eq!(
         report.code,
-        quartz_protocol::startup_error::CoreErrorCode::MigrationFailed
+        quartz_schema::startup_error::CoreErrorCode::MigrationFailed
     );
     assert_eq!(report.diagnostics.migration_from.as_deref(), Some("14"));
     assert_eq!(report.diagnostics.migration_to.as_deref(), Some("15"));

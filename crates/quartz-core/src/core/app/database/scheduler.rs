@@ -417,7 +417,7 @@ mod tests {
     use crate::core::app::database::tests::Fixture;
     use crate::persistence::query_dispatch::QueryChannel;
     use quartz_data::query::{QueryRequest, QueryResponse};
-    use quartz_protocol::{
+    use quartz_schema::{
         query::{QueryRangeRequest, QueryRangeResponse, RangeBucket, RangeDimension},
         state::{HourCycle, LocaleSettings, Weekday},
     };
@@ -494,7 +494,7 @@ mod tests {
             .database
             .store
             .update_ui_settings(quartz_data::store::SettingsPatch {
-                first_day_of_week: Some(quartz_protocol::settings::FirstDayOfWeekSetting::Monday),
+                first_day_of_week: Some(quartz_schema::settings::FirstDayOfWeekSetting::Monday),
                 ..Default::default()
             })
             .expect("explicit week start");

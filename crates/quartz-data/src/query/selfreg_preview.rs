@@ -13,7 +13,7 @@ use quartz_domain::{
     },
     text::NfcText,
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, atomic::AtomicBool},

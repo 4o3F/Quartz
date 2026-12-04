@@ -119,7 +119,7 @@ impl Fixture {
             &mut reader,
             self.facts.request_day(),
             rules,
-            || Ok(quartz_protocol::state::Weekday::Monday),
+            || Ok(quartz_schema::state::Weekday::Monday),
         )
         .expect("query day start")
         .run_measured()
@@ -681,12 +681,14 @@ fn oversized_or_capped_samples_truncate_and_set_flag_without_error() {
     .expect("frame fit");
     assert!(fitted.samples_truncated);
     assert!(fitted.samples.len() < 4);
-    let encoded = wire::encode_json(&wire::Envelope::Response(wire::Response {
-        id: Some(wire::RequestId(1)),
-        outcome: wire::ResponseOutcome::Ok {
-            body: serde_json::to_value(&fitted).expect("response JSON"),
+    let encoded = quartz_protocol::encode_json(&quartz_protocol::Envelope::Response(
+        quartz_protocol::Response {
+            id: Some(quartz_protocol::RequestId(1)),
+            outcome: quartz_protocol::ResponseOutcome::Ok {
+                body: serde_json::to_value(&fitted).expect("response JSON"),
+            },
         },
-    }))
+    ))
     .expect("response fits within frame limit");
     assert!(encoded.len() <= crate::store::test_support::QUERY_LIMITS.max_document_reference_bytes);
 }

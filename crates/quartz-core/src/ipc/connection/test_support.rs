@@ -54,9 +54,9 @@ impl MemoryClient {
             task,
         };
         let hello = quartz_protocol::Hello {
-            proto: quartz_protocol::ProtoRange::new(PROTOCOL_VERSION, PROTOCOL_VERSION)
+            proto: quartz_schema::ProtoRange::new(PROTOCOL_VERSION, PROTOCOL_VERSION)
                 .expect("range"),
-            client_version: quartz_protocol::ClientVersion("memory".into()),
+            client_version: quartz_schema::ClientVersion("memory".into()),
             role,
         };
         client
@@ -120,7 +120,7 @@ impl MemoryClient {
         let Envelope::Event(event) = self.next().await else {
             panic!("control event")
         };
-        assert_eq!(event.topic, quartz_protocol::topic::Topic::Control);
+        assert_eq!(event.topic, quartz_schema::topic::Topic::Control);
         let body: quartz_protocol::ControlBody =
             serde_json::from_value(event.body).expect("control body");
         assert_eq!(body.op, expected);

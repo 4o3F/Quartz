@@ -17,7 +17,7 @@ use gpui_kit::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window,
     component::ActiveTheme as _, div, px,
 };
-use quartz_protocol::state::StateSnapshot;
+use quartz_schema::state::StateSnapshot;
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Debug, Clone, Copy)]
@@ -62,7 +62,7 @@ pub(super) struct LaunchWindow {
     shell: Option<Entity<AppShell>>,
     screen: Entity<FailureScreen>,
     query_generations: crate::app::QueryGenerations,
-    pending_review: Option<quartz_protocol::selfreg::SelfregOpenReview>,
+    pending_review: Option<quartz_schema::selfreg::SelfregOpenReview>,
 }
 impl Render for LaunchWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -320,7 +320,7 @@ impl LaunchWindow {
     }
     pub(super) fn open_review(
         &mut self,
-        intent: quartz_protocol::selfreg::SelfregOpenReview,
+        intent: quartz_schema::selfreg::SelfregOpenReview,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -363,7 +363,7 @@ impl LaunchWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::{CoreVersion, InstanceId};
+    use quartz_schema::{CoreVersion, InstanceId};
 
     #[test]
     fn starting_core_keeps_failure_details_until_the_connection_finishes() {

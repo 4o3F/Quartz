@@ -4,7 +4,8 @@
 
 use std::fmt;
 
-use quartz_protocol::{self as wire, ErrorKind, topic::LocalDate};
+use quartz_protocol::ErrorKind;
+use quartz_schema::{self as wire, topic::LocalDate};
 use serde::Deserialize;
 use snafu::Snafu;
 
@@ -635,7 +636,7 @@ pub(crate) fn extract_import_key(text: &str) -> Result<String, ExtractImportKeyE
 mod tests {
     use super::*;
     use quartz_pipe::CallCoreError;
-    use quartz_protocol::{
+    use quartz_schema::{
         RuleSetVersion,
         query::QueryVersions,
         rules::{

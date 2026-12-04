@@ -81,7 +81,7 @@ pub enum MainCommand {
     PolicyChanged,
     CaptureSnapshot {
         state: CaptureState,
-        timed: quartz_protocol::timed::TimedPolicies,
+        timed: quartz_schema::timed::TimedPolicies,
         foreground: Option<quartz_domain::capture::ForegroundView>,
     },
     Effect(CaptureEffect),

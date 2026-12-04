@@ -11,7 +11,7 @@ use quartz_domain::{
 use quartz_domain::capture::{CaptureCore, CaptureEvent, CaptureInput, MonoInstant, Timestamp};
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::{ObjectId, Signal, UtcMillis};
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use serde_json::json;
 use std::{num::NonZeroU32, sync::atomic::Ordering, time::Duration};
 
@@ -637,7 +637,7 @@ impl External {
     ) -> Result<crate::selfreg_external::VerifiedSignal, crate::selfreg_external::Error> {
         self.registry.verify(
             &mut h.data.store.selfreg().read(),
-            wire::Op::SignalReport,
+            quartz_protocol::Op::SignalReport,
             signed,
             crate::selfreg_external::AuthTime {
                 utc_ms: h.at,
@@ -1559,7 +1559,7 @@ fn selfreg_evidence_resolves_numeric_uuid_and_list_targets_and_rejects_stale_ite
 fn selfreg_page_matches_complete_lists_and_first_history_pages() {
     fn read_all(
         h: &mut Harness,
-        op: wire::Op,
+        op: quartz_protocol::Op,
         mut body: serde_json::Value,
         items: &str,
     ) -> serde_json::Value {
@@ -1620,16 +1620,16 @@ fn selfreg_page_matches_complete_lists_and_first_history_pages() {
         };
         let body = json!({"logical_day":day,"after":after,"policy_after":policy_after});
         let actual = h.read(
-            crate::ipc::test_support::selfreg_read(wire::Op::SelfregPage, body)
+            crate::ipc::test_support::selfreg_read(quartz_protocol::Op::SelfregPage, body)
                 .expect("page request"),
         );
         let expected = json!({
-            "chains": read_all(h, wire::Op::FocusChains, json!({"archived":"active"}), "chains"),
-            "history": h.read(crate::ipc::test_support::selfreg_read(wire::Op::FocusHistory, json!({"after":after})).expect("focus history request")),
+            "chains": read_all(h, quartz_protocol::Op::FocusChains, json!({"archived":"active"}), "chains"),
+            "history": h.read(crate::ipc::test_support::selfreg_read(quartz_protocol::Op::FocusHistory, json!({"after":after})).expect("focus history request")),
             "tree": h.read(ReadRequest::Tree(wire::selfreg::PolicyTreeRequest {})),
-            "library": read_all(h, wire::Op::PolicyLibrary, json!({"archived":"active"}), "policies"),
-            "review": h.read(crate::ipc::test_support::selfreg_read(wire::Op::PolicyReview, json!({"logical_day":day})).expect("review request")),
-            "policy_history": h.read(crate::ipc::test_support::selfreg_read(wire::Op::PolicyHistory, json!({"after":policy_after})).expect("policy history request")),
+            "library": read_all(h, quartz_protocol::Op::PolicyLibrary, json!({"archived":"active"}), "policies"),
+            "review": h.read(crate::ipc::test_support::selfreg_read(quartz_protocol::Op::PolicyReview, json!({"logical_day":day})).expect("review request")),
+            "policy_history": h.read(crate::ipc::test_support::selfreg_read(quartz_protocol::Op::PolicyHistory, json!({"after":policy_after})).expect("policy history request")),
             "version": h.version(),
         });
         assert_eq!(
@@ -1674,7 +1674,7 @@ fn selfreg_page_matches_complete_lists_and_first_history_pages() {
     });
     compare(&mut h, None, None);
     let logical_day = ctx(h.at).logical_day;
-    let first = h.read(crate::ipc::test_support::selfreg_read(wire::Op::SelfregPage, json!({
+    let first = h.read(crate::ipc::test_support::selfreg_read(quartz_protocol::Op::SelfregPage, json!({
         "logical_day": {"date": logical_day.date, "start_utc_ms":logical_day.start.get(), "end_utc_ms":logical_day.end.get()},
     })).expect("first page request"));
     for history in ["history", "policy_history"] {

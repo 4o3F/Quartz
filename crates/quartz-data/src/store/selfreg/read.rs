@@ -115,7 +115,7 @@ impl std::fmt::Debug for PendingInput<'_> {
 pub struct PendingView {
     pub event_id: i64,
     pub available: bool,
-    pub summary: quartz_protocol::selfreg::FocusEventSummary,
+    pub summary: quartz_schema::selfreg::FocusEventSummary,
 }
 impl std::fmt::Debug for PendingView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -539,7 +539,7 @@ fn history_page(
                 .external_source_id
                 .and_then(|id| sources.get(&id).cloned());
             let kind =
-                serde_json::to_value(quartz_protocol::selfreg::SelfregEventKind::from(row.kind))?
+                serde_json::to_value(quartz_schema::selfreg::SelfregEventKind::from(row.kind))?
                     .as_str()
                     .ok_or(Error::InvalidRecord)?
                     .to_owned();

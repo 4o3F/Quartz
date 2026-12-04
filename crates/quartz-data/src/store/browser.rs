@@ -3,7 +3,7 @@
 use super::{Store, rows::BrowserStreamsRow, schema::browser_streams};
 use diesel::{ExpressionMethods, NullableExpressionMethods, RunQueryDsl};
 use quartz_domain::capture::UtcInstant;
-use quartz_protocol::{Uuid, browser::BrowserKind};
+use quartz_schema::{Uuid, browser::BrowserKind};
 use snafu::Snafu;
 
 /// Fixed Chromium (Chrome/Edge) extension ID derived from the manifest public key (05 §1.1).

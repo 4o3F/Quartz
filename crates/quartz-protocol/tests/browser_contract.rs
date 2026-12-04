@@ -1,8 +1,7 @@
 use quartz_protocol::{
-    BROWSER_MAX_FRAME_LEN, Envelope, Op, RequestId,
-    browser::{BrowserHostHello, BrowserStateRequest},
-    decode_json, encode_json_with_limit,
+    BROWSER_MAX_FRAME_LEN, Envelope, Op, RequestId, decode_json, encode_json_with_limit,
 };
+use quartz_schema::browser::{BrowserHostHello, BrowserStateRequest};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 

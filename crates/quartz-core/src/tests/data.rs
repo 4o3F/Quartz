@@ -112,7 +112,7 @@ fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
         .delete_subject(
             QueryRange { start: 20, end: 30 },
             now,
-            &quartz_protocol::data::DataDeleteSubject::App {
+            &quartz_schema::data::DataDeleteSubject::App {
                 exe: "editor.exe".into(),
             },
         )

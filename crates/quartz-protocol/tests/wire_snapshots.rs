@@ -1,5 +1,6 @@
-use quartz_protocol::{
-    BuiltinCategory, CategoryTendency, ControlBody, Request, RuleField, RuleOperator,
+use quartz_protocol::{ControlBody, Request};
+use quartz_schema::{
+    BuiltinCategory, CategoryTendency, RuleField, RuleOperator,
     browser::BrowserStateRequest,
     categories::{CategoriesCreateRequest, CategoriesListResponse, CategoriesUpdateRequest},
     query::Category,
@@ -63,7 +64,7 @@ fn assert_key_sets(actual: &Value, expected: &Value) {
 
 #[test]
 fn shared_query_ids_preserve_message_bytes() {
-    use quartz_protocol::query::{QuerySegmentDetailRequest, UnclassifiedSampleRange};
+    use quartz_schema::query::{QuerySegmentDetailRequest, UnclassifiedSampleRange};
 
     let request_json =
         br#"{"start_utc_ms":0,"end_utc_ms":10,"app":9223372036854775807,"window_instance":null}"#;

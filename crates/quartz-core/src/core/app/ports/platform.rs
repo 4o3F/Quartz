@@ -2,7 +2,7 @@
 
 use super::super::CallPlatformPortError;
 use crate::selfreg_external::crypto::CreateSecrets;
-use quartz_protocol::state::LocaleSettings;
+use quartz_schema::state::LocaleSettings;
 use std::sync::Arc;
 
 /// Reads the current regional settings when a query needs the user's week start.
@@ -27,8 +27,8 @@ impl DatabasePlatformPorts {
         Self {
             locale: Arc::new(|| {
                 Ok(LocaleSettings {
-                    hour_cycle: quartz_protocol::state::HourCycle::H24,
-                    first_day_of_week: quartz_protocol::state::Weekday::Monday,
+                    hour_cycle: quartz_schema::state::HourCycle::H24,
+                    first_day_of_week: quartz_schema::state::Weekday::Monday,
                 })
             }),
             secrets: Box::new(|| {

@@ -10,18 +10,19 @@ use quartz_domain::selfreg::{
     rsip,
     signal::{ObjectId, RequestId, UtcMillis},
 };
-use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema as wire;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
 
 fn reject() -> Error {
     Error::Focus {
-        kind: wire::ErrorKind::BadRequest,
+        kind: quartz_protocol::ErrorKind::BadRequest,
     }
 }
 fn stale() -> Error {
     Error::Focus {
-        kind: wire::ErrorKind::SelfregPreviewStale,
+        kind: quartz_protocol::ErrorKind::SelfregPreviewStale,
     }
 }
 fn object(value: &wire::selfreg::ProtocolObjectId) -> ObjectId {
@@ -372,7 +373,7 @@ impl Selfreg {
 pub(crate) fn evaluation_response(
     input: &EvaluationInput,
     suggestions: Vec<quartz_data::query::selfreg::Suggestion>,
-) -> Result<wire::selfreg::PolicyEvaluateResponse, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicyEvaluateResponse, quartz_protocol::ProtocolError> {
     use calls::internal;
     let limit = input.request.limit.map_or(100, |n| n.get().min(1000)) as usize;
     let after = input.request.after.as_ref().map(ToString::to_string);
@@ -446,7 +447,7 @@ pub(crate) fn evaluation_response(
     };
     if serde_json::to_vec(&result).map_err(internal)?.len() > crate::QUERY_LIMITS.max_response_bytes
     {
-        return Err(calls::error(wire::ErrorKind::PageTooLarge));
+        return Err(calls::error(quartz_protocol::ErrorKind::PageTooLarge));
     }
     Ok(result)
 }
@@ -572,7 +573,7 @@ mod tests {
         assert!(matches!(
             definition(value, &rules),
             Err(Error::Focus {
-                kind: wire::ErrorKind::BadRequest
+                kind: quartz_protocol::ErrorKind::BadRequest
             })
         ));
     }

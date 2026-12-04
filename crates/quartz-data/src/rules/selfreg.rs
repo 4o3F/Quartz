@@ -9,7 +9,7 @@ use quartz_domain::{
         SetHeader, SourceLocation, registry::PrecedentBinding,
     },
 };
-use quartz_protocol::selfreg::ChainId;
+use quartz_schema::selfreg::ChainId;
 use snafu::{ResultExt, Snafu};
 use std::collections::BTreeMap;
 

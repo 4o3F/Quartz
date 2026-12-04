@@ -4,7 +4,7 @@ use super::*;
 impl CategoryStore {
     pub(in crate::app::shell) fn load_preview(
         &mut self,
-        response: quartz_protocol::categories::CategoriesListResponse,
+        response: quartz_schema::categories::CategoriesListResponse,
         cx: &mut Context<Self>,
     ) {
         let CategoryEffect::LoadCategories { generation } = self.model.reload_categories() else {

@@ -1238,7 +1238,7 @@ fn tray_abandon_is_idempotent_and_stale_requests_cannot_abandon_a_new_session() 
 #[test]
 fn atomic_chain_save_rolls_back_invalid_booking_and_retries_one_receipt() {
     use crate::core::app::selfreg::calls::focus::WriteRequest;
-    use quartz_protocol as wire;
+    use quartz_schema as wire;
     let mut fixture = Fixture::new();
     fixture.enable();
     let request = wire::selfreg::FocusSaveChainRequest {
@@ -1520,7 +1520,7 @@ fn pure_decide_rsip_creates_and_lights_a_policy() {
 
 #[test]
 fn pure_decide_external_heartbeat_has_no_events_or_state_change() {
-    use quartz_protocol::selfreg as wire;
+    use quartz_schema::selfreg as wire;
     let initial = pure_change(
         &Snapshot::default(),
         Command::Ctdp(ctdp::Command::User(ctdp::UserCommand {
@@ -1569,7 +1569,7 @@ fn pure_decide_external_heartbeat_has_no_events_or_state_change() {
 #[test]
 fn coordinator_tray_confirmation_preserves_abandon_source() {
     use crate::core::app::selfreg::calls::focus::WriteRequest;
-    use quartz_protocol as wire;
+    use quartz_schema as wire;
     let mut fixture = Fixture::new();
     fixture.enable();
     fixture.send(ctdp::UserAction::CreateChain(chain(1)), 1);

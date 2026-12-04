@@ -55,7 +55,7 @@ impl Drop for PendingRegistration {
 }
 enum PendingReply<'connection> {
     BrowserHosts(crate::core::browser_hosts::BrowserHostsStatusFuture<'connection>),
-    Icon(oneshot::Receiver<quartz_protocol::app_icon::AppIconResponse>),
+    Icon(oneshot::Receiver<quartz_schema::app_icon::AppIconResponse>),
     Selfreg(super::selfreg::PendingCall),
     Read(oneshot::Receiver<Result<quartz_data::query::read::ReadResponse, ProtocolError>>),
     Write(oneshot::Receiver<Result<crate::persistence::dispatch::WriteResponse, ProtocolError>>),
@@ -72,21 +72,21 @@ impl PendingReply<'_> {
         let response = match self {
             Self::BrowserHosts(received) => Some(match received.await {
                 Ok(response) => Action::respond::<
-                    quartz_protocol::browser_hosts::BrowserHostsStatusRequest,
+                    quartz_schema::browser_hosts::BrowserHostsStatusRequest,
                 >(id, response),
                 Err(error) => {
                     tracing::error!(%error, "could not handle browser_hosts.status request");
                     Action::error_response(Some(id), ProtocolError::new(ErrorKind::Internal))
                 }
             }),
-            Self::Icon(received) => Some(Action::respond::<
-                quartz_protocol::app_icon::AppIconRequest,
-            >(
-                id,
-                received
-                    .await
-                    .unwrap_or(quartz_protocol::app_icon::AppIconResponse { png: None }),
-            )),
+            Self::Icon(received) => {
+                Some(Action::respond::<quartz_schema::app_icon::AppIconRequest>(
+                    id,
+                    received
+                        .await
+                        .unwrap_or(quartz_schema::app_icon::AppIconResponse { png: None }),
+                ))
+            }
             Self::Selfreg(call) => Some(call.receive(id).await),
             Self::Read(received) => Some(
                 match received
@@ -131,9 +131,9 @@ impl PendingReply<'_> {
             }
             Self::Unsubscribe(received) => {
                 received.await.map_err(io::Error::other)?;
-                Some(Action::respond::<quartz_protocol::topic::Unsubscribe>(
+                Some(Action::respond::<quartz_schema::topic::Unsubscribe>(
                     id,
-                    quartz_protocol::topic::SubscribeResponse {},
+                    quartz_schema::topic::SubscribeResponse {},
                 ))
             }
         };
@@ -288,9 +288,9 @@ impl Connection {
                     Some(
                         match (self.services.ui)(super::UiCommand::FirstFrame { connection }) {
                             Ok(()) => {
-                                Action::respond::<quartz_protocol::status::UiFirstFrameRequest>(
+                                Action::respond::<quartz_schema::status::UiFirstFrameRequest>(
                                     id,
-                                    quartz_protocol::status::AcceptedBody,
+                                    quartz_schema::status::AcceptedBody,
                                 )
                             }
                             Err(error) => {
@@ -311,9 +311,9 @@ impl Connection {
                         .id;
                     Some(
                         match (self.services.ui)(super::UiCommand::Hidden { connection }) {
-                            Ok(()) => Action::respond::<quartz_protocol::status::UiHiddenRequest>(
+                            Ok(()) => Action::respond::<quartz_schema::status::UiHiddenRequest>(
                                 id,
-                                quartz_protocol::status::AcceptedBody,
+                                quartz_schema::status::AcceptedBody,
                             ),
                             Err(error) => {
                                 tracing::warn!(%error, "could not queue UI hidden notification");
@@ -329,19 +329,19 @@ impl Connection {
                 Action::Timed { id, command } => Some(match self.services.timed.call(command) {
                     Ok(response) => match command {
                         super::TimedCommand::Pause(_) => Action::respond::<
-                            quartz_protocol::timed::TrackingPauseRequest,
+                            quartz_schema::timed::TrackingPauseRequest,
                         >(id, response),
                         super::TimedCommand::Resume => Action::respond::<
-                            quartz_protocol::timed::TrackingResumeRequest,
+                            quartz_schema::timed::TrackingResumeRequest,
                         >(id, response),
                         super::TimedCommand::KeepTiming(_) => {
-                            Action::respond::<quartz_protocol::timed::TrackingKeepAliveRequest>(
+                            Action::respond::<quartz_schema::timed::TrackingKeepAliveRequest>(
                                 id, response,
                             )
                         }
                         super::TimedCommand::EnablePrivacy(_)
                         | super::TimedCommand::DisablePrivacy => {
-                            Action::respond::<quartz_protocol::timed::PrivacyModeSetRequest>(
+                            Action::respond::<quartz_schema::timed::PrivacyModeSetRequest>(
                                 id, response,
                             )
                         }
@@ -349,9 +349,9 @@ impl Connection {
                     Err(error) => Action::error_response(Some(id), error),
                 }),
                 Action::Ui { id, command } => Some(match (self.services.ui)(command) {
-                    Ok(()) => Action::respond::<quartz_protocol::status::UiOpenRequest>(
+                    Ok(()) => Action::respond::<quartz_schema::status::UiOpenRequest>(
                         id,
-                        quartz_protocol::status::AcceptedBody,
+                        quartz_schema::status::AcceptedBody,
                     ),
                     Err(error) => {
                         tracing::warn!(%error, "could not queue IPC UI command");
@@ -413,9 +413,9 @@ impl Connection {
                             .submit_subscribe(
                                 connection,
                                 subscription,
-                                Action::respond::<quartz_protocol::topic::Subscribe>(
+                                Action::respond::<quartz_schema::topic::Subscribe>(
                                     id,
-                                    quartz_protocol::topic::SubscribeResponse {},
+                                    quartz_schema::topic::SubscribeResponse {},
                                 ),
                             )
                             .map(PendingReply::Subscribe)
@@ -513,11 +513,12 @@ impl Connection {
                             peer.key.clone(),
                             state,
                         ) {
-                            Ok(()) => Action::respond::<
-                                quartz_protocol::browser::BrowserStateRequest,
-                            >(
-                                id, quartz_protocol::status::AcceptedBody
-                            ),
+                            Ok(()) => {
+                                Action::respond::<quartz_schema::browser::BrowserStateRequest>(
+                                    id,
+                                    quartz_schema::status::AcceptedBody,
+                                )
+                            }
                             Err(error) => Action::error_response(Some(id), error),
                         },
                     )
@@ -686,9 +687,9 @@ pub(crate) mod tests {
         use crate::persistence::dispatch::{
             TestCommit, WRITE_CHANNEL_CAPACITY, WriteChannel, WriteRequest,
         };
-        use quartz_protocol::settings::{AutostartEnabled, EffectiveUiSettings, SettingsResponse};
+        use quartz_schema::settings::{AutostartEnabled, EffectiveUiSettings, SettingsResponse};
         let database = TestDatabase::start();
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("settings-read".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("settings-read".into()));
         let writes = WriteChannel::new();
         let mut pending = Vec::new();
         for _ in 0..WRITE_CHANNEL_CAPACITY {
@@ -704,7 +705,7 @@ pub(crate) mod tests {
         let system = EffectiveUiSettings {
             resident: Default::default(),
             prewarm: Default::default(),
-            ui_language: quartz_protocol::state::UiLanguage::English,
+            ui_language: quartz_schema::state::UiLanguage::English,
             locale: None,
         };
         let (autostart, run_key) =
@@ -719,8 +720,8 @@ pub(crate) mod tests {
         let mut client = MemoryClient::connect(
             connection,
             HelloRole::Ui {
-                ui: quartz_protocol::UiHello {
-                    state: quartz_protocol::UiState::Visible,
+                ui: quartz_schema::UiHello {
+                    state: quartz_schema::UiState::Visible,
                 },
             },
         )
@@ -769,7 +770,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn app_icon_round_trip_with_fake_extractor_does_not_block_queries() {
         let database = TestDatabase::start();
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("icons".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("icons".into()));
         let mut connection = connection(&database, &status);
         let png = crate::app_icons::tests::encode_rgba(1, 1, &[12, 34, 56, 128]).expect("PNG");
         let expected = png.clone();
@@ -785,8 +786,8 @@ pub(crate) mod tests {
         let mut client = MemoryClient::connect(
             connection,
             HelloRole::Ui {
-                ui: quartz_protocol::UiHello {
-                    state: quartz_protocol::UiState::Visible,
+                ui: quartz_schema::UiHello {
+                    state: quartz_schema::UiState::Visible,
                 },
             },
         )
@@ -821,7 +822,7 @@ pub(crate) mod tests {
         let ResponseOutcome::Ok { body } = response.outcome else {
             panic!("successful icon");
         };
-        let icon: quartz_protocol::app_icon::AppIconResponse =
+        let icon: quartz_schema::app_icon::AppIconResponse =
             serde_json::from_value(body).expect("icon body");
         assert_eq!(icon.png, Some(expected));
         client
@@ -838,7 +839,7 @@ pub(crate) mod tests {
             panic!("successful absence");
         };
         assert_eq!(
-            serde_json::from_value::<quartz_protocol::app_icon::AppIconResponse>(body)
+            serde_json::from_value::<quartz_schema::app_icon::AppIconResponse>(body)
                 .expect("none body")
                 .png,
             None
@@ -849,14 +850,14 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn buffered_writes_are_admitted_in_frame_order_before_replies() {
         let database = TestDatabase::start();
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("ordered-writes".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("ordered-writes".into()));
         let writes = crate::ipc::WriteChannel::new();
         let mut connection = connection(&database, &status);
         connection.services.writes = writes.port.with_settings(
-            quartz_protocol::settings::EffectiveUiSettings {
+            quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
-                ui_language: quartz_protocol::state::UiLanguage::English,
+                ui_language: quartz_schema::state::UiLanguage::English,
                 locale: None,
             },
             std::sync::Arc::new(|_| Ok(())),
@@ -865,8 +866,8 @@ pub(crate) mod tests {
         let mut client = MemoryClient::connect(
             connection,
             HelloRole::Ui {
-                ui: quartz_protocol::UiHello {
-                    state: quartz_protocol::UiState::Visible,
+                ui: quartz_schema::UiHello {
+                    state: quartz_schema::UiState::Visible,
                 },
             },
         )
@@ -887,8 +888,8 @@ pub(crate) mod tests {
             .await;
         let mut admitted = Vec::new();
         for expected in [
-            quartz_protocol::settings::ResidentEnabled::Disabled,
-            quartz_protocol::settings::ResidentEnabled::Enabled,
+            quartz_schema::settings::ResidentEnabled::Disabled,
+            quartz_schema::settings::ResidentEnabled::Enabled,
         ] {
             let command = tokio::time::timeout(HELLO_TIMEOUT, async {
                 loop {
@@ -909,7 +910,7 @@ pub(crate) mod tests {
             command
                 .reply
                 .send(Ok(crate::persistence::dispatch::WriteResponse::Accepted(
-                    quartz_protocol::status::AcceptedBody,
+                    quartz_schema::status::AcceptedBody,
                 )))
                 .expect("fake write reply");
         }
@@ -920,7 +921,7 @@ pub(crate) mod tests {
     async fn buffered_subscribe_then_unsubscribe_leaves_no_date_subscription() {
         let database = TestDatabase::start();
         let status =
-            StatusPublisher::new(quartz_protocol::InstanceId("ordered-subscriptions".into()));
+            StatusPublisher::new(quartz_schema::InstanceId("ordered-subscriptions".into()));
         let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(1);
         let snapshots =
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
@@ -937,8 +938,8 @@ pub(crate) mod tests {
         let mut client = MemoryClient::connect(
             connection,
             HelloRole::Ui {
-                ui: quartz_protocol::UiHello {
-                    state: quartz_protocol::UiState::Visible,
+                ui: quartz_schema::UiHello {
+                    state: quartz_schema::UiState::Visible,
                 },
             },
         )
@@ -991,7 +992,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn pending_request_limit_returns_busy_before_admission() {
         let database = TestDatabase::start();
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("request-limit".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("request-limit".into()));
         let connection = connection(&database, &status);
         let writer = OutboxTask::spawn(tokio::io::sink());
         let mut requests = PendingReplies::new();
@@ -1017,7 +1018,7 @@ pub(crate) mod tests {
     async fn pending_query_write_and_browser_hosts_do_not_delay_status_or_disconnect_cancellation()
     {
         let database = TestDatabase::start();
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("pending-disconnect".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("pending-disconnect".into()));
         let queries = crate::persistence::query_dispatch::QueryChannel::new();
         let writes = crate::ipc::WriteChannel::new();
         let mut connection = connection(&database, &status);
@@ -1026,8 +1027,8 @@ pub(crate) mod tests {
         let mut client = MemoryClient::connect(
             connection,
             HelloRole::Ui {
-                ui: quartz_protocol::UiHello {
-                    state: quartz_protocol::UiState::Visible,
+                ui: quartz_schema::UiHello {
+                    state: quartz_schema::UiState::Visible,
                 },
             },
         )
@@ -1105,13 +1106,13 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn flushed_final_response_releases_connection_without_grace_delay() {
         let database = TestDatabase::start();
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("close-test".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("close-test".into()));
         let mut writer = OutboxTask::spawn(tokio::io::sink());
         writer
             .handle
-            .response(Action::respond::<quartz_protocol::status::UiOpenRequest>(
+            .response(Action::respond::<quartz_schema::status::UiOpenRequest>(
                 RequestId(1),
-                quartz_protocol::status::AcceptedBody,
+                quartz_schema::status::AcceptedBody,
             ))
             .expect("final response");
         let started = tokio::time::Instant::now();
@@ -1131,7 +1132,7 @@ pub(crate) mod tests {
     fn final_response_timeout_aborts_a_stalled_writer() {
         runtime().block_on(async {
             let database = TestDatabase::start();
-            let status = StatusPublisher::new(quartz_protocol::InstanceId("memory-test".into()));
+            let status = StatusPublisher::new(quartz_schema::InstanceId("memory-test".into()));
             let (write, _read) = tokio::io::duplex(1);
             let mut writer = OutboxTask::spawn(write);
             writer
@@ -1159,9 +1160,10 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn ui_hello_close_and_targeted_control_use_the_same_connection_identity() {
         use crate::ipc::{UiCommand, registry::ConnectionId};
-        use quartz_protocol::{ControlOp, UiHello, UiState};
+        use quartz_protocol::ControlOp;
+        use quartz_schema::{UiHello, UiState};
         let database = TestDatabase::start();
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("ui-lifecycle".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("ui-lifecycle".into()));
         let (send, mut commands) =
             tokio::sync::mpsc::channel(crate::core::app::ports::MAIN_COMMAND_CAPACITY);
         let mut services = connection(&database, &status).services;
@@ -1293,12 +1295,12 @@ pub(crate) mod tests {
     async fn ui_preview_executes_on_the_database_query_worker() {
         use quartz_protocol::{Op, Request};
         let database = TestDatabase::start();
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("preview-worker".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("preview-worker".into()));
         let mut client = MemoryClient::connect(
             connection(&database, &status),
             HelloRole::Ui {
-                ui: quartz_protocol::UiHello {
-                    state: quartz_protocol::UiState::Visible,
+                ui: quartz_schema::UiHello {
+                    state: quartz_schema::UiState::Visible,
                 },
             },
         )
@@ -1327,7 +1329,7 @@ pub(crate) mod tests {
         let ResponseOutcome::Ok { body } = response.outcome else {
             panic!("preview success")
         };
-        let preview: quartz_protocol::rules::RulesPreviewResponse =
+        let preview: quartz_schema::rules::RulesPreviewResponse =
             serde_json::from_value(body).expect("typed response");
         assert_eq!(preview.totals.after.active_ms, 4000);
         client.close().await;
@@ -1339,7 +1341,7 @@ pub(crate) mod tests {
         use std::sync::atomic::{AtomicU64, Ordering};
 
         let database = TestDatabase::start();
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("query-progress".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("query-progress".into()));
         let range_body = serde_json::json!({
             "start_date": "2025-01-02",
             "end_date": "2025-01-06",
@@ -1351,8 +1353,8 @@ pub(crate) mod tests {
         let mut ui = MemoryClient::connect_with_progress_clock(
             connection(&database, &status),
             HelloRole::Ui {
-                ui: quartz_protocol::UiHello {
-                    state: quartz_protocol::UiState::Visible,
+                ui: quartz_schema::UiHello {
+                    state: quartz_schema::UiState::Visible,
                 },
             },
             Arc::new(move || {

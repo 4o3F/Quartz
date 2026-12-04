@@ -4,7 +4,8 @@ use crate::core::app::selfreg::{
     toast::ForwardRequest,
 };
 use quartz_data::query::selfreg_reads::ReadResponse;
-use quartz_protocol::{ErrorKind, ProtocolError, RequestId, Response, selfreg as wire};
+use quartz_protocol::{ErrorKind, ProtocolError, RequestId, Response};
+use quartz_schema::selfreg as wire;
 
 /// Typed port receivers wrapped with the existing IPC response schemas.
 pub(in crate::ipc) enum PendingCall {
@@ -14,7 +15,7 @@ pub(in crate::ipc) enum PendingCall {
     External(Reply<signal::Response>),
     FocusPreview(Reply<wire::FocusPreviewAllowResponse>),
     PolicyEvaluate(Reply<wire::PolicyEvaluateResponse>),
-    Toast(Reply<quartz_protocol::status::AcceptedBody>),
+    Toast(Reply<quartz_schema::status::AcceptedBody>),
 }
 
 impl PendingCall {

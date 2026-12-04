@@ -65,6 +65,3 @@ pub use signal::{
     SignalSourcesUpdateRequest, SignalSourcesUpdateResponse, SignalStartRequest, SignalTimestamp,
     SignedSignal,
 };
-
-#[cfg(test)]
-mod tests;

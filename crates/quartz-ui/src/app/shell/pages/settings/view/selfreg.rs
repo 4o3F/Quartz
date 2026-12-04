@@ -29,7 +29,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 #[cfg(feature = "preview")]
 mod preview;
@@ -283,7 +283,8 @@ impl SettingsScreen {
             && matches!(
                 error.code(),
                 LoadDataErrorCode::Protocol(
-                    wire::ErrorKind::VersionConflict { .. } | wire::ErrorKind::SelfregStale { .. }
+                    quartz_protocol::ErrorKind::VersionConflict { .. }
+                        | quartz_protocol::ErrorKind::SelfregStale { .. }
                 )
             )
         {

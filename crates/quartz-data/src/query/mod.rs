@@ -34,17 +34,15 @@ use details::{EntityCalendar, EntityDetailAccumulator, EntitySelection, SegmentD
 use input::QueryRange;
 use pipeline::{DayAccumulator, DerivedSegment, Pipeline, QUERY_BATCH_ROWS, TimelineProjection};
 use quartz_domain::time::MAX_QUERY_RANGE_MS;
-use quartz_protocol::{
-    ErrorKind,
-    query::{
-        DAY_MAX_APPLICATIONS, DAY_MAX_DOCUMENTS, DAY_MAX_WEBSITES, FACTS_DEFAULT_LIMIT,
-        FACTS_MAX_LIMIT, PENDING_AWAY_MAX_RANGES, QueryDayRequest, QueryDayResponse,
-        QueryEntityDetailRequest, QueryEntityDetailResponse, QueryFactsRequest, QueryFactsResponse,
-        QueryPendingAwayRequest, QueryPendingAwayResponse, QueryRangeResponse,
-        QuerySegmentDetailRequest, QuerySegmentDetailResponse, QueryTimelineRequest,
-        QueryTimelineResponse, QueryVersions, SEGMENT_DETAIL_MAX_INTERVALS,
-        SEGMENT_DETAIL_MAX_SPAN_MS, TIMELINE_MAX_SEGMENTS, UNCLASSIFIED_MAX_ITEMS,
-    },
+use quartz_protocol::ErrorKind;
+use quartz_schema::query::{
+    DAY_MAX_APPLICATIONS, DAY_MAX_DOCUMENTS, DAY_MAX_WEBSITES, FACTS_DEFAULT_LIMIT,
+    FACTS_MAX_LIMIT, PENDING_AWAY_MAX_RANGES, QueryDayRequest, QueryDayResponse,
+    QueryEntityDetailRequest, QueryEntityDetailResponse, QueryFactsRequest, QueryFactsResponse,
+    QueryPendingAwayRequest, QueryPendingAwayResponse, QueryRangeResponse,
+    QuerySegmentDetailRequest, QuerySegmentDetailResponse, QueryTimelineRequest,
+    QueryTimelineResponse, QueryVersions, SEGMENT_DETAIL_MAX_INTERVALS, SEGMENT_DETAIL_MAX_SPAN_MS,
+    TIMELINE_MAX_SEGMENTS, UNCLASSIFIED_MAX_ITEMS,
 };
 use range::{FirstWeekday, RangeAccumulator};
 use serde::Serialize;
@@ -190,11 +188,11 @@ impl RunQueryError {
 }
 #[derive(Debug, Clone)]
 pub enum QueryRequest {
-    Annotations(quartz_protocol::annotations::QueryAnnotationsRequest),
+    Annotations(quartz_schema::annotations::QueryAnnotationsRequest),
     Facts(QueryFactsRequest),
     Day(QueryDayRequest),
-    Unclassified(quartz_protocol::query::QueryUnclassifiedRequest),
-    Range(quartz_protocol::query::QueryRangeRequest),
+    Unclassified(quartz_schema::query::QueryUnclassifiedRequest),
+    Range(quartz_schema::query::QueryRangeRequest),
     PendingAway(QueryPendingAwayRequest),
     Timeline(QueryTimelineRequest),
     SegmentDetail(QuerySegmentDetailRequest),
@@ -203,11 +201,11 @@ pub enum QueryRequest {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum QueryResponse {
-    Preview(quartz_protocol::rules::RulesPreviewResponse),
-    Annotations(quartz_protocol::annotations::QueryAnnotationsResponse),
+    Preview(quartz_schema::rules::RulesPreviewResponse),
+    Annotations(quartz_schema::annotations::QueryAnnotationsResponse),
     Facts(QueryFactsResponse),
     Day(QueryDayResponse),
-    Unclassified(quartz_protocol::query::QueryUnclassifiedResponse),
+    Unclassified(quartz_schema::query::QueryUnclassifiedResponse),
     Range(QueryRangeResponse),
     PendingAway(QueryPendingAwayResponse),
     Timeline(QueryTimelineResponse),
@@ -270,7 +268,7 @@ impl QueryJob {
         reader: &mut Option<ReadOnlyStore>,
         request: QueryRequest,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
-        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
+        read_first_weekday: impl FnOnce() -> Result<quartz_schema::state::Weekday, ()>,
     ) -> Result<Self, RunQueryError> {
         Self::start_reading_zone(
             limits,
@@ -287,7 +285,7 @@ impl QueryJob {
         request: QueryRequest,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         read: impl FnOnce() -> Result<jiff::tz::TimeZone, jiff::Error>,
-        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
+        read_first_weekday: impl FnOnce() -> Result<quartz_schema::state::Weekday, ()>,
     ) -> Result<Self, RunQueryError> {
         Self::start_in_zone(
             limits,
@@ -304,11 +302,11 @@ impl QueryJob {
         request: QueryRequest,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         zone: jiff::tz::TimeZone,
-        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
+        read_first_weekday: impl FnOnce() -> Result<quartz_schema::state::Weekday, ()>,
     ) -> Result<Self, RunQueryError> {
         let web_read = match &request {
             QueryRequest::Unclassified(request)
-                if request.group_by == quartz_protocol::query::UnclassifiedGroupBy::Website =>
+                if request.group_by == quartz_schema::query::UnclassifiedGroupBy::Website =>
             {
                 Some(WebPurpose::WebsiteOutput)
             }
@@ -316,7 +314,7 @@ impl QueryJob {
                 Some(WebPurpose::WebsiteOutput)
             }
             QueryRequest::Timeline(request)
-                if request.detail != quartz_protocol::query::TimelineDetail::Category =>
+                if request.detail != quartz_schema::query::TimelineDetail::Category =>
             {
                 Some(WebPurpose::WebsiteOutput)
             }
@@ -394,7 +392,7 @@ impl QueryJob {
         request: &QueryRequest,
         rule_hashes: &quartz_domain::rules::registry::SnapshotHashes,
         zone: jiff::tz::TimeZone,
-        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
+        read_first_weekday: impl FnOnce() -> Result<quartz_schema::state::Weekday, ()>,
     ) -> Result<PreparedQuery, RunQueryError> {
         let facts = match request {
             QueryRequest::Facts(facts) => {
@@ -434,7 +432,7 @@ impl QueryJob {
         let mut day_walker = match request {
             QueryRequest::Unclassified(request) => {
                 if request.search.as_ref().is_some_and(|search| {
-                    search.chars().count() > quartz_protocol::query::UNCLASSIFIED_MAX_SEARCH_SCALARS
+                    search.chars().count() > quartz_schema::query::UNCLASSIFIED_MAX_SEARCH_SCALARS
                 }) {
                     return Err(RunQueryError::InvalidUnclassifiedRequest);
                 }
@@ -455,7 +453,7 @@ impl QueryJob {
         };
         let first_weekday = match request {
             QueryRequest::Range(request)
-                if request.bucket == quartz_protocol::query::RangeBucket::Week =>
+                if request.bucket == quartz_schema::query::RangeBucket::Week =>
             {
                 Some(FirstWeekday::resolve(
                     snapshot.first_day_of_week()?,
@@ -535,13 +533,13 @@ impl QueryJob {
                     .range
             }
             QueryRequest::EntityDetail(detail) => match &detail.entity {
-                quartz_protocol::query::DetailEntity::App { .. } => {
+                quartz_schema::query::DetailEntity::App { .. } => {
                     if detail.reference_range.is_some() {
                         return Err(RunQueryError::InvalidDocumentRef);
                     }
                     range
                 }
-                quartz_protocol::query::DetailEntity::Document { .. } => {
+                quartz_schema::query::DetailEntity::Document { .. } => {
                     let supplied = detail
                         .reference_range
                         .ok_or(RunQueryError::InvalidDocumentRef)?;
@@ -591,15 +589,13 @@ impl QueryJob {
         };
         let entity = match request {
             QueryRequest::EntityDetail(detail) => Some(match &detail.entity {
-                quartz_protocol::query::DetailEntity::App { id } => {
-                    EntitySelection::App { id: *id }
-                }
-                quartz_protocol::query::DetailEntity::Document { document_ref } => {
+                quartz_schema::query::DetailEntity::App { id } => EntitySelection::App { id: *id },
+                quartz_schema::query::DetailEntity::Document { document_ref } => {
                     EntitySelection::Document {
                         identity: documents::DocumentReference::validate(
                             limits.max_document_reference_bytes,
                             document_ref,
-                            quartz_protocol::query::ReferenceRange {
+                            quartz_schema::query::ReferenceRange {
                                 start_utc_ms: reference_range.start,
                                 end_utc_ms: reference_range.end,
                             },
@@ -613,7 +609,7 @@ impl QueryJob {
         };
         if let Some(accumulator) = &mut range_accumulator {
             let calendar = day_walker.as_ref().expect("range calendar");
-            let reference = quartz_protocol::query::ReferenceRange {
+            let reference = quartz_schema::query::ReferenceRange {
                 start_utc_ms: reference_range.start,
                 end_utc_ms: reference_range.end,
             };
@@ -667,14 +663,14 @@ impl QueryJob {
         let groups = self.unclassified.as_ref();
         let calendar = self.day_walker.as_ref();
         let versions = &self.versions;
-        let reference_range = quartz_protocol::query::ReferenceRange {
+        let reference_range = quartz_schema::query::ReferenceRange {
             start_utc_ms: self.range.start,
             end_utc_ms: self.range.end,
         };
         self.progress.report_with(done, total, || {
             let (groups, calendar) = (groups?, calendar?);
             let (items, truncated) = groups.partial_items(reference_range, versions).ok()?;
-            let page = quartz_protocol::query::QueryUnclassifiedResponse {
+            let page = quartz_schema::query::QueryUnclassifiedResponse {
                 time_zone: calendar.time_zone.clone(),
                 day_start_offset_min: calendar.offset.minutes(),
                 reference_range: Some(reference_range),
@@ -931,7 +927,7 @@ impl QueryJob {
             }
             Aggregation::Unclassified(groups) => {
                 let calendar = self.day_walker.as_ref().expect("fold calendar");
-                let reference_range = quartz_protocol::query::ReferenceRange {
+                let reference_range = quartz_schema::query::ReferenceRange {
                     start_utc_ms: self.range.start,
                     end_utc_ms: self.range.end,
                 };
@@ -945,7 +941,7 @@ impl QueryJob {
                     .into_iter()
                     .map(|group| group.into_item(reference_range, &self.versions))
                     .collect::<Result<Vec<_>, _>>()?;
-                QueryResponse::Unclassified(quartz_protocol::query::QueryUnclassifiedResponse {
+                QueryResponse::Unclassified(quartz_schema::query::QueryUnclassifiedResponse {
                     time_zone: calendar.time_zone.clone(),
                     day_start_offset_min: calendar.offset.minutes(),
                     reference_range: Some(reference_range),
@@ -1009,7 +1005,7 @@ impl QueryJob {
                     truncated = true;
                 }
                 let mut references = documents::PageDocumentReferences::new(
-                    quartz_protocol::query::ReferenceRange {
+                    quartz_schema::query::ReferenceRange {
                         start_utc_ms: self.range.start,
                         end_utc_ms: self.range.end,
                     },
@@ -1037,7 +1033,7 @@ impl QueryJob {
                     truncated = true;
                 }
                 let mut references = documents::PageDocumentReferences::new(
-                    quartz_protocol::query::ReferenceRange {
+                    quartz_schema::query::ReferenceRange {
                         start_utc_ms: self.range.start,
                         end_utc_ms: self.range.end,
                     },
@@ -1055,8 +1051,8 @@ impl QueryJob {
             }
         })
     }
-    fn reference_range(&self) -> quartz_protocol::query::ReferenceRange {
-        quartz_protocol::query::ReferenceRange {
+    fn reference_range(&self) -> quartz_schema::query::ReferenceRange {
+        quartz_schema::query::ReferenceRange {
             start_utc_ms: self.reference_range.start,
             end_utc_ms: self.reference_range.end,
         }
@@ -1405,7 +1401,7 @@ pub struct CompletedQuery {
 #[derive(Debug)]
 struct PreparedQuery {
     annotations: Option<annotations::AnnotationRead>,
-    facts: Option<(Option<quartz_protocol::facts::FactsCursor>, usize)>,
+    facts: Option<(Option<quartz_schema::facts::FactsCursor>, usize)>,
     scan_range: QueryRange,
     day_walker: Option<DayWalker>,
     range_accumulator: Option<RangeAccumulator>,

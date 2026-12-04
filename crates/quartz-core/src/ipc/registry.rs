@@ -7,10 +7,8 @@ use super::{
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use quartz_data::store::BrowserStreamRowId;
-use quartz_protocol::{
-    ControlBody, ControlOp, Response, Role,
-    topic::{Subscribe, Topic},
-};
+use quartz_protocol::{ControlBody, ControlOp, Response, Role};
+use quartz_schema::topic::{Subscribe, Topic};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{
@@ -31,7 +29,7 @@ pub use crate::core::app::ports::ConnectionId;
 #[derive(Debug, Clone, Copy)]
 pub struct UiPeer {
     pub pid: ProcessId,
-    pub state: quartz_protocol::UiState,
+    pub state: quartz_schema::UiState,
 }
 
 /// Authenticated role metadata; a UI registration always includes its PID and hello phase.
@@ -80,7 +78,7 @@ enum RegistryMessage {
     },
     Unsubscribe {
         id: ConnectionId,
-        subscription: quartz_protocol::topic::Unsubscribe,
+        subscription: quartz_schema::topic::Unsubscribe,
         reply: oneshot::Sender<()>,
     },
     Control(ControlOp),
@@ -210,7 +208,7 @@ impl RegistryHandle {
     pub(crate) fn submit_unsubscribe(
         &self,
         id: ConnectionId,
-        subscription: quartz_protocol::topic::Unsubscribe,
+        subscription: quartz_schema::topic::Unsubscribe,
     ) -> Result<oneshot::Receiver<()>, QueueRegistryError> {
         let (reply, received) = oneshot::channel();
         self.send(RegistryMessage::Unsubscribe {
@@ -306,10 +304,10 @@ enum VersionPublisher {
     Stopped,
 }
 struct Connection {
-    selfreg: Option<Arc<quartz_protocol::selfreg::SelfregSnapshot>>,
+    selfreg: Option<Arc<quartz_schema::selfreg::SelfregSnapshot>>,
     role: Role,
     state: StateSubscription,
-    days: BTreeMap<quartz_protocol::topic::LocalDate, quartz_protocol::query::DayChanged>,
+    days: BTreeMap<quartz_schema::topic::LocalDate, quartz_schema::query::DayChanged>,
     browser: Option<BrowserPeer>,
     outbox: OutboxHandle,
 }
@@ -334,7 +332,7 @@ struct ConnectionRegistry {
     selfreg_in_flight: FuturesUnordered<SelfregFlight>,
     selfreg_dirty: bool,
     selfreg_retry: ReconcileVersions,
-    selfreg_date: quartz_protocol::topic::LocalDate,
+    selfreg_date: quartz_schema::topic::LocalDate,
     ui: UiPort,
     receiver: mpsc::Receiver<RegistryMessage>,
     status: watch::Receiver<PublishedStatus>,
@@ -353,7 +351,7 @@ enum ReconcileVersions {
     RetryAt(tokio::time::Instant),
 }
 struct PendingSubscription {
-    selfreg_snapshot: Option<Arc<quartz_protocol::selfreg::SelfregSnapshot>>,
+    selfreg_snapshot: Option<Arc<quartz_schema::selfreg::SelfregSnapshot>>,
     id: ConnectionId,
     subscription: Subscribe,
     response: Response,
@@ -363,7 +361,7 @@ enum SubscriptionChange {
     Subscribe(PendingSubscription),
     Unsubscribe {
         id: ConnectionId,
-        subscription: quartz_protocol::topic::Unsubscribe,
+        subscription: quartz_schema::topic::Unsubscribe,
         reply: oneshot::Sender<()>,
     },
 }
@@ -386,7 +384,7 @@ type SelfregFlight = std::pin::Pin<
                 Output = (
                     Option<PendingSubscription>,
                     Result<
-                        Arc<quartz_protocol::selfreg::SelfregSnapshot>,
+                        Arc<quartz_schema::selfreg::SelfregSnapshot>,
                         quartz_protocol::ProtocolError,
                     >,
                 ),
@@ -508,7 +506,7 @@ impl ConnectionRegistry {
         &mut self,
         pending: Option<PendingSubscription>,
         result: Result<
-            Arc<quartz_protocol::selfreg::SelfregSnapshot>,
+            Arc<quartz_schema::selfreg::SelfregSnapshot>,
             quartz_protocol::ProtocolError,
         >,
     ) {
@@ -763,7 +761,7 @@ impl ConnectionRegistry {
             }
         }
     }
-    fn desired_dates(&self) -> BTreeSet<quartz_protocol::topic::LocalDate> {
+    fn desired_dates(&self) -> BTreeSet<quartz_schema::topic::LocalDate> {
         self.connections
             .values()
             .flat_map(|connection| connection.days.keys().copied())
@@ -771,7 +769,7 @@ impl ConnectionRegistry {
     }
     fn request_versions(
         &mut self,
-        dates: BTreeSet<quartz_protocol::topic::LocalDate>,
+        dates: BTreeSet<quartz_schema::topic::LocalDate>,
         action: VersionAction,
     ) {
         let submitted = self.versions.submit_days(dates);
@@ -981,7 +979,7 @@ impl ConnectionRegistry {
         }
         Ok(())
     }
-    fn prune_days(&mut self, removed_days: BTreeSet<quartz_protocol::topic::LocalDate>) {
+    fn prune_days(&mut self, removed_days: BTreeSet<quartz_schema::topic::LocalDate>) {
         if !removed_days.is_subset(&self.desired_dates()) {
             self.reconciliation = ReconcileVersions::Required;
         }
@@ -1022,7 +1020,7 @@ mod tests {
     #[tokio::test]
     async fn registry_controls_remain_available_while_subscription_digest_waits() {
         let status =
-            crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("waiting-digest".into()));
+            crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("waiting-digest".into()));
         let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(0);
         let snapshots =
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
@@ -1076,7 +1074,7 @@ mod tests {
     #[tokio::test]
     async fn rejected_ui_registration_does_not_emit_disconnection() {
         let status =
-            crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("rejected-ui".into()));
+            crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("rejected-ui".into()));
         let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
         let disconnected = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = disconnected.clone();
@@ -1099,7 +1097,7 @@ mod tests {
             .register(
                 ConnectionPeer::Ui(UiPeer {
                     pid: ProcessId::new(std::process::id()),
-                    state: quartz_protocol::UiState::Starting,
+                    state: quartz_schema::UiState::Starting,
                 }),
                 writer.handle.clone(),
             )
@@ -1118,7 +1116,7 @@ mod tests {
             .expect("test runtime");
         runtime.block_on(async {
             let status =
-                crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("cli-prune".into()));
+                crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("cli-prune".into()));
             let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(1);
             let snapshots =
                 quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
@@ -1180,9 +1178,8 @@ mod tests {
             .build()
             .expect("test runtime");
         runtime.block_on(async {
-            let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId(
-                "shared-prune".into(),
-            ));
+            let status =
+                crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("shared-prune".into()));
             let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(1);
             let snapshots =
                 quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
@@ -1195,9 +1192,9 @@ mod tests {
             .expect("versions");
             let writer = super::super::outbox::OutboxTask::spawn(tokio::io::sink());
             let date = "2026-11-20".parse().expect("date");
-            let day = quartz_protocol::query::DayChanged {
+            let day = quartz_schema::query::DayChanged {
                 date,
-                versions: quartz_protocol::query::QueryVersions("test".into()),
+                versions: quartz_schema::query::QueryVersions("test".into()),
             };
             let (_sender, receiver) = mpsc::channel(REGISTRY_MAILBOX_CAPACITY);
             let mut registry = ConnectionRegistry {
@@ -1254,9 +1251,9 @@ mod tests {
     #[tokio::test]
     async fn subscribing_to_trays_today_survives_the_tray_advancing_to_tomorrow() {
         let status =
-            crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("tray-rollover".into()));
+            crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("tray-rollover".into()));
         let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
-        let today: quartz_protocol::topic::LocalDate = "2025-01-02".parse().expect("today");
+        let today: quartz_schema::topic::LocalDate = "2025-01-02".parse().expect("today");
         let tomorrow = today.tomorrow().expect("tomorrow");
         database
             .versions
@@ -1275,7 +1272,7 @@ mod tests {
             .register(
                 ConnectionPeer::Ui(UiPeer {
                     pid: ProcessId::new(std::process::id()),
-                    state: quartz_protocol::UiState::Starting,
+                    state: quartz_schema::UiState::Starting,
                 }),
                 writer.handle.clone(),
             )
@@ -1316,7 +1313,7 @@ mod tests {
             .expect("test runtime");
         runtime.block_on(async {
             let publisher =
-                crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("registry".into()));
+                crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("registry".into()));
             let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
             let versions = database.versions.clone();
             let registry = RegistryHandle::start(
@@ -1331,7 +1328,7 @@ mod tests {
                 .register(
                     ConnectionPeer::Ui(UiPeer {
                         pid: ProcessId::new(std::process::id()),
-                        state: quartz_protocol::UiState::Starting,
+                        state: quartz_schema::UiState::Starting,
                     }),
                     writer.handle.clone(),
                 )
@@ -1344,7 +1341,7 @@ mod tests {
     #[tokio::test]
     async fn failed_subscription_response_reconciles_publisher_dates() {
         let status =
-            crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("orphan-day".into()));
+            crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("orphan-day".into()));
         let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(0);
         let snapshots =
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
@@ -1405,7 +1402,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn date_scoped_commit_republishes_only_affected_subscribed_days() {
         let status =
-            crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("date-scoped".into()));
+            crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("date-scoped".into()));
         let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(1);
         let snapshots =
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
@@ -1429,9 +1426,8 @@ mod tests {
         let registration = registry
             .register(ConnectionPeer::Cli, writer.handle.clone())
             .expect("register");
-        let affected: quartz_protocol::topic::LocalDate = "2025-01-02".parse().expect("affected");
-        let unaffected: quartz_protocol::topic::LocalDate =
-            "2025-01-20".parse().expect("unaffected");
+        let affected: quartz_schema::topic::LocalDate = "2025-01-02".parse().expect("affected");
+        let unaffected: quartz_schema::topic::LocalDate = "2025-01-20".parse().expect("unaffected");
         let reply = registry
             .submit_subscribe(
                 registration.id,
@@ -1515,12 +1511,12 @@ mod tests {
             browser: None,
             outbox: writer.handle.clone(),
         };
-        let review = quartz_protocol::selfreg::SelfregOpenReview::Pending {
+        let review = quartz_schema::selfreg::SelfregOpenReview::Pending {
             preselect_allow: false,
             object: "00000000-0000-4000-8000-000000000001".parse().expect("id"),
-            generation: quartz_protocol::selfreg::ChainGeneration(2),
+            generation: quartz_schema::selfreg::ChainGeneration(2),
             event_uuid: "00000000-0000-4000-8000-000000000002".parse().expect("id"),
-            version: quartz_protocol::selfreg::SelfregVersion(4),
+            version: quartz_schema::selfreg::SelfregVersion(4),
         };
         connection.deliver_control_body(
             ControlBody::with_selfreg_review(ControlOp::UiShow, review.clone())

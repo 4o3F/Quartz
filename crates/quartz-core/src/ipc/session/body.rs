@@ -1,7 +1,8 @@
 //! Body fields whose presence determines admission before value validation.
 
 use crate::core::app::selfreg::toast::Activation;
-use quartz_protocol::{ErrorKind, ProtocolError, Role, settings::*};
+use quartz_protocol::{ErrorKind, ProtocolError, Role};
+use quartz_schema::settings::*;
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 
 /// Keeps an invalid present field distinct from an omitted field.
@@ -81,7 +82,7 @@ pub(super) struct UiOpenFields {
 #[serde(untagged)]
 pub(super) enum UiOpenBody {
     Fields(UiOpenFields),
-    Empty(quartz_protocol::status::UiOpenRequest),
+    Empty(quartz_schema::status::UiOpenRequest),
 }
 impl UiOpenBody {
     pub(super) fn command(self) -> Result<Option<Activation>, ProtocolError> {

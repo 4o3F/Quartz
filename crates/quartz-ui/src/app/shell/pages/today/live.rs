@@ -15,7 +15,7 @@ use gpui_kit::{
     AnyElement, Canvas, Context, IntoElement as _, ParentElement as _, Styled as _,
     assets::IconName, canvas, div, px,
 };
-use quartz_protocol::{state::StateSnapshot, status::StopReason};
+use quartz_schema::{state::StateSnapshot, status::StopReason};
 
 use crate::app::shell::live::*;
 
@@ -57,7 +57,7 @@ impl TodayScreen {
             .and_then(|live| live.snapshot.locale)
             .map(|locale| locale.hour_cycle)
         {
-            Some(quartz_protocol::state::HourCycle::H12) => {
+            Some(quartz_schema::state::HourCycle::H12) => {
                 let hour = local.hour();
                 shell.formatter.text_with(
                     Msg::DetailsClockTwelve,
@@ -74,7 +74,7 @@ impl TodayScreen {
                     ],
                 )
             }
-            Some(quartz_protocol::state::HourCycle::H24) | None => {
+            Some(quartz_schema::state::HourCycle::H24) | None => {
                 format!("{:02}:{:02}:{seconds}", local.hour(), local.minute())
             }
         }
@@ -88,7 +88,7 @@ impl TodayScreen {
             .and_then(|live| live.snapshot.locale)
             .map(|locale| locale.hour_cycle)
         {
-            Some(quartz_protocol::state::HourCycle::H12) => {
+            Some(quartz_schema::state::HourCycle::H12) => {
                 let hour = local.hour();
                 shell.formatter.text_with(
                     Msg::ClockTwelve,
@@ -104,7 +104,7 @@ impl TodayScreen {
                     ],
                 )
             }
-            Some(quartz_protocol::state::HourCycle::H24) | None => {
+            Some(quartz_schema::state::HourCycle::H24) | None => {
                 local.strftime("%H:%M").to_string()
             }
         }
@@ -363,7 +363,7 @@ impl TodayScreen {
     }
     pub(super) fn select_date(
         &mut self,
-        date: quartz_protocol::topic::LocalDate,
+        date: quartz_schema::topic::LocalDate,
         cx: &mut Context<Self>,
     ) {
         let Some(live) = &mut self.live else {
@@ -467,7 +467,7 @@ impl TodayScreen {
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
             let result = link
-                .request(quartz_protocol::timed::TrackingResumeRequest {})
+                .request(quartz_schema::timed::TrackingResumeRequest {})
                 .await
                 .map(|_| ());
             let _ = this.update(cx, |this, cx| {
@@ -734,8 +734,8 @@ impl TodayScreen {
         if live.actions.contains(range) {
             return;
         }
-        let uuid = match quartz_protocol::Uuid::new_v4() {
-            Ok(uuid) => quartz_protocol::annotations::AnnotationId(uuid),
+        let uuid = match quartz_schema::Uuid::new_v4() {
+            Ok(uuid) => quartz_schema::annotations::AnnotationId(uuid),
             Err(error) => {
                 tracing::warn!(%error, "could not create annotation identity");
                 return;

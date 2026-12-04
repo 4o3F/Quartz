@@ -10,7 +10,7 @@ pub(in crate::core::app::selfreg::calls) fn chains(
     store: &mut SelfregRead<'_>,
     snapshot: &Snapshot,
     request: wire::selfreg::FocusChainsRequest,
-) -> Result<wire::selfreg::FocusChainsResponse, wire::ProtocolError> {
+) -> Result<wire::selfreg::FocusChainsResponse, quartz_protocol::ProtocolError> {
     let mut chains = Vec::new();
     let mut used_bytes = FOCUS_PAGE_OVERHEAD_BYTES;
     let mut more = false;
@@ -53,7 +53,7 @@ pub(in crate::core::app::selfreg::calls) fn chains(
             || used_bytes.saturating_add(bytes) > MAX_FOCUS_PAGE_BYTES
         {
             if chains.is_empty() {
-                return Err(error(wire::ErrorKind::PageTooLarge));
+                return Err(error(quartz_protocol::ErrorKind::PageTooLarge));
             }
             more = true;
             break;
@@ -75,7 +75,9 @@ pub(in crate::core::app::selfreg::calls) fn chains(
     })
 }
 
-fn task(value: &ctdp::TaskSpec) -> Result<wire::selfreg::FocusTaskSpecView, wire::ProtocolError> {
+fn task(
+    value: &ctdp::TaskSpec,
+) -> Result<wire::selfreg::FocusTaskSpecView, quartz_protocol::ProtocolError> {
     Ok(match value {
         ctdp::TaskSpec::Open => wire::selfreg::FocusTaskSpecView::Open,
         ctdp::TaskSpec::Fixed { duration } => wire::selfreg::FocusTaskSpecView::Fixed {
@@ -85,7 +87,7 @@ fn task(value: &ctdp::TaskSpec) -> Result<wire::selfreg::FocusTaskSpecView, wire
 }
 pub(super) fn chain_definition(
     value: &ctdp::ChainDefinition,
-) -> Result<wire::selfreg::FocusDefinitionView, wire::ProtocolError> {
+) -> Result<wire::selfreg::FocusDefinitionView, quartz_protocol::ProtocolError> {
     let hierarchy = value
         .hierarchy
         .as_ref()
@@ -155,14 +157,14 @@ pub(super) fn chain_definition(
                             }
                         })
                     })
-                    .collect::<Result<_, wire::ProtocolError>>()?,
+                    .collect::<Result<_, quartz_protocol::ProtocolError>>()?,
             },
         },
     })
 }
 pub(super) fn reservation_definition(
     value: &ctdp::ReservationDefinition,
-) -> Result<wire::selfreg::FocusDefinitionView, wire::ProtocolError> {
+) -> Result<wire::selfreg::FocusDefinitionView, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::FocusDefinitionView::Reservation {
         definition: wire::selfreg::FocusReservationDefinitionView {
             version: value.version,
@@ -177,7 +179,7 @@ pub(super) fn reservation_definition(
                         within_ms: stage.within.map(positive).transpose()?,
                     })
                 })
-                .collect::<Result<_, wire::ProtocolError>>()?,
+                .collect::<Result<_, quartz_protocol::ProtocolError>>()?,
             per_count_ms: value.per_count.map(positive).transpose()?,
         },
     })
@@ -190,7 +192,9 @@ pub fn definition_id(
         wire::selfreg::FocusDefinitionView::Reservation { definition } => &definition.id,
     }
 }
-fn session(value: &ctdp::Session) -> Result<wire::selfreg::FocusTaskState, wire::ProtocolError> {
+fn session(
+    value: &ctdp::Session,
+) -> Result<wire::selfreg::FocusTaskState, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::FocusTaskState {
         session_uuid: wire::selfreg::SelfregRequestUuid(value.request_uuid.clone().into()),
         started_at: value.started_at.get(),
@@ -204,7 +208,7 @@ fn reservation(
     value: &ctdp::ActiveReservation,
     generation: u64,
     issued_by: wire::selfreg::SelfregRequestUuid,
-) -> Result<wire::selfreg::FocusReservationState, wire::ProtocolError> {
+) -> Result<wire::selfreg::FocusReservationState, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::FocusReservationState {
         issued_by,
         generation: wire::selfreg::ChainGeneration(generation),
@@ -217,7 +221,7 @@ pub(in crate::core::app::selfreg::calls) fn focus_inputs(
     store: &mut SelfregRead<'_>,
     snapshot: &Snapshot,
     ids: &[&ObjectId],
-) -> Result<FocusInputs, wire::ProtocolError> {
+) -> Result<FocusInputs, quartz_protocol::ProtocolError> {
     let mut pending = Vec::new();
     for id in ids {
         let (task_start, grace_ms) = snapshot
@@ -250,7 +254,7 @@ pub fn focus(
     inputs: &FocusInputs,
     snapshot: &Snapshot,
     id: &ObjectId,
-) -> Result<wire::selfreg::FocusObjectState, wire::ProtocolError> {
+) -> Result<wire::selfreg::FocusObjectState, quartz_protocol::ProtocolError> {
     let (definition, archived, phase) = if let Some(chain) = snapshot.ctdp.chains().get(id) {
         let phase = match &chain.phase {
             ctdp::ChainPhase::Ready => wire::selfreg::FocusPhase::Ready,
@@ -280,7 +284,7 @@ pub fn focus(
                     inputs
                         .reservations
                         .get(id)
-                        .ok_or_else(|| error(wire::ErrorKind::Internal))?
+                        .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?
                         .parse()
                         .map_err(internal)?,
                 )?,
@@ -294,7 +298,7 @@ pub fn focus(
                             inputs
                                 .reservations
                                 .get(id)
-                                .ok_or_else(|| error(wire::ErrorKind::Internal))?
+                                .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?
                                 .parse()
                                 .map_err(internal)?,
                         )?,
@@ -308,7 +312,7 @@ pub fn focus(
             phase,
         )
     } else {
-        return Err(error(wire::ErrorKind::BadRequest));
+        return Err(error(quartz_protocol::ErrorKind::BadRequest));
     };
     let pending = snapshot
         .ctdp
@@ -319,7 +323,7 @@ pub fn focus(
             let stored = inputs
                 .pending
                 .get(&(id.clone(), p.metadata.request_uuid.clone()))
-                .ok_or_else(|| error(wire::ErrorKind::Internal))?;
+                .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?;
             Ok(wire::selfreg::FocusPendingSuspect {
                 summary: Some(stored.summary.clone()),
                 target: wire::selfreg::FocusSuspectRefView {
@@ -333,7 +337,7 @@ pub fn focus(
                 at: p.metadata.context.at.get(),
             })
         })
-        .collect::<Result<_, wire::ProtocolError>>()?;
+        .collect::<Result<_, quartz_protocol::ProtocolError>>()?;
     let precedents = snapshot
         .ctdp
         .precedents(id)
@@ -353,7 +357,7 @@ pub fn focus(
                 generation: wire::selfreg::ChainGeneration(p.generation),
             })
         })
-        .collect::<Result<_, wire::ProtocolError>>()?;
+        .collect::<Result<_, quartz_protocol::ProtocolError>>()?;
     let hierarchy = snapshot
         .ctdp
         .current_groups(id)

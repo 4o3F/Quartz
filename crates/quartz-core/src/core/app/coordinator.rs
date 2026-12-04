@@ -14,7 +14,7 @@ use crate::persistence::{
     dispatch::{AnnotationWrite, WriteRequest},
 };
 use quartz_domain::capture::{CaptureState, ForegroundView};
-use quartz_protocol::{
+use quartz_schema::{
     annotations::AnnotationId,
     selfreg::{
         ChainGeneration, ProtocolObjectId, SelfregOpenReview, SelfregRequestUuid, SelfregVersion,
@@ -60,7 +60,7 @@ pub enum MainEffect {
     SubmitTray(selfreg_tray::Target),
     PublishCapture {
         foreground: Option<ForegroundView>,
-        timed: quartz_protocol::timed::TimedPolicies,
+        timed: quartz_schema::timed::TimedPolicies,
     },
     PublishStatus,
     PublishSelfreg,
@@ -82,7 +82,7 @@ pub enum LogicalDayEffect {
 pub struct CaptureUpdate {
     pub state: CaptureState,
     pub foreground: Option<ForegroundView>,
-    pub timed: quartz_protocol::timed::TimedPolicies,
+    pub timed: quartz_schema::timed::TimedPolicies,
 }
 
 /// Sampled application and hook state used to compose tray appearance.
@@ -91,9 +91,9 @@ pub struct TrayInput {
     pub now_ms: i64,
     pub opening: bool,
     pub hooks_degraded: bool,
-    pub stop_reason: Option<quartz_protocol::status::StopReason>,
-    pub timed: quartz_protocol::timed::TimedPolicies,
-    pub locale: Option<quartz_protocol::state::LocaleSettings>,
+    pub stop_reason: Option<quartz_schema::status::StopReason>,
+    pub timed: quartz_schema::timed::TimedPolicies,
+    pub locale: Option<quartz_schema::state::LocaleSettings>,
 }
 
 /// The visible application state for the native tray adapter.
@@ -169,7 +169,7 @@ impl Coordinator {
         TrayPresentation {
             state,
             selfreg: self.selfreg.clone().filter(|publication| {
-                publication.settings.enabled == quartz_protocol::settings::SelfregEnabled::Enabled
+                publication.settings.enabled == quartz_schema::settings::SelfregEnabled::Enabled
             }),
             idle: self.idle(input.now_ms),
         }
@@ -332,7 +332,7 @@ mod tests {
             signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource, UtcMillis},
         },
     };
-    use quartz_protocol::settings::{SelfregEnabled, SelfregSettings};
+    use quartz_schema::settings::{SelfregEnabled, SelfregSettings};
     use std::sync::Arc;
     fn publication() -> SelfregPublication {
         let object: ObjectId = "20000000-0000-0000-0000-000000000001"
@@ -631,7 +631,7 @@ mod tests {
             opening: true,
             hooks_degraded: true,
             stop_reason: None,
-            timed: quartz_protocol::timed::TimedPolicies {
+            timed: quartz_schema::timed::TimedPolicies {
                 pause_until_utc_ms: Some(100),
                 ..Default::default()
             },

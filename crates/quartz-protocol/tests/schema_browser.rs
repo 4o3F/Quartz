@@ -1,0 +1,39 @@
+use quartz_protocol::{Hello, Op, client_request::CoreRequest};
+use quartz_schema::browser::{BrowserHostHello, BrowserStateRequest};
+use quartz_schema::status::AcceptedBody;
+use serde::Serialize;
+
+#[test]
+fn browser_protocol_version_matches_shared_extension_contract() {
+    let contract: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/browser_contract.json"))
+            .expect("shared browser contract");
+    assert_eq!(
+        serde_json::to_value(quartz_protocol::PROTOCOL_VERSION).expect("protocol version"),
+        *contract
+            .get("constants")
+            .and_then(|constants| constants.get("proto_version"))
+            .expect("contract protocol version")
+    );
+}
+
+fn snapshot<T: serde::de::DeserializeOwned + Serialize>(value: &serde_json::Value) {
+    let decoded: T = serde_json::from_value(value.clone()).expect("typed browser wire value");
+    assert_eq!(serde_json::to_value(decoded).expect("browser JSON"), *value);
+}
+
+#[test]
+fn browser_wire_snapshots_cover_hello_state_and_stream() {
+    let wire: serde_json::Value = serde_json::from_str(include_str!("fixtures/browser.json"))
+        .expect("browser wire snapshots");
+    snapshot::<Hello>(&wire["core_hello"]);
+    snapshot::<BrowserHostHello>(&wire["host_hello"]);
+    snapshot::<BrowserStateRequest>(&wire["state_focused"]);
+    snapshot::<BrowserStateRequest>(&wire["state_unfocused"]);
+    snapshot::<BrowserStateRequest>(&wire["state_minimized"]);
+    snapshot::<BrowserStateRequest>(&wire["state_internal"]);
+    snapshot::<BrowserStateRequest>(&wire["state_local_file"]);
+    snapshot::<AcceptedBody>(&wire["accepted"]);
+    snapshot::<quartz_schema::status::BrowserStream>(&wire["stream"]);
+    assert_eq!(BrowserStateRequest::OP, Op::BrowserState);
+}

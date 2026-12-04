@@ -1,9 +1,9 @@
 use super::{Link, LoadDataError, RequestCoreError};
 use quartz_pipe::CallCoreError;
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 pub(super) fn decode_snapshot(
-    body: wire::JsonValue,
+    body: quartz_protocol::JsonValue,
 ) -> Result<super::LinkEvent, serde_json::Error> {
     serde_json::from_value(body).map(super::LinkEvent::Selfreg)
 }
@@ -13,21 +13,21 @@ pub(super) fn is_version_conflict(error: &RequestCoreError) -> bool {
         error,
         RequestCoreError::Call {
             source: CallCoreError::Protocol {
-                kind: wire::ErrorKind::VersionConflict { .. }
-                    | wire::ErrorKind::SelfregStale { .. }
+                kind: quartz_protocol::ErrorKind::VersionConflict { .. }
+                    | quartz_protocol::ErrorKind::SelfregStale { .. }
             }
         }
     )
 }
 macro_rules! requests {
     ($($method:ident: $request:ident),+ $(,)?) => {impl Link {$ (
-        pub(crate) async fn $method(&self, request:wire::selfreg::$request) -> Result<<wire::selfreg::$request as wire::client_request::CoreRequest>::Response, LoadDataError> {
+        pub(crate) async fn $method(&self, request:wire::selfreg::$request) -> Result<<wire::selfreg::$request as quartz_protocol::client_request::CoreRequest>::Response, LoadDataError> {
             self.selfreg_request(request).await
         }
     )+}};
 }
 impl Link {
-    async fn selfreg_request<R: wire::client_request::CoreRequest>(
+    async fn selfreg_request<R: quartz_protocol::client_request::CoreRequest>(
         &self,
         request: R,
     ) -> Result<R::Response, LoadDataError> {
@@ -40,7 +40,11 @@ impl Link {
     }
     #[cfg(test)]
     pub(crate) fn scripted_selfreg_for_test(
-        responses: Vec<(wire::Op, wire::JsonValue, wire::JsonValue)>,
+        responses: Vec<(
+            quartz_protocol::Op,
+            quartz_protocol::JsonValue,
+            quartz_protocol::JsonValue,
+        )>,
     ) -> (Self, tokio::task::JoinHandle<()>) {
         let (commands, mut receiver) = tokio::sync::mpsc::channel(4);
         let task = tokio::spawn(async move {
@@ -106,11 +110,11 @@ requests! {
     signal_sources_delete:SignalSourcesDeleteRequest,
 }
 pub(super) fn decode_control(
-    body: wire::ControlBody,
+    body: quartz_protocol::ControlBody,
 ) -> Result<super::LinkEvent, serde_json::Error> {
     if matches!(
         body.op,
-        wire::ControlOp::UiShow | wire::ControlOp::UiActivate
+        quartz_protocol::ControlOp::UiShow | quartz_protocol::ControlOp::UiActivate
     ) && let Some(review) = body.selfreg_review()?
     {
         return Ok(super::LinkEvent::OpenReview(review));
@@ -142,7 +146,7 @@ mod tests {
         else {
             panic!("evidence request");
         };
-        assert_eq!(op, wire::Op::FocusEvidence);
+        assert_eq!(op, quartz_protocol::Op::FocusEvidence);
         assert_eq!(body, serde_json::json!({"target":{"kind":"pending_list"}}));
         reply
             .send(Ok(serde_json::json!({"loaded":null})))
@@ -181,7 +185,7 @@ mod tests {
         else {
             panic!("page request")
         };
-        assert_eq!(op, wire::Op::SelfregPage);
+        assert_eq!(op, quartz_protocol::Op::SelfregPage);
         assert_eq!(
             &body,
             fixture
@@ -217,7 +221,7 @@ mod tests {
         else {
             panic!("request")
         };
-        assert_eq!(op, wire::Op::FocusArchive);
+        assert_eq!(op, quartz_protocol::Op::FocusArchive);
         assert_eq!(body, expected);
         reply.send(Ok(serde_json::json!({"request_uuid":expected.get("request_uuid").expect("request_uuid"),"event_ids":[8],"state_version":8}))).expect("reply");
         assert_eq!(
@@ -228,11 +232,11 @@ mod tests {
     #[tokio::test]
     async fn conflict_refreshes_subscription_and_returns_original_error() {
         for kind in [
-            wire::ErrorKind::VersionConflict {
+            quartz_protocol::ErrorKind::VersionConflict {
                 expected_version: wire::selfreg::SelfregVersion(1),
                 current_version: wire::selfreg::SelfregVersion(2),
             },
-            wire::ErrorKind::SelfregStale {
+            quartz_protocol::ErrorKind::SelfregStale {
                 current_version: wire::selfreg::SelfregVersion(2),
             },
         ] {
@@ -268,7 +272,9 @@ mod tests {
                     std::mem::discriminant(&expected)
                 );
                 assert_eq!(topics, vec![wire::topic::Topic::Selfreg]);
-                reply.send(Ok(wire::JsonValue::Null)).expect("reply");
+                reply
+                    .send(Ok(quartz_protocol::JsonValue::Null))
+                    .expect("reply");
             }
             assert_eq!(
                 send.await.expect("task").expect_err("conflict").code(),
@@ -287,16 +293,22 @@ mod tests {
             version: wire::selfreg::SelfregVersion(4),
         };
         let event = decode_control(
-            wire::ControlBody::with_selfreg_review(wire::ControlOp::UiShow, review.clone())
-                .expect("review control"),
+            quartz_protocol::ControlBody::with_selfreg_review(
+                quartz_protocol::ControlOp::UiShow,
+                review.clone(),
+            )
+            .expect("review control"),
         )
         .expect("event");
         assert_eq!(event.window_action(), super::super::WindowAction::Activate);
         let mut gate = crate::prewarm::PrewarmGate::Hidden;
         assert_eq!(gate.receive(&event), crate::prewarm::PrewarmAction::Open);
         assert!(matches!(event,super::super::LinkEvent::OpenReview(target) if target==review));
-        let mut invalid = wire::ControlBody::with_selfreg_review(wire::ControlOp::UiShow, review)
-            .expect("review control");
+        let mut invalid = quartz_protocol::ControlBody::with_selfreg_review(
+            quartz_protocol::ControlOp::UiShow,
+            review,
+        )
+        .expect("review control");
         *invalid.fields.values_mut().next().expect("review payload") =
             serde_json::json!({"kind":"pending","object":"invalid"});
         assert!(decode_control(invalid).is_err());
@@ -323,6 +335,6 @@ mod tests {
         };
         assert_eq!(snapshot.pending_count, 2);
         assert_eq!(snapshot.version, wire::selfreg::SelfregVersion(3));
-        assert!(decode_snapshot(wire::JsonValue::Null).is_err());
+        assert!(decode_snapshot(quartz_protocol::JsonValue::Null).is_err());
     }
 }

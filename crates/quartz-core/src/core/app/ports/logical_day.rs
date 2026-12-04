@@ -6,7 +6,7 @@ use quartz_data::query::{
     RunQueryError,
     calendar::{DayCalendar, DayStartOffset},
 };
-use quartz_protocol::topic::LocalDate;
+use quartz_schema::topic::LocalDate;
 use std::time::Duration;
 
 #[derive(Debug)]

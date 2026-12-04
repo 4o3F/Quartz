@@ -2,7 +2,7 @@
 
 use super::{JsonBytes, RunQueryError};
 use crate::store::facts::{Fact, FactKind as StoreFactKind};
-use quartz_protocol::{
+use quartz_schema::{
     facts::{FactKind, FactRecord, FactRowId, FactsCursor},
     query::QueryFactsResponse,
 };

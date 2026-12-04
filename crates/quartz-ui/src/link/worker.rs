@@ -7,8 +7,11 @@ use super::{
 use crate::failure::Failure;
 use quartz_pipe::{AsyncCoreClient, CallCoreError, IncomingFrame, PipeClient, RESPONSE_TIMEOUT};
 use quartz_protocol::{
-    ControlBody, HelloRole, JsonValue, Op, RequestId, Response, ResponseOutcome, UiHello, UiState,
+    ControlBody, HelloRole, JsonValue, Op, RequestId, Response, ResponseOutcome,
     client_request::CoreRequest,
+};
+use quartz_schema::{
+    UiHello, UiState,
     status::{UiFirstFrameRequest, UiHiddenRequest},
     topic::{Subscribe, Topic, Unsubscribe},
 };

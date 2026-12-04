@@ -68,15 +68,15 @@ fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
             quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
         )
         .expect("registry");
-        let request = quartz_protocol::annotations::AnnotationsCreateRequest {
-            entities: vec![quartz_protocol::annotations::CreateAnnotation {
-                uuid: quartz_protocol::annotations::AnnotationId(
+        let request = quartz_schema::annotations::AnnotationsCreateRequest {
+            entities: vec![quartz_schema::annotations::CreateAnnotation {
+                uuid: quartz_schema::annotations::AnnotationId(
                     "abcdef00-0000-4000-8000-000000000001"
                         .parse()
                         .expect("UUID"),
                 ),
-                kind: quartz_protocol::annotations::AnnotationKind::Note,
-                values: quartz_protocol::annotations::AnnotationValues {
+                kind: quartz_schema::annotations::AnnotationKind::Note,
+                values: quartz_schema::annotations::AnnotationValues {
                     start_utc_ms: fixture.start,
                     end_utc_ms: fixture.start + 1,
                     category: None,

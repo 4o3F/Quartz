@@ -20,7 +20,7 @@ use quartz_domain::{
     },
     text::NfcText,
 };
-use quartz_protocol::selfreg::ChainId;
+use quartz_schema::selfreg::ChainId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{

@@ -252,7 +252,7 @@ fn matches(
     facts: &SegmentFacts,
 ) -> Match {
     let mut fields = facts.preview_fields(segment, rules);
-    if let quartz_protocol::query::CategoryRef::Classified { category } = facts.category(segment) {
+    if let quartz_schema::query::CategoryRef::Classified { category } = facts.category(segment) {
         fields
             .text
             .insert(Field::Category, NfcText::new(&category.uuid.0));
@@ -262,9 +262,9 @@ fn matches(
             .insert(Field::Category, NfcText::new("unclassified"));
     }
     let tendency = match facts.category(segment).tendency() {
-        quartz_protocol::CategoryTendency::Focus => "focus",
-        quartz_protocol::CategoryTendency::Neutral => "neutral",
-        quartz_protocol::CategoryTendency::Distraction => "distraction",
+        quartz_schema::CategoryTendency::Focus => "focus",
+        quartz_schema::CategoryTendency::Neutral => "neutral",
+        quartz_schema::CategoryTendency::Distraction => "distraction",
     };
     fields.text.insert(Field::Tendency, NfcText::new(tendency));
     fields.text.insert(Field::Activity, NfcText::new("active"));

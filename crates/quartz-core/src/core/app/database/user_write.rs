@@ -23,7 +23,7 @@ impl WriteEffects {
             WriteRequest::RegisterBrowserStream(_) => Self::None,
             WriteRequest::SettingsSet(update) => {
                 if update.title_retention.is_some_and(|retention| {
-                    retention != quartz_protocol::settings::TitleRetention::Forever
+                    retention != quartz_schema::settings::TitleRetention::Forever
                 }) {
                     Self::RewriteFacts
                 } else {
@@ -210,7 +210,7 @@ mod tests {
         core::app::database::tests::Fixture,
         persistence::dispatch::{PreparedSettings, WriteCommand, WriteRequest},
     };
-    use quartz_protocol::settings::{EffectiveUiSettings, SettingsSetRequest};
+    use quartz_schema::settings::{EffectiveUiSettings, SettingsSetRequest};
     use std::sync::Arc;
 
     #[test]
@@ -233,9 +233,9 @@ mod tests {
             let mut fixture = Fixture::new();
             let (reply, mut received) = tokio::sync::oneshot::channel();
             let update = SettingsSetRequest {
-                selfreg: hotkeys_changed.then(|| quartz_protocol::settings::SelfregUpdate {
-                    hotkeys: Some(quartz_protocol::settings::HotkeyBindingsUpdate {
-                        start: Some(Some(quartz_protocol::settings::HotkeyBinding {
+                selfreg: hotkeys_changed.then(|| quartz_schema::settings::SelfregUpdate {
+                    hotkeys: Some(quartz_schema::settings::HotkeyBindingsUpdate {
+                        start: Some(Some(quartz_schema::settings::HotkeyBinding {
                             modifiers: 2,
                             key: 65,
                         })),
@@ -249,7 +249,7 @@ mod tests {
                 system: EffectiveUiSettings {
                     resident: Default::default(),
                     prewarm: Default::default(),
-                    ui_language: quartz_protocol::state::UiLanguage::English,
+                    ui_language: quartz_schema::state::UiLanguage::English,
                     locale: None,
                 },
                 notify: Arc::new(move |_| {

@@ -198,8 +198,8 @@ impl RankRow {
 
     pub(crate) fn website(domain: String, total: Duration) -> Self {
         let label = match domain.as_str() {
-            quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN => RankLabel::BrowserInternal,
-            quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN => RankLabel::LocalFile,
+            quartz_schema::browser::INTERNAL_BROWSER_DOMAIN => RankLabel::BrowserInternal,
+            quartz_schema::browser::LOCAL_FILE_BROWSER_DOMAIN => RankLabel::LocalFile,
             _ => RankLabel::Visible(domain.clone()),
         };
         Self {
@@ -324,8 +324,8 @@ mod tests {
         for domain in [
             "",
             " ",
-            quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN,
-            quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN,
+            quartz_schema::browser::INTERNAL_BROWSER_DOMAIN,
+            quartz_schema::browser::LOCAL_FILE_BROWSER_DOMAIN,
         ] {
             assert!(
                 RankKey::Domain(domain.into())

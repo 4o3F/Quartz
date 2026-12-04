@@ -133,7 +133,7 @@ impl ProgressSink {
         &mut self,
         done: u32,
         total: u32,
-        partial: impl FnOnce() -> Option<Box<quartz_protocol::query::QueryUnclassifiedResponse>>,
+        partial: impl FnOnce() -> Option<Box<quartz_schema::query::QueryUnclassifiedResponse>>,
     ) {
         let Some(active) = &mut self.active else {
             return;
@@ -218,16 +218,16 @@ mod tests {
         let mut job = crate::query::QueryJob::start(
             crate::store::test_support::QUERY_LIMITS,
             &mut reader,
-            crate::query::QueryRequest::Range(quartz_protocol::query::QueryRangeRequest {
+            crate::query::QueryRequest::Range(quartz_schema::query::QueryRangeRequest {
                 start_date: crate::store::query::test_support::FIXTURE_DATE
                     .parse()
                     .expect("start date"),
                 end_date: "2025-01-03".parse().expect("end date"),
-                bucket: quartz_protocol::query::RangeBucket::Day,
-                dimensions: vec![quartz_protocol::query::RangeDimension::Category],
+                bucket: quartz_schema::query::RangeBucket::Day,
+                dimensions: vec![quartz_schema::query::RangeDimension::Category],
             }),
             rules,
-            || Ok(quartz_protocol::state::Weekday::Monday),
+            || Ok(quartz_schema::state::Weekday::Monday),
         )
         .expect("start single-day range")
         .with_progress(sink);
@@ -270,14 +270,14 @@ mod tests {
         let mut job = crate::query::QueryJob::start(
             crate::store::test_support::QUERY_LIMITS,
             &mut reader,
-            crate::query::QueryRequest::Range(quartz_protocol::query::QueryRangeRequest {
+            crate::query::QueryRequest::Range(quartz_schema::query::QueryRangeRequest {
                 start_date: "2025-01-02".parse().expect("start date"),
                 end_date: "2025-01-08".parse().expect("end date"),
-                bucket: quartz_protocol::query::RangeBucket::Day,
-                dimensions: vec![quartz_protocol::query::RangeDimension::Category],
+                bucket: quartz_schema::query::RangeBucket::Day,
+                dimensions: vec![quartz_schema::query::RangeDimension::Category],
             }),
             rules,
-            || Ok(quartz_protocol::state::Weekday::Monday),
+            || Ok(quartz_schema::state::Weekday::Monday),
         )
         .expect("start multi-day range")
         .with_progress(sink);
@@ -328,14 +328,14 @@ mod tests {
         let mut job = QueryJob::start(
             crate::store::test_support::QUERY_LIMITS,
             &mut reader,
-            QueryRequest::Unclassified(quartz_protocol::query::QueryUnclassifiedRequest {
+            QueryRequest::Unclassified(quartz_schema::query::QueryUnclassifiedRequest {
                 start_date: "2025-01-02".parse().expect("start"),
                 end_date: "2025-01-08".parse().expect("end"),
-                group_by: quartz_protocol::query::UnclassifiedGroupBy::App,
+                group_by: quartz_schema::query::UnclassifiedGroupBy::App,
                 search: None,
             }),
             fixture.rules(),
-            || Ok(quartz_protocol::state::Weekday::Monday),
+            || Ok(quartz_schema::state::Weekday::Monday),
         )
         .expect("query")
         .with_progress(sink);

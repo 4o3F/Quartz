@@ -1,13 +1,13 @@
 use super::*;
 use crate::core::app::selfreg::calls::focus::{WriteRequest, protocol_error};
-use quartz_protocol::selfreg::ChainId;
+use quartz_schema::selfreg::ChainId;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 fn write(
     data: &mut Data,
     request: WriteRequest,
     at: i64,
-) -> Result<crate::core::app::selfreg::calls::focus::Response, wire::ProtocolError> {
+) -> Result<crate::core::app::selfreg::calls::focus::Response, quartz_protocol::ProtocolError> {
     let mut ctx = context();
     ctx.at = UtcMillis::new(at);
     let prepared = Selfreg::wire_request(request.clone()).map_err(protocol_error)?;
@@ -21,7 +21,7 @@ fn preview(
     data: &mut Data,
     request: wire::selfreg::FocusPreviewAllowRequest,
     at: i64,
-) -> Result<wire::selfreg::FocusPreviewAllowResponse, wire::ProtocolError> {
+) -> Result<wire::selfreg::FocusPreviewAllowResponse, quartz_protocol::ProtocolError> {
     let mut ctx = context();
     ctx.at = UtcMillis::new(at);
     let input = data
@@ -82,7 +82,7 @@ async fn execute(
     client: &mut MemoryClient,
     data: &Arc<Mutex<Data>>,
     request_id: u64,
-    op: wire::Op,
+    op: quartz_protocol::Op,
     fields: serde_json::Value,
 ) -> serde_json::Value {
     let mut body = fields;
@@ -91,7 +91,7 @@ async fn execute(
         .insert("request_uuid".into(), json!(request(request_id)));
     body.as_object_mut().expect("fixture object").insert(
         "expected_version".into(),
-        json!(if op == wire::Op::FocusCreate {
+        json!(if op == quartz_protocol::Op::FocusCreate {
             0
         } else {
             version(data)
@@ -110,7 +110,7 @@ async fn report(client: &mut MemoryClient, data: &Arc<Mutex<Data>>, n: u64) -> s
         client,
         data,
         n,
-        wire::Op::FocusReport,
+        quartz_protocol::Op::FocusReport,
         json!({"target":task_target(1,103)}),
     )
     .await
@@ -141,12 +141,30 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         .expect("fixture object")
         .insert("expected_version".into(), json!(version(&data)));
     rejected(
-        rpc(&mut client, 899, wire::Op::FocusCreate, invalid_creation).await,
-        wire::ErrorKind::BadRequest,
+        rpc(
+            &mut client,
+            899,
+            quartz_protocol::Op::FocusCreate,
+            invalid_creation,
+        )
+        .await,
+        quartz_protocol::ErrorKind::BadRequest,
     );
-    let original = ok(rpc(&mut client, 900, wire::Op::FocusCreate, create.clone()).await);
+    let original = ok(rpc(
+        &mut client,
+        900,
+        quartz_protocol::Op::FocusCreate,
+        create.clone(),
+    )
+    .await);
     assert_eq!(
-        ok(rpc(&mut client, 900, wire::Op::FocusCreate, create.clone()).await),
+        ok(rpc(
+            &mut client,
+            900,
+            quartz_protocol::Op::FocusCreate,
+            create.clone()
+        )
+        .await),
         original
     );
     let mut conflicting = create;
@@ -157,14 +175,20 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         .expect("fixture object")
         .insert("name".into(), json!("Changed"));
     rejected(
-        rpc(&mut client, 900, wire::Op::FocusCreate, conflicting).await,
-        wire::ErrorKind::RequestConflict,
+        rpc(
+            &mut client,
+            900,
+            quartz_protocol::Op::FocusCreate,
+            conflicting,
+        )
+        .await,
+        quartz_protocol::ErrorKind::RequestConflict,
     );
     execute(
         &mut client,
         &data,
         901,
-        wire::Op::FocusUpdate,
+        quartz_protocol::Op::FocusUpdate,
         json!({"definition":chain(3)}),
     )
     .await;
@@ -172,7 +196,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         902,
-        wire::Op::FocusStart,
+        quartz_protocol::Op::FocusStart,
         json!({"object":id(3),"goal":"Task"}),
     )
     .await;
@@ -180,7 +204,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         903,
-        wire::Op::FocusReport,
+        quartz_protocol::Op::FocusReport,
         json!({"target":task_target(3,902),"explanation":"User reported context"}),
     )
     .await;
@@ -188,7 +212,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         904,
-        wire::Op::FocusJudgeAllow,
+        quartz_protocol::Op::FocusJudgeAllow,
         json!({"suspect":reported.pointer("/suspect").expect("/suspect field"),"precedent":precedent(None),"scope":"text_only"}),
     )
     .await;
@@ -196,7 +220,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         905,
-        wire::Op::FocusComplete,
+        quartz_protocol::Op::FocusComplete,
         json!({"target":task_target(3,902)}),
     )
     .await;
@@ -204,7 +228,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         906,
-        wire::Op::FocusComplete,
+        quartz_protocol::Op::FocusComplete,
         json!({"target":task_target(1,103)}),
     )
     .await;
@@ -212,7 +236,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         907,
-        wire::Op::FocusReserve,
+        quartz_protocol::Op::FocusReserve,
         json!({"object":id(2)}),
     )
     .await;
@@ -220,7 +244,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         908,
-        wire::Op::FocusImmediate,
+        quartz_protocol::Op::FocusImmediate,
         json!({"object":id(2),"generation":0,"stage":0}),
     )
     .await;
@@ -228,7 +252,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         909,
-        wire::Op::FocusStart,
+        quartz_protocol::Op::FocusStart,
         json!({"object":id(1)}),
     )
     .await;
@@ -236,7 +260,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         910,
-        wire::Op::FocusStart,
+        quartz_protocol::Op::FocusStart,
         json!({"object":id(3)}),
     )
     .await;
@@ -244,7 +268,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         911,
-        wire::Op::FocusAbandon,
+        quartz_protocol::Op::FocusAbandon,
         json!({"target":task_target(3,910)}),
     )
     .await;
@@ -252,7 +276,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         912,
-        wire::Op::FocusJudgeFail,
+        quartz_protocol::Op::FocusJudgeFail,
         json!({"suspect":{"object":id(3),"generation":0,"event_id":abandoned.pointer("/event_ids/0").expect("/event_ids/0 field")}}),
     )
     .await;
@@ -260,14 +284,14 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
         &mut client,
         &data,
         913,
-        wire::Op::FocusArchive,
+        quartz_protocol::Op::FocusArchive,
         json!({"object":id(3)}),
     )
     .await;
     let state = ok(rpc(
         &mut client,
         914,
-        wire::Op::FocusGet,
+        quartz_protocol::Op::FocusGet,
         json!({"object":id(3)}),
     )
     .await);
@@ -292,7 +316,7 @@ async fn every_focus_write_round_trips_and_retries_return_the_original_receipt()
     let history = ok(rpc(
         &mut client,
         915,
-        wire::Op::FocusHistory,
+        quartz_protocol::Op::FocusHistory,
         json!({"object":id(3)}),
     )
     .await);
@@ -322,27 +346,27 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
             rpc(
                 &mut client,
                 961,
-                wire::Op::FocusPreviewAllow,
+                quartz_protocol::Op::FocusPreviewAllow,
                 json!({
                     "expected_version":before,"suspect":suspect,
                     "precedent":candidate,"scope":"application"
                 }),
             )
             .await,
-            wire::ErrorKind::BadRequest,
+            quartz_protocol::ErrorKind::BadRequest,
         );
         rejected(
             rpc(
                 &mut client,
                 962,
-                wire::Op::FocusJudgeAllow,
+                quartz_protocol::Op::FocusJudgeAllow,
                 json!({
                     "request_uuid":request(962),"expected_version":before,
                     "suspect":suspect,"precedent":candidate,"scope":"application"
                 }),
             )
             .await,
-            wire::ErrorKind::BadRequest,
+            quartz_protocol::ErrorKind::BadRequest,
         );
         assert_eq!(version(&data), before);
     }
@@ -354,7 +378,7 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
     let response = ok(rpc(
         &mut client,
         963,
-        wire::Op::FocusPreviewAllow,
+        quartz_protocol::Op::FocusPreviewAllow,
         json!({
             "expected_version":before,"suspect":suspect,
             "precedent":candidate,"scope":"text_only"
@@ -369,7 +393,7 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
         &mut client,
         &data,
         964,
-        wire::Op::FocusJudgeAllow,
+        quartz_protocol::Op::FocusJudgeAllow,
         json!({
             "suspect":suspect,"precedent":candidate,"scope":"text_only",
             "preview_token":response.pointer("/token").expect("/token field")
@@ -379,7 +403,7 @@ async fn precedent_text_limit_rejects_preview_and_allow_but_accepts_the_boundary
     let state = ok(rpc(
         &mut client,
         965,
-        wire::Op::FocusGet,
+        quartz_protocol::Op::FocusGet,
         json!({"object":id(1)}),
     )
     .await);
@@ -419,10 +443,16 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
         );
     let mut allow = json!({"request_uuid":request(921),"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(capped_machine.clone())),"scope":"application"});
     rejected(
-        rpc(&mut client, 921, wire::Op::FocusJudgeAllow, allow.clone()).await,
-        wire::ErrorKind::BadRequest,
+        rpc(
+            &mut client,
+            921,
+            quartz_protocol::Op::FocusJudgeAllow,
+            allow.clone(),
+        )
+        .await,
+        quartz_protocol::ErrorKind::BadRequest,
     );
-    let response=ok(rpc(&mut client,922,wire::Op::FocusPreviewAllow,json!({"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(capped_machine.clone())),"scope":"application"})).await);
+    let response=ok(rpc(&mut client,922,quartz_protocol::Op::FocusPreviewAllow,json!({"expected_version":version(&data),"suspect":suspect,"precedent":precedent(Some(capped_machine.clone())),"scope":"application"})).await);
     allow.as_object_mut().expect("fixture object").insert(
         "preview_token".into(),
         response.pointer("/token").expect("/token field").clone(),
@@ -435,8 +465,14 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
         .expect("fixture object")
         .insert("value".into(), json!("other.exe"));
     rejected(
-        rpc(&mut client, 923, wire::Op::FocusJudgeAllow, changed).await,
-        wire::ErrorKind::SelfregPreviewStale,
+        rpc(
+            &mut client,
+            923,
+            quartz_protocol::Op::FocusJudgeAllow,
+            changed,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregPreviewStale,
     );
     let mut changed_caps = allow.clone();
     changed_caps
@@ -446,8 +482,14 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
         .expect("fixture object")
         .insert("continuous_ms".into(), json!(120000));
     rejected(
-        rpc(&mut client, 9231, wire::Op::FocusJudgeAllow, changed_caps).await,
-        wire::ErrorKind::SelfregPreviewStale,
+        rpc(
+            &mut client,
+            9231,
+            quartz_protocol::Op::FocusJudgeAllow,
+            changed_caps,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregPreviewStale,
     );
     let mut generation = allow.clone();
     generation
@@ -457,25 +499,49 @@ async fn machine_allow_requires_a_matching_unexpired_generation_bound_preview() 
         .expect("fixture object")
         .insert("generation".into(), json!(1));
     rejected(
-        rpc(&mut client, 924, wire::Op::FocusJudgeAllow, generation).await,
-        wire::ErrorKind::SelfregPreviewStale,
+        rpc(
+            &mut client,
+            924,
+            quartz_protocol::Op::FocusJudgeAllow,
+            generation,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregPreviewStale,
     );
     clock.store(601_001, Ordering::Relaxed);
     rejected(
-        rpc(&mut client, 925, wire::Op::FocusJudgeAllow, allow.clone()).await,
-        wire::ErrorKind::SelfregPreviewStale,
+        rpc(
+            &mut client,
+            925,
+            quartz_protocol::Op::FocusJudgeAllow,
+            allow.clone(),
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregPreviewStale,
     );
     clock.store(1000, Ordering::Relaxed);
-    let receipt = ok(rpc(&mut client, 926, wire::Op::FocusJudgeAllow, allow.clone()).await);
+    let receipt = ok(rpc(
+        &mut client,
+        926,
+        quartz_protocol::Op::FocusJudgeAllow,
+        allow.clone(),
+    )
+    .await);
     clock.store(601_001, Ordering::Relaxed);
     assert_eq!(
-        ok(rpc(&mut client, 927, wire::Op::FocusJudgeAllow, allow).await),
+        ok(rpc(
+            &mut client,
+            927,
+            quartz_protocol::Op::FocusJudgeAllow,
+            allow
+        )
+        .await),
         receipt
     );
     let state = ok(rpc(
         &mut client,
         928,
-        wire::Op::FocusGet,
+        quartz_protocol::Op::FocusGet,
         json!({"object":id(1)}),
     )
     .await);
@@ -534,20 +600,20 @@ async fn cli_cannot_allow_or_modify_definitions_and_disabled_writes_fail() {
     let port = focus_port(data.clone(), clock);
     let mut cli = MemoryClient::connect(
         connection(port.clone(), &status, &database),
-        wire::HelloRole::Cli,
+        quartz_protocol::HelloRole::Cli,
     )
     .await;
     for (n, op) in [
-        (930, wire::Op::FocusJudgeAllow),
-        (931, wire::Op::FocusCreate),
-        (932, wire::Op::FocusUpdate),
-        (933, wire::Op::FocusArchive),
-        (934, wire::Op::FocusPreviewAllow),
-        (936, wire::Op::FocusComplete),
+        (930, quartz_protocol::Op::FocusJudgeAllow),
+        (931, quartz_protocol::Op::FocusCreate),
+        (932, quartz_protocol::Op::FocusUpdate),
+        (933, quartz_protocol::Op::FocusArchive),
+        (934, quartz_protocol::Op::FocusPreviewAllow),
+        (936, quartz_protocol::Op::FocusComplete),
     ] {
         rejected(
             rpc(&mut cli, n, op, json!({})).await,
-            wire::ErrorKind::Forbidden,
+            quartz_protocol::ErrorKind::Forbidden,
         );
     }
     let mut client = MemoryClient::connect(connection(port, &status, &database), ui()).await;
@@ -560,11 +626,11 @@ async fn cli_cannot_allow_or_modify_definitions_and_disabled_writes_fail() {
         rpc(
             &mut client,
             935,
-            wire::Op::FocusStart,
+            quartz_protocol::Op::FocusStart,
             json!({"request_uuid":request(935),"expected_version":version(&data),"object":id(3)}),
         )
         .await,
-        wire::ErrorKind::SelfregDisabled,
+        quartz_protocol::ErrorKind::SelfregDisabled,
     );
 }
 
@@ -592,7 +658,7 @@ async fn metadata_changes_invalidate_previews_capture_appends_do_not_and_website
     let first = ok(rpc(
         &mut client,
         941,
-        wire::Op::FocusPreviewAllow,
+        quartz_protocol::Op::FocusPreviewAllow,
         preview_request.clone(),
     )
     .await);
@@ -603,13 +669,19 @@ async fn metadata_changes_invalidate_previews_capture_appends_do_not_and_website
         .test_metadata_write(quartz_data::store::TestCommit::Commit)
         .expect("changed query inputs");
     rejected(
-        rpc(&mut client, 942, wire::Op::FocusJudgeAllow, allow.clone()).await,
-        wire::ErrorKind::SelfregPreviewStale,
+        rpc(
+            &mut client,
+            942,
+            quartz_protocol::Op::FocusJudgeAllow,
+            allow.clone(),
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregPreviewStale,
     );
     let second = ok(rpc(
         &mut client,
         943,
-        wire::Op::FocusPreviewAllow,
+        quartz_protocol::Op::FocusPreviewAllow,
         preview_request,
     )
     .await);
@@ -626,7 +698,13 @@ async fn metadata_changes_invalidate_previews_capture_appends_do_not_and_website
             end: 2000,
         })
         .expect("capture append");
-    ok(rpc(&mut client, 944, wire::Op::FocusJudgeAllow, allow).await);
+    ok(rpc(
+        &mut client,
+        944,
+        quartz_protocol::Op::FocusJudgeAllow,
+        allow,
+    )
+    .await);
 }
 
 #[test]
@@ -635,25 +713,35 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
     for (n, op, at, mut body) in [
         (
             950,
-            wire::Op::FocusCreate,
+            quartz_protocol::Op::FocusCreate,
             2000,
             json!({"definition":chain(3)}),
         ),
-        (951, wire::Op::FocusStart, 3000, json!({"object":id(3)})),
+        (
+            951,
+            quartz_protocol::Op::FocusStart,
+            3000,
+            json!({"object":id(3)}),
+        ),
         (
             952,
-            wire::Op::FocusComplete,
+            quartz_protocol::Op::FocusComplete,
             5000,
             json!({"target":task_target(3,951)}),
         ),
-        (953, wire::Op::FocusStart, 6000, json!({"object":id(3)})),
+        (
+            953,
+            quartz_protocol::Op::FocusStart,
+            6000,
+            json!({"object":id(3)}),
+        ),
     ] {
         body.as_object_mut()
             .expect("fixture object")
             .insert("request_uuid".into(), json!(request(n)));
         body.as_object_mut().expect("fixture object").insert(
             "expected_version".into(),
-            json!(if op == wire::Op::FocusCreate {
+            json!(if op == quartz_protocol::Op::FocusCreate {
                 0
             } else {
                 data.service.snapshot().expect("snapshot").last_event_id
@@ -691,10 +779,10 @@ fn task_windows_include_only_the_requested_chain_and_current_generation() {
         (1000, 7000)
     );
     let current = data.service.snapshot().expect("snapshot").last_event_id;
-    let report=write(&mut data,crate::ipc::test_support::focus(wire::Op::FocusReport,json!({"request_uuid":request(954),"expected_version":current,"target":task_target(3,953)})).expect("report request"),7000).expect("report");
+    let report=write(&mut data,crate::ipc::test_support::focus(quartz_protocol::Op::FocusReport,json!({"request_uuid":request(954),"expected_version":current,"target":task_target(3,953)})).expect("report request"),7000).expect("report");
     let report = serde_json::to_value(report).expect("report JSON");
     let current = data.service.snapshot().expect("snapshot").last_event_id;
-    write(&mut data,crate::ipc::test_support::focus(wire::Op::FocusJudgeFail,json!({"request_uuid":request(955),"expected_version":current,"suspect":report.pointer("/suspect").expect("/suspect field")})).expect("judgment request"),8000).expect("reset");
+    write(&mut data,crate::ipc::test_support::focus(quartz_protocol::Op::FocusJudgeFail,json!({"request_uuid":request(955),"expected_version":current,"suspect":report.pointer("/suspect").expect("/suspect field")})).expect("judgment request"),8000).expect("reset");
     assert!(
         data.store
             .selfreg()

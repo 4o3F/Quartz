@@ -4,7 +4,7 @@ use quartz_core::selfreg_external::{
     auth::mac,
     crypto::{SecretKey, SecretProvider, wipe},
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use snafu::Snafu;
 use std::{
     io::{Read, Write},
@@ -21,14 +21,14 @@ pub(crate) enum Kind {
     Heartbeat,
 }
 impl Kind {
-    fn op(self) -> wire::Op {
+    fn op(self) -> quartz_protocol::Op {
         match self {
-            Self::Start => wire::Op::SignalStart,
-            Self::Reserve => wire::Op::SignalReserve,
-            Self::Immediate => wire::Op::SignalImmediate,
-            Self::Report => wire::Op::SignalReport,
-            Self::PolicyEvidence => wire::Op::SignalPolicyEvidence,
-            Self::Heartbeat => wire::Op::SignalHeartbeat,
+            Self::Start => quartz_protocol::Op::SignalStart,
+            Self::Reserve => quartz_protocol::Op::SignalReserve,
+            Self::Immediate => quartz_protocol::Op::SignalImmediate,
+            Self::Report => quartz_protocol::Op::SignalReport,
+            Self::PolicyEvidence => quartz_protocol::Op::SignalPolicyEvidence,
+            Self::Heartbeat => quartz_protocol::Op::SignalHeartbeat,
         }
     }
 }
@@ -101,7 +101,7 @@ pub(crate) struct BuildContext {
     pub target: Option<wire::selfreg::FocusActivityRef>,
 }
 pub(crate) fn sign(
-    op: wire::Op,
+    op: quartz_protocol::Op,
     payload: &wire::selfreg::ExternalSignal,
     now_ms: i64,
     key: &SecretKey,
@@ -323,7 +323,7 @@ impl SignalCommand {
                     .map(quartz_pipe::PipeClient::into_inner)
                     .map_err(|source| quartz_pipe::CallCoreError::Open { source })
             },
-            Some(wire::HelloRole::External),
+            Some(quartz_protocol::HelloRole::External),
         )
         .map_err(|source| Error::Core { source })?;
         let result = match self.kind {

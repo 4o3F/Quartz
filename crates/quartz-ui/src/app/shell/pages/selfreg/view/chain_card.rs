@@ -13,7 +13,7 @@ use gpui_kit::{
     component::input::Input, div, prelude::FluentBuilder as _, px,
 };
 use quartz_i18n::duration::DurationFormatter;
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 impl SelfRegScreen {
     /// Build each card region independently before attaching its boxed element.

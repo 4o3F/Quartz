@@ -407,7 +407,7 @@ impl TodayScreen {
 }
 
 impl TodayScreen {
-    pub(in crate::app::shell) fn selected_date(&self) -> quartz_protocol::topic::LocalDate {
+    pub(in crate::app::shell) fn selected_date(&self) -> quartz_schema::topic::LocalDate {
         self.state.day.date()
     }
 }

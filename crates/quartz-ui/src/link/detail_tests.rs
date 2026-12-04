@@ -5,7 +5,7 @@ use crate::{
     model::live_details::LiveDetails,
 };
 use quartz_i18n::Language;
-use quartz_protocol::{self as wire, query::{ApplicationId, ApplicationRef, CategoryRef, CategorySource, DetailEntity, EntityClassificationRule, EntityDailyDuration, QueryEntityDetailRequest, QueryEntityDetailResponse, QuerySegmentDetailRequest, QuerySegmentDetailResponse, QueryVersions, TimelineSegment}};
+use quartz_schema::{self as wire, query::{ApplicationId, ApplicationRef, CategoryRef, CategorySource, DetailEntity, EntityClassificationRule, EntityDailyDuration, QueryEntityDetailRequest, QueryEntityDetailResponse, QuerySegmentDetailRequest, QuerySegmentDetailResponse, QueryVersions, TimelineSegment}};
 
 const QUIET_PERIOD: Duration = Duration::from_millis(25);
 struct DetailHarness {
@@ -430,14 +430,14 @@ async fn busy_detail_is_a_typed_failure_until_an_explicit_retry() {
         .select(DetailTarget::App(ApplicationId(3)), generation)
         .await;
     let first = harness.core.request(Op::QueryEntityDetail).await;
-    harness.core.reject(first, wire::ErrorKind::Busy).await;
+    harness.core.reject(first, quartz_protocol::ErrorKind::Busy).await;
     assert_eq!(
         harness
             .loaded(generation)
             .await
             .expect_err("busy detail")
             .code(),
-        LoadDataErrorCode::Protocol(wire::ErrorKind::Busy)
+        LoadDataErrorCode::Protocol(quartz_protocol::ErrorKind::Busy)
     );
     assert!(
         tokio::time::timeout(QUIET_PERIOD, harness.core.peer.receive())

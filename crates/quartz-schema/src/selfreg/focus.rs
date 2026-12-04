@@ -16,11 +16,10 @@
 
 use super::common::{
     ChainGeneration, IncompleteHistoryChoice, PrecedentId, ProtocolObjectId, SelfregCondition,
-    SelfregEventId, SelfregEvidence, SelfregEvidenceView, SelfregHistoryResponse,
-    SelfregPreviewToken, SelfregReceipt, SelfregRequestUuid, SelfregRuleReferenceView,
-    SelfregVersion,
+    SelfregEventId, SelfregEvidence, SelfregEvidenceView, SelfregPreviewToken, SelfregReceipt,
+    SelfregRequestUuid, SelfregRuleReferenceView, SelfregVersion,
 };
-use crate::{Op, client_request::CoreRequest, rules::RuleMatch};
+use crate::rules::RuleMatch;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::{
@@ -494,21 +493,11 @@ pub struct FocusChainsRequest {
     pub limit: Option<NonZeroU32>,
 }
 
-impl CoreRequest for FocusChainsRequest {
-    type Response = FocusChainsResponse;
-    const OP: Op = Op::FocusChains;
-}
-
 /// Reads the state of one focus object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FocusGetRequest {
     pub object: ProtocolObjectId,
-}
-
-impl CoreRequest for FocusGetRequest {
-    type Response = FocusGetResponse;
-    const OP: Op = Op::FocusGet;
 }
 
 /// Reads a page of focus event history.
@@ -518,11 +507,6 @@ pub struct FocusHistoryRequest {
     pub object: Option<ProtocolObjectId>,
     pub after: Option<SelfregEventId>,
     pub limit: Option<NonZeroU32>,
-}
-
-impl CoreRequest for FocusHistoryRequest {
-    type Response = SelfregHistoryResponse;
-    const OP: Op = Op::FocusHistory;
 }
 
 /// Saves a focus chain and its optional reservation together.
@@ -536,11 +520,6 @@ pub struct FocusSaveChainRequest {
     pub archive_booking: Option<ProtocolObjectId>,
 }
 
-impl CoreRequest for FocusSaveChainRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusSaveChain;
-}
-
 /// Creates a focus chain or reservation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -548,11 +527,6 @@ pub struct FocusCreateRequest {
     pub request_uuid: SelfregRequestUuid,
     pub expected_version: SelfregVersion,
     pub definition: FocusDefinition,
-}
-
-impl CoreRequest for FocusCreateRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusCreate;
 }
 
 /// Updates a focus chain or reservation definition.
@@ -564,11 +538,6 @@ pub struct FocusUpdateRequest {
     pub definition: FocusDefinition,
 }
 
-impl CoreRequest for FocusUpdateRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusUpdate;
-}
-
 /// Archives a focus object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -576,11 +545,6 @@ pub struct FocusArchiveRequest {
     pub request_uuid: SelfregRequestUuid,
     pub expected_version: SelfregVersion,
     pub object: ProtocolObjectId,
-}
-
-impl CoreRequest for FocusArchiveRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusArchive;
 }
 
 /// Starts a focus task with an optional goal and unit type.
@@ -595,11 +559,6 @@ pub struct FocusStartRequest {
     pub history_choice: Option<IncompleteHistoryChoice>,
 }
 
-impl CoreRequest for FocusStartRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusStart;
-}
-
 /// Starts a focus reservation at the requested stage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -609,11 +568,6 @@ pub struct FocusReserveRequest {
     pub object: ProtocolObjectId,
     pub count: Option<NonZeroU32>,
     pub stage: Option<u32>,
-}
-
-impl CoreRequest for FocusReserveRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusReserve;
 }
 
 /// Advances a reservation stage using an immediate signal.
@@ -627,11 +581,6 @@ pub struct FocusImmediateRequest {
     pub stage: u32,
 }
 
-impl CoreRequest for FocusImmediateRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusImmediate;
-}
-
 /// Completes the referenced focus activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -639,11 +588,6 @@ pub struct FocusCompleteRequest {
     pub request_uuid: SelfregRequestUuid,
     pub expected_version: SelfregVersion,
     pub target: FocusActivityRef,
-}
-
-impl CoreRequest for FocusCompleteRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusComplete;
 }
 
 /// Abandons the referenced focus activity.
@@ -658,11 +602,6 @@ pub struct FocusAbandonRequest {
     pub tray_confirmation: bool,
 }
 
-impl CoreRequest for FocusAbandonRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusAbandon;
-}
-
 /// Reports a suspect focus activity with explanation and evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -674,11 +613,6 @@ pub struct FocusReportRequest {
     pub evidence: Option<SelfregEvidence>,
 }
 
-impl CoreRequest for FocusReportRequest {
-    type Response = FocusReportResponse;
-    const OP: Op = Op::FocusReport;
-}
-
 /// Judges a suspect focus event as a failure.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -686,11 +620,6 @@ pub struct FocusJudgeFailRequest {
     pub request_uuid: SelfregRequestUuid,
     pub expected_version: SelfregVersion,
     pub suspect: FocusSuspectRef,
-}
-
-impl CoreRequest for FocusJudgeFailRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusJudgeFail;
 }
 
 /// Previews a precedent for allowing a suspect focus event.
@@ -701,11 +630,6 @@ pub struct FocusPreviewAllowRequest {
     pub suspect: FocusSuspectRef,
     pub precedent: PrecedentChoice,
     pub scope: PrecedentScope,
-}
-
-impl CoreRequest for FocusPreviewAllowRequest {
-    type Response = FocusPreviewAllowResponse;
-    const OP: Op = Op::FocusPreviewAllow;
 }
 
 /// Allows a suspect focus event using a new or existing precedent.
@@ -719,11 +643,6 @@ pub struct FocusJudgeAllowRequest {
     pub scope: PrecedentScope,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_token: Option<SelfregPreviewToken>,
-}
-
-impl CoreRequest for FocusJudgeAllowRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::FocusJudgeAllow;
 }
 
 /// Selects a pending judgment by numeric event, notification UUID, or list order.
@@ -746,10 +665,6 @@ pub enum FocusEvidenceTarget {
 #[serde(deny_unknown_fields)]
 pub struct FocusEvidenceRequest {
     pub target: FocusEvidenceTarget,
-}
-impl CoreRequest for FocusEvidenceRequest {
-    type Response = FocusEvidenceResponse;
-    const OP: Op = Op::FocusEvidence;
 }
 
 /// Origin displayed alongside adjudication evidence.

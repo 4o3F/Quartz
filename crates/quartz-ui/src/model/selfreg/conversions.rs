@@ -1,6 +1,6 @@
 //! Copies editable response fields into strict request definitions.
 
-use quartz_protocol::selfreg as wire;
+use quartz_schema::selfreg as wire;
 
 pub(crate) fn chain(value: &wire::FocusChainDefinitionView) -> wire::FocusChainDefinition {
     wire::FocusChainDefinition {

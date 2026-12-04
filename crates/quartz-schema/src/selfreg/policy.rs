@@ -7,14 +7,13 @@
 
 use super::{
     common::{
-        IncompleteHistoryChoice, ProtocolObjectId, SelfregEventId, SelfregHistoryResponse,
-        SelfregLogicalDay, SelfregLogicalDayView, SelfregPreviewToken, SelfregReceipt,
-        SelfregRequestUuid, SelfregRuleReference, SelfregRuleReferenceView, SelfregVersion,
-        UserConfirmation,
+        IncompleteHistoryChoice, ProtocolObjectId, SelfregEventId, SelfregLogicalDay,
+        SelfregLogicalDayView, SelfregPreviewToken, SelfregRequestUuid, SelfregRuleReference,
+        SelfregRuleReferenceView, SelfregVersion, UserConfirmation,
     },
     focus::FocusArchiveFilter,
 };
-use crate::{Op, client_request::CoreRequest, topic::LocalDate};
+use crate::topic::LocalDate;
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 
@@ -220,20 +219,10 @@ pub struct PolicyLibraryRequest {
     pub limit: Option<NonZeroU32>,
 }
 
-impl CoreRequest for PolicyLibraryRequest {
-    type Response = PolicyLibraryResponse;
-    const OP: Op = Op::PolicyLibrary;
-}
-
 /// Reads the policy tree for the current logical day.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyTreeRequest {}
-
-impl CoreRequest for PolicyTreeRequest {
-    type Response = PolicyTreeResponse;
-    const OP: Op = Op::PolicyTree;
-}
 
 /// Reads a page of policy event history.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -244,21 +233,11 @@ pub struct PolicyHistoryRequest {
     pub limit: Option<NonZeroU32>,
 }
 
-impl CoreRequest for PolicyHistoryRequest {
-    type Response = SelfregHistoryResponse;
-    const OP: Op = Op::PolicyHistory;
-}
-
 /// Reads policy review entries for a logical day.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyReviewRequest {
     pub logical_day: SelfregLogicalDay,
-}
-
-impl CoreRequest for PolicyReviewRequest {
-    type Response = PolicyReviewResponse;
-    const OP: Op = Op::PolicyReview;
 }
 
 /// Creates a policy definition.
@@ -270,11 +249,6 @@ pub struct PolicyCreateRequest {
     pub definition: PolicyDefinition,
 }
 
-impl CoreRequest for PolicyCreateRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyCreate;
-}
-
 /// Updates a policy definition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -284,11 +258,6 @@ pub struct PolicyUpdateRequest {
     pub definition: PolicyDefinition,
 }
 
-impl CoreRequest for PolicyUpdateRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyUpdate;
-}
-
 /// Archives a policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -296,11 +265,6 @@ pub struct PolicyArchiveRequest {
     pub request_uuid: SelfregRequestUuid,
     pub expected_version: SelfregVersion,
     pub object: ProtocolObjectId,
-}
-
-impl CoreRequest for PolicyArchiveRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyArchive;
 }
 
 /// Lights a policy with an optional parent and explanation.
@@ -314,22 +278,12 @@ pub struct PolicyLightRequest {
     pub explanation: Option<String>,
 }
 
-impl CoreRequest for PolicyLightRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyLight;
-}
-
 /// Previews policies affected by extinguishing a policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyPreviewExtinguishRequest {
     pub object: ProtocolObjectId,
     pub expected_version: SelfregVersion,
-}
-
-impl CoreRequest for PolicyPreviewExtinguishRequest {
-    type Response = PolicyPreviewExtinguishResponse;
-    const OP: Op = Op::PolicyPreviewExtinguish;
 }
 
 /// Extinguishes a policy using a confirmed preview.
@@ -343,11 +297,6 @@ pub struct PolicyExtinguishRequest {
     pub confirmation: UserConfirmation,
 }
 
-impl CoreRequest for PolicyExtinguishRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyExtinguish;
-}
-
 /// Evaluates policies for a logical day with optional pagination.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -355,11 +304,6 @@ pub struct PolicyEvaluateRequest {
     pub logical_day: SelfregLogicalDay,
     pub after: Option<ProtocolObjectId>,
     pub limit: Option<NonZeroU32>,
-}
-
-impl CoreRequest for PolicyEvaluateRequest {
-    type Response = PolicyEvaluateResponse;
-    const OP: Op = Op::PolicyEvaluate;
 }
 
 /// Whether a policy settlement covers a completed day or occurs early.
@@ -399,11 +343,6 @@ pub struct PolicySettleRequest {
     pub preview_token: Option<SelfregPreviewToken>,
 }
 
-impl CoreRequest for PolicySettleRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicySettle;
-}
-
 /// Strengthens a policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -411,11 +350,6 @@ pub struct PolicyStrengthenRequest {
     pub request_uuid: SelfregRequestUuid,
     pub expected_version: SelfregVersion,
     pub object: ProtocolObjectId,
-}
-
-impl CoreRequest for PolicyStrengthenRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyStrengthen;
 }
 
 /// Freezes a policy for a date range with a reason.
@@ -430,11 +364,6 @@ pub struct PolicyFreezeRequest {
     pub reason: String,
 }
 
-impl CoreRequest for PolicyFreezeRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyFreeze;
-}
-
 /// Ends a policy freeze early.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -442,11 +371,6 @@ pub struct PolicyUnfreezeRequest {
     pub request_uuid: SelfregRequestUuid,
     pub expected_version: SelfregVersion,
     pub object: ProtocolObjectId,
-}
-
-impl CoreRequest for PolicyUnfreezeRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyUnfreeze;
 }
 
 /// Response representation of a policy group's tolerance and member states.
@@ -469,11 +393,6 @@ pub struct PolicyGroupCreateRequest {
     pub parent: Option<ProtocolObjectId>,
 }
 
-impl CoreRequest for PolicyGroupCreateRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyGroupCreate;
-}
-
 /// Relights a member of a policy group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -482,9 +401,4 @@ pub struct PolicyGroupRelightMemberRequest {
     pub expected_version: SelfregVersion,
     pub object: ProtocolObjectId,
     pub member: ProtocolObjectId,
-}
-
-impl CoreRequest for PolicyGroupRelightMemberRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::PolicyGroupRelightMember;
 }

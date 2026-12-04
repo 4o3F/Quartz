@@ -4,7 +4,8 @@ use quartz_data::query::RunQueryError;
 use quartz_data::query::versions::VersionState;
 use quartz_data::store::Store;
 use quartz_domain::rules::registry::SnapshotCell;
-use quartz_protocol::{ErrorKind, ProtocolError, query::DayChanged, topic::LocalDate};
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema::{query::DayChanged, topic::LocalDate};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -426,7 +427,7 @@ mod tests {
         ] {
             publisher.state.time_zone = zone.clone();
             let mut first_date = date;
-            for _ in 1..quartz_protocol::query::ENTITY_DETAIL_DAYS {
+            for _ in 1..quartz_schema::query::ENTITY_DETAIL_DAYS {
                 first_date = first_date.yesterday().expect("prior date");
             }
             let offset = publisher.state.settings.day_start_offset;
@@ -913,20 +914,20 @@ pattern='\ANote: (?P<document>[^\r\n]+)\z'
         fixture
             .store
             .create_annotations(
-                quartz_protocol::annotations::AnnotationsCreateRequest {
-                    entities: vec![quartz_protocol::annotations::CreateAnnotation {
-                        uuid: quartz_protocol::annotations::AnnotationId(
+                quartz_schema::annotations::AnnotationsCreateRequest {
+                    entities: vec![quartz_schema::annotations::CreateAnnotation {
+                        uuid: quartz_schema::annotations::AnnotationId(
                             "00000000-0000-4000-8000-000000000099"
                                 .parse()
                                 .expect("uuid"),
                         ),
-                        kind: quartz_protocol::annotations::AnnotationKind::Note,
-                        values: quartz_protocol::annotations::AnnotationValues {
+                        kind: quartz_schema::annotations::AnnotationKind::Note,
+                        values: quartz_schema::annotations::AnnotationValues {
                             start_utc_ms: midnight - 1000,
                             end_utc_ms: midnight + 1000,
                             category: None,
                             label_preset: Some(
-                                quartz_protocol::annotations::AnnotationLabelPreset::Rest,
+                                quartz_schema::annotations::AnnotationLabelPreset::Rest,
                             ),
                             label: None,
                             note: None,

@@ -95,7 +95,7 @@ pub enum TrayTooltip {
     CaptureGap,
     Paused {
         until_utc_ms: i64,
-        hour_cycle: Option<quartz_protocol::state::HourCycle>,
+        hour_cycle: Option<quartz_schema::state::HourCycle>,
     },
 }
 impl TrayTooltip {
@@ -168,7 +168,7 @@ impl TrayTooltip {
         self,
         language: quartz_i18n::Language,
         time: jiff::civil::Time,
-        hour_cycle: Option<quartz_protocol::state::HourCycle>,
+        hour_cycle: Option<quartz_schema::state::HourCycle>,
     ) -> String {
         self.paused_text_using(language, time, hour_cycle, self.key())
     }
@@ -176,12 +176,12 @@ impl TrayTooltip {
         self,
         language: quartz_i18n::Language,
         time: jiff::civil::Time,
-        hour_cycle: Option<quartz_protocol::state::HourCycle>,
+        hour_cycle: Option<quartz_schema::state::HourCycle>,
         key: quartz_i18n::MessageKey<'_>,
     ) -> String {
         let template = match hour_cycle {
-            Some(quartz_protocol::state::HourCycle::H24) => "tray.time_24",
-            Some(quartz_protocol::state::HourCycle::H12) => "tray.time_12",
+            Some(quartz_schema::state::HourCycle::H24) => "tray.time_24",
+            Some(quartz_schema::state::HourCycle::H12) => "tray.time_12",
             None => {
                 return quartz_i18n::MessageKey::new("tray.paused_unknown_time")
                     .in_language(language)
@@ -189,7 +189,7 @@ impl TrayTooltip {
             }
         };
         let hour = match hour_cycle {
-            Some(quartz_protocol::state::HourCycle::H12) => {
+            Some(quartz_schema::state::HourCycle::H12) => {
                 let hour = time.hour() % HOURS_PER_PERIOD;
                 if hour == 0 { HOURS_PER_PERIOD } else { hour }
             }
@@ -297,7 +297,7 @@ mod tests {
         for &language in quartz_i18n::Language::ALL {
             let tooltip = TrayTooltip::Paused {
                 until_utc_ms: 0,
-                hour_cycle: Some(quartz_protocol::state::HourCycle::H24),
+                hour_cycle: Some(quartz_schema::state::HourCycle::H24),
             };
             assert_eq!(
                 tooltip.text_with_zone(language, || jiff::tz::TimeZone::get("Quartz/Unavailable")),
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn paused_tooltip_localizes_both_hour_cycles_without_exceeding_shell_limit() {
         use quartz_i18n::Language;
-        use quartz_protocol::state::HourCycle;
+        use quartz_schema::state::HourCycle;
         let time = jiff::civil::time(14, 30, 0, 0);
         for language in [Language::English, Language::SimplifiedChinese] {
             for cycle in [HourCycle::H12, HourCycle::H24] {
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn every_tooltip_and_maximum_paused_clock_fit_in_every_language() {
         use quartz_i18n::Language;
-        use quartz_protocol::state::HourCycle;
+        use quartz_schema::state::HourCycle;
         for &language in Language::ALL {
             for &tooltip in TrayTooltip::ALL {
                 let text = tooltip.text(language);

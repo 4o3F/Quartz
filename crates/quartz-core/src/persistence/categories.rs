@@ -6,7 +6,8 @@ use quartz_data::{
     store::{ExecuteCategoryCommandError, Store},
 };
 use quartz_domain::categories::{self as domain, CategoryArchiveState};
-use quartz_protocol::{self as wire, ProtocolError};
+use quartz_protocol::ProtocolError;
+use quartz_schema as wire;
 
 /// Category transaction or snapshot selected by the IPC operation.
 #[derive(Debug)]

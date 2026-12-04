@@ -2,7 +2,8 @@
 use super::calls;
 use super::port::{SELFREG_REQUEST_CAPACITY, SelfregAction, SelfregPort, SelfregRequest};
 use crate::core::app::CaptureLife;
-use quartz_protocol::{ProtocolError, selfreg as wire};
+use quartz_protocol::ProtocolError;
+use quartz_schema::selfreg as wire;
 
 type Handler<Request, Response> = Box<dyn FnMut(Request) -> Result<Response, ProtocolError> + Send>;
 

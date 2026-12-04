@@ -40,7 +40,7 @@ pub enum DeleteRangeError {
     InvalidStoredRow { table: &'static str },
     #[snafu(display("stored annotation UUID is invalid: {source}"))]
     InvalidAnnotationUuid {
-        source: quartz_protocol::ParseUuidError,
+        source: quartz_schema::ParseUuidError,
     },
     #[snafu(display("could not delete range from database: {source}"))]
     Database { source: diesel::result::Error },
@@ -103,7 +103,7 @@ impl Store {
         &mut self,
         range: QueryRange,
         now: UtcInstant,
-        subject: &quartz_protocol::data::DataDeleteSubject,
+        subject: &quartz_schema::data::DataDeleteSubject,
     ) -> Result<DeleteRangeSummary, DeleteRangeError> {
         if range.start >= range.end {
             return Err(DeleteRangeError::EmptyRange);
@@ -113,7 +113,7 @@ impl Store {
             let mut facts = SubjectFacts::default();
             let mut affected = BTreeMap::new();
             match subject {
-                quartz_protocol::data::DataDeleteSubject::App { exe } => {
+                quartz_schema::data::DataDeleteSubject::App { exe } => {
                     let apps = applications::table
                         .filter(applications::exe_name.eq(exe))
                         .select(applications::id.assume_not_null())
@@ -138,7 +138,7 @@ impl Store {
                         .into_iter()
                         .collect();
                 }
-                quartz_protocol::data::DataDeleteSubject::Domain { domain } => {
+                quartz_schema::data::DataDeleteSubject::Domain { domain } => {
                     let domains = domains::table
                         .filter(domains::host.eq(domain))
                         .select(domains::id.assume_not_null())

@@ -6,7 +6,7 @@ use quartz_domain::selfreg::{
     ctdp::DefinitionStatus,
     signal::{ObjectId, RequestId},
 };
-use quartz_protocol::{
+use quartz_schema::{
     selfreg::ProtocolObjectId,
     settings::{
         HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult, SelfregEnabled,

@@ -1,7 +1,7 @@
 //! Direct conversion from stored capture fields to protocol records.
 
 use super::{Fact, FactDetails, FactEndReason, FactKind, FactReason, ReadFactsError, enums};
-use quartz_protocol::{
+use quartz_schema::{
     facts as wire,
     query::{ApplicationId, ClockSegmentId},
 };

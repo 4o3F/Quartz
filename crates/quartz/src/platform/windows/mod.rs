@@ -39,7 +39,7 @@ use quartz_core::core::app::{
     },
 };
 use quartz_domain::capture::CaptureEffect;
-use quartz_protocol::startup_error::{CoreError, CoreErrorCode};
+use quartz_schema::startup_error::{CoreError, CoreErrorCode};
 use sources::{Sources, SystemIngress};
 use std::process::ExitCode;
 
@@ -63,11 +63,11 @@ enum RunCoreError {
     ReadSessionId { source: windows::core::Error },
     #[snafu(display("could not create installation identity"))]
     CreateDeviceId {
-        source: quartz_protocol::GenerateUuidError,
+        source: quartz_schema::GenerateUuidError,
     },
     #[snafu(display("could not create core instance identity"))]
     CreateInstanceId {
-        source: quartz_protocol::GenerateUuidError,
+        source: quartz_schema::GenerateUuidError,
     },
     #[snafu(display("could not start core runtime"))]
     StartRuntime { source: StartCoreError },
@@ -233,10 +233,10 @@ impl CoreProcess {
     }
     fn resident_policy(
         &self,
-        desired: quartz_protocol::settings::ResidentEnabled,
-    ) -> quartz_protocol::settings::ResidentEnabled {
+        desired: quartz_schema::settings::ResidentEnabled,
+    ) -> quartz_schema::settings::ResidentEnabled {
         if self.embedding {
-            quartz_protocol::settings::ResidentEnabled::Disabled
+            quartz_schema::settings::ResidentEnabled::Disabled
         } else {
             desired
         }
@@ -244,7 +244,7 @@ impl CoreProcess {
     fn report_startup_failure<E: std::error::Error>(
         &self,
         error: &RunCoreError,
-        launch: impl FnOnce(&quartz_protocol::startup_error::CoreError) -> Result<(), E>,
+        launch: impl FnOnce(&quartz_schema::startup_error::CoreError) -> Result<(), E>,
         mut bootstrap: impl FnMut(&dyn std::error::Error),
     ) -> ExitCode {
         let report = error.report();
@@ -682,7 +682,7 @@ impl CoreProcess {
                     }
                 }
             }
-            TrayCommand::Hotkey(message) => match quartz_protocol::Uuid::new_v4().map(Into::into) {
+            TrayCommand::Hotkey(message) => match quartz_schema::Uuid::new_v4().map(Into::into) {
                 Ok(uuid) => {
                     if let Err(error) = tray.dispatch_hotkey(message, uuid, &runtime.selfreg()) {
                         tracing::warn!(%error, "hotkey request was not admitted");
@@ -723,8 +723,8 @@ impl CoreProcess {
         if self.coordinator.idle(now_ms).is_none() {
             return;
         }
-        let uuid = match quartz_protocol::Uuid::new_v4() {
-            Ok(uuid) => quartz_protocol::annotations::AnnotationId(uuid),
+        let uuid = match quartz_schema::Uuid::new_v4() {
+            Ok(uuid) => quartz_schema::annotations::AnnotationId(uuid),
             Err(error) => {
                 tracing::warn!(%error, "could not create annotation identity");
                 return;
@@ -785,7 +785,7 @@ impl CoreProcess {
                     self.submit_write(kind, request, runtime)
                 }
                 MainEffect::SubmitTray(target) => {
-                    match quartz_protocol::Uuid::new_v4() {
+                    match quartz_schema::Uuid::new_v4() {
                         Ok(uuid) => {
                             let request = quartz_core::core::app::selfreg::tray::TrayRequest {
                                 target,
@@ -949,7 +949,7 @@ mod tests {
                 assert_eq!(fields.level, CaptureLevel::TitleHidden);
                 assert_eq!(fields.title, None);
                 let publisher = quartz_core::core::app::ports::status::StatusPublisher::new(
-                    quartz_protocol::InstanceId("offline-privacy".into()),
+                    quartz_schema::InstanceId("offline-privacy".into()),
                 );
                 publisher.publish_snapshot(
                     Some(&fixture.core.state()),
@@ -1016,14 +1016,14 @@ mod tests {
         let mut process = CoreProcess::new();
         process.embedding = true;
         let now = std::time::Instant::now();
-        let resident = process.resident_policy(quartz_protocol::settings::ResidentEnabled::Enabled);
+        let resident = process.resident_policy(quartz_schema::settings::ResidentEnabled::Enabled);
         process.ui.configure_resident(resident, now);
         assert!(process.ui.maintain(now).is_none());
         assert!(!process.ui.opening());
         process.embedding = false;
         assert_eq!(
-            process.resident_policy(quartz_protocol::settings::ResidentEnabled::Enabled),
-            quartz_protocol::settings::ResidentEnabled::Enabled
+            process.resident_policy(quartz_schema::settings::ResidentEnabled::Enabled),
+            quartz_schema::settings::ResidentEnabled::Enabled
         );
     }
     #[test]
@@ -1133,7 +1133,7 @@ mod tests {
         for succeeded in [false, true] {
             process.coordinator.handle(Event::Annotate {
                 choice: quartz_core::core::app::annotation::AnnotationChoice::Rest,
-                uuid: quartz_protocol::annotations::AnnotationId(
+                uuid: quartz_schema::annotations::AnnotationId(
                     "abcdef00-0000-4000-8000-000000000001"
                         .parse()
                         .expect("uuid"),
@@ -1161,7 +1161,7 @@ mod tests {
                 snapshots,
             )
             .expect("versions");
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("tz-refresh".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("tz-refresh".into()));
         let mut process = CoreProcess::new();
         process.versions = Some(port);
         process.refresh_logical_day(

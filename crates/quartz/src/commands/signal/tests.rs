@@ -212,7 +212,7 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
         target: None,
     };
     let body = command.build(&context).expect("payload");
-    let mut envelope = sign(wire::Op::SignalStart, &body, 1000, &key).expect("signed");
+    let mut envelope = sign(quartz_protocol::Op::SignalStart, &body, 1000, &key).expect("signed");
     let now = AuthTime {
         utc_ms: 1000,
         mono: MonoInstant::from_millis(1000),
@@ -220,7 +220,7 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
     registry
         .verify(
             &mut store.selfreg().read(),
-            wire::Op::SignalStart,
+            quartz_protocol::Op::SignalStart,
             &envelope,
             now,
         )
@@ -229,7 +229,7 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
     assert!(matches!(
         registry.verify(
             &mut store.selfreg().read(),
-            wire::Op::SignalStart,
+            quartz_protocol::Op::SignalStart,
             &envelope,
             now
         ),

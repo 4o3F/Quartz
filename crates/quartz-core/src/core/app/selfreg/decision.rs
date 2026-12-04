@@ -223,7 +223,7 @@ impl Selfreg {
                     .map_err(|source| match source {
                         rsip::Error::AlreadySettled | rsip::Error::AlreadyPending => Error::Focus {
                             kind: quartz_protocol::ErrorKind::SelfregStale {
-                                current_version: quartz_protocol::selfreg::SelfregVersion(
+                                current_version: quartz_schema::selfreg::SelfregVersion(
                                     current.last_event_id as u64,
                                 ),
                             },

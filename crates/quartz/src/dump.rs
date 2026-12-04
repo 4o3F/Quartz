@@ -8,7 +8,7 @@ use quartz_data::{
 };
 #[cfg(any(windows, test))]
 use quartz_pipe::{CallCoreError, CoreClient};
-use quartz_protocol::facts::FactRecord;
+use quartz_schema::facts::FactRecord;
 use snafu::{OptionExt, ResultExt, Snafu};
 use std::io::{self, Write};
 
@@ -167,8 +167,8 @@ impl<'date> DumpDay<'date> {
     fn write_pages(
         &self,
         page: impl FnMut(
-            &quartz_protocol::query::QueryFactsRequest,
-        ) -> Result<quartz_protocol::query::QueryFactsResponse, CallCoreError>,
+            &quartz_schema::query::QueryFactsRequest,
+        ) -> Result<quartz_schema::query::QueryFactsResponse, CallCoreError>,
         zone: &TimeZone,
         output: &mut impl Write,
     ) -> Result<(), DumpDayError> {
@@ -183,14 +183,13 @@ impl<'date> DumpDay<'date> {
     fn write_pages_to(
         &self,
         mut page: impl FnMut(
-            &quartz_protocol::query::QueryFactsRequest,
-        )
-            -> Result<quartz_protocol::query::QueryFactsResponse, CallCoreError>,
+            &quartz_schema::query::QueryFactsRequest,
+        ) -> Result<quartz_schema::query::QueryFactsResponse, CallCoreError>,
         zone: &TimeZone,
         output: &mut impl Write,
         spool: impl io::Read + io::Write + io::Seek,
     ) -> Result<(), DumpDayError> {
-        let mut request = quartz_protocol::query::QueryFactsRequest {
+        let mut request = quartz_schema::query::QueryFactsRequest {
             local_date: self.local_date()?,
             after: None,
             limit: None,
@@ -360,7 +359,7 @@ mod tests {
             failure: None,
         };
         let mut output = Vec::new();
-        DumpDay::new("2025-01-02", DumpFormat::Json).write_pages_to(|_| Ok(quartz_protocol::query::QueryFactsResponse {
+        DumpDay::new("2025-01-02", DumpFormat::Json).write_pages_to(|_| Ok(quartz_schema::query::QueryFactsResponse {
             facts: vec![serde_json::from_value(serde_json::json!({"kind":"clock_segment", "id":1, "start_utc_ms":0, "end_utc_ms":1})).expect("fact")],
             next_after: None,
         }), &TimeZone::UTC, &mut output, spool).expect("export");
@@ -375,7 +374,7 @@ mod tests {
             failure: Some(io::ErrorKind::PermissionDenied),
         };
         let mut output = Vec::new();
-        let error = DumpDay::new("2025-01-02", DumpFormat::Json).write_pages_to(|_| Ok(quartz_protocol::query::QueryFactsResponse {
+        let error = DumpDay::new("2025-01-02", DumpFormat::Json).write_pages_to(|_| Ok(quartz_schema::query::QueryFactsResponse {
             facts: vec![serde_json::from_value(serde_json::json!({"kind":"clock_segment", "id":1, "start_utc_ms":0, "end_utc_ms":1})).expect("fact")],
             next_after: None,
         }), &TimeZone::UTC, &mut output, spool).expect_err("failed spool write");
@@ -403,7 +402,7 @@ mod tests {
                             kind: quartz_protocol::ErrorKind::Busy,
                         });
                     }
-                    Ok(quartz_protocol::query::QueryFactsResponse {
+                    Ok(quartz_schema::query::QueryFactsResponse {
                         next_after: Some(fact.cursor()),
                         facts: vec![fact.clone()],
                     })
@@ -785,7 +784,7 @@ mod tests {
                         count: 0,
                     },
                 );
-            let status = quartz_core::ipc::StatusPublisher::new(quartz_protocol::InstanceId(
+            let status = quartz_core::ipc::StatusPublisher::new(quartz_schema::InstanceId(
                 "dump-test".into(),
             ));
             let name =

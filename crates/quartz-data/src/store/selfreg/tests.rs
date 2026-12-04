@@ -286,7 +286,7 @@ fn selfreg_stored_evidence_round_trips_max_id_and_rejects_overflow_as_invalid_re
 
 #[test]
 fn selfreg_event_kind_covers_every_stored_domain_variant() {
-    use quartz_protocol::selfreg::{
+    use quartz_schema::selfreg::{
         SelfregEventKind as K, SelfregEventPayload, SelfregHistoryResponse,
     };
     use std::collections::HashSet;

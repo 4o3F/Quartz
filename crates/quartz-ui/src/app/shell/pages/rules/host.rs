@@ -4,7 +4,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Window, div,
 };
-use quartz_protocol::topic::LocalDate;
+use quartz_schema::topic::LocalDate;
 
 use crate::app::{
     shell::{AppShell, Page, pages::rules::RulesScreen, side_panel::SidePanel},

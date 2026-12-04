@@ -11,7 +11,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use quartz_protocol::{ErrorKind, Uuid};
+use quartz_protocol::ErrorKind;
+use quartz_schema::Uuid;
 
 use crate::{
     app::{
@@ -415,7 +416,7 @@ impl CategoryStore {
     }
 }
 fn generate_category_uuid() -> Option<Uuid> {
-    match quartz_protocol::Uuid::new_v4() {
+    match quartz_schema::Uuid::new_v4() {
         Ok(uuid) => Some(uuid),
         Err(error) => {
             tracing::warn!(%error, "could not create identity");

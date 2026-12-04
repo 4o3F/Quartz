@@ -4,7 +4,7 @@ use domain::{
     Enablement, ParseContext, RuleOrigin, RuleSet,
     registry::{RegistryCommand, RuleRegistry},
 };
-use quartz_protocol::rules::{RuleEntryKind, RuleEntryState, RuleProvenance};
+use quartz_schema::rules::{RuleEntryKind, RuleEntryState, RuleProvenance};
 
 /// Distinct commit time used to check persisted rule metadata.
 const COMMIT_TIME_MS: i64 = 123_456;

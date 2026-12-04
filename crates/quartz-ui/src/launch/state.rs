@@ -5,7 +5,7 @@ use crate::{
     link::{ConnectionState, Link},
 };
 use quartz_i18n::Language;
-use quartz_protocol::state::{StateSnapshot, UiLanguage};
+use quartz_schema::state::{StateSnapshot, UiLanguage};
 use std::fmt;
 
 pub(super) struct LaunchState {
@@ -73,7 +73,7 @@ impl LaunchState {
 mod tests {
     use super::*;
     use crate::failure::{Failure, FailureKind};
-    use quartz_protocol::settings::ResidentEnabled;
+    use quartz_schema::settings::ResidentEnabled;
 
     fn state(language: Language) -> LaunchState {
         LaunchState::new(Formatter::new(language), ConnectionState::Connecting, None)
@@ -121,7 +121,7 @@ mod tests {
     }
     #[test]
     fn debug_omits_foreground_identity_and_title() {
-        use quartz_protocol::state::{AppIdentity, ForegroundState};
+        use quartz_schema::state::{AppIdentity, ForegroundState};
         let mut state = state(Language::English);
         let mut snapshot = snapshot();
         snapshot.foreground = Some(ForegroundState {

@@ -36,13 +36,13 @@ pub enum UiCommand {
     Registered {
         connection: ConnectionId,
         pid: ProcessId,
-        state: quartz_protocol::UiState,
+        state: quartz_schema::UiState,
         registered_at: std::time::Instant,
     },
     Unregistered {
         connection: ConnectionId,
     },
-    SettingsChanged(quartz_protocol::settings::EffectiveUiSettings),
+    SettingsChanged(quartz_schema::settings::EffectiveUiSettings),
 }
 /// Application services shared by transport, registry, and connection tasks.
 #[derive(Clone)]
@@ -74,7 +74,7 @@ pub struct QueueUiError;
 #[derive(Debug)]
 pub struct UiCommands {
     commands: crossbeam_channel::Receiver<UiCommand>,
-    settings: tokio::sync::watch::Receiver<Option<quartz_protocol::settings::EffectiveUiSettings>>,
+    settings: tokio::sync::watch::Receiver<Option<quartz_schema::settings::EffectiveUiSettings>>,
 }
 impl UiCommands {
     pub fn channel(wake: Arc<dyn Fn() + Send + Sync>) -> UiCommandChannel {
@@ -105,9 +105,7 @@ impl UiCommands {
     pub fn try_recv(&self) -> Result<UiCommand, crossbeam_channel::TryRecvError> {
         self.commands.try_recv()
     }
-    pub fn take_settings_change(
-        &mut self,
-    ) -> Option<quartz_protocol::settings::EffectiveUiSettings> {
+    pub fn take_settings_change(&mut self) -> Option<quartz_schema::settings::EffectiveUiSettings> {
         if self
             .settings
             .has_changed()
@@ -151,14 +149,14 @@ mod tests {
         for _ in 0..MAIN_COMMAND_CAPACITY {
             (channel.port)(UiCommand::Open).expect("fill UI queue");
         }
-        let english = quartz_protocol::settings::EffectiveUiSettings {
+        let english = quartz_schema::settings::EffectiveUiSettings {
             resident: Default::default(),
             prewarm: Default::default(),
-            ui_language: quartz_protocol::state::UiLanguage::English,
+            ui_language: quartz_schema::state::UiLanguage::English,
             locale: None,
         };
-        let chinese = quartz_protocol::settings::EffectiveUiSettings {
-            ui_language: quartz_protocol::state::UiLanguage::SimplifiedChinese,
+        let chinese = quartz_schema::settings::EffectiveUiSettings {
+            ui_language: quartz_schema::state::UiLanguage::SimplifiedChinese,
             ..english
         };
         (channel.port)(UiCommand::SettingsChanged(english))

@@ -2,7 +2,7 @@
 
 use crate::format::Msg;
 use quartz_i18n::duration::input;
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::{
     num::{NonZeroU32, NonZeroU64},
     time::Duration,

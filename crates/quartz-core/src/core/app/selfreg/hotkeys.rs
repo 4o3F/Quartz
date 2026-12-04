@@ -4,7 +4,7 @@ use quartz_domain::selfreg::{
     ctdp,
     signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource},
 };
-use quartz_protocol::{selfreg::ProtocolObjectId, settings::HotkeyAction};
+use quartz_schema::{selfreg::ProtocolObjectId, settings::HotkeyAction};
 #[derive(Debug, Clone)]
 pub struct HotkeyRequest {
     pub action: HotkeyAction,

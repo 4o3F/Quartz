@@ -7,7 +7,7 @@ use super::{
     input::QueryRange,
     pipeline::{DerivedSegment, SegmentFacts, TimelineProjection},
 };
-use quartz_protocol::{
+use quartz_schema::{
     query::{
         ApplicationId, ClassificationRuleId, ENTITY_DETAIL_DAYS, ENTITY_DETAIL_MAX_EXTRACTION,
         ENTITY_DETAIL_MAX_RULES, ENTITY_DETAIL_TOP_TITLES, EntityClassificationRule,
@@ -62,7 +62,7 @@ impl EntityCalendar {
 #[derive(Debug, Default)]
 pub(super) struct SegmentDetailProjection {
     intervals: Vec<TimelineSegment>,
-    evidence: Vec<quartz_protocol::selfreg::SelfregEvidenceSegment>,
+    evidence: Vec<quartz_schema::selfreg::SelfregEvidenceSegment>,
 }
 impl SegmentDetailProjection {
     pub(super) fn push(
@@ -90,7 +90,7 @@ impl SegmentDetailProjection {
                 .filter(|key| key.len() <= 4096);
             if self.evidence.len() < 129 && interval.start_utc_ms < interval.end_utc_ms {
                 self.evidence
-                    .push(quartz_protocol::selfreg::SelfregEvidenceSegment {
+                    .push(quartz_schema::selfreg::SelfregEvidenceSegment {
                         fact_id: id,
                         start_utc_ms: interval.start_utc_ms,
                         end_utc_ms: interval.end_utc_ms,
@@ -105,7 +105,7 @@ impl SegmentDetailProjection {
         self,
     ) -> (
         Vec<TimelineSegment>,
-        Vec<quartz_protocol::selfreg::SelfregEvidenceSegment>,
+        Vec<quartz_schema::selfreg::SelfregEvidenceSegment>,
     ) {
         (self.intervals, self.evidence)
     }
@@ -127,7 +127,7 @@ impl EntitySelection {
 #[derive(Debug)]
 pub(super) struct EntityDetailAccumulator {
     entity: EntitySelection,
-    extraction: BTreeSet<quartz_protocol::query::EntityExtractionProvenance>,
+    extraction: BTreeSet<quartz_schema::query::EntityExtractionProvenance>,
     calendar: EntityCalendar,
     completed_days: u32,
     titles: BTreeMap<String, EntityTitleDuration>,
@@ -178,7 +178,7 @@ impl EntityDetailAccumulator {
             && let Some(status) = extraction.status
         {
             self.extraction
-                .insert(quartz_protocol::query::EntityExtractionProvenance {
+                .insert(quartz_schema::query::EntityExtractionProvenance {
                     extractor_rule: extraction.extractor_rule.clone(),
                     status,
                 });

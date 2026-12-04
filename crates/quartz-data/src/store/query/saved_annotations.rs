@@ -10,7 +10,7 @@ use diesel::{
     OptionalExtension, QueryDsl, RunQueryDsl, SelectableHelper,
 };
 use quartz_domain::facts::QueryRange;
-use quartz_protocol::annotations::{AnnotationCategory, AnnotationId, SavedAnnotation};
+use quartz_schema::annotations::{AnnotationCategory, AnnotationId, SavedAnnotation};
 
 #[derive(Debug, Default)]
 pub(crate) struct AnnotationScan {

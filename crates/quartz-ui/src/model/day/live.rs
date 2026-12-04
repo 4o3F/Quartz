@@ -14,7 +14,7 @@ use crate::{
 };
 use jiff::civil::Date;
 use num_traits::ToPrimitive as _;
-use quartz_protocol::{self as wire, query::CategoryRef};
+use quartz_schema::{self as wire, query::CategoryRef};
 use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Debug, Clone, PartialEq, Eq, snafu::Snafu)]

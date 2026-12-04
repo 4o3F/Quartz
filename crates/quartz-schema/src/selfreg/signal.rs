@@ -11,9 +11,9 @@ use super::{
         ChainGeneration, ExternalSourceGeneration, ExternalSourceId, ProtocolObjectId,
         SelfregLogicalDay, SelfregReceipt, SelfregRequestUuid, SelfregVersion,
     },
-    focus::{FocusActivityRef, FocusReportResponse},
+    focus::FocusActivityRef,
 };
-use crate::{Op, client_request::CoreRequest};
+
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::{fmt, num::NonZeroU32};
@@ -139,11 +139,6 @@ pub struct SignalSourcesListRequest {
     pub limit: Option<NonZeroU32>,
 }
 
-impl CoreRequest for SignalSourcesListRequest {
-    type Response = SignalSourcesListResponse;
-    const OP: Op = Op::SignalSourcesList;
-}
-
 /// Creates an external source with permissions and a rate limit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -153,11 +148,6 @@ pub struct SignalSourcesCreateRequest {
     pub name: String,
     pub scopes: ExternalSourceScope,
     pub rate: ExternalSourceRate,
-}
-
-impl CoreRequest for SignalSourcesCreateRequest {
-    type Response = SignalSourcesSecretResponse;
-    const OP: Op = Op::SignalSourcesCreate;
 }
 
 /// Updates an external source after checking its generation.
@@ -174,11 +164,6 @@ pub struct SignalSourcesUpdateRequest {
     pub rate: Option<ExternalSourceRate>,
 }
 
-impl CoreRequest for SignalSourcesUpdateRequest {
-    type Response = SignalSourcesUpdateResponse;
-    const OP: Op = Op::SignalSourcesUpdate;
-}
-
 /// Rotates an external source secret after checking its generation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -189,11 +174,6 @@ pub struct SignalSourcesRotateRequest {
     pub expected_generation: ExternalSourceGeneration,
 }
 
-impl CoreRequest for SignalSourcesRotateRequest {
-    type Response = SignalSourcesSecretResponse;
-    const OP: Op = Op::SignalSourcesRotate;
-}
-
 /// Deletes an external source after checking its generation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -202,11 +182,6 @@ pub struct SignalSourcesDeleteRequest {
     pub expected_version: SelfregVersion,
     pub source_id: ExternalSourceId,
     pub expected_generation: ExternalSourceGeneration,
-}
-
-impl CoreRequest for SignalSourcesDeleteRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::SignalSourcesDelete;
 }
 
 /// An external signal signature did not contain 64 lowercase hexadecimal digits.
@@ -316,60 +291,30 @@ impl fmt::Debug for SignedSignal {
 #[serde(transparent)]
 pub struct SignalStartRequest(pub SignedSignal);
 
-impl CoreRequest for SignalStartRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::SignalStart;
-}
-
 /// Submits a signed external signal to reserve a focus activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SignalReserveRequest(pub SignedSignal);
-
-impl CoreRequest for SignalReserveRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::SignalReserve;
-}
 
 /// Submits a signed external signal to advance a reservation stage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SignalImmediateRequest(pub SignedSignal);
 
-impl CoreRequest for SignalImmediateRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::SignalImmediate;
-}
-
 /// Submits a signed external report about a focus activity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SignalReportRequest(pub SignedSignal);
-
-impl CoreRequest for SignalReportRequest {
-    type Response = FocusReportResponse;
-    const OP: Op = Op::SignalReport;
-}
 
 /// Submits signed external evidence for a policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SignalPolicyEvidenceRequest(pub SignedSignal);
 
-impl CoreRequest for SignalPolicyEvidenceRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::SignalPolicyEvidence;
-}
-
 /// Submits a signed external source heartbeat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SignalHeartbeatRequest(pub SignedSignal);
-
-impl CoreRequest for SignalHeartbeatRequest {
-    type Response = SelfregReceipt;
-    const OP: Op = Op::SignalHeartbeat;
-}
 
 pub use quartz_types::PolicySuggestion as ExternalPolicySuggestion;
 

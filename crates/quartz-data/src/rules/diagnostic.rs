@@ -1,7 +1,8 @@
 //! One encoded-byte budget shared by mutation failures and validation replies.
 use crate::query::JsonBytes;
 use quartz_domain::rules as domain;
-use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema as wire;
 
 /// Structured `reason` the UI localizes for webpage fields classification rules cannot read yet.
 const UNSUPPORTED_IN_CLASSIFICATION: &str = "unsupported_in_classification";

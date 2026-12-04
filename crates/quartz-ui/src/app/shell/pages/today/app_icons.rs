@@ -1,6 +1,6 @@
 use crate::app::{metrics::Density, shell::pages::today::TodayScreen, widgets::Widgets};
 use gpui_kit::{Context, Div, Hsla, assets::IconName};
-use quartz_protocol::query::ApplicationId;
+use quartz_schema::query::ApplicationId;
 
 impl TodayScreen {
     pub(super) fn application_icon(

@@ -48,7 +48,7 @@ pub(super) struct UpdateTrayStateError {
 pub(super) struct TrayContent {
     pub selfreg: Option<quartz_core::core::app::SelfregPublication>,
     pub summary: Option<std::sync::Arc<quartz_core::TraySummary>>,
-    pub foreground: Option<quartz_protocol::state::ForegroundState>,
+    pub foreground: Option<quartz_schema::state::ForegroundState>,
     pub browser_count: usize,
     pub idle: Option<quartz_core::core::app::annotation::IdlePeriod>,
 }
@@ -78,11 +78,11 @@ impl Tray {
     }
     pub(super) fn set_language(
         &mut self,
-        language: quartz_protocol::state::UiLanguage,
+        language: quartz_schema::state::UiLanguage,
     ) -> Result<(), UpdateTrayStateError> {
         let language = match language {
-            quartz_protocol::state::UiLanguage::English => quartz_i18n::Language::English,
-            quartz_protocol::state::UiLanguage::SimplifiedChinese => {
+            quartz_schema::state::UiLanguage::English => quartz_i18n::Language::English,
+            quartz_schema::state::UiLanguage::SimplifiedChinese => {
                 quartz_i18n::Language::SimplifiedChinese
             }
         };
@@ -103,9 +103,9 @@ impl Tray {
     }
     pub(super) fn sync_hotkeys(
         &mut self,
-        settings: &quartz_protocol::settings::SelfregSettings,
+        settings: &quartz_schema::settings::SelfregSettings,
         snapshot: Option<&quartz_core::core::app::selfreg::Snapshot>,
-    ) -> Vec<quartz_protocol::settings::HotkeyRegistration> {
+    ) -> Vec<quartz_schema::settings::HotkeyRegistration> {
         self.hotkeys.sync(settings, snapshot)
     }
     pub(super) fn clear_hotkeys(&mut self) {

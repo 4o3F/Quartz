@@ -347,6 +347,3 @@ pub struct RuleSetsGetResponse {
     pub versions: QueryVersions,
     pub truncated: bool,
 }
-
-#[cfg(test)]
-mod tests;

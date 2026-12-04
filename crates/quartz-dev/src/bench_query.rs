@@ -15,7 +15,7 @@ use std::{
     time::Instant,
 };
 
-fn read_first_weekday() -> Result<quartz_protocol::state::Weekday, ()> {
+fn read_first_weekday() -> Result<quartz_schema::state::Weekday, ()> {
     #[cfg(windows)]
     {
         locale::read_first_weekday()
@@ -148,20 +148,20 @@ impl RangeScenario {
             | Self::AnnualDayAll => YEAR_DAYS,
         }
     }
-    fn bucket(self) -> quartz_protocol::query::RangeBucket {
+    fn bucket(self) -> quartz_schema::query::RangeBucket {
         match self {
             Self::SevenDayCategory
             | Self::SevenDayAll
             | Self::AnnualDayCategory
-            | Self::AnnualDayAll => quartz_protocol::query::RangeBucket::Day,
+            | Self::AnnualDayAll => quartz_schema::query::RangeBucket::Day,
             Self::SevenWeekCategory
             | Self::SevenWeekAll
             | Self::AnnualWeekCategory
-            | Self::AnnualWeekAll => quartz_protocol::query::RangeBucket::Week,
+            | Self::AnnualWeekAll => quartz_schema::query::RangeBucket::Week,
         }
     }
-    fn dimensions(self) -> Vec<quartz_protocol::query::RangeDimension> {
-        use quartz_protocol::query::RangeDimension;
+    fn dimensions(self) -> Vec<quartz_schema::query::RangeDimension> {
+        use quartz_schema::query::RangeDimension;
         match self {
             Self::SevenDayCategory
             | Self::SevenWeekCategory
@@ -413,7 +413,7 @@ impl<'path> BenchQuery<'path> {
         output: &mut impl Write,
     ) -> Result<ReadOnlyStore, BenchQueryError> {
         use quartz_data::query::QueryRequest;
-        use quartz_protocol::query::{
+        use quartz_schema::query::{
             MillisecondsPerPixel, QueryDayRequest, QueryPendingAwayRequest, QueryTimelineRequest,
             TimelineDetail,
         };
@@ -544,7 +544,7 @@ impl<'path> BenchQuery<'path> {
     fn measure_range(
         &self,
         mut reader: ReadOnlyStore,
-        start_date: quartz_protocol::topic::LocalDate,
+        start_date: quartz_schema::topic::LocalDate,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         idle: memory::PrivateBytes,
         output: &mut impl Write,
@@ -565,7 +565,7 @@ impl<'path> BenchQuery<'path> {
                 PipelineWorkload {
                     name: scenario.name(),
                     requests: vec![quartz_data::query::QueryRequest::Range(
-                        quartz_protocol::query::QueryRangeRequest {
+                        quartz_schema::query::QueryRangeRequest {
                             start_date,
                             end_date,
                             bucket: scenario.bucket(),
@@ -583,12 +583,12 @@ impl<'path> BenchQuery<'path> {
     fn measure_unclassified(
         &self,
         mut reader: ReadOnlyStore,
-        start_date: quartz_protocol::topic::LocalDate,
+        start_date: quartz_schema::topic::LocalDate,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         idle: memory::PrivateBytes,
         output: &mut impl Write,
     ) -> Result<ReadOnlyStore, BenchQueryError> {
-        use quartz_protocol::query::{QueryUnclassifiedRequest, UnclassifiedGroupBy};
+        use quartz_schema::query::{QueryUnclassifiedRequest, UnclassifiedGroupBy};
         struct Grouping {
             value: UnclassifiedGroupBy,
             day: &'static str,
@@ -772,12 +772,12 @@ impl<'path> BenchQuery<'path> {
     fn document_workload(
         &self,
         reader: ReadOnlyStore,
-        local_date: quartz_protocol::topic::LocalDate,
+        local_date: quartz_schema::topic::LocalDate,
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         output: &mut impl Write,
     ) -> Result<DocumentWorkload, BenchQueryError> {
         use quartz_data::query::{QueryJob, QueryRequest, QueryResponse};
-        use quartz_protocol::query::{DetailEntity, QueryDayRequest, QueryEntityDetailRequest};
+        use quartz_schema::query::{DetailEntity, QueryDayRequest, QueryEntityDetailRequest};
         let mut slot = Some(reader);
         let completed = QueryJob::start(
             quartz_core::QUERY_LIMITS,
@@ -830,7 +830,7 @@ impl<'path> BenchQuery<'path> {
 #[derive(Debug)]
 struct DocumentWorkload {
     reader: ReadOnlyStore,
-    request: quartz_protocol::query::QueryEntityDetailRequest,
+    request: quartz_schema::query::QueryEntityDetailRequest,
 }
 /// One measured request, or the historical seven-query day comparison.
 #[derive(Debug)]
@@ -1009,11 +1009,11 @@ mod tests {
                 quartz_core::QUERY_LIMITS,
                 &mut slot,
                 quartz_data::query::QueryRequest::Timeline(
-                    quartz_protocol::query::QueryTimelineRequest {
+                    quartz_schema::query::QueryTimelineRequest {
                         start_utc_ms: extent.from_utc_ms,
                         end_utc_ms: extent.to_utc_ms,
-                        detail: quartz_protocol::query::TimelineDetail::Raw,
-                        ms_per_pixel: quartz_protocol::query::MillisecondsPerPixel(
+                        detail: quartz_schema::query::TimelineDetail::Raw,
+                        ms_per_pixel: quartz_schema::query::MillisecondsPerPixel(
                             std::num::NonZeroU64::MIN,
                         ),
                     },
@@ -1027,11 +1027,11 @@ mod tests {
             let quartz_data::query::QueryResponse::Timeline(response) = completed.response else {
                 panic!("timeline")
             };
-            let active = |segment: &&quartz_protocol::query::TimelineSegment| {
+            let active = |segment: &&quartz_schema::query::TimelineSegment| {
                 matches!(
                     segment.activity,
-                    quartz_protocol::query::Activity::Active
-                        | quartz_protocol::query::Activity::ActiveOverride { .. }
+                    quartz_schema::query::Activity::Active
+                        | quartz_schema::query::Activity::ActiveOverride { .. }
                 )
             };
             let total = response
@@ -1045,7 +1045,7 @@ mod tests {
                 .iter()
                 .filter(active)
                 .filter(|segment| {
-                    segment.category == quartz_protocol::query::CategoryRef::Unclassified
+                    segment.category == quartz_schema::query::CategoryRef::Unclassified
                 })
                 .map(|segment| segment.duration_ms)
                 .sum::<i64>();
@@ -1094,7 +1094,7 @@ mod tests {
         .expect("builtin data");
         store
             .update_ui_settings(quartz_data::store::SettingsPatch {
-                first_day_of_week: Some(quartz_protocol::settings::FirstDayOfWeekSetting::Monday),
+                first_day_of_week: Some(quartz_schema::settings::FirstDayOfWeekSetting::Monday),
                 ..Default::default()
             })
             .expect("deterministic benchmark fixture week boundary");
@@ -1123,13 +1123,11 @@ mod tests {
             .expect("range benchmark");
         let mut reader = store.take_query_reader();
         let request = quartz_data::query::QueryRequest::Timeline(
-            quartz_protocol::query::QueryTimelineRequest {
+            quartz_schema::query::QueryTimelineRequest {
                 start_utc_ms: extent.from_utc_ms,
                 end_utc_ms: extent.to_utc_ms,
-                detail: quartz_protocol::query::TimelineDetail::App,
-                ms_per_pixel: quartz_protocol::query::MillisecondsPerPixel(
-                    std::num::NonZeroU64::MIN,
-                ),
+                detail: quartz_schema::query::TimelineDetail::App,
+                ms_per_pixel: quartz_schema::query::MillisecondsPerPixel(std::num::NonZeroU64::MIN),
             },
         );
         let completed = quartz_data::query::QueryJob::start(
@@ -1148,7 +1146,7 @@ mod tests {
         assert!(
             response.segments.iter().any(|segment| matches!(
                 segment.category_source,
-                quartz_protocol::query::CategorySource::Rule { .. }
+                quartz_schema::query::CategorySource::Rule { .. }
             )),
             "mapped workload must execute matching rules"
         );

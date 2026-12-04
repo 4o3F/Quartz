@@ -331,8 +331,8 @@ fn parsed_domains_share_normalized_values_within_a_day_and_reset_between_days() 
     assert_eq!(first.as_ascii(), "document.example");
     for host in [
         "invalid domain",
-        quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN,
-        quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN,
+        quartz_schema::browser::INTERNAL_BROWSER_DOMAIN,
+        quartz_schema::browser::LOCAL_FILE_BROWSER_DOMAIN,
     ] {
         assert!(classifier.parse_domain(&Arc::from(host)).is_none());
         assert!(classifier.parse_domain(&Arc::from(host)).is_none());
@@ -380,7 +380,7 @@ fn classification_micro_measurement() {
     let start = Instant::now();
     for _ in 0..ROWS {
         black_box(crate::query::documents::DocumentIdentity::from_extraction(
-            quartz_protocol::query::ApplicationId(1),
+            quartz_schema::query::ApplicationId(1),
             black_box(&extraction.fields),
         ));
     }

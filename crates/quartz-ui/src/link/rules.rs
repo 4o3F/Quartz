@@ -1,7 +1,7 @@
 //! Rule-set and category reads and mutations over the existing UI pipe link.
 
 use super::{Link, LoadDataError, QueryProgress};
-use quartz_protocol::{
+use quartz_schema::{
     categories::{
         CategoriesArchiveRequest, CategoriesCreateRequest, CategoriesListRequest,
         CategoriesListResponse, CategoriesReorderRequest, CategoriesUpdateRequest,

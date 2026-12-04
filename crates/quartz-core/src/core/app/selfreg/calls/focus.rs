@@ -1,6 +1,6 @@
 use super::{Reply, error};
 use crate::core::app::{SelfregAction, SelfregPort};
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -45,45 +45,49 @@ impl WriteRequest {
 #[derive(Debug)]
 pub struct WriteCall {
     pub request: WriteRequest,
-    pub reply: tokio::sync::oneshot::Sender<Result<Response, wire::ProtocolError>>,
+    pub reply: tokio::sync::oneshot::Sender<Result<Response, quartz_protocol::ProtocolError>>,
 }
 #[derive(Debug)]
 pub struct PreviewCall {
     pub request: wire::selfreg::FocusPreviewAllowRequest,
     pub reply: tokio::sync::oneshot::Sender<
-        Result<wire::selfreg::FocusPreviewAllowResponse, wire::ProtocolError>,
+        Result<wire::selfreg::FocusPreviewAllowResponse, quartz_protocol::ProtocolError>,
     >,
 }
 impl SelfregPort {
-    pub fn focus(&self, request: WriteRequest) -> Result<Reply<Response>, wire::ProtocolError> {
+    pub fn focus(
+        &self,
+        request: WriteRequest,
+    ) -> Result<Reply<Response>, quartz_protocol::ProtocolError> {
         let (reply, received) = tokio::sync::oneshot::channel();
         self.submit_call(SelfregAction::Focus(Box::new(WriteCall { request, reply })))
-            .map_err(|_| error(wire::ErrorKind::Busy))?;
+            .map_err(|_| error(quartz_protocol::ErrorKind::Busy))?;
         Ok(received)
     }
     pub fn preview_focus(
         &self,
         request: wire::selfreg::FocusPreviewAllowRequest,
-    ) -> Result<Reply<wire::selfreg::FocusPreviewAllowResponse>, wire::ProtocolError> {
+    ) -> Result<Reply<wire::selfreg::FocusPreviewAllowResponse>, quartz_protocol::ProtocolError>
+    {
         let (reply, received) = tokio::sync::oneshot::channel();
         self.submit_call(SelfregAction::FocusPreview(Box::new(PreviewCall {
             request,
             reply,
         })))
-        .map_err(|_| error(wire::ErrorKind::Busy))?;
+        .map_err(|_| error(quartz_protocol::ErrorKind::Busy))?;
         Ok(received)
     }
 }
-pub fn protocol_error(error: crate::core::app::selfreg::Error) -> wire::ProtocolError {
+pub fn protocol_error(error: crate::core::app::selfreg::Error) -> quartz_protocol::ProtocolError {
     use crate::core::app::selfreg::Error as E;
-    wire::ProtocolError::new(match error {
+    quartz_protocol::ProtocolError::new(match error {
         E::External { source } => return source.protocol_error(),
-        E::RequestDeleted => wire::ErrorKind::RequestDeleted,
-        E::HistoryIncomplete => wire::ErrorKind::BadRequest,
-        E::Disabled => wire::ErrorKind::SelfregDisabled,
-        E::Busy => wire::ErrorKind::Busy,
-        E::RequestConflict => wire::ErrorKind::RequestConflict,
-        E::VersionConflict { expected, actual } => wire::ErrorKind::VersionConflict {
+        E::RequestDeleted => quartz_protocol::ErrorKind::RequestDeleted,
+        E::HistoryIncomplete => quartz_protocol::ErrorKind::BadRequest,
+        E::Disabled => quartz_protocol::ErrorKind::SelfregDisabled,
+        E::Busy => quartz_protocol::ErrorKind::Busy,
+        E::RequestConflict => quartz_protocol::ErrorKind::RequestConflict,
+        E::VersionConflict { expected, actual } => quartz_protocol::ErrorKind::VersionConflict {
             expected_version: wire::selfreg::SelfregVersion(expected as u64),
             current_version: wire::selfreg::SelfregVersion(actual as u64),
         },
@@ -92,8 +96,8 @@ pub fn protocol_error(error: crate::core::app::selfreg::Error) -> wire::Protocol
         | E::Rsip { .. }
         | E::PrepareRule { .. }
         | E::RequestIdentity
-        | E::MachineCondition => wire::ErrorKind::BadRequest,
-        _ => wire::ErrorKind::Internal,
+        | E::MachineCondition => quartz_protocol::ErrorKind::BadRequest,
+        _ => quartz_protocol::ErrorKind::Internal,
     })
 }
 

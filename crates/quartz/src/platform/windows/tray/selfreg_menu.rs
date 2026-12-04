@@ -11,7 +11,7 @@ use quartz_core::{
 };
 use quartz_domain::selfreg::{ctdp, signal::ObjectId};
 use quartz_i18n::{Language, MessageKey};
-use quartz_protocol::{selfreg::ProtocolObjectId, settings::SelfregEnabled};
+use quartz_schema::{selfreg::ProtocolObjectId, settings::SelfregEnabled};
 use std::num::NonZeroU32;
 use windows::Win32::UI::WindowsAndMessaging::{MF_CHECKED, MF_GRAYED, MF_POPUP, MF_STRING};
 
@@ -21,7 +21,7 @@ const FIRST_COMMAND: usize = 0x4000;
 pub(in crate::platform::windows) enum Command {
     Write(Target),
     Review(Activation),
-    SwitchChain(quartz_protocol::selfreg::ProtocolObjectId),
+    SwitchChain(quartz_schema::selfreg::ProtocolObjectId),
 }
 #[derive(Debug)]
 enum Entry {

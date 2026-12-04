@@ -198,7 +198,8 @@ impl SettingsScreen {
         };
 
         let backup_error = self.settings.backup_error().map(|error| {
-            let msg = if error.code() == LoadDataErrorCode::Protocol(wire::ErrorKind::BackupExists)
+            let msg = if error.code()
+                == LoadDataErrorCode::Protocol(quartz_protocol::ErrorKind::BackupExists)
             {
                 Msg::SettingsDataBackupExistsError
             } else {
@@ -564,12 +565,13 @@ impl SettingsScreen {
                     .into_any_element(),
             ),
             DeleteNotice::Failed(error) => {
-                let msg =
-                    if error.code() == LoadDataErrorCode::Protocol(wire::ErrorKind::BadRequest) {
-                        Msg::SettingsDataDeleteBadRequest
-                    } else {
-                        Msg::SettingsDataDeleteFailed
-                    };
+                let msg = if error.code()
+                    == LoadDataErrorCode::Protocol(quartz_protocol::ErrorKind::BadRequest)
+                {
+                    Msg::SettingsDataDeleteBadRequest
+                } else {
+                    Msg::SettingsDataDeleteFailed
+                };
                 Some(
                     self.render_inline_error(ui, msg, error, cx)
                         .into_any_element(),

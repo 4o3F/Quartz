@@ -147,7 +147,7 @@ mod tests {
         capture::{MonoInstant, RunId, UtcInstant},
         selfreg::signal::UtcMillis,
     };
-    use quartz_protocol::selfreg::ChainId;
+    use quartz_schema::selfreg::ChainId;
     use std::sync::Arc;
 
     fn at(millis: u64) -> Timestamp {

@@ -3,7 +3,7 @@
 use super::diagnostics::{WriteFailure, WriteFailureExt};
 use crate::{core::autostart::AutostartPort, persistence::query_dispatch::QueryPort};
 use quartz_data::query::read::SettingsReadContext;
-use quartz_protocol::settings::EffectiveUiSettings;
+use quartz_schema::settings::EffectiveUiSettings;
 use std::sync::Arc;
 
 /// Configures settings reads with the same system defaults and autostart port as writes.
@@ -43,7 +43,7 @@ mod tests {
             EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
-                ui_language: quartz_protocol::state::UiLanguage::English,
+                ui_language: quartz_schema::state::UiLanguage::English,
                 locale: None,
             },
             autostart,
@@ -63,7 +63,7 @@ mod tests {
     fn settings_get_full_query_channel_reports_busy_before_reading_registry() {
         let channel = QueryChannel::new();
         channel.saturate(quartz_data::query::QueryRequest::Day(
-            quartz_protocol::query::QueryDayRequest {
+            quartz_schema::query::QueryDayRequest {
                 local_date: "2025-01-02".parse().expect("date"),
             },
         ));
@@ -73,7 +73,7 @@ mod tests {
             EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
-                ui_language: quartz_protocol::state::UiLanguage::English,
+                ui_language: quartz_schema::state::UiLanguage::English,
                 locale: None,
             },
             autostart,

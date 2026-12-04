@@ -60,7 +60,7 @@ impl Selfreg {
                 calls::focus::WriteRequest::JudgeAllow(r)
                     if matches!(
                         &r.precedent,
-                        quartz_protocol::selfreg::PrecedentChoice::New {
+                        quartz_schema::selfreg::PrecedentChoice::New {
                             machine_condition: Some(_),
                             ..
                         }

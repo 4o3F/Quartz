@@ -616,10 +616,10 @@ fn website_policy_category_and_tendency_use_final_annotation_classification() {
         assert!(first[0].unknown.is_empty());
         fixture.annotate(
             1,
-            quartz_protocol::annotations::AnnotationKind::CategoryOverride,
+            quartz_schema::annotations::AnnotationKind::CategoryOverride,
             100,
             500,
-            Some(quartz_protocol::BuiltinCategory::Entertainment),
+            Some(quartz_schema::BuiltinCategory::Entertainment),
         );
         let after = run_job(&mut fixture, rules);
         assert_eq!(after[0].result, SettlementResult::Unsatisfied);

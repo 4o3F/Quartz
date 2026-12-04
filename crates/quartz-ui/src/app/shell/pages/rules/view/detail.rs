@@ -746,11 +746,11 @@ impl RulesScreen {
             );
         };
         if let Some(first) = items.first()
-            && *combinator == quartz_protocol::rules::RuleMatch::Any
+            && *combinator == quartz_schema::rules::RuleMatch::Any
             && items.len() > 1
             && matches!(
                 first.op,
-                quartz_protocol::RuleOperator::Equals | quartz_protocol::RuleOperator::DomainSuffix
+                quartz_schema::RuleOperator::Equals | quartz_schema::RuleOperator::DomainSuffix
             )
             && items.iter().all(|item| {
                 item.field == first.field
@@ -759,7 +759,7 @@ impl RulesScreen {
             })
         {
             let (field, raw, operator) = shell.formatter.readable_rule_condition(first);
-            let operator = if first.op == quartz_protocol::RuleOperator::DomainSuffix {
+            let operator = if first.op == quartz_schema::RuleOperator::DomainSuffix {
                 operator
             } else {
                 shell.formatter.text(Msg::RulesOpIn)
@@ -817,7 +817,7 @@ impl RulesScreen {
                     .ramp(ui, Ramp::Caption)
                     .text_color(ui.palette.text_tertiary)
                     .child(shell.formatter.text(
-                        if *combinator == quartz_protocol::rules::RuleMatch::All {
+                        if *combinator == quartz_schema::rules::RuleMatch::All {
                             Msg::RulesMatchAll
                         } else {
                             Msg::RulesMatchAny

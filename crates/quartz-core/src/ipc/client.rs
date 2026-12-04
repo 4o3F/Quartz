@@ -1,7 +1,7 @@
 //! Stable CLI status output over the shared pipe client.
 
 use quartz_pipe::{CallCoreError, CoreClient};
-use quartz_protocol::status::CoreStatusResponse;
+use quartz_schema::status::CoreStatusResponse;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 pub fn print_status<T: AsyncRead + AsyncWrite + Unpin>(
@@ -47,7 +47,7 @@ mod tests {
     #[test]
     fn status_report_has_stable_keys_and_enum_values() {
         let status =
-            crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("test-instance".into()));
+            crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("test-instance".into()));
         let receiver = status.subscribe();
         let snapshot = receiver.borrow();
         assert_eq!(

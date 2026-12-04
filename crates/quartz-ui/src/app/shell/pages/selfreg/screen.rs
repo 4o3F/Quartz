@@ -1,6 +1,6 @@
 //! State owned by the SelfReg page, including policy forms, adjudication and pending tasks.
 
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 use crate::{
     app::shell::{

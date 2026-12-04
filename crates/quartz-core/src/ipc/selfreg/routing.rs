@@ -10,8 +10,8 @@ pub enum IpcCall {
     Focus(focus::WriteRequest),
     Policy(policy::WriteRequest),
     External(signal::Request),
-    FocusPreview(quartz_protocol::selfreg::FocusPreviewAllowRequest),
-    PolicyEvaluate(quartz_protocol::selfreg::PolicyEvaluateRequest),
+    FocusPreview(quartz_schema::selfreg::FocusPreviewAllowRequest),
+    PolicyEvaluate(quartz_schema::selfreg::PolicyEvaluateRequest),
     Toast(Activation),
 }
 

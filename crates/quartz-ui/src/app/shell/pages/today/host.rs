@@ -16,7 +16,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
     Styled as _, WeakEntity, Window, div,
 };
-use quartz_protocol::state::StateSnapshot;
+use quartz_schema::state::StateSnapshot;
 
 /// Synchronous acceptance of shell-owned panel cancellation from Today input handlers.
 #[derive(Debug)]

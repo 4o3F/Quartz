@@ -292,7 +292,7 @@ async fn selfreg_typed_replies_preserve_wire_bytes() {
 }
 #[test]
 fn selfreg_page_dispatches_to_reads_for_ui_and_cli() {
-    let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("page".into()));
+    let status = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("page".into()));
     let status = status.subscribe();
     let body = serde_json::json!({
         "logical_day":{"date":"2026-11-28","start_utc_ms":0,"end_utc_ms":86400000},
@@ -310,13 +310,10 @@ fn selfreg_page_dispatches_to_reads_for_ui_and_cli() {
             panic!("self-regulation page read")
         };
         assert_eq!(id, RequestId(18));
-        assert_eq!(
-            page.after,
-            Some(quartz_protocol::selfreg::SelfregEventId(4))
-        );
+        assert_eq!(page.after, Some(quartz_schema::selfreg::SelfregEventId(4)));
         assert_eq!(
             page.policy_after,
-            Some(quartz_protocol::selfreg::SelfregEventId(9))
+            Some(quartz_schema::selfreg::SelfregEventId(9))
         );
     }
     for role in [Role::Browser, Role::External] {
@@ -336,7 +333,7 @@ fn selfreg_page_dispatches_to_reads_for_ui_and_cli() {
 #[test]
 fn toast_handoff_is_cli_or_ui_only_and_rejects_invalid_arguments() {
     let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("toast-role".into()));
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("toast-role".into()));
     let status = publisher.subscribe();
     let args = "action=open_adjudicate&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7";
     for role in [Role::Cli, Role::Ui] {
@@ -419,7 +416,7 @@ fn ready(role: Role) -> ConnectionSession {
             }),
         );
     }
-    let status = StatusPublisher::new(quartz_protocol::InstanceId("selfreg-routing".into()));
+    let status = StatusPublisher::new(quartz_schema::InstanceId("selfreg-routing".into()));
     let action = session.receive(
         request(1, Op::Hello, body),
         &status.subscribe().borrow().status,
@@ -446,12 +443,12 @@ async fn request_fixtures_reach_the_correct_port_and_preserve_errors() {
         .policy(|_| Err(ProtocolError::new(ErrorKind::RequestDeleted)))
         .policy_evaluate(|_| {
             Err(ProtocolError::new(ErrorKind::SelfregStale {
-                current_version: quartz_protocol::selfreg::SelfregVersion(17),
+                current_version: quartz_schema::selfreg::SelfregVersion(17),
             }))
         })
         .external(|_| Err(ProtocolError::new(ErrorKind::SignalRejected)))
         .build();
-    let status = StatusPublisher::new(quartz_protocol::InstanceId("selfreg-dispatch".into()));
+    let status = StatusPublisher::new(quartz_schema::InstanceId("selfreg-dispatch".into()));
     for (op, name) in [
         (Op::FocusChains, "focus_chains"),
         (Op::FocusGet, "focus_get"),
@@ -515,7 +512,7 @@ async fn request_fixtures_reach_the_correct_port_and_preserve_errors() {
         let expected = match op {
             Op::FocusPreviewAllow => ErrorKind::SelfregPreviewStale,
             Op::PolicyEvaluate => ErrorKind::SelfregStale {
-                current_version: quartz_protocol::selfreg::SelfregVersion(17),
+                current_version: quartz_schema::selfreg::SelfregVersion(17),
             },
             Op::FocusChains
             | Op::FocusGet
@@ -570,8 +567,8 @@ async fn every_reply_family_preserves_errors_and_maps_cancelled_replies_to_inter
         None,
         Some(ProtocolError {
             kind: ErrorKind::VersionConflict {
-                expected_version: quartz_protocol::selfreg::SelfregVersion(4),
-                current_version: quartz_protocol::selfreg::SelfregVersion(9),
+                expected_version: quartz_schema::selfreg::SelfregVersion(4),
+                current_version: quartz_schema::selfreg::SelfregVersion(9),
             },
             msg: Some("diagnostic retained".into()),
         }),
@@ -604,7 +601,7 @@ async fn every_reply_family_preserves_errors_and_maps_cancelled_replies_to_inter
 async fn toast_reply_preserves_accepted_wire_bytes_and_unavailable_port_is_busy() {
     let (sender, receiver) = oneshot::channel();
     sender
-        .send(Ok(quartz_protocol::status::AcceptedBody))
+        .send(Ok(quartz_schema::status::AcceptedBody))
         .expect("toast reply");
     let response = PendingCall::Toast(receiver).receive(RequestId(42)).await;
     assert_eq!(
@@ -622,7 +619,7 @@ async fn toast_reply_preserves_accepted_wire_bytes_and_unavailable_port_is_busy(
 
 #[test]
 fn malformed_calls_keep_bad_request_and_signal_rejected_distinct_after_authorization() {
-    let status = StatusPublisher::new(quartz_protocol::InstanceId("invalid-selfreg".into()));
+    let status = StatusPublisher::new(quartz_schema::InstanceId("invalid-selfreg".into()));
     for (op, kind) in [
         (Op::FocusCreate, ErrorKind::BadRequest),
         (Op::FocusPreviewAllow, ErrorKind::BadRequest),

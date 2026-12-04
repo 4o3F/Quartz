@@ -25,7 +25,7 @@ use quartz_domain::{
     capture::{UtcInstant, limits::UTC_DAY_MS},
     facts::QueryRange,
 };
-use quartz_protocol::data::BackupKind;
+use quartz_schema::data::BackupKind;
 use std::fs;
 
 fn insert_title(store: &mut Store, text: &str) -> i64 {
@@ -1284,7 +1284,7 @@ fn delete_subject_clips_only_matching_app_and_domain_facts() {
         .delete_subject(
             QueryRange { start: 20, end: 40 },
             now,
-            &quartz_protocol::data::DataDeleteSubject::App {
+            &quartz_schema::data::DataDeleteSubject::App {
                 exe: "editor.exe".into(),
             },
         )
@@ -1322,7 +1322,7 @@ fn delete_subject_clips_only_matching_app_and_domain_facts() {
         .delete_subject(
             QueryRange { start: 15, end: 45 },
             now,
-            &quartz_protocol::data::DataDeleteSubject::Domain {
+            &quartz_schema::data::DataDeleteSubject::Domain {
                 domain: "selected.example".into(),
             },
         )
@@ -1473,7 +1473,7 @@ fn delete_domain_clears_linked_foreground_titles_and_bumps_their_days() {
                 end: day + 20,
             },
             UtcInstant::try_from(3 * UTC_DAY_MS).expect("now"),
-            &quartz_protocol::data::DataDeleteSubject::Domain {
+            &quartz_schema::data::DataDeleteSubject::Domain {
                 domain: "selected.example".into(),
             },
         )

@@ -44,7 +44,7 @@ const FAR_AWAY: i32 = -32000;
 
 /// A newer core and protocol deliberately disagree with the UI in the error fixture.
 const MISMATCH_CORE_VERSION: &str = "99.0.0";
-const MISMATCH_CORE_PROTOCOL: quartz_protocol::ProtoVersion = quartz_protocol::ProtoVersion(2);
+const MISMATCH_CORE_PROTOCOL: quartz_schema::ProtoVersion = quartz_schema::ProtoVersion(2);
 
 /// Which screen state a preview opens in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -236,7 +236,7 @@ pub enum ErrorPreviewState {
 impl ErrorPreviewState {
     fn failure(self) -> Option<crate::failure::Failure> {
         use crate::failure::{Failure, FailureKind};
-        use quartz_protocol::startup_error::{CoreError, CoreErrorCode};
+        use quartz_schema::startup_error::{CoreError, CoreErrorCode};
         Some(match self {
             Self::Connecting => return None,
             Self::CoreNotRunning
@@ -271,12 +271,12 @@ impl ErrorPreviewState {
             Self::VersionMismatch => {
                 Failure::from_connection(&quartz_pipe::CallCoreError::Protocol {
                     kind: quartz_protocol::ErrorKind::ProtoMismatch {
-                        supported: quartz_protocol::ProtoRange::new(
+                        supported: quartz_schema::ProtoRange::new(
                             MISMATCH_CORE_PROTOCOL,
                             MISMATCH_CORE_PROTOCOL,
                         )
                         .expect("preview protocol range"),
-                        core_version: quartz_protocol::CoreVersion(MISMATCH_CORE_VERSION.into()),
+                        core_version: quartz_schema::CoreVersion(MISMATCH_CORE_VERSION.into()),
                     },
                 })
             }

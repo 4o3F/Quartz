@@ -8,7 +8,7 @@ pub use auth::{AuthTime, VerifiedSignal};
 use crypto::{CryptoError, SecretProvider};
 use quartz_data::store::selfreg::{self as storage, ExternalSourceRecord};
 use quartz_domain::selfreg::signal::{RequestId, UtcMillis};
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use snafu::Snafu;
@@ -51,9 +51,9 @@ impl From<CryptoError> for Error {
     }
 }
 impl Error {
-    pub fn protocol_error(&self) -> wire::ProtocolError {
-        use wire::ErrorKind as K;
-        wire::ProtocolError::new(match self {
+    pub fn protocol_error(&self) -> quartz_protocol::ProtocolError {
+        use quartz_protocol::ErrorKind as K;
+        quartz_protocol::ProtocolError::new(match self {
             Self::Rejected => K::SignalRejected,
             Self::RateLimited => K::SignalRateLimited,
             Self::RequestConflict => K::RequestConflict,
@@ -97,7 +97,7 @@ impl<C: SecretProvider> std::fmt::Debug for Registry<C> {
 fn uuid(value: &wire::selfreg::SelfregRequestUuid) -> RequestId {
     value.0.clone().into()
 }
-fn hash(op: wire::Op, body: &impl Serialize) -> Result<String, Error> {
+fn hash(op: quartz_protocol::Op, body: &impl Serialize) -> Result<String, Error> {
     let bytes = serde_json::to_vec(&serde_json::json!({"op":op,"body":body}))
         .map_err(|source| storage::Error::Json { source })?;
     Ok(quartz_domain::text::encode_hex(&Sha256::digest(bytes)))
@@ -217,7 +217,7 @@ impl<C: SecretProvider> Registry<C> {
         request: &wire::selfreg::SignalSourcesCreateRequest,
         now: i64,
     ) -> Result<SecretOutcome, Error> {
-        let hash = hash(wire::Op::SignalSourcesCreate, request)?;
+        let hash = hash(quartz_protocol::Op::SignalSourcesCreate, request)?;
         connection.immediate(|connection| {
             if let Some(receipt) = previous(connection, &request.request_uuid, &hash)? {
                 return Ok(SecretOutcome {
@@ -262,7 +262,7 @@ impl<C: SecretProvider> Registry<C> {
         request: &wire::selfreg::SignalSourcesUpdateRequest,
         now: i64,
     ) -> Result<SourceReceipt, Error> {
-        let hash = hash(wire::Op::SignalSourcesUpdate, request)?;
+        let hash = hash(quartz_protocol::Op::SignalSourcesUpdate, request)?;
         connection.immediate(|connection| {
             if let Some(receipt) = previous(connection, &request.request_uuid, &hash)? {
                 return Ok(receipt);
@@ -301,7 +301,7 @@ impl<C: SecretProvider> Registry<C> {
         request: &wire::selfreg::SignalSourcesRotateRequest,
         now: i64,
     ) -> Result<SecretOutcome, Error> {
-        let hash = hash(wire::Op::SignalSourcesRotate, request)?;
+        let hash = hash(quartz_protocol::Op::SignalSourcesRotate, request)?;
         connection.immediate(|connection| {
             if let Some(receipt) = previous(connection, &request.request_uuid, &hash)? {
                 return Ok(SecretOutcome {
@@ -338,7 +338,7 @@ impl<C: SecretProvider> Registry<C> {
         request: &wire::selfreg::SignalSourcesDeleteRequest,
         now: i64,
     ) -> Result<SourceReceipt, Error> {
-        let hash = hash(wire::Op::SignalSourcesDelete, request)?;
+        let hash = hash(quartz_protocol::Op::SignalSourcesDelete, request)?;
         let outcome = connection.immediate(|connection| {
             if let Some(receipt) = previous(connection, &request.request_uuid, &hash)? {
                 return Ok(receipt);
@@ -379,7 +379,7 @@ impl<C: SecretProvider> Registry<C> {
         connection.immediate(|connection| {
             let verified: VerifiedSignal = self.verify(
                 &mut connection.read(),
-                wire::Op::SignalHeartbeat,
+                quartz_protocol::Op::SignalHeartbeat,
                 envelope,
                 now,
             )?;

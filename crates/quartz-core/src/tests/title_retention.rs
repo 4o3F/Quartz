@@ -2,7 +2,7 @@ use crate::persistence::data::purge_expired_titles_in_zone;
 use crate::persistence::test_support::CaptureFixture as Fixture;
 use jiff::tz::TimeZone;
 use quartz_data::store::PurgeTitlesSummary;
-use quartz_protocol::settings::TitleRetention;
+use quartz_schema::settings::TitleRetention;
 
 #[test]
 fn title_retention_forever_is_a_noop_and_configured_days_purges_expired_titles() {
@@ -11,7 +11,7 @@ fn title_retention_forever_is_a_noop_and_configured_days_purges_expired_titles()
         capture::test_support::{at, foreground},
     };
     use quartz_domain::capture::{CaptureEvent, limits::UTC_DAY_MS};
-    use quartz_protocol::facts::{FactFields, FactTitleStatus};
+    use quartz_schema::facts::{FactFields, FactTitleStatus};
 
     let day_ms = u64::try_from(UTC_DAY_MS).expect("day ms");
     let mut fixture = Fixture::new(at(0));

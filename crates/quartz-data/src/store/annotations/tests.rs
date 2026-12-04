@@ -4,7 +4,7 @@ use crate::{
     store::versions::{UtcDay, VersionSource},
 };
 use quartz_domain::capture::limits::UTC_DAY_MS;
-use quartz_protocol::{
+use quartz_schema::{
     BuiltinCategory,
     annotations::{CreateAnnotation, UpdateAnnotation},
 };

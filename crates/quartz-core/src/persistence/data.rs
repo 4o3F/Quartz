@@ -17,8 +17,8 @@ use quartz_data::{
     },
 };
 use quartz_domain::{capture::UtcInstant, facts::QueryRange};
-use quartz_protocol::{
-    ErrorKind, ProtocolError,
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema::{
     data::{DataDeleteRangeRequest, DataDeleteRangeResponse},
     query::RANGE_MAX_DAYS,
     settings::TitleRetention,
@@ -93,7 +93,7 @@ pub enum DataRequest {
     Backup,
     Compact,
     DeleteRange(DataDeleteRangeRequest),
-    DeleteSubject(quartz_protocol::data::DataDeleteSubjectRequest),
+    DeleteSubject(quartz_schema::data::DataDeleteSubjectRequest),
 }
 
 impl DataRequest {
@@ -193,7 +193,7 @@ fn execute_delete_range_in_zone(
 }
 
 fn resolve_subject_range(
-    request: &quartz_protocol::data::DataDeleteSubjectRequest,
+    request: &quartz_schema::data::DataDeleteSubjectRequest,
     now: UtcInstant,
     offset: DayStartOffset,
     zone: &TimeZone,
@@ -203,8 +203,8 @@ fn resolve_subject_range(
     let current = DayCalendar::range_in_zone(today, offset, zone.clone())
         .map_err(|_| ProtocolError::new(ErrorKind::BadRequest))?;
     let subject = match &request.subject {
-        quartz_protocol::data::DataDeleteSubject::App { exe } => exe,
-        quartz_protocol::data::DataDeleteSubject::Domain { domain } => domain,
+        quartz_schema::data::DataDeleteSubject::App { exe } => exe,
+        quartz_schema::data::DataDeleteSubject::Domain { domain } => domain,
     };
     if subject.trim().is_empty()
         || request.start_utc_ms >= request.end_utc_ms
@@ -262,7 +262,7 @@ fn resolve_delete_range(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::topic::LocalDate;
+    use quartz_schema::topic::LocalDate;
 
     fn date(value: &str) -> LocalDate {
         value.parse().expect("valid test date")
@@ -276,8 +276,8 @@ mod tests {
     #[test]
     fn delete_subject_rejects_open_logical_day_and_accepts_finished_range() {
         let now = utc_ms("2026-11-30T03:00:00Z");
-        let mut request = quartz_protocol::data::DataDeleteSubjectRequest {
-            subject: quartz_protocol::data::DataDeleteSubject::App {
+        let mut request = quartz_schema::data::DataDeleteSubjectRequest {
+            subject: quartz_schema::data::DataDeleteSubject::App {
                 exe: "editor.exe".into(),
             },
             start_utc_ms: utc_ms("2026-11-30T00:00:00Z").get().as_millisecond(),

@@ -12,6 +12,7 @@ name = "quartz"
 path = "src/main.rs"
 
 [dependencies]
+quartz-schema.workspace = true
 quartz-core.workspace = true
 quartz-data.workspace = true
 quartz-pipe.workspace = true

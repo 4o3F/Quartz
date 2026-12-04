@@ -102,37 +102,37 @@ async fn page_loader_continues_both_histories_without_changing_snapshot_version(
     let day = page.review.logical_day.clone();
     let responses = vec![
         (
-            wire::Op::SelfregPage,
+            quartz_protocol::Op::SelfregPage,
             serde_json::json!({"logical_day":day,"after":null,"policy_after":null}),
             serde_json::to_value(&page).expect("page"),
         ),
         (
-            wire::Op::FocusHistory,
+            quartz_protocol::Op::FocusHistory,
             serde_json::json!({"object":null,"after":focus.get(49).expect("item 49").id,"limit":null}),
             serde_json::to_value(focus_second).expect("focus second"),
         ),
         (
-            wire::Op::FocusHistory,
+            quartz_protocol::Op::FocusHistory,
             serde_json::json!({"object":null,"after":focus.get(149).expect("item 149").id,"limit":null}),
             serde_json::to_value(focus_third).expect("focus third"),
         ),
         (
-            wire::Op::PolicyHistory,
+            quartz_protocol::Op::PolicyHistory,
             serde_json::json!({"object":null,"after":policies.get(49).expect("item 49").id,"limit":null}),
             serde_json::to_value(policy_second).expect("policy second"),
         ),
         (
-            wire::Op::PolicyHistory,
+            quartz_protocol::Op::PolicyHistory,
             serde_json::json!({"object":null,"after":policies.get(149).expect("item 149").id,"limit":null}),
             serde_json::to_value(policy_third).expect("policy third"),
         ),
     ];
     for (_, _, body) in &responses {
-        let response = wire::Envelope::Response(wire::Response {
-            id: Some(wire::RequestId(u64::MAX)),
-            outcome: wire::ResponseOutcome::Ok { body: body.clone() },
+        let response = quartz_protocol::Envelope::Response(quartz_protocol::Response {
+            id: Some(quartz_protocol::RequestId(u64::MAX)),
+            outcome: quartz_protocol::ResponseOutcome::Ok { body: body.clone() },
         });
-        wire::encode_json(&response).expect("each response fits a frame");
+        quartz_protocol::encode_json(&response).expect("each response fits a frame");
     }
     let (link, requests) = Link::scripted_selfreg_for_test(responses);
     let actual = load_page(&link, day, None, None)
@@ -145,7 +145,9 @@ async fn page_loader_continues_both_histories_without_changing_snapshot_version(
     page.history.history_complete = false;
     page.policy_history.events = policies;
     page.policy_history.next = None;
-    assert!(serde_json::to_vec(&actual).expect("assembled page").len() > wire::MAX_FRAME_LEN);
+    assert!(
+        serde_json::to_vec(&actual).expect("assembled page").len() > quartz_protocol::MAX_FRAME_LEN
+    );
     assert_eq!(actual, page);
 }
 
@@ -167,7 +169,7 @@ async fn page_loader_stops_when_neither_history_has_a_cursor() {
     let after = Some(wire::selfreg::SelfregEventId(7));
     let policy_after = Some(wire::selfreg::SelfregEventId(9));
     let (link, requests) = Link::scripted_selfreg_for_test(vec![(
-        wire::Op::SelfregPage,
+        quartz_protocol::Op::SelfregPage,
         serde_json::json!({"logical_day":day,"after":after,"policy_after":policy_after}),
         serde_json::to_value(&page).expect("page"),
     )]);
@@ -198,12 +200,12 @@ async fn page_loader_resumes_an_empty_initial_history_page() {
     let day = page.review.logical_day.clone();
     let (link, requests) = Link::scripted_selfreg_for_test(vec![
         (
-            wire::Op::SelfregPage,
+            quartz_protocol::Op::SelfregPage,
             serde_json::json!({"logical_day":day,"after":null,"policy_after":null}),
             serde_json::to_value(&page).expect("page"),
         ),
         (
-            wire::Op::FocusHistory,
+            quartz_protocol::Op::FocusHistory,
             serde_json::json!({"object":null,"after":0,"limit":null}),
             serde_json::to_value(&history).expect("history"),
         ),

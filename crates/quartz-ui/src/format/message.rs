@@ -1010,10 +1010,10 @@ messages! {
     SettingsAboutOpen => "settings.about.open",
 }
 
-impl From<quartz_protocol::annotations::AnnotationLabelPreset> for Msg {
-    fn from(preset: quartz_protocol::annotations::AnnotationLabelPreset) -> Self {
+impl From<quartz_schema::annotations::AnnotationLabelPreset> for Msg {
+    fn from(preset: quartz_schema::annotations::AnnotationLabelPreset) -> Self {
         match preset {
-            quartz_protocol::annotations::AnnotationLabelPreset::Rest => Self::AnnotationPresetRest,
+            quartz_schema::annotations::AnnotationLabelPreset::Rest => Self::AnnotationPresetRest,
         }
     }
 }
@@ -1139,7 +1139,7 @@ mod tests {
 
     #[test]
     fn annotation_label_preset_uses_the_current_language() {
-        let msg = Msg::from(quartz_protocol::annotations::AnnotationLabelPreset::Rest);
+        let msg = Msg::from(quartz_schema::annotations::AnnotationLabelPreset::Rest);
         assert_eq!(msg.key(), MessageKey::new("annotation.preset.rest"));
         let zh = crate::format::Formatter::new(Language::SimplifiedChinese);
         let en = crate::format::Formatter::new(Language::English);

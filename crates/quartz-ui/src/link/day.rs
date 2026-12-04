@@ -3,12 +3,12 @@ use super::RequestCoreError;
 #[cfg(windows)]
 use super::{BRIDGE_CAPACITY, Link, LinkEvent};
 use quartz_pipe::CallCoreError;
+use quartz_protocol::ErrorKind;
 #[cfg(windows)]
-use quartz_protocol::query::{
+use quartz_schema::query::{
     QueryDayRequest, QueryPendingAwayRequest, QueryTimelineRequest, QueryVersions, TimelineDetail,
 };
-use quartz_protocol::{
-    ErrorKind,
+use quartz_schema::{
     query::{
         ApplicationRank, DayMetrics, DocumentRank, HourStack, MillisecondsPerPixel, PendingAway,
         ReferenceRange, TimelineSegment, WebsiteRank,

@@ -28,7 +28,7 @@ use quartz_domain::{
     },
     rules::{BUILTIN_CLASSIFICATION_REVISION, registry::RuleSnapshot},
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU64,
@@ -90,7 +90,7 @@ fn run_query_in_zone(
         request,
         rules,
         zone,
-        || Ok(quartz_protocol::state::Weekday::Monday),
+        || Ok(quartz_schema::state::Weekday::Monday),
     )
     .expect("start query")
     .run_measured()
@@ -1344,7 +1344,7 @@ when=[{field='app.exe_name',op='equals',value='custom-notes.exe'}]\n"
     // (c) Category rename (metadata)
     let dev = quartz_domain::categories::BuiltinCategory::Development;
     let rename = crate::ipc::test_support::write(
-        wire::Op::CategoriesUpdate,
+        quartz_protocol::Op::CategoriesUpdate,
         serde_json::to_value(wire::categories::CategoriesUpdateRequest {
             entity: wire::categories::CategoryEdit {
                 uuid: quartz_domain::categories::builtin_uuid(dev)

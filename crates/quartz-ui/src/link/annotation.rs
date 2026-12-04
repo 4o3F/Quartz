@@ -2,7 +2,7 @@
 use super::UtcRange;
 #[cfg(windows)]
 use super::{Link, LoadDataError};
-use quartz_protocol::{
+use quartz_schema::{
     BuiltinCategory,
     annotations::{
         AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset, AnnotationValues,
@@ -10,7 +10,7 @@ use quartz_protocol::{
     },
 };
 #[cfg(windows)]
-use quartz_protocol::{
+use quartz_schema::{
     annotations::{
         AnnotationsDeleteRequest, AnnotationsResponse, AnnotationsUpdateRequest,
         QueryAnnotationsRequest, QueryAnnotationsResponse,

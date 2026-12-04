@@ -2,7 +2,7 @@ use super::*;
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::UtcMillis;
 use quartz_domain::{capture::UtcInstant, selfreg::rsip};
-use quartz_protocol::Uuid;
+use quartz_schema::Uuid;
 use std::collections::BTreeSet;
 use storage::redaction::{Definition, StoredDefinition};
 

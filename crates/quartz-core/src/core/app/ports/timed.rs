@@ -1,6 +1,7 @@
 //! Typed nonblocking port to capture; assembly supplies clock and queue ownership.
 
-use quartz_protocol::{ProtocolError, timed::TimedPolicyResponse};
+use quartz_protocol::ProtocolError;
+use quartz_schema::timed::TimedPolicyResponse;
 use std::{sync::Arc, time::Duration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

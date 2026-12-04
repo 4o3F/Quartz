@@ -48,7 +48,7 @@ pub enum SelfregEventKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelfregEventPayload {
     pub version: u32,
-    pub data: crate::JsonValue,
+    pub data: serde_json::Value,
 }
 
 impl SelfregEventPayload {
@@ -82,7 +82,7 @@ impl SelfregEventPayload {
         if !self
             .data
             .pointer("/event")
-            .is_some_and(crate::JsonValue::is_object)
+            .is_some_and(serde_json::Value::is_object)
         {
             return SelfregEventKind::Unknown;
         }

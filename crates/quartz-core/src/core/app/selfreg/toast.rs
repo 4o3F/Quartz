@@ -1,6 +1,6 @@
 use super::{Error, Request, Selfreg, Snapshot, calls};
 use quartz_domain::selfreg::signal::{ObjectId, RequestId};
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, str::FromStr};
@@ -58,16 +58,18 @@ impl ResetNotice {
 pub struct ForwardRequest {
     pub toast: String,
 }
-impl wire::client_request::CoreRequest for ForwardRequest {
+impl quartz_protocol::client_request::CoreRequest for ForwardRequest {
     type Response = wire::status::AcceptedBody;
-    const OP: wire::Op = wire::Op::UiOpen;
+    const OP: quartz_protocol::Op = quartz_protocol::Op::UiOpen;
 }
 
 #[derive(Debug)]
 pub struct Call {
     pub activation: Activation,
     pub reply: Option<
-        tokio::sync::oneshot::Sender<Result<wire::status::AcceptedBody, wire::ProtocolError>>,
+        tokio::sync::oneshot::Sender<
+            Result<wire::status::AcceptedBody, quartz_protocol::ProtocolError>,
+        >,
     >,
 }
 
@@ -75,13 +77,13 @@ impl crate::core::app::SelfregPort {
     pub fn toast(
         &self,
         activation: Activation,
-    ) -> Result<calls::Reply<wire::status::AcceptedBody>, wire::ProtocolError> {
+    ) -> Result<calls::Reply<wire::status::AcceptedBody>, quartz_protocol::ProtocolError> {
         let (reply, receiver) = tokio::sync::oneshot::channel();
         self.submit_call(crate::core::app::SelfregAction::Toast(Box::new(Call {
             activation,
             reply: Some(reply),
         })))
-        .map_err(|_| wire::ProtocolError::new(wire::ErrorKind::Busy))?;
+        .map_err(|_| quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Busy))?;
         Ok(receiver)
     }
 }

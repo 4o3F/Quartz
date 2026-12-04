@@ -3,12 +3,10 @@
 use crate::persistence::{query_dispatch::QueryPort, version_dispatch::VersionPort};
 use crate::{core::app::ports::summary::SummaryTask, tray_summary::TraySummary};
 use quartz_data::query::{QueryRequest, QueryResponse, calendar::DayCalendar};
-use quartz_protocol::{
-    ErrorKind, ProtocolError,
-    query::{
-        Activity, ApplicationRank, MillisecondsPerPixel, QueryDayRequest, QueryTimelineRequest,
-        TimelineDetail,
-    },
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema::query::{
+    Activity, ApplicationRank, MillisecondsPerPixel, QueryDayRequest, QueryTimelineRequest,
+    TimelineDetail,
 };
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc, time::Duration};
 
@@ -87,7 +85,7 @@ impl SummaryTask {
     async fn compute(
         &self,
         queries: &QueryPort,
-        date: quartz_protocol::topic::LocalDate,
+        date: quartz_schema::topic::LocalDate,
         now_ms: i64,
     ) -> Result<ComputedSummary, ProtocolError> {
         let QueryResponse::Day(day) = queries
@@ -116,7 +114,7 @@ impl SummaryTask {
         else {
             return Err(ProtocolError::new(ErrorKind::Internal));
         };
-        let mut applications: BTreeMap<quartz_protocol::query::ApplicationId, ApplicationRank> =
+        let mut applications: BTreeMap<quartz_schema::query::ApplicationId, ApplicationRank> =
             BTreeMap::new();
         for segment in response.segments {
             if matches!(
@@ -142,7 +140,7 @@ impl SummaryTask {
 }
 struct ComputedSummary {
     summary: TraySummary,
-    versions: quartz_protocol::query::QueryVersions,
+    versions: quartz_schema::query::QueryVersions,
 }
 
 #[cfg(test)]
@@ -156,17 +154,17 @@ mod tests {
         let mut fixture = QueryFixture::new(4);
         fixture.annotate(
             1,
-            quartz_protocol::annotations::AnnotationKind::CategoryOverride,
+            quartz_schema::annotations::AnnotationKind::CategoryOverride,
             0,
             1000,
-            Some(quartz_protocol::BuiltinCategory::Development),
+            Some(quartz_schema::BuiltinCategory::Development),
         );
         fixture.annotate(
             2,
-            quartz_protocol::annotations::AnnotationKind::CategoryOverride,
+            quartz_schema::annotations::AnnotationKind::CategoryOverride,
             1000,
             2000,
-            Some(quartz_protocol::BuiltinCategory::Entertainment),
+            Some(quartz_schema::BuiltinCategory::Entertainment),
         );
         let request = fixture.request_day();
         let QueryRequest::Day(parameters) = &request else {
@@ -283,7 +281,7 @@ mod tests {
             request,
             rules,
             zone,
-            || Ok(quartz_protocol::state::Weekday::Monday),
+            || Ok(quartz_schema::state::Weekday::Monday),
         ) {
             Ok(mut job) => {
                 let result = loop {
@@ -312,7 +310,7 @@ mod tests {
         publisher: crate::persistence::version_dispatch::VersionPublisher,
         queries: QueryChannel,
         snapshots: quartz_domain::rules::registry::SnapshotCell,
-        queried: Option<quartz_protocol::topic::LocalDate>,
+        queried: Option<quartz_schema::topic::LocalDate>,
     }
     impl SummaryHarness {
         async fn wait_for(&mut self, zone: &jiff::tz::TimeZone, ready: impl Fn() -> bool) {

@@ -2,7 +2,7 @@
 
 use super::files::{FileKind, measure_database_bytes};
 use crate::store::{Store, raw::ConnectionSql};
-use quartz_protocol::data::DataCompactResponse;
+use quartz_schema::data::DataCompactResponse;
 use snafu::{ResultExt, Snafu};
 use std::path::PathBuf;
 

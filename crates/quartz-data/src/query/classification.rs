@@ -7,7 +7,7 @@ use quartz_domain::{
     facts::{ApplicationId, CaptureLevel, Foreground, ForegroundKind, TitleId},
     rules::{Field, FieldSnapshot, PreparedClassifier, PreparedExtractor, registry::RuleSnapshot},
 };
-use quartz_protocol::query::CategoryRef;
+use quartz_schema::query::CategoryRef;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -37,13 +37,13 @@ struct ExtractedInput {
 
 struct QueryCategory {
     uuid: CategoryUuid,
-    wire: Arc<quartz_protocol::query::Category>,
+    wire: Arc<quartz_schema::query::Category>,
 }
 impl From<Category> for QueryCategory {
     fn from(category: Category) -> Self {
         Self {
             uuid: category.uuid.clone(),
-            wire: Arc::new(quartz_protocol::query::Category {
+            wire: Arc::new(quartz_schema::query::Category {
                 id: category.id,
                 uuid: category.uuid,
                 builtin_key: category.builtin_key,
@@ -57,18 +57,18 @@ impl From<Category> for QueryCategory {
 /// Query aggregation treats unclassified time as neutral.
 pub trait QueryCategoryRef {
     /// Returns neutral tendency for unclassified time.
-    fn tendency(&self) -> quartz_protocol::CategoryTendency;
+    fn tendency(&self) -> quartz_schema::CategoryTendency;
     /// Returns the category identifier, or none for unclassified time.
-    fn id(&self) -> Option<quartz_protocol::query::CategoryId>;
+    fn id(&self) -> Option<quartz_schema::query::CategoryId>;
 }
 impl QueryCategoryRef for CategoryRef {
-    fn tendency(&self) -> quartz_protocol::CategoryTendency {
+    fn tendency(&self) -> quartz_schema::CategoryTendency {
         match self {
-            Self::Unclassified => quartz_protocol::CategoryTendency::Neutral,
+            Self::Unclassified => quartz_schema::CategoryTendency::Neutral,
             Self::Classified { category } => category.tendency,
         }
     }
-    fn id(&self) -> Option<quartz_protocol::query::CategoryId> {
+    fn id(&self) -> Option<quartz_schema::query::CategoryId> {
         match self {
             Self::Unclassified => None,
             Self::Classified { category } => Some(category.id),
@@ -177,7 +177,7 @@ impl Classification {
 #[cfg_attr(test, derive(Clone))]
 pub struct Classifier {
     rules: Arc<RuleSnapshot>,
-    categories: BTreeMap<CategoryUuid, Arc<quartz_protocol::query::Category>>,
+    categories: BTreeMap<CategoryUuid, Arc<quartz_schema::query::Category>>,
     required_fields: BTreeSet<Field>,
     extraction_fields: BTreeSet<Field>,
     extractions: HashMap<ExtractionKey, ExtractedInput>,
@@ -252,8 +252,8 @@ impl Classifier {
         }
         let domain = if matches!(
             host.as_ref(),
-            quartz_protocol::browser::INTERNAL_BROWSER_DOMAIN
-                | quartz_protocol::browser::LOCAL_FILE_BROWSER_DOMAIN
+            quartz_schema::browser::INTERNAL_BROWSER_DOMAIN
+                | quartz_schema::browser::LOCAL_FILE_BROWSER_DOMAIN
         ) {
             None
         } else {
@@ -295,13 +295,13 @@ impl Classifier {
         &self,
         id: &quartz_domain::rules::ExplanationId,
         category: CategoryRef,
-    ) -> quartz_protocol::query::EntityClassificationRule {
+    ) -> quartz_schema::query::EntityClassificationRule {
         let rule = self
             .rules
             .classification()
             .rule(id)
             .expect("classification source belongs to retained rule snapshot");
-        quartz_protocol::query::EntityClassificationRule {
+        quartz_schema::query::EntityClassificationRule {
             rule: id
                 .as_str()
                 .parse()
@@ -407,7 +407,7 @@ impl Classifier {
     pub(super) fn active_category(
         &self,
         category: &CategoryUuid,
-    ) -> Option<&Arc<quartz_protocol::query::Category>> {
+    ) -> Option<&Arc<quartz_schema::query::Category>> {
         self.categories.get(category)
     }
     fn evaluate(

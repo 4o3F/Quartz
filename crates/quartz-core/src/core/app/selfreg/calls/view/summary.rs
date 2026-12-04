@@ -5,7 +5,7 @@ pub fn summary(
     snapshot: Option<&Snapshot>,
     context: &common::Context,
     instance_id: wire::InstanceId,
-) -> Result<wire::selfreg::SelfregSnapshot, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregSnapshot, quartz_protocol::ProtocolError> {
     let mut summary = wire::selfreg::SelfregSnapshot {
         toast_feedback: None,
         hotkey_status: Vec::new(),
@@ -37,7 +37,7 @@ pub fn summary(
                         .get(id)
                         .map(|reservation| reservation.status)
                 })
-                .ok_or_else(|| error(wire::ErrorKind::Internal))?;
+                .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?;
             let archived = status == ctdp::DefinitionStatus::Archived;
             if archived {
                 continue;
@@ -67,7 +67,7 @@ pub fn summary(
             summary.pending_count = summary
                 .pending_count
                 .checked_add(pending_count)
-                .ok_or_else(|| error(wire::ErrorKind::Internal))?;
+                .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?;
             summary.focus.push(wire::selfreg::SelfregFocusSummary {
                 object: object(id)?,
                 generation: wire::selfreg::ChainGeneration(

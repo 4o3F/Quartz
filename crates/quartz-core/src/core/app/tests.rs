@@ -137,8 +137,8 @@ mod selfreg_wiring {
                 }],
                 toast_observations: Default::default(),
                 review,
-                settings: quartz_protocol::settings::SelfregSettings {
-                    enabled: quartz_protocol::settings::SelfregEnabled::Enabled,
+                settings: quartz_schema::settings::SelfregSettings {
+                    enabled: quartz_schema::settings::SelfregEnabled::Enabled,
                     ..Default::default()
                 },
                 version: 1,
@@ -207,7 +207,7 @@ mod selfreg_wiring {
         assert_eq!(receiver.len(), app::SELFREG_REQUEST_CAPACITY);
         let read_reply = port
             .read(app::selfreg::calls::ReadRequest::Chains(
-                quartz_protocol::selfreg::FocusChainsRequest {
+                quartz_schema::selfreg::FocusChainsRequest {
                     archived: None,
                     after: None,
                     limit: None,

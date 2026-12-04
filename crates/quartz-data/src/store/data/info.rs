@@ -5,7 +5,7 @@ use super::{
     files::{FileKind, measure_database_bytes, path_to_string},
 };
 use crate::store::Store;
-use quartz_protocol::data::{BackupEntry, DataInfoResponse};
+use quartz_schema::data::{BackupEntry, DataInfoResponse};
 use snafu::{OptionExt, ResultExt, Snafu};
 use std::{fs, path::PathBuf};
 

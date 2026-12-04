@@ -1,6 +1,6 @@
 use crate::app::{metrics::Density, shell::pages::rules::RulesScreen, widgets::Widgets};
 use gpui_kit::{Context, Div, Hsla, assets::IconName};
-use quartz_protocol::query::ApplicationId;
+use quartz_schema::query::ApplicationId;
 
 impl RulesScreen {
     pub(super) fn application_icon(

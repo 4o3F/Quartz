@@ -1,4 +1,4 @@
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 pub(crate) mod adjudication;
 mod chain_form;

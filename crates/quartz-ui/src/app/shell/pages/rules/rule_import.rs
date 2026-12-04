@@ -11,7 +11,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use quartz_protocol::{ErrorKind, rules::RuleSetIdentityField};
+use quartz_protocol::ErrorKind;
+use quartz_schema::rules::RuleSetIdentityField;
 
 use crate::{
     app::{

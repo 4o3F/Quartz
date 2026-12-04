@@ -16,17 +16,17 @@ pub(super) struct DayWalker {
     pub(super) offset: DayStartOffset,
     days: VecDeque<LogicalDay>,
     total_days: u32,
-    pub(super) date: quartz_protocol::topic::LocalDate,
+    pub(super) date: quartz_schema::topic::LocalDate,
 }
 #[derive(Debug)]
 struct LogicalDay {
-    date: quartz_protocol::topic::LocalDate,
+    date: quartz_schema::topic::LocalDate,
     range: QueryRange,
 }
 impl DayWalker {
     pub(super) fn new(
-        start_date: quartz_protocol::topic::LocalDate,
-        end_date: quartz_protocol::topic::LocalDate,
+        start_date: quartz_schema::topic::LocalDate,
+        end_date: quartz_schema::topic::LocalDate,
         offset: DayStartOffset,
         zone: TimeZone,
     ) -> Result<Self, RunQueryError> {
@@ -35,8 +35,8 @@ impl DayWalker {
         })
     }
     fn new_encoding_zone(
-        start_date: quartz_protocol::topic::LocalDate,
-        end_date: quartz_protocol::topic::LocalDate,
+        start_date: quartz_schema::topic::LocalDate,
+        end_date: quartz_schema::topic::LocalDate,
         offset: DayStartOffset,
         zone: TimeZone,
         encode: impl FnOnce(&TimeZone) -> Result<String, jiff::Error>,
@@ -47,7 +47,7 @@ impl DayWalker {
         let mut date = start_date;
         let mut days = VecDeque::new();
         while date < end_date {
-            if days.len() == quartz_protocol::query::RANGE_MAX_DAYS {
+            if days.len() == quartz_schema::query::RANGE_MAX_DAYS {
                 return Err(RunQueryError::InvalidRangeRequest);
             }
             days.push_back(LogicalDay {

@@ -121,8 +121,8 @@ fn slow_failure_uses_completion_clock_and_leaves_other_channels_serviceable() {
     let reply = queries
         .port
         .submit_rule_read(quartz_data::rules::read::ReadRequest::Tree(
-            quartz_protocol::rules::RuleSetsTreeRequest {
-                kind: quartz_protocol::rules::RuleKind::Privacy,
+            quartz_schema::rules::RuleSetsTreeRequest {
+                kind: quartz_schema::rules::RuleKind::Privacy,
             },
         ))
         .expect("admit read");

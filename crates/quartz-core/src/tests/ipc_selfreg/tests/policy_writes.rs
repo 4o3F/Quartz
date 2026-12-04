@@ -27,7 +27,7 @@ fn write(
     data: &mut Data,
     request: WriteRequest,
     at: i64,
-) -> Result<wire::selfreg::SelfregReceipt, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregReceipt, quartz_protocol::ProtocolError> {
     let prepared = Selfreg::policy_request(request).map_err(protocol_error)?;
     let result = data
         .service
@@ -44,9 +44,9 @@ fn evaluate(
     data: &mut Data,
     request: wire::selfreg::PolicyEvaluateRequest,
     at: i64,
-) -> Result<wire::selfreg::PolicyEvaluateResponse, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicyEvaluateResponse, quartz_protocol::ProtocolError> {
     if !data.enabled {
-        return Err(error(wire::ErrorKind::SelfregDisabled));
+        return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
     }
     let input = data
         .service
@@ -80,7 +80,7 @@ fn policy_port(data: Arc<Mutex<Data>>, clock: Arc<AtomicI64>) -> SelfregPort {
         let mut data = read_data.lock().expect("data");
         if let ReadRequest::Preview(request) = request {
             if !data.enabled {
-                return Err(error(wire::ErrorKind::SelfregDisabled));
+                return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
             }
             return data
                 .service
@@ -118,7 +118,7 @@ async fn execute(
     client: &mut MemoryClient,
     data: &Arc<Mutex<Data>>,
     n: u64,
-    op: wire::Op,
+    op: quartz_protocol::Op,
     mut fields: serde_json::Value,
 ) -> serde_json::Value {
     fields
@@ -127,7 +127,7 @@ async fn execute(
         .insert("request_uuid".into(), json!(request(n)));
     fields.as_object_mut().expect("fixture object").insert(
         "expected_version".into(),
-        json!(if op == wire::Op::PolicyCreate {
+        json!(if op == quartz_protocol::Op::PolicyCreate {
             0
         } else {
             version(data)
@@ -144,7 +144,7 @@ async fn preview(
     ok(rpc(
         client,
         n,
-        wire::Op::PolicyPreviewExtinguish,
+        quartz_protocol::Op::PolicyPreviewExtinguish,
         json!({"object":id(object),"expected_version":version(data)}),
     )
     .await)
@@ -164,7 +164,7 @@ async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
         &mut client,
         &data,
         2000,
-        wire::Op::PolicyCreate,
+        quartz_protocol::Op::PolicyCreate,
         json!({"definition":definition(12)}),
     )
     .await;
@@ -177,17 +177,17 @@ async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
         &mut client,
         &data,
         2001,
-        wire::Op::PolicyUpdate,
+        quartz_protocol::Op::PolicyUpdate,
         json!({"definition":edited}),
     )
     .await;
-    rejected(rpc(&mut client, 2002, wire::Op::PolicyLight, json!({"request_uuid":request(2002),"expected_version":version(&data),"object":id(11),"parent":id(10)})).await, wire::ErrorKind::BadRequest);
+    rejected(rpc(&mut client, 2002, quartz_protocol::Op::PolicyLight, json!({"request_uuid":request(2002),"expected_version":version(&data),"object":id(11),"parent":id(10)})).await, quartz_protocol::ErrorKind::BadRequest);
     clock.store(86_401_000, Ordering::Relaxed);
     execute(
         &mut client,
         &data,
         2003,
-        wire::Op::PolicyLight,
+        quartz_protocol::Op::PolicyLight,
         json!({"object":id(11),"parent":id(10),"explanation":"A daily habit"}),
     )
     .await;
@@ -197,23 +197,35 @@ async fn policy_writes_roundtrip_daily_limit_cascade_archive_and_replay() {
         json!([id(10), id(11)])
     );
     let body = json!({"request_uuid":request(2005),"expected_version":version(&data),"object":id(10),"preview_token":p.pointer("/token").expect("/token field"),"confirmation":"confirmed"});
-    let receipt = ok(rpc(&mut client, 2005, wire::Op::PolicyExtinguish, body.clone()).await);
+    let receipt = ok(rpc(
+        &mut client,
+        2005,
+        quartz_protocol::Op::PolicyExtinguish,
+        body.clone(),
+    )
+    .await);
     assert_eq!(
-        ok(rpc(&mut client, 2006, wire::Op::PolicyExtinguish, body).await),
+        ok(rpc(
+            &mut client,
+            2006,
+            quartz_protocol::Op::PolicyExtinguish,
+            body
+        )
+        .await),
         receipt
     );
     execute(
         &mut client,
         &data,
         2007,
-        wire::Op::PolicyArchive,
+        quartz_protocol::Op::PolicyArchive,
         json!({"object":id(12)}),
     )
     .await;
     let library = ok(rpc(
         &mut client,
         2008,
-        wire::Op::PolicyLibrary,
+        quartz_protocol::Op::PolicyLibrary,
         json!({"archived":"all"}),
     )
     .await);
@@ -265,8 +277,14 @@ async fn extinguish_requires_an_issued_matching_current_unexpired_preview() {
         .expect("body")
         .remove("preview_token");
     rejected(
-        rpc(&mut client, 2101, wire::Op::PolicyExtinguish, missing).await,
-        wire::ErrorKind::BadRequest,
+        rpc(
+            &mut client,
+            2101,
+            quartz_protocol::Op::PolicyExtinguish,
+            missing,
+        )
+        .await,
+        quartz_protocol::ErrorKind::BadRequest,
     );
     let mut forged = base.clone();
     forged
@@ -274,8 +292,14 @@ async fn extinguish_requires_an_issued_matching_current_unexpired_preview() {
         .expect("fixture object")
         .insert("preview_token".into(), json!("unknown"));
     rejected(
-        rpc(&mut client, 2102, wire::Op::PolicyExtinguish, forged).await,
-        wire::ErrorKind::SelfregPreviewStale,
+        rpc(
+            &mut client,
+            2102,
+            quartz_protocol::Op::PolicyExtinguish,
+            forged,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregPreviewStale,
     );
     let mut wrong = base.clone();
     wrong
@@ -283,20 +307,32 @@ async fn extinguish_requires_an_issued_matching_current_unexpired_preview() {
         .expect("fixture object")
         .insert("object".into(), json!(id(11)));
     rejected(
-        rpc(&mut client, 2103, wire::Op::PolicyExtinguish, wrong).await,
-        wire::ErrorKind::SelfregPreviewStale,
+        rpc(
+            &mut client,
+            2103,
+            quartz_protocol::Op::PolicyExtinguish,
+            wrong,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregPreviewStale,
     );
     clock.store(601001, Ordering::Relaxed);
     rejected(
-        rpc(&mut client, 2104, wire::Op::PolicyExtinguish, base.clone()).await,
-        wire::ErrorKind::SelfregPreviewStale,
+        rpc(
+            &mut client,
+            2104,
+            quartz_protocol::Op::PolicyExtinguish,
+            base.clone(),
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregPreviewStale,
     );
     clock.store(1000, Ordering::Relaxed);
     execute(
         &mut client,
         &data,
         2105,
-        wire::Op::PolicyUpdate,
+        quartz_protocol::Op::PolicyUpdate,
         json!({"definition":definition(11)}),
     )
     .await;
@@ -306,8 +342,14 @@ async fn extinguish_requires_an_issued_matching_current_unexpired_preview() {
         .expect("fixture object")
         .insert("expected_version".into(), json!(version(&data)));
     rejected(
-        rpc(&mut client, 2106, wire::Op::PolicyExtinguish, changed).await,
-        wire::ErrorKind::SelfregPreviewStale,
+        rpc(
+            &mut client,
+            2106,
+            quartz_protocol::Op::PolicyExtinguish,
+            changed,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregPreviewStale,
     );
     assert_eq!(
         data.lock()
@@ -336,7 +378,7 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
     let evaluation = ok(rpc(
         &mut client,
         2200,
-        wire::Op::PolicyEvaluate,
+        quartz_protocol::Op::PolicyEvaluate,
         json!({"logical_day":logical_day(0)}),
     )
     .await);
@@ -349,8 +391,14 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
     assert_eq!(version(&data), before);
     let base = json!({"request_uuid":request(2201),"expected_version":before,"object":id(10),"logical_day":logical_day(0),"result":"unsatisfied","confirmation":"confirmed"});
     rejected(
-        rpc(&mut client, 2201, wire::Op::PolicySettle, base.clone()).await,
-        wire::ErrorKind::BadRequest,
+        rpc(
+            &mut client,
+            2201,
+            quartz_protocol::Op::PolicySettle,
+            base.clone(),
+        )
+        .await,
+        quartz_protocol::ErrorKind::BadRequest,
     );
     let mut early = base.clone();
     early
@@ -363,8 +411,14 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
         .expect("body")
         .remove("confirmation");
     rejected(
-        rpc(&mut client, 2202, wire::Op::PolicySettle, missing).await,
-        wire::ErrorKind::BadRequest,
+        rpc(
+            &mut client,
+            2202,
+            quartz_protocol::Op::PolicySettle,
+            missing,
+        )
+        .await,
+        quartz_protocol::ErrorKind::BadRequest,
     );
     let p = preview(&mut client, &data, 2203, 10).await;
     early
@@ -372,16 +426,34 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
         .expect("fixture object")
         .insert("unmet_action".into(), json!("extinguish"));
     rejected(
-        rpc(&mut client, 2204, wire::Op::PolicySettle, early.clone()).await,
-        wire::ErrorKind::BadRequest,
+        rpc(
+            &mut client,
+            2204,
+            quartz_protocol::Op::PolicySettle,
+            early.clone(),
+        )
+        .await,
+        quartz_protocol::ErrorKind::BadRequest,
     );
     early.as_object_mut().expect("fixture object").insert(
         "preview_token".into(),
         p.pointer("/token").expect("/token field").clone(),
     );
-    let receipt = ok(rpc(&mut client, 2205, wire::Op::PolicySettle, early.clone()).await);
+    let receipt = ok(rpc(
+        &mut client,
+        2205,
+        quartz_protocol::Op::PolicySettle,
+        early.clone(),
+    )
+    .await);
     assert_eq!(
-        ok(rpc(&mut client, 2206, wire::Op::PolicySettle, early.clone()).await),
+        ok(rpc(
+            &mut client,
+            2206,
+            quartz_protocol::Op::PolicySettle,
+            early.clone()
+        )
+        .await),
         receipt
     );
     let mut duplicate = early;
@@ -398,8 +470,14 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
         .expect("fixture object")
         .insert("unmet_action".into(), json!("keep"));
     rejected(
-        rpc(&mut client, 2207, wire::Op::PolicySettle, duplicate).await,
-        wire::ErrorKind::SelfregStale {
+        rpc(
+            &mut client,
+            2207,
+            quartz_protocol::Op::PolicySettle,
+            duplicate,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregStale {
             current_version: wire::selfreg::SelfregVersion(version(&data)),
         },
     );
@@ -418,12 +496,12 @@ async fn settlement_requires_confirmation_and_ended_day_or_explicit_early_choice
         &mut client,
         &data,
         2208,
-        wire::Op::PolicyLight,
+        quartz_protocol::Op::PolicyLight,
         json!({"object":id(11)}),
     )
     .await;
     clock.store(172_801_000, Ordering::Relaxed);
-    execute(&mut client,&data,2209,wire::Op::PolicySettle,json!({"object":id(11),"logical_day":logical_day(1),"result":"satisfied","confirmation":"confirmed"})).await;
+    execute(&mut client,&data,2209,quartz_protocol::Op::PolicySettle,json!({"object":id(11),"logical_day":logical_day(1),"result":"satisfied","confirmation":"confirmed"})).await;
     assert_eq!(
         data.lock()
             .expect("data")
@@ -447,30 +525,30 @@ async fn cli_reads_evaluation_but_cannot_write_any_policy_operation() {
             &status,
             &database,
         ),
-        wire::HelloRole::Cli,
+        quartz_protocol::HelloRole::Cli,
     )
     .await;
     for (index, op) in [
-        wire::Op::PolicyCreate,
-        wire::Op::PolicyUpdate,
-        wire::Op::PolicyArchive,
-        wire::Op::PolicyLight,
-        wire::Op::PolicyPreviewExtinguish,
-        wire::Op::PolicyExtinguish,
-        wire::Op::PolicySettle,
+        quartz_protocol::Op::PolicyCreate,
+        quartz_protocol::Op::PolicyUpdate,
+        quartz_protocol::Op::PolicyArchive,
+        quartz_protocol::Op::PolicyLight,
+        quartz_protocol::Op::PolicyPreviewExtinguish,
+        quartz_protocol::Op::PolicyExtinguish,
+        quartz_protocol::Op::PolicySettle,
     ]
     .into_iter()
     .enumerate()
     {
         rejected(
             rpc(&mut client, index as u64 + 2300, op, json!({})).await,
-            wire::ErrorKind::Forbidden,
+            quartz_protocol::ErrorKind::Forbidden,
         );
     }
     ok(rpc(
         &mut client,
         2310,
-        wire::Op::PolicyEvaluate,
+        quartz_protocol::Op::PolicyEvaluate,
         json!({"logical_day":logical_day(0)}),
     )
     .await);
@@ -503,7 +581,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
             "evaluation".into(),
             json!({"kind":"automatic","check":reference}),
         );
-        rejected(rpc(&mut client,2400,wire::Op::PolicyUpdate,json!({"request_uuid":request(2400),"expected_version":version(&data),"definition":automatic})).await,wire::ErrorKind::BadRequest);
+        rejected(rpc(&mut client,2400,quartz_protocol::Op::PolicyUpdate,json!({"request_uuid":request(2400),"expected_version":version(&data),"definition":automatic})).await,quartz_protocol::ErrorKind::BadRequest);
     }
     automatic.as_object_mut().expect("fixture object").insert(
         "evaluation".into(),
@@ -513,7 +591,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
         &mut client,
         &data,
         2401,
-        wire::Op::PolicyUpdate,
+        quartz_protocol::Op::PolicyUpdate,
         json!({"definition":automatic}),
     )
     .await;
@@ -523,7 +601,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
         &mut client,
         &data,
         2402,
-        wire::Op::PolicyCreate,
+        quartz_protocol::Op::PolicyCreate,
         json!({"definition":suggestion}),
     )
     .await;
@@ -532,7 +610,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
         &mut client,
         &data,
         2403,
-        wire::Op::PolicyLight,
+        quartz_protocol::Op::PolicyLight,
         json!({"object":id(12)}),
     )
     .await;
@@ -545,7 +623,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
     let evaluated = ok(rpc(
         &mut client,
         2404,
-        wire::Op::PolicyEvaluate,
+        quartz_protocol::Op::PolicyEvaluate,
         json!({"logical_day":logical_day(1),"limit":1}),
     )
     .await);
@@ -571,7 +649,7 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
     let remaining = ok(rpc(
         &mut client,
         2405,
-        wire::Op::PolicyEvaluate,
+        quartz_protocol::Op::PolicyEvaluate,
         json!({"logical_day":logical_day(1),"after":evaluated.pointer("/next").expect("/next field")}),
     )
     .await);
@@ -592,14 +670,26 @@ async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions(
     );
     let mut missing = json!({"request_uuid":request(2406),"expected_version":version(&data),"object":id(12),"logical_day":logical_day(1),"result":"satisfied","timing":"manual_early"});
     rejected(
-        rpc(&mut client, 2406, wire::Op::PolicySettle, missing.clone()).await,
-        wire::ErrorKind::BadRequest,
+        rpc(
+            &mut client,
+            2406,
+            quartz_protocol::Op::PolicySettle,
+            missing.clone(),
+        )
+        .await,
+        quartz_protocol::ErrorKind::BadRequest,
     );
     missing
         .as_object_mut()
         .expect("fixture object")
         .insert("confirmation".into(), json!("confirmed"));
-    ok(rpc(&mut client, 2407, wire::Op::PolicySettle, missing).await);
+    ok(rpc(
+        &mut client,
+        2407,
+        quartz_protocol::Op::PolicySettle,
+        missing,
+    )
+    .await);
     let after = data
         .lock()
         .expect("data")
@@ -628,17 +718,23 @@ async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
         rpc(
             &mut client,
             2500,
-            wire::Op::PolicyUpdate,
+            quartz_protocol::Op::PolicyUpdate,
             json!({"request_uuid":request(2500),"expected_version":0,"definition":definition(11)}),
         )
         .await,
-        wire::ErrorKind::VersionConflict {
+        quartz_protocol::ErrorKind::VersionConflict {
             expected_version: wire::selfreg::SelfregVersion(0),
             current_version: wire::selfreg::SelfregVersion(6),
         },
     );
     let base = json!({"request_uuid":request(2501),"expected_version":version(&data),"definition":definition(11)});
-    ok(rpc(&mut client, 2501, wire::Op::PolicyUpdate, base.clone()).await);
+    ok(rpc(
+        &mut client,
+        2501,
+        quartz_protocol::Op::PolicyUpdate,
+        base.clone(),
+    )
+    .await);
     let mut conflict = base;
     conflict
         .pointer_mut("/definition")
@@ -647,11 +743,17 @@ async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
         .expect("fixture object")
         .insert("name".into(), json!("Changed request"));
     rejected(
-        rpc(&mut client, 2502, wire::Op::PolicyUpdate, conflict).await,
-        wire::ErrorKind::RequestConflict,
+        rpc(
+            &mut client,
+            2502,
+            quartz_protocol::Op::PolicyUpdate,
+            conflict,
+        )
+        .await,
+        quartz_protocol::ErrorKind::RequestConflict,
     );
     let before = version(&data);
-    rejected(rpc(&mut client,2503,wire::Op::PolicySettle,json!({"request_uuid":request(2503),"expected_version":before,"object":id(10),"logical_day":logical_day(1),"result":"satisfied","confirmation":"confirmed","timing":"manual_early"})).await,wire::ErrorKind::BadRequest);
+    rejected(rpc(&mut client,2503,quartz_protocol::Op::PolicySettle,json!({"request_uuid":request(2503),"expected_version":before,"object":id(10),"logical_day":logical_day(1),"result":"satisfied","confirmation":"confirmed","timing":"manual_early"})).await,quartz_protocol::ErrorKind::BadRequest);
     {
         let mut data = data.lock().expect("data");
         data.store
@@ -663,31 +765,31 @@ async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
         rpc(
             &mut client,
             2504,
-            wire::Op::PolicyCreate,
+            quartz_protocol::Op::PolicyCreate,
             json!({"request_uuid":request(2504),"expected_version":0,"definition":definition(12)}),
         )
         .await,
-        wire::ErrorKind::SelfregDisabled,
+        quartz_protocol::ErrorKind::SelfregDisabled,
     );
     rejected(
         rpc(
             &mut client,
             2505,
-            wire::Op::PolicyEvaluate,
+            quartz_protocol::Op::PolicyEvaluate,
             json!({"logical_day":logical_day(0)}),
         )
         .await,
-        wire::ErrorKind::SelfregDisabled,
+        quartz_protocol::ErrorKind::SelfregDisabled,
     );
     rejected(
         rpc(
             &mut client,
             2506,
-            wire::Op::PolicyPreviewExtinguish,
+            quartz_protocol::Op::PolicyPreviewExtinguish,
             json!({"object":id(10),"expected_version":before}),
         )
         .await,
-        wire::ErrorKind::SelfregDisabled,
+        quartz_protocol::ErrorKind::SelfregDisabled,
     );
     assert_eq!(
         data.lock()
@@ -722,7 +824,7 @@ fn evaluation_yields_to_writes_rejects_overlap_and_returns_its_reader_on_cancel(
         )
         .expect("start");
     assert!(runner.is_running());
-    let update = crate::ipc::test_support::policy(wire::Op::PolicyUpdate, json!({"request_uuid":super::request(2600),"expected_version":version,"definition":definition(11)})).expect("update");
+    let update = crate::ipc::test_support::policy(quartz_protocol::Op::PolicyUpdate, json!({"request_uuid":super::request(2600),"expected_version":version,"definition":definition(11)})).expect("update");
     write(&mut data, update, 1000).expect("write between query batches");
     let input = data
         .service
@@ -740,7 +842,7 @@ fn evaluation_yields_to_writes_rejects_overlap_and_returns_its_reader_on_cancel(
         .expect("admit overlap");
     assert_eq!(
         received_busy.blocking_recv().expect("busy reply"),
-        Err(error(wire::ErrorKind::Busy))
+        Err(error(quartz_protocol::ErrorKind::Busy))
     );
     for _ in 0..1000 {
         runner.step(&mut data.store).expect("batch");
@@ -794,49 +896,55 @@ async fn protection_commands_persist_idempotently_and_recover() {
         &mut client,
         &data,
         9100,
-        wire::Op::PolicyUpdate,
+        quartz_protocol::Op::PolicyUpdate,
         json!({"definition":d}),
     )
     .await;
-    execute(&mut client, &data, 9101, wire::Op::PolicySettle, json!({"object":id(10),"logical_day":logical_day(1),"result":"satisfied","confirmation":"confirmed","timing":"manual_early"})).await;
+    execute(&mut client, &data, 9101, quartz_protocol::Op::PolicySettle, json!({"object":id(10),"logical_day":logical_day(1),"result":"satisfied","confirmation":"confirmed","timing":"manual_early"})).await;
     let fields =
         json!({"request_uuid":request(9102),"expected_version":version(&data),"object":id(10)});
     let receipt = ok(rpc(
         &mut client,
         9102,
-        wire::Op::PolicyStrengthen,
+        quartz_protocol::Op::PolicyStrengthen,
         fields.clone(),
     )
     .await);
     assert_eq!(
-        ok(rpc(&mut client, 9103, wire::Op::PolicyStrengthen, fields).await),
+        ok(rpc(
+            &mut client,
+            9103,
+            quartz_protocol::Op::PolicyStrengthen,
+            fields
+        )
+        .await),
         receipt
     );
     rejected(
         rpc(
             &mut client,
             9104,
-            wire::Op::PolicyStrengthen,
+            quartz_protocol::Op::PolicyStrengthen,
             json!({"request_uuid":request(9104),"expected_version":version(&data),"object":id(10)}),
         )
         .await,
-        wire::ErrorKind::BadRequest,
+        quartz_protocol::ErrorKind::BadRequest,
     );
     clock.store(172_800_100, Ordering::Relaxed);
     execute(
         &mut client,
         &data,
         9105,
-        wire::Op::PolicyFreeze,
+        quartz_protocol::Op::PolicyFreeze,
         json!({"object":id(10),"from":"1970-01-03","until":"1970-01-08","reason":"Travel"}),
     )
     .await;
-    rejected(rpc(&mut client, 9106, wire::Op::PolicySettle, json!({"request_uuid":request(9106),"expected_version":version(&data),"object":id(10),"logical_day":logical_day(2),"result":"satisfied","confirmation":"confirmed","timing":"manual_early"})).await, wire::ErrorKind::BadRequest);
+    rejected(rpc(&mut client, 9106, quartz_protocol::Op::PolicySettle, json!({"request_uuid":request(9106),"expected_version":version(&data),"object":id(10),"logical_day":logical_day(2),"result":"satisfied","confirmation":"confirmed","timing":"manual_early"})).await, quartz_protocol::ErrorKind::BadRequest);
     execute(
         &mut client,
         &data,
         9107,
-        wire::Op::PolicyUnfreeze,
+        quartz_protocol::Op::PolicyUnfreeze,
         json!({"object":id(10)}),
     )
     .await;
@@ -883,7 +991,7 @@ async fn group_commands_snapshot_and_replay_preserve_members_and_daily_join() {
             &mut client,
             &data,
             9200 + n,
-            wire::Op::PolicyCreate,
+            quartz_protocol::Op::PolicyCreate,
             json!({"definition": definition(n)}),
         )
         .await;
@@ -892,16 +1000,22 @@ async fn group_commands_snapshot_and_replay_preserve_members_and_daily_join() {
     let receipt = ok(rpc(
         &mut client,
         9300,
-        wire::Op::PolicyGroupCreate,
+        quartz_protocol::Op::PolicyGroupCreate,
         fields.clone(),
     )
     .await);
     assert_eq!(
-        ok(rpc(&mut client, 9301, wire::Op::PolicyGroupCreate, fields).await),
+        ok(rpc(
+            &mut client,
+            9301,
+            quartz_protocol::Op::PolicyGroupCreate,
+            fields
+        )
+        .await),
         receipt
     );
-    execute(&mut client, &data, 9302, wire::Op::PolicySettle, json!({"object":id(12),"logical_day":logical_day(1),"result":"unsatisfied","confirmation":"confirmed","timing":"manual_early"})).await;
-    rejected(rpc(&mut client, 9303, wire::Op::PolicyGroupRelightMember, json!({"request_uuid":request(9303),"expected_version":version(&data),"object":id(20),"member":id(12)})).await, wire::ErrorKind::BadRequest);
+    execute(&mut client, &data, 9302, quartz_protocol::Op::PolicySettle, json!({"object":id(12),"logical_day":logical_day(1),"result":"unsatisfied","confirmation":"confirmed","timing":"manual_early"})).await;
+    rejected(rpc(&mut client, 9303, quartz_protocol::Op::PolicyGroupRelightMember, json!({"request_uuid":request(9303),"expected_version":version(&data),"object":id(20),"member":id(12)})).await, quartz_protocol::ErrorKind::BadRequest);
     {
         let data = data.lock().expect("data");
         let snapshot = data.service.snapshot().expect("snapshot");
@@ -930,7 +1044,7 @@ async fn group_commands_snapshot_and_replay_preserve_members_and_daily_join() {
         &mut client,
         &data,
         9304,
-        wire::Op::PolicyGroupRelightMember,
+        quartz_protocol::Op::PolicyGroupRelightMember,
         json!({"object":id(20),"member":id(12)}),
     )
     .await;

@@ -5,7 +5,7 @@ use quartz_core::{
     ExitUi, LaunchIntent, PowerSource, RegisterUi, UiControl, UiState,
     core::app::ports::ConnectionId, ipc::registry::UiPeer,
 };
-use quartz_protocol::settings::{PrewarmSettings, ResidentEnabled};
+use quartz_schema::settings::{PrewarmSettings, ResidentEnabled};
 use std::time::{Duration, Instant};
 use windows::Win32::{
     Foundation::{WAIT_FAILED, WAIT_OBJECT_0},
@@ -210,7 +210,7 @@ fn wait_milliseconds(wait: Option<Duration>) -> u32 {
 mod tests {
     use super::*;
 
-    fn registered(state: quartz_protocol::UiState, now: Instant) -> UiProcessSupervisor {
+    fn registered(state: quartz_schema::UiState, now: Instant) -> UiProcessSupervisor {
         let mut supervisor = UiProcessSupervisor::default();
         assert_eq!(
             supervisor.register(
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn only_the_registered_first_frame_clears_opening_and_its_timer() {
-        let mut supervisor = registered(quartz_protocol::UiState::Starting, Instant::now());
+        let mut supervisor = registered(quartz_schema::UiState::Starting, Instant::now());
         let control = supervisor.open().expect("show registered UI");
         assert_eq!(control.op, quartz_protocol::ControlOp::UiShow);
         assert!(supervisor.opening());
@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn prewarm_expiry_and_open_during_close_preserve_the_pending_restart() {
         let now = Instant::now();
-        let mut supervisor = registered(quartz_protocol::UiState::Prewarming, now);
+        let mut supervisor = registered(quartz_schema::UiState::Prewarming, now);
         assert!(
             supervisor
                 .maintain(now + Duration::from_secs(8) - Duration::from_nanos(1))
@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn unregister_and_process_exit_clear_failed_open_timers() {
         let now = Instant::now();
-        let mut supervisor = registered(quartz_protocol::UiState::Starting, now);
+        let mut supervisor = registered(quartz_schema::UiState::Starting, now);
         supervisor.open().expect("show registered UI");
         supervisor.unregister(ConnectionId::for_test(2));
         assert!(supervisor.opening(), "unrelated connection ignored");
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(supervisor.open_started, None);
         assert_eq!(supervisor.exited(now), UiWake::Exited);
 
-        let mut supervisor = registered(quartz_protocol::UiState::Starting, now);
+        let mut supervisor = registered(quartz_schema::UiState::Starting, now);
         supervisor.open().expect("show registered UI");
         assert_eq!(supervisor.exited(now), UiWake::Exited);
         assert_eq!(supervisor.open_started, None);
@@ -322,7 +322,7 @@ mod tests {
             ConnectionId::for_test(1),
             UiPeer {
                 pid: quartz_core::ProcessId::new(child.id()),
-                state: quartz_protocol::UiState::Prewarming,
+                state: quartz_schema::UiState::Prewarming,
             },
             now,
         );

@@ -1,7 +1,7 @@
 //! Set-based adjudication duration and source lookups on the self-regulation reader.
 use super::{BigInt, Error, Nullable, SelfregRead, SignalSource, external_sources};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, RunQueryDsl};
-use quartz_protocol::{
+use quartz_schema::{
     self as wire,
     selfreg::{FocusEvidence, FocusEvidenceSource, SelfregEvidenceView},
 };

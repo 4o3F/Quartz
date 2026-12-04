@@ -6,7 +6,8 @@ use std::{
     num::NonZeroU32,
 };
 
-use quartz_protocol::{self as wire, ErrorKind};
+use quartz_protocol::ErrorKind;
+use quartz_schema as wire;
 
 use crate::link::{LoadDataError, LoadDataErrorCode};
 
@@ -1087,7 +1088,7 @@ impl RulesPage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::{
+    use quartz_schema::{
         RuleField, RuleOperator,
         query::QueryVersions,
         rules::{

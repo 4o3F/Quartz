@@ -3,7 +3,7 @@
 pub(crate) use super::chain_form::{ChainForm, ReservationMode, TaskMode, minutes};
 use super::{conversions, policies::PoliciesPage};
 use crate::{format::Msg, link::LoadDataError};
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

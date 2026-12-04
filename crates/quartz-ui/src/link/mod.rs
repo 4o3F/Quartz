@@ -30,11 +30,11 @@ pub use details::{
 };
 pub use progress::QueryProgress;
 use quartz_pipe::CallCoreError;
-use quartz_protocol::{
-    ControlOp, CoreVersion, InstanceId, query::DayChanged, state::StateSnapshot,
-};
+use quartz_protocol::ControlOp;
+use quartz_protocol::{JsonValue, Op, client_request::CoreRequest};
 #[cfg(windows)]
-use quartz_protocol::{JsonValue, Op, client_request::CoreRequest, topic::Topic};
+use quartz_schema::topic::Topic;
+use quartz_schema::{CoreVersion, InstanceId, query::DayChanged, state::StateSnapshot};
 #[cfg(windows)]
 use snafu::ResultExt;
 use snafu::Snafu;
@@ -73,9 +73,9 @@ pub enum LinkEvent {
         generation: DetailGeneration,
         result: Result<DetailData, LoadDataError>,
     },
-    Selfreg(quartz_protocol::selfreg::SelfregSnapshot),
+    Selfreg(quartz_schema::selfreg::SelfregSnapshot),
     SelfregConflict,
-    OpenReview(quartz_protocol::selfreg::SelfregOpenReview),
+    OpenReview(quartz_schema::selfreg::SelfregOpenReview),
     State(StateSnapshot),
     Day(DayChanged),
     Control(ControlOp),
@@ -272,27 +272,24 @@ pub struct LinkBridge {
 impl LinkBridge {
     /// Starts one connection attempt on a dedicated thread.
     pub fn start() -> Result<Self, StartLinkError> {
-        Self::spawn(
-            InitialConnection::Connect,
-            quartz_protocol::UiState::Starting,
-        )
+        Self::spawn(InitialConnection::Connect, quartz_schema::UiState::Starting)
     }
     /// Creates an idle bridge for a recoverable startup failure's actions.
     pub(crate) fn for_failure() -> Result<Self, StartLinkError> {
         Self::spawn(
             InitialConnection::AwaitAction,
-            quartz_protocol::UiState::Starting,
+            quartz_schema::UiState::Starting,
         )
     }
     pub(crate) fn prewarm() -> Result<Self, StartLinkError> {
         Self::spawn(
             InitialConnection::Connect,
-            quartz_protocol::UiState::Prewarming,
+            quartz_schema::UiState::Prewarming,
         )
     }
     fn spawn(
         initial: InitialConnection,
-        state: quartz_protocol::UiState,
+        state: quartz_schema::UiState,
     ) -> Result<Self, StartLinkError> {
         let (commands, receive) = mpsc::channel(BRIDGE_CAPACITY);
         let (send, events) = mpsc::channel(BRIDGE_CAPACITY);

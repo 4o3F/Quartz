@@ -78,7 +78,7 @@ impl Fixture {
             reset_notices: Vec::new(),
             toast_observations: Default::default(),
             review: None,
-            settings: quartz_protocol::settings::SelfregSettings {
+            settings: quartz_schema::settings::SelfregSettings {
                 enabled: SelfregEnabled::Enabled,
                 ..Default::default()
             },

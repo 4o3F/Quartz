@@ -3,7 +3,7 @@
 use super::super::SelfregPublication;
 use crate::tray_tooltip::SelfregIndicator;
 use quartz_domain::selfreg::ctdp;
-use quartz_protocol::settings::SelfregEnabled;
+use quartz_schema::settings::SelfregEnabled;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayIconState {
@@ -18,7 +18,7 @@ pub struct TrayState {
     pub badge: crate::tray_tooltip::SelfregBadge,
     pub icon: TrayIconState,
     pub tooltip: TrayTooltip,
-    pub timed: quartz_protocol::timed::TimedPolicies,
+    pub timed: quartz_schema::timed::TimedPolicies,
 }
 impl Default for TrayState {
     fn default() -> Self {
@@ -26,15 +26,15 @@ impl Default for TrayState {
             badge: Default::default(),
             icon: TrayIconState::Normal,
             tooltip: TrayTooltip::Ready,
-            timed: quartz_protocol::timed::TimedPolicies::default(),
+            timed: quartz_schema::timed::TimedPolicies::default(),
         }
     }
 }
 impl TrayState {
     pub fn with_timed(
         mut self,
-        timed: quartz_protocol::timed::TimedPolicies,
-        locale: Option<quartz_protocol::state::LocaleSettings>,
+        timed: quartz_schema::timed::TimedPolicies,
+        locale: Option<quartz_schema::state::LocaleSettings>,
     ) -> Self {
         self.timed = timed;
         if self.icon != TrayIconState::Warning {
@@ -52,10 +52,10 @@ impl TrayState {
     }
 
     pub fn from_status(
-        reason: Option<quartz_protocol::status::StopReason>,
+        reason: Option<quartz_schema::status::StopReason>,
         normal: TrayTooltip,
     ) -> Self {
-        use quartz_protocol::status::StopReason;
+        use quartz_schema::status::StopReason;
         let tooltip = match reason {
             Some(StopReason::PersistenceFailed) => TrayTooltip::PersistenceFailed,
             Some(StopReason::SessionUnavailable) => TrayTooltip::SessionUnavailable,
@@ -86,7 +86,7 @@ impl TrayState {
                         TrayIconState::Normal
                     },
                     tooltip: normal,
-                    timed: quartz_protocol::timed::TimedPolicies::default(),
+                    timed: quartz_schema::timed::TimedPolicies::default(),
                 };
             }
         };
@@ -94,7 +94,7 @@ impl TrayState {
             badge: Default::default(),
             icon: TrayIconState::Warning,
             tooltip,
-            timed: quartz_protocol::timed::TimedPolicies::default(),
+            timed: quartz_schema::timed::TimedPolicies::default(),
         }
     }
 }
@@ -167,7 +167,7 @@ mod tests {
     use super::*;
     #[test]
     fn published_stop_reasons_preserve_tray_appearance() {
-        use quartz_protocol::status::StopReason;
+        use quartz_schema::status::StopReason;
         for reason in [
             None,
             Some(StopReason::Starting),
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn timed_tray_mapping_prioritizes_warning_then_grey_then_privacy() {
-        use quartz_protocol::{
+        use quartz_schema::{
             state::{HourCycle, LocaleSettings, Weekday},
             status::StopReason,
             timed::{PrivacyMode, TimedPolicies, TimedPrivacyMode},

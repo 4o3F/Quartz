@@ -5,7 +5,7 @@ use quartz_domain::{
     calendar::DayStartOffset,
     capture::{SchedulerKind, UtcInstant},
 };
-use quartz_protocol::settings::{
+use quartz_schema::settings::{
     FirstDayOfWeekSetting, HourCycleSetting, PrewarmEnabled, PrewarmOnBattery, PrewarmSettings,
     ResidentEnabled, ResidentSettings, TitleRetention, UiLanguageSetting, UiSettings,
 };
@@ -15,8 +15,8 @@ use serde::{Serialize, de::DeserializeOwned};
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SettingsPatch {
     pub title_retention: Option<TitleRetention>,
-    pub resident: Option<quartz_protocol::settings::ResidentUpdate>,
-    pub prewarm: Option<quartz_protocol::settings::PrewarmUpdate>,
+    pub resident: Option<quartz_schema::settings::ResidentUpdate>,
+    pub prewarm: Option<quartz_schema::settings::PrewarmUpdate>,
     pub language: Option<UiLanguageSetting>,
     pub hour_cycle: Option<HourCycleSetting>,
     pub first_day_of_week: Option<FirstDayOfWeekSetting>,
@@ -25,9 +25,9 @@ pub struct SettingsPatch {
 /// Stored self-control preferences; runtime registration status is computed by core.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SelfregSettingsPatch {
-    pub enabled: Option<quartz_protocol::settings::SelfregEnabled>,
-    pub hotkey_chain: Option<Option<quartz_protocol::selfreg::ProtocolObjectId>>,
-    pub hotkeys: Option<quartz_protocol::settings::HotkeyBindingsUpdate>,
+    pub enabled: Option<quartz_schema::settings::SelfregEnabled>,
+    pub hotkey_chain: Option<Option<quartz_schema::selfreg::ProtocolObjectId>>,
+    pub hotkeys: Option<quartz_schema::settings::HotkeyBindingsUpdate>,
 }
 /// Every supported settings row, including the obsolete recovery marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,13 +147,11 @@ impl Settings<'_> {
         Ok(self.get(SettingKey::SelfregEnabled)?.unwrap_or(true))
     }
 
-    fn selfreg(
-        &mut self,
-    ) -> Result<quartz_protocol::settings::SelfregSettings, AccessSettingError> {
-        Ok(quartz_protocol::settings::SelfregSettings {
+    fn selfreg(&mut self) -> Result<quartz_schema::settings::SelfregSettings, AccessSettingError> {
+        Ok(quartz_schema::settings::SelfregSettings {
             enabled: self.selfreg_enabled()?.into(),
             hotkey_chain: self
-                .get::<Option<quartz_protocol::selfreg::ProtocolObjectId>>(
+                .get::<Option<quartz_schema::selfreg::ProtocolObjectId>>(
                     SettingKey::SelfregHotkeyChain,
                 )?
                 .flatten(),
@@ -400,13 +398,13 @@ impl ReadOnlyStore {
     /// Returns an error if a stored setting cannot be read or decoded.
     pub fn settings_response(
         &mut self,
-        system: quartz_protocol::settings::EffectiveUiSettings,
-        autostart: quartz_protocol::settings::AutostartEnabled,
-    ) -> Result<quartz_protocol::settings::SettingsResponse, AccessSettingError> {
+        system: quartz_schema::settings::EffectiveUiSettings,
+        autostart: quartz_schema::settings::AutostartEnabled,
+    ) -> Result<quartz_schema::settings::SettingsResponse, AccessSettingError> {
         let mut settings = Settings::new(&mut self.connection);
         let ui = settings.ui()?;
         let title_retention = settings.title_retention()?;
-        Ok(quartz_protocol::settings::SettingsResponse {
+        Ok(quartz_schema::settings::SettingsResponse {
             selfreg: Some(settings.selfreg()?),
             ui,
             effective: ui.resolve(system),
@@ -442,7 +440,7 @@ impl Store {
     }
     pub fn selfreg_settings(
         &mut self,
-    ) -> Result<quartz_protocol::settings::SelfregSettings, AccessSettingError> {
+    ) -> Result<quartz_schema::settings::SelfregSettings, AccessSettingError> {
         Settings::new(&mut self.writer).selfreg()
     }
     pub fn update_settings(
@@ -635,7 +633,7 @@ mod tests {
     #[test]
     fn settings_response_reads_committed_values_from_read_only_connection() {
         use diesel::connection::SimpleConnection;
-        use quartz_protocol::{
+        use quartz_schema::{
             settings::{AutostartEnabled, EffectiveUiSettings},
             state::UiLanguage,
         };
@@ -768,7 +766,7 @@ mod tests {
     }
     #[test]
     fn prewarm_settings_persist_defaults_partial_updates_and_metadata_versions() {
-        use quartz_protocol::settings::PrewarmUpdate;
+        use quartz_schema::settings::PrewarmUpdate;
         let directory = tempfile::tempdir().expect("isolated prewarm settings");
         let data = DataDirectory::new(directory.path());
         let mut store = Store::open(&data).expect("store");
@@ -849,7 +847,7 @@ mod tests {
             .put_metadata_version(i64::MAX)
             .expect("exhaust metadata version");
         let result = store.update_ui_settings(SettingsPatch {
-            prewarm: Some(quartz_protocol::settings::PrewarmUpdate {
+            prewarm: Some(quartz_schema::settings::PrewarmUpdate {
                 enabled: Some(PrewarmEnabled::Disabled),
                 ..Default::default()
             }),
@@ -874,7 +872,7 @@ mod tests {
             .metadata_version()
             .expect("version");
         let request = SettingsPatch {
-            resident: Some(quartz_protocol::settings::ResidentUpdate {
+            resident: Some(quartz_schema::settings::ResidentUpdate {
                 enabled: Some(ResidentEnabled::Disabled),
             }),
             ..Default::default()
@@ -966,15 +964,15 @@ mod tests {
         let id = "10000000-0000-0000-0000-000000000001";
         assert_eq!(
             store.selfreg_settings().expect("defaults"),
-            quartz_protocol::settings::SelfregSettings::default()
+            quartz_schema::settings::SelfregSettings::default()
         );
         let request = SettingsPatch {
             selfreg: Some(SelfregSettingsPatch {
-                enabled: Some(quartz_protocol::settings::SelfregEnabled::Enabled),
+                enabled: Some(quartz_schema::settings::SelfregEnabled::Enabled),
                 hotkey_chain: Some(Some(id.parse().expect("chain ID"))),
-                hotkeys: Some(quartz_protocol::settings::HotkeyBindingsUpdate {
+                hotkeys: Some(quartz_schema::settings::HotkeyBindingsUpdate {
                     reserve: Some(None),
-                    start: Some(Some(quartz_protocol::settings::HotkeyBinding {
+                    start: Some(Some(quartz_schema::settings::HotkeyBinding {
                         modifiers: 3,
                         key: 112,
                     })),
@@ -993,13 +991,13 @@ mod tests {
         assert_eq!(settings.hotkeys.start.expect("start").key, 112);
         assert_eq!(
             settings.enabled,
-            quartz_protocol::settings::SelfregEnabled::Enabled
+            quartz_schema::settings::SelfregEnabled::Enabled
         );
         store
             .update_settings(SettingsPatch {
                 selfreg: Some(SelfregSettingsPatch {
                     hotkey_chain: Some(None),
-                    hotkeys: Some(quartz_protocol::settings::HotkeyBindingsUpdate {
+                    hotkeys: Some(quartz_schema::settings::HotkeyBindingsUpdate {
                         start: Some(None),
                         ..Default::default()
                     }),

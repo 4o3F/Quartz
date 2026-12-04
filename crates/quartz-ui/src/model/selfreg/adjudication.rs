@@ -5,7 +5,7 @@ use super::{
     chains::{self, PageConnection, SelfRegPage},
 };
 use crate::{format::Msg, link::LoadDataError};
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 #[derive(Debug, Default)]
 pub(crate) struct Evidence {

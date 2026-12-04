@@ -9,8 +9,8 @@ use quartz_domain::selfreg::{
     ctdp,
     signal::{Evidence, ObjectId, RequestId, Signal, SignalKind, SignalSource},
 };
-use quartz_protocol as wire;
-use quartz_protocol::selfreg::ChainId;
+use quartz_schema as wire;
+use quartz_schema::selfreg::ChainId;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -52,12 +52,12 @@ fn precedent_bytes(text: &str) -> Result<usize, Error> {
 
 fn reject() -> Error {
     Error::Focus {
-        kind: wire::ErrorKind::BadRequest,
+        kind: quartz_protocol::ErrorKind::BadRequest,
     }
 }
 fn stale() -> Error {
     Error::Focus {
-        kind: wire::ErrorKind::SelfregPreviewStale,
+        kind: quartz_protocol::ErrorKind::SelfregPreviewStale,
     }
 }
 fn hierarchy(value: wire::selfreg::FocusHierarchy) -> Result<ctdp::Hierarchy, Error> {
@@ -716,7 +716,7 @@ fn binding(
 pub fn response(
     request: &WriteRequest,
     receipt: &super::Receipt,
-) -> Result<calls::focus::Response, wire::ProtocolError> {
+) -> Result<calls::focus::Response, quartz_protocol::ProtocolError> {
     let wire = calls::receipt(receipt)?;
     if let WriteRequest::Report(r) = request {
         let (wire::selfreg::FocusActivityRef::Task {
@@ -733,7 +733,7 @@ pub fn response(
                     event_id: *wire
                         .event_ids
                         .first()
-                        .ok_or_else(|| calls::error(wire::ErrorKind::Internal))?,
+                        .ok_or_else(|| calls::error(quartz_protocol::ErrorKind::Internal))?,
                 },
                 receipt: wire,
             },
@@ -862,7 +862,7 @@ mod tests {
             assert!(matches!(
                 hierarchy(value.clone()),
                 Err(Error::Focus {
-                    kind: wire::ErrorKind::BadRequest
+                    kind: quartz_protocol::ErrorKind::BadRequest
                 })
             ));
         }
@@ -871,7 +871,7 @@ mod tests {
         assert!(matches!(
             hierarchy(value),
             Err(Error::Focus {
-                kind: wire::ErrorKind::BadRequest
+                kind: quartz_protocol::ErrorKind::BadRequest
             })
         ));
     }

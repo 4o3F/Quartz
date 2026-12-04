@@ -7,7 +7,7 @@ use std::fmt;
 use std::time::Duration;
 
 use jiff::ToSpan as _;
-use quartz_protocol::{self as wire, topic::LocalDate};
+use quartz_schema::{self as wire, topic::LocalDate};
 use snafu::Snafu;
 
 use crate::{
@@ -524,7 +524,7 @@ impl UnclassifiedQueue {
     pub(crate) fn apply_progress(
         &mut self,
         generation: UnclassifiedGeneration,
-        mut progress: wire::Progress,
+        mut progress: quartz_protocol::Progress,
     ) -> ProgressUpdate {
         if !self.generation.accepts(generation) || !matches!(self.state, LoadState::Loading) {
             return ProgressUpdate::Ignored;
@@ -636,7 +636,7 @@ impl UnclassifiedQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::query::{
+    use quartz_schema::query::{
         ApplicationId, DocumentRef, QueryUnclassifiedResponse, QueryVersions, UnclassifiedGroupBy,
         UnclassifiedItem, WorkEntity,
     };
@@ -1006,8 +1006,8 @@ mod tests {
         assert_eq!(
             queue.apply_progress(
                 gen_first,
-                wire::Progress {
-                    id: wire::RequestId(0),
+                quartz_protocol::Progress {
+                    id: quartz_protocol::RequestId(0),
                     done: 3,
                     total: 7,
                     unclassified: None
@@ -1031,8 +1031,8 @@ mod tests {
         assert_eq!(
             queue.apply_progress(
                 gen_first,
-                wire::Progress {
-                    id: wire::RequestId(0),
+                quartz_protocol::Progress {
+                    id: quartz_protocol::RequestId(0),
                     done: 5,
                     total: 7,
                     unclassified: None
@@ -1046,8 +1046,8 @@ mod tests {
         assert_eq!(
             queue.apply_progress(
                 gen_second,
-                wire::Progress {
-                    id: wire::RequestId(0),
+                quartz_protocol::Progress {
+                    id: quartz_protocol::RequestId(0),
                     done: 2,
                     total: 7,
                     unclassified: None
@@ -1090,8 +1090,8 @@ mod tests {
             assert_eq!(
                 queue.apply_progress(
                     generation,
-                    wire::Progress {
-                        id: wire::RequestId(1),
+                    quartz_protocol::Progress {
+                        id: quartz_protocol::RequestId(1),
                         done,
                         total: 7,
                         unclassified: Some(Box::new(response(duration))),
@@ -1119,8 +1119,8 @@ mod tests {
         assert_eq!(
             queue.apply_progress(
                 generation,
-                wire::Progress {
-                    id: wire::RequestId(1),
+                quartz_protocol::Progress {
+                    id: quartz_protocol::RequestId(1),
                     done: 6,
                     total: 7,
                     unclassified: Some(Box::new(response(600))),
@@ -1133,8 +1133,8 @@ mod tests {
         assert_eq!(
             queue.apply_progress(
                 generation,
-                wire::Progress {
-                    id: wire::RequestId(1),
+                quartz_protocol::Progress {
+                    id: quartz_protocol::RequestId(1),
                     done: 6,
                     total: 7,
                     unclassified: Some(Box::new(response(600))),

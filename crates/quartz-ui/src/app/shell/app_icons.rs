@@ -4,7 +4,7 @@ use gpui_kit::{
     AnyElement, Context, Div, Hsla, Image, ImageFormat, IntoElement as _, ParentElement as _,
     RenderImage, Styled as _, WeakEntity, assets::IconName, canvas, div, img,
 };
-use quartz_protocol::{app_icon::AppIconRequest, query::ApplicationId};
+use quartz_schema::{app_icon::AppIconRequest, query::ApplicationId};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,

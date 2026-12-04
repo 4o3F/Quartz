@@ -5,7 +5,7 @@ use quartz_domain::{
     categories::CategoryId,
     facts::{Availability, ClockSegment, FactId, FactSpan, Foreground, QueryRange},
 };
-use quartz_protocol::annotations::{AnnotationId, AnnotationKind};
+use quartz_schema::annotations::{AnnotationId, AnnotationKind};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct WebInterval {

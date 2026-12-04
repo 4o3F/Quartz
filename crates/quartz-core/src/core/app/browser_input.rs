@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use quartz_domain::capture::Timestamp;
-use quartz_protocol::{
-    ProtocolError, Uuid,
+use quartz_protocol::ProtocolError;
+use quartz_schema::{
+    Uuid,
     browser::{BrowserKind, BrowserStateRequest},
 };
 

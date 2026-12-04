@@ -1,4 +1,4 @@
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::num::NonZeroU32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

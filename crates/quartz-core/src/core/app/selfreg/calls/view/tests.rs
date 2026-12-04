@@ -115,7 +115,7 @@ fn reference_and_freeze_conversions_match_json_and_reject_zero_versions() {
         rule_reference(&invalid.full_name, invalid.version)
             .expect_err("zero version")
             .kind,
-        wire::ErrorKind::Internal
+        quartz_protocol::ErrorKind::Internal
     );
     let definition = rsip::PolicyDefinition {
         version: 1,
@@ -136,7 +136,7 @@ fn reference_and_freeze_conversions_match_json_and_reject_zero_versions() {
         policy_definition(&definition)
             .expect_err("zero version")
             .kind,
-        wire::ErrorKind::Internal
+        quartz_protocol::ErrorKind::Internal
     );
     let range = rsip::FrozenRange {
         generation: 3,

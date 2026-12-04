@@ -25,7 +25,7 @@ pub struct SelfregPublication {
         quartz_data::store::selfreg::notice::Observation,
     >,
     pub review: Option<selfreg::toast::Activation>,
-    pub settings: quartz_protocol::settings::SelfregSettings,
+    pub settings: quartz_schema::settings::SelfregSettings,
     pub version: i64,
     pub snapshot: Option<Arc<selfreg::Snapshot>>,
     pub pending_count: usize,
@@ -52,8 +52,8 @@ impl SelfregPublication {
             reset_notices: Vec::new(),
             toast_observations: Default::default(),
             review: None,
-            settings: quartz_protocol::settings::SelfregSettings {
-                enabled: quartz_protocol::settings::SelfregEnabled::Enabled,
+            settings: quartz_schema::settings::SelfregSettings {
+                enabled: quartz_schema::settings::SelfregEnabled::Enabled,
                 ..Default::default()
             },
             version: snapshot.last_event_id,
@@ -67,8 +67,8 @@ impl SelfregPublication {
             reset_notices: Vec::new(),
             toast_observations: Default::default(),
             review: None,
-            settings: quartz_protocol::settings::SelfregSettings {
-                enabled: quartz_protocol::settings::SelfregEnabled::Disabled,
+            settings: quartz_schema::settings::SelfregSettings {
+                enabled: quartz_schema::settings::SelfregEnabled::Disabled,
                 ..Default::default()
             },
             version,
@@ -225,7 +225,7 @@ impl SelfregAdmissionError {
     }
 }
 pub(in crate::core::app) type HotkeyStatus =
-    Arc<std::sync::Mutex<Vec<quartz_protocol::settings::HotkeyRegistration>>>;
+    Arc<std::sync::Mutex<Vec<quartz_schema::settings::HotkeyRegistration>>>;
 
 #[derive(Clone)]
 pub struct SelfregPort {
@@ -241,7 +241,7 @@ impl std::fmt::Debug for SelfregPort {
     }
 }
 impl SelfregPort {
-    pub fn record_hotkeys(&self, status: Vec<quartz_protocol::settings::HotkeyRegistration>) {
+    pub fn record_hotkeys(&self, status: Vec<quartz_schema::settings::HotkeyRegistration>) {
         let mut previous = self
             .hotkey_status
             .lock()

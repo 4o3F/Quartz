@@ -4,7 +4,7 @@ use crate::{
     store::{annotations::ExecuteAnnotationWritesError, query::test_support::QueryFixture},
 };
 use quartz_domain::capture::UtcInstant;
-use quartz_protocol::{
+use quartz_schema::{
     BuiltinCategory,
     annotations::{
         ANNOTATION_MAX_LABEL_SCALARS, ANNOTATION_MAX_NOTE_SCALARS, Annotation, AnnotationCategory,
@@ -346,7 +346,7 @@ fn annotation_range_requires_valid_endpoints_and_at_most_366_utc_days() {
 fn label_preset_is_returned_as_metadata_with_full_note_text() {
     let mut fixture = EditingFixture::new();
     let mut rest = fixture.entity(1, AnnotationKind::Note, QueryRange { start: 0, end: 100 });
-    rest.values.label_preset = Some(quartz_protocol::annotations::AnnotationLabelPreset::Rest);
+    rest.values.label_preset = Some(quartz_schema::annotations::AnnotationLabelPreset::Rest);
     rest.values.note = Some("🦀".repeat(ANNOTATION_MAX_NOTE_SCALARS));
     let created = fixture.write(vec![rest], 10);
     let response = fixture.read(fixture.request(QueryRange { start: 0, end: 100 }));

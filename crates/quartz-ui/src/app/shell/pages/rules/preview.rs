@@ -288,8 +288,8 @@ impl RulesScreen {
         };
         let _ = self.state.unclassified.apply_progress(
             generation,
-            wire::Progress {
-                id: wire::RequestId(0),
+            quartz_protocol::Progress {
+                id: quartz_protocol::RequestId(0),
                 done: PREVIEW_PROGRESS_DONE,
                 total: PREVIEW_PROGRESS_TOTAL,
                 unclassified: Some(Box::new(fixture_unclassified_response())),

@@ -14,7 +14,8 @@ use quartz_domain::{
         },
     },
 };
-use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema as wire;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(tag = "op", content = "body")]
@@ -765,7 +766,7 @@ mod tests {
             &mut reader,
             request,
             draft,
-            || Ok(quartz_protocol::state::Weekday::Monday),
+            || Ok(quartz_schema::state::Weekday::Monday),
         )
         .expect("draft day")
         .run_measured()
@@ -781,7 +782,7 @@ mod tests {
         assert_eq!(before.hours, after.hours);
         assert_eq!(before.applications, after.applications);
         // Document references bind the rule versions, so only the visible ranking must match.
-        let visible = |documents: &[quartz_protocol::query::DocumentRank]| {
+        let visible = |documents: &[quartz_schema::query::DocumentRank]| {
             documents
                 .iter()
                 .map(|rank| (rank.app, rank.document.clone(), rank.active_ms))

@@ -1,6 +1,5 @@
 use super::*;
-use quartz_protocol as wire;
-use quartz_protocol::{
+use quartz_schema::{
     status::{UiFirstFrameRequest, UiHiddenRequest},
     topic::Topic,
 };
@@ -28,7 +27,7 @@ fn ready(role: ReadyRole) -> ConnectionSession {
 #[test]
 fn settings_typed_fields_preserve_authorization_before_validation() {
     let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("settings-admission".into()));
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("settings-admission".into()));
     let status = publisher.subscribe();
     for selfreg in [
         serde_json::json!({}),
@@ -82,7 +81,7 @@ fn settings_typed_fields_preserve_authorization_before_validation() {
 #[test]
 fn positional_settings_body_enforces_selfreg_authorization() {
     let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("positional-settings".into()));
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("positional-settings".into()));
     let status = publisher.subscribe();
     for selfreg in [
         serde_json::json!({}),
@@ -129,7 +128,7 @@ fn positional_settings_body_enforces_selfreg_authorization() {
 #[test]
 fn ui_open_typed_toast_preserves_body_contract_and_role_authorization() {
     let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("toast-admission".into()));
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("toast-admission".into()));
     let status = publisher.subscribe();
     let toast = "action=open_adjudicate&v=1&vid=10000000-0000-0000-0000-000000000001&cid=20000000-0000-0000-0000-000000000001&gen=2&ver=7";
     for role in [
@@ -229,13 +228,10 @@ fn typed_decoding_preserves_query_validation_and_empty_read_bodies() {
     else {
         panic!("page request")
     };
-    assert_eq!(
-        page.after,
-        Some(quartz_protocol::selfreg::SelfregEventId(4))
-    );
+    assert_eq!(page.after, Some(quartz_schema::selfreg::SelfregEventId(4)));
     assert_eq!(
         page.policy_after,
-        Some(quartz_protocol::selfreg::SelfregEventId(9))
+        Some(quartz_schema::selfreg::SelfregEventId(9))
     );
     for pointer in ["", "/logical_day"] {
         let mut invalid = body.clone();
@@ -257,7 +253,7 @@ fn typed_decoding_preserves_query_validation_and_empty_read_bodies() {
 #[test]
 fn dispatch_read_only_requests_use_query_actions() {
     let status =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("read-dispatch".into()));
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("read-dispatch".into()));
     let status = status.subscribe();
     for (op, body) in [
         (Op::SettingsGet, serde_json::json!({})),
@@ -289,7 +285,7 @@ fn dispatch_read_only_requests_use_query_actions() {
 }
 #[test]
 fn typed_success_responses_preserve_wire_bytes() {
-    use quartz_protocol::{
+    use quartz_schema::{
         status::{AcceptedBody, UiOpenRequest},
         topic::{SubscribeResponse, Unsubscribe},
     };
@@ -327,7 +323,7 @@ fn typed_success_responses_preserve_wire_bytes() {
 #[test]
 fn unknown_operation_precedes_authorization_for_every_ready_role() {
     let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("unknown-op".into()));
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("unknown-op".into()));
     let receiver = publisher.subscribe();
     for role in [
         ReadyRole::Ui {
@@ -357,7 +353,7 @@ fn unknown_operation_precedes_authorization_for_every_ready_role() {
 #[test]
 fn subscription_permissions_apply_to_every_topic_and_operation() {
     let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("topic-roles".into()));
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("topic-roles".into()));
     let receiver = publisher.subscribe();
     for role in [
         ReadyRole::Ui {
@@ -397,7 +393,7 @@ fn subscription_permissions_apply_to_every_topic_and_operation() {
 
 #[test]
 fn role_authorization_and_dispatch_routing() {
-    let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("roles".into()));
+    let status = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("roles".into()));
     let status = status.subscribe();
     let snapshot = &status.borrow().status;
     let ui_only = [
@@ -537,7 +533,7 @@ fn role_authorization_and_dispatch_routing() {
 #[test]
 fn duplicate_hello_rejects_request_and_preserves_negotiated_role() {
     let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("duplicate-hello".into()));
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("duplicate-hello".into()));
     let receiver = publisher.subscribe();
     let mut session = ConnectionSession {
         state: State::Ready(ReadyRole::Cli),
@@ -558,7 +554,7 @@ fn duplicate_hello_rejects_request_and_preserves_negotiated_role() {
 }
 #[test]
 fn pure_session_requires_hello_and_authorizes_without_io() {
-    let publisher = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("session".into()));
+    let publisher = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("session".into()));
     let receiver = publisher.subscribe();
     let status = receiver.borrow();
     let mut pending = ConnectionSession::new(AllowedRoles::Quartz);
@@ -624,8 +620,7 @@ fn pure_session_requires_hello_and_authorizes_without_io() {
 }
 #[test]
 fn host_executable_authenticates_only_browser_role() {
-    let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("host-test".into()));
+    let publisher = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("host-test".into()));
     let receiver = publisher.subscribe();
     let status = &receiver.borrow().status;
     let mut cli_session = ConnectionSession::new(AllowedRoles::Host);
@@ -699,7 +694,7 @@ fn host_executable_authenticates_only_browser_role() {
 
 #[test]
 fn hotkey_settings_updates_are_ui_only() {
-    let publisher = super::super::StatusPublisher::new(quartz_protocol::InstanceId(
+    let publisher = super::super::StatusPublisher::new(quartz_schema::InstanceId(
         "hotkey-settings-role".into(),
     ));
     let request = || {
@@ -741,8 +736,7 @@ fn executable_roles_cannot_be_promoted() {
 }
 #[test]
 fn subscribe_validation_is_atomic_and_role_checked_without_io() {
-    let publisher =
-        crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("subscribe".into()));
+    let publisher = crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("subscribe".into()));
     let receiver = publisher.subscribe();
     let status = &receiver.borrow().status;
     let mut session = ConnectionSession::new(AllowedRoles::Quartz);
@@ -811,9 +805,9 @@ fn selfreg_report_rejects_fact_id_overflow_as_bad_request() {
                 *body
                     .pointer_mut(&format!("/evidence/{field}"))
                     .expect("evidence field") = invalid;
-                let error = crate::ipc::test_support::focus(wire::Op::FocusReport, body)
+                let error = crate::ipc::test_support::focus(quartz_protocol::Op::FocusReport, body)
                     .expect_err("invalid evidence ID");
-                assert_eq!(error.kind, wire::ErrorKind::BadRequest);
+                assert_eq!(error.kind, quartz_protocol::ErrorKind::BadRequest);
             }
         }
     }

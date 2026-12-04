@@ -5,7 +5,7 @@ mod state;
 pub(crate) use super::policy_form::{Evaluation, PolicyForm};
 use super::{chains::SelfRegPage, conversions};
 use crate::{format::Msg, link::LoadDataError};
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug)]

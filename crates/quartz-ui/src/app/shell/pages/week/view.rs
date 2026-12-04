@@ -10,7 +10,7 @@ use gpui_kit::{
     ParentElement as _, PathBuilder, Pixels, Point, StatefulInteractiveElement as _, Styled as _,
     Window, assets::IconName, canvas, component::ActiveTheme as _, div, point, px,
 };
-use quartz_protocol::topic::LocalDate;
+use quartz_schema::topic::LocalDate;
 
 use crate::{
     app::{

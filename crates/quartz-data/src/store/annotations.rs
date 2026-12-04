@@ -19,7 +19,7 @@ use quartz_domain::{
     facts::QueryRange,
     time::MAX_QUERY_RANGE_MS,
 };
-use quartz_protocol::annotations::{
+use quartz_schema::annotations::{
     Annotation, AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset,
     AnnotationValues, AnnotationsCreateRequest, AnnotationsDeleteRequest, AnnotationsResponse,
     AnnotationsUpdateRequest,
@@ -98,7 +98,7 @@ pub enum ExecuteAnnotationWritesError {
     Version { source: BumpVersionError },
     #[snafu(display("invalid persisted annotation identity"))]
     Identity {
-        source: quartz_protocol::ParseUuidError,
+        source: quartz_schema::ParseUuidError,
     },
 }
 impl From<diesel::result::Error> for ExecuteAnnotationWritesError {
@@ -249,9 +249,9 @@ impl WriteTx<'_> {
             return Err(ExecuteAnnotationWritesError::InvalidFields);
         }
         if values.label.as_ref().is_some_and(|text| {
-            text.chars().count() > quartz_protocol::annotations::ANNOTATION_MAX_LABEL_SCALARS
+            text.chars().count() > quartz_schema::annotations::ANNOTATION_MAX_LABEL_SCALARS
         }) || values.note.as_ref().is_some_and(|text| {
-            text.chars().count() > quartz_protocol::annotations::ANNOTATION_MAX_NOTE_SCALARS
+            text.chars().count() > quartz_schema::annotations::ANNOTATION_MAX_NOTE_SCALARS
         }) {
             return Err(ExecuteAnnotationWritesError::InvalidFields);
         }
@@ -308,11 +308,11 @@ impl WriteTx<'_> {
             }
             AnnotationCategory::Builtin { key } => {
                 query.filter(categories::builtin_key.eq(match key {
-                    quartz_protocol::BuiltinCategory::Development => "development",
-                    quartz_protocol::BuiltinCategory::Learning => "learning",
-                    quartz_protocol::BuiltinCategory::Communication => "communication",
-                    quartz_protocol::BuiltinCategory::Entertainment => "entertainment",
-                    quartz_protocol::BuiltinCategory::System => "system",
+                    quartz_schema::BuiltinCategory::Development => "development",
+                    quartz_schema::BuiltinCategory::Learning => "learning",
+                    quartz_schema::BuiltinCategory::Communication => "communication",
+                    quartz_schema::BuiltinCategory::Entertainment => "entertainment",
+                    quartz_schema::BuiltinCategory::System => "system",
                 }))
             }
         };

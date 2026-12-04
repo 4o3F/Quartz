@@ -6,11 +6,13 @@ use super::{
 };
 
 use quartz_protocol::{
-    BROWSER_MAX_FRAME_LEN, Envelope, ErrorKind, Hello, HelloResponse, HelloRole, MAX_FRAME_LEN, Op,
-    PROTOCOL_VERSION, ProtoRange, ProtocolError, RequestId, Response, ResponseOutcome, Role,
-    UiState,
-    browser::{BrowserHello, BrowserStateRequest},
+    BROWSER_MAX_FRAME_LEN, Envelope, ErrorKind, Hello, HelloRole, MAX_FRAME_LEN, Op,
+    PROTOCOL_VERSION, ProtocolError, RequestId, Response, ResponseOutcome, Role,
     client_request::CoreRequest,
+};
+use quartz_schema::{
+    HelloResponse, ProtoRange, UiState,
+    browser::{BrowserHello, BrowserStateRequest},
     status::CoreStatusResponse,
     topic::Subscribe,
 };
@@ -82,7 +84,7 @@ pub struct ConnectionSession {
 pub enum Action {
     Icon {
         id: RequestId,
-        request: quartz_protocol::app_icon::AppIconRequest,
+        request: quartz_schema::app_icon::AppIconRequest,
     },
     Reply(Response),
     Hidden {
@@ -105,7 +107,7 @@ pub enum Action {
     },
     Unsubscribe {
         id: RequestId,
-        subscription: quartz_protocol::topic::Unsubscribe,
+        subscription: quartz_schema::topic::Unsubscribe,
     },
     Selfreg {
         id: RequestId,

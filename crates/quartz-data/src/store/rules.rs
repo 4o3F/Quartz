@@ -19,7 +19,7 @@ use quartz_domain::rules::{
     self, Content, ContentHash, Enablement, InstalledSet, ReferenceCatalog, RuleKind, RuleOrigin,
     RuleSet, RuleSetKey, SetHeader, SourceLocation,
 };
-use quartz_protocol::selfreg::ChainId;
+use quartz_schema::selfreg::ChainId;
 use serde::Serialize;
 use snafu::{ResultExt, Snafu};
 use std::collections::BTreeMap;

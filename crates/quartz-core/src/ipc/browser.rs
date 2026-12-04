@@ -1,6 +1,6 @@
 pub use crate::core::app::browser_input::{BrowserCapturePort, BrowserStreamKey};
 
-use quartz_protocol::status::{BrowserStream, BrowserStreamId};
+use quartz_schema::status::{BrowserStream, BrowserStreamId};
 
 impl BrowserStreamKey {
     /// Projects this stream key to its wire representation for `core.status` and `state`.

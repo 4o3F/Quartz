@@ -5,7 +5,7 @@ use diesel::{
     sql_types::BigInt,
 };
 use quartz_domain::rules::registry::{RegistryCommand, RuleRegistry};
-use quartz_protocol::selfreg::ChainId;
+use quartz_schema::selfreg::ChainId;
 use std::sync::Arc;
 
 fn now() -> UtcInstant {

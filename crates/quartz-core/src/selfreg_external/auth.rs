@@ -6,7 +6,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use quartz_domain::capture::MonoInstant;
 #[cfg(any(test, feature = "test-support"))]
 use quartz_domain::selfreg::signal::UtcMillis;
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -173,27 +173,27 @@ fn scope(payload: &wire::selfreg::ExternalSignal) -> Option<&wire::selfreg::Prot
         wire::selfreg::ExternalSignal::Heartbeat { .. } => None,
     }
 }
-fn matches_op(payload: &wire::selfreg::ExternalSignal, op: wire::Op) -> bool {
+fn matches_op(payload: &wire::selfreg::ExternalSignal, op: quartz_protocol::Op) -> bool {
     matches!(
         (payload, op),
         (
             wire::selfreg::ExternalSignal::Start { .. },
-            wire::Op::SignalStart
+            quartz_protocol::Op::SignalStart
         ) | (
             wire::selfreg::ExternalSignal::Reserve { .. },
-            wire::Op::SignalReserve
+            quartz_protocol::Op::SignalReserve
         ) | (
             wire::selfreg::ExternalSignal::Immediate { .. },
-            wire::Op::SignalImmediate
+            quartz_protocol::Op::SignalImmediate
         ) | (
             wire::selfreg::ExternalSignal::Report { .. },
-            wire::Op::SignalReport
+            quartz_protocol::Op::SignalReport
         ) | (
             wire::selfreg::ExternalSignal::PolicyEvidence { .. },
-            wire::Op::SignalPolicyEvidence
+            quartz_protocol::Op::SignalPolicyEvidence
         ) | (
             wire::selfreg::ExternalSignal::Heartbeat { .. },
-            wire::Op::SignalHeartbeat
+            quartz_protocol::Op::SignalHeartbeat
         )
     )
 }
@@ -201,7 +201,7 @@ struct FrameBudget(usize);
 impl std::io::Write for FrameBudget {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.0 = self.0.saturating_add(bytes.len());
-        if self.0 > wire::MAX_FRAME_LEN - 128 {
+        if self.0 > quartz_protocol::MAX_FRAME_LEN - 128 {
             return Err(std::io::Error::other("signal frame exceeds limit"));
         }
         Ok(bytes.len())
@@ -214,11 +214,11 @@ impl<C: SecretProvider> Registry<C> {
     pub fn verify(
         &mut self,
         connection: &mut storage::read::SelfregRead<'_>,
-        op: wire::Op,
+        op: quartz_protocol::Op,
         envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,
     ) -> Result<VerifiedSignal, Error> {
-        if envelope.body.len() > wire::MAX_FRAME_LEN
+        if envelope.body.len() > quartz_protocol::MAX_FRAME_LEN
             || serde_json::to_writer(FrameBudget(0), envelope).is_err()
         {
             return Err(Error::Rejected);

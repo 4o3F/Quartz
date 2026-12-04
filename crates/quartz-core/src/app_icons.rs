@@ -1,7 +1,8 @@
 //! A single lazy worker for shell extraction and a bounded persistent icon cache.
 
 use quartz_data::{DataDirectory, store::ReadOnlyStore};
-use quartz_protocol::{ErrorKind, ProtocolError, app_icon::AppIconResponse, query::ApplicationId};
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema::{app_icon::AppIconResponse, query::ApplicationId};
 use sha2::{Digest as _, Sha256};
 use std::{
     fs,

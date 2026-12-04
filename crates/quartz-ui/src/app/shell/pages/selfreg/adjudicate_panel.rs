@@ -11,7 +11,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, Task, Window,
     component::input::{InputEvent, InputState, Position, TextareaState},
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 #[derive(Debug, Default)]
 pub(in crate::app::shell) struct AdjudicationView {

@@ -12,10 +12,10 @@ name = "quartz-dev"
 path = "src/main.rs"
 
 [dependencies]
+quartz-schema.workspace = true
 quartz-core.workspace = true
 quartz-data = { workspace = true, features = ["simulation"] }
 quartz-domain.workspace = true
-quartz-protocol.workspace = true
 clap.workspace = true
 jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 serde_json.workspace = true

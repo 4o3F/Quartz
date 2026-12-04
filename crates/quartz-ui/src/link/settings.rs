@@ -1,7 +1,7 @@
 //! Settings, local data maintenance, and core status requests over the existing UI pipe link.
 
 use super::{Link, LoadDataError};
-use quartz_protocol::{
+use quartz_schema::{
     browser_hosts::{BrowserHostsStatusRequest, BrowserHostsStatusResponse},
     data::{
         BackupEntry, DataBackupRequest, DataCompactRequest, DataCompactResponse,
@@ -69,7 +69,7 @@ impl Link {
     /// Returns any transport, decoding, or protocol failure (such as `bad_request`).
     pub(crate) async fn delete_data_subject(
         &self,
-        request: quartz_protocol::data::DataDeleteSubjectRequest,
+        request: quartz_schema::data::DataDeleteSubjectRequest,
     ) -> Result<DataDeleteRangeResponse, LoadDataError> {
         self.request(request).await.map_err(LoadDataError::from)
     }

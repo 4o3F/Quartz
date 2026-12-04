@@ -8,7 +8,8 @@ mod preview;
 use std::{fmt, time::Duration};
 
 use jiff::ToSpan as _;
-use quartz_protocol::{self as wire, ErrorKind, topic::LocalDate};
+use quartz_protocol::ErrorKind;
+use quartz_schema::{self as wire, topic::LocalDate};
 use snafu::Snafu;
 
 use crate::{
@@ -1751,7 +1752,7 @@ mod tests {
     }
 
     use quartz_pipe::CallCoreError;
-    use quartz_protocol::{
+    use quartz_schema::{
         RuleSetVersion,
         query::QueryVersions,
         rules::{

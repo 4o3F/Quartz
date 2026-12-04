@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::tray_tooltip::TOOLTIP_TEXT_UNITS;
 pub use quartz_domain::time::MINUTE_MS;
 use quartz_i18n::{Language, MessageArgument, MessageKey, duration::DurationFormatter};
-use quartz_protocol::{
+use quartz_schema::{
     BuiltinCategory,
     query::{ApplicationRank, CategoryDuration, CategoryRef, DayMetrics, QueryDayResponse},
     state::ForegroundState,
@@ -127,15 +127,15 @@ impl TraySummary {
             && let Some(app) = &view.app
         {
             let identity = match app {
-                quartz_protocol::state::AppIdentity::Exe(value) => {
+                quartz_schema::state::AppIdentity::Exe(value) => {
                     let name = value
                         .rsplit(['\\', '/'])
                         .next()
                         .expect("path has a final component");
                     name.strip_suffix(".exe").unwrap_or(name)
                 }
-                quartz_protocol::state::AppIdentity::Aumid(value)
-                | quartz_protocol::state::AppIdentity::Unresolved(value) => value,
+                quartz_schema::state::AppIdentity::Aumid(value)
+                | quartz_schema::state::AppIdentity::Unresolved(value) => value,
             };
             let current = match &view.title {
                 Some(title) => {
@@ -249,7 +249,7 @@ mod tests {
                 .status_tooltip(
                     TrayTooltip::Paused {
                         until_utc_ms: 0,
-                        hour_cycle: Some(quartz_protocol::state::HourCycle::H24),
+                        hour_cycle: Some(quartz_schema::state::HourCycle::H24),
                     },
                     Some("must not replace resume time"),
                     language,
@@ -265,7 +265,7 @@ mod tests {
     fn placeholder_like_user_text_is_preserved_in_tooltips_and_menus() {
         let mut summary = summary();
         let foreground = ForegroundState {
-            app: Some(quartz_protocol::state::AppIdentity::Unresolved(
+            app: Some(quartz_schema::state::AppIdentity::Unresolved(
                 "Editor".into(),
             )),
             title: Some("literal %{minutes}".into()),
@@ -273,15 +273,15 @@ mod tests {
         };
         summary.categories.push(CategoryDuration {
             category: CategoryRef::Classified {
-                category: quartz_protocol::query::Category {
-                    id: quartz_protocol::query::CategoryId(1),
-                    uuid: quartz_protocol::query::CategoryUuid(
+                category: quartz_schema::query::Category {
+                    id: quartz_schema::query::CategoryId(1),
+                    uuid: quartz_schema::query::CategoryUuid(
                         "00000000-0000-0000-0000-000000000001".into(),
                     ),
                     builtin_key: None,
                     name: Some("literal %{duration}".into()),
                     color: "neutral".parse().expect("valid category color"),
-                    tendency: quartz_protocol::CategoryTendency::Neutral,
+                    tendency: quartz_schema::CategoryTendency::Neutral,
                 }
                 .into(),
             },
@@ -304,7 +304,7 @@ mod tests {
     fn tooltip_localizes_summary_foreground_elapsed_and_hidden_fields() {
         let summary = summary();
         let mut foreground = ForegroundState {
-            app: Some(quartz_protocol::state::AppIdentity::Exe(
+            app: Some(quartz_schema::state::AppIdentity::Exe(
                 "C:\\Code.exe".into(),
             )),
             title: Some("quartz".into()),
@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn long_tooltips_truncate_at_complete_utf16_characters_in_both_languages() {
         let foreground = ForegroundState {
-            app: Some(quartz_protocol::state::AppIdentity::Unresolved(
+            app: Some(quartz_schema::state::AppIdentity::Unresolved(
                 "Editor".into(),
             )),
             title: Some(format!("\0\n{}", "😀中文".repeat(100))),
@@ -416,9 +416,7 @@ mod tests {
             crate::tray_tooltip::TrayTooltipText::try_from(summary.as_str())
                 .expect("maximum summary fits");
             let short = ForegroundState {
-                app: Some(quartz_protocol::state::AppIdentity::Unresolved(
-                    "App".into(),
-                )),
+                app: Some(quartz_schema::state::AppIdentity::Unresolved("App".into())),
                 title: None,
                 interval_start_utc_ms: i64::MIN,
             };
@@ -446,7 +444,7 @@ mod tests {
                     .repeat(limits::TITLE_UTF16_UNITS / character.len_utf16());
                 assert_eq!(content.encode_utf16().count(), limits::TITLE_UTF16_UNITS);
                 let foreground = ForegroundState {
-                    app: Some(quartz_protocol::state::AppIdentity::Unresolved(
+                    app: Some(quartz_schema::state::AppIdentity::Unresolved(
                         content.clone(),
                     )),
                     title: Some(content),

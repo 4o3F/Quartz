@@ -130,9 +130,8 @@ mod tests {
         framing::{FRAME_HEADER_LEN, encode_native_frame, read_native_frame},
         protocol::{BROWSER_HELLO_OP, parse_browser_hello},
     };
-    use quartz_protocol::{
-        Envelope, PROTOCOL_VERSION, RequestId, browser::BrowserKind, decode_json, encode_json,
-    };
+    use quartz_protocol::{Envelope, PROTOCOL_VERSION, RequestId, decode_json, encode_json};
+    use quartz_schema::browser::BrowserKind;
     use std::io::Cursor;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

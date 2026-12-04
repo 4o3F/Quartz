@@ -13,7 +13,7 @@ use quartz_domain::selfreg::{
     signal::{ObjectId, RequestId},
 };
 use quartz_i18n::Language;
-use quartz_protocol::settings::SelfregEnabled;
+use quartz_schema::settings::SelfregEnabled;
 use registration::Registry;
 use std::{
     marker::PhantomData,
@@ -164,7 +164,7 @@ impl WindowsToasts {
     pub(super) fn publish(
         &mut self,
         publication: &SelfregPublication,
-        language: quartz_protocol::state::UiLanguage,
+        language: quartz_schema::state::UiLanguage,
         port: &SelfregPort,
     ) {
         if publication.settings.enabled != SelfregEnabled::Enabled {
@@ -174,8 +174,8 @@ impl WindowsToasts {
             return;
         }
         let language = match language {
-            quartz_protocol::state::UiLanguage::English => Language::English,
-            quartz_protocol::state::UiLanguage::SimplifiedChinese => Language::SimplifiedChinese,
+            quartz_schema::state::UiLanguage::English => Language::English,
+            quartz_schema::state::UiLanguage::SimplifiedChinese => Language::SimplifiedChinese,
         };
         let result = self.enable_activation(port.clone()).and_then(|()| {
             std::env::current_exe()

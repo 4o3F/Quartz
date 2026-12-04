@@ -7,7 +7,7 @@ use gpui_kit::{
     Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     Styled as _, Window, div,
 };
-use quartz_protocol::topic::LocalDate;
+use quartz_schema::topic::LocalDate;
 
 use crate::{
     app::widgets::Widgets,

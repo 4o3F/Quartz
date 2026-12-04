@@ -7,6 +7,7 @@ members = [
     "crates/quartz-host",
     "crates/quartz-domain",
     "crates/quartz-types",
+    "crates/quartz-schema",
     "crates/quartz-protocol",
     "crates/quartz-pipe",
     "crates/quartz-i18n",
@@ -53,6 +54,7 @@ quartz-types = { path = "crates/quartz-types" }
 num-traits = { version = "0.2.19", default-features = false }
 regex = "1.13.2"
 toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+quartz-schema = { path = "crates/quartz-schema" }
 quartz-protocol = { path = "crates/quartz-protocol" }
 quartz-i18n = { path = "crates/quartz-i18n" }
 quartz-pipe = { path = "crates/quartz-pipe" }

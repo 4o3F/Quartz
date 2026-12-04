@@ -17,7 +17,7 @@ use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{ObjectId, RequestId, UtcMillis},
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use serde_json::json;
 use std::{
     sync::{Arc, Mutex},
@@ -171,7 +171,8 @@ impl Data {
     fn read(
         &mut self,
         request: ReadRequest,
-    ) -> Result<quartz_data::query::selfreg_reads::ReadResponse, wire::ProtocolError> {
+    ) -> Result<quartz_data::query::selfreg_reads::ReadResponse, quartz_protocol::ProtocolError>
+    {
         use crate::core::app::selfreg::calls::{self, ReadResponse, ReadRoute};
         let snapshot = self
             .enabled
@@ -188,7 +189,7 @@ impl Data {
                 .map(|snapshot| ReadResponse::Snapshot(Arc::new(snapshot))),
             ReadRoute::Preview(request) => {
                 if !self.enabled {
-                    return Err(error(wire::ErrorKind::SelfregDisabled));
+                    return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
                 }
                 self.service
                     .preview_policy(request, &context())
@@ -253,8 +254,8 @@ fn connection(
         peer_pid: crate::ProcessId::new(std::process::id()),
     }
 }
-fn ui() -> wire::HelloRole {
-    wire::HelloRole::Ui {
+fn ui() -> quartz_protocol::HelloRole {
+    quartz_protocol::HelloRole::Ui {
         ui: wire::UiHello {
             state: wire::UiState::Visible,
         },
@@ -263,33 +264,33 @@ fn ui() -> wire::HelloRole {
 async fn rpc(
     client: &mut MemoryClient,
     id: u64,
-    op: wire::Op,
+    op: quartz_protocol::Op,
     body: serde_json::Value,
-) -> wire::ResponseOutcome {
+) -> quartz_protocol::ResponseOutcome {
     client
-        .send_batch([wire::Request {
-            id: wire::RequestId(id),
+        .send_batch([quartz_protocol::Request {
+            id: quartz_protocol::RequestId(id),
             op,
             body,
         }])
         .await;
-    let wire::Envelope::Response(response) = client.next().await else {
+    let quartz_protocol::Envelope::Response(response) = client.next().await else {
         panic!("response")
     };
-    assert_eq!(response.id, Some(wire::RequestId(id)));
+    assert_eq!(response.id, Some(quartz_protocol::RequestId(id)));
     response.outcome
 }
-fn ok(outcome: wire::ResponseOutcome) -> serde_json::Value {
+fn ok(outcome: quartz_protocol::ResponseOutcome) -> serde_json::Value {
     match outcome {
-        wire::ResponseOutcome::Ok { body } => body,
+        quartz_protocol::ResponseOutcome::Ok { body } => body,
         other => panic!("{other:?}"),
     }
 }
-fn rejected(outcome: wire::ResponseOutcome, code: wire::ErrorKind) {
-    let wire::ResponseOutcome::Err { error } = outcome else {
+fn rejected(outcome: quartz_protocol::ResponseOutcome, code: quartz_protocol::ErrorKind) {
+    let quartz_protocol::ResponseOutcome::Err { error } = outcome else {
         panic!("error")
     };
-    assert_eq!(error, wire::ProtocolError::new(code));
+    assert_eq!(error, quartz_protocol::ProtocolError::new(code));
 }
 
 #[tokio::test]
@@ -308,21 +309,21 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
         .expect("snapshot")
         .last_event_id;
     let cases = [
-        (wire::Op::FocusChains, json!({"limit":1})),
-        (wire::Op::FocusGet, json!({"object":id(1)})),
-        (wire::Op::FocusHistory, json!({"limit":2})),
-        (wire::Op::PolicyLibrary, json!({})),
-        (wire::Op::PolicyTree, json!({})),
-        (wire::Op::PolicyHistory, json!({})),
+        (quartz_protocol::Op::FocusChains, json!({"limit":1})),
+        (quartz_protocol::Op::FocusGet, json!({"object":id(1)})),
+        (quartz_protocol::Op::FocusHistory, json!({"limit":2})),
+        (quartz_protocol::Op::PolicyLibrary, json!({})),
+        (quartz_protocol::Op::PolicyTree, json!({})),
+        (quartz_protocol::Op::PolicyHistory, json!({})),
         (
-            wire::Op::PolicyReview,
+            quartz_protocol::Op::PolicyReview,
             json!({"logical_day":{"date":"1970-01-01","start_utc_ms":0,"end_utc_ms":86_400_000}}),
         ),
         (
-            wire::Op::PolicyPreviewExtinguish,
+            quartz_protocol::Op::PolicyPreviewExtinguish,
             json!({"object":id(10),"expected_version":version}),
         ),
-        (wire::Op::SignalSourcesList, json!({})),
+        (quartz_protocol::Op::SignalSourcesList, json!({})),
     ];
     let mut bodies = Vec::new();
     for (index, (op, body)) in cases.into_iter().enumerate() {
@@ -347,7 +348,7 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
     let next = ok(rpc(
         &mut client,
         20,
-        wire::Op::FocusHistory,
+        quartz_protocol::Op::FocusHistory,
         json!({"after":history.next}),
     )
     .await);
@@ -428,28 +429,34 @@ async fn read_operations_round_trip_through_memory_transport_without_writes() {
         rpc(
             &mut client,
             21,
-            wire::Op::FocusGet,
+            quartz_protocol::Op::FocusGet,
             json!({"object":id(1),"extra":1}),
         )
         .await,
-        wire::ErrorKind::BadRequest,
+        quartz_protocol::ErrorKind::BadRequest,
     );
     rejected(
         rpc(
             &mut client,
             22,
-            wire::Op::PolicyPreviewExtinguish,
+            quartz_protocol::Op::PolicyPreviewExtinguish,
             json!({"object":id(10),"expected_version":0}),
         )
         .await,
-        wire::ErrorKind::VersionConflict {
+        quartz_protocol::ErrorKind::VersionConflict {
             expected_version: wire::selfreg::SelfregVersion(0),
             current_version: wire::selfreg::SelfregVersion(version as u64),
         },
     );
     rejected(
-        rpc(&mut client, 23, wire::Op::SignalSourcesCreate, json!({})).await,
-        wire::ErrorKind::BadRequest,
+        rpc(
+            &mut client,
+            23,
+            quartz_protocol::Op::SignalSourcesCreate,
+            json!({}),
+        )
+        .await,
+        quartz_protocol::ErrorKind::BadRequest,
     );
 }
 
@@ -460,24 +467,32 @@ async fn cli_reads_but_cannot_subscribe_preview_or_list_sources() {
     let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
     let mut client = MemoryClient::connect(
         connection(port(data), &status, &database),
-        wire::HelloRole::Cli,
+        quartz_protocol::HelloRole::Cli,
     )
     .await;
-    ok(rpc(&mut client, 2, wire::Op::FocusChains, json!({})).await);
-    ok(rpc(&mut client, 3, wire::Op::PolicyTree, json!({})).await);
+    ok(rpc(&mut client, 2, quartz_protocol::Op::FocusChains, json!({})).await);
+    ok(rpc(&mut client, 3, quartz_protocol::Op::PolicyTree, json!({})).await);
     for (index, op, body) in [
-        (4, wire::Op::Subscribe, json!({"topics":["selfreg"]})),
-        (5, wire::Op::SignalSourcesList, json!({})),
+        (
+            4,
+            quartz_protocol::Op::Subscribe,
+            json!({"topics":["selfreg"]}),
+        ),
+        (5, quartz_protocol::Op::SignalSourcesList, json!({})),
         (
             6,
-            wire::Op::PolicyPreviewExtinguish,
+            quartz_protocol::Op::PolicyPreviewExtinguish,
             json!({"object":id(10),"expected_version":0}),
         ),
-        (7, wire::Op::Unsubscribe, json!({"topics":["selfreg"]})),
+        (
+            7,
+            quartz_protocol::Op::Unsubscribe,
+            json!({"topics":["selfreg"]}),
+        ),
     ] {
         rejected(
             rpc(&mut client, index, op, body).await,
-            wire::ErrorKind::Forbidden,
+            quartz_protocol::ErrorKind::Forbidden,
         );
     }
 }
@@ -495,23 +510,23 @@ async fn disabled_reads_fail_and_subscription_returns_a_complete_disabled_snapsh
     let mut client =
         MemoryClient::connect(connection(port(data.clone()), &status, &database), ui()).await;
     for (index, op) in [
-        (2, wire::Op::FocusChains),
-        (3, wire::Op::PolicyTree),
-        (4, wire::Op::SignalSourcesList),
+        (2, quartz_protocol::Op::FocusChains),
+        (3, quartz_protocol::Op::PolicyTree),
+        (4, quartz_protocol::Op::SignalSourcesList),
     ] {
         rejected(
             rpc(&mut client, index, op, json!({})).await,
-            wire::ErrorKind::SelfregDisabled,
+            quartz_protocol::ErrorKind::SelfregDisabled,
         );
     }
     ok(rpc(
         &mut client,
         5,
-        wire::Op::Subscribe,
+        quartz_protocol::Op::Subscribe,
         json!({"topics":["selfreg"]}),
     )
     .await);
-    let wire::Envelope::Event(event) = client.next().await else {
+    let quartz_protocol::Envelope::Event(event) = client.next().await else {
         panic!("snapshot")
     };
     let snapshot: wire::selfreg::SelfregSnapshot =
@@ -556,11 +571,11 @@ async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive
     ok(rpc(
         &mut client,
         2,
-        wire::Op::Subscribe,
+        quartz_protocol::Op::Subscribe,
         json!({"topics":["selfreg"]}),
     )
     .await);
-    let wire::Envelope::Event(event) = client.next().await else {
+    let quartz_protocol::Envelope::Event(event) = client.next().await else {
         panic!("first snapshot")
     };
     assert_eq!(event.topic, wire::topic::Topic::Selfreg);
@@ -584,7 +599,7 @@ async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive
         .expect("data")
         .ctdp(ctdp::UserAction::CreateChain(definition(3)));
     port.notify_test_readers();
-    let wire::Envelope::Event(event) = client.next().await else {
+    let quartz_protocol::Envelope::Event(event) = client.next().await else {
         panic!("updated snapshot")
     };
     let latest: wire::selfreg::SelfregSnapshot =
@@ -595,11 +610,11 @@ async fn subscription_refreshes_latest_snapshot_and_reconnects_without_sensitive
     ok(rpc(
         &mut reconnected,
         2,
-        wire::Op::Subscribe,
+        quartz_protocol::Op::Subscribe,
         json!({"topics":["selfreg"]}),
     )
     .await);
-    let wire::Envelope::Event(event) = reconnected.next().await else {
+    let quartz_protocol::Envelope::Event(event) = reconnected.next().await else {
         panic!("reconnected snapshot")
     };
     assert_eq!(
@@ -619,7 +634,7 @@ async fn outbox_coalesces_selfreg_after_250_ms_and_clears_unsubscriptions() {
     .expect("snapshot");
     let (write, read) = tokio::io::duplex(8192);
     let outbox = crate::ipc::outbox::OutboxTask::spawn(write);
-    let mut frames = tokio_util::codec::FramedRead::new(read, wire::frame_codec());
+    let mut frames = tokio_util::codec::FramedRead::new(read, quartz_protocol::frame_codec());
     outbox.handle.selfreg(Arc::new(snapshot.clone()));
     frames.next().await.expect("first").expect("frame");
     for version in 1..=20 {
@@ -635,7 +650,9 @@ async fn outbox_coalesces_selfreg_after_250_ms_and_clears_unsubscriptions() {
     );
     tokio::time::advance(Duration::from_millis(1)).await;
     let bytes = frames.next().await.expect("latest").expect("frame");
-    let wire::Envelope::Event(event) = wire::decode_json(&bytes).expect("event") else {
+    let quartz_protocol::Envelope::Event(event) =
+        quartz_protocol::decode_json(&bytes).expect("event")
+    else {
         panic!("event")
     };
     assert_eq!(event.body.pointer("/version").expect("/version field"), 20);
@@ -654,9 +671,9 @@ fn browser_sessions_reject_all_selfreg_reads_and_subscriptions() {
     let publisher = StatusPublisher::new(wire::InstanceId("roles".to_owned()));
     let status = publisher.subscribe();
     let mut session = crate::ipc::ConnectionSession::new(crate::ipc::AllowedRoles::Host);
-    let hello = wire::Envelope::Request(wire::Request {
-        id: wire::RequestId(1),
-        op: wire::Op::Hello,
+    let hello = quartz_protocol::Envelope::Request(quartz_protocol::Request {
+        id: quartz_protocol::RequestId(1),
+        op: quartz_protocol::Op::Hello,
         body: json!({"proto":{"min":1,"max":1},"client_version":"test","role":"browser","browser":{"browser":"chrome","profile_instance_id":id(30)}}),
     });
     assert!(matches!(
@@ -664,20 +681,20 @@ fn browser_sessions_reject_all_selfreg_reads_and_subscriptions() {
         crate::ipc::Action::BrowserHello { .. }
     ));
     for op in [
-        wire::Op::FocusChains,
-        wire::Op::FocusGet,
-        wire::Op::FocusHistory,
-        wire::Op::PolicyLibrary,
-        wire::Op::PolicyTree,
-        wire::Op::PolicyHistory,
-        wire::Op::PolicyReview,
-        wire::Op::PolicyPreviewExtinguish,
-        wire::Op::SignalSourcesList,
-        wire::Op::Subscribe,
+        quartz_protocol::Op::FocusChains,
+        quartz_protocol::Op::FocusGet,
+        quartz_protocol::Op::FocusHistory,
+        quartz_protocol::Op::PolicyLibrary,
+        quartz_protocol::Op::PolicyTree,
+        quartz_protocol::Op::PolicyHistory,
+        quartz_protocol::Op::PolicyReview,
+        quartz_protocol::Op::PolicyPreviewExtinguish,
+        quartz_protocol::Op::SignalSourcesList,
+        quartz_protocol::Op::Subscribe,
     ] {
         let action = session.receive(
-            wire::Envelope::Request(wire::Request {
-                id: wire::RequestId(2),
+            quartz_protocol::Envelope::Request(quartz_protocol::Request {
+                id: quartz_protocol::RequestId(2),
                 op,
                 body: json!({"topics":["selfreg"]}),
             }),
@@ -686,8 +703,8 @@ fn browser_sessions_reject_all_selfreg_reads_and_subscriptions() {
         let crate::ipc::Action::Reply(response) = action else {
             panic!("forbidden response")
         };
-        rejected(response.outcome, wire::ErrorKind::Forbidden);
-        assert!(wire::Role::External.authorize(op).is_err());
+        rejected(response.outcome, quartz_protocol::ErrorKind::Forbidden);
+        assert!(quartz_protocol::Role::External.authorize(op).is_err());
     }
 }
 
@@ -699,7 +716,7 @@ async fn publication_busy_retries_the_latest_snapshot_without_disconnecting() {
     let port = SelfregPort::test_builder(move |request| {
         reads += 1;
         if reads == 2 {
-            return Err(error(wire::ErrorKind::Busy));
+            return Err(error(quartz_protocol::ErrorKind::Busy));
         }
         shared.lock().expect("data").read(request)
     })
@@ -711,18 +728,18 @@ async fn publication_busy_retries_the_latest_snapshot_without_disconnecting() {
     ok(rpc(
         &mut client,
         2,
-        wire::Op::Subscribe,
+        quartz_protocol::Op::Subscribe,
         json!({"topics":["selfreg"]}),
     )
     .await);
-    let wire::Envelope::Event(_) = client.next().await else {
+    let quartz_protocol::Envelope::Event(_) = client.next().await else {
         panic!("first snapshot")
     };
     data.lock()
         .expect("data")
         .ctdp(ctdp::UserAction::CreateChain(definition(3)));
     port.notify_test_readers();
-    let wire::Envelope::Event(event) = client.next().await else {
+    let quartz_protocol::Envelope::Event(event) = client.next().await else {
         panic!("latest snapshot")
     };
     let snapshot: wire::selfreg::SelfregSnapshot =
@@ -832,7 +849,10 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
                 &context(),
             )
             .expect("single object");
-            assert!(serde_json::to_vec(&body).expect("encoded object").len() < wire::MAX_FRAME_LEN);
+            assert!(
+                serde_json::to_vec(&body).expect("encoded object").len()
+                    < quartz_protocol::MAX_FRAME_LEN
+            );
             seen.push(object);
         }
         pages += 1;

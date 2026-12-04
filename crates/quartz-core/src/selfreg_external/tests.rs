@@ -139,7 +139,7 @@ impl Fixture {
     }
     fn verify(
         &mut self,
-        op: wire::Op,
+        op: quartz_protocol::Op,
         envelope: &wire::selfreg::SignedSignal,
         now: AuthTime,
     ) -> Result<VerifiedSignal, Error> {
@@ -178,9 +178,9 @@ impl Fixture {
 fn valid_signature_preserves_payload_and_uses_only_external_signal_kinds() {
     let mut fixture = Fixture::new(100);
     for (kind, op) in [
-        ("start", wire::Op::SignalStart),
-        ("report", wire::Op::SignalReport),
-        ("policy_evidence", wire::Op::SignalPolicyEvidence),
+        ("start", quartz_protocol::Op::SignalStart),
+        ("report", quartz_protocol::Op::SignalReport),
+        ("policy_evidence", quartz_protocol::Op::SignalPolicyEvidence),
     ] {
         let message = signed(
             &fixture.source,
@@ -216,19 +216,19 @@ fn tampering_body_path_timestamp_and_source_id_is_uniformly_rejected() {
     let mut cases = Vec::new();
     let mut body = valid.clone();
     body.body.push(' ');
-    cases.push((wire::Op::SignalStart, body));
-    cases.push((wire::Op::SignalReserve, valid.clone()));
+    cases.push((quartz_protocol::Op::SignalStart, body));
+    cases.push((quartz_protocol::Op::SignalReserve, valid.clone()));
     let mut stamp = valid.clone();
     stamp.timestamp = wire::selfreg::SignalTimestamp::try_from("1001".to_owned()).expect("stamp");
-    cases.push((wire::Op::SignalStart, stamp));
+    cases.push((quartz_protocol::Op::SignalStart, stamp));
     let mut source = valid.clone();
     source.source_id = "00000000-0000-0000-0000-000000000099"
         .parse()
         .expect("source");
-    cases.push((wire::Op::SignalStart, source));
+    cases.push((quartz_protocol::Op::SignalStart, source));
     let mut identity = valid.clone();
     identity.request_uuid = request(99);
-    cases.push((wire::Op::SignalStart, identity));
+    cases.push((quartz_protocol::Op::SignalStart, identity));
     for (op, message) in cases {
         assert!(matches!(
             fixture.verify(op, &message, time(1000)),
@@ -250,7 +250,7 @@ fn timestamp_window_includes_both_300_second_boundaries() {
         );
         assert_eq!(
             fixture
-                .verify(wire::Op::SignalStart, &message, time(1000))
+                .verify(quartz_protocol::Op::SignalStart, &message, time(1000))
                 .is_ok(),
             pass
         );
@@ -265,7 +265,7 @@ fn timestamp_window_includes_both_300_second_boundaries() {
     );
     assert!(matches!(
         fixture.verify(
-            wire::Op::SignalStart,
+            quartz_protocol::Op::SignalStart,
             &message,
             AuthTime {
                 utc_ms: 1_000_001,
@@ -308,12 +308,12 @@ fn rotation_invalidates_old_keys_and_retries_never_return_a_secret() {
         Some(object(1)),
     );
     assert!(matches!(
-        fixture.verify(wire::Op::SignalStart, &old, time(1001)),
+        fixture.verify(quartz_protocol::Op::SignalStart, &old, time(1001)),
         Err(Error::Rejected)
     ));
     let new = signed(&fixture.source, &secret, 4, "start", 1001, Some(object(1)));
     fixture
-        .verify(wire::Op::SignalStart, &new, time(1001))
+        .verify(quartz_protocol::Op::SignalStart, &new, time(1001))
         .expect("new key");
 }
 #[test]
@@ -329,7 +329,7 @@ fn disabled_deleted_unknown_and_corrupted_credentials_share_the_same_error() {
     );
     fixture.update(Some(false), None);
     let disabled = fixture
-        .verify(wire::Op::SignalStart, &valid, time(1000))
+        .verify(quartz_protocol::Op::SignalStart, &valid, time(1000))
         .expect_err("disabled")
         .protocol_error();
     let delete = wire::selfreg::SignalSourcesDeleteRequest {
@@ -344,7 +344,7 @@ fn disabled_deleted_unknown_and_corrupted_credentials_share_the_same_error() {
         .expect("delete");
     assert_eq!(
         fixture
-            .verify(wire::Op::SignalStart, &valid, time(1000))
+            .verify(quartz_protocol::Op::SignalStart, &valid, time(1000))
             .expect_err("deleted")
             .protocol_error(),
         disabled
@@ -355,7 +355,7 @@ fn disabled_deleted_unknown_and_corrupted_credentials_share_the_same_error() {
         .expect("uuid");
     assert_eq!(
         fixture
-            .verify(wire::Op::SignalStart, &unknown, time(1000))
+            .verify(quartz_protocol::Op::SignalStart, &unknown, time(1000))
             .expect_err("unknown")
             .protocol_error(),
         disabled
@@ -384,7 +384,7 @@ fn disabled_deleted_unknown_and_corrupted_credentials_share_the_same_error() {
         Some(object(1)),
     );
     assert!(matches!(
-        corrupt.verify(wire::Op::SignalStart, &message, time(1000)),
+        corrupt.verify(quartz_protocol::Op::SignalStart, &message, time(1000)),
         Err(Error::Rejected)
     ));
 }
@@ -400,7 +400,7 @@ fn scope_restrictions_and_report_target_cannot_be_bypassed() {
         Some(object(2)),
     );
     assert!(matches!(
-        fixture.verify(wire::Op::SignalStart, &wrong, time(1000)),
+        fixture.verify(quartz_protocol::Op::SignalStart, &wrong, time(1000)),
         Err(Error::Rejected)
     ));
     let wrong = signed(
@@ -412,7 +412,7 @@ fn scope_restrictions_and_report_target_cannot_be_bypassed() {
         Some(object(1)),
     );
     assert!(matches!(
-        fixture.verify(wire::Op::SignalReserve, &wrong, time(1000)),
+        fixture.verify(quartz_protocol::Op::SignalReserve, &wrong, time(1000)),
         Err(Error::Rejected)
     ));
     let valid = signed(
@@ -434,7 +434,7 @@ fn scope_restrictions_and_report_target_cannot_be_bypassed() {
         body.to_string(),
     );
     assert!(matches!(
-        fixture.verify(wire::Op::SignalReport, &wrong, time(1000)),
+        fixture.verify(quartz_protocol::Op::SignalReport, &wrong, time(1000)),
         Err(Error::Rejected)
     ));
 }
@@ -450,15 +450,15 @@ fn rate_limits_follow_monotonic_time_without_polling() {
         Some(object(1)),
     );
     fixture
-        .verify(wire::Op::SignalStart, &valid, time(1000))
+        .verify(quartz_protocol::Op::SignalStart, &valid, time(1000))
         .expect("first");
     assert!(matches!(
-        fixture.verify(wire::Op::SignalStart, &valid, time(1000)),
+        fixture.verify(quartz_protocol::Op::SignalStart, &valid, time(1000)),
         Err(Error::RateLimited)
     ));
     fixture
         .verify(
-            wire::Op::SignalStart,
+            quartz_protocol::Op::SignalStart,
             &valid,
             AuthTime {
                 utc_ms: 1_000_000,
@@ -532,7 +532,7 @@ fn hmac_matches_independent_framing_vector_and_rejects_wrong_signed_path() {
         valid.body,
     );
     assert!(matches!(
-        fixture.verify(wire::Op::SignalStart, &wrong, time(1000)),
+        fixture.verify(quartz_protocol::Op::SignalStart, &wrong, time(1000)),
         Err(Error::Rejected)
     ));
 }
@@ -655,7 +655,7 @@ fn authenticated_proofs_cannot_be_used_after_rotation_or_scope_revocation() {
         Some(object(1)),
     );
     let verified = fixture
-        .verify(wire::Op::SignalStart, &message, time(1000))
+        .verify(quartz_protocol::Op::SignalStart, &message, time(1000))
         .expect("verified");
     fixture.update(
         None,
@@ -686,7 +686,7 @@ fn authenticated_proofs_cannot_be_used_after_rotation_or_scope_revocation() {
         Some(object(1)),
     );
     let verified = fixture
-        .verify(wire::Op::SignalStart, &message, time(1000))
+        .verify(quartz_protocol::Op::SignalStart, &message, time(1000))
         .expect("verified");
     let rotate = wire::selfreg::SignalSourcesRotateRequest {
         request_uuid: request(3),
@@ -719,7 +719,7 @@ fn oversized_frames_and_signed_adjudications_or_titles_are_rejected() {
         Some(object(1)),
     );
     for body in [
-        "x".repeat(wire::MAX_FRAME_LEN),
+        "x".repeat(quartz_protocol::MAX_FRAME_LEN),
         {
             let mut body: serde_json::Value = serde_json::from_str(&valid.body).expect("body");
             body["kind"] = json!("adjudicate_failure");
@@ -740,7 +740,7 @@ fn oversized_frames_and_signed_adjudications_or_titles_are_rejected() {
             body,
         );
         assert!(matches!(
-            fixture.verify(wire::Op::SignalStart, &message, time(1000)),
+            fixture.verify(quartz_protocol::Op::SignalStart, &message, time(1000)),
             Err(Error::Rejected)
         ));
     }

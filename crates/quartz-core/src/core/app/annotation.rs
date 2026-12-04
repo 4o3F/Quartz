@@ -4,7 +4,7 @@ use quartz_domain::{
     capture::{AvailabilityEndReason, RowId, Timestamp},
     time::MINUTE_MS,
 };
-use quartz_protocol::{
+use quartz_schema::{
     BuiltinCategory,
     annotations::{
         AnnotationCategory, AnnotationId, AnnotationKind, AnnotationLabelPreset, AnnotationValues,

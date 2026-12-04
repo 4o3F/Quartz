@@ -30,7 +30,7 @@ mod snapshots {
     #[test]
     fn selfreg_wire_snapshots_pin_patched_read_response() {
         use calls::ReadRequest;
-        use quartz_protocol::{
+        use quartz_schema::{
             selfreg::ToastFeedback,
             settings::{HotkeyAction, HotkeyBinding, HotkeyRegistration, HotkeyRegistrationResult},
         };
@@ -84,7 +84,7 @@ mod snapshots {
                 let (selfreg, mut database) = db.selfreg_parts();
                 let actual = selfreg
                     .read(
-                        ReadRequest::Snapshot(quartz_protocol::InstanceId("snapshot-test".into())),
+                        ReadRequest::Snapshot(quartz_schema::InstanceId("snapshot-test".into())),
                         &mut database,
                     )
                     .expect("snapshot response");
@@ -474,7 +474,7 @@ mod monitors {
         };
         let ticket = |due: selfreg::monitor::Due| {
             ProtocolDeadline::new(
-                quartz_protocol::selfreg::ChainId(1),
+                quartz_schema::selfreg::ChainId(1),
                 object.clone(),
                 0,
                 UtcMillis::new(0),
@@ -601,10 +601,10 @@ mod writes {
                 .as_mut()
                 .expect("service")
                 .test_issue_focus_preview();
-            let system = quartz_protocol::settings::EffectiveUiSettings {
+            let system = quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
-                ui_language: quartz_protocol::state::UiLanguage::English,
+                ui_language: quartz_schema::state::UiLanguage::English,
                 locale: None,
             };
             if read_only {
@@ -620,13 +620,13 @@ mod writes {
                 let reply = queries
                     .submit_read(quartz_data::query::read::ReadRequest::SettingsGet)
                     .expect("settings read");
-                let status = quartz_protocol::settings::HotkeyRegistration {
-                    action: quartz_protocol::settings::HotkeyAction::Start,
-                    binding: quartz_protocol::settings::HotkeyBinding {
+                let status = quartz_schema::settings::HotkeyRegistration {
+                    action: quartz_schema::settings::HotkeyAction::Start,
+                    binding: quartz_schema::settings::HotkeyBinding {
                         modifiers: 7,
                         key: b'T',
                     },
-                    result: quartz_protocol::settings::HotkeyRegistrationResult::Failed {
+                    result: quartz_schema::settings::HotkeyRegistrationResult::Failed {
                         code: 1409,
                     },
                 };

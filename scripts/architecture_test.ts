@@ -147,6 +147,7 @@ Deno.test("architecture rejects every storage dependency kind in isolated crates
       "quartz-core",
       "quartz-ui",
       "quartz-protocol",
+      "quartz-schema",
       "quartz-domain",
       "quartz-types",
     ]
@@ -326,7 +327,7 @@ Deno.test("architecture allows developer tool dependencies", () => {
         "quartz-core",
         "quartz-data",
         "quartz-domain",
-        "quartz-protocol",
+        "quartz-schema",
         "quartz-types",
       ].map((name) => ({
         name,
@@ -480,6 +481,7 @@ Deno.test("architecture rejects direct storage source references in isolated cra
       "quartz-core",
       "quartz-ui",
       "quartz-protocol",
+      "quartz-schema",
       "quartz-domain",
       "quartz-types",
     ]
@@ -721,4 +723,71 @@ Deno.test("UI guard rejects removed gallery switches under their former names", 
       ],
     );
   }
+});
+
+Deno.test("G5 rejects schema transport dependencies for every kind and target", () => {
+  for (
+    const name of [
+      "quartz-protocol",
+      "tokio",
+      "tokio-util",
+      "bytes",
+      "futures",
+      "futures-util",
+    ]
+  ) {
+    for (const kind of [null, "build", "dev"] as const) {
+      for (const target of [null, "cfg(windows)"]) {
+        equal(
+          dependencyViolations(metadata("quartz-schema", [{
+            name,
+            kind,
+            features: [],
+            rename: "transport",
+            target,
+          } as CargoDependency])),
+          [
+            `quartz-schema: forbidden ${
+              kind ?? "normal"
+            } dependency on ${name} (G5: schema must remain transport-free)`,
+          ],
+        );
+      }
+    }
+  }
+});
+
+Deno.test("G5 rejects transport source references inside schema, including tests", () => {
+  for (
+    const name of ["tokio", "tokio_util", "bytes", "futures", "futures_util"]
+  ) {
+    const path = "crates/quartz-schema/src/tests.rs";
+    equal(
+      sourceViolations([{
+        path,
+        content: `#[cfg(test)] use ${name}::Transport;`,
+      }]),
+      [
+        `${path}:1: schema must remain transport-free (G5)`,
+      ],
+    );
+  }
+  const path = "crates/quartz-schema/src/lib.rs";
+  equal(sourceViolations([{ path, content: "use quartz_protocol::Op;" }]), [
+    `${path}:1: quartz-schema references forbidden crate quartz-protocol`,
+  ]);
+});
+
+Deno.test("G5 permits schema serialization and shared value dependencies", () => {
+  equal(
+    dependencyViolations(
+      metadata(
+        "quartz-schema",
+        ["quartz-types", "serde", "serde_json", "jiff", "snafu", "strum"].map(
+          (name) => ({ name, kind: null, features: [] }),
+        ),
+      ),
+    ),
+    [],
+  );
 });

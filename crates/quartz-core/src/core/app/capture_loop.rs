@@ -1194,7 +1194,7 @@ mod tests {
             BrowserInput, BrowserStreamClosed, BrowserStreamKey as WireStreamKey,
         };
         use quartz_data::store::BrowserStreamRowId;
-        use quartz_protocol as wire;
+        use quartz_schema as wire;
 
         let run = RunId::new(1);
         let started = CaptureCore::start(run, at(0)).expect("core");

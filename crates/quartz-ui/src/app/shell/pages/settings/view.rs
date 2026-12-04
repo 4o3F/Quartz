@@ -22,7 +22,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 use crate::{
     app::{

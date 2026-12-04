@@ -3,15 +3,17 @@
 #[cfg(any(windows, test))]
 use std::collections::BTreeMap;
 
-#[cfg(any(windows, test))]
-use quartz_protocol::{
-    ClientVersion, Hello, HelloRole, MAX_IN_FLIGHT_REQUESTS, Op,
-    browser::{BrowserHello, BrowserStateRequest},
-};
 use quartz_protocol::{
     Envelope, ErrorKind, Event, EventSeq, JsonValue, ProtocolError, RequestId, Response,
-    ResponseOutcome, browser::BrowserHostHello, decode_json, encode_json_with_limit, topic::Topic,
+    ResponseOutcome, decode_json, encode_json_with_limit,
 };
+use quartz_protocol::{Hello, HelloRole, MAX_IN_FLIGHT_REQUESTS, Op};
+#[cfg(any(windows, test))]
+use quartz_schema::{
+    ClientVersion,
+    browser::{BrowserHello, BrowserStateRequest},
+};
+use quartz_schema::{browser::BrowserHostHello, topic::Topic};
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 
@@ -358,7 +360,8 @@ pub(crate) fn core_offline_frame() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quartz_protocol::{PROTOCOL_VERSION, ProtoRange, browser::BrowserKind};
+    use quartz_protocol::PROTOCOL_VERSION;
+    use quartz_schema::{ProtoRange, browser::BrowserKind};
 
     const TEST_UUID: &str = "a286737e-3855-43cb-98ee-c366344372d0";
 

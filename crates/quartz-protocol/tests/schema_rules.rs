@@ -1,4 +1,10 @@
-use super::*;
+use quartz_schema::rules::{
+    RuleSetsDeleteRequest, RuleSetsEditRequest, RuleSetsGetRequest, RuleSetsGetResponse,
+    RuleSetsSetEnabledRequest, RuleSetsTreeRequest, RuleSetsTreeResponse, RuleSetsWriteResponse,
+    RulesTextExportRequest, RulesTextExportResponse, RulesTextImportRequest,
+    RulesTextValidateRequest, RulesTextValidateResponse,
+};
+use serde::Serialize;
 use serde_json::json;
 
 struct WireSnapshot;
@@ -28,7 +34,7 @@ fn read_response_json_snapshots() {
     WireSnapshot::round_trip::<RuleSetsGetResponse>(
         json!({"key":"user.local","name":"Local rules","version":1,"parent_version":2,"entries":[WireSnapshot::rule(),{"entry_kind":"override","content":{"target":"builtin.classification/code","label":"Replacement","priority":50,"category":"11111111-1111-4111-8111-111111111111","match":"all","when":[]},"provenance":[{"key":"builtin.classification","version":2,"id":"code"},{"key":"user.local","version":1,"id":"code"}],"state":"overridden"},{"entry_kind":"disable","content":{"target":"builtin.classification/terminal","reason":"Unused"},"provenance":[{"key":"builtin.classification","version":2,"id":"terminal"},{"key":"user.local","version":1,"id":"terminal"}],"state":"disabled"}],"versions":"registry-inputs","truncated":false}),
     );
-    WireSnapshot::round_trip::<crate::ProtocolError>(
+    WireSnapshot::round_trip::<quartz_protocol::ProtocolError>(
         json!({"code":"rule_set_not_found","key":"user.local"}),
     );
 }
@@ -36,13 +42,12 @@ fn read_response_json_snapshots() {
 #[test]
 fn mutation_bodies_and_results_match_wire_snapshots() {
     let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("../../tests/fixtures/rule-mutations.json"))
-            .expect("fixture");
+        serde_json::from_str(include_str!("fixtures/rule-mutations.json")).expect("fixture");
     WireSnapshot::round_trip::<RuleSetsEditRequest>(fixture["edit"].clone());
     WireSnapshot::round_trip::<RulesTextImportRequest>(fixture["edit"].clone());
     assert_eq!(
-        <RulesTextImportRequest as crate::client_request::CoreRequest>::OP,
-        crate::Op::RulesTextImport
+        <RulesTextImportRequest as quartz_protocol::client_request::CoreRequest>::OP,
+        quartz_protocol::Op::RulesTextImport
     );
     WireSnapshot::round_trip::<RuleSetsSetEnabledRequest>(fixture["set_enabled"].clone());
     WireSnapshot::round_trip::<RuleSetsDeleteRequest>(fixture["delete"].clone());
@@ -54,14 +59,14 @@ fn mutation_bodies_and_results_match_wire_snapshots() {
         json!({"code":"rule_set_identity","key":"user.local","field":"parent"}),
         json!({"code":"rule_validation_failed","diagnostics":[{"code":"E-RULE-SET","path":"set.kind","location":{"line":3,"column":1},"params":{}}],"truncated":false}),
     ] {
-        WireSnapshot::round_trip::<crate::ProtocolError>(body);
+        WireSnapshot::round_trip::<quartz_protocol::ProtocolError>(body);
     }
 }
 
 #[test]
 fn rule_text_contracts_preserve_fixtures_and_accept_additive_responses() {
     let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("../../tests/fixtures/rule-text.json")).expect("fixture");
+        serde_json::from_str(include_str!("fixtures/rule-text.json")).expect("fixture");
     WireSnapshot::round_trip::<RulesTextValidateRequest>(fixture["validate"].clone());
     WireSnapshot::round_trip::<RulesTextExportRequest>(fixture["export"].clone());
     WireSnapshot::round_trip::<RulesTextValidateResponse>(fixture["valid"].clone());

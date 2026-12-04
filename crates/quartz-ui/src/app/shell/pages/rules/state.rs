@@ -7,7 +7,7 @@ use gpui_kit::{
     base::input::{GutterDecorationCollection, RangeDecorationCollection},
     component::input::{EditorState, InputState},
 };
-use quartz_protocol::{
+use quartz_schema::{
     query::UnclassifiedGroupBy,
     rules::{RuleDiagnostic, RuleKind},
     topic::LocalDate,
@@ -462,7 +462,7 @@ mod tests {
         };
         page.rule_import.apply_validation_finished(
             generation,
-            Ok(quartz_protocol::rules::RulesTextValidateResponse {
+            Ok(quartz_schema::rules::RulesTextValidateResponse {
                 valid: true,
                 diagnostics: Vec::new(),
                 truncated: false,

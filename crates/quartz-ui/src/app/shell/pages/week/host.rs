@@ -1,7 +1,7 @@
 //! Week page events and shared context supplied by the shell.
 
 use gpui_kit::{AppContext as _, Context, Entity, EventEmitter};
-use quartz_protocol::topic::LocalDate;
+use quartz_schema::topic::LocalDate;
 
 use crate::app::shell::{AppShell, pages::week::WeekScreen};
 

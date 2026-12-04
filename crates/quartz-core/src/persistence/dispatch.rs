@@ -12,15 +12,15 @@ use tokio::sync::oneshot;
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
 pub enum WriteResponse {
-    Rules(quartz_protocol::rules::RuleSetsWriteResponse),
-    Annotations(quartz_protocol::annotations::AnnotationsResponse),
-    Category(quartz_protocol::categories::CategoryResponse),
-    Settings(quartz_protocol::settings::SettingsResponse),
-    DataBackup(quartz_protocol::data::BackupEntry),
-    DataCompact(quartz_protocol::data::DataCompactResponse),
-    DataDeleteRange(quartz_protocol::data::DataDeleteRangeResponse),
+    Rules(quartz_schema::rules::RuleSetsWriteResponse),
+    Annotations(quartz_schema::annotations::AnnotationsResponse),
+    Category(quartz_schema::categories::CategoryResponse),
+    Settings(quartz_schema::settings::SettingsResponse),
+    DataBackup(quartz_schema::data::BackupEntry),
+    DataCompact(quartz_schema::data::DataCompactResponse),
+    DataDeleteRange(quartz_schema::data::DataDeleteRangeResponse),
     BrowserStreamRegistered(quartz_data::store::BrowserStreamRowId),
-    Accepted(quartz_protocol::status::AcceptedBody),
+    Accepted(quartz_schema::status::AcceptedBody),
 }
 impl WriteRequest {
     pub fn execute(
@@ -40,7 +40,7 @@ impl WriteRequest {
             Self::Data(request) => return request.execute(store, now, registry),
             Self::PurgeExpiredTitles => {
                 return super::data::purge_expired_titles_for_store(store, now)
-                    .map(|_| WriteResponse::Accepted(quartz_protocol::status::AcceptedBody))
+                    .map(|_| WriteResponse::Accepted(quartz_schema::status::AcceptedBody))
                     .map_err(|error| WriteFailure::run_title_purge(&error).into_protocol_error());
             }
             Self::RegisterBrowserStream(hello) => {
@@ -60,7 +60,7 @@ impl WriteRequest {
                     .update_settings(settings_patch(update))
                     .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
                 if updated.retention_changed == quartz_data::store::RetentionChange::Changed
-                    && updated.title_retention != quartz_protocol::settings::TitleRetention::Forever
+                    && updated.title_retention != quartz_schema::settings::TitleRetention::Forever
                 {
                     // The setting is committed; a failed purge is retried at the next
                     // startup or logical-day rollover instead of reporting a failed set.
@@ -73,7 +73,7 @@ impl WriteRequest {
                     }
                 }
                 return Ok(WriteResponse::Settings(
-                    quartz_protocol::settings::SettingsResponse {
+                    quartz_schema::settings::SettingsResponse {
                         selfreg: Some(store.selfreg_settings().map_err(|error| {
                             WriteFailure::setting(&error).into_protocol_error()
                         })?),
@@ -92,12 +92,12 @@ impl WriteRequest {
                 .map(WriteResponse::Annotations),
             Self::Annotations(AnnotationWrite::Delete(request)) => store
                 .delete_annotations(request)
-                .map(|()| WriteResponse::Accepted(quartz_protocol::status::AcceptedBody)),
+                .map(|()| WriteResponse::Accepted(quartz_schema::status::AcceptedBody)),
             #[cfg(any(test, feature = "test-support"))]
             Self::BumpMetadata { outcome } => {
                 return store
                     .test_metadata_write(outcome)
-                    .map(|()| WriteResponse::Accepted(quartz_protocol::status::AcceptedBody))
+                    .map(|()| WriteResponse::Accepted(quartz_schema::status::AcceptedBody))
                     .map_err(|_| ProtocolError::new(ErrorKind::Internal));
             }
         };
@@ -136,11 +136,11 @@ pub const WRITE_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug)]
 pub enum WriteRequest {
     Rules(quartz_data::rules::write::RuleMutation),
-    SettingsSet(quartz_protocol::settings::SettingsSetRequest),
+    SettingsSet(quartz_schema::settings::SettingsSetRequest),
     Annotations(AnnotationWrite),
     Categories(CategoryRequest),
     Data(DataRequest),
-    RegisterBrowserStream(quartz_protocol::browser::BrowserHello),
+    RegisterBrowserStream(quartz_schema::browser::BrowserHello),
     PurgeExpiredTitles,
     #[cfg(any(test, feature = "test-support"))]
     BumpMetadata {
@@ -154,7 +154,7 @@ impl WriteRequest {
             Self::Data(request) => request.requires_idle_reader(),
             Self::PurgeExpiredTitles => true,
             Self::SettingsSet(request) => request.title_retention.is_some_and(|retention| {
-                retention != quartz_protocol::settings::TitleRetention::Forever
+                retention != quartz_schema::settings::TitleRetention::Forever
             }),
             _ => false,
         }
@@ -163,9 +163,9 @@ impl WriteRequest {
 /// Annotation transaction selected by the three typed IPC operations.
 #[derive(Debug)]
 pub enum AnnotationWrite {
-    Create(quartz_protocol::annotations::AnnotationsCreateRequest),
-    Update(quartz_protocol::annotations::AnnotationsUpdateRequest),
-    Delete(quartz_protocol::annotations::AnnotationsDeleteRequest),
+    Create(quartz_schema::annotations::AnnotationsCreateRequest),
+    Update(quartz_schema::annotations::AnnotationsUpdateRequest),
+    Delete(quartz_schema::annotations::AnnotationsDeleteRequest),
 }
 #[cfg(any(test, feature = "test-support"))]
 pub use quartz_data::store::TestCommit;
@@ -192,9 +192,9 @@ pub struct WriteCommand {
 /// Database settings context containing the already completed platform result.
 #[derive(Clone)]
 pub struct PreparedSettings {
-    pub system: quartz_protocol::settings::EffectiveUiSettings,
+    pub system: quartz_schema::settings::EffectiveUiSettings,
     pub notify: crate::ipc::UiPort,
-    pub autostart: quartz_protocol::settings::AutostartEnabled,
+    pub autostart: quartz_schema::settings::AutostartEnabled,
 }
 impl std::fmt::Debug for PreparedSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -206,7 +206,7 @@ impl std::fmt::Debug for PreparedSettings {
 }
 #[derive(Clone)]
 pub struct SettingsPorts {
-    pub system: quartz_protocol::settings::EffectiveUiSettings,
+    pub system: quartz_schema::settings::EffectiveUiSettings,
     pub notify: crate::ipc::UiPort,
     pub autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
 }
@@ -285,7 +285,7 @@ impl WritePort {
     }
     pub fn with_settings(
         mut self,
-        system: quartz_protocol::settings::EffectiveUiSettings,
+        system: quartz_schema::settings::EffectiveUiSettings,
         notify: crate::ipc::UiPort,
         autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
     ) -> Self {
@@ -358,7 +358,7 @@ impl WritePort {
 
 /// Projects the wire request onto values owned by SQLite storage.
 fn settings_patch(
-    request: quartz_protocol::settings::SettingsSetRequest,
+    request: quartz_schema::settings::SettingsSetRequest,
 ) -> quartz_data::store::SettingsPatch {
     quartz_data::store::SettingsPatch {
         title_retention: request.title_retention,
@@ -395,13 +395,13 @@ mod tests {
         let patch = settings_patch(request);
         assert_eq!(
             patch.language,
-            Some(quartz_protocol::settings::UiLanguageSetting::En)
+            Some(quartz_schema::settings::UiLanguageSetting::En)
         );
         assert!(patch.title_retention.is_none());
         let selfreg = patch.selfreg.expect("stored self-control preferences");
         assert_eq!(
             selfreg.enabled,
-            Some(quartz_protocol::settings::SelfregEnabled::Disabled)
+            Some(quartz_schema::settings::SelfregEnabled::Disabled)
         );
         assert_eq!(selfreg.hotkey_chain, Some(None));
         let hotkeys = selfreg.hotkeys.expect("partial hotkey update");
@@ -424,10 +424,10 @@ mod tests {
             crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe");
         (
             channel.port.clone().with_settings(
-                quartz_protocol::settings::EffectiveUiSettings {
+                quartz_schema::settings::EffectiveUiSettings {
                     resident: Default::default(),
                     prewarm: Default::default(),
-                    ui_language: quartz_protocol::state::UiLanguage::English,
+                    ui_language: quartz_schema::state::UiLanguage::English,
                     locale: None,
                 },
                 std::sync::Arc::new(|_| Ok(())),
@@ -551,10 +551,10 @@ mod tests {
         let mut queries = QueryChannel::new();
         queries.port = crate::persistence::settings::query_port(
             queries.port,
-            quartz_protocol::settings::EffectiveUiSettings {
+            quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
-                ui_language: quartz_protocol::state::UiLanguage::English,
+                ui_language: quartz_schema::state::UiLanguage::English,
                 locale: None,
             },
             crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe").0,

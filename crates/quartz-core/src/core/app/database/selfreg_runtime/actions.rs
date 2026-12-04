@@ -133,8 +133,7 @@ impl SelfregRuntime {
                 });
                 match result {
                     Ok((response, publication)) => {
-                        self.toast_feedback =
-                            Some(quartz_protocol::selfreg::ToastFeedback::Handled);
+                        self.toast_feedback = Some(quartz_schema::selfreg::ToastFeedback::Handled);
                         let publication = match publication {
                             Some(publication) => publication,
                             None => SelfregPublication::enabled(
@@ -178,7 +177,7 @@ impl SelfregRuntime {
             selfreg::toast::Action::OpenReview | selfreg::toast::Action::OpenAllow => {}
         }
         tracing::info!("ignored handled or expired toast activation");
-        self.toast_feedback = Some(quartz_protocol::selfreg::ToastFeedback::Expired);
+        self.toast_feedback = Some(quartz_schema::selfreg::ToastFeedback::Expired);
         let version = snapshot.last_event_id;
         let mut publication = SelfregPublication::enabled(snapshot, SelfregIntent::ToastExpired)?;
         if matches!(
@@ -284,7 +283,7 @@ impl SelfregRuntime {
                 if let Some(reply) = call.reply {
                     let body = result
                         .as_ref()
-                        .map(|_| quartz_protocol::status::AcceptedBody)
+                        .map(|_| quartz_schema::status::AcceptedBody)
                         .map_err(|_| {
                             quartz_protocol::ProtocolError::new(
                                 quartz_protocol::ErrorKind::Internal,

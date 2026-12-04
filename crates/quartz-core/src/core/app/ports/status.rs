@@ -5,7 +5,7 @@ use super::{LogicalDay, logical_day::RefreshLogicalDayError};
 use crate::core::sources::ClockReader;
 use quartz_data::query::calendar::DayStartOffset;
 use quartz_domain::capture::{CaptureState, SessionReadiness, StopReason as CaptureStop};
-use quartz_protocol::{
+use quartz_schema::{
     CoreVersion, InstanceId,
     status::{CoreStatusResponse, DatabaseState, StopReason},
 };
@@ -18,7 +18,7 @@ use tokio::sync::watch;
 
 use crate::persistence::PersistenceState;
 use quartz_domain::capture::{AppIdentity, ForegroundView};
-use quartz_protocol::state::{ForegroundState, LocaleSettings, StateSnapshot, UiLanguage};
+use quartz_schema::state::{ForegroundState, LocaleSettings, StateSnapshot, UiLanguage};
 
 /// Whether a logical-day refresh changed the published logical date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,17 +37,17 @@ pub struct LogicalDayUpdate {
 /// Main-thread facts; the registry constructs wire state only when subscribed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublishedStatus {
-    logical_date: quartz_protocol::topic::LocalDate,
+    logical_date: quartz_schema::topic::LocalDate,
     pub status: CoreStatusResponse,
     foreground: Option<ForegroundView>,
     language: UiLanguage,
     locale: Option<LocaleSettings>,
-    resident: quartz_protocol::settings::ResidentSettings,
-    prewarm: quartz_protocol::settings::PrewarmSettings,
-    timed: quartz_protocol::timed::TimedPolicies,
+    resident: quartz_schema::settings::ResidentSettings,
+    prewarm: quartz_schema::settings::PrewarmSettings,
+    timed: quartz_schema::timed::TimedPolicies,
 }
 impl PublishedStatus {
-    pub(crate) fn logical_date(&self) -> quartz_protocol::topic::LocalDate {
+    pub(crate) fn logical_date(&self) -> quartz_schema::topic::LocalDate {
         self.logical_date
     }
     pub fn snapshot(&self) -> StateSnapshot {
@@ -58,13 +58,13 @@ impl PublishedStatus {
             .map(|view| ForegroundState {
                 app: view.app.as_ref().map(|app| match app {
                     AppIdentity::Exe(value) => {
-                        quartz_protocol::state::AppIdentity::Exe(value.clone())
+                        quartz_schema::state::AppIdentity::Exe(value.clone())
                     }
                     AppIdentity::Aumid(value) => {
-                        quartz_protocol::state::AppIdentity::Aumid(value.clone())
+                        quartz_schema::state::AppIdentity::Aumid(value.clone())
                     }
                     AppIdentity::Unresolved(value) => {
-                        quartz_protocol::state::AppIdentity::Unresolved(value.clone())
+                        quartz_schema::state::AppIdentity::Unresolved(value.clone())
                     }
                 }),
                 title: view.title.clone(),
@@ -104,7 +104,7 @@ impl BrowserStreamsHandle {
         self
     }
     /// Replaces the published connected browser stream list when it changes.
-    pub fn update(&self, streams: Vec<quartz_protocol::status::BrowserStream>) {
+    pub fn update(&self, streams: Vec<quartz_schema::status::BrowserStream>) {
         let changed = self.sender.send_if_modified(|published| {
             if published.status.browser_streams == streams {
                 return false;
@@ -129,13 +129,13 @@ impl StatusPublisher {
     pub fn new(instance_id: InstanceId) -> Self {
         Self::with_locale(
             instance_id,
-            quartz_protocol::settings::EffectiveUiSettings {
+            quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
                 ui_language: UiLanguage::English,
                 locale: Some(LocaleSettings {
-                    hour_cycle: quartz_protocol::state::HourCycle::H24,
-                    first_day_of_week: quartz_protocol::state::Weekday::Monday,
+                    hour_cycle: quartz_schema::state::HourCycle::H24,
+                    first_day_of_week: quartz_schema::state::Weekday::Monday,
                 }),
             },
             LogicalDay::new(jiff::Timestamp::UNIX_EPOCH, DayStartOffset::MIDNIGHT)
@@ -144,14 +144,14 @@ impl StatusPublisher {
     }
     pub(crate) fn with_locale(
         instance_id: InstanceId,
-        settings: quartz_protocol::settings::EffectiveUiSettings,
+        settings: quartz_schema::settings::EffectiveUiSettings,
         logical_day: LogicalDay,
     ) -> Self {
         Self {
             sender: Arc::new(watch::Sender::new(PublishedStatus {
                 logical_date: logical_day.date(),
                 foreground: None,
-                timed: quartz_protocol::timed::TimedPolicies::default(),
+                timed: quartz_schema::timed::TimedPolicies::default(),
                 language: settings.ui_language,
                 locale: settings.locale,
                 resident: settings.resident,
@@ -278,13 +278,13 @@ impl StatusPublisher {
     }
     pub fn apply_ui_settings(
         &self,
-        settings: quartz_protocol::settings::EffectiveUiSettings,
+        settings: quartz_schema::settings::EffectiveUiSettings,
         update_tray: impl FnOnce(UiLanguage),
     ) {
         update_tray(settings.ui_language);
         self.set_ui_settings(settings);
     }
-    pub(crate) fn set_ui_settings(&self, settings: quartz_protocol::settings::EffectiveUiSettings) {
+    pub(crate) fn set_ui_settings(&self, settings: quartz_schema::settings::EffectiveUiSettings) {
         self.sender.send_if_modified(|published| {
             if published.language == settings.ui_language
                 && published.locale == settings.locale
@@ -300,16 +300,16 @@ impl StatusPublisher {
             true
         });
     }
-    pub fn ui_settings(&self) -> quartz_protocol::settings::EffectiveUiSettings {
+    pub fn ui_settings(&self) -> quartz_schema::settings::EffectiveUiSettings {
         let published = self.sender.borrow();
-        quartz_protocol::settings::EffectiveUiSettings {
+        quartz_schema::settings::EffectiveUiSettings {
             resident: published.resident,
             prewarm: published.prewarm,
             ui_language: published.language,
             locale: published.locale,
         }
     }
-    pub fn timed_policies(&self) -> quartz_protocol::timed::TimedPolicies {
+    pub fn timed_policies(&self) -> quartz_schema::timed::TimedPolicies {
         self.sender.borrow().timed
     }
     pub fn stop_reason(&self) -> Option<StopReason> {
@@ -351,7 +351,7 @@ impl StatusPublisher {
         capture: Option<&CaptureState>,
         persistence: PersistenceState,
         foreground: Option<ForegroundView>,
-        timed: quartz_protocol::timed::TimedPolicies,
+        timed: quartz_schema::timed::TimedPolicies,
     ) {
         let database = match persistence {
             PersistenceState::Ready | PersistenceState::Buffered { .. } => DatabaseState::Ok,
@@ -439,7 +439,7 @@ mod tests {
         let boundary = "2026-03-08T11:00:00Z".parse().expect("04:00");
         let publisher = StatusPublisher::with_locale(
             InstanceId("rollover".into()),
-            quartz_protocol::settings::EffectiveUiSettings {
+            quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
                 ui_language: UiLanguage::English,
@@ -456,7 +456,7 @@ mod tests {
         assert_eq!(
             receiver.borrow().snapshot().logical_date,
             "2026-03-07"
-                .parse::<quartz_protocol::topic::LocalDate>()
+                .parse::<quartz_schema::topic::LocalDate>()
                 .expect("date")
         );
         assert_eq!(
@@ -480,7 +480,7 @@ mod tests {
         assert_eq!(
             receiver.borrow_and_update().snapshot().logical_date,
             "2026-03-08"
-                .parse::<quartz_protocol::topic::LocalDate>()
+                .parse::<quartz_schema::topic::LocalDate>()
                 .expect("date")
         );
         publisher.update_logical_day(
@@ -496,7 +496,7 @@ mod tests {
         let now = "2026-11-21T02:00:00Z".parse().expect("UTC time");
         let publisher = StatusPublisher::with_locale(
             InstanceId("calendar-settings".into()),
-            quartz_protocol::settings::EffectiveUiSettings {
+            quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
                 ui_language: UiLanguage::English,
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(
             receiver.borrow_and_update().snapshot().logical_date,
             "2026-11-20"
-                .parse::<quartz_protocol::topic::LocalDate>()
+                .parse::<quartz_schema::topic::LocalDate>()
                 .expect("previous date")
         );
         assert_eq!(
@@ -531,7 +531,7 @@ mod tests {
         assert_eq!(
             receiver.borrow_and_update().snapshot().logical_date,
             "2026-11-21"
-                .parse::<quartz_protocol::topic::LocalDate>()
+                .parse::<quartz_schema::topic::LocalDate>()
                 .expect("new date")
         );
         assert_eq!(
@@ -555,7 +555,7 @@ mod tests {
         let offset = DayStartOffset::try_from(240).expect("offset");
         let publisher = StatusPublisher::with_locale(
             InstanceId("calendar-recovery".into()),
-            quartz_protocol::settings::EffectiveUiSettings {
+            quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
                 ui_language: UiLanguage::English,
@@ -628,7 +628,7 @@ mod tests {
         assert_eq!(
             receiver.borrow_and_update().snapshot().logical_date,
             "2026-11-20"
-                .parse::<quartz_protocol::topic::LocalDate>()
+                .parse::<quartz_schema::topic::LocalDate>()
                 .expect("offset date")
         );
         let boundary = "2026-11-21T04:00:00Z".parse().expect("boundary");
@@ -662,7 +662,7 @@ mod tests {
         assert_eq!(
             receiver.borrow().snapshot().logical_date,
             "2026-11-21"
-                .parse::<quartz_protocol::topic::LocalDate>()
+                .parse::<quartz_schema::topic::LocalDate>()
                 .expect("recovered date")
         );
     }
@@ -672,7 +672,7 @@ mod tests {
         let now = "2026-11-21T02:00:00Z".parse().expect("UTC time");
         let publisher = StatusPublisher::with_locale(
             InstanceId("latest-offset".into()),
-            quartz_protocol::settings::EffectiveUiSettings {
+            quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
                 ui_language: UiLanguage::English,
@@ -834,8 +834,8 @@ mod tests {
         publisher.set_ui_settings(settings);
         assert!(!receiver.has_changed().expect("publisher alive"));
         settings.locale = Some(LocaleSettings {
-            hour_cycle: quartz_protocol::state::HourCycle::H12,
-            first_day_of_week: quartz_protocol::state::Weekday::Sunday,
+            hour_cycle: quartz_schema::state::HourCycle::H12,
+            first_day_of_week: quartz_schema::state::Weekday::Sunday,
         });
         publisher.set_ui_settings(settings);
         assert!(receiver.has_changed().expect("publisher alive"));
@@ -854,10 +854,10 @@ mod tests {
             reasons: [CaptureStop::Paused].into(),
             session: SessionReadiness::Ready,
         };
-        let policies = quartz_protocol::timed::TimedPolicies {
+        let policies = quartz_schema::timed::TimedPolicies {
             pause_until_utc_ms: Some(100),
-            privacy_mode: Some(quartz_protocol::timed::TimedPrivacyMode {
-                mode: quartz_protocol::timed::PrivacyMode::Private,
+            privacy_mode: Some(quartz_schema::timed::TimedPrivacyMode {
+                mode: quartz_schema::timed::PrivacyMode::Private,
                 until_utc_ms: 200,
             }),
             keep_timing_until_utc_ms: Some(300),
@@ -873,12 +873,12 @@ mod tests {
             Some(&stopped),
             PersistenceState::Ready,
             None,
-            quartz_protocol::timed::TimedPolicies::default(),
+            quartz_schema::timed::TimedPolicies::default(),
         );
         assert!(receiver.has_changed().expect("expiry publishes"));
         assert_eq!(
             receiver.borrow().snapshot().timed_policies,
-            quartz_protocol::timed::TimedPolicies::default()
+            quartz_schema::timed::TimedPolicies::default()
         );
     }
 
@@ -889,7 +889,7 @@ mod tests {
         let boundary = "2026-11-27T00:00:00Z".parse().expect("midnight");
         let publisher = StatusPublisher::with_locale(
             InstanceId("rollover-transition".into()),
-            quartz_protocol::settings::EffectiveUiSettings {
+            quartz_schema::settings::EffectiveUiSettings {
                 resident: Default::default(),
                 prewarm: Default::default(),
                 ui_language: UiLanguage::English,

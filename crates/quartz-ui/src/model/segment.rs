@@ -10,7 +10,7 @@ use super::{application::AppId, category::CategoryId, time::TimeSpan};
 /// Why a segment has its category (07 section 4.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ClassificationSource {
-    ProtocolRule(quartz_protocol::query::ClassificationRuleId),
+    ProtocolRule(quartz_schema::query::ClassificationRuleId),
     Mixed,
     /// A matched rule and the value its field had.
     #[cfg(any(test, feature = "preview"))]
@@ -47,7 +47,7 @@ impl SegmentId {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Segment {
     pub(crate) id: SegmentId,
-    pub(crate) window_instance: Option<quartz_protocol::query::WindowInstanceRef>,
+    pub(crate) window_instance: Option<quartz_schema::query::WindowInstanceRef>,
     pub(crate) span: TimeSpan,
     pub(crate) elapsed: Duration,
     pub(crate) app: AppId,

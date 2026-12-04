@@ -7,9 +7,10 @@ use quartz_core::ipc::{StatusPublisher, UiCommand};
 use quartz_pipe::CallCoreError;
 use quartz_protocol::{
     Envelope, ErrorKind, HelloRole, MAX_FRAME_LEN, Op, PROTOCOL_VERSION, ProtocolError, RequestId,
-    Response, ResponseOutcome, UiHello, UiState, status::CoreStatusResponse,
+    Response, ResponseOutcome,
 };
 use quartz_protocol::{encode_json, frame_codec};
+use quartz_schema::{UiHello, UiState, status::CoreStatusResponse};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio_util::{bytes::BytesMut, codec::Encoder};
@@ -36,7 +37,7 @@ impl Fixture {
             quartz_core::persistence::query_dispatch::test_support::TestDatabase::start();
         let suffix = windows::core::GUID::new().expect("unique pipe suffix");
         let name = PipeName::for_test(suffix);
-        let status = StatusPublisher::new(quartz_protocol::InstanceId(format!("{suffix:?}")));
+        let status = StatusPublisher::new(quartz_schema::InstanceId(format!("{suffix:?}")));
         let (commands, received) = bounded(8);
         let port: quartz_core::ipc::UiPort = Arc::new(move |command| {
             commands
@@ -181,7 +182,7 @@ fn handshake_status_and_ui_open_delivery() {
         panic!("expected UI registration")
     };
     assert_eq!(pid, quartz_core::ProcessId::new(std::process::id()));
-    assert_eq!(state, quartz_protocol::UiState::Starting);
+    assert_eq!(state, quartz_schema::UiState::Starting);
     assert_eq!(
         ui.request(Op::UiFirstFrame, &json!({}))
             .expect("first frame"),
@@ -221,9 +222,9 @@ fn incompatible_protocol_reports_supported_range_and_closes() {
         exchange(&mut client, request),
         Some(RequestId(1)),
         ErrorKind::ProtoMismatch {
-            supported: quartz_protocol::ProtoRange::new(PROTOCOL_VERSION, PROTOCOL_VERSION)
+            supported: quartz_schema::ProtoRange::new(PROTOCOL_VERSION, PROTOCOL_VERSION)
                 .expect("range"),
-            core_version: quartz_protocol::CoreVersion(env!("CARGO_PKG_VERSION").into()),
+            core_version: quartz_schema::CoreVersion(env!("CARGO_PKG_VERSION").into()),
         },
     );
     assert_closed(&mut client);
@@ -445,11 +446,11 @@ const FLOOD_REQUESTS: u64 = 20_000;
 /// Bound the publisher's stress rate while keeping several changes per throttle window.
 const STRESS_PUBLISH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(5);
 
-fn state_event(client: &mut CoreClient) -> quartz_protocol::state::StateSnapshot {
+fn state_event(client: &mut CoreClient) -> quartz_schema::state::StateSnapshot {
     let Envelope::Event(event) = client.read_envelope().expect("state event") else {
         panic!("expected event after subscription response");
     };
-    assert_eq!(event.topic, quartz_protocol::topic::Topic::State);
+    assert_eq!(event.topic, quartz_schema::topic::Topic::State);
     serde_json::from_value(event.body).expect("typed state body")
 }
 fn publish_change(publisher: &StatusPublisher, change: u64) {
@@ -640,7 +641,7 @@ impl SlowClientRun {
         }
         let initial_pauses = inspection.pause_count();
         let name = PipeName::for_test(windows::core::GUID::new().expect("stress pipe"));
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("slow-client-test".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("slow-client-test".into()));
         let server = PipeServer::start(server::PipeServerConfig {
             shutdown_timeout: quartz_core::core::app::SHUTDOWN_TIMEOUT,
             owner: ProcessIdentity::current().expect("stress identity"),
@@ -875,7 +876,7 @@ fn quit_control_is_implicit_and_flushed_before_server_shutdown() {
     let Envelope::Event(event) = reader.join().expect("UI reader") else {
         panic!("expected control event");
     };
-    assert_eq!(event.topic, quartz_protocol::topic::Topic::Control);
+    assert_eq!(event.topic, quartz_schema::topic::Topic::Control);
     let control: quartz_protocol::ControlBody =
         serde_json::from_value(event.body).expect("typed control");
     assert_eq!(control.op, quartz_protocol::ControlOp::UiShutdown);
@@ -901,7 +902,7 @@ fn subscriptions_add_idempotently_and_control_is_not_duplicated() {
     let Envelope::Event(event) = ui.read_envelope().expect("single control") else {
         panic!("control event");
     };
-    assert_eq!(event.topic, quartz_protocol::topic::Topic::Control);
+    assert_eq!(event.topic, quartz_schema::topic::Topic::Control);
     assert!(
         matches!(
             ui.read_envelope(),
@@ -915,7 +916,7 @@ fn subscriptions_add_idempotently_and_control_is_not_duplicated() {
 fn cli_queries_temporary_database_over_pipe() {
     let fixture = Fixture::new();
     let mut cli = fixture.cli();
-    let day: quartz_protocol::query::QueryDayResponse = serde_json::from_value(
+    let day: quartz_schema::query::QueryDayResponse = serde_json::from_value(
         cli.request(Op::QueryDay, &json!({"local_date":"2025-01-02"}))
             .expect("cli query.day"),
     )
@@ -923,7 +924,7 @@ fn cli_queries_temporary_database_over_pipe() {
     assert_eq!(day.metrics.active_ms, 4000);
     assert_eq!(day.applications.len(), 4);
     let start = day.hours[0].start_utc_ms;
-    let timeline: quartz_protocol::query::QueryTimelineResponse = serde_json::from_value(
+    let timeline: quartz_schema::query::QueryTimelineResponse = serde_json::from_value(
         cli.request(
             Op::QueryTimeline,
             &json!({"start_utc_ms":start,"end_utc_ms":start+5000,"detail":"raw","ms_per_pixel":1}),
@@ -932,7 +933,7 @@ fn cli_queries_temporary_database_over_pipe() {
     )
     .expect("typed timeline");
     assert_eq!(timeline.segments.len(), 5);
-    let range: quartz_protocol::query::QueryRangeResponse = serde_json::from_value(
+    let range: quartz_schema::query::QueryRangeResponse = serde_json::from_value(
         cli.request(
             Op::QueryRange,
             &json!({"start_date":"2025-01-02","end_date":"2025-01-03","bucket":"day","dimensions":["category","app","document"]}),
@@ -942,14 +943,14 @@ fn cli_queries_temporary_database_over_pipe() {
     .expect("typed range");
     assert_eq!(range.buckets[0].active_ms, 4000);
     assert_eq!(range.buckets[0].groups.len(), 9);
-    let pending: quartz_protocol::query::QueryPendingAwayResponse = serde_json::from_value(
+    let pending: quartz_schema::query::QueryPendingAwayResponse = serde_json::from_value(
         cli.request(Op::QueryPendingAway, &json!({"local_date":"2025-01-02"}))
             .expect("pending away query"),
     )
     .expect("typed pending away");
     assert!(pending.ranges.is_empty());
     let facts = cli
-        .facts(&quartz_protocol::query::QueryFactsRequest {
+        .facts(&quartz_schema::query::QueryFactsRequest {
             local_date: "2025-01-02".parse().expect("date"),
             after: None,
             limit: None,
@@ -961,7 +962,7 @@ fn cli_queries_temporary_database_over_pipe() {
 fn overloaded_database_returns_busy_over_pipe() {
     let channel = quartz_core::persistence::query_dispatch::QueryChannel::new();
     channel.saturate(quartz_data::query::QueryRequest::Day(
-        quartz_protocol::query::QueryDayRequest {
+        quartz_schema::query::QueryDayRequest {
             local_date: "2025-01-02".parse().expect("date"),
         },
     ));
@@ -987,7 +988,7 @@ fn day_subscription_pushes_latest_committed_version_after_throttle() {
     let Envelope::Event(initial) = ui.read_envelope().expect("initial day version") else {
         panic!("day event")
     };
-    let first: quartz_protocol::query::DayChanged =
+    let first: quartz_schema::query::DayChanged =
         serde_json::from_value(initial.body).expect("day changed");
     let received_at = std::time::Instant::now();
     for _ in 0..3 {
@@ -1006,8 +1007,8 @@ fn day_subscription_pushes_latest_committed_version_after_throttle() {
         panic!("day event")
     };
     assert!(received_at.elapsed() >= quartz_core::ipc::outbox::DAY_PUSH_INTERVAL);
-    assert_eq!(event.topic, quartz_protocol::topic::Topic::Day(first.date));
-    let changed: quartz_protocol::query::DayChanged =
+    assert_eq!(event.topic, quartz_schema::topic::Topic::Day(first.date));
+    let changed: quartz_schema::query::DayChanged =
         serde_json::from_value(event.body).expect("day changed body");
     let expected = fixture
         .database
@@ -1057,7 +1058,7 @@ fn core_runtime_with_fake_ports_flushes_shutdown_over_test_pipe() {
             clock: Arc::new(TestClock),
             session_id: WindowsSessionId::new(7),
             proposed_device_id: "runtime-test-device-guid".into(),
-            instance_id: quartz_protocol::InstanceId("runtime-test-instance-guid".into()),
+            instance_id: quartz_schema::InstanceId("runtime-test-instance-guid".into()),
             foreground: Box::new(|| Ok(Box::new(TestResolver))),
             pipe: Box::new(move |ports| {
                 Ok(Box::new(PipeServer::start(server::PipeServerConfig {
@@ -1136,7 +1137,7 @@ fn unsubscribe_removes_state_and_preserves_implicit_ui_control() {
     let Envelope::Event(event) = ui.read_envelope().expect("implicit show control") else {
         panic!("control event");
     };
-    assert_eq!(event.topic, quartz_protocol::topic::Topic::Control);
+    assert_eq!(event.topic, quartz_schema::topic::Topic::Control);
     let control: quartz_protocol::ControlBody =
         serde_json::from_value(event.body).expect("typed control");
     assert_eq!(control.op, quartz_protocol::ControlOp::UiShow);

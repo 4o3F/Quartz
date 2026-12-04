@@ -22,7 +22,7 @@ pub fn history(
         Option<NonZeroU32>,
     ),
     protocol: storage::HistoryProtocol,
-) -> Result<wire::selfreg::SelfregHistoryResponse, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregHistoryResponse, quartz_protocol::ProtocolError> {
     let (id, after, size) = request;
     let relevant: Vec<_> = match protocol {
         storage::HistoryProtocol::Focus => snapshot
@@ -143,7 +143,7 @@ pub fn history(
         let bytes = quartz_data::query::JsonBytes::measure(&event).map_err(internal)? + 1;
         if used_bytes.saturating_add(bytes) > MAX_FOCUS_PAGE_BYTES {
             if events.is_empty() {
-                return Err(error(wire::ErrorKind::PageTooLarge));
+                return Err(error(quartz_protocol::ErrorKind::PageTooLarge));
             }
             more = true;
             break;

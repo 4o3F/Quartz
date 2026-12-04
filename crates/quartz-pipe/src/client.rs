@@ -1,11 +1,12 @@
 //! Protocol framing and correlated calls, independent of the pipe platform.
 
 use quartz_protocol::{
-    ClientVersion, Envelope, ErrorKind, Event, Hello, HelloResponse, HelloRole, JsonValue, Op,
-    PROTOCOL_VERSION, Progress, ProtoRange, ProtoVersion, Request, RequestId, Response,
-    ResponseOutcome,
-    client_request::CoreRequest,
-    decode_json, encode_json, frame_codec,
+    Envelope, ErrorKind, Event, Hello, HelloRole, JsonValue, Op, PROTOCOL_VERSION, Progress,
+    Request, RequestId, Response, ResponseOutcome, client_request::CoreRequest, decode_json,
+    encode_json, frame_codec,
+};
+use quartz_schema::{
+    ClientVersion, HelloResponse, ProtoRange, ProtoVersion,
     status::{AcceptedBody, CoreStatusRequest, CoreStatusResponse, UiOpenRequest},
 };
 use snafu::{ResultExt, Snafu};
@@ -45,7 +46,7 @@ pub enum CallCoreError {
     #[snafu(display("core negotiated an unexpected protocol version: {received:?}"))]
     HandshakeVersion {
         received: ProtoVersion,
-        core_version: quartz_protocol::CoreVersion,
+        core_version: quartz_schema::CoreVersion,
     },
     #[snafu(display("core rejected the request: {}", kind.code()))]
     Protocol { kind: ErrorKind },
@@ -426,8 +427,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncCoreClient<T> {
     /// Requests a page of stored facts.
     pub async fn facts(
         &mut self,
-        request: &quartz_protocol::query::QueryFactsRequest,
-    ) -> Result<quartz_protocol::query::QueryFactsResponse, CallCoreError> {
+        request: &quartz_schema::query::QueryFactsRequest,
+    ) -> Result<quartz_schema::query::QueryFactsResponse, CallCoreError> {
         self.call(request).await
     }
     /// Asks the core to open or activate the UI.
@@ -482,8 +483,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CoreClient<T> {
     /// Requests one facts page.
     pub fn facts(
         &mut self,
-        request: &quartz_protocol::query::QueryFactsRequest,
-    ) -> Result<quartz_protocol::query::QueryFactsResponse, CallCoreError> {
+        request: &quartz_schema::query::QueryFactsRequest,
+    ) -> Result<quartz_schema::query::QueryFactsResponse, CallCoreError> {
         self.runtime.block_on(self.client.facts(request))
     }
     /// Requests UI open/activation through the core.

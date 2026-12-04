@@ -9,7 +9,7 @@ use quartz_domain::selfreg::{
     ctdp, rsip,
     signal::{Evidence, ObjectId, Observation, SignalSource},
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::{
     num::{NonZeroU32, NonZeroU64},
     time::Duration,
@@ -34,12 +34,12 @@ pub use summary::summary;
 
 pub(super) fn object(
     value: &ObjectId,
-) -> Result<wire::selfreg::ProtocolObjectId, wire::ProtocolError> {
+) -> Result<wire::selfreg::ProtocolObjectId, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::ProtocolObjectId(value.clone().into()))
 }
 pub(super) fn version(
     snapshot: &Snapshot,
-) -> Result<wire::selfreg::SelfregVersion, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregVersion, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::SelfregVersion(
         snapshot.last_event_id.try_into().map_err(internal)?,
     ))
@@ -56,7 +56,7 @@ pub(super) fn include(filter: Option<wire::selfreg::FocusArchiveFilter>, archive
 }
 pub(super) fn day(
     value: &common::LogicalDay,
-) -> Result<wire::selfreg::SelfregLogicalDayView, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregLogicalDayView, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::SelfregLogicalDayView {
         date: value.date,
         start_utc_ms: value.start.get(),
@@ -65,29 +65,29 @@ pub(super) fn day(
 }
 pub(super) fn parse_day(
     value: wire::selfreg::SelfregLogicalDay,
-) -> Result<common::LogicalDay, wire::ProtocolError> {
+) -> Result<common::LogicalDay, quartz_protocol::ProtocolError> {
     let day = common::LogicalDay {
         date: value.date,
         start: quartz_domain::selfreg::signal::UtcMillis::new(value.start_utc_ms),
         end: quartz_domain::selfreg::signal::UtcMillis::new(value.end_utc_ms),
     };
     if day.start >= day.end {
-        return Err(error(wire::ErrorKind::BadRequest));
+        return Err(error(quartz_protocol::ErrorKind::BadRequest));
     }
     Ok(day)
 }
 
-fn millis(duration: Duration) -> Result<u64, wire::ProtocolError> {
+fn millis(duration: Duration) -> Result<u64, quartz_protocol::ProtocolError> {
     duration.as_millis().try_into().map_err(internal)
 }
-fn positive(duration: Duration) -> Result<NonZeroU64, wire::ProtocolError> {
-    NonZeroU64::new(millis(duration)?).ok_or_else(|| error(wire::ErrorKind::Internal))
+fn positive(duration: Duration) -> Result<NonZeroU64, quartz_protocol::ProtocolError> {
+    NonZeroU64::new(millis(duration)?).ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))
 }
 fn evidence(
     available: bool,
     value: &Evidence,
     source: &SignalSource,
-) -> Result<wire::selfreg::SelfregEvidenceView, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregEvidenceView, quartz_protocol::ProtocolError> {
     if !available {
         return Ok(wire::selfreg::SelfregEvidenceView::Deleted);
     }
@@ -126,9 +126,10 @@ fn evidence(
 fn rule_reference(
     full_name: &str,
     version: u32,
-) -> Result<wire::selfreg::SelfregRuleReferenceView, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregRuleReferenceView, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::SelfregRuleReferenceView {
         full_name: full_name.to_owned(),
-        version: NonZeroU32::new(version).ok_or_else(|| error(wire::ErrorKind::Internal))?,
+        version: NonZeroU32::new(version)
+            .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?,
     })
 }

@@ -80,7 +80,7 @@ impl SelfRegScreen {
                 body = body.child(
                     if error.code()
                         == crate::link::LoadDataErrorCode::Protocol(
-                            wire::ErrorKind::SelfregPreviewStale,
+                            quartz_protocol::ErrorKind::SelfregPreviewStale,
                         )
                     {
                         self.ruling_notice(

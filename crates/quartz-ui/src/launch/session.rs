@@ -53,14 +53,16 @@ impl UiSession {
         })
     }
 
-    fn effective_resident(&self) -> quartz_protocol::settings::ResidentEnabled {
+    fn effective_resident(&self) -> quartz_schema::settings::ResidentEnabled {
         if self.policy == crate::instance::InstancePolicy::CoreError {
-            quartz_protocol::settings::ResidentEnabled::Disabled
+            quartz_schema::settings::ResidentEnabled::Disabled
         } else {
-            self.state.borrow().snapshot().map_or(
-                quartz_protocol::settings::ResidentEnabled::Enabled,
-                |state| state.ui_resident,
-            )
+            self.state
+                .borrow()
+                .snapshot()
+                .map_or(quartz_schema::settings::ResidentEnabled::Enabled, |state| {
+                    state.ui_resident
+                })
         }
     }
     pub(super) fn close_decision(&self) -> WindowCloseDecision {
@@ -369,7 +371,7 @@ mod tests {
     use super::*;
     use crate::instance::InstancePolicy;
     use quartz_i18n::Language;
-    use quartz_protocol::{CoreVersion, InstanceId};
+    use quartz_schema::{CoreVersion, InstanceId};
 
     #[test]
     fn core_error_windows_are_destroyed_even_with_a_connected_link() {
@@ -397,7 +399,7 @@ mod tests {
     }
     #[test]
     fn latest_snapshot_controls_resident_close_and_survives_reconnection() {
-        use quartz_protocol::{
+        use quartz_schema::{
             settings::ResidentEnabled,
             state::{StateSnapshot, UiLanguage},
         };

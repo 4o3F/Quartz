@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use quartz_protocol::{query::UnclassifiedGroupBy, topic::LocalDate};
+use quartz_schema::{query::UnclassifiedGroupBy, topic::LocalDate};
 
 use crate::{
     app::{

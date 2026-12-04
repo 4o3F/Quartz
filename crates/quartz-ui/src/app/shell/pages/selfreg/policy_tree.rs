@@ -23,7 +23,7 @@ use gpui_kit::{
     Context, Entity, FocusHandle, Task,
     component::input::{InputState, TextareaState},
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Default)]

@@ -7,7 +7,7 @@ use quartz_domain::selfreg::{
         Evidence, ObjectId, Observation, RequestId, Signal, SignalKind, SignalSource, UtcMillis,
     },
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::time::Duration;
 
 fn rejected() -> Error {

@@ -122,7 +122,6 @@ mod selfreg_wiring {
 
     #[test]
     fn focus_ipc_writes_preview_and_publish_on_the_database_thread() {
-        use quartz_protocol as wire;
         use serde_json::json;
         let runtime = runtime(Enablement::Enabled);
         let port = runtime.workers.selfreg.clone();
@@ -138,15 +137,15 @@ mod selfreg_wiring {
                 .expect("write")
         };
         call(
-            wire::Op::FocusCreate,
+            quartz_protocol::Op::FocusCreate,
             json!({"request_uuid":uuid(501),"expected_version":0,"definition":{"kind":"chain","definition":{"version":1,"id":object(1),"name":"Desk","marker":"Seat","task":{"kind":"open"},"observability":"on_computer","monitor":{"version":1,"grace_ms":15000,"conditions":[]}}}}),
         );
         call(
-            wire::Op::FocusStart,
+            quartz_protocol::Op::FocusStart,
             json!({"request_uuid":uuid(502),"expected_version":1,"object":object(1)}),
         );
         let report = call(
-            wire::Op::FocusReport,
+            quartz_protocol::Op::FocusReport,
             json!({"request_uuid":uuid(503),"expected_version":2,"target":{"kind":"task","object":object(1),"generation":0,"session_uuid":uuid(502)}}),
         );
         let precedent = json!({"kind":"new","id":object(50),"text":"Allowed","machine_condition":{"id":"allowed","label":"Allowed","mode":"all","when":[{"field":"app.exe_name","op":"equals","value":"code.exe"}]}});
@@ -154,7 +153,7 @@ mod selfreg_wiring {
         let preview = serde_json::to_value(preview).expect("preview JSON");
         assert_eq!(preview.get("days").expect("days field"), 30);
         let receipt = call(
-            wire::Op::FocusJudgeAllow,
+            quartz_protocol::Op::FocusJudgeAllow,
             json!({"request_uuid":uuid(504),"expected_version":3,"suspect":report.get("suspect").expect("suspect field"),"precedent":precedent,"scope":"application","preview_token":preview.get("token").expect("token field")}),
         );
         assert_eq!(
@@ -168,7 +167,7 @@ mod selfreg_wiring {
 
     #[test]
     fn policy_ipc_writes_previews_queries_and_publications_use_the_database_thread() {
-        use quartz_protocol as wire;
+        use quartz_schema as wire;
         use serde_json::json;
         let runtime = runtime(Enablement::Enabled);
         let port = runtime.workers.selfreg.clone();
@@ -184,11 +183,11 @@ mod selfreg_wiring {
                 .expect("write")
         };
         call(
-            wire::Op::PolicyCreate,
+            quartz_protocol::Op::PolicyCreate,
             json!({"request_uuid":uuid(601),"expected_version":0,"definition":{"version":1,"id":object(10),"name":"Habit","description":"Daily habit","kind":"passive","evaluation":{"kind":"manual"}}}),
         );
         call(
-            wire::Op::PolicyLight,
+            quartz_protocol::Op::PolicyLight,
             json!({"request_uuid":uuid(602),"expected_version":1,"object":object(10)}),
         );
         assert_eq!(publication(&runtime).version, 2);
@@ -225,19 +224,19 @@ mod selfreg_wiring {
             .expect("preview");
         let preview = serde_json::to_value(preview).expect("preview JSON");
         let body = json!({"request_uuid":uuid(603),"expected_version":2,"object":object(10),"preview_token":preview.get("token").expect("token field"),"confirmation":"confirmed"});
-        let receipt = call(wire::Op::PolicyExtinguish, body.clone());
+        let receipt = call(quartz_protocol::Op::PolicyExtinguish, body.clone());
         assert_eq!(
             receipt.get("state_version").expect("state_version field"),
             3
         );
         assert_eq!(publication(&runtime).version, 3);
-        assert_eq!(call(wire::Op::PolicyExtinguish, body), receipt);
+        assert_eq!(call(quartz_protocol::Op::PolicyExtinguish, body), receipt);
     }
 
     #[cfg(windows)]
     #[test]
     fn external_signals_use_the_database_writer_and_publish_after_commit() {
-        use quartz_protocol as wire;
+        use quartz_schema as wire;
         use serde_json::json;
         let runtime = runtime(Enablement::Enabled);
         let port = runtime.workers.selfreg.clone();
@@ -256,7 +255,7 @@ mod selfreg_wiring {
                         .map_err(crate::core::app::selfreg::calls::internal)
                 })
         };
-        let source = call(wire::Op::SignalSourcesCreate,json!({"request_uuid":uuid(7001),"expected_version":0,"name":"Core test","scopes":{"kinds":["start","heartbeat"],"objects":[object(1)]},"rate":{"max_requests":100,"window_seconds":60}})).expect("source");
+        let source = call(quartz_protocol::Op::SignalSourcesCreate,json!({"request_uuid":uuid(7001),"expected_version":0,"name":"Core test","scopes":{"kinds":["start","heartbeat"],"objects":[object(1)]},"rate":{"max_requests":100,"window_seconds":60}})).expect("source");
         let snapshot = port
             .read(crate::ipc::selfreg::ReadRequest::Snapshot(
                 wire::InstanceId("external-core".into()),
@@ -283,41 +282,42 @@ mod selfreg_wiring {
         )
         .expect("secret");
         let envelope =
-            crate::tests::sign_signal(wire::Op::SignalStart, &payload, now, &key).expect("signed");
-        let receipt = call(wire::Op::SignalStart, json!(envelope)).expect("start");
+            crate::tests::sign_signal(quartz_protocol::Op::SignalStart, &payload, now, &key)
+                .expect("signed");
+        let receipt = call(quartz_protocol::Op::SignalStart, json!(envelope)).expect("start");
         assert_eq!(
             receipt.get("state_version").expect("state_version field"),
             2
         );
         assert_eq!(publication(&runtime).version, 2);
         assert_eq!(
-            call(wire::Op::SignalStart, json!(envelope)).expect("retry"),
+            call(quartz_protocol::Op::SignalStart, json!(envelope)).expect("retry"),
             receipt
         );
         send(&runtime, SelfregAction::SetEnabled(Enablement::Disabled)).expect("disable");
         let heartbeat:wire::selfreg::ExternalSignal=serde_json::from_value(json!({"kind":"heartbeat","source_id":source.pointer("/source/id").expect("/source/id field"),"request_uuid":uuid(7003),"expected_version":2,"at":now,"evidence":{"kind":"present"}})).expect("heartbeat");
         let mut envelope =
-            crate::tests::sign_signal(wire::Op::SignalHeartbeat, &heartbeat, now, &key)
+            crate::tests::sign_signal(quartz_protocol::Op::SignalHeartbeat, &heartbeat, now, &key)
                 .expect("signed");
         assert_eq!(
-            call(wire::Op::SignalHeartbeat, json!(envelope)).expect_err("disabled"),
-            wire::ProtocolError::new(wire::ErrorKind::SelfregDisabled)
+            call(quartz_protocol::Op::SignalHeartbeat, json!(envelope)).expect_err("disabled"),
+            quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::SelfregDisabled)
         );
         envelope.body.push(' ');
         assert_eq!(
-            call(wire::Op::SignalHeartbeat, json!(envelope)).expect_err("auth first"),
-            wire::ProtocolError::new(wire::ErrorKind::SignalRejected)
+            call(quartz_protocol::Op::SignalHeartbeat, json!(envelope)).expect_err("auth first"),
+            quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::SignalRejected)
         );
         assert_eq!(snapshot.get("version").expect("version field"), 1);
     }
 
-    fn hotkey_runtime(chain: Option<quartz_protocol::selfreg::ProtocolObjectId>) -> RuntimeFixture {
+    fn hotkey_runtime(chain: Option<quartz_schema::selfreg::ProtocolObjectId>) -> RuntimeFixture {
         let directory = tempfile::tempdir().expect("directory");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
         store
             .update_settings(quartz_data::store::SettingsPatch {
                 selfreg: Some(quartz_data::store::SelfregSettingsPatch {
-                    enabled: Some(quartz_protocol::settings::SelfregEnabled::Enabled),
+                    enabled: Some(quartz_schema::settings::SelfregEnabled::Enabled),
                     hotkey_chain: Some(chain),
                     ..Default::default()
                 }),
@@ -386,7 +386,7 @@ mod selfreg_wiring {
             .workers
             .selfreg
             .read(crate::ipc::selfreg::ReadRequest::Snapshot(
-                quartz_protocol::InstanceId("toast-test".into()),
+                quartz_schema::InstanceId("toast-test".into()),
             ))
             .expect("read")
             .blocking_recv()
@@ -478,7 +478,7 @@ mod selfreg_wiring {
             .workers
             .selfreg
             .read(crate::ipc::selfreg::ReadRequest::FocusHistory(
-                quartz_protocol::selfreg::FocusHistoryRequest {
+                quartz_schema::selfreg::FocusHistoryRequest {
                     object: None,
                     after: None,
                     limit: None,
@@ -495,7 +495,7 @@ mod selfreg_wiring {
             history
                 .events
                 .iter()
-                .all(|event| event.source == quartz_protocol::selfreg::SelfregSignalSource::User)
+                .all(|event| event.source == quartz_schema::selfreg::SelfregSignalSource::User)
         );
     }
     #[test]
@@ -559,7 +559,7 @@ mod selfreg_wiring {
     }
     #[test]
     fn hotkey_settings_updates_refresh_the_main_thread_configuration() {
-        use quartz_protocol as wire;
+        use quartz_schema as wire;
         let runtime = runtime(Enablement::Disabled);
         let (autostart, _) =
             crate::core::autostart::test_support::in_memory_autostart(r"C:\Quartz\quartz.exe");
@@ -643,7 +643,7 @@ mod selfreg_wiring {
 
     #[test]
     fn tray_requests_persist_all_action_sources_and_complete_open_tasks() {
-        use quartz_protocol as wire;
+        use quartz_schema as wire;
         use selfreg::tray::{Action, Target, TrayRequest};
         let runtime = runtime(Enablement::Enabled);
         send(
@@ -725,8 +725,8 @@ mod selfreg_wiring {
     }
     #[test]
     fn hotkey_requests_use_the_configured_chain_and_preserve_the_hotkey_source() {
-        use quartz_protocol as wire;
-        let runtime = hotkey_runtime(Some(quartz_protocol::selfreg::ProtocolObjectId(
+        use quartz_schema as wire;
+        let runtime = hotkey_runtime(Some(quartz_schema::selfreg::ProtocolObjectId(
             object(1).into(),
         )));
         send(
@@ -756,7 +756,7 @@ mod selfreg_wiring {
                 &runtime,
                 SelfregAction::Hotkey(Box::new(selfreg::hotkeys::HotkeyRequest {
                     action,
-                    chain: quartz_protocol::selfreg::ProtocolObjectId(object(1).into()),
+                    chain: quartz_schema::selfreg::ProtocolObjectId(object(1).into()),
                     uuid: uuid(n),
                 })),
             )
@@ -812,7 +812,7 @@ mod selfreg_wiring {
         };
         assert!(matches!(
             snapshot.hotkey_status.first().expect("first item").result,
-            quartz_protocol::settings::HotkeyRegistrationResult::Failed { code: 1409 }
+            quartz_schema::settings::HotkeyRegistrationResult::Failed { code: 1409 }
         ));
     }
     #[test]
@@ -827,7 +827,7 @@ mod selfreg_wiring {
         for table in ["protocol_objects", "protocol_events", "protocol_requests"] {
             assert_eq!(count(&directory, table), 0);
         }
-        let runtime = hotkey_runtime(Some(quartz_protocol::selfreg::ProtocolObjectId(
+        let runtime = hotkey_runtime(Some(quartz_schema::selfreg::ProtocolObjectId(
             object(1).into(),
         )));
         send(
@@ -843,8 +843,8 @@ mod selfreg_wiring {
         send(
             &runtime,
             SelfregAction::Hotkey(Box::new(selfreg::hotkeys::HotkeyRequest {
-                action: quartz_protocol::settings::HotkeyAction::Start,
-                chain: quartz_protocol::selfreg::ProtocolObjectId(object(1).into()),
+                action: quartz_schema::settings::HotkeyAction::Start,
+                chain: quartz_schema::selfreg::ProtocolObjectId(object(1).into()),
                 uuid: uuid(8102),
             })),
         )
@@ -862,7 +862,7 @@ mod selfreg_wiring {
         let port = runtime.workers.selfreg.clone();
         let result = port
             .read(crate::ipc::selfreg::ReadRequest::Chains(
-                quartz_protocol::selfreg::FocusChainsRequest {
+                quartz_schema::selfreg::FocusChainsRequest {
                     archived: None,
                     after: None,
                     limit: None,
@@ -883,7 +883,7 @@ mod selfreg_wiring {
         .expect("create");
         let body = port
             .read(crate::ipc::selfreg::ReadRequest::Chains(
-                quartz_protocol::selfreg::FocusChainsRequest {
+                quartz_schema::selfreg::FocusChainsRequest {
                     archived: None,
                     after: None,
                     limit: None,
@@ -1783,7 +1783,7 @@ impl RuntimePortsFixture {
             clock: clock.clone(),
             session_id: quartz_data::store::capture::WindowsSessionId::new(7),
             proposed_device_id: "test-device-guid".into(),
-            instance_id: quartz_protocol::InstanceId("test-instance-guid".into()),
+            instance_id: quartz_schema::InstanceId("test-instance-guid".into()),
             foreground: Box::new(move || {
                 assert_eq!(
                     std::thread::current().name(),
@@ -1851,7 +1851,7 @@ fn core_runtime_icon_worker_closes_on_shutdown_and_failed_startup() {
             fixture.ports.pipe = Box::new(move |ports| {
                 let icons = ports.services.icons.clone();
                 icons
-                    .submit(quartz_protocol::query::ApplicationId(999))
+                    .submit(quartz_schema::query::ApplicationId(999))
                     .expect("start lazy icon worker")
                     .blocking_recv()
                     .expect("icon reply");
@@ -1871,7 +1871,7 @@ fn core_runtime_icon_worker_closes_on_shutdown_and_failed_startup() {
                 .expect("pipe received icons");
             assert!(
                 icons
-                    .submit(quartz_protocol::query::ApplicationId(999))
+                    .submit(quartz_schema::query::ApplicationId(999))
                     .is_err(),
                 "runtime teardown closes all surviving icon ports"
             );
@@ -2000,9 +2000,9 @@ fn io_write_replies_publish_committed_versions_and_rollback_keeps_versions() {
     use crate::persistence::dispatch::{TestCommit, WriteRequest};
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::core::app::ports::status::StatusPublisher::new(
-        quartz_protocol::InstanceId("write-test".into()),
-    );
+    let status = crate::core::app::ports::status::StatusPublisher::new(quartz_schema::InstanceId(
+        "write-test".into(),
+    ));
     let services = crate::core::app::ports::Services {
         selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
@@ -2197,9 +2197,9 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
     use quartz_protocol::{Envelope, ErrorKind, Op, ProtocolError, ResponseOutcome, Role};
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::core::app::ports::status::StatusPublisher::new(
-        quartz_protocol::InstanceId("category-integration".into()),
-    );
+    let status = crate::core::app::ports::status::StatusPublisher::new(quartz_schema::InstanceId(
+        "category-integration".into(),
+    ));
     let services = crate::core::app::ports::Services {
         selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
@@ -2227,7 +2227,7 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
         }
         cli.close().await;
         let mut subscriber = AnnotationClient::connect(services.clone(), registry.clone(), Role::Ui).await;
-        let date: quartz_protocol::topic::LocalDate = "2025-01-02".parse().expect("date");
+        let date: quartz_schema::topic::LocalDate = "2025-01-02".parse().expect("date");
         subscriber.send(2, Op::Subscribe, serde_json::json!({"topics":[format!("day:{date}")]})).await;
         subscriber.success(2).await;
         let Envelope::Event(initial) = subscriber.receive().await else { panic!("initial day event") };
@@ -2236,7 +2236,7 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
         ui.send(2, Op::CategoriesCreate, body.clone()).await;
         let created = ui.success(2).await;
         let Envelope::Event(changed) = subscriber.receive().await else { panic!("changed day event") };
-        assert_eq!(changed.topic, quartz_protocol::topic::Topic::Day(date));
+        assert_eq!(changed.topic, quartz_schema::topic::Topic::Day(date));
         assert_ne!(changed.body, initial.body);
         assert!(changed.seq > initial.seq);
         ui.send(3, Op::CategoriesCreate, body.clone()).await;
@@ -2255,7 +2255,7 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
         ui.send(6, Op::CategoriesUpdate, renamed).await;
         assert_eq!(ui.success(6).await.pointer("/entity/name").expect("/entity/name field"), "阅读");
         let Envelope::Event(renamed) = subscriber.receive().await else { panic!("renamed day event") };
-        assert_eq!(renamed.topic, quartz_protocol::topic::Topic::Day(date));
+        assert_eq!(renamed.topic, quartz_schema::topic::Topic::Day(date));
         assert_ne!(renamed.body, changed.body);
         assert!(renamed.seq > changed.seq);
         assert!(tokio::time::timeout(quiet, subscriber.frames.next()).await.is_err());
@@ -2270,9 +2270,9 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
     use quartz_protocol::{ErrorKind, Op, ProtocolError, ResponseOutcome};
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::core::app::ports::status::StatusPublisher::new(
-        quartz_protocol::InstanceId("annotation-integration".into()),
-    );
+    let status = crate::core::app::ports::status::StatusPublisher::new(quartz_schema::InstanceId(
+        "annotation-integration".into(),
+    ));
     let services = crate::core::app::ports::Services {
         selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
@@ -2294,7 +2294,7 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
     io.block_on(async {
         let registry = services.start_registry();
         let uuid = "00000000-0000-4000-8000-000000000001";
-        let date: quartz_protocol::topic::LocalDate = "2025-01-02".parse().expect("date");
+        let date: quartz_schema::topic::LocalDate = "2025-01-02".parse().expect("date");
         let range = quartz_data::query::calendar::DayCalendar::new(
             date,
             quartz_data::query::calendar::DayStartOffset::MIDNIGHT,
@@ -2347,7 +2347,7 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         let quartz_protocol::Envelope::Event(initial) = subscriber.receive().await else {
             panic!("initial day event")
         };
-        let initial: quartz_protocol::query::DayChanged =
+        let initial: quartz_schema::query::DayChanged =
             serde_json::from_value(initial.body).expect("initial version");
         let mut ui = AnnotationClient::connect(
             services.clone(),
@@ -2357,7 +2357,7 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         .await;
         ui.send(2, Op::AnnotationsCreate, body.clone()).await;
         let created = ui.success(2).await;
-        let entities: quartz_protocol::annotations::AnnotationsResponse =
+        let entities: quartz_schema::annotations::AnnotationsResponse =
             serde_json::from_value(created.clone()).expect("typed annotation response");
         assert_eq!(entities.entities.len(), 1);
         assert_eq!(
@@ -2393,13 +2393,13 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
                 .expect("first item")
                 .values
                 .label_preset,
-            Some(quartz_protocol::annotations::AnnotationLabelPreset::Rest)
+            Some(quartz_schema::annotations::AnnotationLabelPreset::Rest)
         );
         let quartz_protocol::Envelope::Event(changed) = subscriber.receive().await else {
             panic!("changed day event")
         };
-        assert_eq!(changed.topic, quartz_protocol::topic::Topic::Day(date));
-        let changed: quartz_protocol::query::DayChanged =
+        assert_eq!(changed.topic, quartz_schema::topic::Topic::Day(date));
+        let changed: quartz_schema::query::DayChanged =
             serde_json::from_value(changed.body).expect("changed version");
         assert_ne!(changed.versions, initial.versions);
         ui.send(3, Op::AnnotationsCreate, body).await;
@@ -2494,7 +2494,7 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         for _ in 0..crate::persistence::dispatch::WRITE_CHANNEL_CAPACITY {
             let request = crate::persistence::dispatch::WriteRequest::Annotations(
                 crate::persistence::dispatch::AnnotationWrite::Delete(
-                    quartz_protocol::annotations::AnnotationsDeleteRequest { uuids: Vec::new() },
+                    quartz_schema::annotations::AnnotationsDeleteRequest { uuids: Vec::new() },
                 ),
             );
             pending.push(channel.port.submit(request).expect("fill write channel"));
@@ -2529,16 +2529,16 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
 #[test]
 fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port() {
     use crate::core::autostart::test_support::{FakeRegistryFault, in_memory_autostart};
-    use quartz_protocol::{
-        Op, Role,
+    use quartz_protocol::{Op, Role};
+    use quartz_schema::{
         settings::{AutostartEnabled, EffectiveUiSettings, SettingsResponse},
         state::{HourCycle, LocaleSettings, UiLanguage, Weekday},
     };
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::core::app::ports::status::StatusPublisher::new(
-        quartz_protocol::InstanceId("settings-integration".into()),
-    );
+    let status = crate::core::app::ports::status::StatusPublisher::new(quartz_schema::InstanceId(
+        "settings-integration".into(),
+    ));
     let system = EffectiveUiSettings {
         resident: Default::default(),
         prewarm: Default::default(),
@@ -2587,7 +2587,7 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         assert_eq!(initial.body.get("ui_language").expect("ui_language field"), "en");
         ui.send(2, Op::SettingsGet, serde_json::json!({})).await;
         let initial: SettingsResponse = serde_json::from_value(ui.success(2).await).expect("typed defaults");
-        assert_eq!(initial.ui, quartz_protocol::settings::UiSettings::default());
+        assert_eq!(initial.ui, quartz_schema::settings::UiSettings::default());
         assert_eq!(initial.effective, system);
         assert_eq!(initial.autostart, AutostartEnabled::Disabled);
         ui.send(8, Op::SettingsSet, serde_json::json!({"autostart": true})).await;
@@ -2622,8 +2622,8 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         status.apply_ui_settings(changed, |language| tray_language = Some(language));
         assert_eq!(tray_language, Some(UiLanguage::SimplifiedChinese));
         let quartz_protocol::Envelope::Event(event) = subscriber.receive().await else { panic!("first state push after set"); };
-        assert_eq!(event.topic, quartz_protocol::topic::Topic::State);
-        let state: quartz_protocol::state::StateSnapshot = serde_json::from_value(event.body).expect("typed state");
+        assert_eq!(event.topic, quartz_schema::topic::Topic::State);
+        let state: quartz_schema::state::StateSnapshot = serde_json::from_value(event.body).expect("typed state");
         assert_eq!(state.ui_language, updated.effective.ui_language);
         assert_eq!(state.locale, updated.effective.locale);
         assert_eq!(channel.commands.take_settings_change(), None);
@@ -2639,8 +2639,8 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         let mut cli = AnnotationClient::connect(services.clone(), registry.clone(), Role::Cli).await;
         cli.send(7, Op::SettingsSet, serde_json::json!({"prewarm":{"enabled":false,"on_battery":true}})).await;
         let prewarm: SettingsResponse = serde_json::from_value(cli.success(7).await).expect("CLI prewarm update");
-        assert_eq!(prewarm.ui.prewarm.enabled, quartz_protocol::settings::PrewarmEnabled::Disabled);
-        assert_eq!(prewarm.effective.prewarm.on_battery, quartz_protocol::settings::PrewarmOnBattery::Allowed);
+        assert_eq!(prewarm.ui.prewarm.enabled, quartz_schema::settings::PrewarmEnabled::Disabled);
+        assert_eq!(prewarm.effective.prewarm.on_battery, quartz_schema::settings::PrewarmOnBattery::Allowed);
         let effective = channel.commands.take_settings_change().expect("committed prewarm notification");
         status.apply_ui_settings(effective, |_| {});
         assert_eq!(status.ui_settings().prewarm, prewarm.ui.prewarm);
@@ -2655,22 +2655,22 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
     let settings = reopened.ui_settings().expect("stored UI settings");
     assert_eq!(
         settings.prewarm,
-        quartz_protocol::settings::PrewarmSettings {
-            enabled: quartz_protocol::settings::PrewarmEnabled::Disabled,
-            on_battery: quartz_protocol::settings::PrewarmOnBattery::Allowed
+        quartz_schema::settings::PrewarmSettings {
+            enabled: quartz_schema::settings::PrewarmEnabled::Disabled,
+            on_battery: quartz_schema::settings::PrewarmOnBattery::Allowed
         }
     );
     assert_eq!(
         settings.language,
-        quartz_protocol::settings::UiLanguageSetting::Auto
+        quartz_schema::settings::UiLanguageSetting::Auto
     );
     assert_eq!(
         settings.hour_cycle,
-        quartz_protocol::settings::HourCycleSetting::H12
+        quartz_schema::settings::HourCycleSetting::H12
     );
     assert_eq!(
         settings.first_day_of_week,
-        quartz_protocol::settings::FirstDayOfWeekSetting::Sunday
+        quartz_schema::settings::FirstDayOfWeekSetting::Sunday
     );
 }
 
@@ -2680,9 +2680,9 @@ fn timed_ipc_admits_typed_capture_events_and_reports_busy_and_invalid_deadlines(
     use quartz_protocol::{ErrorKind, Op, ProtocolError, ResponseOutcome, Role};
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::core::app::ports::status::StatusPublisher::new(
-        quartz_protocol::InstanceId("timed-wire".into()),
-    );
+    let status = crate::core::app::ports::status::StatusPublisher::new(quartz_schema::InstanceId(
+        "timed-wire".into(),
+    ));
     let (sender, observed) = crossbeam_channel::bounded(1);
     let overloaded = Arc::new(AtomicBool::new(false));
     let ingress = CaptureSender {
@@ -2796,12 +2796,10 @@ impl RestartAnnotations {
 
 #[test]
 fn annotations_lost_response_retries_after_core_restart_without_duplicate_or_second_remainder() {
-    use quartz_protocol::{
-        Op, Role,
-        annotations::{
-            AnnotationId, AnnotationKind, AnnotationValues, AnnotationsCreateRequest,
-            AnnotationsResponse, CreateAnnotation,
-        },
+    use quartz_protocol::{Op, Role};
+    use quartz_schema::annotations::{
+        AnnotationId, AnnotationKind, AnnotationValues, AnnotationsCreateRequest,
+        AnnotationsResponse, CreateAnnotation,
     };
     // Separate databases prove both the one-row create and the three-row split case.
     for kind in [AnnotationKind::Note, AnnotationKind::ActiveOverride] {
@@ -3074,8 +3072,8 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
     use quartz_data::query::calendar::{DayCalendar, DayStartOffset};
     use quartz_data::store::ReadOnlyStore;
     use quartz_domain::capture::limits::UTC_DAY_MS;
-    use quartz_protocol::{
-        ErrorKind, Op, ProtocolError, ResponseOutcome, Role,
+    use quartz_protocol::{ErrorKind, Op, ProtocolError, ResponseOutcome, Role};
+    use quartz_schema::{
         facts::{FactFields, FactTitleStatus},
         settings::{EffectiveUiSettings, SettingsResponse, TitleRetention},
         state::{HourCycle, LocaleSettings, UiLanguage, Weekday},
@@ -3141,9 +3139,9 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
     });
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
 
-    let status = crate::core::app::ports::status::StatusPublisher::new(
-        quartz_protocol::InstanceId("retention-integration".into()),
-    );
+    let status = crate::core::app::ports::status::StatusPublisher::new(quartz_schema::InstanceId(
+        "retention-integration".into(),
+    ));
     let system = EffectiveUiSettings {
         resident: Default::default(),
         prewarm: Default::default(),
@@ -3204,9 +3202,9 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         };
         assert_eq!(
             initial_day.topic,
-            quartz_protocol::topic::Topic::Day(old_date)
+            quartz_schema::topic::Topic::Day(old_date)
         );
-        let initial_day: quartz_protocol::query::DayChanged =
+        let initial_day: quartz_schema::query::DayChanged =
             serde_json::from_value(initial_day.body).expect("initial day version");
 
         let mut ui = AnnotationClient::connect(services.clone(), registry.clone(), Role::Ui).await;
@@ -3245,9 +3243,9 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         };
         assert_eq!(
             changed_day.topic,
-            quartz_protocol::topic::Topic::Day(old_date)
+            quartz_schema::topic::Topic::Day(old_date)
         );
-        let changed_day: quartz_protocol::query::DayChanged =
+        let changed_day: quartz_schema::query::DayChanged =
             serde_json::from_value(changed_day.body).expect("changed day version");
         assert_ne!(
             changed_day.versions, initial_day.versions,
@@ -3312,8 +3310,8 @@ impl BrowserTestClient {
     async fn connect(
         services: crate::core::app::ports::Services,
         registry: crate::ipc::registry::RegistryHandle,
-        browser: quartz_protocol::browser::BrowserKind,
-        profile_instance_id: quartz_protocol::Uuid,
+        browser: quartz_schema::browser::BrowserKind,
+        profile_instance_id: quartz_schema::Uuid,
     ) -> Self {
         let connection = crate::ipc::connection::Connection {
             registry,
@@ -3353,7 +3351,7 @@ impl BrowserTestClient {
             )
             .await;
         let body = client.success(1).await;
-        let _: quartz_protocol::HelloResponse =
+        let _: quartz_schema::HelloResponse =
             serde_json::from_value(body).expect("typed browser hello response");
         client
     }
@@ -3421,8 +3419,9 @@ impl BrowserTestClient {
 fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_enqueues_close() {
     use crate::core::app::browser_input::{BrowserInput, BrowserStreamKey};
     use crate::core::app::{CaptureSender, MainCommand, Observation};
-    use quartz_protocol::{
-        Envelope, ErrorKind, Op, ProtocolError, ResponseOutcome, Role, Uuid,
+    use quartz_protocol::{Envelope, ErrorKind, Op, ProtocolError, ResponseOutcome, Role};
+    use quartz_schema::{
+        Uuid,
         browser::BrowserKind,
         state::StateSnapshot,
         status::{BrowserStream, BrowserStreamId, CoreStatusResponse},
@@ -3431,9 +3430,9 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
 
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::core::app::ports::status::StatusPublisher::new(
-        quartz_protocol::InstanceId("browser-integration".into()),
-    );
+    let status = crate::core::app::ports::status::StatusPublisher::new(quartz_schema::InstanceId(
+        "browser-integration".into(),
+    ));
     let (capture_tx, capture_rx) = crossbeam_channel::bounded(16);
     let capture_sender = CaptureSender {
         life: Default::default(),
@@ -3640,17 +3639,18 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
 fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
     use crate::core::app::browser_input::{BrowserInput, BrowserStreamKey};
     use crate::core::app::{CaptureSender, MainCommand, Observation};
-    use quartz_protocol::{
-        Op, Role, Uuid,
+    use quartz_protocol::{Op, Role};
+    use quartz_schema::{
+        Uuid,
         browser::BrowserKind,
         status::{BrowserStream, BrowserStreamId, CoreStatusResponse},
     };
 
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
-    let status = crate::core::app::ports::status::StatusPublisher::new(
-        quartz_protocol::InstanceId("browser-replacement".into()),
-    );
+    let status = crate::core::app::ports::status::StatusPublisher::new(quartz_schema::InstanceId(
+        "browser-replacement".into(),
+    ));
     let (capture_tx, capture_rx) = crossbeam_channel::bounded(16);
     let capture_sender = CaptureSender {
         life: Default::default(),
@@ -3776,7 +3776,7 @@ fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
 #[test]
 fn browser_state_and_matching_foreground_persist_web_interval_end_to_end() {
     use crate::core::app::browser_input::BrowserStreamKey as WireStreamKey;
-    use quartz_protocol as wire;
+    use quartz_schema as wire;
 
     let directory = tempfile::tempdir().expect("isolated browser runtime");
     let mut store = Store::open(&DataDirectory::new(directory.path())).expect("open store");

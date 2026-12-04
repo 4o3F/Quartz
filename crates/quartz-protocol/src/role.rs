@@ -80,7 +80,10 @@ impl Role {
     ///
     /// # Errors
     /// Returns the role and topic when the role cannot manage subscriptions.
-    pub fn authorize_topic(self, topic: &crate::topic::Topic) -> Result<(), AuthorizeTopicError> {
+    pub fn authorize_topic(
+        self,
+        topic: &quartz_schema::topic::Topic,
+    ) -> Result<(), AuthorizeTopicError> {
         if self == Self::Ui {
             Ok(())
         } else {
@@ -95,7 +98,7 @@ impl Role {
 #[snafu(display("role {role:?} cannot subscribe to {topic}"))]
 pub struct AuthorizeTopicError {
     pub role: Role,
-    pub topic: crate::topic::Topic,
+    pub topic: quartz_schema::topic::Topic,
 }
 
 #[cfg(test)]
@@ -130,7 +133,7 @@ mod tests {
 
     #[test]
     fn only_ui_may_subscribe_to_any_topic() {
-        use crate::topic::Topic;
+        use quartz_schema::topic::Topic;
         for topic in [
             Topic::State,
             Topic::Selfreg,

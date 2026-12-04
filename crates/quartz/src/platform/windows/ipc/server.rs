@@ -816,8 +816,8 @@ mod tests {
                 database
                     .port
                     .read_rules(quartz_data::rules::read::ReadRequest::Tree(
-                        quartz_protocol::rules::RuleSetsTreeRequest {
-                            kind: quartz_protocol::rules::RuleKind::Privacy,
+                        quartz_schema::rules::RuleSetsTreeRequest {
+                            kind: quartz_schema::rules::RuleKind::Privacy,
                         },
                     )),
             )
@@ -1101,7 +1101,7 @@ mod tests {
     }
     fn slot() -> TestSlot {
         let suffix = windows::core::GUID::new().expect("test pipe suffix");
-        let publisher = StatusPublisher::new(quartz_protocol::InstanceId(format!("{suffix:?}")));
+        let publisher = StatusPublisher::new(quartz_schema::InstanceId(format!("{suffix:?}")));
         let channel = quartz_core::persistence::query_dispatch::QueryChannel::new();
         let database =
             quartz_core::persistence::query_dispatch::test_support::TestDatabase::start();

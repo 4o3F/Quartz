@@ -3,7 +3,7 @@ use super::{bad, error, internal, view};
 use crate::core::app::selfreg::Snapshot;
 use quartz_data::store::Store;
 use quartz_domain::{rules::registry::RuleSnapshot, selfreg::signal::ObjectId};
-use quartz_protocol::{
+use quartz_schema::{
     self as wire,
     selfreg::{FocusEvidenceLoaded, FocusEvidenceResponse, FocusEvidenceTarget},
 };
@@ -14,8 +14,8 @@ pub(crate) fn execute(
     store: &mut Store,
     snapshot: Option<Arc<Snapshot>>,
     rules: Arc<RuleSnapshot>,
-) -> Result<FocusEvidenceResponse, wire::ProtocolError> {
-    let snapshot = snapshot.ok_or_else(|| error(wire::ErrorKind::SelfregDisabled))?;
+) -> Result<FocusEvidenceResponse, quartz_protocol::ProtocolError> {
+    let snapshot = snapshot.ok_or_else(|| error(quartz_protocol::ErrorKind::SelfregDisabled))?;
     let zone = quartz_data::query::RunQueryError::system_time_zone(jiff::tz::TimeZone::try_system)
         .map_err(internal)?;
     let selected = store.read_selfreg(|read| {
@@ -35,7 +35,7 @@ pub(crate) fn execute(
         ids.sort();
         let id = if let Some(id) = requested.as_ref() {
             if !ids.contains(&id) {
-                return Err(error(wire::ErrorKind::BadRequest));
+                return Err(error(quartz_protocol::ErrorKind::BadRequest));
             }
             id
         } else {
@@ -93,7 +93,7 @@ pub(crate) fn execute(
                         u64::try_from(stored.event_id).ok() == Some(pending.target.event_id.0)
                     })
             })
-            .ok_or_else(|| error(wire::ErrorKind::Internal))?;
+            .ok_or_else(|| error(quartz_protocol::ErrorKind::Internal))?;
         let day = quartz_data::query::calendar::DayCalendar::range_in_zone(
             domain_pending.metadata.context.logical_day.date,
             quartz_data::query::calendar::DayStartOffset::MIDNIGHT,

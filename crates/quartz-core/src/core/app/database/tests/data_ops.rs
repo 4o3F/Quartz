@@ -126,11 +126,9 @@ fn platform_write_completion_reports_commit_failure_and_shutdown_through_a_full_
 #[test]
 fn data_ops_execute_over_ipc_and_delete_publishes_version_updates() {
     use quartz_domain::capture::limits::UTC_DAY_MS;
-    use quartz_protocol::{
-        ErrorKind, Op,
-        data::{
-            BackupEntry, BackupKind, DataCompactResponse, DataDeleteRangeResponse, DataInfoResponse,
-        },
+    use quartz_protocol::{ErrorKind, Op};
+    use quartz_schema::data::{
+        BackupEntry, BackupKind, DataCompactResponse, DataDeleteRangeResponse, DataInfoResponse,
     };
     let mut fixture = Fixture::new();
     // 1970-01-04T12:00:00Z ensures 1970-01-01..1970-01-03 is fully finished in any time zone.

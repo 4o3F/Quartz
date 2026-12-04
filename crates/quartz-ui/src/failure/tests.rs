@@ -167,8 +167,8 @@ fn offline_and_version_mismatch_have_exact_text_in_both_languages() {
         let mismatch = Failure::from_connection(&CallCoreError::Protocol {
             kind: ErrorKind::ProtoMismatch {
                 supported: ProtoRange::new(
-                    quartz_protocol::ProtoVersion(2),
-                    quartz_protocol::ProtoVersion(3),
+                    quartz_schema::ProtoVersion(2),
+                    quartz_schema::ProtoVersion(3),
                 )
                 .expect("range"),
                 core_version: CoreVersion("2.0".into()),

@@ -3,7 +3,7 @@
 use super::{RunQueryError, details::EntityCalendar, input::QueryRange};
 use crate::store::versions::{QuerySettings, StoredVersions, UtcDays, VersionKey, VersionSource};
 use quartz_domain::rules::registry::SnapshotHashes;
-use quartz_protocol::{
+use quartz_schema::{
     query::{DayChanged, QueryVersions},
     topic::LocalDate,
 };

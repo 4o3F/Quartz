@@ -12,25 +12,28 @@ export const dependencyWhitelist: Readonly<Record<string, readonly string[]>> =
       "quartz-pipe",
       "quartz-protocol",
       "quartz-types",
+      "quartz-schema",
     ],
     "quartz-domain": ["quartz-types"],
-    "quartz-protocol": ["quartz-types"],
-    "quartz-pipe": ["quartz-protocol"],
-    "quartz-host": ["quartz-pipe", "quartz-protocol"],
+    "quartz-schema": ["quartz-types"],
+    "quartz-protocol": ["quartz-schema"],
+    "quartz-pipe": ["quartz-protocol", "quartz-schema"],
+    "quartz-host": ["quartz-pipe", "quartz-protocol", "quartz-schema"],
     "quartz-dev": [
       "quartz-core",
       "quartz-data",
       "quartz-domain",
-      "quartz-protocol",
       "quartz-types",
+      "quartz-schema",
     ],
-    "quartz-data": ["quartz-domain", "quartz-protocol"],
+    "quartz-data": ["quartz-domain", "quartz-protocol", "quartz-schema"],
     "quartz-core": [
       "quartz-data",
       "quartz-domain",
       "quartz-i18n",
       "quartz-pipe",
       "quartz-protocol",
+      "quartz-schema",
     ],
     quartz: [
       "quartz-core",
@@ -40,6 +43,7 @@ export const dependencyWhitelist: Readonly<Record<string, readonly string[]>> =
       "quartz-pipe",
       "quartz-protocol",
       "quartz-ui",
+      "quartz-schema",
     ],
   };
 
@@ -73,6 +77,15 @@ const storageDependencies = [
   "rusqlite",
   "libsqlite3-sys",
 ];
+// G5 keeps schema bodies independent of transport and codec implementations.
+const schemaTransportDependencies = [
+  "quartz-protocol",
+  "tokio",
+  "tokio-util",
+  "bytes",
+  "futures",
+  "futures-util",
+];
 const platformDependencies = ["windows", "windows-core", "windows-sys"];
 // G1 covers dependency kinds and source references, including the process binary.
 const storageIsolatedCrates = [
@@ -80,6 +93,7 @@ const storageIsolatedCrates = [
   "quartz-core",
   "quartz-ui",
   "quartz-protocol",
+  "quartz-schema",
   "quartz-domain",
   "quartz-types",
 ];
@@ -116,6 +130,17 @@ export function dependencyViolations(metadata: CargoMetadata): string[] {
             dependency.kind ?? "normal"
           } dependency on ${dependency.name} (platform calls belong in quartz)`,
         );
+      }
+      if (
+        pkg.name === "quartz-schema" &&
+        schemaTransportDependencies.includes(dependency.name)
+      ) {
+        violations.push(
+          `quartz-schema: forbidden ${
+            dependency.kind ?? "normal"
+          } dependency on ${dependency.name} (G5: schema must remain transport-free)`,
+        );
+        continue;
       }
       // G4 keeps async query scheduling out of the synchronous storage engine.
       if (
@@ -405,6 +430,12 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
         reason: "storage dependencies belong in quartz-data",
       });
     }
+    if (crate === "quartz-schema") {
+      forbidden.push({
+        pattern: /\b(?:tokio|tokio_util|bytes|futures|futures_util)\s*::/g,
+        reason: "schema must remain transport-free (G5)",
+      });
+    }
     if (crate === "quartz-core") {
       forbidden.push({
         pattern: /\b(?:windows|windows_core|windows_sys)\s*::/g,
@@ -504,7 +535,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G4).",
+    "Architecture checks passed (dependencies, source references, UI preview isolation, P3, G1–G5).",
   );
 }
 

@@ -3,7 +3,7 @@ use super::{CategoryColor, CategoryName, LoadProgress, QueryProgress, RankLabel}
 use crate::link::{
     DetailData, DetailGeneration, DetailRequest, EntityKey, LoadDataError, UtcRange,
 };
-use quartz_protocol::{self as wire, query::ClassificationRuleId};
+use quartz_schema::{self as wire, query::ClassificationRuleId};
 use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Debug, snafu::Snafu)]

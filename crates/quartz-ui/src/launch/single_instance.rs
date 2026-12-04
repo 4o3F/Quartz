@@ -9,7 +9,7 @@ use crate::{
     text_scale::ReadTextScaleError,
 };
 use quartz_i18n::{Language, ParseLanguageError};
-use quartz_protocol::startup_error::CoreError;
+use quartz_schema::startup_error::CoreError;
 use snafu::{ResultExt as _, Snafu};
 use std::{cell::RefCell, rc::Rc};
 
@@ -191,7 +191,7 @@ mod tests {
             RunOptions::CoreError {
                 language: "en",
                 error: CoreError::new(
-                    quartz_protocol::startup_error::CoreErrorCode::CoreStartFailed,
+                    quartz_schema::startup_error::CoreErrorCode::CoreStartFailed,
                     vec![]
                 )
             }

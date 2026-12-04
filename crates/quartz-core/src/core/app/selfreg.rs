@@ -46,7 +46,7 @@ use quartz_domain::{
         signal::{Evidence, ObjectId, RequestId},
     },
 };
-use quartz_protocol::selfreg::ChainId;
+use quartz_schema::selfreg::ChainId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;

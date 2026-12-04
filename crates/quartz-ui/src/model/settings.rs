@@ -1,6 +1,6 @@
 //! Settings page view model: General, Recording, Data, Browser, and About groups (07 section 7, 03 section 6, 05 section 2.1).
 
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 use crate::{format::Msg, link::LoadDataError};
 #[cfg(feature = "preview")]

@@ -18,7 +18,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
     Styled as _, Window, div,
 };
-use quartz_protocol as wire;
+use quartz_schema as wire;
 
 #[derive(Debug)]
 pub(in crate::app::shell) enum SelfRegEvent {

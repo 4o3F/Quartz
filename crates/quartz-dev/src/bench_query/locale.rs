@@ -1,5 +1,5 @@
 //! User week start for benchmark queries.
-use quartz_protocol::state::Weekday;
+use quartz_schema::state::Weekday;
 use windows::{Win32::Globalization, core::PCWSTR};
 
 pub(super) fn read_first_weekday() -> Result<Weekday, ()> {

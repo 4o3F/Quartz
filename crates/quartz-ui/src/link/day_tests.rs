@@ -1,19 +1,19 @@
 // In-process pipe tests; no application windows or production endpoints.
 use super::*;
-use quartz_protocol::query::{ApplicationId, ApplicationRank, ApplicationRef, DayMetrics, HourStack, PendingAway, QueryDayResponse, QueryPendingAwayResponse, QueryTimelineRequest, QueryTimelineResponse, QueryVersions, TimelineDetail};
+use quartz_schema::query::{ApplicationId, ApplicationRank, ApplicationRef, DayMetrics, HourStack, PendingAway, QueryDayResponse, QueryPendingAwayResponse, QueryTimelineRequest, QueryTimelineResponse, QueryVersions, TimelineDetail};
 use std::num::NonZeroU32;
 
 struct DayHarness {
     ui: Harness,
     core: Core,
-    date: quartz_protocol::topic::LocalDate,
+    date: quartz_schema::topic::LocalDate,
 }
 enum DayVersionScope {
     Day,
     Documents { verified: QueryVersions },
 }
 fn empty_day_body(
-    reference_range: Option<quartz_protocol::query::ReferenceRange>,
+    reference_range: Option<quartz_schema::query::ReferenceRange>,
     versions: &str,
 ) -> serde_json::Value {
     serde_json::to_value(QueryDayResponse {
@@ -76,7 +76,7 @@ impl DayHarness {
     async fn finish_scope(&mut self, first: Request, scope: DayVersionScope) {
         let reference_range = match &scope {
             DayVersionScope::Day => None,
-            DayVersionScope::Documents { .. } => Some(quartz_protocol::query::ReferenceRange {
+            DayVersionScope::Documents { .. } => Some(quartz_schema::query::ReferenceRange {
                 start_utc_ms: -6 * 86_400_000,
                 end_utc_ms: 86_400_000,
             }),
@@ -171,7 +171,7 @@ impl DayHarness {
             .await;
         if let DayVersionScope::Documents { verified } = scope {
             let query = self.core.request(Op::QueryDay).await;
-            let _: quartz_protocol::query::QueryDayRequest =
+            let _: quartz_schema::query::QueryDayRequest =
                 serde_json::from_value(query.body.clone()).expect("final version check");
             self.core
                 .ok(query, empty_day_body(reference_range, &verified.0))
@@ -245,7 +245,7 @@ async fn stale_restarts_the_entire_query_set_then_succeeds() {
     let first = harness.start_load(DayGeneration::default().next()).await;
     harness.finish_mismatched_versions(first).await;
     let first = harness.core.request(Op::QueryDay).await;
-    let _: quartz_protocol::query::QueryDayRequest =
+    let _: quartz_schema::query::QueryDayRequest =
         serde_json::from_value(first.body.clone()).expect("fresh day");
     harness.finish(first).await;
     harness.loaded().await.expect("restart succeeded");
@@ -291,7 +291,7 @@ async fn day_events_coalesce_while_a_query_is_in_flight() {
             .core
             .event(
                 Topic::Day(harness.date),
-                serde_json::to_value(quartz_protocol::query::DayChanged {
+                serde_json::to_value(quartz_schema::query::DayChanged {
                     date: harness.date,
                     versions: QueryVersions("v2".into()),
                 })
@@ -330,7 +330,7 @@ async fn date_switch_cancels_a_slow_load_before_its_response_arrives() {
         .expect("switch date");
     let remove = harness.core.request(Op::Unsubscribe).await;
     assert_eq!(
-        serde_json::from_value::<quartz_protocol::topic::Unsubscribe>(remove.body.clone())
+        serde_json::from_value::<quartz_schema::topic::Unsubscribe>(remove.body.clone())
             .expect("unsubscribe")
             .topics,
         vec![Topic::Day(harness.date)]
@@ -339,7 +339,7 @@ async fn date_switch_cancels_a_slow_load_before_its_response_arrives() {
     harness.core.subscribe(vec![Topic::Day(request.date)]).await;
     let query = harness.core.request(Op::QueryDay).await;
     assert_eq!(
-        serde_json::from_value::<quartz_protocol::query::QueryDayRequest>(query.body.clone())
+        serde_json::from_value::<quartz_schema::query::QueryDayRequest>(query.body.clone())
             .expect("new date query")
             .local_date,
         request.date
@@ -542,7 +542,7 @@ async fn hiding_removes_registered_and_inflight_day_subscriptions_across_reopens
             };
             harness.ui.link.hidden().expect("hide");
             let remove = harness.core.request(Op::Unsubscribe).await;
-            let topics: quartz_protocol::topic::Unsubscribe = serde_json::from_value(remove.body.clone()).expect("unsubscribe");
+            let topics: quartz_schema::topic::Unsubscribe = serde_json::from_value(remove.body.clone()).expect("unsubscribe");
             assert_eq!(topics.topics, [Topic::Day(harness.date)]);
             harness.core.ok(remove, serde_json::json!({})).await;
             let hidden = harness.core.request(Op::UiHidden).await;
@@ -596,7 +596,7 @@ async fn view_refinements_reuse_aggregates_and_day_events_invalidate_them() {
     assert_eq!(refined.applications, initial.applications);
     assert_eq!(refined.pending, initial.pending);
     assert!(tokio::time::timeout(Duration::from_millis(25), harness.core.peer.receive()).await.is_err(), "a refinement uses two timeline requests and two aggregate version checks, without reloading away ranges");
-    harness.core.event(Topic::Day(harness.date), serde_json::to_value(quartz_protocol::query::DayChanged { date: harness.date, versions: QueryVersions("day-v2".into()) }).expect("event")).await;
+    harness.core.event(Topic::Day(harness.date), serde_json::to_value(quartz_schema::query::DayChanged { date: harness.date, versions: QueryVersions("day-v2".into()) }).expect("event")).await;
     let query = harness.core.request(Op::QueryDay).await;
     harness.finish(query).await;
     harness.loaded().await.expect("fresh aggregates after invalidation");
@@ -628,7 +628,7 @@ async fn hidden_cleanup_waits_for_capacity_without_losing_the_hidden_notice() {
     // Keep one slot for the hide command's unsubscribe, with a day query already outstanding.
     for _ in 0..BRIDGE_CAPACITY - 2 {
         let link = harness.ui.link.clone();
-        calls.push(tokio::spawn(async move { link.request(quartz_protocol::status::UiOpenRequest {}).await }));
+        calls.push(tokio::spawn(async move { link.request(quartz_schema::status::UiOpenRequest {}).await }));
     }
     let mut held = Vec::new();
     for _ in 0..BRIDGE_CAPACITY - 2 { held.push(harness.core.request(Op::UiOpen).await); }
@@ -679,7 +679,7 @@ async fn followup_successful_local_annotation_refreshes_without_a_day_event() {
     let first = harness.start_load(generation).await;
     harness.finish(first).await;
     harness.loaded().await.expect("initial");
-    let id = quartz_protocol::annotations::AnnotationId("abcdef00-0000-4000-8000-000000000001".parse().expect("UUID"));
+    let id = quartz_schema::annotations::AnnotationId("abcdef00-0000-4000-8000-000000000001".parse().expect("UUID"));
     let annotation = AwayAction::Rest.request(UtcRange { start: 0, end: 900_000 }, id);
     let entity = annotation.entities.first().expect("note").clone();
     let link = harness.ui.link.clone();

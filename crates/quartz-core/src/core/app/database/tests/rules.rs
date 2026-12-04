@@ -39,7 +39,7 @@ fn privacy_edits_save_and_take_effect_without_preview() {
 }
 
 impl Fixture {
-    fn rule_digest(&mut self) -> quartz_protocol::query::QueryVersions {
+    fn rule_digest(&mut self) -> quartz_schema::query::QueryVersions {
         quartz_data::rules::read::ReadInputs {
             snapshot: self.database.registry.snapshots().load(),
             metadata_version: self.database.store.rule_read_metadata().expect("metadata"),
@@ -205,7 +205,8 @@ fn classification_commits_publish_once_and_toggle_effective_subtrees() {
 #[test]
 fn invalid_rule_text_returns_bounded_structured_diagnostics_without_publishing() {
     use quartz_data::rules::MAX_RULE_RESPONSE_BYTES;
-    use quartz_protocol::{ErrorKind, Op, rules::MAX_RULE_DIAGNOSTICS};
+    use quartz_protocol::{ErrorKind, Op};
+    use quartz_schema::rules::MAX_RULE_DIAGNOSTICS;
     let mut fixture = Fixture::new();
     let snapshot = fixture.database.registry.snapshots().load();
     let mut text = Fixture::rule_text("user.invalid", "classification", "builtin.classification");

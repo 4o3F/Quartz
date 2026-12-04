@@ -1,6 +1,5 @@
 use quartz_data::rules::write::test_support::ValidationFixture;
 use quartz_domain::capture::UtcInstant;
-use quartz_protocol as wire;
 #[test]
 fn validation_uses_live_category_references_and_marks_installed_conflict_locations_as_unavailable()
 {
@@ -17,7 +16,7 @@ fn validation_uses_live_category_references_and_marks_installed_conflict_locatio
     )
     .0;
     let archive = crate::ipc::test_support::write(
-        wire::Op::CategoriesArchive,
+        quartz_protocol::Op::CategoriesArchive,
         serde_json::json!({"uuid":uuid,"archived":true}),
     )
     .expect("archive request");

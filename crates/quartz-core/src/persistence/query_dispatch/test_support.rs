@@ -57,7 +57,7 @@ impl TestDatabase {
                         Ok(QueryCommand::Selfreg {..}) => panic!("selfreg reads require the selfreg runtime"),
                         Ok(QueryCommand::Run(work)) => {
                             let mut runner = crate::persistence::query_runner::QueryRunner::default();
-                            runner.start(&mut fixture.store, work, &registry, || Ok(quartz_protocol::state::Weekday::Monday)).expect("start query");
+                            runner.start(&mut fixture.store, work, &registry, || Ok(quartz_schema::state::Weekday::Monday)).expect("start query");
                             while runner.is_running() { runner.step(&mut fixture.store).expect("step query"); }
                         }
                         Err(_) => return,

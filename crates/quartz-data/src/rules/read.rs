@@ -5,8 +5,9 @@ use quartz_domain::rules::{
     self as domain,
     registry::{RuleSetDeletion, RuleSnapshot},
 };
-use quartz_protocol::{
-    self as wire, ErrorKind, ProtocolError,
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema::{
+    self as wire,
     rules::{
         RuleKind, RuleSetCounts, RuleSetEntry, RuleSetNode, RuleSetSource, RuleSetWarning,
         RuleSetsGetRequest, RuleSetsGetResponse, RuleSetsTreeRequest, RuleSetsTreeResponse,

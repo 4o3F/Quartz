@@ -31,7 +31,7 @@ pub(super) fn browser_observation(input: BrowserInput) -> ObservedEvent {
 
 fn browser_stream_ref(
     stream_id: quartz_data::store::BrowserStreamRowId,
-    kind: quartz_protocol::browser::BrowserKind,
+    kind: quartz_schema::browser::BrowserKind,
 ) -> BrowserStreamRef {
     BrowserStreamRef {
         id: BrowserStreamKey::new(stream_id.get()),
@@ -39,37 +39,37 @@ fn browser_stream_ref(
     }
 }
 
-const fn browser_family(kind: quartz_protocol::browser::BrowserKind) -> BrowserFamily {
+const fn browser_family(kind: quartz_schema::browser::BrowserKind) -> BrowserFamily {
     match kind {
-        quartz_protocol::browser::BrowserKind::Chrome => BrowserFamily::Chrome,
-        quartz_protocol::browser::BrowserKind::Edge => BrowserFamily::Edge,
-        quartz_protocol::browser::BrowserKind::Firefox => BrowserFamily::Firefox,
+        quartz_schema::browser::BrowserKind::Chrome => BrowserFamily::Chrome,
+        quartz_schema::browser::BrowserKind::Edge => BrowserFamily::Edge,
+        quartz_schema::browser::BrowserKind::Firefox => BrowserFamily::Firefox,
     }
 }
 
 pub(super) fn browser_snapshot(
-    state: quartz_protocol::browser::BrowserStateRequest,
+    state: quartz_schema::browser::BrowserStateRequest,
 ) -> BrowserSnapshot {
     let focus = match state.focused {
-        quartz_protocol::browser::BrowserFocus::Focused => BrowserFocus::Focused,
-        quartz_protocol::browser::BrowserFocus::Unfocused => BrowserFocus::Unfocused,
+        quartz_schema::browser::BrowserFocus::Focused => BrowserFocus::Focused,
+        quartz_schema::browser::BrowserFocus::Unfocused => BrowserFocus::Unfocused,
     };
     let window_id = state.window.map(|window| window.id);
     let window_state = state.window.map(|window| match window.state {
-        quartz_protocol::browser::BrowserWindowState::Normal => BrowserWindowState::Normal,
-        quartz_protocol::browser::BrowserWindowState::Maximized => BrowserWindowState::Maximized,
-        quartz_protocol::browser::BrowserWindowState::Minimized => BrowserWindowState::Minimized,
-        quartz_protocol::browser::BrowserWindowState::Fullscreen => BrowserWindowState::Fullscreen,
+        quartz_schema::browser::BrowserWindowState::Normal => BrowserWindowState::Normal,
+        quartz_schema::browser::BrowserWindowState::Maximized => BrowserWindowState::Maximized,
+        quartz_schema::browser::BrowserWindowState::Minimized => BrowserWindowState::Minimized,
+        quartz_schema::browser::BrowserWindowState::Fullscreen => BrowserWindowState::Fullscreen,
     });
     let tab = state.tab.map(|tab| {
         let title = match tab.title_status {
-            quartz_protocol::browser::BrowserTitleStatus::Truncated => Title::truncated(&tab.title),
-            quartz_protocol::browser::BrowserTitleStatus::Ok
-            | quartz_protocol::browser::BrowserTitleStatus::Empty => Title::readable(&tab.title),
+            quartz_schema::browser::BrowserTitleStatus::Truncated => Title::truncated(&tab.title),
+            quartz_schema::browser::BrowserTitleStatus::Ok
+            | quartz_schema::browser::BrowserTitleStatus::Empty => Title::readable(&tab.title),
         };
         let audible = match tab.audible {
-            quartz_protocol::browser::BrowserAudible::Audible => BrowserAudible::Audible,
-            quartz_protocol::browser::BrowserAudible::Silent => BrowserAudible::Silent,
+            quartz_schema::browser::BrowserAudible::Audible => BrowserAudible::Audible,
+            quartz_schema::browser::BrowserAudible::Silent => BrowserAudible::Silent,
         };
         BrowserTab {
             id: tab.id,
@@ -103,7 +103,7 @@ mod tests {
             .as_array()
             .expect("browser cases")
         {
-            let state: quartz_protocol::browser::BrowserStateRequest =
+            let state: quartz_schema::browser::BrowserStateRequest =
                 serde_json::from_value(vector.get("expected").expect("expected field").clone())
                     .expect("decode extension state");
             let snapshot = browser_snapshot(state);

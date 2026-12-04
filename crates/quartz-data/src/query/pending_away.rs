@@ -1,7 +1,7 @@
 //! Uncovered idle ranges, independent of the foreground activity projection.
 
 use super::{input::QueryRange, pipeline::DerivedSegment};
-use quartz_protocol::query::PendingAway;
+use quartz_schema::query::PendingAway;
 
 /// 04 §6.2 and 07 Today item 6 require idle pieces of at least fifteen minutes.
 const MIN_PENDING_AWAY_MS: i64 = 15 * 60 * 1000;

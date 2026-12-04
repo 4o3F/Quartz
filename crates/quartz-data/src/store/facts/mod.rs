@@ -178,7 +178,7 @@ impl Fact {
     ///
     /// # Errors
     /// Returns an error when required stored fields for this fact kind are missing.
-    pub fn record(&self) -> Result<quartz_protocol::facts::FactRecord, ReadFactsError> {
+    pub fn record(&self) -> Result<quartz_schema::facts::FactRecord, ReadFactsError> {
         #[cfg(test)]
         work::RECORDS.update(|count| count + 1);
         self.try_into()

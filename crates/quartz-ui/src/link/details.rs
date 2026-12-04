@@ -3,8 +3,8 @@ use super::{DayGeneration, UtcRange};
 #[cfg(windows)]
 use super::{Link, LinkEvent, LoadDataError, QueryProgress, RequestCoreError};
 #[cfg(windows)]
-use quartz_protocol::query::{DetailEntity, QueryEntityDetailRequest, QuerySegmentDetailRequest};
-use quartz_protocol::{
+use quartz_schema::query::{DetailEntity, QueryEntityDetailRequest, QuerySegmentDetailRequest};
+use quartz_schema::{
     query::{
         ApplicationId, DocumentRef, EntityClassificationRule, EntityDailyDuration,
         EntityTitleDuration, ReferenceRange, TimelineSegment, WindowInstanceRef,

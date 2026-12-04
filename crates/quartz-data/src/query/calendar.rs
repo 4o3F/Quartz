@@ -3,7 +3,7 @@
 use super::{RunQueryError, input::QueryRange};
 use jiff::{ToSpan, tz::TimeZone};
 pub use quartz_domain::calendar::DayStartOffset;
-use quartz_protocol::{
+use quartz_schema::{
     query::{CategoryDuration, CategoryRef, HourStack},
     topic::LocalDate,
 };
@@ -72,7 +72,7 @@ impl DayCalendar {
     /// or `None` when titles are kept forever (03 §6).
     pub fn retention_cutoff_in_zone(
         now: jiff::Timestamp,
-        retention: quartz_protocol::settings::TitleRetention,
+        retention: quartz_schema::settings::TitleRetention,
         offset: DayStartOffset,
         zone: TimeZone,
     ) -> Result<Option<i64>, RunQueryError> {
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn retention_cutoff_uses_logical_day_offset_dst_and_returns_none_for_forever() {
-        use quartz_protocol::settings::TitleRetention;
+        use quartz_schema::settings::TitleRetention;
         let utc = TimeZone::UTC;
         let now: jiff::Timestamp = "2026-11-27T12:00:00Z".parse().expect("timestamp");
         assert_eq!(

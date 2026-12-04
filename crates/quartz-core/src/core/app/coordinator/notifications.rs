@@ -8,7 +8,7 @@ use quartz_domain::selfreg::{
     ctdp,
     signal::{ObjectId, RequestId},
 };
-use quartz_protocol::settings::SelfregEnabled;
+use quartz_schema::settings::SelfregEnabled;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Text and timing used to render one violation. Private observation text is redacted in Debug.

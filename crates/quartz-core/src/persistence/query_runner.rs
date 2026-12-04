@@ -16,20 +16,20 @@ enum ActiveJob {
 type FinishPolicy = Box<
     dyn Fn(
             Vec<quartz_data::query::selfreg::Suggestion>,
-        ) -> Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>
+        ) -> Result<quartz_schema::selfreg::PolicyEvaluateResponse, ProtocolError>
         + Send,
 >;
 struct RunningPolicy {
     job: quartz_data::query::selfreg::PolicyCheckJob,
     finish: FinishPolicy,
     reply: tokio::sync::oneshot::Sender<
-        Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>,
+        Result<quartz_schema::selfreg::PolicyEvaluateResponse, ProtocolError>,
     >,
 }
 struct RunningFocus {
     job: quartz_data::query::selfreg_preview::Job,
     reply: tokio::sync::oneshot::Sender<
-        Result<quartz_protocol::selfreg::FocusPreviewAllowResponse, ProtocolError>,
+        Result<quartz_schema::selfreg::FocusPreviewAllowResponse, ProtocolError>,
     >,
 }
 struct RunningQuery {
@@ -68,11 +68,11 @@ impl QueryRunner {
         finish: impl Fn(
             Vec<quartz_data::query::selfreg::Suggestion>,
         )
-            -> Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>
+            -> Result<quartz_schema::selfreg::PolicyEvaluateResponse, ProtocolError>
         + Send
         + 'static,
         reply: tokio::sync::oneshot::Sender<
-            Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>,
+            Result<quartz_schema::selfreg::PolicyEvaluateResponse, ProtocolError>,
         >,
     ) {
         self.active = Some(ActiveJob::Policy(Box::new(RunningPolicy {
@@ -86,7 +86,7 @@ impl QueryRunner {
         store: &mut Store,
         input: quartz_data::query::selfreg_preview::Input,
         reply: tokio::sync::oneshot::Sender<
-            Result<quartz_protocol::selfreg::FocusPreviewAllowResponse, ProtocolError>,
+            Result<quartz_schema::selfreg::FocusPreviewAllowResponse, ProtocolError>,
         >,
     ) -> Result<(), RunQueryError> {
         if self.is_running() {
@@ -123,7 +123,7 @@ impl QueryRunner {
         store: &mut Store,
         command: QueryWork,
         registry: &quartz_data::rules::registry::RegistryShell,
-        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
+        read_first_weekday: impl FnOnce() -> Result<quartz_schema::state::Weekday, ()>,
     ) -> Result<(), RunQueryError> {
         if command.reply_is_closed() {
             return Ok(());
@@ -316,7 +316,7 @@ mod tests {
             let mut reply = channel
                 .port
                 .submit(QueryRequest::Annotations(
-                    quartz_protocol::annotations::QueryAnnotationsRequest {
+                    quartz_schema::annotations::QueryAnnotationsRequest {
                         start_utc_ms: start,
                         end_utc_ms: end,
                     },
@@ -330,7 +330,7 @@ mod tests {
                         _ => panic!("query work"),
                     },
                     &registry,
-                    || Ok(quartz_protocol::state::Weekday::Monday),
+                    || Ok(quartz_schema::state::Weekday::Monday),
                 )
                 .expect("query startup");
             while runner.is_running() {

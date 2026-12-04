@@ -5,7 +5,8 @@ use crate::{
     store::{Store, categories::ExecuteCategoryCommandError, diagnostics::WriteFailure},
 };
 use quartz_domain::categories::{self as domain, CategoryArchiveState, IncludeArchivedCategories};
-use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema as wire;
 
 /// System defaults, autostart state, and current hotkey registration for a settings read.
 #[derive(Debug, Clone)]

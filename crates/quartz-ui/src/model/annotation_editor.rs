@@ -7,7 +7,8 @@
 use std::fmt;
 
 use jiff::tz::AmbiguousOffset;
-use quartz_protocol::{self as wire, ErrorKind};
+use quartz_protocol::ErrorKind;
+use quartz_schema as wire;
 use snafu::Snafu;
 
 use crate::{

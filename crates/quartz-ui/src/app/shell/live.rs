@@ -5,7 +5,7 @@ use crate::{
     model::Day,
 };
 use gpui_kit::Task;
-use quartz_protocol::{state::StateSnapshot, status::StopReason};
+use quartz_schema::{state::StateSnapshot, status::StopReason};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LoadPhase {
@@ -220,8 +220,8 @@ mod tests {
                 stop_reason: Some(StopReason::Paused),
                 timed_policies: Default::default(),
                 browser_streams: Vec::new(),
-                ui_resident: quartz_protocol::settings::ResidentEnabled::Disabled,
-                ui_language: quartz_protocol::state::UiLanguage::English,
+                ui_resident: quartz_schema::settings::ResidentEnabled::Disabled,
+                ui_language: quartz_schema::state::UiLanguage::English,
                 locale: None,
             },
             generation: DayGeneration::default(),
@@ -336,8 +336,8 @@ mod tests {
             stop_reason: None,
             timed_policies: Default::default(),
             browser_streams: Vec::new(),
-            ui_resident: quartz_protocol::settings::ResidentEnabled::Disabled,
-            ui_language: quartz_protocol::state::UiLanguage::English,
+            ui_resident: quartz_schema::settings::ResidentEnabled::Disabled,
+            ui_language: quartz_schema::state::UiLanguage::English,
             locale: None,
         };
         let mut live = LivePage {

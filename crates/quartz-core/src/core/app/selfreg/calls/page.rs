@@ -4,21 +4,18 @@ use super::{internal, library, review, tree, view};
 use crate::core::app::selfreg::Snapshot;
 use quartz_data::store::selfreg::{self as storage, read::SelfregRead};
 use quartz_domain::selfreg::common;
-use quartz_protocol::{
-    self as wire,
-    selfreg::{
-        FocusArchiveFilter, FocusChainsRequest, PolicyLibraryRequest, PolicyReviewRequest,
-        SelfregEventId, SelfregPageRequest, SelfregPageResponse,
-    },
+use quartz_schema::selfreg::{
+    FocusArchiveFilter, FocusChainsRequest, PolicyLibraryRequest, PolicyReviewRequest,
+    SelfregEventId, SelfregPageRequest, SelfregPageResponse,
 };
 
 // Covers the response envelope, including the longest request ID.
 const RESPONSE_OVERHEAD_BYTES: usize = 128;
 
-fn check_size(value: &impl serde::Serialize) -> Result<(), wire::ProtocolError> {
+fn check_size(value: &impl serde::Serialize) -> Result<(), quartz_protocol::ProtocolError> {
     let bytes = quartz_data::query::JsonBytes::measure(value).map_err(internal)?;
-    if bytes > wire::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES {
-        return Err(super::error(wire::ErrorKind::PageTooLarge));
+    if bytes > quartz_protocol::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES {
+        return Err(super::error(quartz_protocol::ErrorKind::PageTooLarge));
     }
     Ok(())
 }
@@ -28,7 +25,7 @@ pub(super) fn read(
     snapshot: &Snapshot,
     context: &common::Context,
     request: SelfregPageRequest,
-) -> Result<SelfregPageResponse, wire::ProtocolError> {
+) -> Result<SelfregPageResponse, quartz_protocol::ProtocolError> {
     let mut chains = view::chains(
         store,
         snapshot,
@@ -107,9 +104,9 @@ fn fit_history_pages(
     mut response: SelfregPageResponse,
     after: Option<SelfregEventId>,
     policy_after: Option<SelfregEventId>,
-) -> Result<SelfregPageResponse, wire::ProtocolError> {
+) -> Result<SelfregPageResponse, quartz_protocol::ProtocolError> {
     while quartz_data::query::JsonBytes::measure(&response).map_err(internal)?
-        > wire::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES
+        > quartz_protocol::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES
     {
         let (history, after) =
             if response.history.events.len() >= response.policy_history.events.len() {
@@ -118,7 +115,7 @@ fn fit_history_pages(
                 (&mut response.policy_history, policy_after)
             };
         if history.events.pop().is_none() {
-            return Err(super::error(wire::ErrorKind::PageTooLarge));
+            return Err(super::error(quartz_protocol::ErrorKind::PageTooLarge));
         }
         // An empty first page resumes at the request cursor; event IDs start at one.
         history.next = Some(
@@ -137,11 +134,11 @@ mod tests {
 
     #[test]
     fn aggregate_size_limit_reserves_space_for_the_response_envelope() {
-        let text = "x".repeat(wire::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES - 2);
+        let text = "x".repeat(quartz_protocol::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES - 2);
         check_size(&text).expect("JSON quotes and envelope fit");
         assert_eq!(
             check_size(&(text + "x")).expect_err("too large").kind,
-            wire::ErrorKind::PageTooLarge
+            quartz_protocol::ErrorKind::PageTooLarge
         );
     }
 
@@ -179,15 +176,15 @@ mod tests {
             assert!(fitted.history.events.is_empty());
             assert_eq!(fitted.history.next, Some(after.unwrap_or_default()));
             assert_eq!(fitted.policy_history, expected_policy);
-            assert_eq!(fitted.version, wire::selfreg::SelfregVersion(42));
+            assert_eq!(fitted.version, quartz_schema::selfreg::SelfregVersion(42));
             check_size(&fitted).expect("response fits");
-            let envelope = wire::Envelope::Response(wire::Response {
-                id: Some(wire::RequestId(u64::MAX)),
-                outcome: wire::ResponseOutcome::Ok {
+            let envelope = quartz_protocol::Envelope::Response(quartz_protocol::Response {
+                id: Some(quartz_protocol::RequestId(u64::MAX)),
+                outcome: quartz_protocol::ResponseOutcome::Ok {
                     body: serde_json::to_value(fitted).expect("body"),
                 },
             });
-            wire::encode_json(&envelope).expect("frame fits");
+            quartz_protocol::encode_json(&envelope).expect("frame fits");
         }
     }
 
@@ -224,12 +221,12 @@ mod tests {
             .first_mut()
             .expect("first policy")
             .definition
-            .description = "x".repeat(wire::MAX_FRAME_LEN);
+            .description = "x".repeat(quartz_protocol::MAX_FRAME_LEN);
         assert_eq!(
             fit_history_pages(page, None, None)
                 .expect_err("library cannot fit")
                 .kind,
-            wire::ErrorKind::PageTooLarge,
+            quartz_protocol::ErrorKind::PageTooLarge,
         );
     }
 }

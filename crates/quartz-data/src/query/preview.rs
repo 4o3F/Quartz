@@ -16,7 +16,8 @@ use quartz_domain::{
     facts::{CaptureLevel, Foreground},
     rules::{self as domain, registry::RuleSnapshot},
 };
-use quartz_protocol::{self as wire, ErrorKind, ProtocolError};
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema as wire;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,

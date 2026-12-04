@@ -14,7 +14,7 @@ use crate::store::{
 use diesel::{ExpressionMethods, QueryDsl, RunQueryDsl, SelectableHelper};
 use quartz_domain::capture::UtcInstant;
 use quartz_domain::facts::QueryRange;
-use quartz_protocol::annotations::AnnotationId;
+use quartz_schema::annotations::AnnotationId;
 use snafu::ResultExt;
 use std::collections::{BTreeMap, BTreeSet};
 

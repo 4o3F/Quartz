@@ -1,133 +1,14 @@
 //! Version negotiation and role-specific handshake bodies (04 §4).
 
 #[cfg(test)]
-use crate::Uuid;
+use quartz_schema::{CoreVersion, HelloResponse, InstanceId, NegotiateProtoError, Uuid};
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 
 /// Current IPC protocol version, independent of the database schema version (04 §4).
 pub const PROTOCOL_VERSION: ProtoVersion = ProtoVersion(1);
 
-/// An IPC protocol version number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ProtoVersion(pub u32);
-
-/// Inclusive supported protocol versions, always ordered from minimum to maximum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "ProtoRangeWire")]
-pub struct ProtoRange {
-    min: ProtoVersion,
-    max: ProtoVersion,
-}
-
-#[derive(Deserialize)]
-struct ProtoRangeWire {
-    min: ProtoVersion,
-    max: ProtoVersion,
-}
-
-impl TryFrom<ProtoRangeWire> for ProtoRange {
-    type Error = ParseProtoRangeError;
-
-    fn try_from(value: ProtoRangeWire) -> Result<Self, Self::Error> {
-        Self::new(value.min, value.max)
-    }
-}
-
-impl ProtoRange {
-    /// Validates an inclusive protocol range.
-    ///
-    /// # Errors
-    /// Rejects a minimum greater than the maximum.
-    pub fn new(min: ProtoVersion, max: ProtoVersion) -> Result<Self, ParseProtoRangeError> {
-        if min > max {
-            return Err(ParseProtoRangeError { min, max });
-        }
-        Ok(Self { min, max })
-    }
-
-    /// Lowest supported version.
-    #[must_use]
-    pub const fn min(self) -> ProtoVersion {
-        self.min
-    }
-
-    /// Highest supported version.
-    #[must_use]
-    pub const fn max(self) -> ProtoVersion {
-        self.max
-    }
-
-    /// Selects the highest version common to the core and client ranges.
-    ///
-    /// # Errors
-    /// Disjoint ranges return both inputs for diagnostic and response construction.
-    pub fn negotiate(self, client: Self) -> Result<ProtoVersion, NegotiateProtoError> {
-        let highest = self.max.min(client.max);
-        if highest < self.min.max(client.min) {
-            return Err(NegotiateProtoError {
-                supported: self,
-                client,
-            });
-        }
-        Ok(highest)
-    }
-}
-
-/// A protocol range has reversed endpoints.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Snafu)]
-#[snafu(display("protocol minimum {min:?} exceeds maximum {max:?}"))]
-pub struct ParseProtoRangeError {
-    /// Supplied minimum.
-    pub min: ProtoVersion,
-    /// Supplied maximum.
-    pub max: ProtoVersion,
-}
-
-/// The core and client have no common protocol version.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Snafu)]
-#[snafu(display("disjoint protocol ranges: core {supported:?}, client {client:?}"))]
-pub struct NegotiateProtoError {
-    /// Core's supported range, sent in `proto_mismatch`.
-    pub supported: ProtoRange,
-    /// Client's requested range.
-    pub client: ProtoRange,
-}
-
-/// The client program's release version, independent of its protocol range.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ClientVersion(pub String);
-
-/// The core program's release version.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct CoreVersion(pub String);
-
-/// Core-start identity; the pipe server generates a new value on each start.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct InstanceId(pub String);
-
-/// UI lifecycle state declared during the handshake.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UiState {
-    /// The UI process is starting.
-    Starting,
-    /// Resources are being prepared before the window is shown.
-    Prewarming,
-    /// The window is visible.
-    Visible,
-}
-
-/// UI-specific handshake payload.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UiHello {
-    /// Current UI lifecycle state.
-    pub state: UiState,
-}
+use quartz_schema::{ClientVersion, ProtoRange, ProtoVersion, UiHello};
 
 /// A declared role and its required role-specific payload, serialized beside `role`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,7 +25,7 @@ pub enum HelloRole {
     /// Browser host clients must declare their browser family and profile identity.
     Browser {
         /// Payload carried in the `browser` object.
-        browser: crate::browser::BrowserHello,
+        browser: quartz_schema::browser::BrowserHello,
     },
 }
 
@@ -257,17 +138,6 @@ impl TryFrom<HelloWire> for Hello {
     }
 }
 
-/// Successful core handshake body from 04 §4.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HelloResponse {
-    /// Highest common negotiated protocol version.
-    pub proto: ProtoVersion,
-    /// Core program version.
-    pub core_version: CoreVersion,
-    /// Identity generated for this core start.
-    pub instance_id: InstanceId,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,9 +174,9 @@ mod tests {
     fn browser_hello_is_required_for_browser_role_and_rejected_for_other_roles() {
         let profile_id = "a286737e-3855-43cb-98ee-c366344372d0";
         for (wire_browser, expected) in [
-            ("chrome", crate::browser::BrowserKind::Chrome),
-            ("edge", crate::browser::BrowserKind::Edge),
-            ("firefox", crate::browser::BrowserKind::Firefox),
+            ("chrome", quartz_schema::browser::BrowserKind::Chrome),
+            ("edge", quartz_schema::browser::BrowserKind::Edge),
+            ("firefox", quartz_schema::browser::BrowserKind::Firefox),
         ] {
             let wire = serde_json::json!({
                 "proto": {"min": 1, "max": 1},
@@ -322,7 +192,7 @@ mod tests {
             assert_eq!(
                 hello.role,
                 HelloRole::Browser {
-                    browser: crate::browser::BrowserHello {
+                    browser: quartz_schema::browser::BrowserHello {
                         browser: expected,
                         profile_instance_id: profile_id.parse().expect("uuid"),
                     }

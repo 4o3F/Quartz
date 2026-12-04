@@ -4,8 +4,9 @@ use crate::{
     ipc::registry::{ConnectionId, UiPeer},
     process_id::ProcessId,
 };
-use quartz_protocol::{
-    ControlOp, UiState as HelloState,
+use quartz_protocol::ControlOp;
+use quartz_schema::{
+    UiState as HelloState,
     settings::{PrewarmEnabled, PrewarmOnBattery, PrewarmSettings, ResidentEnabled},
 };
 use std::time::{Duration, Instant};

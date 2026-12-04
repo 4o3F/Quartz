@@ -145,6 +145,3 @@ pub struct RulesPreviewResponse {
     pub samples: Vec<RulePreviewSample>,
     pub samples_truncated: bool,
 }
-
-#[cfg(test)]
-mod tests;

@@ -10,9 +10,9 @@ use quartz_domain::capture::{
     CaptureCore, CaptureEvent, PrivacyMode, TimedPolicy, TimedPolicyKind, TimedState, Timestamp,
     UtcInstant,
 };
-use quartz_protocol::{
-    ErrorKind, ProtocolError,
-    timed::{RequestedTimedState, TimedPolicies, TimedPolicyResponse, TimedPrivacyMode},
+use quartz_protocol::{ErrorKind, ProtocolError};
+use quartz_schema::timed::{
+    RequestedTimedState, TimedPolicies, TimedPolicyResponse, TimedPrivacyMode,
 };
 use std::sync::Arc;
 
@@ -32,7 +32,7 @@ impl CaptureSender {
             let requested = event.requested();
             sender.admit(ObservedEvent { at, event })?;
             Ok(TimedPolicyResponse {
-                accepted: quartz_protocol::status::AcceptedBody,
+                accepted: quartz_schema::status::AcceptedBody,
                 requested,
             })
         })
@@ -108,7 +108,7 @@ impl RequestedState for CaptureEvent {
                 },
                 TimedPolicy::Privacy(PrivacyMode::Private) => RequestedTimedState::Privacy {
                     mode: Some(TimedPrivacyMode {
-                        mode: quartz_protocol::timed::PrivacyMode::Private,
+                        mode: quartz_schema::timed::PrivacyMode::Private,
                         until_utc_ms: state.until.get().as_millisecond(),
                     }),
                 },
@@ -138,9 +138,9 @@ impl PublishTimedPolicies for CaptureCore {
                 TimedPolicy::Privacy(mode) => {
                     published.privacy_mode = Some(TimedPrivacyMode {
                         mode: match mode {
-                            PrivacyMode::Normal => quartz_protocol::timed::PrivacyMode::Normal,
-                            PrivacyMode::Private => quartz_protocol::timed::PrivacyMode::Private,
-                            PrivacyMode::NoTitles => quartz_protocol::timed::PrivacyMode::NoTitles,
+                            PrivacyMode::Normal => quartz_schema::timed::PrivacyMode::Normal,
+                            PrivacyMode::Private => quartz_schema::timed::PrivacyMode::Private,
+                            PrivacyMode::NoTitles => quartz_schema::timed::PrivacyMode::NoTitles,
                         },
                         until_utc_ms: until,
                     })
@@ -313,7 +313,7 @@ mod tests {
             response.requested,
             RequestedTimedState::Privacy {
                 mode: Some(TimedPrivacyMode {
-                    mode: quartz_protocol::timed::PrivacyMode::Private,
+                    mode: quartz_schema::timed::PrivacyMode::Private,
                     until_utc_ms: 30
                 })
             }
@@ -322,7 +322,7 @@ mod tests {
         let state = harness.core.published_timed_policies();
         assert_eq!(
             state.privacy_mode.expect("active").mode,
-            quartz_protocol::timed::PrivacyMode::Private
+            quartz_schema::timed::PrivacyMode::Private
         );
         let _ = harness.step(at(11), foreground(1, "hidden title"));
         assert_eq!(

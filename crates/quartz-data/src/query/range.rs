@@ -7,7 +7,7 @@ use super::{
     pipeline::{DerivedSegment, SegmentFacts},
 };
 use jiff::civil::Weekday;
-use quartz_protocol::{
+use quartz_schema::{
     query::{
         ApplicationId, CategoryEntity, CategoryId, CategoryRef, QueryRangeRequest,
         QueryRangeResponse, QueryVersions, RANGE_MAX_GROUPS_PER_DIMENSION, RangeBucket,
@@ -25,7 +25,7 @@ pub(super) struct FirstWeekday(Weekday);
 impl FirstWeekday {
     pub(super) fn resolve(
         setting: FirstDayOfWeekSetting,
-        read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
+        read_first_weekday: impl FnOnce() -> Result<quartz_schema::state::Weekday, ()>,
     ) -> Result<Self, RunQueryError> {
         Ok(Self(match setting {
             FirstDayOfWeekSetting::Monday => Weekday::Monday,
@@ -37,13 +37,13 @@ impl FirstWeekday {
             FirstDayOfWeekSetting::Sunday => Weekday::Sunday,
             FirstDayOfWeekSetting::Auto => {
                 match read_first_weekday().map_err(|_| RunQueryError::ReadFirstWeekdayError)? {
-                    quartz_protocol::state::Weekday::Monday => Weekday::Monday,
-                    quartz_protocol::state::Weekday::Tuesday => Weekday::Tuesday,
-                    quartz_protocol::state::Weekday::Wednesday => Weekday::Wednesday,
-                    quartz_protocol::state::Weekday::Thursday => Weekday::Thursday,
-                    quartz_protocol::state::Weekday::Friday => Weekday::Friday,
-                    quartz_protocol::state::Weekday::Saturday => Weekday::Saturday,
-                    quartz_protocol::state::Weekday::Sunday => Weekday::Sunday,
+                    quartz_schema::state::Weekday::Monday => Weekday::Monday,
+                    quartz_schema::state::Weekday::Tuesday => Weekday::Tuesday,
+                    quartz_schema::state::Weekday::Wednesday => Weekday::Wednesday,
+                    quartz_schema::state::Weekday::Thursday => Weekday::Thursday,
+                    quartz_schema::state::Weekday::Friday => Weekday::Friday,
+                    quartz_schema::state::Weekday::Saturday => Weekday::Saturday,
+                    quartz_schema::state::Weekday::Sunday => Weekday::Sunday,
                 }
             }
         }))
@@ -512,8 +512,8 @@ mod tests {
     fn auto_uses_injected_first_weekday_once_per_resolution() {
         let reads = std::cell::Cell::new(0);
         for weekday in [
-            quartz_protocol::state::Weekday::Sunday,
-            quartz_protocol::state::Weekday::Tuesday,
+            quartz_schema::state::Weekday::Sunday,
+            quartz_schema::state::Weekday::Tuesday,
         ] {
             let first = FirstWeekday::resolve(FirstDayOfWeekSetting::Auto, || {
                 reads.set(reads.get() + 1);
@@ -521,8 +521,8 @@ mod tests {
             })
             .expect("injected first weekday");
             let expected = match weekday {
-                quartz_protocol::state::Weekday::Sunday => Weekday::Sunday,
-                quartz_protocol::state::Weekday::Tuesday => Weekday::Tuesday,
+                quartz_schema::state::Weekday::Sunday => Weekday::Sunday,
+                quartz_schema::state::Weekday::Tuesday => Weekday::Tuesday,
                 _ => unreachable!("test weekdays"),
             };
             assert_eq!(first, FirstWeekday(expected));

@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{Role, selfreg::SelfregOpenReview};
+use crate::Role;
+use quartz_schema::selfreg::SelfregOpenReview;
 
 const SELFREG_REVIEW_KEY: &str = "selfreg_review";
 
@@ -395,7 +396,7 @@ pub enum ControlOp {
 
 /// A typed control operation with raw, operation-specific JSON fields.
 ///
-/// Use as the body of an [`crate::Event`] with [`crate::topic::Topic::Control`].
+/// Use as the body of an [`crate::Event`] with [`quartz_schema::topic::Topic::Control`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ControlBody {
     /// Control operation, never a request operation.

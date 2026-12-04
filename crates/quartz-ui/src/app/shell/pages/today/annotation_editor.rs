@@ -12,8 +12,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use quartz_protocol as wire;
-use quartz_protocol::topic::LocalDate;
+use quartz_schema as wire;
+use quartz_schema::topic::LocalDate;
 
 use crate::{
     app::{
@@ -1105,7 +1105,7 @@ const fn annotation_kind_msg(kind: wire::annotations::AnnotationKind) -> Msg {
 }
 
 fn generate_annotation_id() -> Option<wire::annotations::AnnotationId> {
-    match quartz_protocol::Uuid::new_v4() {
+    match quartz_schema::Uuid::new_v4() {
         Ok(uuid) => Some(wire::annotations::AnnotationId(uuid)),
         Err(error) => {
             tracing::warn!(%error, "could not create identity");

@@ -15,8 +15,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use quartz_protocol::{
-    ErrorKind,
+use quartz_protocol::ErrorKind;
+use quartz_schema::{
     rules::{
         PREVIEW_MAX_SAMPLES, RuleKind, RulePreviewSample, RulePreviewStatistics,
         RuleSetIdentityField, RuleSetSource, RuleView,

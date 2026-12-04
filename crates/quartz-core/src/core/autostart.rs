@@ -1,6 +1,6 @@
 //! Windows login autostart port and exact-match command evaluation (01 §8).
 
-use quartz_protocol::settings::AutostartEnabled;
+use quartz_schema::settings::AutostartEnabled;
 use snafu::Snafu;
 use std::fmt;
 

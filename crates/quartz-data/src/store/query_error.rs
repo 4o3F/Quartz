@@ -22,7 +22,7 @@ pub enum ReadQueryError {
     InvalidCategories,
     #[snafu(display("invalid persisted annotation identity: {source}"))]
     AnnotationIdentity {
-        source: quartz_protocol::ParseUuidError,
+        source: quartz_schema::ParseUuidError,
     },
 }
 impl From<diesel::result::Error> for ReadQueryError {

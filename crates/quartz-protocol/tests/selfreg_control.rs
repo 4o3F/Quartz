@@ -1,4 +1,5 @@
-use quartz_protocol::{ControlBody, ControlOp, selfreg::SelfregOpenReview};
+use quartz_protocol::{ControlBody, ControlOp};
+use quartz_schema::selfreg::SelfregOpenReview;
 use serde_json::{Value, json};
 
 #[test]
@@ -44,7 +45,7 @@ fn review_accessor_distinguishes_missing_and_invalid_payloads() {
 
 #[test]
 fn evidence_ranges_round_trip_max_sqlite_id_and_reject_overflow() {
-    use quartz_protocol::selfreg::{SelfregEvidence, SelfregEvidenceView};
+    use quartz_schema::selfreg::{SelfregEvidence, SelfregEvidenceView};
     for kind in ["foreground", "availability"] {
         let text = format!(
             r#"{{"kind":"facts","fact_kind":"{kind}","first":9223372036854775807,"last":9223372036854775807}}"#
@@ -74,7 +75,7 @@ fn evidence_ranges_round_trip_max_sqlite_id_and_reject_overflow() {
 
 #[test]
 fn selfreg_focus_definition_families_preserve_bytes_and_field_strictness() {
-    use quartz_protocol::selfreg::{
+    use quartz_schema::selfreg::{
         FocusChainDefinition, FocusChainDefinitionView, FocusDefinition, FocusDefinitionView,
         FocusGroupRequirement, FocusGroupRequirementView, FocusHierarchy, FocusHierarchyView,
         FocusLevelRequirements, FocusLevelRequirementsView, FocusMonitorCondition,

@@ -7,9 +7,9 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, anchored,
     assets::IconName, div, prelude::FluentBuilder as _, px,
 };
-use quartz_protocol::{
-    ErrorKind,
-    rules::{RuleEntryKind, RuleEntryState, RuleKind, RuleSetSource, RuleView, RuleWarningCode},
+use quartz_protocol::ErrorKind;
+use quartz_schema::rules::{
+    RuleEntryKind, RuleEntryState, RuleKind, RuleSetSource, RuleView, RuleWarningCode,
 };
 
 use crate::{

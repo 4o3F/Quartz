@@ -23,7 +23,7 @@ use quartz_data::{
     },
 };
 use quartz_domain::capture::RunEndReason;
-use quartz_protocol::{
+use quartz_schema::{
     InstanceId,
     startup_error::{CoreError, CoreErrorCode},
     state::{LocaleSettings, UiLanguage},
@@ -202,7 +202,7 @@ impl CoreRuntime {
         &self,
         connection: ConnectionId,
         op: quartz_protocol::ControlOp,
-        review: quartz_protocol::selfreg::SelfregOpenReview,
+        review: quartz_schema::selfreg::SelfregOpenReview,
     ) {
         if let Some(pipe) = &self.pipe
             && let Ok(body) = quartz_protocol::ControlBody::with_selfreg_review(op, review)
@@ -235,7 +235,7 @@ impl CoreRuntime {
                 UiLanguage::English
             }
         };
-        let system = quartz_protocol::settings::EffectiveUiSettings {
+        let system = quartz_schema::settings::EffectiveUiSettings {
             resident: Default::default(),
             prewarm: Default::default(),
             ui_language: language,

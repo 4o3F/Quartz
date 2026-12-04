@@ -4,7 +4,7 @@ use super::{
     FocusChainsResponse, PolicyLibraryResponse, PolicyReviewResponse, PolicyTreeResponse,
     SelfregEventId, SelfregHistoryResponse, SelfregLogicalDay, SelfregVersion,
 };
-use crate::{Op, client_request::CoreRequest};
+
 use serde::{Deserialize, Serialize};
 
 /// Reads active chains, policy tree/library, daily review, and the first history pages.
@@ -18,10 +18,6 @@ pub struct SelfregPageRequest {
     pub logical_day: SelfregLogicalDay,
     pub after: Option<SelfregEventId>,
     pub policy_after: Option<SelfregEventId>,
-}
-impl CoreRequest for SelfregPageRequest {
-    type Response = SelfregPageResponse;
-    const OP: Op = Op::SelfregPage;
 }
 
 /// Page contents and first history pages sharing one committed version.

@@ -2,12 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ProtoRange;
+use quartz_schema::ProtoRange;
 
-/// A persisted rule-set version used for optimistic concurrency.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct RuleSetVersion(pub u32);
+use quartz_schema::RuleSetVersion;
 
 /// Typed error fields serialized flat beside the `code` discriminator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,7 +25,7 @@ pub enum ErrorKind {
         /// Core-supported inclusive protocol range.
         supported: ProtoRange,
         /// Core release version to show with the incompatible protocol range.
-        core_version: crate::CoreVersion,
+        core_version: quartz_schema::CoreVersion,
     },
     /// The declared role may not perform this operation.
     Forbidden,
@@ -62,11 +59,11 @@ pub enum ErrorKind {
     /// An existing key cannot change its family or parent.
     RuleSetIdentity {
         key: String,
-        field: crate::rules::RuleSetIdentityField,
+        field: quartz_schema::rules::RuleSetIdentityField,
     },
     /// Rule contents or the candidate tree failed validation.
     RuleValidationFailed {
-        diagnostics: Vec<crate::rules::RuleDiagnostic>,
+        diagnostics: Vec<quartz_schema::rules::RuleDiagnostic>,
         truncated: bool,
     },
     /// The core could not complete the request because of an internal failure.
@@ -82,11 +79,11 @@ pub enum ErrorKind {
     RequestConflict,
     RequestDeleted,
     VersionConflict {
-        expected_version: crate::selfreg::SelfregVersion,
-        current_version: crate::selfreg::SelfregVersion,
+        expected_version: quartz_schema::selfreg::SelfregVersion,
+        current_version: quartz_schema::selfreg::SelfregVersion,
     },
     SelfregStale {
-        current_version: crate::selfreg::SelfregVersion,
+        current_version: quartz_schema::selfreg::SelfregVersion,
     },
     SelfregDisabled,
     SelfregPreviewStale,
@@ -196,10 +193,14 @@ mod tests {
 
     #[test]
     fn structured_error_fields_are_required_and_flat() {
-        let range = ProtoRange::new(crate::ProtoVersion(1), crate::ProtoVersion(3)).expect("range");
+        let range = ProtoRange::new(
+            quartz_schema::ProtoVersion(1),
+            quartz_schema::ProtoVersion(3),
+        )
+        .expect("range");
         let mismatch = ProtocolError::new(ErrorKind::ProtoMismatch {
             supported: range,
-            core_version: crate::CoreVersion("test-core".into()),
+            core_version: quartz_schema::CoreVersion("test-core".into()),
         });
         let wire = serde_json::json!({"code":"proto_mismatch","supported":{"min":1,"max":3},"core_version":"test-core"});
         assert_eq!(serde_json::to_value(&mismatch).expect("serialize"), wire);

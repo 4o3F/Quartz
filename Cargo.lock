@@ -5051,6 +5051,7 @@ dependencies = [
  "quartz-i18n",
  "quartz-pipe",
  "quartz-protocol",
+ "quartz-schema",
  "quartz-ui",
  "serde",
  "serde_json",
@@ -5079,6 +5080,7 @@ dependencies = [
  "quartz-i18n",
  "quartz-pipe",
  "quartz-protocol",
+ "quartz-schema",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -5102,6 +5104,7 @@ dependencies = [
  "num_enum",
  "quartz-domain",
  "quartz-protocol",
+ "quartz-schema",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -5121,7 +5124,7 @@ dependencies = [
  "quartz-core",
  "quartz-data",
  "quartz-domain",
- "quartz-protocol",
+ "quartz-schema",
  "serde_json",
  "sha2 0.11.3",
  "snafu",
@@ -5154,6 +5157,7 @@ version = "0.2.0"
 dependencies = [
  "quartz-pipe",
  "quartz-protocol",
+ "quartz-schema",
  "serde",
  "serde_json",
  "snafu",
@@ -5173,6 +5177,7 @@ name = "quartz-pipe"
 version = "0.2.0"
 dependencies = [
  "quartz-protocol",
+ "quartz-schema",
  "serde_json",
  "snafu",
  "tempfile",
@@ -5187,12 +5192,24 @@ name = "quartz-protocol"
 version = "0.2.0"
 dependencies = [
  "jiff",
- "quartz-types",
+ "quartz-schema",
  "serde",
  "serde_json",
  "snafu",
  "strum",
  "tokio-util",
+]
+
+[[package]]
+name = "quartz-schema"
+version = "0.2.0"
+dependencies = [
+ "jiff",
+ "quartz-types",
+ "serde",
+ "serde_json",
+ "snafu",
+ "strum",
 ]
 
 [[package]]
@@ -5216,6 +5233,7 @@ dependencies = [
  "quartz-i18n",
  "quartz-pipe",
  "quartz-protocol",
+ "quartz-schema",
  "quartz-types",
  "raw-window-handle",
  "serde",

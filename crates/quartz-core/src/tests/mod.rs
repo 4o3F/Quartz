@@ -16,14 +16,14 @@ mod title_retention;
 #[cfg(windows)]
 fn sign_signal(
     op: quartz_protocol::Op,
-    payload: &quartz_protocol::selfreg::ExternalSignal,
+    payload: &quartz_schema::selfreg::ExternalSignal,
     now_ms: i64,
     key: &crate::selfreg_external::crypto::SecretKey,
-) -> Result<quartz_protocol::selfreg::SignedSignal, serde_json::Error> {
+) -> Result<quartz_schema::selfreg::SignedSignal, serde_json::Error> {
     use hmac::Mac;
     let body = serde_json::to_string(payload)?;
     let value = serde_json::to_value(payload)?;
-    let timestamp: quartz_protocol::selfreg::SignalTimestamp = now_ms
+    let timestamp: quartz_schema::selfreg::SignalTimestamp = now_ms
         .div_euclid(1000)
         .to_string()
         .try_into()
@@ -38,7 +38,7 @@ fn sign_signal(
         .finalize()
         .into_bytes(),
     );
-    Ok(quartz_protocol::selfreg::SignedSignal {
+    Ok(quartz_schema::selfreg::SignedSignal {
         source_id: serde_json::from_value(
             value.get("source_id").expect("source identity").clone(),
         )?,

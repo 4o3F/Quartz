@@ -58,19 +58,19 @@ impl Fixture {
             ipc::{Action, AllowedRoles, ConnectionSession},
         };
         use quartz_protocol::{Envelope, Request, RequestId, ResponseOutcome};
-        let status = StatusPublisher::new(quartz_protocol::InstanceId("category-test".into()));
+        let status = StatusPublisher::new(quartz_schema::InstanceId("category-test".into()));
         let status = status.subscribe();
         let mut session = ConnectionSession::new(AllowedRoles::Quartz);
         let hello = quartz_protocol::Hello {
-            proto: quartz_protocol::ProtoRange::new(
+            proto: quartz_schema::ProtoRange::new(
                 quartz_protocol::PROTOCOL_VERSION,
                 quartz_protocol::PROTOCOL_VERSION,
             )
             .expect("protocol"),
-            client_version: quartz_protocol::ClientVersion("test".into()),
+            client_version: quartz_schema::ClientVersion("test".into()),
             role: quartz_protocol::HelloRole::Ui {
-                ui: quartz_protocol::UiHello {
-                    state: quartz_protocol::UiState::Visible,
+                ui: quartz_schema::UiHello {
+                    state: quartz_schema::UiState::Visible,
                 },
             },
         };

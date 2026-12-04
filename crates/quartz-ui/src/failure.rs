@@ -2,8 +2,9 @@
 
 use crate::format::{Arg, Formatter, Msg};
 use quartz_pipe::CallCoreError;
-use quartz_protocol::{
-    CoreVersion, ErrorKind, ProtoRange,
+use quartz_protocol::ErrorKind;
+use quartz_schema::{
+    CoreVersion, ProtoRange,
     startup_error::{CoreError, CoreErrorCode, cli},
 };
 use std::path::PathBuf;
@@ -203,7 +204,7 @@ pub struct Failure {
     kind: FailureKind,
     backups: Vec<PathBuf>,
     protocol: Option<ProtocolDetails>,
-    diagnostics: quartz_protocol::startup_error::CoreDiagnostics,
+    diagnostics: quartz_schema::startup_error::CoreDiagnostics,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProtocolDetails {
@@ -217,7 +218,7 @@ impl Failure {
             kind,
             backups: Vec::new(),
             protocol: None,
-            diagnostics: quartz_protocol::startup_error::CoreDiagnostics::default(),
+            diagnostics: quartz_schema::startup_error::CoreDiagnostics::default(),
         }
     }
     pub fn kind(&self) -> FailureKind {
@@ -279,7 +280,7 @@ impl Failure {
                 return Self {
                     kind: FailureKind::VersionMismatch,
                     backups: Vec::new(),
-                    diagnostics: quartz_protocol::startup_error::CoreDiagnostics::default(),
+                    diagnostics: quartz_schema::startup_error::CoreDiagnostics::default(),
                     protocol: Some(ProtocolDetails {
                         core_version: core_version.clone(),
                         supported: *supported,
@@ -296,7 +297,7 @@ impl Failure {
                 return Self {
                     kind: FailureKind::VersionMismatch,
                     backups: Vec::new(),
-                    diagnostics: quartz_protocol::startup_error::CoreDiagnostics::default(),
+                    diagnostics: quartz_schema::startup_error::CoreDiagnostics::default(),
                     protocol: Some(ProtocolDetails {
                         core_version: core_version.clone(),
                         supported: ProtoRange::new(*received, *received)

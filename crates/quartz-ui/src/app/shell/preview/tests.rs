@@ -282,8 +282,8 @@ fn m4_rule_editor_import_and_unclassified_fixtures_satisfy_invariants() {
     assert_eq!(
         loading_queue.apply_progress(
             generation,
-            wire::Progress {
-                id: wire::RequestId(0),
+            quartz_protocol::Progress {
+                id: quartz_protocol::RequestId(0),
                 done: PREVIEW_PROGRESS_DONE,
                 total: PREVIEW_PROGRESS_TOTAL,
                 unclassified: Some(Box::new(fixture_unclassified_response())),

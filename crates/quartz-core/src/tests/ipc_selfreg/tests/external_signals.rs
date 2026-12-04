@@ -37,11 +37,12 @@ impl Harness {
     fn receive(
         &mut self,
         request: ExternalRequest,
-    ) -> Result<crate::core::app::selfreg::calls::signal::Response, wire::ProtocolError> {
+    ) -> Result<crate::core::app::selfreg::calls::signal::Response, quartz_protocol::ProtocolError>
+    {
         match &request {
             ExternalRequest::Sources(source) => {
                 if !self.data.enabled {
-                    return Err(error(wire::ErrorKind::SelfregDisabled));
+                    return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
                 }
                 source.execute(&mut self.data.store.selfreg(), &mut self.registry, self.now)
             }
@@ -59,7 +60,7 @@ impl Harness {
                     )
                     .map_err(|e| e.protocol_error())?;
                 if !self.data.enabled {
-                    return Err(error(wire::ErrorKind::SelfregDisabled));
+                    return Err(error(quartz_protocol::ErrorKind::SelfregDisabled));
                 }
                 let command = crate::core::app::selfreg::external::request(verified)
                     .map_err(protocol_error)?;
@@ -82,7 +83,8 @@ impl Harness {
     fn focus(
         &mut self,
         request: crate::core::app::selfreg::calls::focus::WriteRequest,
-    ) -> Result<crate::core::app::selfreg::calls::focus::Response, wire::ProtocolError> {
+    ) -> Result<crate::core::app::selfreg::calls::focus::Response, quartz_protocol::ProtocolError>
+    {
         let command = Selfreg::wire_request(request.clone()).map_err(protocol_error)?;
         let result = self
             .data
@@ -142,24 +144,26 @@ fn signature(
     .expect("key");
     let kind = payload.signal_kind();
     let op = match kind {
-        wire::selfreg::ExternalSignalKind::Start => wire::Op::SignalStart,
-        wire::selfreg::ExternalSignalKind::Reserve => wire::Op::SignalReserve,
-        wire::selfreg::ExternalSignalKind::Immediate => wire::Op::SignalImmediate,
-        wire::selfreg::ExternalSignalKind::Report => wire::Op::SignalReport,
-        wire::selfreg::ExternalSignalKind::PolicyEvidence => wire::Op::SignalPolicyEvidence,
-        wire::selfreg::ExternalSignalKind::Heartbeat => wire::Op::SignalHeartbeat,
+        wire::selfreg::ExternalSignalKind::Start => quartz_protocol::Op::SignalStart,
+        wire::selfreg::ExternalSignalKind::Reserve => quartz_protocol::Op::SignalReserve,
+        wire::selfreg::ExternalSignalKind::Immediate => quartz_protocol::Op::SignalImmediate,
+        wire::selfreg::ExternalSignalKind::Report => quartz_protocol::Op::SignalReport,
+        wire::selfreg::ExternalSignalKind::PolicyEvidence => {
+            quartz_protocol::Op::SignalPolicyEvidence
+        }
+        wire::selfreg::ExternalSignalKind::Heartbeat => quartz_protocol::Op::SignalHeartbeat,
     };
     crate::tests::sign_signal(op, &payload, at, &key).expect("signature")
 }
 async fn create(client: &mut MemoryClient, n: u64, rate: u32) -> serde_json::Value {
-    ok(rpc(client,n,wire::Op::SignalSourcesCreate,json!({"request_uuid":request(n),"expected_version":0,"name":"Automation","scopes":{"kinds":["start","reserve","immediate","report","policy_evidence","heartbeat"],"objects":[id(1),id(2),id(3),id(4),id(10)]},"rate":{"max_requests":rate,"window_seconds":60}})).await)
+    ok(rpc(client,n,quartz_protocol::Op::SignalSourcesCreate,json!({"request_uuid":request(n),"expected_version":0,"name":"Automation","scopes":{"kinds":["start","reserve","immediate","report","policy_evidence","heartbeat"],"objects":[id(1),id(2),id(3),id(4),id(10)]},"rate":{"max_requests":rate,"window_seconds":60}})).await)
 }
 async fn send(
     client: &mut MemoryClient,
     n: u64,
-    op: wire::Op,
+    op: quartz_protocol::Op,
     envelope: &wire::selfreg::SignedSignal,
-) -> wire::ResponseOutcome {
+) -> quartz_protocol::ResponseOutcome {
     rpc(client, n, op, json!(envelope)).await
 }
 fn version(data: &Arc<Mutex<Harness>>) -> u64 {
@@ -176,24 +180,24 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
         MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
     let mut client = MemoryClient::connect(
         connection(port, &status, &database),
-        wire::HelloRole::External,
+        quartz_protocol::HelloRole::External,
     )
     .await;
     let source = create(&mut ui_client, 3000, 100).await;
     for (n, op, body) in [
         (
             3001,
-            wire::Op::SignalReserve,
+            quartz_protocol::Op::SignalReserve,
             json!({"kind":"reserve","object":id(4),"count":2}),
         ),
         (
             3002,
-            wire::Op::SignalImmediate,
+            quartz_protocol::Op::SignalImmediate,
             json!({"kind":"immediate","object":id(4),"generation":0,"stage":0}),
         ),
         (
             3003,
-            wire::Op::SignalStart,
+            quartz_protocol::Op::SignalStart,
             json!({"kind":"start","object":id(3),"goal":"Practice","unit_type":"running"}),
         ),
     ] {
@@ -206,9 +210,21 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
     }
     let body = json!({"kind":"report","object":id(3),"expected_version":version(&data),"target":{"kind":"task","object":id(3),"generation":0,"session_uuid":request(3003)}});
     let signed = signature(&source, 3004, 1000, body);
-    let report = ok(send(&mut client, 3004, wire::Op::SignalReport, &signed).await);
+    let report = ok(send(
+        &mut client,
+        3004,
+        quartz_protocol::Op::SignalReport,
+        &signed,
+    )
+    .await);
     assert_eq!(
-        ok(send(&mut client, 3005, wire::Op::SignalReport, &signed).await),
+        ok(send(
+            &mut client,
+            3005,
+            quartz_protocol::Op::SignalReport,
+            &signed
+        )
+        .await),
         report
     );
     {
@@ -221,13 +237,25 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
         );
     }
     rejected(
-        rpc(&mut client, 3006, wire::Op::FocusJudgeFail, json!({})).await,
-        wire::ErrorKind::Forbidden,
+        rpc(
+            &mut client,
+            3006,
+            quartz_protocol::Op::FocusJudgeFail,
+            json!({}),
+        )
+        .await,
+        quartz_protocol::ErrorKind::Forbidden,
     );
-    ok(rpc(&mut ui_client,3007,wire::Op::FocusJudgeFail,json!({"request_uuid":request(3007),"expected_version":version(&data),"suspect":report.pointer("/suspect").expect("/suspect field")})).await);
+    ok(rpc(&mut ui_client,3007,quartz_protocol::Op::FocusJudgeFail,json!({"request_uuid":request(3007),"expected_version":version(&data),"suspect":report.pointer("/suspect").expect("/suspect field")})).await);
     let body = json!({"kind":"policy_evidence","object":id(10),"expected_version":version(&data),"logical_day":{"date":"1970-01-01","start_utc_ms":0,"end_utc_ms":86400000},"anchor":"first_active","suggestion":"unsatisfied"});
     let signed = signature(&source, 3008, 1000, body);
-    ok(send(&mut client, 3008, wire::Op::SignalPolicyEvidence, &signed).await);
+    ok(send(
+        &mut client,
+        3008,
+        quartz_protocol::Op::SignalPolicyEvidence,
+        &signed,
+    )
+    .await);
     let before = version(&data);
     data.lock().expect("data").now = 2000;
     let signed = signature(
@@ -236,10 +264,22 @@ async fn all_external_signals_persist_the_source_and_reports_wait_for_user_judgm
         2000,
         json!({"kind":"heartbeat","expected_version":before}),
     );
-    let first = ok(send(&mut client, 3009, wire::Op::SignalHeartbeat, &signed).await);
+    let first = ok(send(
+        &mut client,
+        3009,
+        quartz_protocol::Op::SignalHeartbeat,
+        &signed,
+    )
+    .await);
     data.lock().expect("data").now = 3000;
     assert_eq!(
-        ok(send(&mut client, 3010, wire::Op::SignalHeartbeat, &signed).await),
+        ok(send(
+            &mut client,
+            3010,
+            quartz_protocol::Op::SignalHeartbeat,
+            &signed
+        )
+        .await),
         first
     );
     assert_eq!(version(&data), before);
@@ -289,7 +329,7 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
         MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
     let mut client = MemoryClient::connect(
         connection(port, &status, &database),
-        wire::HelloRole::External,
+        quartz_protocol::HelloRole::External,
     )
     .await;
     let source = create(&mut ui_client, 3100, 100).await;
@@ -299,7 +339,13 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
         retry.pointer("/receipt").expect("/receipt field"),
         source.pointer("/receipt").expect("/receipt field")
     );
-    let list = ok(rpc(&mut ui_client, 3101, wire::Op::SignalSourcesList, json!({})).await);
+    let list = ok(rpc(
+        &mut ui_client,
+        3101,
+        quartz_protocol::Op::SignalSourcesList,
+        json!({}),
+    )
+    .await);
     assert!(
         !list.to_string().contains(
             source
@@ -311,11 +357,17 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
     );
     assert!(!list.to_string().contains("protected"));
     rejected(
-        rpc(&mut client, 3102, wire::Op::SignalSourcesList, json!({})).await,
-        wire::ErrorKind::Forbidden,
+        rpc(
+            &mut client,
+            3102,
+            quartz_protocol::Op::SignalSourcesList,
+            json!({}),
+        )
+        .await,
+        quartz_protocol::ErrorKind::Forbidden,
     );
     for (n, enabled) in [(3103, false), (3105, true)] {
-        ok(rpc(&mut ui_client,n,wire::Op::SignalSourcesUpdate,json!({"request_uuid":request(n),"expected_version":version(&data),"source_id":source.pointer("/source/id").expect("/source/id field"),"expected_generation":1,"enabled":enabled,"name":"Updated"})).await);
+        ok(rpc(&mut ui_client,n,quartz_protocol::Op::SignalSourcesUpdate,json!({"request_uuid":request(n),"expected_version":version(&data),"source_id":source.pointer("/source/id").expect("/source/id field"),"expected_generation":1,"enabled":enabled,"name":"Updated"})).await);
         if !enabled {
             let signed = signature(
                 &source,
@@ -324,8 +376,14 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
                 json!({"kind":"heartbeat","expected_version":version(&data)}),
             );
             rejected(
-                send(&mut client, 3104, wire::Op::SignalHeartbeat, &signed).await,
-                wire::ErrorKind::SignalRejected,
+                send(
+                    &mut client,
+                    3104,
+                    quartz_protocol::Op::SignalHeartbeat,
+                    &signed,
+                )
+                .await,
+                quartz_protocol::ErrorKind::SignalRejected,
             );
         }
     }
@@ -333,7 +391,7 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
     let newer = ok(rpc(
         &mut ui_client,
         3106,
-        wire::Op::SignalSourcesRotate,
+        quartz_protocol::Op::SignalSourcesRotate,
         rotate.clone(),
     )
     .await);
@@ -344,9 +402,15 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
         2
     );
     assert!(
-        ok(rpc(&mut ui_client, 3107, wire::Op::SignalSourcesRotate, rotate).await)
-            .get("secret")
-            .is_none()
+        ok(rpc(
+            &mut ui_client,
+            3107,
+            quartz_protocol::Op::SignalSourcesRotate,
+            rotate
+        )
+        .await)
+        .get("secret")
+        .is_none()
     );
     let old = signature(
         &source,
@@ -355,8 +419,14 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
         json!({"kind":"heartbeat","expected_version":version(&data)}),
     );
     rejected(
-        send(&mut client, 3108, wire::Op::SignalHeartbeat, &old).await,
-        wire::ErrorKind::SignalRejected,
+        send(
+            &mut client,
+            3108,
+            quartz_protocol::Op::SignalHeartbeat,
+            &old,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SignalRejected,
     );
     let signed = signature(
         &newer,
@@ -364,11 +434,23 @@ async fn source_management_returns_secrets_once_and_revokes_old_credentials() {
         1000,
         json!({"kind":"heartbeat","expected_version":version(&data)}),
     );
-    ok(send(&mut client, 3109, wire::Op::SignalHeartbeat, &signed).await);
-    ok(rpc(&mut ui_client,3110,wire::Op::SignalSourcesDelete,json!({"request_uuid":request(3110),"expected_version":version(&data),"source_id":newer.pointer("/source/id").expect("/source/id field"),"expected_generation":2})).await);
+    ok(send(
+        &mut client,
+        3109,
+        quartz_protocol::Op::SignalHeartbeat,
+        &signed,
+    )
+    .await);
+    ok(rpc(&mut ui_client,3110,quartz_protocol::Op::SignalSourcesDelete,json!({"request_uuid":request(3110),"expected_version":version(&data),"source_id":newer.pointer("/source/id").expect("/source/id field"),"expected_generation":2})).await);
     rejected(
-        send(&mut client, 3111, wire::Op::SignalHeartbeat, &signed).await,
-        wire::ErrorKind::SignalRejected,
+        send(
+            &mut client,
+            3111,
+            quartz_protocol::Op::SignalHeartbeat,
+            &signed,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SignalRejected,
     );
 }
 #[tokio::test]
@@ -381,7 +463,7 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
         MemoryClient::connect(connection(port.clone(), &status, &database), ui()).await;
     let mut client = MemoryClient::connect(
         connection(port, &status, &database),
-        wire::HelloRole::External,
+        quartz_protocol::HelloRole::External,
     )
     .await;
     let source = create(&mut ui_client, 3200, 1).await;
@@ -394,12 +476,18 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
     let mut tampered = signed.clone();
     tampered.body.push(' ');
     rejected(
-        send(&mut client, 3201, wire::Op::SignalHeartbeat, &tampered).await,
-        wire::ErrorKind::SignalRejected,
+        send(
+            &mut client,
+            3201,
+            quartz_protocol::Op::SignalHeartbeat,
+            &tampered,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SignalRejected,
     );
     rejected(
-        send(&mut client, 3202, wire::Op::SignalStart, &signed).await,
-        wire::ErrorKind::SignalRejected,
+        send(&mut client, 3202, quartz_protocol::Op::SignalStart, &signed).await,
+        quartz_protocol::ErrorKind::SignalRejected,
     );
     let outside = signature(
         &source,
@@ -408,8 +496,14 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
         json!({"kind":"start","object":id(99),"expected_version":version(&data)}),
     );
     rejected(
-        send(&mut client, 3203, wire::Op::SignalStart, &outside).await,
-        wire::ErrorKind::SignalRejected,
+        send(
+            &mut client,
+            3203,
+            quartz_protocol::Op::SignalStart,
+            &outside,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SignalRejected,
     );
     let key = SecretKey::from_hex(
         source
@@ -438,19 +532,43 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
         .expect("signature");
     }
     rejected(
-        send(&mut client, 3204, wire::Op::SignalHeartbeat, &forbidden).await,
-        wire::ErrorKind::SignalRejected,
+        send(
+            &mut client,
+            3204,
+            quartz_protocol::Op::SignalHeartbeat,
+            &forbidden,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SignalRejected,
     );
     let mut expired = signed.clone();
     expired.timestamp = "-301".to_owned().try_into().expect("timestamp");
     rejected(
-        send(&mut client, 3205, wire::Op::SignalHeartbeat, &expired).await,
-        wire::ErrorKind::SignalRejected,
+        send(
+            &mut client,
+            3205,
+            quartz_protocol::Op::SignalHeartbeat,
+            &expired,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SignalRejected,
     );
-    ok(send(&mut client, 3206, wire::Op::SignalHeartbeat, &signed).await);
+    ok(send(
+        &mut client,
+        3206,
+        quartz_protocol::Op::SignalHeartbeat,
+        &signed,
+    )
+    .await);
     rejected(
-        send(&mut client, 3207, wire::Op::SignalHeartbeat, &signed).await,
-        wire::ErrorKind::SignalRateLimited,
+        send(
+            &mut client,
+            3207,
+            quartz_protocol::Op::SignalHeartbeat,
+            &signed,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SignalRateLimited,
     );
     let second = create(&mut ui_client, 3208, 10).await;
     let before = version(&data);
@@ -469,14 +587,26 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
         json!({"kind":"heartbeat","expected_version":before}),
     );
     rejected(
-        send(&mut client, 3209, wire::Op::SignalHeartbeat, &valid).await,
-        wire::ErrorKind::SelfregDisabled,
+        send(
+            &mut client,
+            3209,
+            quartz_protocol::Op::SignalHeartbeat,
+            &valid,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SelfregDisabled,
     );
     let mut unknown = valid.clone();
     unknown.source_id = wire::selfreg::ExternalSourceId(id(99).into());
     rejected(
-        send(&mut client, 3210, wire::Op::SignalHeartbeat, &unknown).await,
-        wire::ErrorKind::SignalRejected,
+        send(
+            &mut client,
+            3210,
+            quartz_protocol::Op::SignalHeartbeat,
+            &unknown,
+        )
+        .await,
+        quartz_protocol::ErrorKind::SignalRejected,
     );
     assert_eq!(version(&data), before);
 }
@@ -484,7 +614,7 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
 #[test]
 fn a_failed_last_seen_write_rolls_back_signal_events_receipt_and_cache() {
     let mut harness = Harness::new();
-    let source_request=crate::ipc::test_support::signal(wire::Op::SignalSourcesCreate,json!({"request_uuid":request(3300),"expected_version":0,"name":"Atomic","scopes":{"kinds":["start"],"objects":[id(3)]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
+    let source_request=crate::ipc::test_support::signal(quartz_protocol::Op::SignalSourcesCreate,json!({"request_uuid":request(3300),"expected_version":0,"name":"Atomic","scopes":{"kinds":["start"],"objects":[id(3)]},"rate":{"max_requests":10,"window_seconds":60}})).expect("source request");
     let source = serde_json::to_value(harness.receive(source_request).expect("source"))
         .expect("source JSON");
     let signed = signature(
@@ -495,11 +625,11 @@ fn a_failed_last_seen_write_rolls_back_signal_events_receipt_and_cache() {
     );
     let before = harness.data.service.snapshot().expect("snapshot");
     harness.data.store.selfreg().test_execute("CREATE TRIGGER fail_last_seen BEFORE UPDATE ON external_sources BEGIN SELECT RAISE(ABORT,'fail last seen'); END;").expect("trigger");
-    let command =
-        crate::ipc::test_support::signal(wire::Op::SignalStart, json!(signed)).expect("signal");
+    let command = crate::ipc::test_support::signal(quartz_protocol::Op::SignalStart, json!(signed))
+        .expect("signal");
     assert_eq!(
         harness.receive(command.clone()).expect_err("rollback"),
-        error(wire::ErrorKind::Internal)
+        error(quartz_protocol::ErrorKind::Internal)
     );
     assert_eq!(
         harness.data.service.snapshot().expect("unchanged cache"),

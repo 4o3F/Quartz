@@ -1,10 +1,12 @@
-use super::*;
-use crate::{Op, client_request::CoreRequest};
+use quartz_protocol::{Op, client_request::CoreRequest};
+use quartz_schema::rules::{
+    PREVIEW_MAX_SAMPLES, RulePreviewOutput, RulesPreviewRequest, RulesPreviewResponse,
+};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("../../../tests/fixtures/rule-preview.json"))
-        .expect("preview fixture")
+    serde_json::from_str(include_str!("fixtures/rule-preview.json")).expect("preview fixture")
 }
 fn round_trip<T: serde::de::DeserializeOwned + Serialize>(value: Value) {
     let decoded: T = serde_json::from_value(value.clone()).expect("fixture decodes");

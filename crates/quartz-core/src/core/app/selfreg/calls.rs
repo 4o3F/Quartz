@@ -12,7 +12,7 @@ use quartz_data::store::{
     selfreg::{self as storage, read::SelfregRead},
 };
 use quartz_domain::selfreg::signal::ObjectId;
-use quartz_protocol as wire;
+use quartz_schema as wire;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
@@ -61,30 +61,30 @@ impl From<ReadRequest> for ReadRoute {
 }
 #[cfg(test)]
 impl TryFrom<ReadRequest> for ProjectionRequest {
-    type Error = wire::ProtocolError;
+    type Error = quartz_protocol::ProtocolError;
     fn try_from(request: ReadRequest) -> Result<Self, Self::Error> {
         match ReadRoute::from(request) {
             ReadRoute::Projection(request) => Ok(request),
-            _ => Err(error(wire::ErrorKind::BadRequest)),
+            _ => Err(error(quartz_protocol::ErrorKind::BadRequest)),
         }
     }
 }
-pub type Reply<T> = oneshot::Receiver<Result<T, wire::ProtocolError>>;
-pub fn error(kind: wire::ErrorKind) -> wire::ProtocolError {
-    wire::ProtocolError::new(kind)
+pub type Reply<T> = oneshot::Receiver<Result<T, quartz_protocol::ProtocolError>>;
+pub fn error(kind: quartz_protocol::ErrorKind) -> quartz_protocol::ProtocolError {
+    quartz_protocol::ProtocolError::new(kind)
 }
-pub fn internal(_: impl std::fmt::Debug) -> wire::ProtocolError {
-    error(wire::ErrorKind::Internal)
+pub fn internal(_: impl std::fmt::Debug) -> quartz_protocol::ProtocolError {
+    error(quartz_protocol::ErrorKind::Internal)
 }
-pub fn bad(_: impl std::fmt::Debug) -> wire::ProtocolError {
-    error(wire::ErrorKind::BadRequest)
+pub fn bad(_: impl std::fmt::Debug) -> quartz_protocol::ProtocolError {
+    error(quartz_protocol::ErrorKind::BadRequest)
 }
 pub(crate) fn read_snapshot(
     store: &mut SelfregRead<'_>,
     snapshot: Option<&Snapshot>,
     context: &common::Context,
     instance_id: wire::InstanceId,
-) -> Result<wire::selfreg::SelfregSnapshot, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregSnapshot, quartz_protocol::ProtocolError> {
     let mut summary = view::summary(snapshot, context, instance_id)?;
     if snapshot.is_none() {
         summary.version = wire::selfreg::SelfregVersion(
@@ -102,7 +102,7 @@ pub(crate) fn execute(
     store: &mut Store,
     snapshot: Option<Arc<Snapshot>>,
     context: &common::Context,
-) -> Result<ReadResponse, wire::ProtocolError> {
+) -> Result<ReadResponse, quartz_protocol::ProtocolError> {
     store.read_selfreg(|read| execute_read(request, read, snapshot, context))
 }
 fn execute_read(
@@ -110,8 +110,8 @@ fn execute_read(
     store: &mut SelfregRead<'_>,
     snapshot: Option<Arc<Snapshot>>,
     context: &common::Context,
-) -> Result<ReadResponse, wire::ProtocolError> {
-    let snapshot = snapshot.ok_or_else(|| error(wire::ErrorKind::SelfregDisabled))?;
+) -> Result<ReadResponse, quartz_protocol::ProtocolError> {
+    let snapshot = snapshot.ok_or_else(|| error(quartz_protocol::ErrorKind::SelfregDisabled))?;
     let version = view::version(&snapshot)?;
     match request {
         ProjectionRequest::Chains(request) => Ok(ReadResponse::Chains(view::chains(
@@ -122,7 +122,7 @@ fn execute_read(
             if !snapshot.ctdp.chains().contains_key(&id)
                 && !snapshot.ctdp.reservations().contains_key(&id)
             {
-                return Err(error(wire::ErrorKind::BadRequest));
+                return Err(error(quartz_protocol::ErrorKind::BadRequest));
             }
             let inputs = view::focus_inputs(store, &snapshot, &[&id])?;
             Ok(ReadResponse::Get(Box::new(
@@ -162,19 +162,22 @@ fn execute_read(
     }
 }
 impl SelfregPort {
-    pub fn read(&self, request: ReadRequest) -> Result<Reply<ReadResponse>, wire::ProtocolError> {
+    pub fn read(
+        &self,
+        request: ReadRequest,
+    ) -> Result<Reply<ReadResponse>, quartz_protocol::ProtocolError> {
         if self.life.is_stopped() {
-            return Err(error(wire::ErrorKind::Busy));
+            return Err(error(quartz_protocol::ErrorKind::Busy));
         }
         self.queries
             .submit_selfreg(request)
-            .map_err(|_| error(wire::ErrorKind::Busy))
+            .map_err(|_| error(quartz_protocol::ErrorKind::Busy))
     }
 }
 
 pub fn receipt(
     receipt: &super::Receipt,
-) -> Result<wire::selfreg::SelfregReceipt, wire::ProtocolError> {
+) -> Result<wire::selfreg::SelfregReceipt, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::SelfregReceipt {
         request_uuid: wire::selfreg::SelfregRequestUuid(receipt.request_uuid.clone().into()),
         event_ids: receipt
@@ -185,7 +188,7 @@ pub fn receipt(
                     (*id).try_into().map_err(internal)?,
                 ))
             })
-            .collect::<Result<_, wire::ProtocolError>>()?,
+            .collect::<Result<_, quartz_protocol::ProtocolError>>()?,
         state_version: wire::selfreg::SelfregVersion(
             receipt.state_version.try_into().map_err(internal)?,
         ),
@@ -195,7 +198,7 @@ pub fn receipt(
 fn library(
     snapshot: &Snapshot,
     request: wire::selfreg::PolicyLibraryRequest,
-) -> Result<wire::selfreg::PolicyLibraryResponse, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicyLibraryResponse, quartz_protocol::ProtocolError> {
     let mut policies = snapshot
         .rsip
         .library()
@@ -225,7 +228,7 @@ fn library(
 fn tree(
     snapshot: &Snapshot,
     context: &common::Context,
-) -> Result<wire::selfreg::PolicyTreeResponse, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicyTreeResponse, quartz_protocol::ProtocolError> {
     Ok(wire::selfreg::PolicyTreeResponse {
         nodes: snapshot
             .rsip
@@ -237,7 +240,7 @@ fn tree(
                     depth: row.depth.try_into().map_err(internal)?,
                 })
             })
-            .collect::<Result<_, wire::ProtocolError>>()?,
+            .collect::<Result<_, quartz_protocol::ProtocolError>>()?,
         lit_today: snapshot.rsip.lit_today(context).map_err(bad)?,
         logical_day: view::day(&context.logical_day)?,
         version: view::version(snapshot)?,
@@ -247,7 +250,7 @@ fn tree(
 fn review(
     snapshot: &Snapshot,
     request: wire::selfreg::PolicyReviewRequest,
-) -> Result<wire::selfreg::PolicyReviewResponse, wire::ProtocolError> {
+) -> Result<wire::selfreg::PolicyReviewResponse, quartz_protocol::ProtocolError> {
     let day = view::parse_day(request.logical_day)?;
     let mut policies: Vec<wire::selfreg::PolicyReviewEntry> = snapshot
         .rsip
@@ -271,10 +274,10 @@ fn review(
                     .map_err(bad)?
                     .into_iter()
                     .map(|suggestion| view::suggestion(entry.policy, suggestion))
-                    .collect::<Result<_, wire::ProtocolError>>()?,
+                    .collect::<Result<_, quartz_protocol::ProtocolError>>()?,
             })
         })
-        .collect::<Result<_, wire::ProtocolError>>()?;
+        .collect::<Result<_, quartz_protocol::ProtocolError>>()?;
     for policy in snapshot
         .rsip
         .policies()
