@@ -1,5 +1,8 @@
 //! Shared IPC data types, framing, permissions, and startup failures.
 
+/// Maximum outstanding requests per connection, shared by the core and browser host (04 §2).
+pub const MAX_IN_FLIGHT_REQUESTS: usize = 64;
+
 pub mod annotations;
 pub mod app_icon;
 pub mod browser;

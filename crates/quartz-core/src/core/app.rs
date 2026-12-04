@@ -24,11 +24,7 @@ mod workers;
 use crate::persistence::PersistenceState;
 use browser_input::{BrowserCapturePort, BrowserInput, BrowserStreamClosed};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
-use quartz_data::rules::registry::{RegistryResult, RunRegistryCommandError};
-use quartz_domain::{
-    capture::{CaptureEffect, CaptureEvent, CaptureState, RunEndReason, Timestamp},
-    rules::registry::RegistryCommand,
-};
+use quartz_domain::capture::{CaptureEffect, CaptureEvent, CaptureState, RunEndReason, Timestamp};
 pub use runtime::{
     CallPlatformPortError, CorePipe, CoreRuntime, DataDirectoryCoreLogExt, PipePorts,
     PlatformPorts, RuntimeExit, StartCoreError, StopCoreError,
@@ -104,11 +100,6 @@ pub enum Worker {
 #[derive(Debug)]
 enum DatabaseCommand {
     Drain,
-    #[expect(dead_code, reason = "M4 rule editing over IPC")]
-    Registry {
-        command: Box<RegistryCommand>,
-        reply: Sender<Result<RegistryResult, RunRegistryCommandError>>,
-    },
 }
 #[derive(Debug)]
 enum Feedback {

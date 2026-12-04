@@ -2,6 +2,7 @@ use super::*;
 use clap::Parser;
 use quartz_core::selfreg_external::{self as external, AuthTime};
 use quartz_domain::capture::MonoInstant;
+use serde_json::json;
 const SOURCE: &str = "10000000-0000-0000-0000-000000000001";
 const OBJECT: &str = "20000000-0000-0000-0000-000000000001";
 const UUID: &str = "30000000-0000-0000-0000-000000000001";
@@ -234,4 +235,65 @@ fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
         ),
         Err(external::Error::Rejected)
     ));
+}
+
+#[test]
+fn signed_payloads_preserve_wire_bytes_and_identity_for_every_kind() {
+    let key = read_secret("12".repeat(32).as_bytes()).expect("secret");
+    for (kind, extra, suffix) in [
+        (
+            "start",
+            vec!["--chain", OBJECT],
+            r#","goal":null,"unit_type":null"#.to_owned(),
+        ),
+        (
+            "reserve",
+            vec!["--chain", OBJECT],
+            r#","count":null,"stage":null"#.to_owned(),
+        ),
+        (
+            "immediate",
+            vec!["--chain", OBJECT],
+            r#","generation":2,"stage":1"#.to_owned(),
+        ),
+        (
+            "report",
+            vec!["--chain", OBJECT],
+            format!(
+                r#","target":{{"kind":"reservation","object":"{OBJECT}","generation":2,"stage":1}}"#
+            ),
+        ),
+        (
+            "policy-evidence",
+            vec!["--policy", OBJECT, "--suggestion", "satisfied"],
+            r#","logical_day":null,"anchor":null,"suggestion":"satisfied""#.to_owned(),
+        ),
+        ("heartbeat", vec![], String::new()),
+    ] {
+        let command = parse(kind, &extra);
+        let context = BuildContext {
+            now_ms: 1000,
+            uuid: UUID.parse().expect("request UUID"),
+            version: wire::selfreg::SelfregVersion(7),
+            target: Some(wire::selfreg::FocusActivityRef::Reservation {
+                object: OBJECT.parse().expect("object UUID"),
+                generation: wire::selfreg::ChainGeneration(2),
+                stage: 1,
+            }),
+        };
+        let payload = command.build(&context).expect("typed payload");
+        let signed = sign(command.kind.op(), &payload, 1000, &key).expect("signed payload");
+        let object = if kind == "heartbeat" {
+            "null".to_owned()
+        } else {
+            format!("\"{OBJECT}\"")
+        };
+        let kind = kind.replace('-', "_");
+        let expected = format!(
+            r#"{{"kind":"{kind}","source_id":"{SOURCE}","request_uuid":"{UUID}","expected_version":7,"object":{object},"at":1000,"evidence":{{"kind":"present"}}{suffix}}}"#
+        );
+        assert_eq!(signed.body.as_bytes(), expected.as_bytes(), "{kind}");
+        assert_eq!(signed.source_id, command.source, "{kind}");
+        assert_eq!(signed.request_uuid, context.uuid, "{kind}");
+    }
 }

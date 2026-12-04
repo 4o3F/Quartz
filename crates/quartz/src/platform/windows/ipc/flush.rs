@@ -1,6 +1,6 @@
 //! Native pipe draining with explicit cancellation and completion before reuse.
 
-use super::win32_error::Win32ErrorCode as _;
+use quartz_pipe::Win32ErrorCode as _;
 use std::{
     fmt, io,
     os::windows::io::AsRawHandle as _,

@@ -1780,7 +1780,6 @@ impl RuntimePortsFixture {
         let clock = Arc::new(RuntimeClock::new());
         let ports = super::PlatformPorts {
             wake: Arc::new(|| {}),
-            ui_wake: Arc::new(|| Ok(())),
             clock: clock.clone(),
             session_id: quartz_data::store::capture::WindowsSessionId::new(7),
             proposed_device_id: "test-device-guid".into(),
@@ -2551,7 +2550,7 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
     };
     let (autostart_port, autostart_registry) =
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
-    let mut channel = crate::core::app::ports::UiCommands::channel(Arc::new(|| Ok(())));
+    let mut channel = crate::core::app::ports::UiCommands::channel(Arc::new(|| {}));
     let services = crate::core::app::ports::Services {
         selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),
@@ -3156,7 +3155,7 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
     };
     let (autostart_port, _autostart_registry) =
         in_memory_autostart(r"C:\Program Files\Quartz\quartz.exe");
-    let channel = crate::core::app::ports::UiCommands::channel(Arc::new(|| Ok(())));
+    let channel = crate::core::app::ports::UiCommands::channel(Arc::new(|| {}));
     let services = crate::core::app::ports::Services {
         selfreg: None,
         icons: crate::app_icons::IconPort::unavailable(),

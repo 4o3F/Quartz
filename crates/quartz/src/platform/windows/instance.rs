@@ -22,8 +22,8 @@ use windows::{
 };
 
 use super::{WideString, handle::OwnedHandle};
-use quartz_core::UserSid;
 use quartz_data::DataDirectory;
+use quartz_pipe::UserSid;
 
 /// Failures while identifying the current user and acquiring the core instance guards.
 #[derive(Debug, Snafu)]

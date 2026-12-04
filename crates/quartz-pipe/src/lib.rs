@@ -11,7 +11,7 @@ pub use user_sid::UserSid;
 pub use windows::{
     AcquireUiInstance, AcquireUiInstanceError, CONNECT_TIMEOUT, CORE_START_TIMEOUT, CheckPeerError,
     CoreReadySignal, CoreReadyWaiter, OpenCorePipeError, PeerExecutable, PipeClient, PipeName,
-    ProcessIdentity, UiInstance, WaitCorePipeError,
+    ProcessIdentity, UiInstance, WaitCorePipeError, Win32ErrorCode,
 };
 
 #[cfg(all(windows, feature = "test-util"))]

@@ -3,12 +3,9 @@ use super::{
     selfreg_runtime::SelfregRuntime,
 };
 use crate::{
-    core::app::{COMMIT_HEADROOM, MainCommand, SendDuringShutdown},
+    core::app::{COMMIT_HEADROOM, MainCommand},
     persistence::PersistenceState,
 };
-use crossbeam_channel::Sender;
-use quartz_data::rules::registry::{RegistryResult, RunRegistryCommandError};
-use quartz_domain::rules::registry::RegistryCommand;
 use std::time::Duration;
 
 /// Post-commit work selected before the request is consumed.
@@ -136,6 +133,7 @@ impl UserWriteExecutor<'_> {
         );
         let effects = WriteEffects::for_request(&command.request);
         let mut result = self.execute_write(command.request, command.settings.as_ref());
+        let settings_committed = settings_changed && result.is_ok();
         self.database.store.limit_write_wait(Duration::MAX);
         if result.is_ok() {
             if matches!(effects, WriteEffects::RewriteFacts) {
@@ -164,17 +162,16 @@ impl UserWriteExecutor<'_> {
                 quartz_protocol::ErrorKind::Internal,
             ));
         }
-        if hotkeys_changed && result.is_ok() {
+        if settings_committed {
             self.selfreg.sync_selfreg(&mut self.database)?;
-            self.selfreg.on_hotkeys_changed(&mut self.database)?;
+            if hotkeys_changed && result.is_ok() {
+                self.selfreg.on_hotkeys_changed(&mut self.database)?;
+            }
         }
         let succeeded = result.is_ok();
         let _ = command.reply.send(result);
         if let Some(wake) = &command.completion {
             wake.wake(succeeded);
-        }
-        if settings_changed {
-            self.selfreg.sync_selfreg(&mut self.database)?;
         }
         Ok(())
     }
@@ -205,25 +202,83 @@ impl UserWriteExecutor<'_> {
         }
         Ok(response)
     }
-    pub(super) fn registry_command(
-        &mut self,
-        command: RegistryCommand,
-        reply: Sender<Result<RegistryResult, RunRegistryCommandError>>,
-    ) -> Result<(), RunDatabaseLoopError> {
-        let now = self
-            .database
-            .now()
-            .map_err(|source| RunDatabaseLoopError::Clock { source })?;
-        let result = self
-            .database
-            .registry
-            .run(self.database.store, now.utc, command);
-        self.database.publish_versions(self.selfreg)?;
-        if result.as_ref().is_ok_and(|result| result.event.is_some()) {
-            self.selfreg.refresh_monitoring(&mut self.database)?;
-            self.database.rules_changed()?;
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        core::app::database::tests::Fixture,
+        persistence::dispatch::{PreparedSettings, WriteCommand, WriteRequest},
+    };
+    use quartz_protocol::settings::{EffectiveUiSettings, SettingsSetRequest};
+    use std::sync::Arc;
+
+    #[test]
+    fn successful_settings_writes_sync_once() {
+        assert_settings_sync_calls(true, true);
+    }
+
+    #[test]
+    fn failed_settings_writes_do_not_sync() {
+        assert_settings_sync_calls(false, true);
+    }
+
+    #[test]
+    fn committed_settings_sync_once_when_ui_notification_fails() {
+        assert_settings_sync_calls(true, false);
+    }
+
+    fn assert_settings_sync_calls(succeeds: bool, notification_succeeds: bool) {
+        for hotkeys_changed in [false, true] {
+            let mut fixture = Fixture::new();
+            let (reply, mut received) = tokio::sync::oneshot::channel();
+            let update = SettingsSetRequest {
+                selfreg: hotkeys_changed.then(|| quartz_protocol::settings::SelfregUpdate {
+                    hotkeys: Some(quartz_protocol::settings::HotkeyBindingsUpdate {
+                        start: Some(Some(quartz_protocol::settings::HotkeyBinding {
+                            modifiers: 2,
+                            key: 65,
+                        })),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let settings = succeeds.then(|| PreparedSettings {
+                system: EffectiveUiSettings {
+                    resident: Default::default(),
+                    prewarm: Default::default(),
+                    ui_language: quartz_protocol::state::UiLanguage::English,
+                    locale: None,
+                },
+                notify: Arc::new(move |_| {
+                    if notification_succeeds {
+                        Ok(())
+                    } else {
+                        Err(crate::core::app::ports::QueueUiError)
+                    }
+                }),
+                autostart: Default::default(),
+            });
+            fixture
+                .database
+                .write_command(WriteCommand {
+                    request: WriteRequest::SettingsSet(update),
+                    reply,
+                    settings,
+                    completion: None,
+                })
+                .expect("settings write execution");
+            assert_eq!(
+                received.try_recv().expect("settings reply").is_ok(),
+                succeeds && notification_succeeds
+            );
+            assert_eq!(
+                fixture.database.selfreg.sync_calls,
+                usize::from(succeeds),
+                "hotkeys_changed={hotkeys_changed}, succeeds={succeeds}, notification_succeeds={notification_succeeds}"
+            );
         }
-        reply.send_during_shutdown(result);
-        Ok(())
     }
 }

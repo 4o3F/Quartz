@@ -1,7 +1,6 @@
 //! Windows pipe server, DACL and session integration.
 mod security;
 pub(super) mod server;
-mod win32_error;
 
 pub(crate) use quartz_pipe::{CheckPeerError, PipeName, ProcessIdentity};
 #[cfg(test)]

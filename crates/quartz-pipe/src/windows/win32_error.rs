@@ -3,7 +3,9 @@
 use std::io;
 use windows::Win32::Foundation::WIN32_ERROR;
 
-pub(super) trait Win32ErrorCode {
+/// Compares a Windows or I/O error with a native Win32 error code.
+pub trait Win32ErrorCode {
+    /// Returns whether this error carries the supplied Win32 code.
     fn is_win32(&self, code: WIN32_ERROR) -> bool;
 }
 impl Win32ErrorCode for windows::core::Error {

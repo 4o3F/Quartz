@@ -2,7 +2,6 @@
 
 mod app_icons;
 pub mod core;
-mod instance_name;
 pub mod ipc;
 pub mod logging;
 pub mod persistence;
@@ -18,8 +17,6 @@ mod ui_state;
 mod tests;
 
 pub use app_icons::{IconExtractor, IconPort, JoinIconWorkerError};
-
-pub use instance_name::UserSid;
 
 pub use process_id::ProcessId;
 

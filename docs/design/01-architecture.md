@@ -181,7 +181,7 @@ crates/
 
 快速标注与链切换等平台写操作通过 `CoreRuntime::submit_write` 提交，完成回调向主线程通道发送 `MainCommand::WriteCompleted { kind, succeeded }`，由 `CoreProcess` 交给协调器处理结果。
 
-`UiPort` 投递界面控制工作；`UiCommands` 接收队列命令并合并已提交设置通知。`PlatformPorts::ui_wake` 使用无参数的 `UiWake` 唤醒平台消息循环，主线程再取出待处理工作。
+`UiPort` 投递界面控制工作；`UiCommands` 接收队列命令并合并已提交设置通知。界面命令与工作线程通知共用 `PlatformPorts::wake` 唤醒平台消息循环，主线程再取出待处理工作。
 
 存储与查询白盒测试位于 `quartz-data` 的单元测试和 `src/tests/`，运行时、持久化协调与 IPC 集成测试位于 `quartz-core/src/tests/` 及对应模块测试中；`quartz` 二进制保留平台与入口测试，测试装配通过 `test-support` 提供的契约完成。
 

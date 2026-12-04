@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 #[cfg(any(windows, test))]
 use quartz_protocol::{
-    ClientVersion, Hello, HelloRole, Op,
+    ClientVersion, Hello, HelloRole, MAX_IN_FLIGHT_REQUESTS, Op,
     browser::{BrowserHello, BrowserStateRequest},
 };
 use quartz_protocol::{
@@ -25,10 +25,6 @@ pub(crate) const CORE_OFFLINE_OP: &str = "core_offline";
 
 /// Envelope discriminator for client requests.
 const REQUEST_TAG: &str = "req";
-
-/// Maximum concurrent in-flight requests remapped by the host, matching core's limit (04 §2).
-#[cfg(any(windows, test))]
-pub(crate) const MAX_IN_FLIGHT_REQUESTS: usize = 64;
 
 /// Validated extension `browser.hello` request ready to translate into core `hello`.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -13,6 +13,8 @@ use crate::{
 };
 
 pub(in crate::core::app) struct SelfregRuntime {
+    #[cfg(test)]
+    pub(in crate::core::app::database) sync_calls: usize,
     selfreg: Option<app::selfreg::Selfreg>,
     external: Option<Registry<Box<dyn SecretProvider + Send>>>,
     secrets: CreateSecrets,
@@ -33,6 +35,8 @@ impl SelfregRuntime {
         secrets: CreateSecrets,
     ) -> Self {
         Self {
+            #[cfg(test)]
+            sync_calls: 0,
             selfreg: None,
             external: None,
             secrets,

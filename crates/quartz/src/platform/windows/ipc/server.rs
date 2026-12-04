@@ -2,13 +2,13 @@
 
 use super::{
     CheckPeerError, CreatePipeSecurityError, PipeName, ProcessIdentity, security::PipeSecurity,
-    win32_error::Win32ErrorCode,
 };
 use crossbeam_channel::{Receiver, bounded};
 pub(crate) use quartz_core::ipc::connection::ConnectionTimeouts;
 use quartz_core::ipc::{
     ConnectionSession, Services, connection::Connection, registry::RegistryHandle,
 };
+use quartz_pipe::Win32ErrorCode;
 use snafu::{Report, ResultExt, Snafu};
 use std::{
     io,

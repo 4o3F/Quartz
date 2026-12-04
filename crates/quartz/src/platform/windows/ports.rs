@@ -123,14 +123,8 @@ impl PlatformPortsWindowsExt for PlatformPorts {
         let proposed_device_id = quartz_protocol::Uuid::new_v4().context(CreateDeviceIdSnafu)?;
         let session_id = sources::SystemMessage::session_id().context(ReadSessionIdSnafu)?;
         let instance_id = quartz_protocol::Uuid::new_v4().context(CreateInstanceIdSnafu)?;
-        let main_wake = wake.notifier();
-        let ui_wake = Arc::clone(&main_wake);
         Ok(Self {
-            wake: main_wake,
-            ui_wake: Arc::new(move || {
-                ui_wake();
-                Ok(())
-            }),
+            wake: wake.notifier(),
             clock: sources::clock(),
             database: quartz_core::core::app::ports::DatabasePlatformPorts {
                 locale: Arc::new(|| Ok(locale::UserLocale::read()?)),

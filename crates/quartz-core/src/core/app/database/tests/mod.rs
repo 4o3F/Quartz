@@ -11,19 +11,16 @@ use crate::{
         FlushProgress, Persistence, PersistenceOutcome, PersistenceResult, QueueShutdown,
     },
 };
-use crossbeam_channel::{Receiver, Sender, bounded};
+use crossbeam_channel::{Receiver, bounded};
 use quartz_data::{
     DataDirectory,
-    rules::registry::{RegistryResult, RegistryShell, RunRegistryCommandError},
+    rules::registry::RegistryShell,
     store::{
         Store,
         capture::{RunMetadata, WindowsSessionId},
     },
 };
-use quartz_domain::{
-    capture::{MonoInstant, Timestamp, UtcInstant},
-    rules::registry::RegistryCommand,
-};
+use quartz_domain::capture::{MonoInstant, Timestamp, UtcInstant};
 use std::{sync::Arc, time::Instant};
 
 mod categories;
@@ -156,24 +153,15 @@ impl Fixture {
         &mut self,
         key: &str,
         reference: &str,
-    ) -> Result<RegistryResult, RunRegistryCommandError> {
+    ) -> Result<serde_json::Value, quartz_protocol::ProtocolError> {
         let text = format!(
             "format='quartz-rules/1'\n[set]\nkey='{key}'\nkind='classification'\nname='Test rules'\nparent='builtin.classification'\n[[rule]]\nid='test'\nlabel='Test rule'\ncategory='{reference}'\nwhen=[{{field='app.exe_name',op='equals',value='test.exe'}}]\n"
         );
-        let (reply, received) = bounded(1);
-        self.database
-            .registry_command(
-                RegistryCommand::Import {
-                    key: key.parse().expect("key"),
-                    file: "test.toml".into(),
-                    text,
-                    base_version: 0,
-                },
-                reply,
-            )
-            .expect("registry dispatch");
-        let result = received.recv().expect("registry response");
-        if result.as_ref().is_ok_and(|result| result.event.is_some()) {
+        let result = self.ipc(
+            quartz_protocol::Op::RulesTextImport,
+            serde_json::json!({"key": key, "text": text, "base_version": 0}),
+        );
+        if result.is_ok() {
             assert!(matches!(
                 self._feedback.try_recv(),
                 Ok(Feedback::RulesChanged)
@@ -350,13 +338,6 @@ fn stalled_result() -> PersistenceResult {
 }
 
 impl DatabaseLoop {
-    fn registry_command(
-        &mut self,
-        command: RegistryCommand,
-        reply: Sender<Result<RegistryResult, RunRegistryCommandError>>,
-    ) -> Result<(), RunDatabaseLoopError> {
-        self.user_write_executor().registry_command(command, reply)
-    }
     fn publish_versions(&mut self) -> Result<(), RunDatabaseLoopError> {
         let (selfreg, mut database) = self.selfreg_parts();
         database.publish_versions(selfreg)

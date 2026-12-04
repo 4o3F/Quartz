@@ -4,7 +4,7 @@ use super::{
     CaptureSender, JoinWorkersError, RequestShutdownError, SHUTDOWN_TIMEOUT, ShutdownPort,
     StartWorkersError, Workers,
     ports::{
-        ConnectionId, LogicalDay, Services, UiCommandChannel, UiCommands, UiPort, UiWake,
+        ConnectionId, LogicalDay, Services, UiCommandChannel, UiCommands, UiPort,
         status::StatusPublisher,
         summary::{SummaryPort, SummaryTask},
         timed::TimedPolicyPort,
@@ -52,7 +52,6 @@ type StartPipePort =
 
 pub struct PlatformPorts {
     pub wake: Arc<dyn Fn() + Send + Sync>,
-    pub ui_wake: UiWake,
     pub clock: Arc<dyn ClockReader>,
     pub session_id: WindowsSessionId,
     pub proposed_device_id: String,
@@ -259,7 +258,7 @@ impl CoreRuntime {
         let UiCommandChannel {
             port: ui_port,
             commands: ui_commands,
-        } = UiCommands::channel(ports.ui_wake);
+        } = UiCommands::channel(Arc::clone(&ports.wake));
         let mut workers = Workers::start(
             store,
             metadata,
@@ -509,7 +508,7 @@ mod tests {
             _ui_port: ui.clone(),
             summary: SummaryTask::channel(Arc::new(|| {})).port,
             timed: TimedPolicyPort::unavailable(),
-            ui_commands: UiCommands::channel(Arc::new(|| Ok(()))).commands,
+            ui_commands: UiCommands::channel(Arc::new(|| {})).commands,
         };
         let connection = ConnectionId::for_test(7);
         for expected in &controls {

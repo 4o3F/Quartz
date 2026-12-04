@@ -324,9 +324,6 @@ impl DatabaseLoop {
                     self.publish(result)?;
                 }
             }
-            Some(DatabaseCommand::Registry { command, reply }) => self
-                .user_write_executor()
-                .registry_command(*command, reply)?,
             None => {
                 let now = self
                     .now()

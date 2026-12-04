@@ -5,7 +5,6 @@ use quartz_core::selfreg_external::{
     crypto::{SecretKey, SecretProvider, wipe},
 };
 use quartz_protocol as wire;
-use serde_json::json;
 use snafu::Snafu;
 use std::{
     io::{Read, Write},
@@ -108,7 +107,38 @@ pub(crate) fn sign(
     key: &SecretKey,
 ) -> Result<wire::selfreg::SignedSignal, Error> {
     let body = serde_json::to_string(payload).map_err(|source| Error::Json { source })?;
-    let value = serde_json::to_value(payload).map_err(|source| Error::Json { source })?;
+    let (source_id, request_uuid) = match payload {
+        wire::selfreg::ExternalSignal::Start {
+            source_id,
+            request_uuid,
+            ..
+        }
+        | wire::selfreg::ExternalSignal::Reserve {
+            source_id,
+            request_uuid,
+            ..
+        }
+        | wire::selfreg::ExternalSignal::Immediate {
+            source_id,
+            request_uuid,
+            ..
+        }
+        | wire::selfreg::ExternalSignal::Report {
+            source_id,
+            request_uuid,
+            ..
+        }
+        | wire::selfreg::ExternalSignal::PolicyEvidence {
+            source_id,
+            request_uuid,
+            ..
+        }
+        | wire::selfreg::ExternalSignal::Heartbeat {
+            source_id,
+            request_uuid,
+            ..
+        } => (source_id, request_uuid),
+    };
     let timestamp: wire::selfreg::SignalTimestamp = now_ms
         .div_euclid(1000)
         .to_string()
@@ -125,10 +155,8 @@ pub(crate) fn sign(
         .into_bytes(),
     );
     Ok(wire::selfreg::SignedSignal {
-        source_id: serde_json::from_value(value["source_id"].clone())
-            .map_err(|source| Error::Json { source })?,
-        request_uuid: serde_json::from_value(value["request_uuid"].clone())
-            .map_err(|source| Error::Json { source })?,
+        source_id: source_id.clone(),
+        request_uuid: request_uuid.clone(),
         body,
         timestamp,
         signature: signature.try_into().map_err(|_| Error::Arguments)?,
@@ -166,24 +194,28 @@ impl SignalCommand {
         }
         let observation: wire::selfreg::ExternalObservation =
             serde_json::from_str(&self.evidence_json).map_err(|source| Error::Json { source })?;
-        let mut body = json!({"source_id":self.source,"request_uuid":context.uuid,"expected_version":context.version,"at":self.at.unwrap_or(context.now_ms),"evidence":observation});
-        if let Some(object) = self.chain.as_ref().or(self.policy.as_ref()) {
-            body["object"] = json!(object);
-        }
-        body["kind"] = json!(match self.kind {
-            Kind::Start => "start",
-            Kind::Reserve => "reserve",
-            Kind::Immediate => "immediate",
-            Kind::Report => "report",
-            Kind::PolicyEvidence => "policy_evidence",
-            Kind::Heartbeat => "heartbeat",
-        });
-        match self.kind {
-            Kind::Start => {
-                body["goal"] = json!(self.goal);
-                body["unit_type"] = json!(self.unit_type);
-            }
-            Kind::Reserve => body["count"] = json!(self.count),
+        let object = self.chain.as_ref().or(self.policy.as_ref());
+        Ok(match self.kind {
+            Kind::Start => wire::selfreg::ExternalSignal::Start {
+                source_id: self.source.clone(),
+                request_uuid: context.uuid.clone(),
+                expected_version: context.version,
+                at: self.at.unwrap_or(context.now_ms),
+                evidence: observation,
+                object: object.cloned().ok_or(Error::Arguments)?,
+                goal: self.goal.clone(),
+                unit_type: self.unit_type.clone(),
+            },
+            Kind::Reserve => wire::selfreg::ExternalSignal::Reserve {
+                source_id: self.source.clone(),
+                request_uuid: context.uuid.clone(),
+                expected_version: context.version,
+                at: self.at.unwrap_or(context.now_ms),
+                evidence: observation,
+                object: object.cloned().ok_or(Error::Arguments)?,
+                count: self.count,
+                stage: None,
+            },
             Kind::Immediate => {
                 let Some(wire::selfreg::FocusActivityRef::Reservation {
                     generation, stage, ..
@@ -191,21 +223,49 @@ impl SignalCommand {
                 else {
                     return Err(Error::Arguments);
                 };
-                body["generation"] = json!(generation);
-                body["stage"] = json!(stage);
+                wire::selfreg::ExternalSignal::Immediate {
+                    source_id: self.source.clone(),
+                    request_uuid: context.uuid.clone(),
+                    expected_version: context.version,
+                    at: self.at.unwrap_or(context.now_ms),
+                    evidence: observation,
+                    object: object.cloned().ok_or(Error::Arguments)?,
+                    generation: *generation,
+                    stage: *stage,
+                }
             }
-            Kind::Report => {
-                body["target"] = json!(context.target.as_ref().ok_or(Error::Arguments)?)
-            }
-            Kind::PolicyEvidence => {
-                body["suggestion"] = json!(match self.suggestion.ok_or(Error::Arguments)? {
-                    Suggestion::Satisfied => "satisfied",
-                    Suggestion::Unsatisfied => "unsatisfied",
-                })
-            }
-            Kind::Heartbeat => {}
-        }
-        serde_json::from_value(body).map_err(|source| Error::Json { source })
+            Kind::Report => wire::selfreg::ExternalSignal::Report {
+                source_id: self.source.clone(),
+                request_uuid: context.uuid.clone(),
+                expected_version: context.version,
+                at: self.at.unwrap_or(context.now_ms),
+                evidence: observation,
+                object: object.cloned().ok_or(Error::Arguments)?,
+                target: context.target.as_ref().ok_or(Error::Arguments)?.clone(),
+            },
+            Kind::PolicyEvidence => wire::selfreg::ExternalSignal::PolicyEvidence {
+                source_id: self.source.clone(),
+                request_uuid: context.uuid.clone(),
+                expected_version: context.version,
+                at: self.at.unwrap_or(context.now_ms),
+                evidence: observation,
+                object: object.cloned().ok_or(Error::Arguments)?,
+                logical_day: None,
+                anchor: None,
+                suggestion: match self.suggestion.ok_or(Error::Arguments)? {
+                    Suggestion::Satisfied => wire::selfreg::ExternalPolicySuggestion::Satisfied,
+                    Suggestion::Unsatisfied => wire::selfreg::ExternalPolicySuggestion::Unsatisfied,
+                },
+            },
+            Kind::Heartbeat => wire::selfreg::ExternalSignal::Heartbeat {
+                source_id: self.source.clone(),
+                request_uuid: context.uuid.clone(),
+                expected_version: context.version,
+                at: self.at.unwrap_or(context.now_ms),
+                evidence: observation,
+                object: None,
+            },
+        })
     }
     pub(crate) fn run(self) -> Result<(), Error> {
         let key = if self.secret_file == std::path::Path::new("-") {

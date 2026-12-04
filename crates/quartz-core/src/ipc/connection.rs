@@ -8,7 +8,7 @@ use super::{
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use quartz_protocol::{
-    BROWSER_MAX_FRAME_LEN, Envelope, ErrorKind, ProtocolError, decode_json,
+    BROWSER_MAX_FRAME_LEN, Envelope, ErrorKind, MAX_IN_FLIGHT_REQUESTS, ProtocolError, decode_json,
     frame_codec_with_max_len,
 };
 use std::{future::Future, io, pin::Pin, time::Duration};
@@ -21,8 +21,6 @@ use tokio_util::{
 
 /// Bound the final error response and close grace period (04 §2 error-and-close).
 const CLOSE_FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
-/// Matches the client pending-request bound in architecture 01 §7.2.
-const MAX_PENDING_REQUESTS: usize = 64;
 /// Require a complete first hello frame within five seconds (04 §4).
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, Copy)]
@@ -579,7 +577,7 @@ impl Connection {
                 ProtocolError::new(ErrorKind::BadRequest),
             ));
         }
-        if requests.len() >= MAX_PENDING_REQUESTS {
+        if requests.len() >= MAX_IN_FLIGHT_REQUESTS {
             return Some(Action::error_response(
                 Some(id),
                 ProtocolError::new(ErrorKind::Busy),
@@ -997,7 +995,7 @@ pub(crate) mod tests {
         let connection = connection(&database, &status);
         let writer = OutboxTask::spawn(tokio::io::sink());
         let mut requests = PendingReplies::new();
-        for _ in 0..MAX_PENDING_REQUESTS {
+        for _ in 0..MAX_IN_FLIGHT_REQUESTS {
             requests.push(Box::pin(std::future::pending()));
         }
         let response = connection
@@ -1012,7 +1010,7 @@ pub(crate) mod tests {
         assert!(
             matches!(response.outcome, ResponseOutcome::Err { error } if error.kind == ErrorKind::Busy)
         );
-        assert_eq!(requests.len(), MAX_PENDING_REQUESTS);
+        assert_eq!(requests.len(), MAX_IN_FLIGHT_REQUESTS);
     }
 
     #[tokio::test]

@@ -274,6 +274,10 @@ impl SelfregRuntime {
         &mut self,
         database: &mut DatabaseContext<'_>,
     ) -> Result<(), RunDatabaseLoopError> {
+        #[cfg(test)]
+        {
+            self.sync_calls += 1;
+        }
         if let Some(publication) =
             self.refresh_selfreg(database)
                 .map_err(|source| RunDatabaseLoopError::Selfreg {
