@@ -58,6 +58,14 @@ impl<Focus> SelfRegScreen<Focus> {
             adjudication: Default::default(),
         }
     }
+    pub(super) fn leave_outcome(&self, target: Page) -> super::page_lifecycle::LeaveOutcome {
+        if self.selfreg.busy || (target != Page::SelfReg && self.selfreg_view.dirty) {
+            super::page_lifecycle::LeaveOutcome::BlockAndPrompt
+        } else {
+            super::page_lifecycle::LeaveOutcome::Allow
+        }
+    }
+
     pub(super) fn sync_selfreg_instance(&mut self) -> bool {
         if !self.selfreg.sync_instance() {
             return false;
@@ -106,7 +114,135 @@ pub(super) struct SelfRegContext {
     pub(super) mode: gpui_kit::component::ThemeMode,
 }
 
+#[derive(Debug)]
+pub(super) struct SelfRegDataContext {
+    pub(super) link: Option<crate::link::Link>,
+    pub(super) enabled: Option<bool>,
+    pub(super) active: bool,
+    pub(super) panel: Option<super::side_panel::SidePanel>,
+    pub(super) formatter: crate::format::Formatter,
+    pub(super) hour_cycle: Option<wire::state::HourCycle>,
+}
+
 impl SelfRegScreen {
+    pub(super) fn sync_data_context(
+        &mut self,
+        context: SelfRegDataContext,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        let SelfRegDataContext {
+            link,
+            enabled,
+            active,
+            panel,
+            formatter,
+            hour_cycle,
+        } = context;
+        let changed = self.enabled != enabled
+            || self.active != active
+            || self.side_panel != panel
+            || self.formatter != formatter
+            || self.hour_cycle != hour_cycle;
+        self.link = link;
+        self.enabled = enabled;
+        self.active = active;
+        self.side_panel = panel;
+        self.formatter = formatter;
+        self.hour_cycle = hour_cycle;
+        if changed {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn sync_context(
+        &mut self,
+        frame: &super::page_lifecycle::PageFrame,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        let changed = !std::rc::Rc::ptr_eq(&self.tokens, &frame.tokens)
+            || self.mode != frame.mode
+            || self.text_scale != frame.text_scale
+            || self.placement != frame.placement
+            || self.arrangement != frame.arrangement
+            || self.focus_two_columns != frame.focus_two_columns
+            || self.categories != frame.categories;
+        self.tokens = frame.tokens.clone();
+        self.mode = frame.mode;
+        self.text_scale = frame.text_scale;
+        self.categories = frame.categories.clone();
+        self.placement = frame.placement;
+        self.arrangement = frame.arrangement;
+        self.focus_two_columns = frame.focus_two_columns;
+        if changed {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn activate(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        if self.selfreg_view.form.is_some() {
+            self.open_side_panel(super::side_panel::SidePanel::SelfregForm, cx);
+        }
+        self.open_selfreg_page(cx);
+        if matches!(self.selfreg_view.form, Some(Form::Policy(_))) {
+            self.load_policy_rule_choices(cx);
+        }
+    }
+
+    pub(super) fn panel_focus(&self) -> &gpui_kit::FocusHandle {
+        &self.panel_focus
+    }
+
+    pub(super) fn can_leave(
+        &self,
+        target: Page,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> super::page_lifecycle::LeaveOutcome {
+        use super::page_lifecycle::LeaveOutcome;
+        let outcome = self.leave_outcome(target);
+        if outcome == LeaveOutcome::BlockAndPrompt && !self.selfreg.busy {
+            let page = cx.entity();
+            cx.defer(move |cx| {
+                page.update(cx, |page, cx| {
+                    page.selfreg_view.leave = Some(target);
+                    cx.notify();
+                })
+            });
+        }
+        outcome
+    }
+
+    pub(super) fn deactivate(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        self.close_policy_panel(cx);
+        cx.notify();
+    }
+
+    pub(super) fn handle_priority_key(
+        &mut self,
+        _: &gpui_kit::KeyDownEvent,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> bool {
+        false
+    }
+
+    pub(super) fn dismiss_transient(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> bool {
+        if self.dismiss_global_transient(cx) {
+            return true;
+        }
+        let previous = self.side_panel;
+        if self.tree_key("escape") {
+            if self.side_panel != previous {
+                self.set_panel(self.side_panel, cx);
+            }
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
     pub(super) fn new(context: SelfRegContext, cx: &mut gpui_kit::Context<Self>) -> Self {
         Self::with_focus(context, cx.focus_handle(), cx.focus_handle())
     }
@@ -301,7 +437,7 @@ impl SelfRegScreen {
             self.close_policy_panel(cx);
         }
     }
-    pub(super) fn dismiss_transient(&mut self, cx: &mut gpui_kit::Context<Self>) -> bool {
+    pub(super) fn dismiss_global_transient(&mut self, cx: &mut gpui_kit::Context<Self>) -> bool {
         if matches!(
             self.selfreg.policies.panel,
             Some(
@@ -334,9 +470,10 @@ impl SelfRegScreen {
         }
         false
     }
-    pub(super) fn handle_key(
+    pub(super) fn handle_page_key(
         &mut self,
         event: &gpui_kit::KeyDownEvent,
+        _: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) -> bool {
         let previous = self.side_panel;

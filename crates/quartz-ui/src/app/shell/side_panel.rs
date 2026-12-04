@@ -39,21 +39,19 @@ impl AppShell {
     ) {
         let previous = std::mem::replace(&mut self.placement, placement);
         if placement == PanelPlacement::Overlay && previous != PanelPlacement::Overlay {
-            self.today_page().update(cx, |page, cx| {
-                page.state.hover = None;
-                cx.notify();
-            });
+            self.today_page()
+                .update(cx, |page, cx| page.clear_pointer_hover(cx));
             let focus = if self.side_panel == Some(SidePanel::SignalSourceCreate) {
-                self.settings_screen.read(cx).panel_focus.clone()
+                self.settings_screen.read(cx).panel_focus().clone()
             } else if self.side_panel == Some(SidePanel::CategoryEditor) {
                 self.categories.read(cx).focus().clone()
             } else if matches!(
                 self.side_panel,
                 Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
             ) {
-                self.selfreg_page().read(cx).panel_focus.clone()
+                self.selfreg_page().read(cx).panel_focus().clone()
             } else {
-                self.today_page().read(cx).panel_focus.clone()
+                self.today_page().read(cx).panel_focus().clone()
             };
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         } else if placement == PanelPlacement::Closed && previous != PanelPlacement::Closed {
@@ -64,12 +62,12 @@ impl AppShell {
 
     /// Applies the visible panel's cancel path and restores focus after it closes.
     pub(super) fn close_side_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let had_details = self.today_page().read(cx).state.details.is_some();
+        let had_details = self.today_page().read(cx).has_details();
         if !self.accept_side_panel_change(None, cx) || !self.replace_side_panel(None, cx) {
             cx.notify();
             return;
         }
-        if had_details && self.today_page().read(cx).state.details.is_none() {
+        if had_details && !self.today_page().read(cx).has_details() {
             self.send_detail_intent(None, cx);
         }
         window.focus(&self.root_focus, cx);
@@ -77,13 +75,13 @@ impl AppShell {
     }
 
     pub(super) fn open_side_panel(&mut self, panel: SidePanel, cx: &mut Context<Self>) -> bool {
-        let had_details = self.today_page().read(cx).state.details.is_some();
+        let had_details = self.today_page().read(cx).has_details();
         let opened = self.accept_side_panel_change(Some(panel), cx)
             && self.replace_side_panel(Some(panel), cx);
         if !opened {
             cx.notify();
         }
-        if had_details && self.today_page().read(cx).state.details.is_none() {
+        if had_details && !self.today_page().read(cx).has_details() {
             self.send_detail_intent(None, cx);
         }
         opened
@@ -116,13 +114,10 @@ impl AppShell {
                 if self.dismiss_timeline_transient(cx) {
                     return;
                 }
-                if self.today_page().update(cx, |page, cx| {
-                    let dismissed = page.state.dismiss_annotation_draft();
-                    if dismissed {
-                        cx.notify();
-                    }
-                    dismissed
-                }) {
+                if self
+                    .today_page()
+                    .update(cx, |page, cx| page.dismiss_annotation_draft(cx))
+                {
                     return;
                 }
             }
@@ -147,7 +142,7 @@ impl AppShell {
         }
         if self
             .selfreg_page()
-            .update(cx, |page, cx| page.dismiss_transient(cx))
+            .update(cx, |page, cx| page.dismiss_global_transient(cx))
         {
             return true;
         }
@@ -170,13 +165,9 @@ impl AppShell {
         };
         self.side_panel = None;
         if matches!(panel, SidePanel::Details | SidePanel::Annotation) {
-            return self.today_page().update(cx, |page, cx| {
-                page.side_panel = None;
-                page.state.annotation_editor.close_draft();
-                let had_details = page.state.details.take().is_some();
-                cx.notify();
-                had_details
-            });
+            return self
+                .today_page()
+                .update(cx, |page, cx| page.leave_panel_page(cx));
         }
         false
     }
@@ -187,14 +178,10 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> bool {
         let current = self.side_panel;
-        if !self.today_page().update(cx, |page, cx| {
-            let accepted = page.state.cancel_panel(current, next);
-            if accepted {
-                page.side_panel = next;
-                cx.notify();
-            }
-            accepted
-        }) {
+        if !self
+            .today_page()
+            .update(cx, |page, cx| page.replace_panel(current, next, cx))
+        {
             return false;
         }
         self.side_panel = next;

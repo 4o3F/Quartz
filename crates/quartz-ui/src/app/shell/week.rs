@@ -86,7 +86,7 @@ struct ShareSeriesStyle {
 }
 
 impl WeekScreen {
-    pub(super) fn open_week_page(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn activate(&mut self, cx: &mut Context<Self>) {
         cx.emit(super::week_host::WeekEvent::EnsureCategories);
     }
 

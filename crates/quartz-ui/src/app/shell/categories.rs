@@ -1,6 +1,6 @@
 //! Shared category state, requests and editor controls.
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement, KeyDownEvent,
+    AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, anchored,
     assets::IconName,
     component::{
@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use quartz_protocol::{ErrorKind, Uuid};
 
-use super::rules::{BadgeTone, KeyHandled, MAX_INDENT_DEPTH, badge};
+use super::rules::{BadgeTone, MAX_INDENT_DEPTH, badge};
 use crate::model::categories::{Categories, CategoryEffect, CategoryGeneration};
 use crate::{
     app::{
@@ -188,26 +188,20 @@ impl CategoryStore {
             cx.emit(CategoryEvent::Panel(false));
         }
     }
-    pub(super) fn handle_key(
-        &mut self,
-        event: &KeyDownEvent,
-        cx: &mut Context<Self>,
-    ) -> KeyHandled {
-        if event.keystroke.key == "escape" {
-            if self.menu.take().is_some() {
-                cx.notify();
-                return KeyHandled::Handled;
-            }
-            if matches!(
-                self.model.archive_confirmation(),
-                ArchiveConfirmation::Pending { .. }
-            ) || self.model.category_editor().is_some()
-            {
-                self.cancel_editor(cx);
-                return KeyHandled::Handled;
-            }
+    pub(super) fn dismiss_transient(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.menu.take().is_some() {
+            cx.notify();
+            return true;
         }
-        KeyHandled::Ignored
+        if matches!(
+            self.model.archive_confirmation(),
+            ArchiveConfirmation::Pending { .. }
+        ) || self.model.category_editor().is_some()
+        {
+            self.cancel_editor(cx);
+            return true;
+        }
+        false
     }
     fn reload_categories(&mut self, cx: &mut Context<Self>) {
         let effect = self.model.reload_categories();

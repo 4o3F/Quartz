@@ -274,7 +274,7 @@ const fn browser_status_msg(status: BrowserHostDisplayStatus) -> Msg {
 
 impl SettingsScreen {
     /// Loads settings, data info, browser host status, and core status whenever the Settings page opens.
-    pub(super) fn open_settings_page(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn activate(&mut self, cx: &mut Context<Self>) {
         self.settings_calendar = None;
         self.load_selfreg_settings(cx);
         let settings_effect = self.settings.open();

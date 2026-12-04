@@ -53,6 +53,34 @@ pub(crate) struct TodayScreen {
 }
 
 impl TodayScreen {
+    pub(super) fn sync_context(
+        &mut self,
+        frame: &super::page_lifecycle::PageFrame,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        let active = frame.page == super::Page::Today;
+
+        let changed = self.formatter != frame.formatter
+            || self.text_scale != frame.text_scale
+            || !std::rc::Rc::ptr_eq(&self.tokens, &frame.tokens)
+            || self.mode != frame.mode
+            || self.active != active
+            || self.side_panel != frame.panel
+            || self.placement != frame.placement
+            || self.arrangement != frame.arrangement;
+        self.formatter = frame.formatter;
+        self.text_scale = frame.text_scale;
+        self.tokens = frame.tokens.clone();
+        self.mode = frame.mode;
+        self.active = active;
+        self.side_panel = frame.panel;
+        self.placement = frame.placement;
+        self.arrangement = frame.arrangement;
+        if changed {
+            cx.notify();
+        }
+    }
+
     pub(super) fn new(
         state: TodayState,
         context: TodayContext,
@@ -84,6 +112,102 @@ impl TodayScreen {
             app_icons,
         }
     }
+    pub(super) fn activate(&mut self, _cx: &mut gpui_kit::Context<Self>) {}
+
+    pub(super) fn live_hour_cycle(&self) -> Option<quartz_protocol::state::HourCycle> {
+        self.live.as_ref().and_then(|live| {
+            live.snapshot
+                .locale
+                .as_ref()
+                .map(|locale| locale.hour_cycle)
+        })
+    }
+
+    pub(super) fn sync_panel(&mut self, panel: Option<SidePanel>, cx: &mut Context<Self>) {
+        self.side_panel = panel;
+        cx.notify();
+    }
+
+    pub(super) fn has_details(&self) -> bool {
+        self.state.details.is_some()
+    }
+
+    pub(super) fn clear_pointer_hover(&mut self, cx: &mut Context<Self>) {
+        self.state.hover = None;
+        cx.notify();
+    }
+
+    pub(super) fn dismiss_annotation_draft(&mut self, cx: &mut Context<Self>) -> bool {
+        let dismissed = self.state.dismiss_annotation_draft();
+        if dismissed {
+            cx.notify();
+        }
+        dismissed
+    }
+
+    pub(super) fn leave_panel_page(&mut self, cx: &mut Context<Self>) -> bool {
+        self.side_panel = None;
+        self.state.annotation_editor.close_draft();
+        let had_details = self.state.details.take().is_some();
+        cx.notify();
+        had_details
+    }
+
+    pub(super) fn replace_panel(
+        &mut self,
+        current: Option<SidePanel>,
+        next: Option<SidePanel>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let accepted = self.state.cancel_panel(current, next);
+        if accepted {
+            self.side_panel = next;
+            cx.notify();
+        }
+        accepted
+    }
+
+    pub(super) fn close_annotation_draft(&mut self, cx: &mut Context<Self>) {
+        self.state.annotation_editor.close_draft();
+        cx.notify();
+    }
+
+    pub(super) fn panel_focus(&self) -> &gpui_kit::FocusHandle {
+        &self.panel_focus
+    }
+
+    pub(super) fn can_leave(
+        &self,
+        _: Page,
+        _: &mut Context<Self>,
+    ) -> super::page_lifecycle::LeaveOutcome {
+        super::page_lifecycle::LeaveOutcome::Allow
+    }
+
+    pub(super) fn deactivate(&mut self, cx: &mut Context<Self>) {
+        self.state.reset_navigation();
+        cx.notify();
+    }
+
+    pub(super) fn dismiss_transient(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.dismiss_timeline_transient(cx) {
+            return true;
+        }
+        if self.state.calendar.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn handle_priority_key(
+        &mut self,
+        _: &gpui_kit::KeyDownEvent,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> bool {
+        false
+    }
+
     pub(super) fn category_store(&self) -> &Entity<CategoryStore> {
         &self.categories
     }

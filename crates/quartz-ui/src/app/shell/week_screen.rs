@@ -33,12 +33,12 @@ pub(super) struct WeekContext {
 pub(crate) struct WeekScreen<Focus = FocusHandle> {
     pub(super) week: WeekPage,
     pub(super) formatter: Formatter,
-    pub(super) tokens: std::rc::Rc<Tokens>,
+    tokens: std::rc::Rc<Tokens>,
     pub(super) text_scale: TextScale,
     pub(super) today: LocalDate,
     pub(super) first_weekday: Option<jiff::civil::Weekday>,
-    pub(super) mode: gpui_kit::component::ThemeMode,
-    pub(super) active: bool,
+    mode: gpui_kit::component::ThemeMode,
+    active: bool,
     pub(super) categories: Option<CategoryCatalog>,
     pub(super) link: Option<Link>,
     focus: Focus,
@@ -48,6 +48,105 @@ pub(crate) struct WeekScreen<Focus = FocusHandle> {
 }
 
 impl WeekScreen {
+    pub(super) fn sync_context(
+        &mut self,
+        frame: &super::page_lifecycle::PageFrame,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.sync_data_context(
+            WeekContext {
+                formatter: frame.formatter,
+                tokens: frame.tokens.clone(),
+                text_scale: frame.text_scale,
+                today: frame.today,
+                first_weekday: frame.first_weekday,
+                mode: frame.mode,
+            },
+            frame.page == super::Page::Week,
+            frame.link.clone(),
+            cx,
+        );
+        self.sync_categories(frame.categories.as_ref(), cx);
+    }
+
+    pub(super) fn sync_data_context(
+        &mut self,
+        context: WeekContext,
+        active: bool,
+        link: Option<Link>,
+        cx: &mut Context<Self>,
+    ) {
+        let WeekContext {
+            formatter,
+            tokens,
+            text_scale: scale,
+            today,
+            first_weekday,
+            mode,
+        } = context;
+
+        let changed = !std::rc::Rc::ptr_eq(&self.tokens, &tokens)
+            || self.mode != mode
+            || self.active != active
+            || self.formatter != formatter
+            || self.text_scale != scale
+            || self.today != today
+            || self.first_weekday != first_weekday;
+        self.tokens = tokens;
+        self.mode = mode;
+        self.active = active;
+        self.formatter = formatter;
+        self.text_scale = scale;
+        self.today = today;
+        self.first_weekday = first_weekday;
+        self.link = link;
+        if changed {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn sync_categories(
+        &mut self,
+        categories: Option<&CategoryCatalog>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.categories.as_ref() != categories {
+            self.categories = categories.cloned();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn can_leave(
+        &self,
+        _: super::Page,
+        _: &mut Context<Self>,
+    ) -> super::page_lifecycle::LeaveOutcome {
+        super::page_lifecycle::LeaveOutcome::Allow
+    }
+
+    pub(super) fn deactivate(&mut self, _: &mut Context<Self>) {}
+
+    pub(super) fn dismiss_transient(&mut self, _: &mut Window, _: &mut Context<Self>) -> bool {
+        false
+    }
+
+    pub(super) fn handle_priority_key(
+        &mut self,
+        _: &gpui_kit::KeyDownEvent,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> bool {
+        false
+    }
+
+    pub(super) fn handle_page_key(
+        &mut self,
+        _: &gpui_kit::KeyDownEvent,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> bool {
+        false
+    }
+
     pub(super) fn new(context: WeekContext, cx: &mut Context<Self>) -> Self {
         Self::with_focus(context, cx.focus_handle())
     }

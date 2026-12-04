@@ -11,6 +11,7 @@ mod details_more;
 mod live;
 mod live_details;
 mod nav;
+mod page_lifecycle;
 mod pending;
 mod policy_tree;
 #[cfg(feature = "preview")]
@@ -372,96 +373,31 @@ impl AppShell {
         cx.notify();
     }
 
-    /// Applies an accepted page change and discards Today overlays.
+    /// Applies an accepted page change after the current page clears its transients.
     fn change_page(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.page == page {
             return;
         }
+        self.deactivate_page(cx);
         self.page = page;
-        self.today_page().update(cx, |page, cx| {
-            page.state.reset_navigation();
-            cx.notify();
-        });
     }
 
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        if self.page == Page::Settings && !self.settings_screen.read(cx).can_leave() {
-            return;
-        }
-        if self.page == Page::SelfReg && self.selfreg_page().read(cx).selfreg.busy {
-            return;
-        }
         if page == Page::SelfReg && !self.selfreg_visible() {
             return;
         }
-        if self.page == Page::SelfReg
-            && page != self.page
-            && self.selfreg_page().read(cx).selfreg_view.dirty
-        {
-            self.selfreg_page().update(cx, |page_state, cx| {
-                page_state.selfreg_view.leave = Some(page);
-                cx.notify();
-            });
-            cx.notify();
+        if self.can_leave_page(page, cx) == page_lifecycle::LeaveOutcome::BlockAndPrompt {
             return;
         }
         if self.page != page {
-            if self.page == Page::Rules {
-                if !self
-                    .rules_page()
-                    .update(cx, |rules, cx| rules.request_leave_page(page, cx))
-                {
-                    return;
-                }
-                let category_panel_open =
-                    self.side_panel == Some(side_panel::SidePanel::CategoryEditor);
-                self.rules_page().update(cx, |rules, cx| {
-                    if category_panel_open {
-                        rules.categories.update(cx, |store, cx| {
-                            store.close_panel(cx);
-                        });
-                    }
-                    rules.active = false;
-                    cx.notify();
-                });
-            }
-            if self.page == Page::Settings {
-                self.close_settings_source(cx);
-            }
             if self.leave_side_panel_page_with_selfreg(page, cx) {
                 self.send_detail_intent(None, cx);
             }
-            if self.page == Page::SelfReg {
-                self.close_policy_panel(cx);
-            }
             self.change_page(page, cx);
-            self.sync_selfreg_data_context(cx);
             self.settings_screen
                 .update(cx, |page, cx| page.reset_navigation(cx));
 
-            if page == Page::Rules {
-                self.open_rules_page(cx);
-            }
-            if page == Page::Week {
-                self.open_week_page(cx);
-            }
-            if page == Page::SelfReg {
-                if self.selfreg_page().read(cx).selfreg_view.form.is_some() {
-                    self.open_side_panel(side_panel::SidePanel::SelfregForm, cx);
-                }
-                self.open_selfreg_page(cx);
-                if matches!(
-                    self.selfreg_page().read(cx).selfreg_view.form,
-                    Some(selfreg::Form::Policy(_))
-                ) {
-                    self.selfreg_page()
-                        .update(cx, |page, cx| page.load_policy_rule_choices(cx));
-                }
-            }
-            if page == Page::Settings {
-                self.settings_screen
-                    .update(cx, |page, cx| page.open_settings_page(cx));
-            }
+            self.activate_page(cx);
             cx.notify();
         }
     }
@@ -516,18 +452,8 @@ impl Render for AppShell {
         let focus_two_columns =
             layout.effective_width(width, ui.text_scale.for_gpui(), &ui.metrics.shell_sizes())
                 >= 640.;
-        self.sync_today_context(layout, arrangement, cx);
-        self.sync_settings_context(layout, arrangement, cx);
-        self.sync_week_context(cx);
-        self.sync_rules_context(layout, arrangement, cx);
-        self.sync_selfreg_context(layout, arrangement, focus_two_columns, cx);
-        let page = match self.page {
-            Page::Today => self.today_page().clone().into_any_element(),
-            Page::Week => self.week_screen.clone().into_any_element(),
-            Page::Rules => self.rules_page().clone().into_any_element(),
-            Page::SelfReg => self.selfreg_page().clone().into_any_element(),
-            Page::Settings => self.settings_screen.clone().into_any_element(),
-        };
+        self.sync_page_contexts(layout.panel, arrangement, focus_two_columns, cx);
+        let page = self.page_element(cx);
         use side_panel::SidePanel;
         let panel = self.side_panel.map(|panel| match panel {
             SidePanel::CategoryEditor => self.rules_layers.panel.clone().into_any_element(),
@@ -555,73 +481,7 @@ impl Render for AppShell {
                     .update(cx, |page, cx| page.dismiss_index(cx));
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.page == Page::Settings
-                    && this
-                        .settings_screen
-                        .update(cx, |page, cx| page.handle_index_key(event, cx))
-                {
-                    cx.stop_propagation();
-                    return;
-                }
-                if this.dismiss_shell_side_panel_on_escape(event, window, cx) {
-                    cx.stop_propagation();
-                    return;
-                }
-                if this.page == Page::SelfReg
-                    && this
-                        .selfreg_page()
-                        .update(cx, |page, cx| page.handle_key(event, cx))
-                {
-                    cx.stop_propagation();
-                    return;
-                }
-                if this.page == Page::Settings
-                    && this
-                        .settings_screen
-                        .update(cx, |page, cx| page.handle_key(event, cx))
-                {
-                    cx.stop_propagation();
-                    return;
-                }
-                if event.keystroke.key == "escape" {
-                    if this.dismiss_timeline_transient(cx) {
-                        cx.stop_propagation();
-                        return;
-                    }
-                    if this.today_page().update(cx, |page, cx| {
-                        let closed = page.state.calendar.take().is_some();
-                        if closed {
-                            cx.notify();
-                        }
-                        closed
-                    }) {
-                        cx.stop_propagation();
-                        return;
-                    }
-                    if this.page == Page::Settings
-                        && this
-                            .settings_screen
-                            .update(cx, |page, cx| page.dismiss_open_calendar(cx))
-                    {
-                        cx.stop_propagation();
-                        return;
-                    }
-                }
-                if this.page == Page::Today
-                    && this
-                        .today_page()
-                        .update(cx, |page, cx| page.handle_today_key(event, cx))
-                        == rules::KeyHandled::Handled
-                {
-                    cx.stop_propagation();
-                    return;
-                }
-                if this.page == Page::Rules
-                    && this
-                        .rules_page()
-                        .update(cx, |page, cx| page.handle_rules_key(event, window, cx))
-                        == rules::KeyHandled::Handled
-                {
+                if this.handle_root_key(event, window, cx) {
                     cx.stop_propagation();
                 }
             }))

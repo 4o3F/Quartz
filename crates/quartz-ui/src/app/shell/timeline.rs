@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 
 use super::{
-    Frame, HoverTarget, LaneMode, PanelContent, RangeChoice, TodayScreen, rules::KeyHandled,
+    Frame, HoverTarget, LaneMode, PanelContent, RangeChoice, TodayScreen,
     today_screen::TodayLayerCx as LayerCx, today_state::TodayState,
 };
 use crate::{
@@ -562,26 +562,27 @@ impl TodayScreen {
 
     /// Minimal keyboard parity (H15): pressing `C` while a live timeline segment is selected
     /// opens the "Classify as…" menu for that segment's exact UTC range.
-    pub(super) fn handle_today_key(
+    pub(super) fn handle_page_key(
         &mut self,
         event: &KeyDownEvent,
+        _: &mut Window,
         cx: &mut Context<Self>,
-    ) -> KeyHandled {
+    ) -> bool {
         if self.state.calendar.is_some()
             || self.state.annotation_editor.draft().is_some()
             || !matches!(self.state.day.source(), super::DaySource::Live(_))
         {
-            return KeyHandled::Ignored;
+            return false;
         }
         let mods = &event.keystroke.modifiers;
         if mods.control || mods.alt || mods.platform || mods.function {
-            return KeyHandled::Ignored;
+            return false;
         }
         if !event.keystroke.key.eq_ignore_ascii_case("c") {
-            return KeyHandled::Ignored;
+            return false;
         }
         let Some(range) = self.state.selected_segment_utc_range() else {
-            return KeyHandled::Ignored;
+            return false;
         };
         let anchor_x =
             self.state.plot_origin_x.unwrap_or(KEYBOARD_MENU_FALLBACK_X) + KEYBOARD_MENU_OFFSET_X;
@@ -595,7 +596,7 @@ impl TodayScreen {
             domain.as_deref(),
             cx,
         );
-        KeyHandled::Handled
+        true
     }
 
     fn open_segment_classify_menu(

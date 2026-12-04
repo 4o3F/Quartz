@@ -2,7 +2,7 @@
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Window, component::ActiveTheme as _, div,
+    ParentElement as _, Render, Styled as _, Window, div,
 };
 use quartz_protocol::topic::LocalDate;
 
@@ -11,10 +11,7 @@ use super::{
     rules_screen::{RulesContext, RulesScreen},
     side_panel::SidePanel,
 };
-use crate::{
-    app::widgets::Widgets,
-    layout::{ChartArrangement, ShellLayout},
-};
+use crate::app::widgets::Widgets;
 
 #[derive(Debug)]
 pub(super) enum RulesEvent {
@@ -109,14 +106,7 @@ impl AppShell {
                     }
                 }
                 RulesEvent::Mutated => this.on_week_rules_mutated(cx),
-                RulesEvent::LeavePage(page) => {
-                    this.page = *page;
-                    this.today_page().update(cx, |page, cx| {
-                        page.state.hover = None;
-                        cx.notify();
-                    });
-                    this.cancel_details(cx);
-                }
+                RulesEvent::LeavePage(page) => this.set_page(*page, cx),
             }
             cx.notify();
         })
@@ -130,58 +120,16 @@ impl AppShell {
         &self.rules_layers.page
     }
 
-    pub(super) fn sync_rules_context(
-        &mut self,
-        layout: ShellLayout,
-        arrangement: ChartArrangement,
-        cx: &mut Context<Self>,
-    ) {
-        let formatter = self.formatter;
-        let text_scale = self.text_scale.current();
-        let today = self.current_logical_today(cx);
-        let active = self.page == Page::Rules;
-        let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
-        let mode = cx.theme().mode;
-        let link = self.live_link(cx);
-        self.rules_page().update(cx, |page, cx| {
-            let changed = !std::rc::Rc::ptr_eq(&page.tokens, &tokens)
-                || page.mode != mode
-                || page.active != active
-                || page.formatter != formatter
-                || page.text_scale != text_scale
-                || page.today != today
-                || page.arrangement != arrangement
-                || page.placement != layout.panel;
-            page.tokens = tokens;
-            page.mode = mode;
-            page.active = active;
-            page.formatter = formatter;
-            page.text_scale = text_scale;
-            page.today = today;
-            page.arrangement = arrangement;
-            page.placement = layout.panel;
-            page.categories.update(cx, |store, cx| {
-                store.sync_layout(text_scale, arrangement, cx);
-                store.sync_context(formatter, link.clone(), active, cx)
-            });
-            page.link = link;
-            if changed {
-                cx.notify();
-            }
-        });
-    }
-
     pub(super) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
         let today = self.current_logical_today(cx);
         let link = self.live_link(cx);
         self.categories.update(cx, |store, cx| {
             store.sync_context(self.formatter, link.clone(), true, cx)
         });
+        let formatter = self.formatter;
         self.rules_page().update(cx, |page, cx| {
-            page.today = today;
-            page.link = link;
-            page.active = true;
-            page.open_rules_page(cx);
+            page.sync_data_context(today, formatter, link, Page::Rules);
+            page.activate(cx);
             cx.notify();
         });
     }
@@ -218,7 +166,7 @@ impl AppShell {
         });
     }
 
-    fn sync_rules_data_context(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn sync_rules_data_context(&mut self, cx: &mut Context<Self>) {
         let today = self.current_logical_today(cx);
         let link = self.live_link(cx);
         let formatter = self.formatter;
@@ -226,11 +174,9 @@ impl AppShell {
         self.categories.update(cx, |store, cx| {
             store.sync_context(formatter, link.clone(), active, cx)
         });
+        let current_page = self.page;
         self.rules_page().update(cx, |page, _| {
-            page.today = today;
-            page.link = link;
-            page.formatter = formatter;
-            page.active = active;
+            page.sync_data_context(today, formatter, link, current_page)
         });
     }
 
@@ -239,11 +185,9 @@ impl AppShell {
             .update(cx, |page, cx| page.on_annotations_day_changed(date, cx));
         self.on_week_day_changed(date, cx);
         let today = self.current_logical_today(cx);
-        let active = self.page == Page::Rules;
+        let current_page = self.page;
         self.rules_page().update(cx, |page, cx| {
-            page.today = today;
-            page.active = active;
-            page.on_day_changed(date, cx);
+            page.sync_day_context(today, current_page, date, cx)
         });
         if matches!(self.page, Page::Today | Page::Week) {
             cx.notify();

@@ -34,12 +34,7 @@ impl AppShell {
         let week = self.week_screen.clone();
         self.categories.update(cx, |store, cx| {
             let categories = store.model().categories();
-            week.update(cx, |page, cx| {
-                if page.categories.as_ref() != categories {
-                    page.categories = categories.cloned();
-                    cx.notify();
-                }
-            });
+            week.update(cx, |page, cx| page.sync_categories(categories, cx));
         });
     }
 
@@ -55,31 +50,25 @@ impl AppShell {
         let link = self.live_link(cx);
         self.sync_week_categories(cx);
         self.week_screen.update(cx, |page, cx| {
-            let changed = !std::rc::Rc::ptr_eq(&page.tokens, &tokens)
-                || page.mode != mode
-                || page.active != active
-                || page.formatter != formatter
-                || page.text_scale != scale
-                || page.today != today
-                || page.first_weekday != first_weekday;
-            page.tokens = tokens;
-            page.mode = mode;
-            page.active = active;
-            page.formatter = formatter;
-            page.text_scale = scale;
-            page.today = today;
-            page.first_weekday = first_weekday;
-            page.link = link;
-            if changed {
-                cx.notify();
-            }
+            page.sync_data_context(
+                WeekContext {
+                    formatter,
+                    tokens,
+                    text_scale: scale,
+                    today,
+                    first_weekday,
+                    mode,
+                },
+                active,
+                link,
+                cx,
+            )
         });
     }
 
     pub(super) fn open_week_page(&mut self, cx: &mut Context<Self>) {
         self.sync_week_context(cx);
-        self.week_screen
-            .update(cx, |page, cx| page.open_week_page(cx));
+        self.week_screen.update(cx, |page, cx| page.activate(cx));
     }
 
     pub(super) fn on_week_day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {

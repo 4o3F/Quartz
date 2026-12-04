@@ -47,6 +47,39 @@ pub(crate) struct RulesScreen {
 }
 
 impl RulesScreen {
+    pub(super) fn sync_context(
+        &mut self,
+        frame: &super::page_lifecycle::PageFrame,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        let active = frame.page == super::Page::Rules;
+
+        let changed = !std::rc::Rc::ptr_eq(&self.tokens, &frame.tokens)
+            || self.mode != frame.mode
+            || self.active != active
+            || self.formatter != frame.formatter
+            || self.text_scale != frame.text_scale
+            || self.today != frame.today
+            || self.arrangement != frame.arrangement
+            || self.placement != frame.placement;
+        self.tokens = frame.tokens.clone();
+        self.mode = frame.mode;
+        self.active = active;
+        self.formatter = frame.formatter;
+        self.text_scale = frame.text_scale;
+        self.today = frame.today;
+        self.arrangement = frame.arrangement;
+        self.placement = frame.placement;
+        self.categories.update(cx, |store, cx| {
+            store.sync_layout(frame.text_scale, frame.arrangement, cx);
+            store.sync_context(frame.formatter, frame.link.clone(), active, cx)
+        });
+        self.link = frame.link.clone();
+        if changed {
+            cx.notify();
+        }
+    }
+
     pub(super) fn new(
         context: RulesContext,
         app_icons: gpui_kit::Entity<super::app_icons::AppIcons>,
@@ -77,10 +110,71 @@ impl RulesScreen {
         }
     }
 
-    pub(super) fn request_leave_page(&mut self, page: Page, cx: &mut Context<Self>) -> bool {
-        let can_leave = self.state.request_leave_page(page);
+    pub(super) fn sync_data_context(
+        &mut self,
+        today: LocalDate,
+        formatter: Formatter,
+        link: Option<Link>,
+        current_page: Page,
+    ) {
+        self.today = today;
+        self.formatter = formatter;
+        self.link = link;
+        self.active = current_page == Page::Rules;
+    }
+
+    pub(super) fn sync_day_context(
+        &mut self,
+        today: LocalDate,
+        current_page: Page,
+        date: LocalDate,
+        cx: &mut Context<Self>,
+    ) {
+        self.today = today;
+        self.active = current_page == Page::Rules;
+        self.on_day_changed(date, cx);
+    }
+
+    pub(super) fn activate(&mut self, cx: &mut gpui_kit::Context<Self>) {
+        self.active = true;
+        self.open_rules_page(cx);
+    }
+
+    pub(super) fn can_leave(
+        &self,
+        target: Page,
+        cx: &mut Context<Self>,
+    ) -> super::page_lifecycle::LeaveOutcome {
+        let outcome = self.state.leave_outcome(target);
+        if target != Page::Rules {
+            let page = cx.entity();
+            // Apply the editor's leave action once GPUI releases the read-only guard call.
+            cx.defer(move |cx| {
+                page.update(cx, |page, cx| {
+                    page.state.request_leave_page(target);
+                    cx.notify();
+                })
+            });
+        }
+        outcome
+    }
+
+    pub(super) fn deactivate(&mut self, cx: &mut Context<Self>) {
+        if self.categories.read(cx).model().category_editor().is_some() {
+            self.categories.update(cx, |store, cx| {
+                store.close_panel(cx);
+            });
+        }
+        self.active = false;
         cx.notify();
-        can_leave
+    }
+
+    pub(super) fn handle_priority_key(
+        &mut self,
+        _: &gpui_kit::KeyDownEvent,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> bool {
+        false
     }
 }
 

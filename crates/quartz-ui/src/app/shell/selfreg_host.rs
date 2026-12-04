@@ -6,14 +6,10 @@ use super::{
     selfreg_screen::{SelfRegContext, SelfRegScreen},
     side_panel::SidePanel,
 };
-use crate::{
-    app::widgets::Widgets,
-    layout::{ChartArrangement, ShellLayout},
-    model::selfreg::adjudication::Target,
-};
+use crate::{app::widgets::Widgets, model::selfreg::adjudication::Target};
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
-    Styled as _, Window, component::ActiveTheme as _, div,
+    Styled as _, Window, div,
 };
 use quartz_protocol as wire;
 
@@ -126,60 +122,19 @@ impl AppShell {
         let active = self.page == Page::SelfReg;
         let panel = self.side_panel;
         let formatter = self.formatter;
-        let hour_cycle = self.today_page().read(cx).live.as_ref().and_then(|live| {
-            live.snapshot
-                .locale
-                .as_ref()
-                .map(|locale| locale.hour_cycle)
-        });
+        let hour_cycle = self.today_page().read(cx).live_hour_cycle();
         self.selfreg_page().update(cx, |page, cx| {
-            let changed = page.enabled != enabled
-                || page.active != active
-                || page.side_panel != panel
-                || page.formatter != formatter
-                || page.hour_cycle != hour_cycle;
-            page.link = link;
-            page.enabled = enabled;
-            page.active = active;
-            page.side_panel = panel;
-            page.formatter = formatter;
-            page.hour_cycle = hour_cycle;
-            if changed {
-                cx.notify();
-            }
-        });
-    }
-
-    pub(super) fn sync_selfreg_context(
-        &mut self,
-        layout: ShellLayout,
-        arrangement: ChartArrangement,
-        focus_two_columns: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.sync_selfreg_data_context(cx);
-        let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
-        let mode = cx.theme().mode;
-        let text_scale = self.text_scale.current();
-        let categories = self.categories.read(cx).model().categories().cloned();
-        self.selfreg_page().update(cx, |page, cx| {
-            let changed = !std::rc::Rc::ptr_eq(&page.tokens, &tokens)
-                || page.mode != mode
-                || page.text_scale != text_scale
-                || page.placement != layout.panel
-                || page.arrangement != arrangement
-                || page.focus_two_columns != focus_two_columns
-                || page.categories != categories;
-            page.tokens = tokens;
-            page.mode = mode;
-            page.text_scale = text_scale;
-            page.categories = categories;
-            page.placement = layout.panel;
-            page.arrangement = arrangement;
-            page.focus_two_columns = focus_two_columns;
-            if changed {
-                cx.notify();
-            }
+            page.sync_data_context(
+                super::selfreg_screen::SelfRegDataContext {
+                    link,
+                    enabled,
+                    active,
+                    panel,
+                    formatter,
+                    hour_cycle,
+                },
+                cx,
+            )
         });
     }
 
@@ -338,15 +293,10 @@ impl AppShell {
         if !self.open_side_panel(SidePanel::Adjudication, cx) {
             return;
         }
-        if self.page == Page::Settings {
-            self.close_settings_source(cx);
-        }
         self.change_page(Page::SelfReg, cx);
         self.cancel_details(cx);
-        self.today_page().update(cx, |page, cx| {
-            page.state.annotation_editor.close_draft();
-            cx.notify();
-        });
+        self.today_page()
+            .update(cx, |page, cx| page.close_annotation_draft(cx));
         self.sync_selfreg_data_context(cx);
         self.selfreg_page()
             .update(cx, |page, cx| page.begin_adjudication(target, cx));

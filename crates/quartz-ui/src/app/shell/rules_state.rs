@@ -282,6 +282,26 @@ impl RulesState {
 }
 
 impl RulesState {
+    pub(super) fn leave_outcome(&self, target: Page) -> super::page_lifecycle::LeaveOutcome {
+        use super::page_lifecycle::LeaveOutcome;
+        if target == Page::Rules {
+            return LeaveOutcome::Allow;
+        }
+        let editor_blocks = self.rule_editor.session().is_some_and(|session| {
+            session.saving == MutationActivity::Busy
+                || session.dirty == crate::model::rule_editor::DirtyState::Dirty
+        });
+        let import_blocks = self
+            .rule_import
+            .session()
+            .is_some_and(|session| session.importing == MutationActivity::Busy);
+        if editor_blocks || import_blocks {
+            LeaveOutcome::BlockAndPrompt
+        } else {
+            LeaveOutcome::Allow
+        }
+    }
+
     /// Keeps the requested destination until the user resolves the editor's leave prompt.
     pub(super) fn request_leave_page(&mut self, page: Page) -> bool {
         if self.rule_editor.is_open() {
@@ -321,6 +341,15 @@ mod tests {
         let mut page = RulesState::new();
         page.open_new_rule_set();
         let _ = page.rule_editor.set_text("unsaved rules".to_owned());
+        assert_eq!(
+            page.leave_outcome(Page::Rules),
+            super::super::page_lifecycle::LeaveOutcome::Allow
+        );
+        assert_eq!(
+            page.leave_outcome(Page::Week),
+            super::super::page_lifecycle::LeaveOutcome::BlockAndPrompt
+        );
+        assert_eq!(page.pending_leave_page, None);
         assert!(!page.request_leave_page(Page::Week));
         assert_eq!(page.pending_leave_page, Some(Page::Week));
         assert_eq!(
@@ -333,6 +362,29 @@ mod tests {
         );
         assert_eq!(page.pending_leave_page.take(), Some(Page::Week));
         assert!(!page.rule_editor.is_open());
+    }
+
+    #[test]
+    fn confirmed_discard_allows_navigation_to_recheck_the_guard() {
+        use super::super::page_lifecycle::LeaveOutcome;
+        for target in [Page::Today, Page::Week, Page::SelfReg, Page::Settings] {
+            let mut page = RulesState::new();
+            page.open_new_rule_set();
+            let _ = page.rule_editor.set_text("unsaved rules".to_owned());
+            assert!(!page.request_leave_page(target));
+            assert_eq!(
+                page.confirm_leave_rule_editor(),
+                Some(LeaveTarget::LeavePage)
+            );
+            let destination = page
+                .pending_leave_page
+                .take()
+                .expect("confirmed destination");
+            assert_eq!(destination, target);
+            assert_eq!(page.leave_outcome(destination), LeaveOutcome::Allow);
+            assert!(page.request_leave_page(destination));
+            assert!(page.pending_leave_page.is_none());
+        }
     }
 
     #[test]
@@ -354,6 +406,11 @@ mod tests {
         page.open_new_rule_set();
         assert!(page.rule_editor_key_input.is_dirty());
         assert!(page.rule_editor_text_input.is_dirty());
+        assert_eq!(
+            page.leave_outcome(Page::Today),
+            super::super::page_lifecycle::LeaveOutcome::Allow
+        );
+        assert!(page.rule_editor.is_open());
         assert!(page.request_leave_page(Page::Today));
         assert!(!page.rule_editor.is_open());
         page.open_rule_import_now();
@@ -389,6 +446,10 @@ mod tests {
             page.rule_import.submit_import(None),
             RuleImportEffect::Import { .. }
         ));
+        assert_eq!(
+            page.leave_outcome(Page::Today),
+            super::super::page_lifecycle::LeaveOutcome::BlockAndPrompt
+        );
         assert!(!page.request_leave_page(Page::Today));
         assert!(page.rule_import.is_open());
         assert_eq!(

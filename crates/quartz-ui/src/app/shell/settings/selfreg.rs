@@ -274,17 +274,13 @@ impl SettingsScreen {
         }
         self.selfreg_settings.error = Some(error);
     }
-    pub(in crate::app::shell) fn handle_selfreg_key(
+    pub(in crate::app::shell) fn handle_page_key(
         &mut self,
         event: &KeyDownEvent,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if let Some(action) = self.selfreg_settings.capture {
-            if event.keystroke.key == "escape" {
-                self.selfreg_settings.capture = None;
-                cx.notify();
-                return true;
-            }
             let m = event.keystroke.modifiers;
             let modifiers = u8::from(m.alt)
                 | (u8::from(m.control) * 2)
@@ -297,12 +293,6 @@ impl SettingsScreen {
                     cx,
                 );
             }
-            return true;
-        }
-        if event.keystroke.key == "escape"
-            && !matches!(self.selfreg_settings.dialog, SourceDialog::Closed)
-        {
-            self.close_source_dialog(cx);
             return true;
         }
         false

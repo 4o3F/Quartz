@@ -56,13 +56,6 @@ const BADGE_PADDING_X: f32 = 6.;
 /// Compact pill badge vertical padding.
 const BADGE_PADDING_Y: f32 = 2.;
 
-/// Whether a key-down event was consumed by the Rules page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum KeyHandled {
-    Handled,
-    Ignored,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BadgeTone {
     Neutral,
@@ -270,70 +263,79 @@ impl RulesScreen {
         cx.notify();
     }
 
-    /// Handles Up/Down/Enter/Space/Escape on the Rules page.
-    pub(super) fn handle_rules_key(
-        &mut self,
-        event: &KeyDownEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> KeyHandled {
-        if event.keystroke.key == "escape" && self.state.rules_menu.take().is_some() {
+    pub(super) fn dismiss_transient(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.state.rules_menu.take().is_some() {
             cx.notify();
-            return KeyHandled::Handled;
+            return true;
         }
         if self.state.rule_editor.is_open() {
-            if event.keystroke.key == "escape" {
-                if matches!(
-                    self.state
-                        .rule_editor
-                        .session()
-                        .map(|session| &session.leave_confirm),
-                    Some(LeaveConfirmation::Pending { .. })
-                ) {
-                    self.cancel_leave_rule_editor(cx);
-                } else {
-                    self.request_close_rule_editor(cx);
-                }
-                return KeyHandled::Handled;
+            if matches!(
+                self.state
+                    .rule_editor
+                    .session()
+                    .map(|session| &session.leave_confirm),
+                Some(LeaveConfirmation::Pending { .. })
+            ) {
+                self.cancel_leave_rule_editor(cx);
+            } else {
+                self.request_close_rule_editor(cx);
             }
-            return KeyHandled::Ignored;
+            return true;
         }
         if self.state.rule_import.is_open() {
-            if event.keystroke.key == "escape" {
-                self.close_rule_import(cx);
-                return KeyHandled::Handled;
-            }
-            return KeyHandled::Ignored;
+            self.close_rule_import(cx);
+            return true;
         }
-        if self.state.rules.active_tab() == RulesTab::Unclassified {
-            return KeyHandled::Ignored;
-        }
-        if self.state.rules.active_tab() == RulesTab::Categories {
-            return self
+        match self.state.rules.active_tab() {
+            RulesTab::Unclassified => false,
+            RulesTab::Categories => self
                 .categories
-                .update(cx, |store, cx| store.handle_key(event, cx));
+                .update(cx, |store, cx| store.dismiss_transient(cx)),
+            _ => {
+                if !matches!(
+                    self.state.rules.delete_confirmation(),
+                    DeleteConfirmation::Pending { .. }
+                ) {
+                    return false;
+                }
+                let effect = self.state.handle_rules_tree_key(RulesKeyAction::Cancel);
+                self.run_rules_effect(effect, cx);
+                cx.notify();
+                true
+            }
+        }
+    }
+
+    /// Handles Up/Down/Enter/Space/Escape on the Rules page.
+    pub(super) fn handle_page_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if event.keystroke.key == "escape" {
+            return self.dismiss_transient(window, cx);
+        }
+        if self.state.rule_editor.is_open()
+            || self.state.rule_import.is_open()
+            || matches!(
+                self.state.rules.active_tab(),
+                RulesTab::Unclassified | RulesTab::Categories
+            )
+        {
+            return false;
         }
         let action = match event.keystroke.key.as_str() {
             "up" => RulesKeyAction::Move(TreeDirection::Up),
             "down" => RulesKeyAction::Move(TreeDirection::Down),
             "enter" => RulesKeyAction::Open,
             "space" | " " => RulesKeyAction::ToggleEnabled,
-            "escape" => {
-                if matches!(
-                    self.state.rules.delete_confirmation(),
-                    DeleteConfirmation::Pending { .. }
-                ) {
-                    RulesKeyAction::Cancel
-                } else {
-                    return KeyHandled::Ignored;
-                }
-            }
-            _ => return KeyHandled::Ignored,
+            _ => return false,
         };
         let effect = self.state.handle_rules_tree_key(action);
         self.run_rules_effect(effect, cx);
         cx.notify();
-        KeyHandled::Handled
+        true
     }
 
     fn spawn_load_rule_trees(
@@ -762,7 +764,7 @@ impl RulesScreen {
         .w_full()
         .track_focus(&self.focus)
         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-            if this.handle_rules_key(event, window, cx) == KeyHandled::Handled {
+            if this.handle_page_key(event, window, cx) {
                 cx.stop_propagation();
             }
         }))

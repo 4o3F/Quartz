@@ -449,3 +449,31 @@ fn closing_a_clean_policy_form_clears_inputs_without_a_discard_prompt() {
     assert!(page.selfreg_view.inputs.is_empty());
     assert!(page.selfreg_view.leave.is_none());
 }
+
+#[test]
+fn navigation_guard_keeps_dirty_forms_and_allows_reselecting_the_page() {
+    use super::super::page_lifecycle::LeaveOutcome;
+    let mut page = enabled();
+    assert_eq!(page.leave_outcome(Page::Today), LeaveOutcome::Allow);
+    page.selfreg_view.dirty = true;
+    assert_eq!(
+        page.leave_outcome(Page::Settings),
+        LeaveOutcome::BlockAndPrompt
+    );
+    assert_eq!(page.leave_outcome(Page::SelfReg), LeaveOutcome::Allow);
+    assert!(page.selfreg_view.dirty);
+    assert!(page.selfreg_view.leave.is_none());
+}
+
+#[test]
+fn navigation_guard_blocks_busy_selfreg_even_without_a_dirty_form() {
+    use super::super::page_lifecycle::LeaveOutcome;
+    let mut page = enabled();
+    page.selfreg.busy = true;
+    assert_eq!(page.leave_outcome(Page::Week), LeaveOutcome::BlockAndPrompt);
+    assert_eq!(
+        page.leave_outcome(Page::SelfReg),
+        LeaveOutcome::BlockAndPrompt
+    );
+    assert!(page.selfreg_view.leave.is_none());
+}

@@ -2,7 +2,7 @@
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Window, component::ActiveTheme as _, div,
+    ParentElement as _, Render, Styled as _, Window, div,
 };
 use quartz_protocol as wire;
 
@@ -11,11 +11,7 @@ use super::{
     settings_screen::{SettingsContext, SettingsScreen},
     side_panel::SidePanel,
 };
-use crate::{
-    app::widgets::Widgets,
-    layout::{ChartArrangement, ShellLayout},
-    link::LoadDataErrorCode,
-};
+use crate::{app::widgets::Widgets, link::LoadDataErrorCode};
 
 #[derive(Debug)]
 pub(super) enum SettingsEvent {
@@ -117,54 +113,6 @@ impl AppShell {
         let panel = cx.new(|cx| SettingsLayer::new(page.clone(), true, cx));
         let dialogs = cx.new(|cx| SettingsLayer::new(page.clone(), false, cx));
         (page, SettingsLayers { panel, dialogs })
-    }
-
-    /// Passes frame context without invalidating the page when values have not changed.
-    pub(super) fn sync_settings_context(
-        &mut self,
-        layout: ShellLayout,
-        arrangement: ChartArrangement,
-        cx: &mut Context<Self>,
-    ) {
-        let formatter = self.formatter;
-        let scale = self.text_scale.current();
-        let today = self.current_logical_today(cx);
-        let first_weekday = self.effective_first_weekday(cx);
-        let active = self.page == Page::Settings;
-        let hour_cycle = self
-            .day_snapshot(cx)
-            .and_then(|snapshot| snapshot.locale)
-            .map(|locale| locale.hour_cycle);
-        let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
-        let mode = cx.theme().mode;
-        self.settings_screen.update(cx, |page, cx| {
-            let changed = !std::rc::Rc::ptr_eq(&page.tokens, &tokens)
-                || page.mode != mode
-                || page.active != active
-                || page.formatter != formatter
-                || page.text_scale != scale
-                || page.today != today
-                || page.first_weekday != first_weekday
-                || page.hour_cycle != hour_cycle
-                || page.arrangement != arrangement
-                || page.placement != layout.panel;
-            if page.formatter != formatter {
-                page.settings_selects.mark_dirty();
-            }
-            page.tokens = tokens;
-            page.mode = mode;
-            page.active = active;
-            page.formatter = formatter;
-            page.text_scale = scale;
-            page.today = today;
-            page.first_weekday = first_weekday;
-            page.hour_cycle = hour_cycle;
-            page.arrangement = arrangement;
-            page.placement = layout.panel;
-            if changed {
-                cx.notify();
-            }
-        });
     }
 
     pub(super) fn load_selfreg_data(&mut self, cx: &mut Context<Self>) {

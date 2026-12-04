@@ -8,13 +8,12 @@ use super::{
 use crate::{
     app::widgets::Widgets,
     format::Formatter,
-    layout::{ChartArrangement, ShellLayout},
     link::{DayGeneration, DetailGeneration, DetailRequest, Link},
     model::QueryProgress,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
-    Styled as _, WeakEntity, Window, component::ActiveTheme as _, div,
+    Styled as _, WeakEntity, Window, div,
 };
 use quartz_protocol::state::StateSnapshot;
 
@@ -151,7 +150,7 @@ impl AppShell {
                     this.replace_side_panel(Some(*panel), cx);
                 }
                 TodayEvent::Panel(None) => {
-                    let had_details = this.today_page().read(cx).state.details.is_some();
+                    let had_details = this.today_page().read(cx).has_details();
                     if matches!(
                         this.side_panel,
                         Some(SidePanel::Details | SidePanel::Annotation)
@@ -182,10 +181,8 @@ impl AppShell {
                 TodayEvent::Privacy(condition) => this.open_privacy_rule(condition.clone(), cx),
             }
             let panel = this.side_panel;
-            this.today_page().update(cx, |page, cx| {
-                page.side_panel = panel;
-                cx.notify();
-            });
+            this.today_page()
+                .update(cx, |page, cx| page.sync_panel(panel, cx));
             cx.notify();
         })
         .detach();
@@ -199,40 +196,7 @@ impl AppShell {
             dialogs,
         }
     }
-    pub(super) fn sync_today_context(
-        &mut self,
-        layout: ShellLayout,
-        arrangement: ChartArrangement,
-        cx: &mut Context<Self>,
-    ) {
-        let formatter = self.formatter;
-        let text_scale = self.text_scale.current();
-        let tokens = crate::app::system_theme::SystemTheme::tokens(cx);
-        let mode = cx.theme().mode;
-        let active = self.page == Page::Today;
-        let side_panel = self.side_panel;
-        self.today_page().update(cx, |page, cx| {
-            let changed = page.formatter != formatter
-                || page.text_scale != text_scale
-                || !std::rc::Rc::ptr_eq(&page.tokens, &tokens)
-                || page.mode != mode
-                || page.active != active
-                || page.side_panel != side_panel
-                || page.placement != layout.panel
-                || page.arrangement != arrangement;
-            page.formatter = formatter;
-            page.text_scale = text_scale;
-            page.tokens = tokens;
-            page.mode = mode;
-            page.active = active;
-            page.side_panel = side_panel;
-            page.placement = layout.panel;
-            page.arrangement = arrangement;
-            if changed {
-                cx.notify();
-            }
-        });
-    }
+
     pub(crate) fn query_generations(&self, cx: &App) -> QueryGenerations {
         let page = self.today_page().read(cx);
         QueryGenerations {
@@ -282,7 +246,7 @@ impl AppShell {
             Page::Week => self.open_week_page(cx),
             Page::Settings => self
                 .settings_screen
-                .update(cx, |page, cx| page.open_settings_page(cx)),
+                .update(cx, |page, cx| page.activate(cx)),
             Page::Today | Page::SelfReg => {}
         }
         cx.notify();
@@ -341,7 +305,7 @@ impl AppShell {
             Page::SelfReg => self.open_selfreg_page(cx),
             Page::Settings => self
                 .settings_screen
-                .update(cx, |page, cx| page.open_settings_page(cx)),
+                .update(cx, |page, cx| page.activate(cx)),
         }
         cx.notify();
     }

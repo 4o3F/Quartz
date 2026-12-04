@@ -64,6 +64,41 @@ pub(crate) struct SettingsScreen<Focus = FocusHandle> {
 }
 
 impl SettingsScreen {
+    pub(super) fn sync_context(
+        &mut self,
+        frame: &super::page_lifecycle::PageFrame,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        let active = frame.page == super::Page::Settings;
+
+        let changed = !std::rc::Rc::ptr_eq(&self.tokens, &frame.tokens)
+            || self.mode != frame.mode
+            || self.active != active
+            || self.formatter != frame.formatter
+            || self.text_scale != frame.text_scale
+            || self.today != frame.today
+            || self.first_weekday != frame.first_weekday
+            || self.hour_cycle != frame.hour_cycle
+            || self.arrangement != frame.arrangement
+            || self.placement != frame.placement;
+        if self.formatter != frame.formatter {
+            self.settings_selects.mark_dirty();
+        }
+        self.tokens = frame.tokens.clone();
+        self.mode = frame.mode;
+        self.active = active;
+        self.formatter = frame.formatter;
+        self.text_scale = frame.text_scale;
+        self.today = frame.today;
+        self.first_weekday = frame.first_weekday;
+        self.hour_cycle = frame.hour_cycle;
+        self.arrangement = frame.arrangement;
+        self.placement = frame.placement;
+        if changed {
+            cx.notify();
+        }
+    }
+
     pub(super) fn new(context: SettingsContext, cx: &mut Context<Self>) -> Self {
         Self::with_focus(context, cx.focus_handle(), cx.focus_handle())
     }
@@ -232,8 +267,58 @@ impl<Focus> SettingsScreen<Focus> {
 }
 
 impl SettingsScreen {
-    pub(super) fn can_leave(&self) -> bool {
-        self.selfreg_settings.can_close_dialog()
+    pub(super) fn panel_focus(&self) -> &gpui_kit::FocusHandle {
+        &self.panel_focus
+    }
+
+    pub(super) fn can_leave(
+        &self,
+        _: super::Page,
+        _: &mut Context<Self>,
+    ) -> super::page_lifecycle::LeaveOutcome {
+        if self.selfreg_settings.can_close_dialog() {
+            super::page_lifecycle::LeaveOutcome::Allow
+        } else {
+            super::page_lifecycle::LeaveOutcome::BlockAndPrompt
+        }
+    }
+
+    pub(super) fn deactivate(&mut self, cx: &mut Context<Self>) {
+        self.close_source_dialog(cx);
+    }
+
+    pub(super) fn dismiss_transient(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.settings_index_open {
+            self.dismiss_index(cx);
+            return true;
+        }
+        if self.selfreg_settings.capture.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        if !matches!(
+            self.selfreg_settings.dialog,
+            crate::model::selfreg::settings::SourceDialog::Closed
+        ) {
+            self.close_source_dialog(cx);
+            return true;
+        }
+        if !matches!(
+            self.settings.retention_confirm(),
+            crate::model::RetentionConfirm::None
+        ) || !matches!(
+            self.settings.delete_confirm(),
+            crate::model::DeleteRangeConfirm::None
+        ) {
+            self.cancel_title_retention(cx);
+            self.cancel_delete_range(cx);
+            return true;
+        }
+        if self.settings_calendar.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        false
     }
     pub(super) fn source_panel_open(&self) -> bool {
         matches!(
@@ -258,44 +343,13 @@ impl SettingsScreen {
             cx.notify();
         }
     }
-    pub(super) fn handle_index_key(
+    pub(super) fn handle_priority_key(
         &mut self,
         event: &gpui_kit::KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
         if event.keystroke.key == "escape" && self.settings_index_open {
             self.dismiss_index(cx);
-            return true;
-        }
-        false
-    }
-    pub(super) fn handle_key(
-        &mut self,
-        event: &gpui_kit::KeyDownEvent,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.handle_selfreg_key(event, cx) {
-            return true;
-        }
-        if event.keystroke.key != "escape" {
-            return false;
-        }
-        if !matches!(
-            self.settings.retention_confirm(),
-            crate::model::RetentionConfirm::None
-        ) || !matches!(
-            self.settings.delete_confirm(),
-            crate::model::DeleteRangeConfirm::None
-        ) {
-            self.cancel_title_retention(cx);
-            self.cancel_delete_range(cx);
-            return true;
-        }
-        false
-    }
-    pub(super) fn dismiss_open_calendar(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.settings_calendar.take().is_some() {
-            cx.notify();
             return true;
         }
         false
