@@ -1,4 +1,6 @@
 use super::*;
+use crate::format::categories::CategoryFormat;
+use crate::format::rules::RulesFormat;
 
 impl RuleEditorPanel {
     pub(in crate::app::shell) fn render_preview_state(

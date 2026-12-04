@@ -506,22 +506,9 @@ fn resolve_category(
     }
 }
 
-/// Monotonic generation counter for dropping late `query.range` responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub(crate) struct WeekGeneration(u64);
-
-impl WeekGeneration {
-    /// Returns the next monotonic generation.
-    #[must_use]
-    pub(crate) const fn next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-
-    /// Returns whether `incoming` matches the active generation.
-    #[must_use]
-    pub(crate) const fn accepts(self, incoming: Self) -> bool {
-        self.0 == incoming.0
-    }
+crate::model::generation::define_generation! {
+    /// Monotonic generation counter for dropping late `query.range` responses.
+    pub(crate) struct WeekGeneration;
 }
 
 /// Whether the Week page is currently visible on screen.

@@ -1,4 +1,5 @@
 //! Subject actions from the Today details menu.
+use crate::format::settings::SettingsFormat;
 use crate::{
     app::{
         metrics::Density,

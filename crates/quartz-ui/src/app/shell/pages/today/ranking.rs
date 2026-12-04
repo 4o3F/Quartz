@@ -1,5 +1,6 @@
 //! Rankings with tabs (07 section 3).
 
+use crate::format::today::TodayFormat;
 use std::time::Duration;
 
 use gpui_kit::{

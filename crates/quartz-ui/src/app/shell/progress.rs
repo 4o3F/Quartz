@@ -1,5 +1,6 @@
 //! Shared determinate progress indicator for multi-day queries exceeding 250 ms.
 
+use crate::format::today::TodayFormat;
 use gpui_kit::{
     Div, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _, px, relative,
 };

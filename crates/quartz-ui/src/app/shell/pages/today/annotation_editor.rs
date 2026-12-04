@@ -1,4 +1,5 @@
 //! Today saved-annotations side panel and general create/edit/delete annotation editor (M4-H13).
+use crate::format::categories::CategoryFormat;
 mod fields;
 mod input_view;
 use input_view::{annotation_input_content, render_readonly_endpoint};

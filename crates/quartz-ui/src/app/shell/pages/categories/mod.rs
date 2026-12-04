@@ -1,4 +1,5 @@
 //! Shared category state, requests and editor controls.
+use crate::format::categories::CategoryFormat;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, anchored,

@@ -1,4 +1,6 @@
 use super::*;
+use crate::format::categories::CategoryFormat;
+use crate::format::rules::RulesFormat;
 
 impl RulesScreen {
     pub(in crate::app::shell::pages::rules) fn render_rules_detail_pane(

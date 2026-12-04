@@ -1047,6 +1047,7 @@ pub(crate) fn rule_choices(
     detail: &crate::model::rules::RuleSetDetail,
     formatter: crate::format::Formatter,
 ) -> Vec<(String, String, u32)> {
+    use crate::format::rules::RulesFormat;
     detail
         .entries
         .iter()

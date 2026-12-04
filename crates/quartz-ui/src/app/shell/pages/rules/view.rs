@@ -1,4 +1,5 @@
 //! Rule-set browsing, detail, enablement and confirmed deletion.
+use crate::format::rules::RulesFormat;
 mod detail;
 mod menus;
 

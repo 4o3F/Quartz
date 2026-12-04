@@ -1,5 +1,6 @@
 //! Today page: date bar, status card, timeline, hourly chart, rankings, pending away (07 section 3).
 
+use crate::format::today::TodayFormat;
 use std::time::Duration;
 
 use quartz_i18n::duration::DurationParts;

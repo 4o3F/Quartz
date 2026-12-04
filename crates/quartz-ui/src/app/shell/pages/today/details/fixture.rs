@@ -1,6 +1,9 @@
 //! Details sidebar (07 section 8): subject header, selected interval, 7-day bars, common titles,
 //! explanation tree and actions.
 
+use crate::format::categories::CategoryFormat;
+use crate::format::rules::RulesFormat;
+use crate::format::today::TodayFormat;
 use gpui_kit::{
     ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, assets::IconName,

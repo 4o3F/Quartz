@@ -367,6 +367,8 @@ impl super::Day {
 
 #[cfg(test)]
 mod tests {
+    use crate::format::today::TodayFormat;
+
     use super::*;
     use crate::{
         format::Formatter,

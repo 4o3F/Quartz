@@ -40,22 +40,9 @@ const MINUTE_DIGITS_LEN: usize = 2;
 /// Allowed length range of the hour digits in `H:MM` or `HH:MM`.
 const MAX_HOUR_DIGITS_LEN: usize = 2;
 
-/// Monotonic generation counter for dropping late `query.annotations` responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub(crate) struct AnnotationsGeneration(u64);
-
-impl AnnotationsGeneration {
-    /// Returns the next monotonic generation.
-    #[must_use]
-    pub(crate) const fn next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-
-    /// Returns whether `incoming` matches the active generation.
-    #[must_use]
-    pub(crate) const fn accepts(self, incoming: Self) -> bool {
-        self.0 == incoming.0
-    }
+crate::model::generation::define_generation! {
+    /// Monotonic generation counter for dropping late `query.annotations` responses.
+    pub(crate) struct AnnotationsGeneration;
 }
 
 /// Logical-day time bounds and time zone copied from the loaded live `Day`.

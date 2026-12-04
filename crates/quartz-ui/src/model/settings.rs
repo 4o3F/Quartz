@@ -27,22 +27,9 @@ pub(crate) const MAX_DELETE_RANGE_DAYS: usize = wire::query::RANGE_MAX_DAYS;
 /// Sort rank for [`wire::settings::TitleRetention::Forever`] so finite periods always compare shorter.
 const RETENTION_RANK_FOREVER: u32 = u32::MAX;
 
-/// Monotonic generation counter for dropping late Settings page responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub(crate) struct SettingsGeneration(u64);
-
-impl SettingsGeneration {
-    /// Returns the next monotonic generation.
-    #[must_use]
-    pub(crate) const fn next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-
-    /// Returns whether `incoming` matches the active generation.
-    #[must_use]
-    pub(crate) const fn accepts(self, incoming: Self) -> bool {
-        self.0 == incoming.0
-    }
+crate::model::generation::define_generation! {
+    /// Monotonic generation counter for dropping late Settings page responses.
+    pub(crate) struct SettingsGeneration;
 }
 
 /// Whether a conditional settings row should be rendered.

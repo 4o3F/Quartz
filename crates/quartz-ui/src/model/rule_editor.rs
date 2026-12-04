@@ -41,22 +41,9 @@ const DEFAULT_RULE_SET_NAME: &str = "Custom rules";
 /// Upper bound on numeric suffix attempts when deduplicating a suggested child key.
 const MAX_KEY_DEDUP_ATTEMPTS: u32 = 999;
 
-/// Monotonic generation counter for dropping late export, validation, preview, or save responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub(crate) struct EditorGeneration(u64);
-
-impl EditorGeneration {
-    /// Returns the next monotonic generation.
-    #[must_use]
-    pub(crate) const fn next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-
-    /// Returns whether `incoming` matches the active generation.
-    #[must_use]
-    pub(crate) const fn accepts(self, incoming: Self) -> bool {
-        self.0 == incoming.0
-    }
+crate::model::generation::define_generation! {
+    /// Monotonic generation counter for dropping late export, validation, preview, or save responses.
+    pub(crate) struct EditorGeneration;
 }
 
 /// Client-side validation failure for a newly created user rule-set key.

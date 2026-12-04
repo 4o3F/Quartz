@@ -1,4 +1,5 @@
 use super::*;
+use crate::format::categories::CategoryFormat;
 
 impl TimelineView<'_> {
     pub(in crate::app::shell::pages::today) fn label_column(

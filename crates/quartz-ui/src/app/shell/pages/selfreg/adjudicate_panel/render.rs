@@ -1,4 +1,6 @@
 use super::*;
+use crate::format::categories::CategoryFormat;
+use crate::format::selfreg::SelfregFormat;
 use crate::{
     app::{
         metrics::{Density, Ramp},

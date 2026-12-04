@@ -1,5 +1,6 @@
 //! Category list, menu, palette and editor rendering.
 use super::*;
+use crate::format::categories::CategoryFormat;
 /// Horizontal indentation per category hierarchy level.
 const CATEGORY_INDENT_STEP: f32 = 16.;
 /// Side of the category color swatch in the categories list (mockup `.cat-sw`).

@@ -3,6 +3,7 @@
 //! the bounds the layout gave it, so blocks, ticks and labels are placed in logical pixels on
 //! the physical pixel grid of that frame (see [`crate::timeline_scale`]); nothing lags a resize
 //! and nothing is drawn empty first.
+use crate::format::categories::CategoryFormat;
 mod input;
 mod plot;
 mod tracks;

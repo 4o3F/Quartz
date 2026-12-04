@@ -2,6 +2,7 @@
 //! application/website/document group toggle, debounced search input, sorted list with localized hidden
 //! entity labels, truncation notice, and per-row "Create rule…" handoff to the H4 rule editor.
 
+use crate::format::rules::RulesFormat;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window,

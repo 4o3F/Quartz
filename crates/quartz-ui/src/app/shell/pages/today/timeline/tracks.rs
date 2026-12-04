@@ -1,4 +1,6 @@
 use super::*;
+use crate::format::categories::CategoryFormat;
+use crate::format::today::TodayFormat;
 
 impl TimelineView<'_> {
     pub(in crate::app::shell::pages::today) fn block_hover(

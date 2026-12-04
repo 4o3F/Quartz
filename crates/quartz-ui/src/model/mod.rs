@@ -7,6 +7,7 @@ pub(crate) mod categories;
 mod category;
 mod day;
 mod details;
+mod generation;
 pub(crate) mod live_details;
 mod palette;
 #[cfg(any(test, feature = "preview"))]

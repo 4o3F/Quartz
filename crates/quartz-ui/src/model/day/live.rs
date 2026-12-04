@@ -562,6 +562,9 @@ impl Day {
 
 #[cfg(test)]
 mod tests {
+    use crate::format::categories::CategoryFormat;
+    use crate::format::today::TodayFormat;
+
     use super::*;
     use crate::format::Formatter;
     use crate::model::{CategoryColor, PaletteSlot, RankingKind};

@@ -1,6 +1,7 @@
 //! Rule-set text editor pane: create/edit/override flows, multi-line monospace editor, debounced
 //! validation with localized diagnostics, 7-day impact preview, stale reload, and dirty-leave
 //! confirmation.
+use crate::format::rules::RulesFormat;
 mod fields;
 mod preview;
 

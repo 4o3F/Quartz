@@ -1,4 +1,6 @@
 // Isolated in-process pipe tests. No application windows or production endpoints.
+use crate::format::categories::CategoryFormat;
+use crate::format::today::TodayFormat;
 use super::*;
 use crate::{
     format::{Formatter, Msg},

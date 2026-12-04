@@ -1,4 +1,5 @@
 use super::*;
+use crate::format::settings::SettingsFormat;
 
 impl SettingsScreen {
     pub(in crate::app::shell::pages::settings) fn render_data_card(

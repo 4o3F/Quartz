@@ -1,6 +1,8 @@
 //! Week page: navigation header with total active time, 7-day stacked category columns, and
 //! per-day focus & distraction share lines (07 section 5).
 
+use crate::format::categories::CategoryFormat;
+use crate::format::today::TodayFormat;
 use gpui_kit::prelude::FluentBuilder as _;
 
 use std::time::Duration;

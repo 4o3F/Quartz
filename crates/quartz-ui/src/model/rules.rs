@@ -11,22 +11,9 @@ use quartz_schema as wire;
 
 use crate::link::{LoadDataError, LoadDataErrorCode};
 
-/// Monotonic generation counter for dropping late rule-set responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub(crate) struct RulesGeneration(u64);
-
-impl RulesGeneration {
-    /// Returns the next monotonic generation.
-    #[must_use]
-    pub(crate) const fn next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-
-    /// Returns whether `incoming` matches the active generation.
-    #[must_use]
-    pub(crate) const fn accepts(self, incoming: Self) -> bool {
-        self.0 == incoming.0
-    }
+crate::model::generation::define_generation! {
+    /// Monotonic generation counter for dropping late rule-set responses.
+    pub(crate) struct RulesGeneration;
 }
 
 /// Stored enablement flag of a rule set itself.

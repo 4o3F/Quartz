@@ -26,22 +26,9 @@ pub(crate) const UNCLASSIFIED_QUEUE_DAYS: i64 = 7;
 #[cfg(windows)]
 pub(crate) const UNCLASSIFIED_DEBOUNCE_DELAY: Duration = Duration::from_millis(350);
 
-/// Monotonic generation counter for dropping late `query.unclassified` responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub(crate) struct UnclassifiedGeneration(u64);
-
-impl UnclassifiedGeneration {
-    /// Returns the next monotonic generation.
-    #[must_use]
-    pub(crate) const fn next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-
-    /// Returns whether `incoming` matches the active generation.
-    #[must_use]
-    pub(crate) const fn accepts(self, incoming: Self) -> bool {
-        self.0 == incoming.0
-    }
+crate::model::generation::define_generation! {
+    /// Monotonic generation counter for dropping late `query.unclassified` responses.
+    pub(crate) struct UnclassifiedGeneration;
 }
 
 /// Computes the half-open `[start_date, end_date)` range covering the last 7 logical days up to

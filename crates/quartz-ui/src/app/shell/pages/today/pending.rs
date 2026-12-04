@@ -1,5 +1,6 @@
 //! Pending away intervals and their annotation actions.
 
+use crate::format::today::TodayFormat;
 #[cfg(any(test, feature = "preview"))]
 use crate::model::PendingAwaySpan;
 

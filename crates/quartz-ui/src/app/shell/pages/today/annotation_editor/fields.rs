@@ -1,4 +1,5 @@
 use super::*;
+use crate::format::categories::CategoryFormat;
 
 impl AnnotationPanel {
     pub(super) fn render_annotation_editor_body(

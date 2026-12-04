@@ -1,4 +1,6 @@
 //! Live sidebar selection, cancellation and rendering.
+use crate::format::categories::CategoryFormat;
+use crate::format::today::TodayFormat;
 use crate::{
     app::{
         metrics::{Density, Ramp},

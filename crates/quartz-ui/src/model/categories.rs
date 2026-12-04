@@ -11,22 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 const MAX_CATEGORY_NAME_SCALARS: usize = 256;
 /// Reserved prefix for canonical built-in category identifiers.
 const BUILTIN_IDENTIFIER_PREFIX: &str = "builtin:";
-/// Monotonic generation counter for dropping late category responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub(crate) struct CategoryGeneration(u64);
-
-impl CategoryGeneration {
-    /// Returns the next monotonic generation.
-    #[must_use]
-    pub(crate) const fn next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-
-    /// Returns whether `incoming` matches the active generation.
-    #[must_use]
-    pub(crate) const fn accepts(self, incoming: Self) -> bool {
-        self.0 == incoming.0
-    }
+crate::model::generation::define_generation! {
+    /// Monotonic generation counter for dropping late category responses.
+    pub(crate) struct CategoryGeneration;
 }
 
 /// Whether archived categories are visible in the categories list.

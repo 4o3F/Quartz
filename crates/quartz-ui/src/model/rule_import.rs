@@ -21,22 +21,9 @@ use crate::{
 /// Reserved prefix for built-in rule sets (`docs/rules/rule-format.md` §1).
 const BUILTIN_KEY_PREFIX: &str = "builtin.";
 
-/// Monotonic generation counter for dropping late validation, preview, or import responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub(crate) struct ImportGeneration(u64);
-
-impl ImportGeneration {
-    /// Returns the next monotonic generation.
-    #[must_use]
-    pub(crate) const fn next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-
-    /// Returns whether `incoming` matches the active generation.
-    #[must_use]
-    pub(crate) const fn accepts(self, incoming: Self) -> bool {
-        self.0 == incoming.0
-    }
+crate::model::generation::define_generation! {
+    /// Monotonic generation counter for dropping late validation, preview, or import responses.
+    pub(crate) struct ImportGeneration;
 }
 
 /// Failure when extracting or validating `[set].key` from pasted rule-set text.
