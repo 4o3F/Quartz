@@ -1,4 +1,4 @@
-//! Shared application inputs and independently observed shell navigation.
+//! Shared configuration ownership and derived page inputs, observed independently of navigation.
 
 use std::rc::Rc;
 
@@ -6,7 +6,7 @@ use gpui_kit::{Context, Entity, component::ActiveTheme as _};
 
 use super::{AppShell, Page};
 
-/// Application inputs that do not change when navigating or resizing the window.
+/// Owns shared configuration and derives the page inputs that do not depend on window layout.
 #[derive(Debug, Clone)]
 pub(in crate::app::shell) struct AppEnv {
     pub formatter: crate::format::Formatter,
@@ -20,14 +20,13 @@ pub(in crate::app::shell) struct AppEnv {
     pub link: Option<crate::link::Link>,
 }
 
-/// Navigation and layout inputs, updated independently of application settings.
+/// Owns page selection, panel selection and the current window layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::app::shell) struct ShellNav {
     pub page: Page,
     pub panel: Option<super::side_panel::SidePanel>,
     pub placement: crate::layout::PanelPlacement,
     pub arrangement: crate::layout::ChartArrangement,
-    pub focus_two_columns: bool,
 }
 
 /// Handles to the independently observable inputs used by pages and their surfaces.
@@ -75,16 +74,10 @@ impl ShellNav {
             Page::Settings | Page::Rules => {
                 self.placement != previous.placement || self.arrangement != previous.arrangement
             }
-            Page::Today => {
+            Page::Today | Page::SelfReg => {
                 self.panel != previous.panel
                     || self.placement != previous.placement
                     || self.arrangement != previous.arrangement
-            }
-            Page::SelfReg => {
-                self.panel != previous.panel
-                    || self.placement != previous.placement
-                    || self.arrangement != previous.arrangement
-                    || self.focus_two_columns != previous.focus_two_columns
             }
         }
     }
@@ -176,19 +169,65 @@ impl AppEnv {
 }
 
 impl AppShell {
-    pub(super) fn sync_panel_context(&mut self, cx: &mut Context<Self>) {
-        let panel = self.side_panel;
-        if self.context.nav.read(cx).panel != panel {
-            self.context.nav.update(cx, |nav, cx| {
-                nav.panel = panel;
+    pub(super) fn formatter(&self, cx: &gpui_kit::App) -> crate::format::Formatter {
+        self.context.env.read(cx).formatter
+    }
+    pub(super) fn set_formatter(
+        &mut self,
+        value: crate::format::Formatter,
+        cx: &mut Context<Self>,
+    ) {
+        self.context.env.update(cx, |env, cx| {
+            let next = AppEnv {
+                formatter: value,
+                ..env.clone()
+            };
+            env.replace(next, cx);
+        });
+    }
+    pub(super) fn tokens(&self, cx: &gpui_kit::App) -> Rc<crate::app::tokens::Tokens> {
+        self.context.env.read(cx).tokens.clone()
+    }
+    pub(super) fn selfreg_enabled(&self, cx: &gpui_kit::App) -> Option<bool> {
+        self.context.env.read(cx).enabled
+    }
+    pub(super) fn set_selfreg_enabled(&mut self, value: Option<bool>, cx: &mut Context<Self>) {
+        self.context.env.update(cx, |env, cx| {
+            if env.enabled != value {
+                env.enabled = value;
                 cx.notify();
-            });
-        }
+            }
+        });
+    }
+    pub(super) fn page(&self, cx: &gpui_kit::App) -> Page {
+        self.context.nav.read(cx).page
+    }
+    pub(super) fn set_current_page(&mut self, value: Page, cx: &mut Context<Self>) {
+        self.context.nav.update(cx, |nav, cx| {
+            if nav.page != value {
+                nav.page = value;
+                cx.notify();
+            }
+        });
+    }
+    pub(super) fn side_panel(&self, cx: &gpui_kit::App) -> Option<super::side_panel::SidePanel> {
+        self.context.nav.read(cx).panel
+    }
+    pub(super) fn set_side_panel(
+        &mut self,
+        value: Option<super::side_panel::SidePanel>,
+        cx: &mut Context<Self>,
+    ) {
+        self.context.nav.update(cx, |nav, cx| {
+            if nav.panel != value {
+                nav.panel = value;
+                cx.notify();
+            }
+        });
     }
 
-    pub(super) fn sync_shell_context(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_shell_context(&mut self, cx: &mut Context<Self>) {
         let env = AppEnv {
-            formatter: self.formatter,
             tokens: crate::app::system_theme::SystemTheme::tokens(cx),
             text_scale: self.text_scale.current(),
             mode: cx.theme().mode,
@@ -198,41 +237,32 @@ impl AppShell {
                 .day_snapshot(cx)
                 .and_then(|snapshot| snapshot.locale.as_ref())
                 .map(|locale| locale.hour_cycle),
-            enabled: self.selfreg_enabled,
             link: self.live_link(cx),
+            ..self.context.env.read(cx).clone()
         };
         self.categories.update(cx, |store, cx| {
             store.sync_context(
                 env.formatter,
                 env.link.clone(),
-                self.page == Page::Rules,
+                self.page(cx) == Page::Rules,
                 cx,
             );
         });
         self.context
             .env
             .update(cx, |shared, cx| shared.replace(env, cx));
-        if self.context.nav.read(cx).page != self.page {
-            self.context.nav.update(cx, |nav, cx| {
-                nav.page = self.page;
-                cx.notify();
-            });
-        }
-        self.sync_panel_context(cx);
     }
 
-    pub(super) fn sync_shell_layout(
+    pub(super) fn refresh_shell_layout(
         &mut self,
         placement: crate::layout::PanelPlacement,
         arrangement: crate::layout::ChartArrangement,
-        focus_two_columns: bool,
         cx: &mut Context<Self>,
     ) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         let next = ShellNav {
             placement,
             arrangement,
-            focus_two_columns,
             ..*self.context.nav.read(cx)
         };
         if *self.context.nav.read(cx) != next {
@@ -322,7 +352,6 @@ mod tests {
             panel: None,
             placement: crate::layout::PanelPlacement::Closed,
             arrangement: crate::layout::ChartArrangement::Stacked,
-            focus_two_columns: false,
         }
     }
 
@@ -345,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn week_ignores_panel_and_layout_changes_and_selfreg_reads_its_grid_layout() {
+    fn week_ignores_panel_and_layout_changes_and_selfreg_refreshes_for_arrangement() {
         let previous = ShellNav {
             page: Page::Week,
             ..nav()
@@ -354,7 +383,6 @@ mod tests {
             panel: Some(super::super::side_panel::SidePanel::Details),
             placement: crate::layout::PanelPlacement::Overlay,
             arrangement: crate::layout::ChartArrangement::SideBySide,
-            focus_two_columns: true,
             ..previous
         };
         assert!(!next.refreshes(previous, Page::Week));

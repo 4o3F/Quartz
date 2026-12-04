@@ -1,11 +1,5 @@
-use quartz_core::core::app::{
-    SelfregAction, SelfregAdmissionError, SelfregPort,
-    selfreg::{Snapshot, hotkeys::HotkeyRequest},
-};
-use quartz_domain::selfreg::{
-    ctdp::DefinitionStatus,
-    signal::{ObjectId, RequestId},
-};
+use quartz_core::core::app::{coordinator::Event, selfreg::Snapshot};
+use quartz_domain::selfreg::{ctdp::DefinitionStatus, signal::ObjectId};
 use quartz_schema::{
     selfreg::ProtocolObjectId,
     settings::{
@@ -87,19 +81,6 @@ impl Message {
         })
     }
 }
-pub(super) trait Sink {
-    fn request(&self, request: HotkeyRequest) -> Result<(), SelfregAdmissionError>;
-    fn missing_chain(&self) -> Result<(), SelfregAdmissionError>;
-}
-impl Sink for SelfregPort {
-    fn request(&self, request: HotkeyRequest) -> Result<(), SelfregAdmissionError> {
-        self.submit(SelfregAction::Hotkey(Box::new(request)))
-            .map(|_| ())
-    }
-    fn missing_chain(&self) -> Result<(), SelfregAdmissionError> {
-        self.submit(SelfregAction::HotkeyHint).map(|_| ())
-    }
-}
 pub(super) struct Hotkeys<P: RegistrationPort> {
     port: P,
     attempts: BTreeMap<HotkeyAction, HotkeyRegistration>,
@@ -167,25 +148,16 @@ impl<P: RegistrationPort> Hotkeys<P> {
         }
         self.attempts.values().copied().collect()
     }
-    pub(super) fn dispatch(
-        &self,
-        message: Message,
-        uuid: RequestId,
-        sink: &impl Sink,
-    ) -> Result<(), SelfregAdmissionError> {
+    pub(super) fn resolve(&self, message: Message) -> Option<Event> {
         if !self.attempts.get(&message.action).is_some_and(|r| {
             r.binding == message.binding && r.result == HotkeyRegistrationResult::Registered
         }) {
-            return Ok(());
+            return None;
         }
-        match &self.chain {
-            Some(chain) => sink.request(HotkeyRequest {
-                action: message.action,
-                chain: chain.clone(),
-                uuid,
-            }),
-            None => sink.missing_chain(),
-        }
+        Some(Event::Hotkey {
+            action: message.action,
+            chain: self.chain.clone(),
+        })
     }
     pub(super) fn clear(&mut self) {
         for registration in self.attempts.values() {

@@ -4,7 +4,6 @@ use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Window, div,
 };
-use quartz_schema::topic::LocalDate;
 
 use crate::app::{
     shell::{AppShell, Page, pages::rules::RulesScreen, side_panel::SidePanel},
@@ -86,9 +85,8 @@ impl AppShell {
                         this.open_side_panel(SidePanel::CategoryEditor, cx);
                     }
                     crate::app::shell::pages::categories::CategoryEvent::Panel(false) => {
-                        if this.side_panel == Some(SidePanel::CategoryEditor) {
-                            this.side_panel = None;
-                            this.sync_panel_context(cx);
+                        if this.side_panel(cx) == Some(SidePanel::CategoryEditor) {
+                            this.set_side_panel(None, cx);
                         }
                     }
                 }
@@ -98,20 +96,7 @@ impl AppShell {
         .detach();
         let page = cx.new(|cx| RulesScreen::new(context, app_icons, categories, cx));
         cx.subscribe(&page, |this, _, event: &RulesEvent, cx| {
-            match event {
-                RulesEvent::CategoryPanel(true) => {
-                    this.open_side_panel(SidePanel::CategoryEditor, cx);
-                }
-                RulesEvent::CategoryPanel(false) => {
-                    if this.side_panel == Some(SidePanel::CategoryEditor) {
-                        this.side_panel = None;
-                        this.sync_panel_context(cx);
-                    }
-                }
-                RulesEvent::Mutated => this.on_week_rules_mutated(cx),
-                RulesEvent::LeavePage(page) => this.set_page(*page, cx),
-            }
-            cx.notify();
+            this.handle_rules_event(event, cx)
         })
         .detach();
         let panel = cx.new(|cx| RulesLayer::new(page.clone(), true, cx));
@@ -124,7 +109,7 @@ impl AppShell {
     }
 
     pub(in crate::app::shell) fn open_rules_page(&mut self, cx: &mut Context<Self>) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.rules_page().update(cx, |page, cx| {
             page.activate(cx);
             cx.notify();
@@ -132,13 +117,13 @@ impl AppShell {
     }
 
     pub(in crate::app::shell) fn ensure_rules_categories(&mut self, cx: &mut Context<Self>) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.categories
             .update(cx, |store, cx| store.ensure_loaded(cx));
     }
 
     pub(in crate::app::shell) fn reload_rules_categories(&mut self, cx: &mut Context<Self>) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.categories.update(cx, |store, cx| store.reload(cx));
     }
 
@@ -147,7 +132,7 @@ impl AppShell {
         condition: crate::model::rule_editor::PrefilledCondition,
         cx: &mut Context<Self>,
     ) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.rules_page()
             .update(cx, |page, cx| page.open_privacy_rule(condition, cx));
     }
@@ -157,28 +142,10 @@ impl AppShell {
         prefill: crate::model::ClassificationRulePrefill,
         cx: &mut Context<Self>,
     ) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.rules_page().update(cx, |page, cx| {
             page.open_prefilled_classification_rule_set(prefill, cx)
         });
-    }
-
-    pub(crate) fn day_changed(&mut self, date: LocalDate, cx: &mut Context<Self>) {
-        self.today_page()
-            .update(cx, |page, cx| page.on_annotations_day_changed(date, cx));
-        self.on_week_day_changed(date, cx);
-        self.rules_page()
-            .update(cx, |page, cx| page.on_day_changed(date, cx));
-        if matches!(self.page, Page::Today | Page::Week) {
-            cx.notify();
-        }
-    }
-
-    pub(in crate::app::shell) fn on_rules_mutated(&mut self, cx: &mut Context<Self>) {
-        self.sync_shell_context(cx);
-        self.rules_page()
-            .update(cx, |page, cx| page.refresh_unclassified_after_rules(cx));
-        self.on_week_rules_mutated(cx);
     }
 
     pub(in crate::app::shell) fn close_rules_category_panel(

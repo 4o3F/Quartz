@@ -28,6 +28,9 @@ pub(crate) struct WeekScreen {
 }
 
 impl WeekScreen {
+    pub(in crate::app::shell) fn panel_focus(&self, _: &gpui_kit::App) -> FocusHandle {
+        self.focus.clone()
+    }
     pub(in crate::app::shell) fn can_leave(
         &self,
         _: crate::app::shell::Page,

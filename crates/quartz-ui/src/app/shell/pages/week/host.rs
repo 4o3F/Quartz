@@ -32,7 +32,7 @@ impl AppShell {
     }
 
     pub(in crate::app::shell) fn open_week_page(&mut self, cx: &mut Context<Self>) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.week_screen.update(cx, |page, cx| page.activate(cx));
     }
 
@@ -41,13 +41,13 @@ impl AppShell {
         date: LocalDate,
         cx: &mut Context<Self>,
     ) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.week_screen
             .update(cx, |page, cx| page.on_day_changed(date, cx));
     }
 
     pub(in crate::app::shell) fn on_week_rules_mutated(&mut self, cx: &mut Context<Self>) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.week_screen
             .update(cx, |page, cx| page.on_rules_mutated(cx));
     }
@@ -57,7 +57,7 @@ impl AppShell {
         previous_today: LocalDate,
         cx: &mut Context<Self>,
     ) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.week_screen
             .update(cx, |page, cx| page.on_snapshot_changed(previous_today, cx));
     }

@@ -196,7 +196,6 @@ pub(crate) struct CoreProcess {
     coordinator: Coordinator,
     hotkey_port: Option<quartz_core::core::app::SelfregPort>,
     toasts: toast::WindowsToasts,
-    embedding: bool,
     untriggered_changes: u64,
     summary: Option<quartz_core::core::app::ports::summary::SummaryPort>,
     versions: Option<quartz_core::persistence::version_dispatch::VersionPort>,
@@ -210,7 +209,6 @@ impl CoreProcess {
             coordinator: Coordinator::default(),
             hotkey_port: None,
             toasts: Default::default(),
-            embedding: false,
             untriggered_changes: 0,
             summary: None,
             versions: None,
@@ -228,18 +226,8 @@ impl CoreProcess {
         }
     }
     pub(crate) fn run_embedding(mut self) -> ExitCode {
-        self.embedding = true;
+        self.coordinator.begin_embedding();
         self.run(Autostart::Enabled)
-    }
-    fn resident_policy(
-        &self,
-        desired: quartz_schema::settings::ResidentEnabled,
-    ) -> quartz_schema::settings::ResidentEnabled {
-        if self.embedding {
-            quartz_schema::settings::ResidentEnabled::Disabled
-        } else {
-            desired
-        }
     }
     fn report_startup_failure<E: std::error::Error>(
         &self,
@@ -252,7 +240,7 @@ impl CoreProcess {
         if self.log.is_none() {
             bootstrap(error);
         }
-        if self.embedding {
+        if self.coordinator.is_embedding() {
             return ExitCode::FAILURE;
         }
         if let Err(error) = launch(&report) {
@@ -276,7 +264,7 @@ impl CoreProcess {
             .context(AcquireInstanceSnafu)?
         {
             AcquireInstance::SameSession => {
-                if self.embedding {
+                if self.coordinator.is_embedding() {
                     if let Err(error) = toast::activation::forward_embedding() {
                         tracing::warn!(%error, "could not forward toast activation to existing core");
                     }
@@ -312,7 +300,7 @@ impl CoreProcess {
             tracing::error!(%error, "could not apply initial tray language");
         }
         self.hotkey_port = Some(runtime.selfreg());
-        if self.embedding
+        if self.coordinator.is_embedding()
             && let Err(error) = self.toasts.enable_activation(runtime.selfreg())
         {
             tracing::warn!(%error, "could not register cold-start toast activation");
@@ -326,7 +314,9 @@ impl CoreProcess {
         let mut sources = Sources::start(tray.raw_window(), ingress).context(ObserveSystemSnafu)?;
         self.hooks = sources.hook_health();
         self.refresh_tray(&mut tray, &runtime.status, TrayRefresh::Startup);
-        let resident = self.resident_policy(runtime.status.ui_settings().resident.enabled);
+        let resident = self
+            .coordinator
+            .resident_policy(runtime.status.ui_settings().resident.enabled);
         self.ui
             .configure_resident(resident, std::time::Instant::now());
         tracing::info!(?autostart, "core message loop started");
@@ -515,7 +505,7 @@ impl CoreProcess {
                 self.refresh_tray(tray, status, TrayRefresh::Capture);
             }
             UiCommand::SettingsChanged(effective) => {
-                let resident = self.resident_policy(effective.resident.enabled);
+                let resident = self.coordinator.resident_policy(effective.resident.enabled);
                 if let Some(control) = self
                     .ui
                     .configure_resident(resident, std::time::Instant::now())
@@ -670,9 +660,7 @@ impl CoreProcess {
                 use tray::selfreg_menu::Command;
                 match command {
                     Command::Review(activation) => {
-                        if let Err(error) = runtime.selfreg().toast(activation) {
-                            tracing::warn!(kind = ?error.kind, "tray review request was not admitted");
-                        }
+                        self.coordinate(Event::Review(activation), tray, status, runtime)
                     }
                     Command::SwitchChain(object) => {
                         self.coordinate(Event::SwitchChain(object), tray, status, runtime)
@@ -682,16 +670,11 @@ impl CoreProcess {
                     }
                 }
             }
-            TrayCommand::Hotkey(message) => match quartz_schema::Uuid::new_v4().map(Into::into) {
-                Ok(uuid) => {
-                    if let Err(error) = tray.dispatch_hotkey(message, uuid, &runtime.selfreg()) {
-                        tracing::warn!(%error, "hotkey request was not admitted");
-                    }
+            TrayCommand::Hotkey(message) => {
+                if let Some(event) = tray.hotkey_event(message) {
+                    self.coordinate(event, tray, status, runtime);
                 }
-                Err(error) => {
-                    tracing::warn!(%error, "could not create hotkey request identity")
-                }
-            },
+            }
             TrayCommand::CalendarChanged => {
                 self.refresh_logical_day(status, RefreshLogicalDay::ResetZone)
             }
@@ -705,41 +688,20 @@ impl CoreProcess {
             }
             TrayCommand::OpenUi => self.open_ui(tray, status, runtime),
             TrayCommand::Hover => self.ui.hover(status.ui_settings().prewarm),
-            TrayCommand::Annotate(choice) => self.submit_annotation(choice, runtime),
+            TrayCommand::Annotate(choice) => self.coordinate(
+                Event::Annotate {
+                    choice,
+                    now_ms: jiff::Timestamp::now().as_millisecond(),
+                },
+                tray,
+                status,
+                runtime,
+            ),
             TrayCommand::Timed(command) => {
-                if let Err(error) = runtime.timed.call(command) {
-                    tracing::warn!(kind = ?error.kind, "could not admit tray timed policy command");
-                }
+                self.coordinate(Event::Timed(command), tray, status, runtime)
             }
         }
         Ok(None)
-    }
-    fn submit_annotation(
-        &mut self,
-        choice: quartz_core::core::app::annotation::AnnotationChoice,
-        runtime: &CoreRuntime,
-    ) {
-        let now_ms = jiff::Timestamp::now().as_millisecond();
-        if self.coordinator.idle(now_ms).is_none() {
-            return;
-        }
-        let uuid = match quartz_schema::Uuid::new_v4() {
-            Ok(uuid) => quartz_schema::annotations::AnnotationId(uuid),
-            Err(error) => {
-                tracing::warn!(%error, "could not create annotation identity");
-                return;
-            }
-        };
-        // Annotation submission has no UI effects.
-        for effect in self.coordinator.handle(Event::Annotate {
-            choice,
-            uuid,
-            now_ms,
-        }) {
-            if let MainEffect::SubmitWrite { kind, request } = effect {
-                self.submit_write(kind, request, runtime);
-            }
-        }
     }
     fn submit_write(
         &mut self,
@@ -784,22 +746,19 @@ impl CoreProcess {
                 MainEffect::SubmitWrite { kind, request } => {
                     self.submit_write(kind, request, runtime)
                 }
-                MainEffect::SubmitTray(target) => {
-                    match quartz_schema::Uuid::new_v4() {
-                        Ok(uuid) => {
-                            let request = quartz_core::core::app::selfreg::tray::TrayRequest {
-                                target,
-                                uuid: uuid.into(),
-                            };
-                            if let Err(error) = runtime.selfreg().submit(
-                                quartz_core::core::app::SelfregAction::Tray(Box::new(request)),
-                            ) {
-                                tracing::warn!(%error, "tray selfreg request was not admitted");
-                            }
-                        }
-                        Err(error) => {
-                            tracing::warn!(%error, "could not create tray request identity")
-                        }
+                MainEffect::SubmitSelfreg(request) => {
+                    if let Err(error) = runtime.selfreg().submit(request) {
+                        tracing::warn!(%error, "tray selfreg request was not admitted");
+                    }
+                }
+                MainEffect::SubmitReview(activation) => {
+                    if let Err(error) = runtime.selfreg().toast(activation) {
+                        tracing::warn!(kind = ?error.kind, "tray review request was not admitted");
+                    }
+                }
+                MainEffect::SubmitTimed(command) => {
+                    if let Err(error) = runtime.timed.call(command) {
+                        tracing::warn!(kind = ?error.kind, "could not admit tray timed policy command");
                     }
                 }
                 MainEffect::PublishCapture { foreground, timed } => {
@@ -885,14 +844,13 @@ impl CoreProcess {
         }
     }
     fn open_ui(&mut self, tray: &mut Tray, status: &StatusPublisher, runtime: &CoreRuntime) {
-        if self.embedding {
-            self.embedding = false;
-            if let Some(control) = self.ui.configure_resident(
+        if self.coordinator.end_embedding()
+            && let Some(control) = self.ui.configure_resident(
                 status.ui_settings().resident.enabled,
                 std::time::Instant::now(),
-            ) {
-                self.send_ui(control, runtime);
-            }
+            )
+        {
+            self.send_ui(control, runtime);
         }
         if let Some(control) = self.ui.open() {
             self.send_ui(control, runtime);
@@ -997,7 +955,7 @@ mod tests {
     #[test]
     fn toast_embedding_startup_failure_reports_without_launching_error_ui() {
         let mut process = CoreProcess::new();
-        process.embedding = true;
+        process.coordinator.begin_embedding();
         let mut diagnostics = 0;
         let exit = process.report_startup_failure(
             &RunCoreError::OtherSession {
@@ -1014,15 +972,19 @@ mod tests {
     #[test]
     fn toast_embedding_has_no_resident_launch_deadline_until_explicit_open() {
         let mut process = CoreProcess::new();
-        process.embedding = true;
+        process.coordinator.begin_embedding();
         let now = std::time::Instant::now();
-        let resident = process.resident_policy(quartz_schema::settings::ResidentEnabled::Enabled);
+        let resident = process
+            .coordinator
+            .resident_policy(quartz_schema::settings::ResidentEnabled::Enabled);
         process.ui.configure_resident(resident, now);
         assert!(process.ui.maintain(now).is_none());
         assert!(!process.ui.opening());
-        process.embedding = false;
+        process.coordinator.end_embedding();
         assert_eq!(
-            process.resident_policy(quartz_schema::settings::ResidentEnabled::Enabled),
+            process
+                .coordinator
+                .resident_policy(quartz_schema::settings::ResidentEnabled::Enabled),
             quartz_schema::settings::ResidentEnabled::Enabled
         );
     }
@@ -1133,11 +1095,6 @@ mod tests {
         for succeeded in [false, true] {
             process.coordinator.handle(Event::Annotate {
                 choice: quartz_core::core::app::annotation::AnnotationChoice::Rest,
-                uuid: quartz_schema::annotations::AnnotationId(
-                    "abcdef00-0000-4000-8000-000000000001"
-                        .parse()
-                        .expect("uuid"),
-                ),
                 now_ms: MIN_ANNOTATION_IDLE_MS,
             });
             process.write_completed(WriteKind::Annotation, succeeded);

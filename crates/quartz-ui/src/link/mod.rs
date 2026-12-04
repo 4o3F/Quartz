@@ -201,14 +201,12 @@ enum Command {
     SelectDetails {
         request: Option<DetailRequest>,
         generation: DetailGeneration,
-        link: Link,
         reply: oneshot::Sender<Result<(), RequestCoreError>>,
     },
     LoadDay {
         request: DayRequest,
         generation: DayGeneration,
         mode: DayLoad,
-        link: Link,
     },
     Request {
         op: Op,
@@ -357,7 +355,6 @@ impl Link {
             .send(Command::SelectDetails {
                 request,
                 generation,
-                link: self.clone(),
                 reply,
             })
             .await
@@ -375,7 +372,6 @@ impl Link {
                 request,
                 generation,
                 mode,
-                link: self.clone(),
             })
             .await
             .map_err(|_| RequestCoreError::Closed)

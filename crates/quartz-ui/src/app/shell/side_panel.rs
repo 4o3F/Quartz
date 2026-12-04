@@ -17,7 +17,7 @@ pub(super) enum SidePanel {
 }
 
 impl SidePanel {
-    fn page(self) -> Page {
+    pub(super) fn page(self) -> Page {
         match self {
             Self::Details | Self::Annotation => Page::Today,
             Self::CategoryEditor => Page::Rules,
@@ -37,22 +37,18 @@ impl AppShell {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let previous = std::mem::replace(&mut self.placement, placement);
+        let previous = self.context.nav.read(cx).placement;
+        if previous != placement {
+            self.context.nav.update(cx, |nav, cx| {
+                nav.placement = placement;
+                cx.notify();
+            });
+        }
         if placement == PanelPlacement::Overlay && previous != PanelPlacement::Overlay {
             self.today_page()
                 .update(cx, |page, cx| page.clear_pointer_hover(cx));
-            let focus = if self.side_panel == Some(SidePanel::SignalSourceCreate) {
-                self.settings_screen.read(cx).panel_focus().clone()
-            } else if self.side_panel == Some(SidePanel::CategoryEditor) {
-                self.rules_page().read(cx).panel_focus(cx)
-            } else if matches!(
-                self.side_panel,
-                Some(SidePanel::SelfregForm | SidePanel::Adjudication | SidePanel::PolicySettle)
-            ) {
-                self.selfreg_page().read(cx).panel_focus().clone()
-            } else {
-                self.today_page().read(cx).panel_focus().clone()
-            };
+            let page = self.side_panel(cx).map_or(Page::Today, SidePanel::page);
+            let focus = self.page_panel_focus(page, cx);
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         } else if placement == PanelPlacement::Closed && previous != PanelPlacement::Closed {
             let focus = self.root_focus.clone();
@@ -93,17 +89,17 @@ impl AppShell {
         next: Option<SidePanel>,
         cx: &mut Context<Self>,
     ) -> bool {
-        (self.side_panel != Some(SidePanel::CategoryEditor)
-            || self.side_panel == next
+        (self.side_panel(cx) != Some(SidePanel::CategoryEditor)
+            || self.side_panel(cx) == next
             || self.close_rules_category_panel(cx))
-            && (self.side_panel != Some(SidePanel::SignalSourceCreate)
-                || self.side_panel == next
+            && (self.side_panel(cx) != Some(SidePanel::SignalSourceCreate)
+                || self.side_panel(cx) == next
                 || self.close_settings_source(cx))
             && self.close_selfreg_panel_for(next, cx)
     }
 
     pub(super) fn handle_side_panel_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let handled = match self.side_panel {
+        let handled = match self.side_panel(cx) {
             Some(panel @ SidePanel::CategoryEditor) => self
                 .rules_page()
                 .update(cx, |page, cx| page.dismiss_panel_transient(panel, cx)),
@@ -128,11 +124,7 @@ impl AppShell {
         if event.keystroke.key != "escape" {
             return false;
         }
-        let panel = self.side_panel;
-        match self
-            .selfreg_page()
-            .update(cx, |page, cx| page.global_escape(panel, cx))
-        {
+        match self.global_escape(cx) {
             super::page_lifecycle::EscapeOutcome::Handled => return true,
             super::page_lifecycle::EscapeOutcome::ClosePanel => {
                 self.handle_side_panel_escape(window, cx);
@@ -147,11 +139,10 @@ impl AppShell {
 impl AppShell {
     /// Page navigation retains clean SelfReg forms so returning restores the editor.
     pub(super) fn leave_side_panel_page(&mut self, page: Page, cx: &mut Context<Self>) -> bool {
-        let Some(panel) = self.side_panel.filter(|panel| panel.page() != page) else {
+        let Some(panel) = self.side_panel(cx).filter(|panel| panel.page() != page) else {
             return false;
         };
-        self.side_panel = None;
-        self.sync_panel_context(cx);
+        self.set_side_panel(None, cx);
         if matches!(panel, SidePanel::Details | SidePanel::Annotation) {
             return self
                 .today_page()
@@ -165,15 +156,14 @@ impl AppShell {
         next: Option<SidePanel>,
         cx: &mut Context<Self>,
     ) -> bool {
-        let current = self.side_panel;
+        let current = self.side_panel(cx);
         if !self
             .today_page()
             .update(cx, |page, cx| page.replace_panel(current, next, cx))
         {
             return false;
         }
-        self.side_panel = next;
-        self.sync_panel_context(cx);
+        self.set_side_panel(next, cx);
         true
     }
 }

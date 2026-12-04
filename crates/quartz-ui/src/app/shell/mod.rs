@@ -3,6 +3,7 @@
 mod app_icons;
 mod calendar;
 mod charts;
+mod coordination;
 mod live;
 mod nav;
 mod page_lifecycle;
@@ -66,6 +67,15 @@ pub(crate) enum Page {
 }
 
 impl Page {
+    /// Order for page-owned global transients, before ordinary page input.
+    const LIFECYCLE_ORDER: [Self; 5] = [
+        Self::SelfReg,
+        Self::Today,
+        Self::Week,
+        Self::Rules,
+        Self::Settings,
+    ];
+
     /// Pages listed at the top of the navigation; settings sits at the bottom.
     const NAV_ITEMS: [Self; 4] = [Self::Today, Self::Week, Self::SelfReg, Self::Rules];
 
@@ -192,16 +202,10 @@ pub(crate) struct AppShell {
     preview: preview::ShellPreview,
     context: shell_context::PageContext,
     today_layers: crate::app::shell::pages::today::host::TodayLayers,
-    formatter: Formatter,
-    tokens: Rc<Tokens>,
-    page: Page,
     nav: NavLayout,
     text_scale: LiveTextScale,
     settings_screen: Entity<SettingsScreen>,
     settings_layers: crate::app::shell::pages::settings::host::SettingsLayers,
-    selfreg_enabled: Option<bool>,
-    side_panel: Option<side_panel::SidePanel>,
-    placement: PanelPlacement,
     root_focus: FocusHandle,
     rules_layers: crate::app::shell::pages::rules::host::RulesLayers,
     categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
@@ -242,7 +246,6 @@ impl AppShell {
             panel: side_panel,
             placement: PanelPlacement::Closed,
             arrangement: crate::layout::ChartArrangement::Stacked,
-            focus_two_columns: false,
         });
         let context = shell_context::PageContext { env, nav };
         let app_icons = cx.new(app_icons::AppIcons::new);
@@ -265,16 +268,10 @@ impl AppShell {
             preview: Default::default(),
             context,
             today_layers,
-            formatter: init.formatter,
-            tokens: init.tokens,
-            page: init.page,
             nav: NavLayout::Expanded,
             text_scale: init.text_scale,
             settings_screen,
             settings_layers,
-            selfreg_enabled: None,
-            side_panel,
-            placement: PanelPlacement::Closed,
             root_focus: cx.focus_handle(),
             rules_layers,
             categories,
@@ -284,8 +281,8 @@ impl AppShell {
     }
 
     /// The layout of a window `window` wide with the current navigation choice and panel.
-    fn layout_in(&self, window: &Window) -> ShellLayout {
-        let has_panel = self.side_panel.is_some();
+    fn layout_in(&self, window: &Window, cx: &gpui_kit::App) -> ShellLayout {
+        let has_panel = self.side_panel(cx).is_some();
         let panel = if has_panel {
             PanelState::Open
         } else {
@@ -295,7 +292,7 @@ impl AppShell {
             f32::from(window.viewport_size().width),
             self.nav,
             panel,
-            &self.tokens.metrics().shell_sizes(),
+            &self.tokens(cx).metrics().shell_sizes(),
         )
     }
 
@@ -313,11 +310,11 @@ impl AppShell {
 
     /// Applies an accepted page change after the current page clears its transients.
     fn change_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        if self.page == page {
+        if self.page(cx) == page {
             return;
         }
         self.deactivate_page(cx);
-        self.page = page;
+        self.set_current_page(page, cx);
     }
 
     fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
@@ -330,20 +327,18 @@ impl AppShell {
         decision: page_lifecycle::LeaveDecision,
         cx: &mut Context<Self>,
     ) {
-        if page == Page::SelfReg && !self.selfreg_visible() {
+        if page == Page::SelfReg && !self.selfreg_visible(cx) {
             return;
         }
         if self.can_leave_page(page, decision, cx) == page_lifecycle::LeaveOutcome::BlockAndPrompt {
             return;
         }
-        if self.page != page {
+        if self.page(cx) != page {
             if self.leave_side_panel_page_with_selfreg(page, cx) {
                 self.send_detail_intent(None, cx);
             }
             self.change_page(page, cx);
-            self.settings_screen
-                .update(cx, |page, cx| page.reset_navigation(cx));
-
+            self.navigation_changed(cx);
             self.activate_page(cx);
             cx.notify();
         }
@@ -371,7 +366,7 @@ impl Render for AppShell {
         if let Some(gallery) = self.render_gallery(&ui, font_family.clone(), window) {
             return gallery;
         }
-        let layout = self.layout_in(window);
+        let layout = self.layout_in(window, cx);
         self.enter_placement(layout.panel, window, cx);
         let width = f32::from(window.viewport_size().width);
         let arrangement =
@@ -379,10 +374,12 @@ impl Render for AppShell {
         let focus_two_columns =
             layout.effective_width(width, ui.text_scale.for_gpui(), &ui.metrics.shell_sizes())
                 >= 640.;
-        self.sync_shell_layout(layout.panel, arrangement, focus_two_columns, cx);
+        self.refresh_shell_layout(layout.panel, arrangement, cx);
+        self.selfreg_page()
+            .update(cx, |page, cx| page.set_focus_columns(focus_two_columns, cx));
         let page = self.page_element(cx);
         use side_panel::SidePanel;
-        let panel = self.side_panel.map(|panel| match panel {
+        let panel = self.side_panel(cx).map(|panel| match panel {
             SidePanel::CategoryEditor => self.rules_layers.panel.clone().into_any_element(),
             SidePanel::SelfregForm | SidePanel::PolicySettle | SidePanel::Adjudication => {
                 self.selfreg_layers.panel.clone().into_any_element()
@@ -404,8 +401,7 @@ impl Render for AppShell {
             .size_full()
             .track_focus(&self.root_focus)
             .on_any_mouse_down(cx.listener(|this, _, _, cx| {
-                this.settings_screen
-                    .update(cx, |page, cx| page.dismiss_index(cx));
+                this.handle_pointer_down(cx);
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.handle_root_key(event, window, cx) {
@@ -416,7 +412,7 @@ impl Render for AppShell {
             .text_color(ui.palette.text_primary)
             .font_family(font_family)
             .ramp(&ui, Ramp::Body)
-            .child(ui.title_bar(self.formatter.text(Msg::AppName), window))
+            .child(ui.title_bar(self.formatter(cx).text(Msg::AppName), window))
             .child(
                 div()
                     .flex()

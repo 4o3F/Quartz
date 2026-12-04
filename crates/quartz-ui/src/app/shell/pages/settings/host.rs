@@ -7,7 +7,7 @@ use gpui_kit::{
 use quartz_schema as wire;
 
 use crate::app::{
-    shell::{AppShell, Page, pages::settings::SettingsScreen, side_panel::SidePanel},
+    shell::{AppShell, pages::settings::SettingsScreen, side_panel::SidePanel},
     widgets::Widgets,
 };
 
@@ -77,27 +77,7 @@ impl AppShell {
     ) -> (Entity<SettingsScreen>, SettingsLayers) {
         let page = cx.new(|cx| SettingsScreen::new(context, cx));
         cx.subscribe(&page, |this, _, event: &SettingsEvent, cx| {
-            match event {
-                SettingsEvent::Enabled(enabled) => {
-                    this.selfreg_enabled = Some(*enabled);
-                    this.on_selfreg_snapshot(cx);
-                }
-                SettingsEvent::Chains(chains) => this.selfreg_page().update(cx, |page, cx| {
-                    page.apply_chains(chains.clone());
-                    cx.notify();
-                }),
-                SettingsEvent::SourcePanel(true) => {
-                    this.open_side_panel(SidePanel::SignalSourceCreate, cx);
-                }
-                SettingsEvent::SourcePanel(false) => {
-                    if this.side_panel != Some(SidePanel::SignalSourceCreate) {
-                        return;
-                    }
-                    this.side_panel = None;
-                    this.sync_panel_context(cx);
-                }
-            }
-            cx.notify();
+            this.handle_settings_event(event, cx)
         })
         .detach();
         let panel = cx.new(|cx| SettingsLayer::new(page.clone(), true, cx));
@@ -117,52 +97,9 @@ impl AppShell {
             }
             closed
         });
-        if closed && self.side_panel == Some(SidePanel::SignalSourceCreate) {
-            self.side_panel = None;
-            self.sync_panel_context(cx);
+        if closed && self.side_panel(cx) == Some(SidePanel::SignalSourceCreate) {
+            self.set_side_panel(None, cx);
         }
         closed
-    }
-}
-
-impl AppShell {
-    pub(crate) fn selfreg_changed(
-        &mut self,
-        snapshot: wire::selfreg::SelfregSnapshot,
-        cx: &mut Context<Self>,
-    ) {
-        if self.selfreg_page().read(cx).ignores_snapshot(&snapshot) {
-            return;
-        }
-        if self.selfreg_enabled.is_some() {
-            self.selfreg_enabled = Some(snapshot.enabled);
-        }
-        self.settings_screen.update(cx, |page, cx| {
-            page.observe_selfreg_snapshot(&snapshot);
-            cx.notify();
-        });
-        if !snapshot.enabled && self.side_panel == Some(SidePanel::SignalSourceCreate) {
-            self.side_panel = None;
-            self.sync_panel_context(cx);
-        }
-        self.selfreg_page().update(cx, |page, cx| {
-            page.apply_snapshot(snapshot);
-            cx.notify();
-        });
-        self.on_selfreg_snapshot(cx);
-        cx.notify();
-    }
-    pub(crate) fn selfreg_conflict(&mut self, cx: &mut Context<Self>) {
-        if self.page == Page::SelfReg {
-            self.selfreg_page().update(cx, |page, cx| {
-                page.version_conflict();
-                cx.notify();
-            });
-        }
-        self.load_selfreg_data(cx);
-        if self.page == Page::SelfReg {
-            self.open_selfreg_page(cx);
-        }
-        cx.notify();
     }
 }

@@ -25,6 +25,7 @@ use gpui_kit::{Context, Div, ParentElement as _, Styled as _, Window, div};
 pub(in crate::app::shell) struct SelfRegScreen {
     pub(in crate::app::shell) context: crate::app::shell::shell_context::PageContext,
 
+    pub(super) focus_two_columns: bool,
     focus: gpui_kit::FocusHandle,
     pub(super) panel_focus: gpui_kit::FocusHandle,
 
@@ -39,6 +40,42 @@ pub(in crate::app::shell) struct SelfRegScreen {
 }
 
 impl SelfRegScreen {
+    pub(in crate::app::shell) fn needs_source_refresh(
+        &self,
+        source_version: wire::selfreg::SelfregVersion,
+    ) -> bool {
+        self.selfreg
+            .snapshot()
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.version > source_version)
+    }
+    pub(in crate::app::shell) fn can_begin_adjudication(&self) -> bool {
+        !self.selfreg.busy()
+    }
+
+    pub(in crate::app::shell) fn reconcile_enabled_state(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let changed = self.sync_selfreg_instance();
+        if !self.selfreg_visible(cx) {
+            self.selfreg.disable();
+            self.selfreg_view = View::default();
+            self.close_review_state();
+        }
+        cx.notify();
+        changed
+    }
+
+    pub(in crate::app::shell) fn set_focus_columns(&mut self, two: bool, cx: &mut Context<Self>) {
+        if self.focus_two_columns != two {
+            self.focus_two_columns = two;
+            if self.context.nav.read(cx).page == Page::SelfReg {
+                cx.notify();
+            }
+        }
+    }
+
     pub(in crate::app::shell) fn sync_selfreg_instance(&mut self) -> bool {
         if !self.selfreg.sync_instance() {
             return false;
@@ -92,8 +129,8 @@ impl SelfRegScreen {
         }
     }
 
-    pub(in crate::app::shell) fn panel_focus(&self) -> &gpui_kit::FocusHandle {
-        &self.panel_focus
+    pub(in crate::app::shell) fn panel_focus(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+        self.panel_focus.clone()
     }
 
     pub(in crate::app::shell) fn can_leave(
@@ -162,6 +199,7 @@ impl SelfRegScreen {
         Self {
             context,
 
+            focus_two_columns: false,
             focus: cx.focus_handle(),
             panel_focus: cx.focus_handle(),
 

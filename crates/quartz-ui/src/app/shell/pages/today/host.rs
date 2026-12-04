@@ -8,7 +8,6 @@ use crate::{
         },
         widgets::Widgets,
     },
-    format::Formatter,
     link::{DayGeneration, DetailGeneration, DetailRequest, Link},
     model::QueryProgress,
 };
@@ -37,7 +36,7 @@ pub(in crate::app::shell) enum TodayPanelAction {
     Edit(quartz_schema::annotations::AnnotationId),
 }
 impl TodayPanelAction {
-    fn panel(&self) -> SidePanel {
+    pub(in crate::app::shell) fn panel(&self) -> SidePanel {
         match self {
             Self::Select { .. } => SidePanel::Details,
             _ => SidePanel::Annotation,
@@ -164,48 +163,7 @@ impl AppShell {
     ) -> TodayLayers {
         let page = cx.new(|cx| TodayScreen::new(state, context, categories, app_icons, cx));
         cx.subscribe(&page, |this, _, event: &TodayEvent, cx| {
-            match event {
-                TodayEvent::OpenPanel(action) => {
-                    let panel = action.panel();
-                    if this.accept_side_panel_change(Some(panel), cx) {
-                        this.side_panel = Some(panel);
-                        this.sync_panel_context(cx);
-                        this.today_page()
-                            .update(cx, |page, cx| page.apply_panel_action(action.clone(), cx));
-                    }
-                }
-                TodayEvent::Panel(Some(panel)) => {
-                    this.replace_side_panel(Some(*panel), cx);
-                }
-                TodayEvent::Panel(None) => {
-                    let had_details = this.today_page().read(cx).has_details();
-                    if matches!(
-                        this.side_panel,
-                        Some(SidePanel::Details | SidePanel::Annotation)
-                    ) && this.accept_side_panel_change(None, cx)
-                        && this.replace_side_panel(None, cx)
-                        && had_details
-                    {
-                        this.send_detail_intent(None, cx);
-                    }
-                }
-                TodayEvent::Navigate(page) => this.set_page(*page, cx),
-                TodayEvent::OpenUnclassified => {
-                    this.set_page(Page::Rules, cx);
-                    this.rules_page().update(cx, |page, cx| {
-                        page.show_unclassified(cx);
-                    });
-                }
-                TodayEvent::EnsureCategories => this.ensure_rules_categories(cx),
-                TodayEvent::ReloadCategories => this.reload_rules_categories(cx),
-                TodayEvent::RulesMutated => this.on_rules_mutated(cx),
-                TodayEvent::Classification(prefill) => {
-                    this.open_prefilled_classification_rule_set(prefill.clone(), cx)
-                }
-                TodayEvent::Privacy(condition) => this.open_privacy_rule(condition.clone(), cx),
-            }
-            this.sync_panel_context(cx);
-            cx.notify();
+            this.handle_today_event(event, cx)
         })
         .detach();
         let panel = cx.new(|cx| TodayLayer::new(page.clone(), TodaySurface::Panel, cx));
@@ -257,71 +215,7 @@ impl AppShell {
     ) -> Option<jiff::civil::Weekday> {
         self.today_page().read(cx).effective_first_weekday()
     }
-    pub(crate) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
-        let app_icons = self.today_page().read(cx).app_icons.clone();
-        app_icons.update(cx, |icons, _| icons.link = Some(link.clone()));
-        self.today_page()
-            .update(cx, |page, cx| page.connect(link.clone(), snapshot, cx));
-        self.sync_shell_context(cx);
-        self.settings_screen.update(cx, |page, cx| {
-            page.connect(cx);
-        });
-        match self.page {
-            Page::Rules => self.open_rules_page(cx),
-            Page::Week => self.open_week_page(cx),
-            Page::Settings => self
-                .settings_screen
-                .update(cx, |page, cx| page.activate(cx)),
-            Page::Today | Page::SelfReg => {}
-        }
-        cx.notify();
-    }
-    pub(crate) fn state_changed(
-        &mut self,
-        snapshot: StateSnapshot,
-        formatter: Formatter,
-        cx: &mut Context<Self>,
-    ) {
-        self.formatter = formatter;
-        let previous_today = self.current_logical_today(cx);
-        let new_today = snapshot.logical_date;
-        self.settings_screen.update(cx, |page, cx| {
-            page.observe_recording_snapshot(&snapshot, previous_today != new_today, cx);
-        });
-        self.today_page()
-            .update(cx, |page, cx| page.state_changed(snapshot, cx));
-        self.on_week_snapshot_changed(previous_today, cx);
-        cx.notify();
-    }
-    pub(crate) fn prepare_hide(&mut self, cx: &mut Context<Self>) {
-        self.close_policy_panel(cx);
-        self.settings_screen.update(cx, |page, cx| {
-            page.prepare_hide(cx);
-        });
-        self.rules_page().update(cx, |page, _| {
-            page.prepare_hide();
-        });
-        self.today_page().update(cx, |page, _| page.prepare_hide());
-        if matches!(
-            self.side_panel,
-            Some(SidePanel::Details | SidePanel::SignalSourceCreate)
-        ) {
-            self.side_panel = None;
-            self.sync_panel_context(cx);
-        }
-    }
-    pub(crate) fn on_shown(&mut self, cx: &mut Context<Self>) {
-        match self.page {
-            Page::Today => self.today_page().update(cx, |page, cx| page.on_shown(cx)),
-            Page::Week => self.open_week_page(cx),
-            Page::Rules => self.open_rules_page(cx),
-            Page::SelfReg => self.open_selfreg_page(cx),
-            Page::Settings => self
-                .settings_screen
-                .update(cx, |page, cx| page.activate(cx)),
-        }
-        cx.notify();
-    }
+
     pub(crate) fn day_loading(&mut self, generation: DayGeneration, cx: &mut Context<Self>) {
         self.today_page()
             .update(cx, |page, cx| page.day_loading(generation, cx));
@@ -367,9 +261,8 @@ impl AppShell {
             .update(cx, |page, cx| page.send_detail_intent(request, cx));
     }
     pub(in crate::app::shell) fn cancel_details(&mut self, cx: &mut Context<Self>) {
-        if self.side_panel == Some(SidePanel::Details) {
-            self.side_panel = None;
-            self.sync_panel_context(cx);
+        if self.side_panel(cx) == Some(SidePanel::Details) {
+            self.set_side_panel(None, cx);
         }
         self.today_page()
             .update(cx, |page, cx| page.cancel_details(cx));

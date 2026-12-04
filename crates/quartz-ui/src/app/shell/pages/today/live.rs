@@ -90,6 +90,8 @@ impl TodayScreen {
         )
     }
     pub(crate) fn connect(&mut self, link: Link, snapshot: StateSnapshot, cx: &mut Context<Self>) {
+        self.app_icons
+            .update(cx, |icons, _| icons.link = Some(link.clone()));
         self.state.reset_navigation();
         self.state.day = Day::empty(snapshot.logical_date);
         self.state.timeline.set_range(RangeChoice::FullDay);

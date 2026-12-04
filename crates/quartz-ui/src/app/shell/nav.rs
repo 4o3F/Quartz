@@ -19,6 +19,19 @@ use crate::{
 const ITEM_HEIGHT: f32 = 36.;
 
 impl AppShell {
+    pub(in crate::app::shell) fn nav_pages(
+        &self,
+        cx: &gpui_kit::App,
+    ) -> impl Iterator<Item = Page> + use<> {
+        let selfreg_visible = self.selfreg_visible(cx);
+        Page::NAV_ITEMS
+            .into_iter()
+            .filter(move |page| *page != Page::SelfReg || selfreg_visible)
+    }
+    pub(in crate::app::shell) fn selfreg_visible(&self, cx: &gpui_kit::App) -> bool {
+        self.selfreg_enabled(cx) == Some(true)
+    }
+
     /// `Sidebar` from `shell.tsx`, retaining the hamburger in every layout.
     pub(super) fn render_nav(
         &self,
@@ -67,7 +80,7 @@ impl AppShell {
             )
             .child(
                 div().flex().flex_col().gap(space.xxs).children(
-                    self.nav_pages()
+                    self.nav_pages(cx)
                         .map(|page| self.nav_item(ui, layout, page, cx)),
                 ),
             )
@@ -83,7 +96,7 @@ impl AppShell {
         page: Page,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let selected = self.page == page;
+        let selected = self.page(cx) == page;
         let palette = ui.palette;
         div()
             .id(page.element_id())
@@ -130,7 +143,7 @@ impl AppShell {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .child(self.formatter.text(page.label())),
+                        .child(self.formatter(cx).text(page.label())),
                 )
             })
             .when(page == Page::SelfReg, |item| {
@@ -190,7 +203,7 @@ impl AppShell {
                     div()
                         .ramp(ui, Ramp::Caption)
                         .text_color(ui.palette.text_secondary)
-                        .child(self.formatter.text(if recording {
+                        .child(self.formatter(cx).text(if recording {
                             crate::format::Msg::LinkRecording
                         } else {
                             crate::format::Msg::NavRecordingPaused

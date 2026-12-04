@@ -82,10 +82,12 @@ struct DayIntent {
     request: super::DayRequest,
     generation: super::DayGeneration,
     mode: super::DayLoad,
-    link: super::Link,
 }
 pub(super) struct Worker {
     commands: mpsc::Receiver<Command>,
+    // Loaders never enqueue behind UI intents in the externally bounded command queue.
+    loader_requests: mpsc::Receiver<Command>,
+    loader_link: super::Link,
     events: mpsc::Sender<LinkEvent>,
     initial: InitialConnection,
     hello_state: UiState,
@@ -111,8 +113,11 @@ impl Worker {
         events: mpsc::Sender<LinkEvent>,
         initial: InitialConnection,
     ) -> Self {
+        let (sender, loader_requests) = mpsc::channel(BRIDGE_CAPACITY);
         Self {
             commands,
+            loader_requests,
+            loader_link: super::Link { commands: sender },
             events,
             initial,
             hello_state: UiState::Starting,
@@ -378,6 +383,9 @@ impl Worker {
                     let Some(command) = command else { return Ok(()); };
                     self.handle_command(client, command).await?;
                 }
+                request = self.loader_requests.recv(), if self.pending.len() < BRIDGE_CAPACITY => {
+                    if let Some(request) = request { self.handle_command(client, request).await?; }
+                }
                 incoming = client.receive() => self.handle_frame(incoming).await?,
                 () = Self::wait_deadline(deadline) => self.expire_requests(client).await?,
             }
@@ -392,11 +400,13 @@ impl Worker {
             Command::SelectDetails {
                 request,
                 generation,
-                link,
                 reply,
             } => {
                 let loader = self.details.get_or_insert_with(|| {
-                    super::details::DetailLoader::start(link, self.events.clone())
+                    super::details::DetailLoader::start(
+                        self.loader_link.clone(),
+                        self.events.clone(),
+                    )
                 });
                 let result = loader.select(super::details::DetailIntent {
                     request,
@@ -410,7 +420,6 @@ impl Worker {
                 request,
                 generation,
                 mode,
-                link,
             } => {
                 if self.query_visibility == QueryVisibility::Hidden {
                     return Ok(());
@@ -433,7 +442,6 @@ impl Worker {
                     request,
                     generation,
                     mode,
-                    link,
                 });
                 let previous: Vec<_> = self
                     .topics
@@ -572,11 +580,10 @@ impl Worker {
             request,
             generation,
             mode,
-            link,
         } = intent;
-        let loader = self
-            .day
-            .get_or_insert_with(|| super::day::DayLoader::start(link, self.events.clone()));
+        let loader = self.day.get_or_insert_with(|| {
+            super::day::DayLoader::start(self.loader_link.clone(), self.events.clone())
+        });
         if let Err(source) = loader.send(super::day::DayCommand::Load {
             request,
             generation,
@@ -885,5 +892,57 @@ impl Worker {
     }
     async fn emit(&self, event: LinkEvent) -> Result<(), SendUiEventError> {
         self.events.send(event).await.map_err(|_| SendUiEventError)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn day_loader_makes_progress_while_the_ui_command_queue_is_full() {
+        let (commands, receive) = mpsc::channel(BRIDGE_CAPACITY);
+        let (send, mut events) = mpsc::channel(BRIDGE_CAPACITY);
+        for _ in 0..BRIDGE_CAPACITY {
+            commands
+                .try_send(Command::FirstFrame)
+                .expect("fill UI queue");
+        }
+        let mut worker = Worker::new(receive, send, InitialConnection::AwaitAction);
+        let generation = super::super::DayGeneration::default();
+        worker
+            .send_day(DayIntent {
+                request: super::super::DayRequest {
+                    date: "2026-11-21".parse().expect("date"),
+                    view: super::super::DayView::WholeDay,
+                    physical_width: std::num::NonZeroU32::new(800).expect("nonzero width"),
+                },
+                generation,
+                mode: super::super::DayLoad::Immediate,
+            })
+            .await;
+        let timeout = std::time::Duration::from_secs(2);
+        let request = tokio::time::timeout(timeout, worker.loader_requests.recv())
+            .await
+            .expect("loader does not wait on the full UI queue")
+            .expect("loader request");
+        let Command::Request { op, reply, .. } = request else {
+            panic!("loader submits a core request");
+        };
+        assert_eq!(op, Op::QueryDay);
+        assert_eq!(commands.capacity(), 0, "UI queue is still full");
+        reply
+            .send(Err(RequestCoreError::Busy))
+            .expect("loader is waiting for its reply");
+        assert!(matches!(
+            events.recv().await,
+            Some(LinkEvent::DayLoading { .. })
+        ));
+        assert!(matches!(
+            tokio::time::timeout(timeout, events.recv())
+                .await
+                .expect("loader finishes"),
+            Some(LinkEvent::DayLoaded { result: Err(_), .. })
+        ));
     }
 }

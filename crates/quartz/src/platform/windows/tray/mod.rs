@@ -111,13 +111,11 @@ impl Tray {
     pub(super) fn clear_hotkeys(&mut self) {
         self.hotkeys.clear();
     }
-    pub(super) fn dispatch_hotkey(
+    pub(super) fn hotkey_event(
         &self,
         message: super::hotkeys::Message,
-        uuid: quartz_domain::selfreg::signal::RequestId,
-        port: &quartz_core::core::app::SelfregPort,
-    ) -> Result<(), quartz_core::core::app::SelfregAdmissionError> {
-        self.hotkeys.dispatch(message, uuid, port)
+    ) -> Option<quartz_core::core::app::coordinator::Event> {
+        self.hotkeys.resolve(message)
     }
     pub(super) fn raw_window(&self) -> windows::Win32::Foundation::HWND {
         self.window.raw()

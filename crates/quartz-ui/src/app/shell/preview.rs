@@ -310,7 +310,7 @@ impl AppShell {
                 | PreviewState::WeekLoading
                 | PreviewState::WeekEmpty
                 | PreviewState::WeekError
-        ) || self.formatter.language()
+        ) || self.formatter(cx).language()
             == quartz_i18n::Language::SimplifiedChinese
         {
             wire::state::Weekday::Monday
@@ -385,14 +385,18 @@ impl AppShell {
                     .update(cx, |page, cx| page.preview_websites(cx));
             }
             PreviewState::TodayAnnotations => {
-                self.side_panel = Some(crate::app::shell::side_panel::SidePanel::Annotation);
-                self.sync_panel_context(cx);
+                self.set_side_panel(
+                    Some(crate::app::shell::side_panel::SidePanel::Annotation),
+                    cx,
+                );
                 self.today_page()
                     .update(cx, |page, cx| page.preview_annotations(cx));
             }
             PreviewState::AnnotationEditor => {
-                self.side_panel = Some(crate::app::shell::side_panel::SidePanel::Annotation);
-                self.sync_panel_context(cx);
+                self.set_side_panel(
+                    Some(crate::app::shell::side_panel::SidePanel::Annotation),
+                    cx,
+                );
                 self.today_page()
                     .update(cx, |page, cx| page.preview_annotation_editor(cx));
             }
@@ -405,8 +409,7 @@ impl AppShell {
                 )));
             }
             PreviewState::ClassifyMenu => {
-                self.side_panel = None;
-                self.sync_panel_context(cx);
+                self.set_side_panel(None, cx);
                 timeline_overlay = Some(
                     self.today_page()
                         .update(cx, |page, cx| page.configure_classify_menu_preview(cx)),
@@ -537,12 +540,12 @@ impl AppShell {
     }
 
     fn configure_selfreg_preview(&mut self, cx: &mut Context<Self>) {
-        if let Some(settings) = fixture_selfreg_settings(self.formatter) {
-            self.selfreg_enabled = Some(settings.enabled());
+        if let Some(settings) = fixture_selfreg_settings(self.formatter(cx)) {
+            self.set_selfreg_enabled(Some(settings.enabled()), cx);
             self.settings_screen
                 .update(cx, |page, cx| page.preview_selfreg_catalog(settings, cx));
         }
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.selfreg_page()
             .update(cx, |page, cx| page.preview_snapshot(cx));
     }

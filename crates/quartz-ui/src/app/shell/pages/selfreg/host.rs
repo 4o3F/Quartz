@@ -4,10 +4,7 @@ use crate::{
     app::{
         shell::{
             AppShell, Page,
-            pages::selfreg::{
-                SelfRegScreen,
-                view::{Tab, View},
-            },
+            pages::selfreg::{SelfRegScreen, view::Tab},
             side_panel::SidePanel,
         },
         widgets::Widgets,
@@ -81,43 +78,7 @@ impl AppShell {
     ) -> SelfRegLayers {
         let page = cx.new(|cx| SelfRegScreen::new(context, categories, cx));
         cx.subscribe(&page, |this, _, event: &SelfRegEvent, cx| {
-            match event {
-                SelfRegEvent::Panel(panel) => {
-                    // The page has already run the previous SelfReg panel's cancel path.
-                    if let Some(panel) = panel {
-                        this.replace_side_panel(Some(*panel), cx);
-                    } else if matches!(
-                        this.side_panel,
-                        Some(
-                            SidePanel::SelfregForm
-                                | SidePanel::Adjudication
-                                | SidePanel::PolicySettle
-                        )
-                    ) {
-                        this.side_panel = None;
-                        this.sync_panel_context(cx);
-                    }
-                }
-                SelfRegEvent::Navigate(page) => this.set_page(*page, cx),
-                SelfRegEvent::Review(target) => this.open_adjudication(target.clone(), cx),
-                SelfRegEvent::CreateRule => {
-                    this.set_page_with(
-                        Page::Rules,
-                        crate::app::shell::page_lifecycle::LeaveDecision::RetainDraft,
-                        cx,
-                    );
-                    if this.page == Page::Rules {
-                        this.rules_page().update(cx, |page, cx| {
-                            page.open_new_rule_set(cx);
-                            page.set_rule_editor_kind(
-                                wire::rules::AuthoredRuleKind::PolicyCheck,
-                                cx,
-                            );
-                        });
-                    }
-                }
-            }
-            cx.notify();
+            this.handle_selfreg_event(event, cx)
         })
         .detach();
         let panel = cx.new(|cx| SelfRegLayer::new(page.clone(), true, cx));
@@ -134,70 +95,9 @@ impl AppShell {
     }
 
     pub(in crate::app::shell) fn open_selfreg_page(&mut self, cx: &mut Context<Self>) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         self.selfreg_page().update(cx, |page, cx| {
             page.open_selfreg_page(cx);
-            cx.notify();
-        });
-    }
-
-    pub(in crate::app::shell) fn on_selfreg_snapshot(&mut self, cx: &mut Context<Self>) {
-        self.sync_shell_context(cx);
-        let changed = self.selfreg_page().update(cx, |page, cx| {
-            let changed = page.sync_selfreg_instance();
-            if !page.selfreg_visible(cx) {
-                page.selfreg.disable();
-                page.selfreg_view = View::default();
-                page.close_review_state();
-            }
-            cx.notify();
-            changed
-        });
-        if changed {
-            self.settings_screen
-                .update(cx, |page, cx| page.reset_selfreg_instance(cx));
-            if matches!(
-                self.side_panel,
-                Some(SidePanel::Adjudication | SidePanel::PolicySettle)
-            ) {
-                self.side_panel = None;
-                self.sync_panel_context(cx);
-            }
-        }
-        if !self.selfreg_visible() {
-            if matches!(
-                self.side_panel,
-                Some(
-                    SidePanel::SignalSourceCreate
-                        | SidePanel::SelfregForm
-                        | SidePanel::Adjudication
-                        | SidePanel::PolicySettle
-                )
-            ) {
-                self.side_panel = None;
-                self.sync_panel_context(cx);
-            }
-            if self.page == Page::SelfReg {
-                self.change_page(Page::Today, cx);
-            }
-            return;
-        }
-        let source_version = self.settings_screen.read(cx).source_version();
-        if changed
-            || (self.page == Page::Settings
-                && self
-                    .selfreg_page()
-                    .read(cx)
-                    .selfreg
-                    .snapshot()
-                    .as_ref()
-                    .is_some_and(|snapshot| snapshot.version > source_version))
-        {
-            self.load_selfreg_data(cx);
-        }
-        self.selfreg_page().update(cx, |page, cx| {
-            page.finish_review_target();
-            page.refresh_snapshot(cx);
             cx.notify();
         });
     }
@@ -207,9 +107,8 @@ impl AppShell {
             page.close_policy_state();
             cx.notify();
         });
-        if self.side_panel == Some(SidePanel::PolicySettle) {
-            self.side_panel = None;
-            self.sync_panel_context(cx);
+        if self.side_panel(cx) == Some(SidePanel::PolicySettle) {
+            self.set_side_panel(None, cx);
         }
     }
 
@@ -218,10 +117,10 @@ impl AppShell {
         next: Option<SidePanel>,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.side_panel == next {
+        if self.side_panel(cx) == next {
             return true;
         }
-        let panel = self.side_panel;
+        let panel = self.side_panel(cx);
         self.selfreg_page().update(cx, |page, cx| {
             let closed = page.cancel_panel(panel);
             cx.notify();
@@ -235,7 +134,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> bool {
         if next != Page::SelfReg {
-            let panel = self.side_panel;
+            let panel = self.side_panel(cx);
             self.selfreg_page().update(cx, |page, cx| {
                 match panel {
                     Some(SidePanel::Adjudication) => page.close_review_state(),
@@ -254,7 +153,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.sync_shell_context(cx);
+        self.refresh_shell_context(cx);
         if let wire::selfreg::SelfregOpenReview::Abandon {
             object,
             generation,
@@ -284,32 +183,5 @@ impl AppShell {
             });
         }
         cx.notify();
-    }
-
-    fn open_adjudication(&mut self, target: Target, cx: &mut Context<Self>) {
-        if self.live_link(cx).is_none() || self.selfreg_page().read(cx).selfreg.busy() {
-            return;
-        }
-        if !self.open_side_panel(SidePanel::Adjudication, cx) {
-            return;
-        }
-        self.change_page(Page::SelfReg, cx);
-        self.cancel_details(cx);
-        self.today_page()
-            .update(cx, |page, cx| page.close_annotation_draft(cx));
-        self.sync_shell_context(cx);
-        self.selfreg_page()
-            .update(cx, |page, cx| page.begin_adjudication(target, cx));
-    }
-}
-
-impl AppShell {
-    pub(in crate::app::shell) fn nav_pages(&self) -> impl Iterator<Item = Page> + '_ {
-        Page::NAV_ITEMS
-            .into_iter()
-            .filter(|page| *page != Page::SelfReg || self.selfreg_visible())
-    }
-    pub(in crate::app::shell) fn selfreg_visible(&self) -> bool {
-        self.selfreg_enabled == Some(true)
     }
 }

@@ -204,8 +204,8 @@ impl SettingsScreen {
 }
 
 impl SettingsScreen {
-    pub(in crate::app::shell) fn panel_focus(&self) -> &gpui_kit::FocusHandle {
-        &self.panel_focus
+    pub(in crate::app::shell) fn panel_focus(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+        self.panel_focus.clone()
     }
 
     pub(in crate::app::shell) fn can_leave(

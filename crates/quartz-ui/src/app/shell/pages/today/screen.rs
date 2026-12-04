@@ -140,8 +140,8 @@ impl TodayScreen {
         cx.notify();
     }
 
-    pub(in crate::app::shell) fn panel_focus(&self) -> &gpui_kit::FocusHandle {
-        &self.panel_focus
+    pub(in crate::app::shell) fn panel_focus(&self, _: &gpui_kit::App) -> gpui_kit::FocusHandle {
+        self.panel_focus.clone()
     }
 
     pub(in crate::app::shell) fn can_leave(
@@ -212,7 +212,11 @@ impl TodayScreen {
         cx.notify();
     }
 
-    pub(super) fn apply_panel_action(&mut self, action: TodayPanelAction, cx: &mut Context<Self>) {
+    pub(in crate::app::shell) fn apply_panel_action(
+        &mut self,
+        action: TodayPanelAction,
+        cx: &mut Context<Self>,
+    ) {
         let mut focus_window = None;
         match action {
             TodayPanelAction::Select { subject, window } => {

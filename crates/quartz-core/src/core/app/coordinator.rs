@@ -15,7 +15,6 @@ use crate::persistence::{
 };
 use quartz_domain::capture::{CaptureState, ForegroundView};
 use quartz_schema::{
-    annotations::AnnotationId,
     selfreg::{
         ChainGeneration, ProtocolObjectId, SelfregOpenReview, SelfregRequestUuid, SelfregVersion,
     },
@@ -29,7 +28,7 @@ pub enum WriteKind {
     Chain,
 }
 
-/// Inputs carry sampled time and generated identities; handling them performs no I/O.
+/// Observations and user actions handled by the application coordinator.
 #[derive(Debug)]
 pub enum Event {
     Idle(IdleAvailability),
@@ -37,7 +36,6 @@ pub enum Event {
     Persistence(PersistenceState),
     Annotate {
         choice: AnnotationChoice,
-        uuid: AnnotationId,
         now_ms: i64,
     },
     WriteFinished {
@@ -47,6 +45,12 @@ pub enum Event {
     Selfreg(Box<SelfregPublication>),
     SwitchChain(ProtocolObjectId),
     TrayWrite(selfreg_tray::Target),
+    Review(toast::Activation),
+    Hotkey {
+        action: quartz_schema::settings::HotkeyAction,
+        chain: Option<ProtocolObjectId>,
+    },
+    Timed(super::ports::timed::TimedCommand),
     LogicalDay(LogicalDayTransition),
 }
 
@@ -57,7 +61,9 @@ pub enum MainEffect {
         kind: WriteKind,
         request: WriteRequest,
     },
-    SubmitTray(selfreg_tray::Target),
+    SubmitSelfreg(super::SelfregAction),
+    SubmitTimed(super::ports::timed::TimedCommand),
+    SubmitReview(toast::Activation),
     PublishCapture {
         foreground: Option<ForegroundView>,
         timed: quartz_schema::timed::TimedPolicies,
@@ -113,6 +119,7 @@ pub struct Coordinator {
     annotation_pending: Option<IdlePeriod>,
     selfreg: Option<SelfregPublication>,
     pending_review: Option<SelfregOpenReview>,
+    embedding: bool,
 }
 
 impl Default for Coordinator {
@@ -124,11 +131,36 @@ impl Default for Coordinator {
             annotation_pending: None,
             selfreg: None,
             pending_review: None,
+            embedding: false,
         }
     }
 }
 
 impl Coordinator {
+    /// Starts a toast activation session without a resident UI.
+    pub fn begin_embedding(&mut self) {
+        self.embedding = true;
+    }
+    /// Whether startup is serving a toast activation session.
+    pub fn is_embedding(&self) -> bool {
+        self.embedding
+    }
+    /// Explicit UI activation restores the configured resident policy.
+    pub fn end_embedding(&mut self) -> bool {
+        std::mem::take(&mut self.embedding)
+    }
+    /// Applies the temporary resident override while handling toast activation.
+    pub fn resident_policy(
+        &self,
+        desired: quartz_schema::settings::ResidentEnabled,
+    ) -> quartz_schema::settings::ResidentEnabled {
+        if self.embedding {
+            quartz_schema::settings::ResidentEnabled::Disabled
+        } else {
+            desired
+        }
+    }
+
     /// Last worker capture state used to publish status after persistence changes.
     pub fn capture(&self) -> Option<&CaptureState> {
         self.capture.as_ref()
@@ -193,7 +225,7 @@ impl Coordinator {
         effects
     }
 
-    /// Applies one observation and returns ordered effects without accessing platform services.
+    /// Applies one input and prepares ordered effects, including request identities.
     pub fn handle(&mut self, event: Event) -> Vec<MainEffect> {
         match event {
             Event::Idle(change) => self.annotation.observe(change),
@@ -208,12 +240,12 @@ impl Coordinator {
                 self.persistence = state;
                 return vec![MainEffect::PublishStatus];
             }
-            Event::Annotate {
-                choice,
-                uuid,
-                now_ms,
-            } => {
+            Event::Annotate { choice, now_ms } => {
                 if let Some(period) = self.idle(now_ms) {
+                    let Some(uuid) = request_uuid() else {
+                        return Vec::new();
+                    };
+                    let uuid = quartz_schema::annotations::AnnotationId(uuid);
                     self.annotation_pending = Some(period);
                     return vec![MainEffect::SubmitWrite {
                         kind: WriteKind::Annotation,
@@ -282,7 +314,33 @@ impl Coordinator {
                     });
                     return vec![MainEffect::OpenUi];
                 }
-                return vec![MainEffect::SubmitTray(target)];
+                let Some(uuid) = request_uuid() else {
+                    return Vec::new();
+                };
+                return vec![MainEffect::SubmitSelfreg(super::SelfregAction::Tray(
+                    Box::new(selfreg_tray::TrayRequest {
+                        target,
+                        uuid: uuid.into(),
+                    }),
+                ))];
+            }
+            Event::Review(activation) => return vec![MainEffect::SubmitReview(activation)],
+            Event::Timed(command) => return vec![MainEffect::SubmitTimed(command)],
+            Event::Hotkey { action, chain } => {
+                let Some(uuid) = request_uuid() else {
+                    return Vec::new();
+                };
+                let request = match chain {
+                    Some(chain) => super::SelfregAction::Hotkey(Box::new(
+                        super::selfreg::hotkeys::HotkeyRequest {
+                            action,
+                            chain,
+                            uuid: uuid.into(),
+                        },
+                    )),
+                    None => super::SelfregAction::HotkeyHint,
+                };
+                return vec![MainEffect::SubmitSelfreg(request)];
             }
             Event::LogicalDay(LogicalDayTransition::Changed) => {
                 return vec![MainEffect::PurgeTitles];
@@ -290,6 +348,16 @@ impl Coordinator {
             Event::LogicalDay(_) => {}
         }
         Vec::new()
+    }
+}
+
+fn request_uuid() -> Option<quartz_schema::Uuid> {
+    match quartz_schema::Uuid::new_v4() {
+        Ok(uuid) => Some(uuid),
+        Err(error) => {
+            tracing::warn!(%error, "could not create request identity");
+            None
+        }
     }
 }
 
@@ -334,6 +402,66 @@ mod tests {
     };
     use quartz_schema::settings::{SelfregEnabled, SelfregSettings};
     use std::sync::Arc;
+    #[test]
+    fn hotkeys_prepare_fresh_requests_and_missing_chains_keep_the_hint() {
+        let mut coordinator = Coordinator::default();
+        let chain = ProtocolObjectId(
+            "20000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("chain"),
+        );
+        let mut identities = Vec::new();
+        for _ in 0..2 {
+            let effects = coordinator.handle(Event::Hotkey {
+                action: quartz_schema::settings::HotkeyAction::Start,
+                chain: Some(chain.clone()),
+            });
+            let Some(MainEffect::SubmitSelfreg(super::super::SelfregAction::Hotkey(request))) =
+                effects.first()
+            else {
+                panic!("hotkey effect");
+            };
+            assert_eq!(request.chain, chain);
+            assert_eq!(request.action, quartz_schema::settings::HotkeyAction::Start);
+            identities.push(request.uuid.clone());
+        }
+        assert_ne!(identities.first(), identities.get(1));
+        assert!(matches!(
+            coordinator
+                .handle(Event::Hotkey {
+                    action: quartz_schema::settings::HotkeyAction::Start,
+                    chain: None
+                })
+                .as_slice(),
+            [MainEffect::SubmitSelfreg(
+                super::super::SelfregAction::HotkeyHint
+            )]
+        ));
+    }
+
+    #[test]
+    fn tray_review_and_timed_commands_preserve_their_payloads() {
+        let mut coordinator = Coordinator::default();
+        let activation = toast::Activation {
+            action: toast::Action::OpenAllow,
+            event: "10000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("event"),
+            chain: "20000000-0000-0000-0000-000000000001"
+                .parse()
+                .expect("chain"),
+            generation: 3,
+            version: 7,
+        };
+        assert!(
+            matches!(coordinator.handle(Event::Review(activation.clone())).as_slice(), [MainEffect::SubmitReview(actual)] if actual == &activation)
+        );
+        let command = super::super::ports::timed::TimedCommand::Resume;
+        assert!(
+            matches!(coordinator.handle(Event::Timed(command)).as_slice(), [MainEffect::SubmitTimed(actual)] if *actual == command)
+        );
+    }
+
     fn publication() -> SelfregPublication {
         let object: ObjectId = "20000000-0000-0000-0000-000000000001"
             .parse()
@@ -430,11 +558,6 @@ mod tests {
     fn annotate(coordinator: &mut Coordinator, now_ms: i64) -> Vec<MainEffect> {
         coordinator.handle(Event::Annotate {
             choice: AnnotationChoice::Rest,
-            uuid: AnnotationId(
-                "abcdef00-0000-4000-8000-000000000001"
-                    .parse()
-                    .expect("UUID"),
-            ),
             now_ms,
         })
     }
@@ -553,7 +676,7 @@ mod tests {
             ..target
         };
         assert!(
-            matches!(coordinator.handle(Event::TrayWrite(target.clone())).as_slice(), [MainEffect::SubmitTray(actual)] if actual == &target)
+            matches!(coordinator.handle(Event::TrayWrite(target.clone())).as_slice(), [MainEffect::SubmitSelfreg(super::super::SelfregAction::Tray(actual))] if actual.target == target)
         );
         let object = ProtocolObjectId(target.object.into());
         let effects = coordinator.handle(Event::SwitchChain(object.clone()));
