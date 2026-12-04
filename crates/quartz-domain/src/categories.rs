@@ -4,19 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 
 pub use quartz_types::{
-    BuiltinCategory, CategoryColor, CategoryTendency, PALETTE_SLOT_COUNT, PaletteSlot,
-    ParseCategoryColorError, ParseCategoryTendencyError,
+    BuiltinCategory, CategoryColor, CategoryId, CategoryTendency, CategoryUuid, PALETTE_SLOT_COUNT,
+    PaletteSlot, ParseCategoryColorError, ParseCategoryTendencyError,
 };
-
-/// Database identity of a category row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct CategoryId(pub i64);
-
-/// Durable category identity resolved when importing a rule.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct CategoryUuid(pub String);
 
 /// Stable category identifier syntax, independent of display names.
 #[derive(Debug, Clone, PartialEq, Eq)]

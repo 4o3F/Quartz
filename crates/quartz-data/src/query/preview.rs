@@ -575,7 +575,7 @@ impl PreviewJob {
                         wire::rules::RulePreviewSample {
                             start_utc_ms: range.start,
                             end_utc_ms: range.end,
-                            clock_segment_id: wire::query::ClockSegmentId(row.span.segment.0),
+                            clock_segment_id: row.span.segment,
                             rule: outcome.rule_id,
                             before: before_output,
                             after: after_output,

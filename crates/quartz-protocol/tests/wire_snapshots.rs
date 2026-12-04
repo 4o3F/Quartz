@@ -62,6 +62,31 @@ fn assert_key_sets(actual: &Value, expected: &Value) {
 }
 
 #[test]
+fn shared_query_ids_preserve_message_bytes() {
+    use quartz_protocol::query::{QuerySegmentDetailRequest, UnclassifiedSampleRange};
+
+    let request_json =
+        br#"{"start_utc_ms":0,"end_utc_ms":10,"app":9223372036854775807,"window_instance":null}"#;
+    let request: QuerySegmentDetailRequest =
+        serde_json::from_slice(request_json).expect("application detail request");
+    assert_eq!(
+        serde_json::to_vec(&request).expect("encode application detail request"),
+        request_json
+    );
+    for sample_json in [
+        br#"{"start_utc_ms":0,"end_utc_ms":10,"clock_segment_id":-9223372036854775808}"#.as_slice(),
+        br#"{"start_utc_ms":0,"end_utc_ms":10,"clock_segment_id":null}"#.as_slice(),
+    ] {
+        let sample: UnclassifiedSampleRange =
+            serde_json::from_slice(sample_json).expect("unclassified sample");
+        assert_eq!(
+            serde_json::to_vec(&sample).expect("encode unclassified sample"),
+            sample_json
+        );
+    }
+}
+
+#[test]
 fn category_wire_snapshots_pin_all_builtin_tendency_and_palette_values() {
     let wire: Value = serde_json::from_str(include_str!("fixtures/category-variants.json"))
         .expect("category fixture");

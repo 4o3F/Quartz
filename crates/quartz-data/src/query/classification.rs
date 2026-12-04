@@ -44,8 +44,8 @@ impl From<Category> for QueryCategory {
         Self {
             uuid: category.uuid.clone(),
             wire: Arc::new(quartz_protocol::query::Category {
-                id: quartz_protocol::query::CategoryId(category.id.0),
-                uuid: quartz_protocol::query::CategoryUuid(category.uuid.0),
+                id: category.id,
+                uuid: category.uuid,
                 builtin_key: category.builtin_key,
                 name: category.name,
                 color: category.color,
@@ -268,11 +268,7 @@ impl Classifier {
     ) -> ClassificationId {
         let category = annotation
             .category
-            .and_then(|id| {
-                self.categories
-                    .values()
-                    .find(|category| category.id.0 == id.0)
-            })
+            .and_then(|id| self.categories.values().find(|category| category.id == id))
             .cloned();
         if let Some(category_id) = annotation.category
             && category.is_none()
@@ -350,11 +346,7 @@ impl Classifier {
                 self.rules.extraction().prepare_extractor(&fields)
             });
             let title = Arc::new(extractor.extract(row.visible_title()));
-            let document = DocumentIdentity::from_extraction(
-                quartz_protocol::query::ApplicationId(app.0),
-                &title.fields,
-            )
-            .map(Arc::new);
+            let document = DocumentIdentity::from_extraction(app, &title.fields).map(Arc::new);
             ExtractedInput { title, document }
         });
         Some((extracted.title.clone(), extracted.document.clone()))

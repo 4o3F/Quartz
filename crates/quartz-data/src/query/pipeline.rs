@@ -291,7 +291,7 @@ impl SegmentFacts {
         app: &quartz_domain::facts::ApplicationRef,
     ) -> quartz_protocol::query::ApplicationRef {
         quartz_protocol::query::ApplicationRef {
-            id: ApplicationId(app.id.0),
+            id: app.id,
             exe_name: app.exe_name.clone(),
             display_name: app.display_name.clone(),
             aumid: app.aumid.clone(),
@@ -1014,7 +1014,7 @@ impl DayAccumulator {
             self.unclassified_ms += current.duration_ms;
         }
         if let Some(app) = facts.app(segment) {
-            let id = ApplicationId(app.id.0);
+            let id = app.id;
             self.ranking
                 .entry(id)
                 .or_insert_with(|| ApplicationRank {
@@ -1037,7 +1037,7 @@ impl DayAccumulator {
         }
         let app = match &segment.activity {
             Activity::OfflineActivity(id) => ActiveApplication::Offline(id.clone()),
-            _ => ActiveApplication::Captured(facts.app(segment).map(|app| ApplicationId(app.id.0))),
+            _ => ActiveApplication::Captured(facts.app(segment).map(|app| app.id)),
         };
         let previous = self.previous.take().filter(|_| adjacent);
         let dwell_ms = previous
@@ -1171,9 +1171,7 @@ impl TimelineProjection {
             start_utc_ms: segment.span.start_utc_ms,
             end_utc_ms: segment.span.end_utc_ms,
             duration_ms: segment.span.duration_ms,
-            clock_segment_id: segment
-                .clock_segment_id
-                .map(|id| quartz_protocol::query::ClockSegmentId(id.0)),
+            clock_segment_id: segment.clock_segment_id,
             activity: match &segment.activity {
                 Activity::Active => quartz_protocol::query::Activity::Active,
                 Activity::ActiveOverride(annotation) => {

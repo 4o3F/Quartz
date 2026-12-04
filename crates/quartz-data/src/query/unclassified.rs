@@ -66,9 +66,7 @@ impl UnclassifiedGroup {
         let sample = UnclassifiedSampleRange {
             start_utc_ms: segment.span.start_utc_ms,
             end_utc_ms: segment.span.end_utc_ms,
-            clock_segment_id: segment
-                .clock_segment_id
-                .map(|id| quartz_protocol::query::ClockSegmentId(id.0)),
+            clock_segment_id: segment.clock_segment_id,
         };
         // Clock corrections can revisit earlier UTC times; keep the earliest five globally.
         let index = self.samples.partition_point(|existing| existing <= &sample);
@@ -129,7 +127,7 @@ impl UnclassifiedAccumulator {
                     return;
                 };
                 VisibleEntity::App(WorkEntity::App {
-                    id: ApplicationId(app.id.0),
+                    id: app.id,
                     exe_name: app.exe_name.clone(),
                     display_name: app.display_name.clone(),
                 })

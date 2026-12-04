@@ -1,11 +1,17 @@
 //! Shared leaf vocabulary, fact identities, validated palette values, and UUID identity.
 
+mod application;
+mod category;
 mod chain;
+mod clock_segment;
 mod fact;
 mod rules;
 mod uuid;
 mod vocabulary;
+pub use application::ApplicationId;
+pub use category::{CategoryId, CategoryUuid};
 pub use chain::ChainId;
+pub use clock_segment::ClockSegmentId;
 pub use fact::FactId;
 pub use rules::{RuleField, RuleOperator};
 pub use uuid::{GenerateUuidError, ParseUuidError, Uuid};

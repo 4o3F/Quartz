@@ -284,7 +284,7 @@ fn realtime_and_historical_domain_classification_agree_for_retained_fields() {
             );
             let historical_category = match projected.category {
                 quartz_protocol::query::CategoryRef::Classified { category } => {
-                    Some(CategoryUuid(category.uuid.0.clone()))
+                    Some(category.uuid.clone())
                 }
                 quartz_protocol::query::CategoryRef::Unclassified => None,
             };

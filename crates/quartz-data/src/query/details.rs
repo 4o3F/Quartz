@@ -119,7 +119,7 @@ pub(super) enum EntitySelection {
 impl EntitySelection {
     fn matches(&self, segment: &DerivedSegment, facts: &SegmentFacts) -> bool {
         match self {
-            Self::App { id } => facts.app(segment).is_some_and(|app| app.id.0 == id.0),
+            Self::App { id } => facts.app(segment).is_some_and(|app| app.id == *id),
             Self::Document { identity } => facts.matches_document(segment, identity),
         }
     }

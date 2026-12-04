@@ -143,7 +143,7 @@ impl Bucket {
                     let Some(app) = facts.app(segment) else {
                         continue;
                     };
-                    GroupIdentity::App(ApplicationId(app.id.0))
+                    GroupIdentity::App(app.id)
                 }
                 RangeDimension::Document => {
                     let Some(identity) = facts.cached_document_identity(segment) else {

@@ -2,12 +2,6 @@
 
 use crate::capture::{GapReason, StopReason};
 
-/// Persistent application identity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ApplicationId(pub i64);
-/// Persistent clock-segment identity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ClockSegmentId(pub i64);
 /// Application metadata retained by a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApplicationRef {
@@ -26,7 +20,7 @@ pub struct TitleId(pub i64);
 pub struct WindowInstanceId(pub i64);
 
 pub use crate::capture::CaptureLevel;
-pub use quartz_types::FactId;
+pub use quartz_types::{ApplicationId, ClockSegmentId, FactId};
 #[derive(Debug, Clone)]
 pub struct ClockSegment {
     pub id: ClockSegmentId,

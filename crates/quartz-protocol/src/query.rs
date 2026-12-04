@@ -1,6 +1,7 @@
 //! Typed day summaries, timelines, and detail views.
 
 use crate::{annotations::AnnotationId, topic::LocalDate};
+pub use quartz_types::{ApplicationId, CategoryId, CategoryUuid, ClockSegmentId};
 use quartz_types::{BuiltinCategory, CategoryColor, CategoryTendency};
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU64;
@@ -397,14 +398,6 @@ pub struct QueryPendingAwayResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct QueryVersions(pub String);
-/// Stable application database identity; paths are never included.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ApplicationId(pub i64);
-/// Stable clock-segment database identity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ClockSegmentId(pub i64);
 /// Opaque persistent window identity; clients compare and return it without interpreting it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -423,14 +416,6 @@ pub struct ApplicationRef {
     pub display_name: String,
     pub aumid: Option<String>,
 }
-/// Database identity carried in category metadata.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct CategoryId(pub i64);
-/// Durable category identity carried by the wire format.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct CategoryUuid(pub String);
 /// Category presentation fields with a protocol-owned JSON representation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Category {
