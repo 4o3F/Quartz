@@ -55,7 +55,8 @@ impl Drop for PendingRegistration {
             .remove(&self.id);
     }
 }
-enum PendingReply {
+enum PendingReply<'connection> {
+    BrowserHosts(crate::core::browser_hosts::BrowserHostsStatusFuture<'connection>),
     Icon(oneshot::Receiver<quartz_protocol::app_icon::AppIconResponse>),
     Selfreg(super::selfreg::Reply<crate::query::selfreg_reads::ReadResponse>),
     Focus(super::selfreg::Reply<crate::core::app::selfreg::calls::focus::Response>),
@@ -71,7 +72,7 @@ enum PendingReply {
     Subscribe(oneshot::Receiver<Result<(), super::outbox::QueueFrameError>>),
     Unsubscribe(oneshot::Receiver<()>),
 }
-impl PendingReply {
+impl PendingReply<'_> {
     async fn receive(
         self,
         id: quartz_protocol::RequestId,
@@ -82,6 +83,15 @@ impl PendingReply {
         };
         use quartz_protocol::selfreg as wire;
         let response = match self {
+            Self::BrowserHosts(received) => Some(match received.await {
+                Ok(response) => Action::respond::<
+                    quartz_protocol::browser_hosts::BrowserHostsStatusRequest,
+                >(id, response),
+                Err(error) => {
+                    tracing::error!(%error, "could not handle browser_hosts.status request");
+                    Action::error_response(Some(id), ProtocolError::new(ErrorKind::Internal))
+                }
+            }),
             Self::Icon(received) => Some(Action::respond::<
                 quartz_protocol::app_icon::AppIconRequest,
             >(
@@ -686,18 +696,11 @@ impl Connection {
                     )
                 }
                 Action::BrowserHostsStatus { id } => {
-                    let streams = self.services.status.borrow().status.browser_streams.clone();
-                    Some(match self.services.browser_hosts.status(&streams) {
-                        Ok(response) => Action::respond::<
-                            quartz_protocol::browser_hosts::BrowserHostsStatusRequest,
-                        >(id, response),
-                        Err(error) => {
-                            tracing::error!(%error, "could not handle browser_hosts.status request");
-                            Action::error_response(
-                                Some(id),
-                                ProtocolError::new(ErrorKind::Internal),
-                            )
-                        }
+                    self.admit_request(id, &outbox, &mut requests, &tracker, || {
+                        let streams = self.services.status.borrow().status.browser_streams.clone();
+                        Ok(PendingReply::BrowserHosts(
+                            self.services.browser_hosts.status(streams),
+                        ))
                     })
                 }
             };
@@ -739,7 +742,7 @@ impl Connection {
         outbox: &super::outbox::OutboxHandle,
         requests: &mut PendingReplies<'connection>,
         tracker: &PendingTracker,
-        admit: impl FnOnce() -> Result<PendingReply, ProtocolError>,
+        admit: impl FnOnce() -> Result<PendingReply<'connection>, ProtocolError>,
     ) -> Option<quartz_protocol::Response> {
         if tracker.lock().expect("pending request lock").contains(&id) {
             return Some(Action::error_response(
@@ -1097,7 +1100,8 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn pending_query_and_write_do_not_delay_status_or_disconnect_cancellation() {
+    async fn pending_query_write_and_browser_hosts_do_not_delay_status_or_disconnect_cancellation()
+    {
         let database = TestDatabase::start();
         let status = StatusPublisher::new(quartz_protocol::InstanceId("pending-disconnect".into()));
         let queries = crate::query::dispatch::QueryChannel::new();
@@ -1124,6 +1128,11 @@ pub(crate) mod tests {
                 id: RequestId(3),
                 op: quartz_protocol::Op::CategoriesCreate,
                 body: serde_json::json!({"entity":{"uuid":"8c7349cc-6d32-4ed2-8abe-941acb2dc212","name":"Pending","color":"cat.8","tendency":"neutral"}}),
+            },
+            quartz_protocol::Request {
+                id: RequestId(5),
+                op: quartz_protocol::Op::BrowserHostsStatus,
+                body: serde_json::json!({}),
             },
         ] {
             let payload =

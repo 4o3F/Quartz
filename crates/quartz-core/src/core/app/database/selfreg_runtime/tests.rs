@@ -541,8 +541,8 @@ mod writes {
     use std::sync::Arc;
 
     #[test]
-    fn committed_user_write_invalidates_outstanding_focus_previews() {
-        use crate::persistence::dispatch::{TestCommit, WriteCommand, WriteRequest};
+    fn annotation_write_invalidates_outstanding_focus_previews() {
+        use crate::persistence::dispatch::{AnnotationWrite, WriteCommand, WriteRequest};
         let mut fixture = Fixture::new();
         let db = &mut fixture.database;
         db.store
@@ -552,13 +552,21 @@ mod writes {
         let service = db.selfreg.selfreg.as_mut().expect("service");
         service.test_issue_focus_preview();
         assert_eq!(service.focus_preview_count(), 1);
+        let annotation = serde_json::from_value(serde_json::json!({
+            "entities": [{
+                "uuid": "00000000-0000-4000-8000-000000000200",
+                "kind": "offline_activity",
+                "start_utc_ms": 0,
+                "end_utc_ms": 1000,
+                "category": {"kind": "builtin", "key": "development"}
+            }]
+        }))
+        .expect("annotation");
         let (reply, received) = tokio::sync::oneshot::channel();
         db.write_command(WriteCommand {
             completion: None,
             settings: None,
-            request: WriteRequest::BumpMetadata {
-                outcome: TestCommit::Commit,
-            },
+            request: WriteRequest::Annotations(AnnotationWrite::Create(annotation)),
             reply,
         })
         .expect("write");
@@ -572,6 +580,57 @@ mod writes {
             0,
             "a committed user write may rewrite previewed facts"
         );
+    }
+
+    #[test]
+    fn settings_requests_preserve_outstanding_focus_previews() {
+        use crate::persistence::dispatch::{PreparedSettings, WriteCommand, WriteRequest};
+        for request in [
+            WriteRequest::SettingsGet,
+            WriteRequest::SettingsSet(Default::default()),
+        ] {
+            let mut fixture = Fixture::new();
+            let db = &mut fixture.database;
+            db.store
+                .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+                .expect("enable");
+            db.sync_selfreg().expect("load");
+            db.selfreg
+                .selfreg
+                .as_mut()
+                .expect("service")
+                .test_issue_focus_preview();
+            let (reply, received) = tokio::sync::oneshot::channel();
+            db.write_command(WriteCommand {
+                completion: None,
+                settings: Some(PreparedSettings {
+                    system: quartz_protocol::settings::EffectiveUiSettings {
+                        resident: Default::default(),
+                        prewarm: Default::default(),
+                        ui_language: quartz_protocol::state::UiLanguage::English,
+                        locale: None,
+                    },
+                    notify: Arc::new(|_| Ok(())),
+                    autostart: Default::default(),
+                }),
+                request,
+                reply,
+            })
+            .expect("settings request");
+            received
+                .blocking_recv()
+                .expect("reply")
+                .expect("settings response");
+            assert_eq!(
+                db.selfreg
+                    .selfreg
+                    .as_ref()
+                    .expect("service")
+                    .focus_preview_count(),
+                1,
+                "settings preserve the pending preview"
+            );
+        }
     }
 
     #[test]

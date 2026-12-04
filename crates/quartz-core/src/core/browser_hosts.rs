@@ -1,14 +1,13 @@
 //! Browser Native Messaging host manifest generation and registry management (05 §2.1).
 
-use std::fmt;
 #[cfg(any(windows, test, feature = "test-support"))]
 use std::fs::{self, OpenOptions};
 #[cfg(any(windows, test, feature = "test-support"))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-#[cfg(any(windows, test, feature = "test-support"))]
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::{fmt, future::Future, pin::Pin};
 
 use quartz_protocol::{
     browser::BrowserKind,
@@ -183,6 +182,15 @@ pub trait BrowserHostFs: Send + Sync {
     fn write_atomic(&self, path: &Path, contents: &str) -> Result<(), ManageBrowserHostsError>;
 }
 
+/// Status response completed after the existing worker publishes a refreshed snapshot.
+pub type BrowserHostsStatusFuture<'a> = Pin<
+    Box<
+        dyn Future<Output = Result<BrowserHostsStatusResponse, ManageBrowserHostsError>>
+            + Send
+            + 'a,
+    >,
+>;
+
 /// Core-facing port for Native Messaging host startup registration and status inspection.
 pub trait BrowserHostsPort: Send + Sync {
     /// Idempotently writes manifests and HKCU keys for all supported browsers on core startup.
@@ -191,11 +199,8 @@ pub trait BrowserHostsPort: Send + Sync {
     fn refresh_status(&self);
     /// Registers hosts and services coalesced status refreshes until the runtime closes `stop`.
     fn run_background(&self, stop: crossbeam_channel::Receiver<()>);
-    /// Inspects registration state for all supported browsers and merges live connection state.
-    fn status(
-        &self,
-        streams: &[BrowserStream],
-    ) -> Result<BrowserHostsStatusResponse, ManageBrowserHostsError>;
+    /// Refreshes registration state on the existing worker and merges live connection state.
+    fn status(&self, streams: Vec<BrowserStream>) -> BrowserHostsStatusFuture<'_>;
 }
 
 /// Production filesystem backing using `std::fs` with atomic same-directory renames.
@@ -396,6 +401,12 @@ fn path_to_utf8(
     path.to_str().ok_or_else(error)
 }
 
+#[derive(Debug)]
+struct StatusSnapshot {
+    generation: u64,
+    response: Option<BrowserHostsStatusResponse>,
+}
+
 /// Manages Native Messaging manifests and registry entries for all supported browsers.
 pub struct NativeHostManager<R, F> {
     registry: R,
@@ -403,7 +414,8 @@ pub struct NativeHostManager<R, F> {
     manifests_dir: PathBuf,
     resolve_host_exe: Box<dyn Fn() -> Result<PathBuf, ManageBrowserHostsError> + Send + Sync>,
     serialize_ops: Mutex<()>,
-    snapshot: tokio::sync::watch::Sender<Option<BrowserHostsStatusResponse>>,
+    snapshot: tokio::sync::watch::Sender<StatusSnapshot>,
+    refresh_generation: AtomicU64,
     refresh: crossbeam_channel::Sender<()>,
     refresh_requests: crossbeam_channel::Receiver<()>,
 }
@@ -425,18 +437,21 @@ impl<R: BrowserHostRegistry, F: BrowserHostFs> NativeHostManager<R, F> {
         resolve_host_exe: impl Fn() -> Result<PathBuf, ManageBrowserHostsError> + Send + Sync + 'static,
     ) -> Self {
         let (refresh, refresh_requests) = crossbeam_channel::bounded(1);
-        let manager = Self {
+        Self {
             registry,
             fs,
             manifests_dir,
             resolve_host_exe: Box::new(resolve_host_exe),
             serialize_ops: Mutex::new(()),
-            snapshot: tokio::sync::watch::channel(None).0,
+            snapshot: tokio::sync::watch::channel(StatusSnapshot {
+                generation: 0,
+                response: None,
+            })
+            .0,
+            refresh_generation: AtomicU64::new(0),
             refresh,
             refresh_requests,
-        };
-        manager.refresh_status();
-        manager
+        }
     }
 
     fn manifest_path(&self, browser: BrowserKind) -> PathBuf {
@@ -635,34 +650,41 @@ impl<R: BrowserHostRegistry, F: BrowserHostFs> BrowserHostsPort for NativeHostMa
             .serialize_ops
             .lock()
             .expect("browser host manager lock");
-        let snapshot = match self.collect_status() {
+        let generation = self.refresh_generation.load(Ordering::Acquire);
+        let response = match self.collect_status() {
             Ok(status) => Some(status),
             Err(error) => {
                 tracing::error!(%error, "could not refresh browser host status");
                 None
             }
         };
-        self.snapshot.send_replace(snapshot);
+        self.snapshot.send_replace(StatusSnapshot {
+            generation,
+            response,
+        });
     }
-    fn status(
-        &self,
-        streams: &[BrowserStream],
-    ) -> Result<BrowserHostsStatusResponse, ManageBrowserHostsError> {
-        // Coalesce refreshes; the IPC caller always returns the last completed snapshot.
-        let _ = self.refresh.try_send(());
-        let mut response = self
-            .snapshot
-            .borrow()
-            .clone()
-            .ok_or(ManageBrowserHostsError::StatusUnavailable)?;
-        for host in &mut response.hosts {
-            host.connected = if streams.iter().any(|stream| stream.browser == host.browser) {
-                BrowserHostConnection::Connected
-            } else {
-                BrowserHostConnection::Disconnected
-            };
-        }
-        Ok(response)
+    fn status(&self, streams: Vec<BrowserStream>) -> BrowserHostsStatusFuture<'_> {
+        Box::pin(async move {
+            let mut snapshot = self.snapshot.subscribe();
+            let generation = self.refresh_generation.fetch_add(1, Ordering::AcqRel) + 1;
+            let _ = self.refresh.try_send(());
+            // A refresh already in progress must not satisfy a newer request.
+            let mut response = snapshot
+                .wait_for(|snapshot| snapshot.generation >= generation)
+                .await
+                .map_err(|_| ManageBrowserHostsError::StatusUnavailable)?
+                .response
+                .clone()
+                .ok_or(ManageBrowserHostsError::StatusUnavailable)?;
+            for host in &mut response.hosts {
+                host.connected = if streams.iter().any(|stream| stream.browser == host.browser) {
+                    BrowserHostConnection::Connected
+                } else {
+                    BrowserHostConnection::Disconnected
+                };
+            }
+            Ok(response)
+        })
     }
 }
 
@@ -938,6 +960,20 @@ mod tests {
     use super::{test_support::*, *};
     use quartz_protocol::status::BrowserStreamId;
 
+    fn refreshed_status(
+        port: &dyn BrowserHostsPort,
+        streams: &[BrowserStream],
+    ) -> Result<BrowserHostsStatusResponse, ManageBrowserHostsError> {
+        let mut response = port.status(streams.to_vec());
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(response.as_mut().poll(&mut context).is_pending());
+        port.refresh_status();
+        match response.as_mut().poll(&mut context) {
+            std::task::Poll::Ready(response) => response,
+            std::task::Poll::Pending => panic!("published refresh completes status response"),
+        }
+    }
+
     fn entry(response: &BrowserHostsStatusResponse, browser: BrowserKind) -> BrowserHostEntry {
         response
             .hosts
@@ -959,39 +995,43 @@ mod tests {
                 move || Ok(exe.clone())
             },
         ));
-        let mut snapshot = manager.snapshot.subscribe();
+        let mut initial = manager.status(Vec::new());
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(initial.as_mut().poll(&mut context).is_pending());
         let (stop, stopped) = crossbeam_channel::bounded(0);
         let background = {
             let manager = manager.clone();
             std::thread::spawn(move || manager.run_background(stopped))
         };
-        tokio::time::timeout(std::time::Duration::from_secs(1), snapshot.changed())
+        let initial = tokio::time::timeout(std::time::Duration::from_secs(1), initial)
             .await
-            .expect("startup snapshot deadline")
-            .expect("startup snapshot");
+            .expect("startup deadline")
+            .expect("startup response");
+        assert!(
+            initial
+                .hosts
+                .iter()
+                .all(|host| host.registration == BrowserHostRegistration::Registered)
+        );
         fixture
             .fs
             .remove_file(&fixture.manifests_dir.join(CHROMIUM_MANIFEST_FILE));
-        manager
-            .status(&[])
-            .expect("read snapshot and request refresh");
-        tokio::time::timeout(std::time::Duration::from_secs(1), snapshot.changed())
-            .await
-            .expect("refresh deadline")
-            .expect("refreshed snapshot");
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            manager.status(Vec::new()),
+        )
+        .await
+        .expect("refresh deadline")
+        .expect("fresh response");
         assert_eq!(
-            entry(
-                snapshot.borrow().as_ref().expect("snapshot"),
-                BrowserKind::Chrome
-            )
-            .registration,
+            entry(&response, BrowserKind::Chrome).registration,
             BrowserHostRegistration::NeedsRepair
         );
         drop(stop);
         background.join().expect("background worker stopped");
     }
     #[test]
-    fn browser_hosts_status_snapshot_does_not_wait_for_registration_lock_or_io() {
+    fn browser_hosts_status_polling_does_not_wait_for_registration_lock_or_io() {
         let fixture = FakeBrowserHosts::new();
         let manager = NativeHostManager::new(
             fixture.registry.clone(),
@@ -1010,18 +1050,15 @@ mod tests {
                 .expect("hold background registration lock");
             let (sent, received) = std::sync::mpsc::sync_channel(1);
             let manager = &manager;
-            scope.spawn(move || sent.send(manager.status(&[])).expect("status result"));
+            scope.spawn(move || {
+                let mut response = manager.status(Vec::new());
+                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+                sent.send(response.as_mut().poll(&mut context).is_pending())
+                    .expect("pending result");
+            });
             let response = received.recv_timeout(std::time::Duration::from_secs(1));
             drop(guard);
-            let response = response
-                .expect("status must not wait for background registration")
-                .expect("snapshot remains readable");
-            assert!(
-                response
-                    .hosts
-                    .iter()
-                    .all(|host| host.registration == BrowserHostRegistration::Registered)
-            );
+            assert!(response.expect("status polling must not wait for background registration"));
         });
     }
     #[test]
@@ -1080,7 +1117,8 @@ mod tests {
             })
         );
 
-        let status = fixture.port.status(&[]).expect("status after registration");
+        let status =
+            refreshed_status(fixture.port.as_ref(), &[]).expect("status after registration");
         assert_eq!(
             status
                 .hosts
@@ -1119,8 +1157,7 @@ mod tests {
         let moved_host = PathBuf::from(r"D:\Tools\Quartz\quartz-host.exe");
         fixture.fs.insert_file(&moved_host, "moved-host");
         fixture.set_host_exe(&moved_host);
-        fixture.port.refresh_status();
-        let moved = fixture.port.status(&[]).expect("moved status");
+        let moved = refreshed_status(fixture.port.as_ref(), &[]).expect("moved status");
         for browser in ALL_BROWSERS {
             assert_eq!(
                 entry(&moved, browser).registration,
@@ -1132,7 +1169,7 @@ mod tests {
         fixture.port.register_all();
         assert_eq!(fixture.fs.write_count(), initial_fs_writes + 2);
         assert_eq!(fixture.registry.write_count(), initial_registry_writes);
-        let repaired = fixture.port.status(&[]).expect("repaired status");
+        let repaired = refreshed_status(fixture.port.as_ref(), &[]).expect("repaired status");
         for browser in ALL_BROWSERS {
             assert_eq!(
                 entry(&repaired, browser).registration,
@@ -1148,7 +1185,8 @@ mod tests {
         fixture.port.register_all();
         assert_eq!(fixture.fs.write_count(), initial_fs_writes + 2);
         assert_eq!(fixture.registry.write_count(), initial_registry_writes + 1);
-        let edge_repaired = fixture.port.status(&[]).expect("edge repaired status");
+        let edge_repaired =
+            refreshed_status(fixture.port.as_ref(), &[]).expect("edge repaired status");
         assert_eq!(
             entry(&edge_repaired, BrowserKind::Edge).registration,
             BrowserHostRegistration::Registered
@@ -1178,7 +1216,8 @@ mod tests {
                 .exists(&fixture.manifests_dir.join(FIREFOX_MANIFEST_FILE))
         );
 
-        let status = fixture.port.status(&[]).expect("status with missing host");
+        let status =
+            refreshed_status(fixture.port.as_ref(), &[]).expect("status with missing host");
         for browser in ALL_BROWSERS {
             assert_eq!(
                 entry(&status, browser).registration,
@@ -1196,10 +1235,8 @@ mod tests {
 
         fixture.port.register_all();
 
-        let status = fixture
-            .port
-            .status(&[])
-            .expect("status after partial failure");
+        let status =
+            refreshed_status(fixture.port.as_ref(), &[]).expect("status after partial failure");
         assert_eq!(
             entry(&status, BrowserKind::Chrome).registration,
             BrowserHostRegistration::Registered
@@ -1217,10 +1254,7 @@ mod tests {
         fixture
             .registry
             .set_browser_fault(BrowserKind::Edge, FakeBrowserHostRegistryFault::FailRead);
-        fixture.port.refresh_status();
-        let read_fault_status = fixture
-            .port
-            .status(&[])
+        let read_fault_status = refreshed_status(fixture.port.as_ref(), &[])
             .expect("status with one browser read failure");
         assert_eq!(
             entry(&read_fault_status, BrowserKind::Chrome).registration,
@@ -1241,7 +1275,7 @@ mod tests {
         let fixture = FakeBrowserHosts::new();
 
         // Initially unregistered -> needs_repair in fixed Chrome, Edge, Firefox order.
-        let initial = fixture.port.status(&[]).expect("initial status");
+        let initial = refreshed_status(fixture.port.as_ref(), &[]).expect("initial status");
         assert_eq!(
             initial
                 .hosts
@@ -1260,8 +1294,8 @@ mod tests {
         // Deleting manifest while key stays -> needs_repair for Chrome and Edge; Firefox stays registered.
         let chrome_manifest = fixture.manifests_dir.join(CHROMIUM_MANIFEST_FILE);
         fixture.fs.remove_file(&chrome_manifest);
-        fixture.port.refresh_status();
-        let missing_manifest = fixture.port.status(&[]).expect("missing manifest status");
+        let missing_manifest =
+            refreshed_status(fixture.port.as_ref(), &[]).expect("missing manifest status");
         assert_eq!(
             entry(&missing_manifest, BrowserKind::Chrome).registration,
             BrowserHostRegistration::NeedsRepair
@@ -1278,11 +1312,8 @@ mod tests {
         // Unreadable manifest -> needs_repair.
         fixture.port.register_all();
         fixture.fs.mark_unreadable(&chrome_manifest);
-        fixture.port.refresh_status();
-        let unreadable = fixture
-            .port
-            .status(&[])
-            .expect("unreadable manifest status");
+        let unreadable =
+            refreshed_status(fixture.port.as_ref(), &[]).expect("unreadable manifest status");
         assert_eq!(
             entry(&unreadable, BrowserKind::Chrome).registration,
             BrowserHostRegistration::NeedsRepair
@@ -1296,8 +1327,8 @@ mod tests {
             browser_stream: BrowserStreamId("a286737e-3855-43cb-98ee-c366344372d0".into()),
             browser: BrowserKind::Chrome,
         }];
-        fixture.port.refresh_status();
-        let mismatched = fixture.port.status(&streams).expect("status with streams");
+        let mismatched =
+            refreshed_status(fixture.port.as_ref(), &streams).expect("status with streams");
         assert_eq!(
             entry(&mismatched, BrowserKind::Firefox).registration,
             BrowserHostRegistration::NeedsRepair
@@ -1332,7 +1363,7 @@ mod tests {
         );
 
         manager.register_all();
-        let status = manager.status(&[]).expect("status after temp dir register");
+        let status = refreshed_status(&manager, &[]).expect("status after temp dir register");
         for browser in ALL_BROWSERS {
             assert_eq!(
                 entry(&status, browser).registration,

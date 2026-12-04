@@ -11,6 +11,41 @@ use crossbeam_channel::Sender;
 use quartz_domain::rules::registry::RegistryCommand;
 use std::time::Duration;
 
+/// Post-commit work selected before the request is consumed.
+#[derive(Clone, Copy)]
+enum WriteEffects {
+    None,
+    Versions,
+    RewriteFacts,
+}
+
+impl WriteEffects {
+    fn for_request(request: &crate::persistence::dispatch::WriteRequest) -> Self {
+        use crate::persistence::{data::DataRequest, dispatch::WriteRequest};
+        match request {
+            WriteRequest::SettingsGet | WriteRequest::RegisterBrowserStream(_) => Self::None,
+            WriteRequest::SettingsSet(update) => {
+                if update.title_retention.is_some_and(|retention| {
+                    retention != quartz_protocol::settings::TitleRetention::Forever
+                }) {
+                    Self::RewriteFacts
+                } else {
+                    Self::Versions
+                }
+            }
+            WriteRequest::Rules(_) | WriteRequest::Categories(_) => Self::Versions,
+            WriteRequest::Annotations(_) | WriteRequest::PurgeExpiredTitles => Self::RewriteFacts,
+            WriteRequest::Data(request) => match request {
+                DataRequest::Backup => Self::None,
+                DataRequest::Compact => Self::Versions,
+                DataRequest::DeleteRange(_) | DataRequest::DeleteSubject(_) => Self::RewriteFacts,
+            },
+            #[cfg(any(test, feature = "test-support"))]
+            WriteRequest::BumpMetadata { .. } => Self::Versions,
+        }
+    }
+}
+
 pub(super) struct UserWriteExecutor<'database> {
     pub(super) selfreg: &'database mut SelfregRuntime,
     pub(super) maintenance: &'database mut MaintenanceScheduler,
@@ -97,17 +132,16 @@ impl UserWriteExecutor<'_> {
             command.request,
             crate::persistence::dispatch::WriteRequest::SettingsSet(_)
         );
+        let effects = WriteEffects::for_request(&command.request);
         let mut result = self.execute_write(command.request, command.settings.as_ref());
         self.database.store.limit_write_wait(Duration::MAX);
-        if result.is_ok()
-            && !matches!(
-                result,
-                Ok(crate::persistence::dispatch::WriteResponse::DataBackup(_)
-                    | crate::persistence::dispatch::WriteResponse::BrowserStreamRegistered(_))
-            )
-        {
-            self.database.publish_versions(self.selfreg)?;
-            self.selfreg.invalidate_focus_previews();
+        if result.is_ok() {
+            if matches!(effects, WriteEffects::RewriteFacts) {
+                self.selfreg.invalidate_focus_previews();
+            }
+            if !matches!(effects, WriteEffects::None) {
+                self.database.publish_versions(self.selfreg)?;
+            }
             if matches!(
                 result,
                 Ok(crate::persistence::dispatch::WriteResponse::Rules(_))
