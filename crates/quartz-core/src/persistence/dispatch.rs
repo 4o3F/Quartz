@@ -257,15 +257,16 @@ pub enum AnnotationWrite {
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::store::versions::TestCommit;
 #[derive(Clone)]
-pub struct CompletionWake(std::sync::Arc<dyn Fn() + Send + Sync>);
+pub struct CompletionWake(std::sync::Arc<dyn Fn(bool) + Send + Sync>);
 impl std::fmt::Debug for CompletionWake {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CompletionWake").finish_non_exhaustive()
     }
 }
 impl CompletionWake {
-    pub fn wake(&self) {
-        (self.0)();
+    /// Reports the write result after its reply has been sent, including shutdown rejections.
+    pub fn wake(&self, succeeded: bool) {
+        (self.0)(succeeded);
     }
 }
 #[derive(Debug)]
@@ -364,7 +365,7 @@ impl WritePort {
     }
     pub(crate) fn with_completion_wake(
         mut self,
-        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+        wake: std::sync::Arc<dyn Fn(bool) + Send + Sync>,
     ) -> Self {
         self.completion = Some(CompletionWake(wake));
         self
@@ -388,8 +389,8 @@ impl WritePort {
             .await
             .map_err(|_| ProtocolError::new(ErrorKind::Internal))?
     }
-    /// Admission never blocks. The main thread must not wait for the reply (01 §6): it keeps the
-    /// returned receiver and polls it with `try_recv` after a wakeup.
+    /// Admission never blocks. Callers either await the reply off the main thread or handle the
+    /// result through the completion notification (01 §6).
     pub fn submit(
         &self,
         request: WriteRequest,

@@ -271,11 +271,12 @@ impl CoreRuntime {
             ports.database,
         )
         .map_err(|source| StartCoreError::StartWorkers { source })?;
+        let completion_wake = Arc::clone(&ports.wake);
         workers.writes = workers
             .writes
             .clone()
             .with_settings(system, Arc::clone(&ui_port), ports.autostart)
-            .with_completion_wake(Arc::clone(&ports.wake));
+            .with_completion_wake(Arc::new(move |_| completion_wake()));
         let timed = workers
             .sender
             .timed_port(Arc::clone(&ports.clock), day_offset);
@@ -333,6 +334,24 @@ impl CoreRuntime {
     }
     pub fn writes(&self) -> crate::persistence::dispatch::WritePort {
         self.workers().writes.clone()
+    }
+    /// Submits a platform write whose result returns through the main command queue.
+    pub fn submit_write(
+        &self,
+        kind: super::coordinator::WriteKind,
+        request: crate::persistence::dispatch::WriteRequest,
+    ) -> Result<(), quartz_protocol::ProtocolError> {
+        let main = self.workers().main.clone();
+        self.writes()
+            .with_completion_wake(Arc::new(move |succeeded| {
+                if let Err(error) =
+                    main.send(super::MainCommand::WriteCompleted { kind, succeeded })
+                {
+                    tracing::warn!(%error, ?kind, "could not deliver platform write completion");
+                }
+            }))
+            .submit(request)
+            .map(drop)
     }
     pub fn selfreg(&self) -> super::SelfregPort {
         self.workers().selfreg.clone()

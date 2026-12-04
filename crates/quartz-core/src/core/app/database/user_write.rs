@@ -94,7 +94,7 @@ impl UserWriteExecutor<'_> {
                     quartz_protocol::ErrorKind::Busy,
                 )));
                 if let Some(wake) = &command.completion {
-                    wake.wake();
+                    wake.wake(false);
                 }
                 return Ok(());
             }
@@ -115,7 +115,7 @@ impl UserWriteExecutor<'_> {
                         quartz_protocol::ErrorKind::Busy,
                     )));
                     if let Some(wake) = &command.completion {
-                        wake.wake();
+                        wake.wake(false);
                     }
                     return Ok(());
                 }
@@ -166,9 +166,10 @@ impl UserWriteExecutor<'_> {
             self.selfreg.sync_selfreg(&mut self.database)?;
             self.selfreg.on_hotkeys_changed(&mut self.database)?;
         }
+        let succeeded = result.is_ok();
         let _ = command.reply.send(result);
         if let Some(wake) = &command.completion {
-            wake.wake();
+            wake.wake(succeeded);
         }
         if settings_changed {
             self.selfreg.sync_selfreg(&mut self.database)?;

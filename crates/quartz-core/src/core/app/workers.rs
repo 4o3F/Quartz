@@ -84,6 +84,7 @@ pub enum JoinWorkersError {
 pub struct Workers {
     pub sender: CaptureSender,
     pub commands: super::MainReceiver,
+    pub(super) main: MainPort,
     pub writes: crate::persistence::dispatch::WritePort,
     pub queries: crate::query::dispatch::QueryPort,
     pub versions: crate::query::versions::VersionPort,
@@ -325,6 +326,7 @@ impl Workers {
                 overloaded: Arc::clone(&channels.overloaded),
             },
             commands: channels.main.receiver.clone(),
+            main: main.clone(),
             queries: queries.port.clone(),
             writes: user_writes.port,
             versions: version_updates,

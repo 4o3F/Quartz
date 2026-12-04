@@ -1,4 +1,4 @@
-//! Bounded main-thread notifications with replaceable values and reserved fatal delivery.
+//! Bounded main-thread notifications with replaceable values and reserved write/fatal delivery.
 
 use super::{MainCommand, SendMainCommandError};
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
@@ -64,6 +64,7 @@ enum ReplacementKey {
     Session,
     Idle,
     Discard,
+    Write(super::coordinator::WriteKind),
 }
 impl MainCommand {
     fn replacement_key(&self) -> Option<ReplacementKey> {
@@ -74,6 +75,7 @@ impl MainCommand {
             Self::PolicyChanged => Some(ReplacementKey::Policy),
             Self::CaptureSnapshot { .. } => Some(ReplacementKey::Capture),
             Self::Persistence(_) => Some(ReplacementKey::Persistence),
+            Self::WriteCompleted { kind, .. } => Some(ReplacementKey::Write(*kind)),
             Self::Effect(effect) => match effect {
                 CaptureEffect::ScheduleTimer(_) => Some(ReplacementKey::Timer),
                 CaptureEffect::RebindHooks { .. } => Some(ReplacementKey::Hooks),
@@ -122,9 +124,17 @@ impl MainSender {
                 .position(|previous| command.replaces(previous))
             {
                 pending.commands.remove(index);
-            } else if pending.commands.len() == pending.capacity {
+            } else if !matches!(command, MainCommand::WriteCompleted { .. })
+                && pending
+                    .commands
+                    .iter()
+                    .filter(|command| !matches!(command, MainCommand::WriteCompleted { .. }))
+                    .count()
+                    >= pending.capacity
+            {
                 return Err(SendMainCommandError::Full);
             }
+            // Each write kind has one reserved completion slot, even when notifications are full.
             pending.commands.push_back(command);
         }
         drop(pending);
@@ -256,6 +266,68 @@ mod tests {
         assert!(matches!(
             channel.receiver.recv().expect("timer"),
             MainCommand::Effect(CaptureEffect::ScheduleTimer(Timer::Cancel))
+        ));
+        assert!(channel.receiver.is_empty());
+    }
+
+    #[test]
+    fn write_completions_keep_reserved_capacity_and_replace_only_the_same_kind() {
+        use crate::core::app::coordinator::WriteKind;
+
+        let channel = MainChannel::new(1);
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&wakes);
+        let port = MainPort {
+            sender: channel.sender,
+            wake: Arc::new(move || {
+                count.fetch_add(1, Ordering::Relaxed);
+            }),
+        };
+        port.send(MainCommand::WriteCompleted {
+            kind: WriteKind::Chain,
+            succeeded: false,
+        })
+        .expect("completion leaves ordinary capacity available");
+        port.send(MainCommand::PolicyChanged)
+            .expect("ordinary slot");
+        port.send(MainCommand::WriteCompleted {
+            kind: WriteKind::Annotation,
+            succeeded: false,
+        })
+        .expect("annotation completion while ordinary queue is full");
+        port.send(MainCommand::WriteCompleted {
+            kind: WriteKind::Chain,
+            succeeded: true,
+        })
+        .expect("replace chain result");
+        assert!(matches!(
+            port.send(MainCommand::ClockChanged),
+            Err(SendMainCommandError::Full)
+        ));
+        assert_eq!(wakes.load(Ordering::Relaxed), 4);
+        assert!(matches!(
+            channel.receiver.try_recv().expect("policy retained"),
+            MainCommand::PolicyChanged
+        ));
+        assert!(matches!(
+            channel
+                .receiver
+                .try_recv()
+                .expect("independent annotation result"),
+            MainCommand::WriteCompleted {
+                kind: WriteKind::Annotation,
+                succeeded: false
+            }
+        ));
+        assert!(matches!(
+            channel
+                .receiver
+                .try_recv()
+                .expect("latest chain result at tail"),
+            MainCommand::WriteCompleted {
+                kind: WriteKind::Chain,
+                succeeded: true
+            }
         ));
         assert!(channel.receiver.is_empty());
     }

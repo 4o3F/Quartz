@@ -23,9 +23,12 @@ fn user_write_flushes_capture_before_commit_and_reply() {
     let channel = WriteChannel::new();
     let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let notify = Arc::clone(&wakes);
-    let port = channel.port.with_completion_wake(Arc::new(move || {
-        notify.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }));
+    let port = channel
+        .port
+        .with_completion_wake(Arc::new(move |succeeded| {
+            assert!(succeeded, "committed write completion");
+            notify.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }));
     let received = port
         .submit(WriteRequest::BumpMetadata {
             outcome: TestCommit::Commit,
@@ -56,6 +59,68 @@ fn user_write_flushes_capture_before_commit_and_reply() {
             .expect("capture commit published"),
         MainCommand::Persistence(PersistenceState::Ready)
     ));
+}
+
+#[test]
+fn platform_write_completion_reports_commit_failure_and_shutdown_through_a_full_main_queue() {
+    use crate::{
+        core::app::coordinator::WriteKind,
+        persistence::dispatch::{TestCommit, WriteChannel, WriteRequest},
+    };
+
+    for (kind, outcome, shutdown, succeeded) in [
+        (WriteKind::Annotation, TestCommit::Commit, false, true),
+        (WriteKind::Annotation, TestCommit::Rollback, false, false),
+        (WriteKind::Annotation, TestCommit::Commit, true, false),
+        (WriteKind::Chain, TestCommit::Commit, false, true),
+        (WriteKind::Chain, TestCommit::Rollback, false, false),
+        (WriteKind::Chain, TestCommit::Commit, true, false),
+    ] {
+        let mut fixture = Fixture::new();
+        if shutdown {
+            let request = fixture
+                .shutdown_request(std::time::Instant::now() + crate::core::app::SHUTDOWN_TIMEOUT);
+            fixture
+                .database
+                .capture
+                .persistence
+                .writer()
+                .finish(request);
+        }
+        fixture
+            .database
+            .main
+            .send(MainCommand::PolicyChanged)
+            .expect("fill ordinary queue");
+        let main = fixture.database.main.clone();
+        let channel = WriteChannel::new();
+        let port = channel
+            .port
+            .with_completion_wake(Arc::new(move |succeeded| {
+                main.send(MainCommand::WriteCompleted { kind, succeeded })
+                    .expect("reserved completion slot");
+            }));
+        // Platform writes use the main command instead of retaining the oneshot receiver.
+        drop(
+            port.submit(WriteRequest::BumpMetadata { outcome })
+                .expect("admit platform write"),
+        );
+        fixture
+            .database
+            .write_command(channel.receiver.try_recv().expect("queued write"))
+            .expect("dispatch platform write");
+        assert!(matches!(
+            fixture
+                ._commands
+                .try_recv()
+                .expect("ordinary notification retained"),
+            MainCommand::PolicyChanged
+        ));
+        assert!(
+            matches!(fixture._commands.try_recv().expect("completion"), MainCommand::WriteCompleted { kind: actual_kind, succeeded: actual_succeeded } if actual_kind == kind && actual_succeeded == succeeded)
+        );
+        assert!(fixture._commands.is_empty(), "one completion per write");
+    }
 }
 
 #[test]

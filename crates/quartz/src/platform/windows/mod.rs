@@ -21,10 +21,11 @@ mod locale;
 mod ports;
 use ports::PlatformPortsWindowsExt;
 mod process;
-use process::PowerSourceWindowsExt;
 mod sources;
 mod toast;
 mod tray;
+mod ui_supervisor;
+use ui_supervisor::{UiProcessSupervisor, UiWake};
 
 use crate::core::app::coordinator::{Coordinator, Effect, Event, WriteKind};
 use crate::{
@@ -43,16 +44,12 @@ use sources::{Sources, SystemIngress};
 use std::process::ExitCode;
 
 use snafu::{ResultExt, Snafu};
-use windows::Win32::{
-    Foundation::{WAIT_FAILED, WAIT_OBJECT_0},
-    System::Threading::INFINITE,
-    UI::WindowsAndMessaging::{self, MSG, PM_REMOVE, QS_ALLINPUT, WM_QUIT},
-};
+use windows::Win32::UI::WindowsAndMessaging::{self, MSG, PM_REMOVE, WM_QUIT};
 
 use crate::{
     data_directory::{self, DataDirectory},
     logging,
-    ui_state::{ExitUi, LaunchIntent, PowerSource, RegisterUi, UiControl, UiState},
+    ui_state::UiControl,
 };
 pub(crate) use instance::{AcquireInstance, AcquireInstanceError};
 #[cfg(test)]
@@ -60,11 +57,6 @@ use tray::TrayIconState;
 use tray::{CreateTrayError, Tray, TrayCommand, TrayState, TrayTooltip};
 
 pub(crate) use language::detect_ui_language;
-
-/// Largest finite Win32 wait: INFINITE is a sentinel, and each wake re-evaluates the deadline.
-const MAX_LOGICAL_DAY_WAIT: u32 = INFINITE - 1;
-/// Every wait includes the wake event; the optional UI process follows it.
-const MAIN_WAKE_HANDLE_COUNT: usize = 1;
 
 #[derive(Debug, Snafu)]
 enum RunCoreError {
@@ -198,14 +190,12 @@ enum TrayRefresh {
     UiOpening,
 }
 
-/// Owns child-process tracking while the core runs on the main thread.
+/// Runs platform adapters and dispatches commands on the core's main thread.
 #[derive(Debug)]
 pub(crate) struct CoreProcess {
     log: Option<logging::FileLogGuard>,
     hooks: foreground::HookHealth,
-    ui: UiState<process::UiProcess>,
-    power: process::PowerChecks,
-    ui_open_started: Option<std::time::Instant>,
+    ui: UiProcessSupervisor,
     coordinator: Coordinator,
     hotkey_port: Option<crate::core::app::SelfregPort>,
     toasts: toast::WindowsToasts,
@@ -213,25 +203,13 @@ pub(crate) struct CoreProcess {
     untriggered_changes: u64,
     summary: Option<crate::core::app::ports::summary::SummaryPort>,
     versions: Option<crate::query::versions::VersionPort>,
-    annotation_reply: Option<
-        tokio::sync::oneshot::Receiver<
-            Result<crate::persistence::dispatch::WriteResponse, quartz_protocol::ProtocolError>,
-        >,
-    >,
-    chain_reply: Option<
-        tokio::sync::oneshot::Receiver<
-            Result<crate::persistence::dispatch::WriteResponse, quartz_protocol::ProtocolError>,
-        >,
-    >,
 }
 impl CoreProcess {
     pub(crate) fn new() -> Self {
         Self {
             log: None,
             hooks: Default::default(),
-            ui: UiState::default(),
-            power: Default::default(),
-            ui_open_started: None,
+            ui: UiProcessSupervisor::default(),
             coordinator: Coordinator::default(),
             hotkey_port: None,
             toasts: Default::default(),
@@ -239,8 +217,6 @@ impl CoreProcess {
             untriggered_changes: 0,
             summary: None,
             versions: None,
-            annotation_reply: None,
-            chain_reply: None,
         }
     }
     /// Runs the Windows core on the calling main thread and reports startup failures.
@@ -363,7 +339,7 @@ impl CoreProcess {
         self.ui.begin_shutdown();
         let exit = CoreExit::from_loop(&result).runtime_exit();
         let stopped = runtime.shutdown(exit);
-        self.ui = UiState::default();
+        self.ui = UiProcessSupervisor::default();
         drop(sources);
         // Preserve transport failures before message-loop failures and worker cleanup errors.
         if matches!(stopped, Err(StopCoreError::StopPipe { .. })) {
@@ -427,18 +403,6 @@ impl CoreProcess {
                 self.handle_main_command(command, tray, status, sources, runtime)?;
             }
             self.hooks = sources.hook_health();
-            self.poll_annotation();
-            if let Some(reply) = &mut self.chain_reply {
-                match reply.try_recv() {
-                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
-                    result => {
-                        if !matches!(result, Ok(Ok(_))) {
-                            tracing::warn!(?result, "could not save tray hotkey chain");
-                        }
-                        self.chain_reply = None;
-                    }
-                }
-            }
             self.refresh_tray(tray, status, TrayRefresh::Capture);
             loop {
                 let events = tray.commands();
@@ -461,27 +425,9 @@ impl CoreProcess {
                 // Native dispatch can enqueue another batch of semantic commands.
             }
             let now = std::time::Instant::now();
-            if !self.embedding
-                && let Err(error) = self
-                    .ui
-                    .ensure_resident(now, || process::UiProcess::launch(LaunchIntent::Resident))
-            {
-                tracing::error!(%error, "could not launch resident UI; retry scheduled");
-            }
-            if let Some(control) = self.ui.expire_prewarm(now) {
+            if let Some(control) = self.ui.maintain(now) {
                 runtime.target_ui(control.connection, control.op);
             }
-            let handles = [
-                wake.raw(),
-                self.ui
-                    .process()
-                    .map_or(wake.raw(), |process| process.raw()),
-            ];
-            let handles = if self.ui.process().is_some() {
-                handles.as_slice()
-            } else {
-                &handles[..MAIN_WAKE_HANDLE_COUNT]
-            };
             let logical_day = status.advance_logical_day(
                 RefreshLogicalDay::CheckDeadline,
                 &sources::SystemClock,
@@ -493,41 +439,14 @@ impl CoreProcess {
                 status,
                 runtime,
             );
-            let wait = crate::core::app::coordinator::next_wait(
-                logical_day.wait,
-                self.ui.prewarm_wait(now),
-                self.ui.resident_wait(now),
-            );
-            let wait_ms = Self::logical_day_wait(wait);
-            // SAFETY: The optional process handle stays owned throughout the wait. Waiting for any
-            // message or process exit on this thread needs neither polling nor a worker thread.
-            let result = unsafe {
-                WindowsAndMessaging::MsgWaitForMultipleObjects(
-                    Some(handles),
-                    false,
-                    wait_ms,
-                    QS_ALLINPUT,
-                )
-            };
-            if result == WAIT_FAILED {
-                return Err(windows::core::Error::from_thread()).context(wait_error::WaitSnafu);
-            }
-            if handles.len() > MAIN_WAKE_HANDLE_COUNT
-                && result.0
-                    == WAIT_OBJECT_0.0
-                        + u32::try_from(MAIN_WAKE_HANDLE_COUNT).expect("wait index fits DWORD")
+            match self
+                .ui
+                .wait(wake, logical_day.wait, now)
+                .context(wait_error::WaitSnafu)?
             {
-                if let Some(process) = self.ui.process() {
-                    process.log_exit();
-                }
-                let outcome = self.ui.exited(std::time::Instant::now());
-                outcome.log_ui_exit();
-                if outcome == ExitUi::OpenRequested {
-                    self.open_ui(tray, status, runtime);
-                } else {
-                    self.ui_open_started = None;
-                    self.refresh_tray(tray, status, TrayRefresh::UiExited);
-                }
+                UiWake::OpenRequested => self.open_ui(tray, status, runtime),
+                UiWake::Exited => self.refresh_tray(tray, status, TrayRefresh::UiExited),
+                UiWake::Other => {}
             }
         }
     }
@@ -570,20 +489,6 @@ impl CoreProcess {
             }
         }
     }
-    fn logical_day_wait(wait: Option<std::time::Duration>) -> u32 {
-        match wait {
-            Some(wait) => {
-                // Win32 waits use whole milliseconds; round up so a future deadline never polls.
-                let milliseconds = wait
-                    .as_nanos()
-                    .div_ceil(std::time::Duration::from_millis(1).as_nanos());
-                u32::try_from(milliseconds)
-                    .unwrap_or(MAX_LOGICAL_DAY_WAIT)
-                    .min(MAX_LOGICAL_DAY_WAIT)
-            }
-            None => INFINITE,
-        }
-    }
     fn handle_ui_command(&mut self, command: UiCommand, tray: &mut Tray, runtime: &CoreRuntime) {
         let status = &runtime.status;
         match command {
@@ -594,33 +499,17 @@ impl CoreProcess {
                 state,
                 registered_at,
             } => {
-                match self.ui.register(
+                if let Some(control) = self.ui.register(
                     connection,
                     crate::ipc::registry::UiPeer { pid, state },
                     registered_at,
-                    process::UiProcess::adopt,
                 ) {
-                    Ok(RegisterUi::Accepted { replay }) => {
-                        tracing::info!(%pid, ?state, "UI connection registered");
-                        if let Some(control) = replay {
-                            self.send_ui(control, runtime);
-                        }
-                    }
-                    Ok(RegisterUi::Ignored) => tracing::warn!(
-                        ?connection,
-                        %pid,
-                        "ignored UI registration while another UI process is tracked"
-                    ),
-                    Err(error) => tracing::warn!(%error, %pid, "could not adopt registered UI"),
+                    self.send_ui(control, runtime);
                 }
                 self.refresh_tray(tray, status, TrayRefresh::Capture);
             }
             UiCommand::Unregistered { connection } => {
-                let outcome = self.ui.unregister(connection);
-                outcome.log_ui_exit();
-                if matches!(outcome, ExitUi::Closed | ExitUi::PendingShowLost) {
-                    self.ui_open_started = None;
-                }
+                self.ui.unregister(connection);
                 self.refresh_tray(tray, status, TrayRefresh::UiExited);
             }
             UiCommand::Hidden { connection } => {
@@ -646,11 +535,6 @@ impl CoreProcess {
             }
             UiCommand::FirstFrame { connection } => {
                 self.ui.first_frame(connection);
-                if !self.ui.opening()
-                    && let Some(started) = self.ui_open_started.take()
-                {
-                    tracing::info!(click_to_first_frame_ms = %started.elapsed().as_millis(), "UI first frame acknowledged");
-                }
                 self.refresh_tray(tray, status, TrayRefresh::FirstFrame);
             }
         }
@@ -707,6 +591,9 @@ impl CoreProcess {
                 return Err(WaitCoreEventsError::WorkerFailed { worker });
             }
             MainCommand::Effect(effect) => self.handle_capture_effect(effect, sources)?,
+            MainCommand::WriteCompleted { kind, succeeded } => {
+                self.write_completed(kind, succeeded);
+            }
         }
         self.hooks = sources.hook_health();
         self.refresh_tray(tray, status, TrayRefresh::Capture);
@@ -819,20 +706,7 @@ impl CoreProcess {
                 self.refresh_tray(tray, status, TrayRefresh::Capture);
             }
             TrayCommand::OpenUi => self.open_ui(tray, status, runtime),
-            TrayCommand::Hover => {
-                let now = std::time::Instant::now();
-                let settings = status.ui_settings().prewarm;
-                if self.ui.prewarm_available(now, settings.enabled)
-                    && let Some(power) = self.power.read(PowerSource::read, |error| {
-                        tracing::warn!(%error, "could not read power source; skipping prewarm");
-                    })
-                    && let Err(error) = self.ui.hover(now, settings, power, || {
-                        process::UiProcess::launch(LaunchIntent::Prewarm)
-                    })
-                {
-                    tracing::warn!(%error, "could not launch prewarm UI");
-                }
-            }
+            TrayCommand::Hover => self.ui.hover(status.ui_settings().prewarm),
             TrayCommand::Annotate(choice) => self.submit_annotation(choice, runtime),
             TrayCommand::Timed(command) => {
                 if let Err(error) = runtime.timed.call(command) {
@@ -875,48 +749,30 @@ impl CoreProcess {
         request: crate::persistence::dispatch::WriteRequest,
         runtime: &CoreRuntime,
     ) {
-        match runtime.writes().submit(request) {
-            Ok(reply) => match kind {
-                WriteKind::Annotation => self.annotation_reply = Some(reply),
-                WriteKind::Chain => self.chain_reply = Some(reply),
-            },
-            Err(error) => {
-                match kind {
-                    WriteKind::Annotation => {
-                        tracing::warn!(kind = ?error.kind, "could not admit tray annotation")
-                    }
-                    WriteKind::Chain => {
-                        tracing::warn!(kind = ?error.kind, "could not admit tray hotkey chain change")
-                    }
+        if let Err(error) = runtime.submit_write(kind, request) {
+            match kind {
+                WriteKind::Annotation => {
+                    tracing::warn!(kind = ?error.kind, "could not admit tray annotation")
                 }
-                self.coordinator.handle(Event::WriteFinished {
-                    kind,
-                    succeeded: false,
-                });
+                WriteKind::Chain => {
+                    tracing::warn!(kind = ?error.kind, "could not admit tray hotkey chain change")
+                }
             }
+            self.coordinator.handle(Event::WriteFinished {
+                kind,
+                succeeded: false,
+            });
         }
     }
-    fn poll_annotation(&mut self) {
-        let Some(reply) = &mut self.annotation_reply else {
-            return;
-        };
-        let succeeded = match reply.try_recv() {
-            Ok(Ok(_)) => true,
-            Ok(Err(error)) => {
-                tracing::warn!(kind = ?error.kind, "could not save tray annotation");
-                false
+    fn write_completed(&mut self, kind: WriteKind, succeeded: bool) {
+        if !succeeded {
+            match kind {
+                WriteKind::Annotation => tracing::warn!("could not save tray annotation"),
+                WriteKind::Chain => tracing::warn!("could not save tray hotkey chain"),
             }
-            Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                tracing::warn!("tray annotation writer stopped before replying");
-                false
-            }
-            Err(tokio::sync::oneshot::error::TryRecvError::Empty) => return,
-        };
-        self.coordinator.handle(Event::WriteFinished {
-            kind: WriteKind::Annotation,
-            succeeded,
-        });
-        self.annotation_reply = None;
+        }
+        self.coordinator
+            .handle(Event::WriteFinished { kind, succeeded });
     }
     fn coordinate(
         &mut self,
@@ -1040,17 +896,8 @@ impl CoreProcess {
                 self.send_ui(control, runtime);
             }
         }
-        self.ui_open_started
-            .get_or_insert_with(std::time::Instant::now);
-        match self.ui.open(std::time::Instant::now(), || {
-            process::UiProcess::launch(LaunchIntent::Show)
-        }) {
-            Ok(Some(control)) => self.send_ui(control, runtime),
-            Ok(None) => {}
-            Err(error) => {
-                self.ui_open_started = None;
-                tracing::error!(?error, "could not launch UI");
-            }
+        if let Some(control) = self.ui.open() {
+            self.send_ui(control, runtime);
         }
         self.refresh_tray(tray, status, TrayRefresh::UiOpening);
     }
@@ -1069,29 +916,6 @@ mod tests {
             || panic!("settled session must not read a wake failure"),
         );
         assert!(matches!(exit, Ok(Some(CoreExit::SessionEnded))));
-    }
-
-    #[test]
-    fn logical_day_wait_clamps_finite_values_below_the_infinite_sentinel() {
-        use std::time::Duration;
-        assert_eq!(CoreProcess::logical_day_wait(Some(Duration::ZERO)), 0);
-        assert_eq!(
-            CoreProcess::logical_day_wait(Some(Duration::from_nanos(1))),
-            1
-        );
-        assert_eq!(
-            CoreProcess::logical_day_wait(Some(Duration::from_millis(1))),
-            1
-        );
-        assert_eq!(
-            CoreProcess::logical_day_wait(Some(Duration::from_millis(u64::from(INFINITE)))),
-            MAX_LOGICAL_DAY_WAIT
-        );
-        assert_eq!(
-            CoreProcess::logical_day_wait(Some(Duration::MAX)),
-            MAX_LOGICAL_DAY_WAIT
-        );
-        assert_eq!(CoreProcess::logical_day_wait(None), INFINITE);
     }
 
     #[test]
@@ -1196,13 +1020,8 @@ mod tests {
         let now = std::time::Instant::now();
         let resident = process.resident_policy(quartz_protocol::settings::ResidentEnabled::Enabled);
         process.ui.configure_resident(resident, now);
-        assert!(process.ui.resident_wait(now).is_none());
-        process
-            .ui
-            .ensure_resident(now, || -> Result<process::UiProcess, std::io::Error> {
-                panic!("background activation must not launch resident UI")
-            })
-            .expect("no launch");
+        assert!(process.ui.maintain(now).is_none());
+        assert!(!process.ui.opening());
         process.embedding = false;
         assert_eq!(
             process.resident_policy(quartz_protocol::settings::ResidentEnabled::Enabled),
@@ -1293,7 +1112,7 @@ mod tests {
         );
     }
     #[test]
-    fn annotation_reply_poll_preserves_failed_prompt_and_clears_successful_prompt() {
+    fn write_completion_preserves_failed_prompt_and_clears_successful_prompt() {
         use crate::core::app::annotation::{IdleAvailability, MIN_ANNOTATION_IDLE_MS};
         use crate::store::capture::test_support::at;
         use quartz_domain::capture::{AvailabilityEndReason, RowId};
@@ -1323,24 +1142,7 @@ mod tests {
                 ),
                 now_ms: MIN_ANNOTATION_IDLE_MS,
             });
-            let (reply, received) = tokio::sync::oneshot::channel();
-            process.annotation_reply = Some(received);
-            process.poll_annotation();
-            assert!(process.annotation_reply.is_some());
-            let response = if succeeded {
-                Ok(crate::persistence::dispatch::WriteResponse::Annotations(
-                    quartz_protocol::annotations::AnnotationsResponse {
-                        entities: Vec::new(),
-                    },
-                ))
-            } else {
-                Err(quartz_protocol::ProtocolError::new(
-                    quartz_protocol::ErrorKind::Busy,
-                ))
-            };
-            reply.send(response).expect("write outcome");
-            process.poll_annotation();
-            assert!(process.annotation_reply.is_none());
+            process.write_completed(WriteKind::Annotation, succeeded);
             assert_eq!(
                 process.coordinator.idle(MIN_ANNOTATION_IDLE_MS),
                 if succeeded { None } else { Some(period) }
