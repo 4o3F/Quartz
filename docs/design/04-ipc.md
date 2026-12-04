@@ -32,7 +32,7 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 **兼容性与不变量：**
 
-- **未知字段**：响应、推送和信封忽略未知字段以向前兼容；请求体默认拒绝未知字段并返回 `bad_request`（明确允许部分更新的操作如 `settings.set` 除外）。
+- **未知字段**：响应、推送和信封忽略未知字段以向前兼容；请求体默认拒绝未知字段并返回 `bad_request`。`settings.set` 的顶层及嵌套更新类型均使用 `deny_unknown_fields`，省略字段保持原值；`settings.get` 等空读取请求体仍忽略未知字段。
 - **稳定错误码**：核心只发送稳定字符串 `code` 与同级结构化字段；`msg` 仅作可选日志诊断文本，UI/CLI/host 均不得按 `msg` 分支或呈现。客户端将不认识的未来错误码解码为 `Unknown`，核心永不发送 `Unknown`。
 - **`id: null` 限制**：仅用于无法取得请求 ID 的连接级错误（`frame_too_large`、JSON 解码失败的 `bad_request`）；客户端收到后记录错误码并结束连接。其余响应必须携带原请求 ID。
 - **幂等与并发**：`categories.create` 与 `annotations.create` 由客户端提供规范 UUID，数据库唯一约束去重；`annotations.delete` 删除不存在的 UUID 仍返回成功；规则集写入按 `key` + `base_version` 做乐观并发检查。
@@ -91,12 +91,12 @@ u32 小端（JSON 字节长度） | UTF-8 JSON
 
 ## 5. 角色与权限
 
-角色在 `hello` 中声明，权限按操作族与逐项白名单校验（权威定义：`crates/quartz-protocol/src/op.rs` 与 `role.rs`）。未知操作先返回 `unknown_op`，再做权限检查。
+角色在 `hello` 中声明。`crates/quartz-protocol/src/op.rs` 的 `operations!` 宏从同一声明生成 `Op`、操作名、操作族和完整角色列表，`role.rs` 按该操作的角色列表授权。未知操作先返回 `unknown_op`，再做权限检查。
 
 | 角色 | 允许的操作 |
 |---|---|
 | `ui` | 全部已实现操作：`hello`、`subscribe`/`unsubscribe`、`core.*`、`ui.*`、`app.icon`、`query.*`、`rule_sets.*`、`rules.*`、`rules_text.*`、`categories.*`、`annotations.*`、`settings.*`、`tracking.*`、`privacy_mode.*`、`data.*`、`browser_hosts.*`；M7 增加 `selfreg.page`、`focus.*`、`policy.*`、签名 `signal.*` 与外部源管理 |
-| `cli` | `hello`、`core.status`、`ui.open`、`query.*`、`settings.get`、`settings.set`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export`；M7 增加 `selfreg.page`、专注与国策读取、专注预约/即时信号/开始/完成/报告/判失败（第 6.4、6.5 节） |
+| `cli` | `hello`、`core.status`、`ui.open`、`query.*`、`settings.get`、`settings.set`、`rule_sets.tree`、`rule_sets.get`、`rules_text.validate`、`rules_text.export`；M7 增加 `selfreg.page`、专注与国策读取、专注预约/即时信号/开始/报告/判失败（第 6.4、6.5 节） |
 | `browser` | `hello`、`browser.state` |
 | `external`（M7） | `hello` 仅握手；业务操作只放行 `signal.start`、`signal.reserve`、`signal.immediate`、`signal.report`、`signal.policy_evidence`、`signal.heartbeat`，每次均校验签名及作用域 |
 
@@ -175,7 +175,7 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 | `annotations.update` | 事务内按 UUID 整体更新标注（`kind` 创建后固定，省略可选字段即清空） |
 | `annotations.delete` | 按 UUID 批量删除标注（不存在亦成功，不恢复既往裁剪） |
 | `settings.get` | 读取已保存与已解析生效的界面/区域/常驻/预热设置、标题保留期（`title_retention`），以及实时读取注册表得到的开机自启状态 |
-| `settings.set` | 部分更新界面设置、标题保留期（`forever`/`30d`/`90d`/`365d`，拒绝 `null`；变更提交后立即触发一次清理）或开机自启注册表项（省略字段保持原值，忽略未知字段，提交后刷新托盘与 `state`） |
+| `settings.set` | 部分更新界面设置、标题保留期（`forever`/`30d`/`90d`/`365d`，拒绝 `null`；变更提交后立即触发一次清理）或开机自启注册表项（省略字段保持原值，顶层与嵌套更新拒绝未知字段，提交后刷新托盘与 `state`） |
 | `tracking.pause` | 设置暂停采集至未来指定 UTC 毫秒（经采集队列接纳，状态由 `state` 观察） |
 | `tracking.resume` | 立即取消暂停 |
 | `tracking.keep_alive` | 设置保持计时并抑制空闲至未来指定 UTC 毫秒 |
@@ -187,6 +187,8 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 | `browser_hosts.status` | 读取 Chrome、Edge、Firefox 的 Native Messaging 注册状态（`registered` / `needs_repair` / `host_missing`）与实时连接状态（仅 UI，见 05 第 2.1 节） |
 
 **规则文本上限与校验**：单规则集导入/导出文本上限 192 KiB（`MAX_RULE_TEXT_BYTES`），保证 JSON 编码后稳妥落入 1 MiB 帧上限；校验诊断最多 100 条且 ≤200 KiB，超限时置 `truncated: true`。
+
+规则树请求与响应的 `kind` 使用 `quartz-schema::rules::AuthoredRuleKind`，包含 `classification`、`extraction`、`privacy` 和 `policy_check`；完整的 `quartz-types::RuleKind` 另含由裁决追加的 `precedent`。
 
 **数据维护前提与耗时**：`data.delete_range` 要求 `start_date < end_date <= 当前逻辑日`（仅允许已结束的完整逻辑日，不可删除今天或未来）且跨度 ≤ 366 天（`RANGE_MAX_DAYS`），不满足返回 `bad_request`；`data.*` 在数据库写线程串行执行，`data.compact` 与大范围 `data.delete_range` 在大库上可能阻塞其他写入数秒（采集写入队列会缓冲并按忙重试，不丢数据）。历史隐私清理留待以后；M5 浏览器扩展协议见 [05-browser.md](05-browser.md)。
 
@@ -203,7 +205,8 @@ UI 通过 `app.icon { app_id }` 请求已展示应用的 32 px RGBA PNG。响应
 | `focus.evidence` | UI/CLI | 按疑似事件引用、通知 UUID 或待裁决列表首项选择目标；返回对象状态、版本、待裁决项与聚合证据 |
 | `focus.create`、`focus.update`、`focus.archive` | UI | 定义包含标志说明、任务规格、可观测性、单元类型、分组及预约阶段；返回提交回执 |
 | `focus.reserve`、`focus.immediate` | UI/CLI | 链 UUID、阶段及预约参数；返回回执 |
-| `focus.start`、`focus.complete` | UI/CLI | 链 UUID、目标声明、单元类型或进行中任务引用；固定时长与开放式任务均按定义校验，历史不完整时开启新代次须用户显式确认 |
+| `focus.start` | UI/CLI | 链 UUID、目标声明与单元类型；固定时长与开放式任务均按定义校验，历史不完整时开启新代次须用户显式确认 |
+| `focus.complete` | UI | 进行中任务引用；按任务定义校验完成条件，返回回执 |
 | `focus.abandon` | UI | 进行中任务引用；返回放弃回执 |
 | `focus.report` | UI/CLI | 任务或预约引用、用户说明与可选证据范围；返回待裁决事件引用 |
 | `focus.judge_fail` | UI/CLI | 疑似事件、链代次及预期状态版本；返回裁决与对应链清零回执 |

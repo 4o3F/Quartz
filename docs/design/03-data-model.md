@@ -12,7 +12,7 @@
 - **确认点语义**：开放行（`end_utc_ms IS NULL`）必须有非空的 `confirmed_utc_ms`（及 `confirmed_mono_ms`）；行关闭时确认点置 `NULL`，由表级 `CHECK ((end_* IS NULL) = (confirmed_* IS NOT NULL))` 强制约束，避免已结束行重复存时间戳。
 - **整数枚举与视图**：闭集枚举存小整数（从 1 起，只追加不改号不复用），名称登记在 `enum_labels`，人工排查使用 `*_v` 视图（第 2.9 节）；开放取值（浏览器种类、色板键）存文本。
 - **标识与幂等**：实体表主键为 `INTEGER PRIMARY KEY`。`categories` 与 `annotations` 由客户端提供规范 `uuid`（`UNIQUE`）实现幂等重试；`rule_sets` 以全局唯一 `key` 标识并按 `base_version` 乐观并发写入（见 04 第 6.3 节）。
-- **JSON 与共用条件引擎**：规则条件等结构化配置存 JSON 文本；条件的解析、规范化与匹配由 `quartz-domain` 的独立条件引擎承担，供分类、隐私及未来 M7 判例/国策复用。
+- **JSON 与共用条件引擎**：规则条件等结构化配置存 JSON 文本；条件的解析、规范化与匹配由 `quartz-domain` 的独立条件引擎承担，供分类、隐私及 M7 判例/国策复用。
 
 ## 2. 表结构
 
@@ -26,7 +26,7 @@
 ### 2.2 身份（`applications`、`window_instances`、`titles`、`domains`）
 
 - `applications.identity_key` 唯一标识应用，形态为 `exe:<路径>`、`aumid:<AUMID>` 或 `unresolved:<类名>`；`exe_name` 存小写文件名便于规则匹配。
-- `window_instances` 以 `(run_id, hwnd, generation)` 唯一区分同一运行内 HWND 复用，记录 `window_class` 供提取与分类查询使用。
+- `window_instances` 以 `(run_id, hwnd, generation)` 唯一区分同一运行内 HWND 复用，记录 `window_class` 供提取与分类查询使用；持久主键使用 `quartz-types::WindowInstanceId`，由领域层与协议结构共用，序列化为整数。
 - `titles.text` 最多存 4,096 个 UTF-16 单元，保留 `UNIQUE` 文本索引（用户决策 9），截断状态记录在引用行的 `title_status`。
 - `domains.host` 存小写、无端口的 Punycode ASCII 域名。
 
@@ -112,6 +112,7 @@
 
 - 关键 PRAGMA：`journal_mode = WAL`、`synchronous = NORMAL`（崩溃不丢已提交事务，接受断电丢失最近事务的取舍）、`foreign_keys = ON`、`secure_delete = ON`、`cache_size = -2048`、`temp_store = MEMORY`、`busy_timeout = 2000`。
 - 只读连接在读事务内持有 WAL 快照分批计算，批间让出给写连接；查询响应单帧返回并受上限与 `truncated` 约束（见 [04 第 6.2 节](04-ipc.md#62-查询)）。
+- 在途查询独占只读连接，完成、取消或失败时由核心查询执行器归还；数据库循环只在执行器空闲时接收新的查询输入，同步读取借用连接前检查这一不变量。
 
 ### 4.2 批量写入
 
@@ -135,6 +136,8 @@
 - 写事务统一使用 `immediate_transaction` 避免升级写锁冲突；字典表用 `on_conflict().do_update()` + `RETURNING id`；原始 SQL 集中在 `store::raw` 并由测试校验。
 - diesel 集中在 `quartz-data` 的存储实现中。`store` 只负责持久化与类型转换（以及作为写入约束的 `store::annotations` 校验与裁剪），不持有业务规则判断；备份通过 `VACUUM INTO` 生成一致紧凑副本。
 
+分类读写的线协议转换集中在 `store/categories/wire.rs`；`CategoryMutation` 执行分类写入，返回 `CategoryWriteResponse`，核心负责调度、协议错误映射和提交后通知。
+
 数据层在 `crates/quartz-data/src/error.rs` 定义 `DataError` / `DataErrorKind`，查询错误也返回数据层错误分类；`crates/quartz-core/src/persistence/data_error.rs` 将其转换为协议错误。
 
 ### 4.6 容量估算
@@ -145,7 +148,18 @@
 
 ### 5.1 管线
 
-所有聚合、时间轴、详情、规则预览与自律历史检查共用同一查询管线（实现见 `crates/quartz-data/src/query/`）。`fact_sweep.rs` 的 `FactSweepDriver` 分批推进事实读取、网页读取与切片；规则预览可同时推进修改前后的两份规则快照。调度由核心承担，数据层同步返回进度与结果。
+所有聚合、时间轴、详情、规则预览与自律历史检查共用同一查询管线（实现见 `crates/quartz-data/src/query/`）。`fact_sweep.rs` 的 `FactSweepDriver` 分批推进事实读取、网页读取与切片；规则预览可同时推进修改前后的两份规则快照。`QueryJob` 以 `Stage` 枚举承载读取、扫描、聚合与完成阶段，`Aggregation` 枚举保存各查询种类所需的累加器、日历或投影参数。
+
+普通查询、规则预览、国策检查与专注放行预览实现 `ResumableQuery`，以 `step` 分批推进并在完成时返回结果，以 `return_reader` 结束快照并归还只读连接；核心的 `query_runner` 共用一条推进、取消、错误处理与回复路径。
+
+`pipeline.rs` 为模块门面，内部按以下职责拆分：
+
+| 模块 | 职责 |
+|---|---|
+| `pipeline/arena.rs` | 索引事实、派生片段与可复用日缓冲；索引访问统一经过 `fact(rows, RowIndex)`，前台与网页使用各自的索引类型 |
+| `pipeline/sweep.rs` | 按边界扫描并生成派生片段 |
+| `pipeline/aggregate.rs` | 日指标、小时汇总与切换去抖 |
+| `pipeline/timeline.rs` | 按细节与像素尺度投影、合并时间轴 |
 
 查询结果使用 `quartz-schema` 数据类型；`crates/quartz-data/src/budget.rs` 按核心传入的字节预算测量与裁剪 JSON 正文。处理步骤如下：
 
@@ -161,7 +175,7 @@
 **标注写入裁剪与求值优先级：**
 
 - `category_override`、`offline_activity`、`active_override`、`dismissed_away` 采用同类型后写覆盖先写：全覆盖删旧行，部分覆盖裁剪，严格包含拆为左右两段（左段保留旧 UUID，右段按前缀 `quartz.annotations.right.v1` + 旧/新 UUID 与端点经 SHA-256 确定性生成 RFC 9562 UUIDv8，实现见 `store::annotations::clipping`）。`note` 允许任意重叠，不同类型间保留重叠；删除不恢复既往裁剪。
-- **活动状态**：`Activity` 取 `Active`、`Idle`、`ActiveOverride(id)`、`OfflineActivity(id)`、`NoForeground`、`Excluded`、`Stopped(reasons)`、`Gap(reason)`。
+- **活动状态**：`Activity` 取 `Active`、`Idle`、`ActiveOverride(id)`、`OfflineActivity(id)`、`NoForeground`、`Excluded`、`Stopped { reasons }`、`CoreOffline`、`Gap { reason }`。
 - **活跃时长公式**：活跃时长 = 允许计时窗口的非空闲部分 + `active_override` 恢复的 `idle` 窗口 + `offline_activity` 填补的非活跃/非排除范围（时钟段内按单调时长并集累计，段外离线活动或跨段休眠停止按 UTC 端点差计）。`dismissed_away` 只隐藏待确认离开提示，不改变时长。
 - **分类覆盖优先级**：`category_override` 仅作用于 `Active` / `ActiveOverride` 且优先于 `active_override` 的可选分类；未指定分类的 `active_override` 沿用规则分类；`offline_activity` 未指定分类则为未分类。标注引用已归档或不存在的分类时按未分类处理并记录诊断。
 
@@ -279,7 +293,7 @@
 
 ### 8.6 JSON 配置列
 
-`settings.value`、`rule_set_versions.content`、`deletion_barriers.scope` 等 JSON 列通过 serde 默认值与忽略未知字段向前兼容；字段改名、语义变化或删除时编写 Rust 数据迁移改写旧数据，不在读取路径堆叠多版本兼容逻辑。
+`settings.value`、`deletion_barriers.scope` 等 JSON 列通过 serde 默认值与忽略未知字段向前兼容；`rule_set_versions.content` 按第 2.6 节校验，拒绝未知顶层字段。字段改名、语义变化或删除时编写 Rust 数据迁移改写旧数据。
 
 ## 9. 导入导出（后续）
 

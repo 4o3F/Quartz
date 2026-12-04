@@ -89,8 +89,8 @@ quartz-core
   │    ├─ calls：类型化读取、页面快照与证据查询协调
   │    │    └─ view/{focus,policy,history,summary}：协议视图转换
   │    └─ monitor：采集 step 后监视、宽限期与带提交屏障的证据候选
-  ├─ core::app::database：串行调度、事务提交与快照发布
-  ├─ core::app::coordinator：托盘与通知决策、审阅路由、跨日清理
+  ├─ core::app::database：串行调度、事务提交与快照发布，commit 统一分发提交后副作用
+  ├─ core::app::coordinator：托盘、热键、限时策略与通知决策、审阅路由、跨日清理
   └─ ipc::selfreg：routing 提交已解码自控调用，reply 等待并包装类型化回复
 
 quartz-data
@@ -111,11 +111,13 @@ quartz-ui
 
 `SelfregPort`、`SelfregAction`、`SelfregPublication` 和监视发布通道定义在 `quartz-core/src/core/app/selfreg/port.rs`，公开端口契约由 `core::app` 重导出。测试通过 `SelfregPort::test_builder` 创建 `SelfregPortBuilder`，按需配置读取、专注、国策和外部信号处理器；该构造器位于 `selfreg/test_support.rs`，仅在测试或 `test-support` feature 下编译。
 
-CTDP 的 `state::apply` 先校验事件上下文，再按定义、预约、任务、疑似违规或裁决事件分发；各子模块在状态副本上应用事件，成功后返回新状态。`ctdp::Error` 通过 `snafu` 透明包装 `ConfigurationError`、`OperationError`、`EventError`、`JudgmentError`，保留具体失败原因供核心转换为协议错误。
+CTDP 的 `state::apply_mut` 先校验事件上下文，再按定义、预约、任务、疑似违规或裁决事件分发，原地更新投影；CTDP 与 RSIP 的 `replay` 均在同一投影上逐条调用 `apply_mut`，首个错误即终止并丢弃该次投影。`apply` 保留复制状态后应用单条事件、成功返回新状态的接口。`ctdp::Error` 通过 `snafu` 透明包装 `ConfigurationError`、`OperationError`、`EventError`、`JudgmentError`，保留具体失败原因供核心转换为协议错误。
 
-`SelfregAction` 承载自控命令，`SelfregRequest` 将其与回复句柄 `SelfregCompletion` 组合；端口检查运行状态后非阻塞入队，数据库线程按命令处理。IPC 请求体在 `ipc/session/decode.rs` 解码，toast 由类型化 `UiOpenBody` 转为激活命令；设置中 `selfreg` 字段的角色授权见 04 第 5.1 节。
+`SelfregAction` 承载自控命令，`SelfregRequest` 将其与回复句柄 `SelfregCompletion` 组合；端口检查运行状态后非阻塞入队，数据库线程按命令处理。`AdmissionContext` 用 `Internal`、`Focus`、`Policy`、`External` 与 `Replied` 枚举区分回复路径。IPC 请求体在 `ipc/session/decode.rs` 解码，toast 由类型化 `UiOpenBody` 转为激活命令；设置中 `selfreg` 字段的角色授权见 04 第 5.1 节。
 
 纯逻辑接口分为 `decide`（命令校验并产生事件）、`apply`（应用单条事件）、`replay`（按序回放）。数据库线程依次读出输入、纯函数决策、通过 `quartz-data` 的 `SelfregTx` 同事务写入协议与规则变更，提交后发布快照；提交失败时内存状态不变。区域设置与密钥保护由 bin 注入端口。`SelfregDb` 显式提供只读方法和 `read()` 访问器，写入必须在 `immediate` / `transaction` 闭包内取得 `SelfregTx`；它不实现 `Deref` / `DerefMut`。
+
+自控请求与用户写入共用 `commit::flush_before_write` 排空采集前缀。采集屏障推进、版本变更后的监视刷新，以及用户改写事实后的预览失效与删除重建，由 `commit.rs` 在数据库线程同步分发；自控事务先发布自控快照，再分发 `VersionsChanged`，随后回复。提交顺序见 01 第 6.3 节。
 
 只读请求经 `SelfregPort` 进入独立查询通道，在数据库线程的只读连接上执行，并批量读取链状态与待裁决详情。`selfreg.page` 一次返回同一已提交版本的活跃链、国策树与库、每日复盘，以及专注和国策历史首页；UI 用各自的 `next` 游标继续调用 `focus.history` 与 `policy.history`。单帧预算与空首页的续页规则见 04 第 6.4 节。
 

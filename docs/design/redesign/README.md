@@ -24,12 +24,14 @@ node brand-export.mjs ../../..       # 重新生成标志 SVG 与 quartz.ico（�
 |---|---|---|
 | `src/quartz/tokens.css` | 全部令牌（浅、深、高对比） | `quartz-ui/src/app/tokens.rs`、`metrics.rs` |
 | `src/quartz/ui.tsx` | 基础组件：按钮、分段、标签页、chip、InfoBar、空状态、骨架、进度、统计块、输入、下拉、开关、字段、设置行、卡片、区块标题、页头、菜单、日历、对话框、KV | `app/widgets.rs`（按需拆分为 `app/widgets/*.rs`） |
-| `src/quartz/shell.tsx` | 标题栏、侧边栏、三种页面模板、右侧面板、设置分组 | `app/shell/mod.rs`、`app/shell/nav.rs`、`app/widgets/layout.rs`、`quartz-ui/src/layout.rs` |
-| `src/quartz/charts.tsx` | 分类条、图例、排行条、堆叠柱、折线、迷你柱、时间轴 | `app/shell/charts.rs`、`timeline.rs`、`ranking.rs`、`week.rs` |
+| `src/quartz/shell.tsx` | 标题栏、侧边栏、三种页面模板、右侧面板、设置分组 | `app/shell/{mod,nav,side_panel,shell_context,page_lifecycle,coordination}.rs`、`app/widgets/layout.rs`、`quartz-ui/src/layout.rs` |
+| `src/quartz/charts.tsx` | 分类条、图例、排行条、堆叠柱、折线、迷你柱、时间轴 | `app/shell/charts.rs`、`app/shell/pages/today/{charts,timeline,ranking}.rs`、`app/shell/pages/week/view.rs` |
 | `src/quartz/brand.tsx` | 相位标志几何、托盘图标状态位 | 图标资源生成与 `platform/windows/tray/variants.rs` |
-| `src/quartz/pages/*.tsx` | 每页每个状态 | `app/shell/*.rs` 对应页面 |
+| `src/quartz/pages/*.tsx` | 每页每个状态 | `app/shell/pages/{today,week,rules,categories,selfreg,settings}/` 对应页面及 `model/` 交互模型 |
 | `src/quartz/docs/notes.tsx` | 设计说明：核心规则、每页主操作、偏离原需求之处、新文案、可访问性 | 本文“设计规则” |
 | `src/quartz/data.ts` | 样例数据 | `app/preview.rs` 预览场景 |
+
+页面间的日期、自控快照、规则变更与导航协调集中在 `app/shell/coordination.rs`，共享配置和导航状态分别由 `AppEnv`、`ShellNav` 持有。设置、规则编辑与标注编辑模型位于 `model/{settings,rule_editor,annotation_editor}/`，按拥有的子状态拆分；业务格式化位于 `format/{categories,rules,selfreg,settings,today}.rs`，通用格式化保留在 `Formatter`。结构细节见 [07 第 2.6 节](../07-ui.md#26-页面实体与交互模型)。
 
 ## 设计规则（摘自设计说明）
 
