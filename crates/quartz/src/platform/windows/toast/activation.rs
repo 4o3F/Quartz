@@ -1,5 +1,5 @@
-pub(super) use crate::core::app::selfreg::toast::{Action, Activation};
-use crate::core::app::{
+pub(super) use quartz_core::core::app::selfreg::toast::{Action, Activation};
+use quartz_core::core::app::{
     SelfregAction, SelfregPort,
     selfreg::toast::{Call, ForwardRequest},
 };

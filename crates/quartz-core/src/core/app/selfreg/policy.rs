@@ -2,7 +2,8 @@ use super::{
     Command, Error, Selfreg, Snapshot,
     calls::{self, policy::WriteRequest},
 };
-use crate::{persistence::query_runner::QueryRunner, query::RunQueryError, store::Store};
+use crate::persistence::query_runner::QueryRunner;
+use quartz_data::{query::RunQueryError, store::Store};
 use quartz_domain::rules::{self, RuleBody, RuleKind, RuleTarget, registry::RuleSnapshot};
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
@@ -119,11 +120,11 @@ pub struct EvaluationInput {
 impl Selfreg {
     pub(crate) fn begin_policy_checks(
         &self,
-        reader: &mut Option<crate::store::ReadOnlyStore>,
+        reader: &mut Option<quartz_data::store::ReadOnlyStore>,
         day: common::LogicalDay,
         zone: jiff::tz::TimeZone,
         rules: Arc<quartz_domain::rules::registry::RuleSnapshot>,
-    ) -> Result<crate::query::selfreg::PolicyCheckJob, Error> {
+    ) -> Result<quartz_data::query::selfreg::PolicyCheckJob, Error> {
         let snapshot = self.snapshot()?;
         let requests = snapshot
             .rsip
@@ -140,14 +141,14 @@ impl Selfreg {
                     rsip::EvaluationMode::Automatic { check }
                     | rsip::EvaluationMode::AutomaticSuggestion { check } => check.clone(),
                 };
-                Some(crate::query::selfreg::PolicyCheck {
+                Some(quartz_data::query::selfreg::PolicyCheck {
                     policy: policy.definition.id.clone(),
                     configuration_version: policy.configuration_version,
                     check,
                 })
             })
             .collect();
-        crate::query::selfreg::PolicyCheckJob::start(reader, day, zone, rules, requests)
+        quartz_data::query::selfreg::PolicyCheckJob::start(reader, day, zone, rules, requests)
             .map_err(|source| Error::PolicyQuery { source })
     }
 
@@ -370,7 +371,7 @@ impl Selfreg {
 }
 pub(crate) fn evaluation_response(
     input: &EvaluationInput,
-    suggestions: Vec<crate::query::selfreg::Suggestion>,
+    suggestions: Vec<quartz_data::query::selfreg::Suggestion>,
 ) -> Result<wire::selfreg::PolicyEvaluateResponse, wire::ProtocolError> {
     use calls::internal;
     let limit = input.request.limit.map_or(100, |n| n.get().min(1000)) as usize;
@@ -443,7 +444,8 @@ pub(crate) fn evaluation_response(
         next,
         version: input.version,
     };
-    if serde_json::to_vec(&result).map_err(internal)?.len() > crate::query::QUERY_MAX_RESPONSE_BYTES
+    if serde_json::to_vec(&result).map_err(internal)?.len()
+        > quartz_data::query::QUERY_MAX_RESPONSE_BYTES
     {
         return Err(calls::error(wire::ErrorKind::PageTooLarge));
     }
@@ -636,7 +638,7 @@ mod tests {
             .load()
     }
     fn fixture_day(
-        fixture: &crate::store::query::test_support::QueryFixture,
+        fixture: &quartz_data::store::test_support::query::QueryFixture,
     ) -> (LogicalDay, TimeZone) {
         let zone = TimeZone::try_system().expect("zone");
         let start = jiff::Timestamp::from_millisecond(fixture.start)
@@ -664,13 +666,13 @@ mod tests {
     fn service_evaluates_automatic_modes_without_confirming_or_extinguishing() {
         use super::super::Request;
         use quartz_domain::selfreg::{rsip, signal::RequestId};
-        let mut fixture = crate::store::query::test_support::QueryFixture::new(2);
+        let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(2);
         fixture.fill_policy_inactive_tail();
         fixture
             .store
-            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
             .expect("enable");
-        let mut registry = crate::rules::registry::RegistryShell::open(
+        let mut registry = quartz_data::rules::registry::RegistryShell::open(
             &mut fixture.store,
             quartz_domain::capture::UtcInstant::try_from(0).expect("clock"),
         )

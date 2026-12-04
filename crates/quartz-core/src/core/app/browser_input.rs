@@ -8,7 +8,7 @@ use quartz_protocol::{
     browser::{BrowserKind, BrowserStateRequest},
 };
 
-use crate::store::browser::BrowserStreamRowId;
+use quartz_data::store::BrowserStreamRowId;
 
 /// Live browser stream key pairing browser family and profile UUID.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

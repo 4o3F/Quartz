@@ -15,10 +15,7 @@ use windows::{
     core::w,
 };
 
-use crate::{
-    tray_mark::{TaskbarTheme, TrayBase},
-    tray_tooltip::SelfregBadge,
-};
+use quartz_core::{SelfregBadge, TaskbarTheme, TrayBase};
 
 /// 32-bit ARGB pixel format used for top-down icon DIB sections.
 const PIXEL_BITS: u16 = 32;
@@ -157,7 +154,7 @@ impl IconCache {
             return Ok(icon.0);
         }
         let pixels =
-            crate::tray_mark::render(self.appearance.side, self.appearance.theme, base, badge);
+            quartz_core::render_tray_mark(self.appearance.side, self.appearance.theme, base, badge);
         let created = build_icon(self.appearance.side, &pixels)?;
         let handle = created.0;
         self.icons.insert((base, badge), created);

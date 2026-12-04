@@ -1,5 +1,6 @@
 use super::icon::{Menu, ShowTrayMenuError};
-use crate::{
+use quartz_core::{
+    SelfregIndicator,
     core::app::{
         SelfregPublication,
         selfreg::{
@@ -7,7 +8,6 @@ use crate::{
             tray::{Action, Target},
         },
     },
-    tray_tooltip::SelfregIndicator,
 };
 use quartz_domain::selfreg::{ctdp, signal::ObjectId};
 use quartz_i18n::{Language, MessageKey};
@@ -307,8 +307,7 @@ pub(super) fn tooltip_line(
     let snapshot = publication.snapshot.as_ref()?;
     let active = |(id, chain): &(&ObjectId, &ctdp::ChainState)| {
         chain.status == ctdp::DefinitionStatus::Active
-            && chain_status(publication, id, chain).badge()
-                != crate::tray_tooltip::SelfregBadge::None
+            && chain_status(publication, id, chain).badge() != quartz_core::SelfregBadge::None
     };
     let chain = snapshot
         .ctdp

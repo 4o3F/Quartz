@@ -162,7 +162,7 @@ mod selfreg_wiring {
                 reset_notices: Vec::new(),
                 toast_observations: [(
                     uuid(101),
-                    crate::store::selfreg::notice::Observation::External {
+                    quartz_data::store::selfreg::notice::Observation::External {
                         name: "Phone".into(),
                         interrupted: true,
                     },

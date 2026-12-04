@@ -4,21 +4,19 @@
 use crate::platform::windows::DataDirectoryInstanceExt;
 pub(crate) mod signal;
 
-use crate::{
-    data_directory::{self, DataDirectory},
-    platform, store,
-};
+use crate::platform;
+use quartz_data::{DataDirectory, store};
 use snafu::{ResultExt, Snafu};
 
 #[derive(Debug, Snafu)]
 pub(crate) enum RestoreBackupCommandError {
     #[snafu(display("could not resolve restore data directory: {source}"))]
     ResolveDirectory {
-        source: data_directory::ResolveDataDirectoryError,
+        source: quartz_data::ResolveDataDirectoryError,
     },
     #[snafu(display("{source}"))]
     CreateDirectory {
-        source: data_directory::CreateDataDirectoryError,
+        source: quartz_data::CreateDataDirectoryError,
     },
     #[snafu(display("could not acquire data-directory lock"))]
     Lock {

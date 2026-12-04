@@ -1,8 +1,8 @@
 //! The database thread publishes digests for the dates registered by I/O.
-use crate::query::RunQueryError;
-use crate::query::versions::VersionState;
-use crate::store::Store;
 use crossbeam_channel::{Receiver, Sender};
+use quartz_data::query::RunQueryError;
+use quartz_data::query::versions::VersionState;
+use quartz_data::store::Store;
 use quartz_domain::rules::registry::SnapshotCell;
 use quartz_protocol::{ErrorKind, ProtocolError, query::DayChanged, topic::LocalDate};
 use std::{
@@ -19,7 +19,7 @@ const VERSION_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug, Clone)]
 pub struct PublishedVersions {
     pub days: BTreeMap<LocalDate, DayChanged>,
-    pub day_start_offset: crate::query::calendar::DayStartOffset,
+    pub day_start_offset: quartz_data::query::calendar::DayStartOffset,
     pub time_zone: jiff::tz::TimeZone,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -160,7 +160,7 @@ impl VersionPublisher {
         &mut self,
         store: &mut Store,
         command: VersionCommand,
-    ) -> Result<Option<crate::query::calendar::DayStartOffset>, RunQueryError> {
+    ) -> Result<Option<quartz_data::query::calendar::DayStartOffset>, RunQueryError> {
         match command {
             VersionCommand::Subscribe(command) => {
                 self.receive_days(
@@ -182,7 +182,7 @@ impl VersionPublisher {
         store: &mut Store,
         command: VersionCommand,
         time_zone: jiff::tz::TimeZone,
-    ) -> Result<Option<crate::query::calendar::DayStartOffset>, RunQueryError> {
+    ) -> Result<Option<quartz_data::query::calendar::DayStartOffset>, RunQueryError> {
         match command {
             VersionCommand::Subscribe(command) => {
                 self.receive_days(command, Ok(time_zone), VersionState::day_in_zone);
@@ -226,14 +226,14 @@ impl VersionPublisher {
     pub fn publish(
         &mut self,
         store: &mut Store,
-    ) -> Result<Option<crate::query::calendar::DayStartOffset>, RunQueryError> {
+    ) -> Result<Option<quartz_data::query::calendar::DayStartOffset>, RunQueryError> {
         self.publish_days(store, VersionState::day)
     }
     fn publish_days(
         &mut self,
         store: &mut Store,
         day: impl Fn(&VersionState, LocalDate) -> Result<DayChanged, RunQueryError>,
-    ) -> Result<Option<crate::query::calendar::DayStartOffset>, RunQueryError> {
+    ) -> Result<Option<quartz_data::query::calendar::DayStartOffset>, RunQueryError> {
         let time_zone = RunQueryError::system_time_zone(jiff::tz::TimeZone::try_system)?;
         self.publish_days_in_zone(store, time_zone, day)
     }
@@ -242,7 +242,7 @@ impl VersionPublisher {
         store: &mut Store,
         time_zone: jiff::tz::TimeZone,
         day: impl Fn(&VersionState, LocalDate) -> Result<DayChanged, RunQueryError>,
-    ) -> Result<Option<crate::query::calendar::DayStartOffset>, RunQueryError> {
+    ) -> Result<Option<quartz_data::query::calendar::DayStartOffset>, RunQueryError> {
         let hashes = self.snapshots.load().hashes().clone();
         let settings = store.query_settings()?;
         let changes = store.take_committed_versions();
@@ -301,9 +301,8 @@ pub struct VersionChannel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{
-        query::test_support::QueryFixture,
-        versions::{UtcDay, VersionKey, VersionSource},
+    use quartz_data::store::{
+        UtcDay, VersionKey, VersionSource, test_support::query::QueryFixture,
     };
     use quartz_domain::rules::registry::RuleRegistry;
 
@@ -431,10 +430,13 @@ mod tests {
                 first_date = first_date.yesterday().expect("prior date");
             }
             let offset = publisher.state.settings.day_start_offset;
-            let mut range =
-                crate::query::calendar::DayCalendar::range_in_zone(date, offset, zone.clone())
-                    .expect("ending day");
-            range.start = crate::query::calendar::DayCalendar::range_in_zone(
+            let mut range = quartz_data::query::calendar::DayCalendar::range_in_zone(
+                date,
+                offset,
+                zone.clone(),
+            )
+            .expect("ending day");
+            range.start = quartz_data::query::calendar::DayCalendar::range_in_zone(
                 first_date,
                 offset,
                 zone.clone(),
@@ -491,7 +493,7 @@ mod tests {
             .expect("calendar failure does not stop database publication");
         assert_eq!(
             offset,
-            Some(crate::query::calendar::DayStartOffset::try_from(240).expect("offset"))
+            Some(quartz_data::query::calendar::DayStartOffset::try_from(240).expect("offset"))
         );
         assert_eq!(
             port.updates
@@ -673,7 +675,7 @@ mod tests {
     }
     #[test]
     fn classification_install_and_upgrade_invalidate_subscribed_days() {
-        use crate::rules::registry::RegistryShell;
+        use quartz_data::rules::registry::RegistryShell;
         use quartz_domain::{
             capture::UtcInstant,
             rules::{self, ParseContext, RuleOrigin, RuleSet, registry::RegistryCommand},
@@ -800,7 +802,7 @@ mod tests {
 
     #[test]
     fn extraction_rule_change_republishes_subscribed_days() {
-        use crate::rules::registry::RegistryShell;
+        use quartz_data::rules::registry::RegistryShell;
         use quartz_domain::{capture::UtcInstant, rules::registry::RegistryCommand};
         let mut fixture = QueryFixture::new(0);
         let now = UtcInstant::try_from(0).expect("UTC");

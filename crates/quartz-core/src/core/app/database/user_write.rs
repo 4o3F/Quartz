@@ -5,9 +5,9 @@ use super::{
 use crate::{
     core::app::{COMMIT_HEADROOM, MainCommand, SendDuringShutdown},
     persistence::PersistenceState,
-    rules::registry::{RegistryResult, RunRegistryCommandError},
 };
 use crossbeam_channel::Sender;
+use quartz_data::rules::registry::{RegistryResult, RunRegistryCommandError};
 use quartz_domain::rules::registry::RegistryCommand;
 use std::time::Duration;
 

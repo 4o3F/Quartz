@@ -1,11 +1,8 @@
 //! Tray refresh task on the transport's existing I/O runtime.
 
 use crate::persistence::{query_dispatch::QueryPort, version_dispatch::VersionPort};
-use crate::{
-    core::app::ports::summary::SummaryTask,
-    query::{QueryRequest, QueryResponse, calendar::DayCalendar},
-    tray_summary::TraySummary,
-};
+use crate::{core::app::ports::summary::SummaryTask, tray_summary::TraySummary};
+use quartz_data::query::{QueryRequest, QueryResponse, calendar::DayCalendar};
 use quartz_protocol::{
     ErrorKind, ProtocolError,
     query::{
@@ -151,10 +148,8 @@ struct ComputedSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        persistence::query_dispatch::{QueryChannel, test_support::TestDatabase},
-        store::query::test_support::QueryFixture,
-    };
+    use crate::persistence::query_dispatch::{QueryChannel, test_support::TestDatabase};
+    use quartz_data::store::test_support::query::QueryFixture;
 
     #[tokio::test]
     async fn summary_matches_direct_day_on_unchanged_database_snapshot() {
@@ -282,7 +277,7 @@ mod tests {
         zone: jiff::tz::TimeZone,
     ) -> Result<QueryResponse, ProtocolError> {
         let mut reader = fixture.store.take_query_reader();
-        match crate::query::QueryJob::start_in_zone(&mut reader, request, rules, zone, || {
+        match quartz_data::query::QueryJob::start_in_zone(&mut reader, request, rules, zone, || {
             Ok(quartz_protocol::state::Weekday::Monday)
         }) {
             Ok(mut job) => {
@@ -353,10 +348,8 @@ mod tests {
 
     #[tokio::test]
     async fn tray_summary_refreshes_on_global_rule_change() {
-        use crate::{
-            persistence::version_dispatch::{VersionChannel, VersionPublisher},
-            rules::registry::RegistryShell,
-        };
+        use crate::persistence::version_dispatch::{VersionChannel, VersionPublisher};
+        use quartz_data::rules::registry::RegistryShell;
         use quartz_domain::{capture::UtcInstant, rules::registry::RegistryCommand};
         use std::sync::atomic::{AtomicUsize, Ordering};
 

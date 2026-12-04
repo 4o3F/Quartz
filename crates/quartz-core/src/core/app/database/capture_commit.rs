@@ -14,9 +14,9 @@ use crate::{
         CheckpointCollection, FlushProgress, FlushWritesError, Persistence, PersistenceResult,
         PersistenceState,
     },
-    store::Store,
 };
 use crossbeam_channel::{Receiver, Sender};
+use quartz_data::store::Store;
 use quartz_domain::capture::Timestamp;
 use std::time::Instant;
 

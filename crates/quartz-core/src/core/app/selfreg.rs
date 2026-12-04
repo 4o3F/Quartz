@@ -1,5 +1,5 @@
 use super::deadlines::{DeadlineOccurrence, ProtocolDeadline};
-use crate::{
+use quartz_data::{
     rules::{
         registry::{ExecutedRules, RegistryResult, RegistryShell, RunRegistryCommandError},
         selfreg::{PrecedentRuleRef, PreparePrecedentError, PreparedPrecedent},
@@ -27,32 +27,19 @@ use std::sync::Arc;
 
 #[cfg(test)]
 mod acceptance;
-#[cfg(any(test, feature = "test-support"))]
-pub mod calls;
-#[cfg(not(any(test, feature = "test-support")))]
 pub(crate) mod calls;
-#[cfg(any(test, feature = "test-support"))]
-pub mod external;
-#[cfg(not(any(test, feature = "test-support")))]
 pub(crate) mod external;
 mod fingerprint;
-#[cfg(any(test, feature = "test-support"))]
-pub mod focus;
-#[cfg(not(any(test, feature = "test-support")))]
 pub(crate) mod focus;
 pub mod hotkeys;
-#[cfg(any(test, feature = "test-support"))]
-pub mod monitor;
-#[cfg(not(any(test, feature = "test-support")))]
 pub(crate) mod monitor;
-#[cfg(any(test, feature = "test-support"))]
-pub mod policy;
-#[cfg(not(any(test, feature = "test-support")))]
 pub(crate) mod policy;
 pub(in crate::core::app) mod port;
 mod recovery;
 #[cfg(any(test, feature = "test-support"))]
-pub mod test_support;
+mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::SelfregPortBuilder;
 pub mod toast;
 pub mod tray;
 
@@ -267,7 +254,7 @@ pub enum Error {
     StaleMonitor,
     #[snafu(display("could not read monitor categories"))]
     MonitorCategories {
-        source: crate::store::categories::ExecuteCategoryCommandError,
+        source: quartz_data::store::ExecuteCategoryCommandError,
     },
     #[snafu(display("focus request rejected"))]
     Focus { kind: quartz_protocol::ErrorKind },
@@ -306,13 +293,17 @@ pub enum Error {
         source: quartz_domain::capture::AdvanceTimeError,
     },
     #[snafu(display("could not resolve protocol logical day"))]
-    Context { source: crate::query::RunQueryError },
+    Context {
+        source: quartz_data::query::RunQueryError,
+    },
     #[snafu(display("could not read protocol clock"))]
     ReadClock {
         source: crate::core::sources::ReadClockError,
     },
     #[snafu(display("could not evaluate policy checks"))]
-    PolicyQuery { source: crate::query::RunQueryError },
+    PolicyQuery {
+        source: quartz_data::query::RunQueryError,
+    },
     #[snafu(display("protocol generation is outside storage range"))]
     Generation,
     #[snafu(display("protocol committed but rule publication failed"))]

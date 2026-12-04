@@ -86,7 +86,7 @@ fn policy_port(data: Arc<Mutex<Data>>, clock: Arc<AtomicI64>) -> SelfregPort {
                 .service
                 .preview_policy(request, &now(read_clock.load(Ordering::Relaxed)))
                 .map_err(protocol_error)
-                .map(crate::query::selfreg_reads::ReadResponse::Preview);
+                .map(quartz_data::query::selfreg_reads::ReadResponse::Preview);
         }
         data.read(request)
     })
@@ -480,7 +480,7 @@ async fn cli_reads_evaluation_but_cannot_write_any_policy_operation() {
 #[tokio::test]
 async fn automatic_modes_bind_saved_kind_five_rules_and_only_return_suggestions() {
     let mut initial = Data::new();
-    crate::rules::write::RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
+    quartz_data::rules::write::RuleMutation::Edit(wire::rules::RuleSetsEditRequest {
         key: "user.policy".to_owned(), base_version: 0,
         text: "format='quartz-rules/1'\n[set]\nkey='user.policy'\nkind='policy_check'\nname='First activity'\n[[rule]]\nid='first'\nlabel='First activity'\npredicate={kind='active_time',edge='first',comparison='before',time='09:00'}\n".to_owned(),
     }).execute(&mut initial.rules, &mut initial.store, quartz_domain::capture::UtcInstant::try_from(0).expect("clock")).expect("check rule");
@@ -655,7 +655,7 @@ async fn disabled_and_conflicting_policy_requests_leave_state_unchanged() {
     {
         let mut data = data.lock().expect("data");
         data.store
-            .set_selfreg_enabled(crate::store::selfreg::Enablement::Disabled)
+            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Disabled)
             .expect("disable");
         data.enabled = false;
     }

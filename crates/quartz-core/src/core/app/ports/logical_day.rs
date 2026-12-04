@@ -1,13 +1,11 @@
 //! Main-thread logical date and its next UTC boundary, shared with the query calendar.
 
-use crate::{
-    core::sources::ReadClockError,
-    query::{
-        RunQueryError,
-        calendar::{DayCalendar, DayStartOffset},
-    },
-};
+use crate::core::sources::ReadClockError;
 use jiff::{Timestamp, tz::TimeZone};
+use quartz_data::query::{
+    RunQueryError,
+    calendar::{DayCalendar, DayStartOffset},
+};
 use quartz_protocol::topic::LocalDate;
 use std::time::Duration;
 

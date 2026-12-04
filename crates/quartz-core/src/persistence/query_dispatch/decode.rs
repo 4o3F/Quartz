@@ -1,5 +1,5 @@
 //! Decode IPC bodies before admitting typed query work.
-use crate::{
+use quartz_data::{
     query::{
         QueryRequest, preview::PreviewRequest, read::ReadRequest,
         selfreg_reads::ReadRequest as SelfregReadRequest,

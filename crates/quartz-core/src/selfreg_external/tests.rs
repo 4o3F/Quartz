@@ -1,7 +1,7 @@
 use super::auth::mac;
 use super::crypto::SecretKey;
 use super::*;
-use crate::store::selfreg::test_support::SelfregTestSupport;
+use quartz_data::store::selfreg::test_support::SelfregTestSupport;
 
 use hmac::Mac;
 use quartz_domain::capture::MonoInstant;
@@ -112,7 +112,7 @@ fn create_request(max: u32) -> wire::selfreg::SignalSourcesCreateRequest {
     }
 }
 struct Fixture {
-    store: crate::store::Store,
+    store: quartz_data::store::Store,
     registry: Registry<Secrets>,
     source: wire::selfreg::ExternalSourceId,
     secret: String,
@@ -122,7 +122,7 @@ impl Fixture {
     fn new(max: u32) -> Self {
         let directory = tempfile::tempdir().expect("database");
         let mut store =
-            crate::store::Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
+            quartz_data::store::Store::open(&quartz_data::DataDirectory::new(directory.path()))
                 .expect("store");
         let mut registry = Registry::new(Secrets::default()).expect("registry");
         let create = create_request(max);

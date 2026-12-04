@@ -2,8 +2,8 @@ use super::{Reply, error, internal};
 use crate::{
     core::app::{SelfregAction, SelfregPort},
     selfreg_external::{self as external, crypto::SecretProvider},
-    store::selfreg as storage,
 };
+use quartz_data::store::selfreg as storage;
 use quartz_protocol as wire;
 
 #[derive(Debug, Clone)]

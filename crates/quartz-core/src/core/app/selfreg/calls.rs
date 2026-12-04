@@ -6,19 +6,17 @@ pub mod policy;
 pub mod signal;
 pub mod view;
 
-use crate::{
-    core::app::{SelfregPort, selfreg::Snapshot},
-    store::{
-        Store,
-        selfreg::{self as storage, read::SelfregRead},
-    },
+use crate::core::app::{SelfregPort, selfreg::Snapshot};
+use quartz_data::store::{
+    Store,
+    selfreg::{self as storage, read::SelfregRead},
 };
 use quartz_domain::selfreg::signal::ObjectId;
 use quartz_protocol as wire;
 use std::sync::Arc;
 use tokio::sync::oneshot;
 
-pub use crate::query::selfreg_reads::{ReadRequest, ReadResponse};
+pub use quartz_data::query::selfreg_reads::{ReadRequest, ReadResponse};
 pub type Reply<T> = oneshot::Receiver<Result<T, wire::ProtocolError>>;
 pub fn error(kind: wire::ErrorKind) -> wire::ProtocolError {
     wire::ProtocolError::new(kind)

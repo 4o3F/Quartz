@@ -1,7 +1,7 @@
 //! Resumable query ownership and reply delivery on the database thread.
 use super::query_dispatch::QueryCommand;
-use crate::query::{QueryJob, QueryResponse, RunQueryError};
-use crate::store::Store;
+use quartz_data::query::{QueryJob, QueryResponse, RunQueryError};
+use quartz_data::store::Store;
 use quartz_protocol::{ErrorKind, ProtocolError};
 
 #[derive(Default)]
@@ -15,19 +15,19 @@ enum ActiveJob {
 }
 type FinishPolicy = Box<
     dyn Fn(
-            Vec<crate::query::selfreg::Suggestion>,
+            Vec<quartz_data::query::selfreg::Suggestion>,
         ) -> Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>
         + Send,
 >;
 struct RunningPolicy {
-    job: crate::query::selfreg::PolicyCheckJob,
+    job: quartz_data::query::selfreg::PolicyCheckJob,
     finish: FinishPolicy,
     reply: tokio::sync::oneshot::Sender<
         Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>,
     >,
 }
 struct RunningFocus {
-    job: crate::query::selfreg_preview::Job,
+    job: quartz_data::query::selfreg_preview::Job,
     reply: tokio::sync::oneshot::Sender<
         Result<quartz_protocol::selfreg::FocusPreviewAllowResponse, ProtocolError>,
     >,
@@ -42,7 +42,7 @@ struct StartedQuery {
 }
 enum RunningJob {
     Query(Box<QueryJob>),
-    Preview(Box<crate::query::preview::PreviewJob>),
+    Preview(Box<quartz_data::query::preview::PreviewJob>),
 }
 impl RunningJob {
     fn advance(&mut self) -> Result<Option<QueryResponse>, RunQueryError> {
@@ -51,7 +51,7 @@ impl RunningJob {
             Self::Preview(job) => job.advance(),
         }
     }
-    fn finish(self) -> Result<crate::store::ReadOnlyStore, RunQueryError> {
+    fn finish(self) -> Result<quartz_data::store::ReadOnlyStore, RunQueryError> {
         match self {
             Self::Query(job) => job.finish(),
             Self::Preview(job) => job.finish(),
@@ -64,9 +64,9 @@ impl QueryRunner {
     }
     pub fn start_policy_job(
         &mut self,
-        job: crate::query::selfreg::PolicyCheckJob,
+        job: quartz_data::query::selfreg::PolicyCheckJob,
         finish: impl Fn(
-            Vec<crate::query::selfreg::Suggestion>,
+            Vec<quartz_data::query::selfreg::Suggestion>,
         )
             -> Result<quartz_protocol::selfreg::PolicyEvaluateResponse, ProtocolError>
         + Send
@@ -84,7 +84,7 @@ impl QueryRunner {
     pub fn start_focus(
         &mut self,
         store: &mut Store,
-        input: crate::query::selfreg_preview::Input,
+        input: quartz_data::query::selfreg_preview::Input,
         reply: tokio::sync::oneshot::Sender<
             Result<quartz_protocol::selfreg::FocusPreviewAllowResponse, ProtocolError>,
         >,
@@ -94,7 +94,7 @@ impl QueryRunner {
             return Ok(());
         }
         let mut reader = store.take_query_reader();
-        match crate::query::selfreg_preview::Job::start(&mut reader, input) {
+        match quartz_data::query::selfreg_preview::Job::start(&mut reader, input) {
             Ok(job) => {
                 self.active = Some(ActiveJob::Focus(Box::new(RunningFocus { job, reply })));
             }
@@ -118,7 +118,7 @@ impl QueryRunner {
         &mut self,
         store: &mut Store,
         command: QueryCommand,
-        registry: &crate::rules::registry::RegistryShell,
+        registry: &quartz_data::rules::registry::RegistryShell,
         read_first_weekday: impl FnOnce() -> Result<quartz_protocol::state::Weekday, ()>,
     ) -> Result<(), RunQueryError> {
         if command.reply_is_closed() {
@@ -152,7 +152,7 @@ impl QueryRunner {
                 }
                 let result = store
                     .rule_read_metadata()
-                    .map(|metadata_version| crate::rules::read::ReadInputs {
+                    .map(|metadata_version| quartz_data::rules::read::ReadInputs {
                         snapshot: rules,
                         metadata_version,
                     })
@@ -177,7 +177,7 @@ impl QueryRunner {
             } => {
                 progress.mark_started();
                 let result =
-                    crate::query::preview::PreviewJob::start(&mut reader, request, registry)
+                    quartz_data::query::preview::PreviewJob::start(&mut reader, request, registry)
                         .map(|job| RunningJob::Preview(Box::new(job.with_progress(progress))));
                 StartedQuery { result, reply }
             }
@@ -302,9 +302,10 @@ impl std::fmt::Debug for QueryRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        persistence::query_dispatch::QueryChannel, query::QueryRequest,
-        rules::registry::RegistryShell, store::query::test_support::QueryFixture,
+    use crate::persistence::query_dispatch::QueryChannel;
+    use quartz_data::{
+        query::QueryRequest, rules::registry::RegistryShell,
+        store::test_support::query::QueryFixture,
     };
 
     #[test]

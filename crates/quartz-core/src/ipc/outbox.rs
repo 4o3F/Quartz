@@ -131,7 +131,7 @@ pub struct OutboxHandle {
     life: watch::Sender<OutboxLife>,
     budget: Arc<Mutex<SendBudget>>,
 }
-impl crate::query::progress::ProgressReporter for OutboxHandle {
+impl quartz_data::query::progress::ProgressReporter for OutboxHandle {
     fn report(&self, progress: Progress) {
         self.try_progress(progress);
     }

@@ -1,10 +1,8 @@
 //! Aggregates page reads inside the caller's self-regulation read transaction.
 
 use super::{internal, library, review, tree, view};
-use crate::{
-    core::app::selfreg::Snapshot,
-    store::selfreg::{self as storage, read::SelfregRead},
-};
+use crate::core::app::selfreg::Snapshot;
+use quartz_data::store::selfreg::{self as storage, read::SelfregRead};
 use quartz_domain::selfreg::common;
 use quartz_protocol::{
     self as wire,
@@ -18,7 +16,7 @@ use quartz_protocol::{
 const RESPONSE_OVERHEAD_BYTES: usize = 128;
 
 fn check_size(value: &impl serde::Serialize) -> Result<(), wire::ProtocolError> {
-    let bytes = crate::query::JsonBytes::measure(value).map_err(internal)?;
+    let bytes = quartz_data::query::JsonBytes::measure(value).map_err(internal)?;
     if bytes > wire::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES {
         return Err(super::error(wire::ErrorKind::PageTooLarge));
     }
@@ -110,7 +108,7 @@ fn fit_history_pages(
     after: Option<SelfregEventId>,
     policy_after: Option<SelfregEventId>,
 ) -> Result<SelfregPageResponse, wire::ProtocolError> {
-    while crate::query::JsonBytes::measure(&response).map_err(internal)?
+    while quartz_data::query::JsonBytes::measure(&response).map_err(internal)?
         > wire::MAX_FRAME_LEN - RESPONSE_OVERHEAD_BYTES
     {
         let (history, after) =

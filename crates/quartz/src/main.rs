@@ -3,25 +3,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
-use crate::logging::DataDirectoryLogExt;
+use quartz_core::logging::DataDirectoryLogExt;
 
 #[cfg(windows)]
 mod commands;
 mod dump;
 mod platform;
 mod rules_check;
-#[cfg(test)]
-pub(crate) use quartz_core::app_icons;
-pub(crate) use quartz_core::logging;
-#[cfg(any(windows, test))]
-pub(crate) use quartz_core::{core, ipc, persistence};
-#[cfg(windows)]
-pub(crate) use quartz_core::{
-    instance_name, process_id, selfreg_external, tray_mark, tray_summary, tray_tooltip, ui_state,
-};
-#[cfg(test)]
-pub(crate) use quartz_data::rules;
-pub(crate) use quartz_data::{data_directory, store};
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -315,10 +303,10 @@ impl CliCommand {
                 .run(quartz_pipe::CoreClient::connect().context(SettingsSnafu)?)
                 .context(SettingsSnafu),
             #[cfg(windows)]
-            Self::Status => {
-                ipc::client::print_status(quartz_pipe::CoreClient::connect().context(StatusSnafu)?)
-                    .context(StatusSnafu)
-            }
+            Self::Status => quartz_core::ipc::client::print_status(
+                quartz_pipe::CoreClient::connect().context(StatusSnafu)?,
+            )
+            .context(StatusSnafu),
             Self::Dump {
                 date,
                 format,
@@ -361,7 +349,7 @@ fn main() -> ExitCode {
         Err(error) => {
             platform::attach_parent_console();
             if error.use_stderr() {
-                logging::BootstrapDiagnostic::from_error(&error).report();
+                quartz_core::logging::BootstrapDiagnostic::from_error(&error).report();
                 return ExitCode::from(
                     u8::try_from(error.exit_code()).expect("clap uses exit codes zero and two"),
                 );
@@ -371,7 +359,8 @@ fn main() -> ExitCode {
     };
     match args.command {
         #[cfg(windows)]
-        None => platform::CoreProcess::new().run(core::app::Autostart::from(args.autostart)),
+        None => platform::CoreProcess::new()
+            .run(quartz_core::core::app::Autostart::from(args.autostart)),
         #[cfg(not(windows))]
         None => ExitCode::FAILURE,
         #[cfg(windows)]
@@ -385,7 +374,7 @@ fn main() -> ExitCode {
             let _log = match init_ui_diagnostics() {
                 Ok(guard) => Some(guard),
                 Err(error) => {
-                    logging::BootstrapDiagnostic::from_error(&error).report();
+                    quartz_core::logging::BootstrapDiagnostic::from_error(&error).report();
                     core_error = core_error.or(Some(
                         quartz_protocol::startup_error::CoreErrorCode::CoreStartFailed,
                     ));
@@ -416,8 +405,8 @@ fn main() -> ExitCode {
         Some(Command::Ui { .. }) => ExitCode::FAILURE,
         Some(Command::Cli(command)) => {
             platform::attach_parent_console();
-            if let Err(error) = logging::init() {
-                logging::BootstrapDiagnostic::from_error(&error).report();
+            if let Err(error) = quartz_core::logging::init() {
+                quartz_core::logging::BootstrapDiagnostic::from_error(&error).report();
                 return ExitCode::FAILURE;
             }
             match command.dispatch() {
@@ -442,17 +431,19 @@ fn embedding_arguments(arguments: impl IntoIterator<Item = std::ffi::OsString>) 
 enum StartUiError {
     #[snafu(display("could not resolve UI data directory"))]
     UiDataDirectory {
-        source: data_directory::ResolveDataDirectoryError,
+        source: quartz_data::ResolveDataDirectoryError,
     },
     #[snafu(display("{source}"))]
-    UiInitLog { source: logging::InitFileLogError },
+    UiInitLog {
+        source: quartz_core::logging::InitFileLogError,
+    },
 }
 
 #[cfg(windows)]
-fn init_ui_diagnostics() -> Result<logging::FileLogGuard, StartUiError> {
-    let directory = data_directory::DataDirectory::resolve().context(UiDataDirectorySnafu)?;
+fn init_ui_diagnostics() -> Result<quartz_core::logging::FileLogGuard, StartUiError> {
+    let directory = quartz_data::DataDirectory::resolve().context(UiDataDirectorySnafu)?;
     directory
-        .init_file_log(logging::LogTarget::Ui)
+        .init_file_log(quartz_core::logging::LogTarget::Ui)
         .context(UiInitLogSnafu)
 }
 

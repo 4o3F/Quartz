@@ -2,7 +2,7 @@
 
 use super::frame_aumid::{AUMID_BUFFER_UNITS, Aumid, DecodeAumidError, HostedIdentity};
 use super::{Window, version};
-use crate::core::{
+use quartz_core::core::{
     app::ObservedEvent,
     foreground::{self, BoundedCache, CacheRetention, Desktop, ProcessKey, Snapshot},
 };
@@ -182,7 +182,7 @@ pub(crate) struct Resolver {
     processes: BoundedCache<ProcessKey, ProcessMetadata>,
     names: BoundedCache<String, DisplayName>,
 }
-pub(crate) use crate::core::foreground::Resolution;
+pub(crate) use quartz_core::core::foreground::Resolution;
 impl Resolver {
     pub(crate) fn new() -> Self {
         Self {
@@ -490,7 +490,7 @@ impl ProcessHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::foreground::EventKind;
+    use quartz_core::core::foreground::EventKind;
     #[test]
     fn successful_shell_names_are_cached_and_process_names_supersede_them() {
         let aumid =

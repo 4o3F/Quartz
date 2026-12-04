@@ -17,7 +17,7 @@ use windows::{
 };
 
 use super::WideString;
-use crate::core::browser_hosts::{
+use quartz_core::core::browser_hosts::{
     BrowserHostRegistry, BrowserHostsPort, ManageBrowserHostsError, NativeHostManager,
     RegistryHostEntry, StdBrowserHostFs, registry_subkey, resolve_host_executable,
 };

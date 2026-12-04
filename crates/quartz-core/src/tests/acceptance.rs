@@ -1,24 +1,24 @@
 //! M4 acceptance tests (A1/A2): cross-view consistency, extraction cache parity,
 //! and subscribed day-version invalidation.
 
+use crate::persistence::{CheckpointCollection, Persistence, dispatch::WriteRequest};
 use crate::persistence::{
     test_support::CaptureFixture,
     version_dispatch::{PublishedVersions, VersionChannel, VersionPort, VersionPublisher},
 };
-use crate::query::{
+use jiff::tz::TimeZone;
+use quartz_data::query::{
     QueryJob, QueryRequest, QueryResponse, calendar, classification::QueryCategoryRef,
     preview::PreviewJob,
 };
-use crate::{
-    persistence::{CheckpointCollection, Persistence, dispatch::WriteRequest},
+use quartz_data::{
     rules::{registry::RegistryShell, write::RuleMutation},
     store::{
         Store,
         capture::test_support::metadata,
-        query::test_support::{QueryFixture, WebIntervalEnd},
+        test_support::query::{QueryFixture, WebIntervalEnd},
     },
 };
-use jiff::tz::TimeZone;
 use quartz_domain::{
     capture::{
         AppIdentity, CaptureCore, CaptureEvent, CaptureInput, Foreground as CaptureForeground,

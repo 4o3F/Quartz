@@ -113,7 +113,7 @@ pub enum Action {
     },
     Read {
         id: RequestId,
-        request: crate::query::read::ReadRequest,
+        request: quartz_data::query::read::ReadRequest,
     },
     Write {
         id: RequestId,
@@ -121,15 +121,15 @@ pub enum Action {
     },
     Rules {
         id: RequestId,
-        request: crate::rules::read::ReadRequest,
+        request: quartz_data::rules::read::ReadRequest,
     },
     Preview {
         id: RequestId,
-        request: crate::query::preview::PreviewRequest,
+        request: quartz_data::query::preview::PreviewRequest,
     },
     Query {
         id: RequestId,
-        request: crate::query::QueryRequest,
+        request: quartz_data::query::QueryRequest,
     },
     BrowserHello {
         id: RequestId,
@@ -147,7 +147,7 @@ pub enum Action {
 impl Action {
     fn from_query(
         id: RequestId,
-        query: Result<crate::query::QueryRequest, serde_json::Error>,
+        query: Result<quartz_data::query::QueryRequest, serde_json::Error>,
     ) -> Self {
         match query {
             Ok(request) => Self::Query { id, request },

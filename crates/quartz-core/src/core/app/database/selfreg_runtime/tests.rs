@@ -46,9 +46,9 @@ mod snapshots {
                 let db = &mut fixture.database;
                 db.store
                     .set_selfreg_enabled(if enabled {
-                        crate::store::selfreg::Enablement::Enabled
+                        quartz_data::store::selfreg::Enablement::Enabled
                     } else {
-                        crate::store::selfreg::Enablement::Disabled
+                        quartz_data::store::selfreg::Enablement::Disabled
                     })
                     .expect("selfreg mode");
                 db.sync_selfreg().expect("load selfreg");
@@ -121,8 +121,8 @@ mod monitors {
         self, AdmittedSelfregAction,
         database::tests::{Fixture, TestClock},
     };
-    use crate::store::selfreg::test_support::SelfregTestSupport;
     use crossbeam_channel::bounded;
+    use quartz_data::store::selfreg::test_support::SelfregTestSupport;
     use quartz_domain::capture::{MonoInstant, Timestamp, UtcInstant};
     use std::sync::Arc;
 
@@ -138,7 +138,7 @@ mod monitors {
         let mut fixture = Fixture::new();
         let db = &mut fixture.database;
         db.store
-            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
             .expect("enable");
         db.sync_selfreg().expect("load");
         let object: quartz_domain::selfreg::signal::ObjectId =
@@ -251,7 +251,7 @@ mod monitors {
         let mut fixture = Fixture::new();
         let db = &mut fixture.database;
         db.store
-            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
             .expect("enable");
         db.sync_selfreg().expect("load");
         let chain: ObjectId = "00000000-0000-0000-0000-000000000001"
@@ -402,7 +402,7 @@ mod monitors {
         let mut fixture = Fixture::new();
         let db = &mut fixture.database;
         db.store
-            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
             .expect("enable");
         db.sync_selfreg().expect("load");
         let object: ObjectId = "00000000-0000-0000-0000-000000000001"
@@ -546,7 +546,7 @@ mod writes {
         let mut fixture = Fixture::new();
         let db = &mut fixture.database;
         db.store
-            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
             .expect("enable");
         db.sync_selfreg().expect("load");
         let service = db.selfreg.selfreg.as_mut().expect("service");
@@ -589,7 +589,7 @@ mod writes {
             let mut fixture = Fixture::new();
             let db = &mut fixture.database;
             db.store
-                .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+                .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
                 .expect("enable");
             db.sync_selfreg().expect("load");
             db.selfreg
@@ -614,7 +614,7 @@ mod writes {
                     .0,
                 );
                 let reply = queries
-                    .submit_read(crate::query::read::ReadRequest::SettingsGet)
+                    .submit_read(quartz_data::query::read::ReadRequest::SettingsGet)
                     .expect("settings read");
                 let status = quartz_protocol::settings::HotkeyRegistration {
                     action: quartz_protocol::settings::HotkeyAction::Start,
@@ -637,7 +637,7 @@ mod writes {
                     .blocking_recv()
                     .expect("read reply")
                     .expect("settings response");
-                let crate::query::read::ReadResponse::Settings(response) = response else {
+                let quartz_data::query::read::ReadResponse::Settings(response) = response else {
                     panic!("settings read response");
                 };
                 assert_eq!(
@@ -689,7 +689,7 @@ mod writes {
         fixture
             .database
             .store
-            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
             .expect("enable");
         fixture.database.sync_selfreg().expect("load");
         let object: ObjectId = "00000000-0000-4000-8000-000000000001"

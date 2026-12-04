@@ -1,13 +1,11 @@
 //! Clocked timed-policy admission and sanitized snapshot projection.
 
 use super::{CaptureSender, ObservedEvent};
-use crate::{
-    core::{
-        app::ports::timed::{TimedCommand, TimedDeadline, TimedPolicyPort},
-        sources::ClockReader,
-    },
-    query::calendar::DayCalendar,
+use crate::core::{
+    app::ports::timed::{TimedCommand, TimedDeadline, TimedPolicyPort},
+    sources::ClockReader,
 };
+use quartz_data::query::calendar::DayCalendar;
 use quartz_domain::capture::{
     CaptureCore, CaptureEvent, PrivacyMode, TimedPolicy, TimedPolicyKind, TimedState, Timestamp,
     UtcInstant,
@@ -22,7 +20,7 @@ impl CaptureSender {
     pub fn timed_port(
         &self,
         clock: Arc<dyn ClockReader>,
-        day_offset: crate::query::calendar::DayStartOffset,
+        day_offset: quartz_data::query::calendar::DayStartOffset,
     ) -> TimedPolicyPort {
         let sender = self.clone();
         TimedPolicyPort::new(move |command| {
@@ -44,7 +42,7 @@ impl TimedDeadline {
     fn resolve(
         self,
         at: Timestamp,
-        day_offset: crate::query::calendar::DayStartOffset,
+        day_offset: quartz_data::query::calendar::DayStartOffset,
     ) -> Result<UtcInstant, ProtocolError> {
         let invalid = || ProtocolError::new(ErrorKind::BadRequest);
         let until = match self {
@@ -68,7 +66,7 @@ impl TimedCommand {
     fn event(
         self,
         at: Timestamp,
-        day_offset: crate::query::calendar::DayStartOffset,
+        day_offset: quartz_data::query::calendar::DayStartOffset,
     ) -> Result<CaptureEvent, ProtocolError> {
         let policy = match self {
             Self::Resume => return Ok(CaptureEvent::CancelTimedPolicy(TimedPolicyKind::Pause)),
@@ -157,10 +155,8 @@ impl PublishTimedPolicies for CaptureCore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        core::{app::Observation, sources::ReadClockError},
-        store::capture::test_support::{at, foreground},
-    };
+    use crate::core::{app::Observation, sources::ReadClockError};
+    use quartz_data::store::capture::test_support::{at, foreground};
     use quartz_domain::{
         capture::*,
         rules::registry::{RegistryState, RuleRegistry},
@@ -196,7 +192,7 @@ mod tests {
             }
             .timed_port(
                 clock.clone(),
-                crate::query::calendar::DayStartOffset::MIDNIGHT,
+                quartz_data::query::calendar::DayStartOffset::MIDNIGHT,
             );
             let mut harness = Self {
                 core: CaptureCore::start(RunId::new(1), at(0))

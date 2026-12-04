@@ -29,7 +29,7 @@ fn preview(
         .preview_focus(&mut data.store, &data.rules, request, &ctx)
         .map_err(protocol_error)?;
     let mut reader = data.store.take_query_reader();
-    let mut job = crate::query::selfreg_preview::Job::start(&mut reader, input)
+    let mut job = quartz_data::query::selfreg_preview::Job::start(&mut reader, input)
         .map_err(|e| error(e.kind()))?;
     let ready = job.ready();
     let result = loop {
@@ -553,7 +553,7 @@ async fn cli_cannot_allow_or_modify_definitions_and_disabled_writes_fail() {
     data.lock()
         .expect("data")
         .store
-        .set_selfreg_enabled(crate::store::selfreg::Enablement::Disabled)
+        .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Disabled)
         .expect("disable");
     rejected(
         rpc(
@@ -599,7 +599,7 @@ async fn metadata_changes_invalidate_previews_capture_appends_do_not_and_website
     data.lock()
         .expect("data")
         .store
-        .test_metadata_write(crate::store::versions::TestCommit::Commit)
+        .test_metadata_write(quartz_data::store::TestCommit::Commit)
         .expect("changed query inputs");
     rejected(
         rpc(&mut client, 942, wire::Op::FocusJudgeAllow, allow.clone()).await,

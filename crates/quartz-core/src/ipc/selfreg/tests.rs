@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 
 #[tokio::test]
 async fn selfreg_page_typed_reply_preserves_every_section() {
-    use crate::query::selfreg_reads::ReadResponse;
+    use quartz_data::query::selfreg_reads::ReadResponse;
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../quartz-protocol/tests/fixtures/selfreg-page.json"
     ))
@@ -35,7 +35,8 @@ async fn selfreg_page_typed_reply_preserves_every_section() {
 
 #[tokio::test]
 async fn selfreg_typed_replies_preserve_wire_bytes() {
-    use crate::{core::app::selfreg::calls, query::selfreg_reads::ReadResponse};
+    use crate::core::app::selfreg::calls;
+    use quartz_data::query::selfreg_reads::ReadResponse;
     let fixtures: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../quartz-protocol/tests/fixtures/selfreg-responses.json"
     ))
@@ -660,7 +661,7 @@ fn malformed_calls_keep_bad_request_and_signal_rejected_distinct_after_authoriza
 
 #[tokio::test]
 async fn history_and_evidence_replies_preserve_wire_bytes_and_snapshot_stays_internal() {
-    use crate::query::selfreg_reads::ReadResponse;
+    use quartz_data::query::selfreg_reads::ReadResponse;
     let history: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../quartz-protocol/tests/fixtures/selfreg-history.json"
     ))

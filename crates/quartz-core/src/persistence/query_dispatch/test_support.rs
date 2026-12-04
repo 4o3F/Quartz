@@ -1,10 +1,8 @@
 //! Temporary database worker for real pipe tests; no production paths are used.
 
 use super::*;
-use crate::{
-    persistence::version_dispatch::{VersionPort, VersionPublisher},
-    store::query::test_support::QueryFixture,
-};
+use crate::persistence::version_dispatch::{VersionPort, VersionPublisher};
+use quartz_data::store::test_support::query::QueryFixture;
 use std::thread::JoinHandle;
 
 enum TestWrite {
@@ -24,7 +22,7 @@ impl TestDatabase {
     }
     pub fn with_fixture(mut fixture: QueryFixture) -> Self {
         let channel = QueryChannel::new();
-        let registry = crate::rules::registry::RegistryShell::open(
+        let registry = quartz_data::rules::registry::RegistryShell::open(
             &mut fixture.store,
             quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
         )
@@ -55,7 +53,7 @@ impl TestDatabase {
                         Err(_) => return,
                     },
                     recv(channel.receiver) -> query => match query {
-                        Ok(QueryCommand::RuleInputs {reply}) => { let result = fixture.store.rule_read_metadata().map(|metadata_version| crate::rules::read::ReadInputs {snapshot: snapshots.load(), metadata_version}).map_err(|_| ProtocolError::new(ErrorKind::Internal)); let _ = reply.send(result); }
+                        Ok(QueryCommand::RuleInputs {reply}) => { let result = fixture.store.rule_read_metadata().map(|metadata_version| quartz_data::rules::read::ReadInputs {snapshot: snapshots.load(), metadata_version}).map_err(|_| ProtocolError::new(ErrorKind::Internal)); let _ = reply.send(result); }
                         Ok(command @ (QueryCommand::Query {..} | QueryCommand::Preview {..} | QueryCommand::Read {..} | QueryCommand::Selfreg {..})) => {
                             let mut runner = crate::persistence::query_runner::QueryRunner::default();
                             runner.start(&mut fixture.store, command, &registry, || Ok(quartz_protocol::state::Weekday::Monday)).expect("start query");

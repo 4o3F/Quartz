@@ -183,7 +183,7 @@ fn recovery_within_grace_cancels_the_only_deadline() {
 
 #[test]
 fn realtime_and_historical_domain_classification_agree_for_retained_fields() {
-    use crate::query::{
+    use quartz_data::query::{
         classification::Classifier,
         input::{InputRow, QueryRange},
         pipeline::{Pipeline, TimelineProjection},
@@ -266,7 +266,7 @@ fn realtime_and_historical_domain_classification_agree_for_retained_fields() {
                 .expect("foreground");
             if let Some(domain) = domain {
                 pipeline
-                    .ingest(InputRow::Web(crate::store::query::WebInterval {
+                    .ingest(InputRow::Web(quartz_data::store::WebInterval {
                         interval_id: facts::FactId::from(7_i64),
                         start_utc_ms: 0,
                         end_utc_ms: 1_000,

@@ -1,11 +1,9 @@
 use super::super::session::Action;
-use crate::{
-    core::app::selfreg::{
-        calls::{Reply, focus, signal},
-        toast::ForwardRequest,
-    },
-    query::selfreg_reads::ReadResponse,
+use crate::core::app::selfreg::{
+    calls::{Reply, focus, signal},
+    toast::ForwardRequest,
 };
+use quartz_data::query::selfreg_reads::ReadResponse;
 use quartz_protocol::{ErrorKind, ProtocolError, RequestId, Response, selfreg as wire};
 
 /// Typed port receivers wrapped with the existing IPC response schemas.

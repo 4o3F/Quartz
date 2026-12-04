@@ -1,11 +1,9 @@
 use super::{CaptureBarrier, CaptureFactKind, Error, MonitorTaskRef, Snapshot};
-use crate::{
-    core::app::deadlines::{
-        AppDeadlines, DeadlineGeneration, DeadlineKey, DeadlineOccurrence, ProtocolDeadline,
-        SelfregPurpose,
-    },
-    store::Store,
+use crate::core::app::deadlines::{
+    AppDeadlines, DeadlineGeneration, DeadlineKey, DeadlineOccurrence, ProtocolDeadline,
+    SelfregPurpose,
 };
+use quartz_data::store::Store;
 use quartz_domain::selfreg::{
     ctdp::{self, MonitorCondition},
     signal::{ObjectId, RequestId, UtcMillis},

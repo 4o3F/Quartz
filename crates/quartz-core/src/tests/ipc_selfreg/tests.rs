@@ -1,4 +1,4 @@
-use crate::store::selfreg::test_support::SelfregTestSupport;
+use quartz_data::store::selfreg::test_support::SelfregTestSupport;
 use quartz_domain::selfreg::common;
 #[cfg(windows)]
 mod external_signals;
@@ -58,7 +58,7 @@ fn definition(n: u64) -> ctdp::ChainDefinition {
 struct Data {
     store: Store,
     service: Selfreg,
-    rules: crate::rules::registry::RegistryShell,
+    rules: quartz_data::rules::registry::RegistryShell,
     enabled: bool,
     next: u64,
     _directory: tempfile::TempDir,
@@ -66,13 +66,13 @@ struct Data {
 impl Data {
     fn new() -> Self {
         let directory = tempfile::tempdir().expect("database");
-        let mut store = Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
-            .expect("store");
+        let mut store =
+            Store::open(&quartz_data::DataDirectory::new(directory.path())).expect("store");
         store.seed_categories().expect("categories");
         store
-            .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
             .expect("enable");
-        let rules = crate::rules::registry::RegistryShell::open(
+        let rules = quartz_data::rules::registry::RegistryShell::open(
             &mut store,
             quartz_domain::capture::UtcInstant::try_from(0).expect("clock"),
         )
@@ -171,7 +171,7 @@ impl Data {
     fn read(
         &mut self,
         request: ReadRequest,
-    ) -> Result<crate::query::selfreg_reads::ReadResponse, wire::ProtocolError> {
+    ) -> Result<quartz_data::query::selfreg_reads::ReadResponse, wire::ProtocolError> {
         if self.enabled
             && let ReadRequest::Preview(request) = request
         {
@@ -179,7 +179,7 @@ impl Data {
                 .service
                 .preview_policy(request, &context())
                 .map_err(super::focus::protocol_error)
-                .map(crate::query::selfreg_reads::ReadResponse::Preview);
+                .map(quartz_data::query::selfreg_reads::ReadResponse::Preview);
         }
         let snapshot = self
             .enabled
@@ -232,7 +232,7 @@ fn connection(
             hello: Duration::from_secs(3),
             close_flush: Duration::from_millis(20),
         },
-        peer_pid: crate::ipc::ProcessId::new(std::process::id()),
+        peer_pid: crate::ProcessId::new(std::process::id()),
     }
 }
 fn ui() -> wire::HelloRole {
@@ -794,7 +794,7 @@ fn focus_chains_pages_keep_four_large_legacy_chains_readable() {
         )
         .expect("page");
         assert!(serde_json::to_vec(&body).expect("encoded page").len() <= 768 * 1024);
-        let crate::query::selfreg_reads::ReadResponse::Chains(page) = body else {
+        let quartz_data::query::selfreg_reads::ReadResponse::Chains(page) = body else {
             panic!("chains response")
         };
         assert!(!page.chains.is_empty());
@@ -834,7 +834,7 @@ fn pending_reads_supply_task_minute_and_grace_without_writing_storage() {
     let mut data = Data::new();
     data.ctdp(ctdp::UserAction::Abandon(id(1)));
     data.forbid_writes();
-    let crate::query::selfreg_reads::ReadResponse::Get(response) = data
+    let quartz_data::query::selfreg_reads::ReadResponse::Get(response) = data
         .read(ReadRequest::Get(wire::selfreg::FocusGetRequest {
             object: wire::selfreg::ProtocolObjectId(id(1).into()),
         }))

@@ -7,17 +7,19 @@ use crate::{
         app::{CONTROL_CAPACITY, Feedback, MainPort},
         sources::{ClockReader, ReadClockError},
     },
-    data_directory::DataDirectory,
     persistence::{
         FlushProgress, Persistence, PersistenceOutcome, PersistenceResult, QueueShutdown,
     },
+};
+use crossbeam_channel::{Receiver, Sender, bounded};
+use quartz_data::{
+    DataDirectory,
     rules::registry::{RegistryResult, RegistryShell, RunRegistryCommandError},
     store::{
         Store,
         capture::{RunMetadata, WindowsSessionId},
     },
 };
-use crossbeam_channel::{Receiver, Sender, bounded};
 use quartz_domain::{
     capture::{MonoInstant, Timestamp, UtcInstant},
     rules::registry::RegistryCommand,

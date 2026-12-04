@@ -1,42 +1,86 @@
 //! SQLite connections, schema migrations, and offline backup recovery.
 
-pub mod annotations;
-pub mod browser;
+pub(crate) mod annotations;
+pub(crate) mod browser;
 pub mod capture;
-pub mod categories;
-pub mod data;
+pub(crate) mod categories;
+pub(crate) mod data;
 #[cfg(any(windows, test, feature = "test-support"))]
-pub mod diagnostics;
-pub mod enums;
-pub mod facts;
-pub mod identifiers;
-#[cfg(any(test, feature = "test-support"))]
-pub mod migrations;
-#[cfg(not(any(test, feature = "test-support")))]
+pub(crate) mod diagnostics;
+pub(crate) mod enums;
+pub(crate) mod facts;
+pub(crate) mod identifiers;
 mod migrations;
-pub mod query;
-pub mod query_error;
-#[cfg(any(test, feature = "test-support"))]
-pub mod raw;
-#[cfg(not(any(test, feature = "test-support")))]
+pub(crate) mod query;
+pub(crate) mod query_error;
 mod raw;
 mod restore;
-#[cfg(any(test, feature = "test-support"))]
-pub mod rows;
-#[cfg(not(any(test, feature = "test-support")))]
-mod rows;
+pub(crate) mod rows;
 pub mod rules;
 pub(crate) mod schema;
 pub mod selfreg;
-pub mod settings;
+pub(crate) mod settings;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
-pub mod versions;
+pub(crate) mod versions;
+
+pub use data::{
+    CompactDatabaseError, CreateManualBackupError, DeleteRangeError, DeleteRangeSummary,
+    PurgeTitlesError, PurgeTitlesSummary, ReadDataInfoError,
+};
+
+pub use annotations::ExecuteAnnotationWritesError;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use browser::StoredBrowserStream;
+pub use browser::{
+    BrowserStreamRowId, CHROMIUM_EXTENSION_ID, FIREFOX_EXTENSION_ID, UpsertBrowserStreamError,
+};
+
+pub use categories::{CategoryListing, ExecuteCategoryCommandError, SeedCategoriesError};
+
+#[cfg(any(windows, test, feature = "test-support"))]
+pub use diagnostics::{
+    AutostartFailure, DataFailure, DatabaseFailure, RuleFailure, SettingFailure, VersionFailure,
+    WriteFailure,
+};
+
+pub use enums::{
+    AnnotationKind, AnnotationLabelPreset, ApplicationKind, AvailabilityEndReason,
+    AvailabilityReason, CaptureLevel, CategoryTendency, ClockEndReason, ConvertTitleStatusError,
+    DataSource, DecodeEnumError, EnumColumn, GapReason, IdleException, IntegerCode,
+    IntervalEndReason, IntervalKind, NoForegroundReason, PrivacyMode, RunEndReason, StoredEnumName,
+    TimedPolicyKind, TitleStatus,
+};
+
+pub use facts::{
+    Fact, FactEnd, FactEndReason, FactExtent, FactKind, FactRange, FactReason, RangeRowCounts,
+    ReadFactsError, RowCounts, TableCount,
+};
+
+pub use identifiers::{ColumnName, EnumName, NamedTable, SchemaColumn, TableName};
+
+pub use query_error::ReadQueryError;
+
+pub use settings::{AccessSettingError, RetentionChange, SettingKey, Settings, UpdatedSettings};
+
+pub use versions::{
+    BumpVersionError, CommittedVersions, FactVersion, QuerySettings, StoredVersions, UtcDay,
+    VersionKey, VersionSource,
+};
+
+#[cfg(any(test, feature = "simulation"))]
+pub use facts::PrepareClassificationWorkloadError;
+#[cfg(any(test, feature = "test-support"))]
+pub use versions::TestCommit;
+
+pub use migrations::ApplyMigrationError;
+pub use query::{IconSource, QueryAnnotation, ReadSnapshot, WebInterval};
 
 use crate::data_directory::DataDirectory;
 use diesel::{Connection, SqliteConnection, migration::MigrationSource};
 use diesel_migrations::MigrationHarness;
-use migrations::{ApplyMigrationError, Migrations};
+use migrations::Migrations;
 use raw::ConnectionSql;
 use snafu::{OptionExt, ResultExt, Snafu};
 use std::{

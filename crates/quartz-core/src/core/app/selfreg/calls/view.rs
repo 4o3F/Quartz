@@ -1,10 +1,8 @@
 use super::{bad, error, internal};
-use crate::{
-    core::app::selfreg::Snapshot,
-    store::selfreg::{
-        self as storage,
-        read::{FocusInputs, PendingInput, SelfregRead},
-    },
+use crate::core::app::selfreg::Snapshot;
+use quartz_data::store::selfreg::{
+    self as storage,
+    read::{FocusInputs, PendingInput, SelfregRead},
 };
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::{
@@ -62,7 +60,7 @@ pub(super) fn chains(
     let inputs = focus_inputs(store, snapshot, &ids)?;
     for id in ids {
         let state = focus(&inputs, snapshot, id)?;
-        let bytes = crate::query::JsonBytes::measure(&state).map_err(internal)? + 1;
+        let bytes = quartz_data::query::JsonBytes::measure(&state).map_err(internal)? + 1;
         if chains.len() >= limit(request.limit)
             || used_bytes.saturating_add(bytes) > MAX_FOCUS_PAGE_BYTES
         {
@@ -898,7 +896,7 @@ pub fn history(
                 data: value,
             },
         };
-        let bytes = crate::query::JsonBytes::measure(&event).map_err(internal)? + 1;
+        let bytes = quartz_data::query::JsonBytes::measure(&event).map_err(internal)? + 1;
         if used_bytes.saturating_add(bytes) > MAX_FOCUS_PAGE_BYTES {
             if events.is_empty() {
                 return Err(error(wire::ErrorKind::PageTooLarge));

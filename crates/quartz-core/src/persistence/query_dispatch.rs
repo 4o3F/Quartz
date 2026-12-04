@@ -5,8 +5,8 @@ pub(crate) use decode::{
     decode_preview, decode_query, decode_read, decode_rule_read, decode_selfreg_read,
 };
 
-use crate::query::{QueryRequest, QueryResponse, progress::ProgressSink};
 use crossbeam_channel::{Receiver, Sender, bounded};
+use quartz_data::query::{QueryRequest, QueryResponse, progress::ProgressSink};
 use quartz_protocol::{ErrorKind, ProtocolError};
 use tokio::sync::oneshot;
 
@@ -15,16 +15,17 @@ pub(crate) const QUERY_CHANNEL_CAPACITY: usize = 8;
 #[derive(Debug)]
 pub enum QueryCommand {
     Selfreg {
-        request: crate::query::selfreg_reads::ReadRequest,
-        reply: oneshot::Sender<Result<crate::query::selfreg_reads::ReadResponse, ProtocolError>>,
+        request: quartz_data::query::selfreg_reads::ReadRequest,
+        reply:
+            oneshot::Sender<Result<quartz_data::query::selfreg_reads::ReadResponse, ProtocolError>>,
     },
     Read {
-        request: crate::query::read::ReadRequest,
-        settings: Option<crate::query::read::SettingsReadContext>,
-        reply: oneshot::Sender<Result<crate::query::read::ReadResponse, ProtocolError>>,
+        request: quartz_data::query::read::ReadRequest,
+        settings: Option<quartz_data::query::read::SettingsReadContext>,
+        reply: oneshot::Sender<Result<quartz_data::query::read::ReadResponse, ProtocolError>>,
     },
     Preview {
-        request: crate::query::preview::PreviewRequest,
+        request: quartz_data::query::preview::PreviewRequest,
         reply: oneshot::Sender<Result<QueryResponse, ProtocolError>>,
         progress: ProgressSink,
     },
@@ -34,7 +35,7 @@ pub enum QueryCommand {
         progress: ProgressSink,
     },
     RuleInputs {
-        reply: oneshot::Sender<Result<crate::rules::read::ReadInputs, ProtocolError>>,
+        reply: oneshot::Sender<Result<quartz_data::rules::read::ReadInputs, ProtocolError>>,
     },
 }
 impl QueryCommand {
@@ -48,7 +49,7 @@ impl QueryCommand {
     }
 }
 type SettingsReader = std::sync::Arc<
-    dyn Fn() -> Result<crate::query::read::SettingsReadContext, ProtocolError> + Send + Sync,
+    dyn Fn() -> Result<quartz_data::query::read::SettingsReadContext, ProtocolError> + Send + Sync,
 >;
 #[derive(Clone)]
 pub struct QueryPort {
@@ -74,11 +75,11 @@ impl QueryChannel {
 }
 #[derive(Debug)]
 pub struct RuleReadReply {
-    request: crate::rules::read::ReadRequest,
-    received: oneshot::Receiver<Result<crate::rules::read::ReadInputs, ProtocolError>>,
+    request: quartz_data::rules::read::ReadRequest,
+    received: oneshot::Receiver<Result<quartz_data::rules::read::ReadInputs, ProtocolError>>,
 }
 impl RuleReadReply {
-    pub async fn receive(self) -> Result<crate::rules::read::ReadResponse, ProtocolError> {
+    pub async fn receive(self) -> Result<quartz_data::rules::read::ReadResponse, ProtocolError> {
         let inputs = self
             .received
             .await
@@ -99,7 +100,7 @@ impl QueryPort {
     /// Supplies platform values for settings reads without adding a platform dependency.
     pub fn with_settings_reader(
         mut self,
-        read: impl Fn() -> Result<crate::query::read::SettingsReadContext, ProtocolError>
+        read: impl Fn() -> Result<quartz_data::query::read::SettingsReadContext, ProtocolError>
         + Send
         + Sync
         + 'static,
@@ -110,9 +111,9 @@ impl QueryPort {
 
     pub fn submit_selfreg(
         &self,
-        request: crate::query::selfreg_reads::ReadRequest,
+        request: quartz_data::query::selfreg_reads::ReadRequest,
     ) -> Result<
-        oneshot::Receiver<Result<crate::query::selfreg_reads::ReadResponse, ProtocolError>>,
+        oneshot::Receiver<Result<quartz_data::query::selfreg_reads::ReadResponse, ProtocolError>>,
         ProtocolError,
     > {
         let (reply, received) = oneshot::channel();
@@ -122,13 +123,13 @@ impl QueryPort {
     /// Admits small read-only operations without consuming a write-channel slot.
     pub fn submit_read(
         &self,
-        request: crate::query::read::ReadRequest,
+        request: quartz_data::query::read::ReadRequest,
     ) -> Result<
-        oneshot::Receiver<Result<crate::query::read::ReadResponse, ProtocolError>>,
+        oneshot::Receiver<Result<quartz_data::query::read::ReadResponse, ProtocolError>>,
         ProtocolError,
     > {
         let (reply, received) = oneshot::channel();
-        let settings = if matches!(request, crate::query::read::ReadRequest::SettingsGet) {
+        let settings = if matches!(request, quartz_data::query::read::ReadRequest::SettingsGet) {
             if self.sender.is_full() {
                 return Err(ProtocolError::new(ErrorKind::Busy));
             }
@@ -150,7 +151,7 @@ impl QueryPort {
 
     pub fn submit_preview(
         &self,
-        request: crate::query::preview::PreviewRequest,
+        request: quartz_data::query::preview::PreviewRequest,
         progress: ProgressSink,
     ) -> Result<oneshot::Receiver<Result<QueryResponse, ProtocolError>>, ProtocolError> {
         let (reply, received) = oneshot::channel();
@@ -173,7 +174,7 @@ impl QueryPort {
     /// Admits the input read before any asynchronous reply wait.
     pub fn submit_rule_read(
         &self,
-        request: crate::rules::read::ReadRequest,
+        request: quartz_data::rules::read::ReadRequest,
     ) -> Result<RuleReadReply, ProtocolError> {
         let (reply, received) = oneshot::channel();
         self.sender
@@ -189,8 +190,8 @@ impl QueryPort {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn read_rules(
         &self,
-        request: crate::rules::read::ReadRequest,
-    ) -> Result<crate::rules::read::ReadResponse, ProtocolError> {
+        request: quartz_data::rules::read::ReadRequest,
+    ) -> Result<quartz_data::rules::read::ReadResponse, ProtocolError> {
         self.submit_rule_read(request)?.receive().await
     }
 
@@ -233,7 +234,7 @@ mod tests {
     use super::*;
     #[test]
     fn detail_queries_round_trip_through_database_dispatch() {
-        let fixture = crate::store::query::test_support::QueryFixture::new(4);
+        let fixture = quartz_data::store::test_support::query::QueryFixture::new(4);
         let start = fixture.start;
         let database = test_support::TestDatabase::with_fixture(fixture);
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -245,12 +246,12 @@ mod tests {
             })).await.expect("annotation dispatcher response");
             assert!(matches!(response, QueryResponse::Annotations(page) if page.entities.is_empty() && !page.truncated));
             let response = database.port.call(QueryRequest::Range(quartz_protocol::query::QueryRangeRequest {
-                start_date: crate::store::query::test_support::FIXTURE_DATE.parse().expect("date"), end_date: "2025-01-03".parse().expect("date"),
+                start_date: quartz_data::store::test_support::query::FIXTURE_DATE.parse().expect("date"), end_date: "2025-01-03".parse().expect("date"),
                 bucket: quartz_protocol::query::RangeBucket::Day, dimensions: vec![quartz_protocol::query::RangeDimension::Category],
             })).await.expect("range dispatcher response");
             assert!(matches!(response, QueryResponse::Range(page) if page.buckets.len() == 1 && page.buckets.first().expect("one bucket").active_ms == 4000));
             let response = database.port.call(QueryRequest::Unclassified(quartz_protocol::query::QueryUnclassifiedRequest {
-                start_date: crate::store::query::test_support::FIXTURE_DATE.parse().expect("date"),
+                start_date: quartz_data::store::test_support::query::FIXTURE_DATE.parse().expect("date"),
                 end_date: "2025-01-03".parse().expect("date"),
                 group_by: quartz_protocol::query::UnclassifiedGroupBy::App,
                 search: None,
@@ -263,7 +264,7 @@ mod tests {
             let response = database.port.call(QueryRequest::EntityDetail(quartz_protocol::query::QueryEntityDetailRequest {
                 reference_range: None,
                 entity: quartz_protocol::query::DetailEntity::App { id: quartz_protocol::query::ApplicationId(1) },
-                local_date: crate::store::query::test_support::FIXTURE_DATE.parse().expect("date"),
+                local_date: quartz_data::store::test_support::query::FIXTURE_DATE.parse().expect("date"),
             })).await.expect("entity dispatcher response");
             assert!(matches!(response, QueryResponse::EntityDetail(page) if page.daily.len() == quartz_protocol::query::ENTITY_DETAIL_DAYS));
         });

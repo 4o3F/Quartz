@@ -13,7 +13,7 @@ pub use rolling::FileLogGuard;
 pub(crate) use rolling::PanicLog;
 
 #[cfg(any(windows, test, feature = "test-support"))]
-use crate::data_directory::DataDirectory;
+use quartz_data::DataDirectory;
 use snafu::Snafu;
 
 #[cfg(any(windows, test, feature = "test-support"))]

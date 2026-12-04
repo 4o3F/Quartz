@@ -2,7 +2,8 @@
 
 use super::Window;
 use super::desktop::DesktopWindowsExt;
-use crate::core::{
+use crate::platform::windows::sources::SystemClock;
+use quartz_core::core::{
     app::{CaptureSender, ObserveCaptureError, ObservedEvent},
     foreground::{
         CoverageChange, CurrentForeground, Desktop, DisplayAffinity, EventDecision, EventKind,
@@ -11,7 +12,6 @@ use crate::core::{
     },
     sources::{ClockReader, ReadClockError},
 };
-use crate::platform::windows::sources::SystemClock;
 use quartz_domain::capture::MonoInstant;
 use quartz_domain::capture::{CaptureEvent, HookTarget, ObservationSource, Timestamp, Title};
 use std::{cell::RefCell, marker::PhantomData, rc::Rc, time::Duration};
@@ -670,7 +670,7 @@ unsafe extern "system" fn callback(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::foreground::{SELF_CHILD, WINDOW_OBJECT};
+    use quartz_core::core::foreground::{SELF_CHILD, WINDOW_OBJECT};
     use quartz_domain::capture::WindowHandle;
 
     #[test]

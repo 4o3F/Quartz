@@ -144,7 +144,7 @@ impl SelfregRuntime {
                 .selfreg_settings()
                 .map_err(|source| RunDatabaseLoopError::Selfreg {
                     source: Box::new(app::selfreg::Error::Storage {
-                        source: crate::store::selfreg::Error::Setting { source },
+                        source: quartz_data::store::selfreg::Error::Setting { source },
                     }),
                 })?;
         if publication.pending_count > 0

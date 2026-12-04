@@ -1,6 +1,6 @@
 use super::*;
-use crate::store::selfreg::test_support::SelfregTestSupport;
-use crate::{data_directory::DataDirectory, store::Store};
+use quartz_data::store::selfreg::test_support::SelfregTestSupport;
+use quartz_data::{DataDirectory, store::Store};
 
 use quartz_domain::rules::{self, ParseContext, RuleOrigin, RuleSet};
 use quartz_domain::selfreg::common;
@@ -337,7 +337,7 @@ fn machine_rule() -> Rule {
     .remove(0)
 }
 fn count(store: &mut Store, table: &str) -> i64 {
-    crate::store::selfreg::test_support::count(&mut store.selfreg(), table).expect("count")
+    quartz_data::store::selfreg::test_support::count(&mut store.selfreg(), table).expect("count")
 }
 struct Fixture {
     _directory: tempfile::TempDir,

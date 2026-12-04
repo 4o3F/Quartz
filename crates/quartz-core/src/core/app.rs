@@ -1,7 +1,7 @@
 //! Core assembly, worker loops, and ordered shutdown through injected platform ports.
 
 pub mod annotation;
-pub mod browser_input;
+pub(crate) mod browser_input;
 mod capture_loop;
 pub mod coordinator;
 mod database;
@@ -24,9 +24,9 @@ mod tests;
 mod timed;
 mod workers;
 use crate::persistence::PersistenceState;
-use crate::rules::registry::{RegistryResult, RunRegistryCommandError};
 use browser_input::{BrowserCapturePort, BrowserInput, BrowserStreamClosed};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
+use quartz_data::rules::registry::{RegistryResult, RunRegistryCommandError};
 use quartz_domain::{
     capture::{CaptureEffect, CaptureEvent, CaptureState, RunEndReason, Timestamp},
     rules::registry::RegistryCommand,
@@ -51,7 +51,7 @@ pub use workers::{JoinWorkersError, RequestShutdownError, StartWorkersError};
 
 /// Bounds final database settlement and worker joining, including SQLite's busy timeout.
 const WORKER_COUNT: usize = 2;
-const CONTROL_CAPACITY: usize = 1;
+pub(crate) const CONTROL_CAPACITY: usize = 1;
 /// Bounds database and capture notifications waiting for the main thread.
 const MAIN_NOTIFICATION_CAPACITY: usize = 1024;
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
@@ -81,7 +81,7 @@ pub enum MainCommand {
     Selfreg(SelfregPublication),
     ClockChanged,
     DayOffsetChanged {
-        offset: crate::query::calendar::DayStartOffset,
+        offset: quartz_data::query::calendar::DayStartOffset,
     },
     IdleAvailability(annotation::IdleAvailability),
     PolicyChanged,
@@ -400,9 +400,4 @@ impl From<bool> for Autostart {
             Self::Disabled
         }
     }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub mod test_support {
-    pub const CONTROL_CAPACITY: usize = super::CONTROL_CAPACITY;
 }

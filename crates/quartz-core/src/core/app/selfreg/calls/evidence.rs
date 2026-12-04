@@ -1,6 +1,7 @@
 //! Resolves adjudication targets before the data layer computes their evidence.
 use super::{bad, error, internal, view};
-use crate::{core::app::selfreg::Snapshot, store::Store};
+use crate::core::app::selfreg::Snapshot;
+use quartz_data::store::Store;
 use quartz_domain::{rules::registry::RuleSnapshot, selfreg::signal::ObjectId};
 use quartz_protocol::{
     self as wire,
@@ -15,7 +16,7 @@ pub(crate) fn execute(
     rules: Arc<RuleSnapshot>,
 ) -> Result<FocusEvidenceResponse, wire::ProtocolError> {
     let snapshot = snapshot.ok_or_else(|| error(wire::ErrorKind::SelfregDisabled))?;
-    let zone = crate::query::RunQueryError::system_time_zone(jiff::tz::TimeZone::try_system)
+    let zone = quartz_data::query::RunQueryError::system_time_zone(jiff::tz::TimeZone::try_system)
         .map_err(internal)?;
     let selected = store.read_selfreg(|read| {
         let requested = match &request.target {
@@ -93,9 +94,9 @@ pub(crate) fn execute(
                     })
             })
             .ok_or_else(|| error(wire::ErrorKind::Internal))?;
-        let day = crate::query::calendar::DayCalendar::range_in_zone(
+        let day = quartz_data::query::calendar::DayCalendar::range_in_zone(
             domain_pending.metadata.context.logical_day.date,
-            crate::query::calendar::DayStartOffset::MIDNIGHT,
+            quartz_data::query::calendar::DayStartOffset::MIDNIGHT,
             zone,
         )
         .map_err(bad)?;
@@ -117,7 +118,7 @@ pub(crate) fn execute(
     };
     // The database loop cannot commit a write between these two read transactions.
     if let wire::selfreg::SelfregEvidenceView::Facts { first, last, .. } = loaded.pending.evidence {
-        crate::query::focus_evidence::complete(
+        quartz_data::query::focus_evidence::complete(
             store,
             rules,
             &mut loaded.evidence,

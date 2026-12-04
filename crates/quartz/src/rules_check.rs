@@ -1,6 +1,6 @@
 //! Offline file validation against a read-only snapshot of installed rule sets.
 
-use crate::{data_directory::DataDirectory, store};
+use quartz_data::{DataDirectory, store};
 use quartz_domain::rules::{
     self, Diagnostic, Enablement, InstalledSet, ParseContext, ReferenceCatalog, RuleKind,
     RuleOrigin, RuleSet,
@@ -23,7 +23,7 @@ pub(crate) enum CheckRulesError {
     SiblingOrderOverflow { source: std::num::TryFromIntError },
     #[snafu(display("could not resolve rule database directory"))]
     Directory {
-        source: crate::data_directory::ResolveDataDirectoryError,
+        source: quartz_data::ResolveDataDirectoryError,
     },
 }
 #[derive(Debug, Snafu)]

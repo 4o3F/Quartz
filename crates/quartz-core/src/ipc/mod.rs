@@ -12,12 +12,13 @@ pub(crate) mod selfreg;
 mod session;
 #[cfg(any(test, feature = "test-support"))]
 pub use session::Action;
-pub mod summary;
+pub(crate) mod summary;
 mod timed;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::persistence::dispatch::WriteChannel;
 
+use crate::ProcessId;
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::core::app::ports::QueueUiError;
 pub use crate::core::app::ports::status::{BrowserStreamsHandle, PublishedStatus};
@@ -25,7 +26,6 @@ pub use crate::core::app::ports::timed::TimedCommand;
 pub use crate::core::app::ports::{Services, UiCommand, UiPort};
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::core::app::ports::{status::StatusPublisher, timed::TimedPolicyPort};
-pub use crate::process_id::ProcessId;
 pub use session::{AllowedRoles, ConnectionSession};
 
 impl Services {

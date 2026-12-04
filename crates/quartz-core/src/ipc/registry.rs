@@ -5,8 +5,8 @@ use super::{
     browser::{BrowserCapturePort, BrowserStreamKey},
     outbox::{OutboxHandle, QueueFrameError},
 };
-use crate::store::browser::BrowserStreamRowId;
 use futures_util::{StreamExt, stream::FuturesUnordered};
+use quartz_data::store::BrowserStreamRowId;
 use quartz_protocol::{
     ControlBody, ControlOp, Response, Role,
     topic::{Subscribe, Topic},
@@ -1023,7 +1023,7 @@ mod tests {
     async fn registry_controls_remain_available_while_subscription_digest_waits() {
         let status =
             crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("waiting-digest".into()));
-        let mut fixture = crate::store::query::test_support::QueryFixture::new(0);
+        let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(0);
         let snapshots =
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")
@@ -1119,7 +1119,7 @@ mod tests {
         runtime.block_on(async {
             let status =
                 crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("cli-prune".into()));
-            let mut fixture = crate::store::query::test_support::QueryFixture::new(1);
+            let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(1);
             let snapshots =
                 quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                     .expect("rules")
@@ -1183,7 +1183,7 @@ mod tests {
             let status = crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId(
                 "shared-prune".into(),
             ));
-            let mut fixture = crate::store::query::test_support::QueryFixture::new(1);
+            let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(1);
             let snapshots =
                 quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                     .expect("rules")
@@ -1345,7 +1345,7 @@ mod tests {
     async fn failed_subscription_response_reconciles_publisher_dates() {
         let status =
             crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("orphan-day".into()));
-        let mut fixture = crate::store::query::test_support::QueryFixture::new(0);
+        let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(0);
         let snapshots =
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")
@@ -1406,7 +1406,7 @@ mod tests {
     async fn date_scoped_commit_republishes_only_affected_subscribed_days() {
         let status =
             crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("date-scoped".into()));
-        let mut fixture = crate::store::query::test_support::QueryFixture::new(1);
+        let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(1);
         let snapshots =
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")

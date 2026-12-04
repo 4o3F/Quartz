@@ -1,11 +1,10 @@
 //! Real worker-thread integration tests use isolated SQLite fixtures.
 #[cfg(test)]
 use crate::persistence::test_support::CaptureFixture as Fixture;
-use crate::store::selfreg::test_support::SelfregTestSupport;
-use crate::{
-    core::app::MainCommand,
-    data_directory::DataDirectory,
-    persistence::PersistenceState,
+use crate::{core::app::MainCommand, persistence::PersistenceState};
+use quartz_data::store::selfreg::test_support::SelfregTestSupport;
+use quartz_data::{
+    DataDirectory,
     store::{
         Store,
         capture::test_support::{Inspection, at, metadata},
@@ -21,7 +20,7 @@ mod selfreg_wiring {
     use crate::core::app::{
         self, MainCommand, SelfregAction, SelfregIntent, SelfregResponse, selfreg,
     };
-    use crate::store::selfreg::Enablement;
+    use quartz_data::store::selfreg::Enablement;
 
     use quartz_domain::selfreg::{
         ctdp,
@@ -115,9 +114,10 @@ mod selfreg_wiring {
         }
     }
     fn count(directory: &tempfile::TempDir, table: &str) -> i64 {
-        let mut store =
-            crate::store::Store::open(&DataDirectory::new(directory.path())).expect("inspection");
-        crate::store::selfreg::test_support::count(&mut store.selfreg(), table).expect("row count")
+        let mut store = quartz_data::store::Store::open(&DataDirectory::new(directory.path()))
+            .expect("inspection");
+        quartz_data::store::selfreg::test_support::count(&mut store.selfreg(), table)
+            .expect("row count")
     }
 
     #[test]
@@ -489,7 +489,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("history");
-        let crate::query::selfreg_reads::ReadResponse::History(history) = history else {
+        let quartz_data::query::selfreg_reads::ReadResponse::History(history) = history else {
             panic!("history response")
         };
         assert!(
@@ -618,12 +618,12 @@ mod selfreg_wiring {
         };
         runtime.workers.selfreg.record_hotkeys(vec![status]);
         let response = queries
-            .submit_read(crate::query::read::ReadRequest::SettingsGet)
+            .submit_read(quartz_data::query::read::ReadRequest::SettingsGet)
             .expect("get")
             .blocking_recv()
             .expect("reply")
             .expect("settings");
-        let crate::query::read::ReadResponse::Settings(response) = response else {
+        let quartz_data::query::read::ReadResponse::Settings(response) = response else {
             panic!("settings response");
         };
         assert_eq!(
@@ -712,7 +712,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("history");
-        let crate::query::selfreg_reads::ReadResponse::History(history) = history else {
+        let quartz_data::query::selfreg_reads::ReadResponse::History(history) = history else {
             panic!("history response")
         };
         assert_eq!(
@@ -777,7 +777,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("history");
-        let crate::query::selfreg_reads::ReadResponse::History(history) = body else {
+        let quartz_data::query::selfreg_reads::ReadResponse::History(history) = body else {
             panic!("history response")
         };
         assert_eq!(
@@ -808,7 +808,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("snapshot");
-        let crate::query::selfreg_reads::ReadResponse::Snapshot(snapshot) = snapshot else {
+        let quartz_data::query::selfreg_reads::ReadResponse::Snapshot(snapshot) = snapshot else {
             panic!("snapshot response")
         };
         assert!(matches!(
@@ -894,7 +894,7 @@ mod selfreg_wiring {
             .blocking_recv()
             .expect("reply")
             .expect("chains");
-        let crate::query::selfreg_reads::ReadResponse::Chains(chains) = body else {
+        let quartz_data::query::selfreg_reads::ReadResponse::Chains(chains) = body else {
             panic!("chains response")
         };
         assert_eq!(chains.chains.len(), 1);
@@ -1113,7 +1113,7 @@ mod selfreg_wiring {
         let directory = tempfile::tempdir().expect("protocol database");
         let mut store = Store::open(&DataDirectory::new(directory.path())).expect("store");
         store.seed_categories().expect("categories");
-        let mut registry = crate::rules::registry::RegistryShell::open(
+        let mut registry = quartz_data::rules::registry::RegistryShell::open(
             &mut store,
             UtcInstant::try_from(0).expect("clock"),
         )
@@ -1592,7 +1592,7 @@ fn large_query_yields_to_capture_commits_before_the_one_second_limit() {
     const QUERY_FACTS: i64 = 20_000;
     const COMMIT_LIMIT: Duration = Duration::from_secs(1);
     const ADMISSION_POLL: Duration = Duration::from_millis(1);
-    let fixture = crate::store::query::test_support::QueryFixture::new(QUERY_FACTS);
+    let fixture = quartz_data::store::test_support::query::QueryFixture::new(QUERY_FACTS);
     let request = fixture.request_day();
     let clock = Arc::new(RuntimeClock::new());
     let workers = Workers::start(
@@ -1783,7 +1783,7 @@ impl RuntimePortsFixture {
             wake: Arc::new(|| {}),
             ui_wake: Arc::new(|_| Ok(())),
             clock: clock.clone(),
-            session_id: crate::store::capture::WindowsSessionId::new(7),
+            session_id: quartz_data::store::capture::WindowsSessionId::new(7),
             proposed_device_id: "test-device-guid".into(),
             instance_id: quartz_protocol::InstanceId("test-instance-guid".into()),
             foreground: Box::new(move || {
@@ -2028,9 +2028,10 @@ fn io_write_replies_publish_committed_versions_and_rollback_keeps_versions() {
         .block_on(versions.set_days(BTreeSet::from([date])))
         .expect("subscribe");
     versions.updates.borrow_and_update();
-    let mut reader =
-        crate::store::ReadOnlyStore::open(&DataDirectory::new(runtime.directory.path()).database())
-            .expect("inspection reader");
+    let mut reader = quartz_data::store::ReadOnlyStore::open(
+        &DataDirectory::new(runtime.directory.path()).database(),
+    )
+    .expect("inspection reader");
     let metadata = reader
         .query_settings()
         .expect("initial metadata")
@@ -2122,7 +2123,7 @@ impl AnnotationClient {
     ) -> Self {
         let connection = crate::ipc::connection::Connection {
             registry,
-            peer_pid: crate::ipc::ProcessId::new(std::process::id()),
+            peer_pid: crate::ProcessId::new(std::process::id()),
             services,
             timeouts: crate::ipc::connection::ConnectionTimeouts::default(),
         };
@@ -2296,9 +2297,9 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         let registry = services.start_registry();
         let uuid = "00000000-0000-4000-8000-000000000001";
         let date: quartz_protocol::topic::LocalDate = "2025-01-02".parse().expect("date");
-        let range = crate::query::calendar::DayCalendar::new(
+        let range = quartz_data::query::calendar::DayCalendar::new(
             date,
-            crate::query::calendar::DayStartOffset::MIDNIGHT,
+            quartz_data::query::calendar::DayStartOffset::MIDNIGHT,
         )
         .expect("day")
         .range;
@@ -2697,7 +2698,7 @@ fn timed_ipc_admits_typed_capture_events_and_reports_busy_and_invalid_deadlines(
         summary: None,
         timed: ingress.timed_port(
             Arc::new(TestClock(at(10))),
-            crate::query::calendar::DayStartOffset::MIDNIGHT,
+            quartz_data::query::calendar::DayStartOffset::MIDNIGHT,
         ),
         queries: runtime.workers.queries.clone(),
         writes: runtime.workers.writes.clone(),
@@ -2756,11 +2757,11 @@ enum RestartPhase {
 
 /// Reads through the storage snapshot API so integration assertions do not use Diesel.
 struct RestartAnnotations {
-    rows: Vec<crate::store::query::QueryAnnotation>,
+    rows: Vec<quartz_data::store::QueryAnnotation>,
 }
 impl RestartAnnotations {
     fn read(directory: &DataDirectory) -> Self {
-        let mut snapshot = crate::store::ReadOnlyStore::open(&directory.database())
+        let mut snapshot = quartz_data::store::ReadOnlyStore::open(&directory.database())
             .expect("annotation reader")
             .snapshot();
         snapshot.begin().expect("pin annotation snapshot");
@@ -2773,7 +2774,7 @@ impl RestartAnnotations {
             .expect("annotation batch")
         {
             rows.extend(batch.into_iter().filter_map(|row| match row {
-                crate::store::query::InputRow::Annotation(annotation) => Some(annotation),
+                quartz_data::query::input::InputRow::Annotation(annotation) => Some(annotation),
                 _ => None,
             }));
         }
@@ -2982,7 +2983,7 @@ fn committed_classification_edit_immediately_splits_capture_without_another_obse
             MainCommand::Effect(CaptureEffect::ReviewForeground)
         )
     });
-    runtime.observe(crate::store::capture::test_support::foreground(
+    runtime.observe(quartz_data::store::capture::test_support::foreground(
         1,
         "fixture title",
     ));
@@ -2997,7 +2998,7 @@ fn committed_classification_edit_immediately_splits_capture_without_another_obse
         )
     });
     runtime.clock.advance(100);
-    runtime.observe(crate::store::capture::test_support::foreground(
+    runtime.observe(quartz_data::store::capture::test_support::foreground(
         1,
         "fixture title",
     ));
@@ -3034,7 +3035,7 @@ fn committed_classification_edit_immediately_splits_capture_without_another_obse
 #[test]
 fn rule_validation_dispatch_returns_diagnostics_without_publishing_or_saving_a_revision() {
     use crate::core::app::MainCommand;
-    use crate::query::read::ReadResponse;
+    use quartz_data::query::read::ReadResponse;
     let runtime = RuntimeFixture::recovered();
     runtime.wait(|command| matches!(command, MainCommand::Persistence(PersistenceState::Ready)));
     let request = crate::persistence::query_dispatch::decode_read(quartz_protocol::Op::RulesTextValidate, serde_json::json!({
@@ -3053,7 +3054,7 @@ fn rule_validation_dispatch_returns_diagnostics_without_publishing_or_saving_a_r
         matches!(response,ReadResponse::RuleValidation(body) if body.valid && body.diagnostics.is_empty())
     );
     let directory = runtime.shutdown();
-    let state = crate::store::ReadOnlyStore::open(&directory.path().join("quartz.db"))
+    let state = quartz_data::store::ReadOnlyStore::open(&directory.path().join("quartz.db"))
         .expect("read only store")
         .rule_sets()
         .load()
@@ -3073,8 +3074,8 @@ fn rule_validation_dispatch_returns_diagnostics_without_publishing_or_saving_a_r
 fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versions() {
     use crate::core::app::MainCommand;
     use crate::core::autostart::test_support::in_memory_autostart;
-    use crate::query::calendar::{DayCalendar, DayStartOffset};
-    use crate::store::ReadOnlyStore;
+    use quartz_data::query::calendar::{DayCalendar, DayStartOffset};
+    use quartz_data::store::ReadOnlyStore;
     use quartz_domain::capture::limits::UTC_DAY_MS;
     use quartz_protocol::{
         ErrorKind, Op, ProtocolError, ResponseOutcome, Role,
@@ -3095,7 +3096,7 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
     );
     old.persist(
         at(old_start),
-        crate::store::capture::test_support::foreground(1, "expired core title"),
+        quartz_data::store::capture::test_support::foreground(1, "expired core title"),
     );
     old.persist(at(old_start + 60_000), CaptureEvent::Shutdown);
     let directory = old.into_directory();
@@ -3127,7 +3128,7 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
             MainCommand::Effect(CaptureEffect::ReviewForeground)
         )
     });
-    runtime.observe(crate::store::capture::test_support::foreground(
+    runtime.observe(quartz_data::store::capture::test_support::foreground(
         2,
         "retained open title",
     ));
@@ -3319,7 +3320,7 @@ impl BrowserTestClient {
     ) -> Self {
         let connection = crate::ipc::connection::Connection {
             registry,
-            peer_pid: crate::ipc::ProcessId::new(std::process::id()),
+            peer_pid: crate::ProcessId::new(std::process::id()),
             services,
             timeouts: crate::ipc::connection::ConnectionTimeouts::default(),
         };
@@ -3498,7 +3499,7 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
         )
         .await;
 
-        let mut reader = crate::store::ReadOnlyStore::open(&db_path).expect("reader");
+        let mut reader = quartz_data::store::ReadOnlyStore::open(&db_path).expect("reader");
         let persisted = reader
             .browser_stream(&profile)
             .expect("query browser_streams")
@@ -3506,7 +3507,7 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
         assert_eq!(persisted.browser, "chrome");
         assert_eq!(
             persisted.extension_id,
-            crate::store::browser::CHROMIUM_EXTENSION_ID
+            quartz_data::store::CHROMIUM_EXTENSION_ID
         );
         assert_eq!(persisted.first_seen_utc_ms, persisted.last_seen_utc_ms);
 
@@ -3697,16 +3698,13 @@ fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
             profile.clone(),
         )
         .await;
-        let mut reader = crate::store::ReadOnlyStore::open(&db_path).expect("reader");
+        let mut reader = quartz_data::store::ReadOnlyStore::open(&db_path).expect("reader");
         let row = reader
             .browser_stream(&profile)
             .expect("query firefox stream")
             .expect("firefox stream row");
         assert_eq!(row.browser, "firefox");
-        assert_eq!(
-            row.extension_id,
-            crate::store::browser::FIREFOX_EXTENSION_ID
-        );
+        assert_eq!(row.extension_id, quartz_data::store::FIREFOX_EXTENSION_ID);
 
         let mut second = BrowserTestClient::connect(
             services.clone(),

@@ -4,9 +4,9 @@ mod rate;
 #[cfg(test)]
 mod tests;
 
-use crate::store::selfreg::{self as storage, ExternalSourceRecord};
 pub use auth::{AuthTime, VerifiedSignal};
 use crypto::{CryptoError, SecretProvider};
+use quartz_data::store::selfreg::{self as storage, ExternalSourceRecord};
 use quartz_domain::selfreg::signal::{RequestId, UtcMillis};
 use quartz_protocol as wire;
 use serde::{Deserialize, Serialize};

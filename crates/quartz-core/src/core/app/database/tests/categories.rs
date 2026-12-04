@@ -1,5 +1,6 @@
 use super::{CATEGORY_UUID, Fixture};
-use crate::{core::app::MainCommand, rules::registry::RegistryShell};
+use crate::core::app::MainCommand;
+use quartz_data::rules::registry::RegistryShell;
 use quartz_domain::capture::UtcInstant;
 
 #[test]
@@ -154,6 +155,6 @@ fn committed_day_offset_wakes_main_once_and_updates_query_versions() {
         .expect("publish restored offset");
     assert!(matches!(
         fixture._commands.try_recv().expect("main notified"),
-        MainCommand::DayOffsetChanged { offset } if offset == crate::query::calendar::DayStartOffset::MIDNIGHT
+        MainCommand::DayOffsetChanged { offset } if offset == quartz_data::query::calendar::DayStartOffset::MIDNIGHT
     ));
 }

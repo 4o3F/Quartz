@@ -4,10 +4,8 @@ use super::{
     TrayContent,
     icon::{Menu, MenuItemLabel, ShowTrayMenuError, TrayMenuItem},
 };
-use crate::{
-    core::app::annotation::{AnnotationChoice, IdlePeriod},
-    platform::windows::WideString,
-};
+use crate::platform::windows::WideString;
+use quartz_core::core::app::annotation::{AnnotationChoice, IdlePeriod};
 use quartz_i18n::{Language, MessageKey};
 use windows::{
     Win32::UI::WindowsAndMessaging::{
@@ -53,7 +51,7 @@ impl Menu {
     pub(super) fn append_summary(
         &self,
         content: &TrayContent,
-        paused: Option<crate::tray_tooltip::TrayTooltip>,
+        paused: Option<quartz_core::TrayTooltip>,
         language: Language,
     ) -> Result<(), ShowTrayMenuError> {
         content.append_summary_lines(paused, language, |item, text| {
@@ -105,7 +103,7 @@ impl Menu {
 impl TrayContent {
     fn append_summary_lines(
         &self,
-        paused: Option<crate::tray_tooltip::TrayTooltip>,
+        paused: Option<quartz_core::TrayTooltip>,
         language: Language,
         mut append: impl FnMut(MenuItemLabel, &str) -> Result<(), ShowTrayMenuError>,
     ) -> Result<(), ShowTrayMenuError> {
@@ -136,7 +134,7 @@ mod tests {
     #[test]
     fn summary_append_failures_identify_the_actual_information_line() {
         let content = TrayContent {
-            summary: Some(std::sync::Arc::new(crate::tray_summary::TraySummary {
+            summary: Some(std::sync::Arc::new(quartz_core::TraySummary {
                 metrics: DayMetrics {
                     active_ms: 0,
                     focus_ratio: 0.0,
@@ -189,7 +187,7 @@ mod tests {
         for language in [Language::English, Language::SimplifiedChinese] {
             let menu = Menu::new().expect("menu");
             let content = TrayContent {
-                summary: Some(std::sync::Arc::new(crate::tray_summary::TraySummary {
+                summary: Some(std::sync::Arc::new(quartz_core::TraySummary {
                     metrics: DayMetrics {
                         active_ms: 0,
                         focus_ratio: 0.0,
@@ -203,7 +201,7 @@ mod tests {
                 })),
                 idle: Some(IdlePeriod {
                     start_utc_ms: 0,
-                    end_utc_ms: 25 * crate::tray_summary::MINUTE_MS,
+                    end_utc_ms: 25 * quartz_domain::time::MINUTE_MS,
                 }),
                 ..Default::default()
             };

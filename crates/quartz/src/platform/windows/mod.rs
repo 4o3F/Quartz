@@ -1,7 +1,7 @@
 //! Windows core lifecycle and main-thread platform integration.
 
 #[cfg(any(windows, test))]
-use crate::core::app::DataDirectoryCoreLogExt;
+use quartz_core::core::app::DataDirectoryCoreLogExt;
 #[cfg(test)]
 use quartz_core::persistence::{PersistenceState, test_support::CaptureFixture as Fixture};
 
@@ -27,15 +27,13 @@ mod tray;
 mod ui_supervisor;
 use ui_supervisor::{UiProcessSupervisor, UiWake};
 
-use crate::core::app::coordinator::{Coordinator, Effect, Event, WriteKind};
-use crate::{
-    core::app::ports::{
+use quartz_core::core::app::coordinator::{Coordinator, Effect, Event, WriteKind};
+use quartz_core::core::app::{
+    Autostart, CoreRuntime, MainCommand, PlatformPorts, RuntimeExit, StartCoreError, StopCoreError,
+    Worker,
+    ports::{
         UiCommand,
         status::{RefreshLogicalDay, StatusPublisher},
-    },
-    core::app::{
-        Autostart, CoreRuntime, MainCommand, PlatformPorts, RuntimeExit, StartCoreError,
-        StopCoreError, Worker,
     },
 };
 use quartz_domain::capture::CaptureEffect;
@@ -46,12 +44,9 @@ use std::process::ExitCode;
 use snafu::{ResultExt, Snafu};
 use windows::Win32::UI::WindowsAndMessaging::{self, MSG, PM_REMOVE, WM_QUIT};
 
-use crate::{
-    data_directory::{self, DataDirectory},
-    logging,
-    ui_state::UiControl,
-};
 pub(crate) use instance::{AcquireInstance, AcquireInstanceError};
+use quartz_core::{UiControl, logging};
+use quartz_data::DataDirectory;
 #[cfg(test)]
 use tray::TrayIconState;
 use tray::{CreateTrayError, Tray, TrayCommand, TrayState, TrayTooltip};
@@ -80,7 +75,7 @@ enum RunCoreError {
     ObserveSystem { source: sources::ObserveSystemError },
     #[snafu(display("could not resolve core data directory"))]
     DataDirectory {
-        source: data_directory::ResolveDataDirectoryError,
+        source: quartz_data::ResolveDataDirectoryError,
     },
     #[snafu(display("{source}"))]
     InitLog { source: logging::InitFileLogError },
@@ -197,12 +192,12 @@ pub(crate) struct CoreProcess {
     hooks: foreground::HookHealth,
     ui: UiProcessSupervisor,
     coordinator: Coordinator,
-    hotkey_port: Option<crate::core::app::SelfregPort>,
+    hotkey_port: Option<quartz_core::core::app::SelfregPort>,
     toasts: toast::WindowsToasts,
     embedding: bool,
     untriggered_changes: u64,
-    summary: Option<crate::core::app::ports::summary::SummaryPort>,
-    versions: Option<crate::persistence::version_dispatch::VersionPort>,
+    summary: Option<quartz_core::core::app::ports::summary::SummaryPort>,
+    versions: Option<quartz_core::persistence::version_dispatch::VersionPort>,
 }
 impl CoreProcess {
     pub(crate) fn new() -> Self {
@@ -501,7 +496,7 @@ impl CoreProcess {
             } => {
                 if let Some(control) = self.ui.register(
                     connection,
-                    crate::ipc::registry::UiPeer { pid, state },
+                    quartz_core::ipc::registry::UiPeer { pid, state },
                     registered_at,
                 ) {
                     self.send_ui(control, runtime);
@@ -573,11 +568,13 @@ impl CoreProcess {
                 timed,
             } => {
                 self.coordinate(
-                    Event::Capture(Box::new(crate::core::app::coordinator::CaptureUpdate {
-                        state,
-                        foreground,
-                        timed,
-                    })),
+                    Event::Capture(Box::new(
+                        quartz_core::core::app::coordinator::CaptureUpdate {
+                            state,
+                            foreground,
+                            timed,
+                        },
+                    )),
                     tray,
                     status,
                     runtime,
@@ -718,7 +715,7 @@ impl CoreProcess {
     }
     fn submit_annotation(
         &mut self,
-        choice: crate::core::app::annotation::AnnotationChoice,
+        choice: quartz_core::core::app::annotation::AnnotationChoice,
         runtime: &CoreRuntime,
     ) {
         let now_ms = jiff::Timestamp::now().as_millisecond();
@@ -746,7 +743,7 @@ impl CoreProcess {
     fn submit_write(
         &mut self,
         kind: WriteKind,
-        request: crate::persistence::dispatch::WriteRequest,
+        request: quartz_core::persistence::dispatch::WriteRequest,
         runtime: &CoreRuntime,
     ) {
         if let Err(error) = runtime.submit_write(kind, request) {
@@ -784,23 +781,24 @@ impl CoreProcess {
         for effect in self.coordinator.handle(event) {
             match effect {
                 Effect::SubmitWrite { kind, request } => self.submit_write(kind, request, runtime),
-                Effect::SubmitTray(target) => match quartz_protocol::Uuid::new_v4() {
-                    Ok(uuid) => {
-                        let request = crate::core::app::selfreg::tray::TrayRequest {
-                            target,
-                            uuid: uuid.into(),
-                        };
-                        if let Err(error) = runtime
-                            .selfreg()
-                            .submit(crate::core::app::SelfregAction::Tray(Box::new(request)))
-                        {
-                            tracing::warn!(%error, "tray selfreg request was not admitted");
+                Effect::SubmitTray(target) => {
+                    match quartz_protocol::Uuid::new_v4() {
+                        Ok(uuid) => {
+                            let request = quartz_core::core::app::selfreg::tray::TrayRequest {
+                                target,
+                                uuid: uuid.into(),
+                            };
+                            if let Err(error) = runtime.selfreg().submit(
+                                quartz_core::core::app::SelfregAction::Tray(Box::new(request)),
+                            ) {
+                                tracing::warn!(%error, "tray selfreg request was not admitted");
+                            }
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "could not create tray request identity")
                         }
                     }
-                    Err(error) => {
-                        tracing::warn!(%error, "could not create tray request identity")
-                    }
-                },
+                }
                 Effect::PublishCapture { foreground, timed } => {
                     status.publish_capture(
                         self.coordinator.capture(),
@@ -839,7 +837,7 @@ impl CoreProcess {
         let snapshot = status.subscribe().borrow().snapshot();
         let presentation = self
             .coordinator
-            .tray(crate::core::app::coordinator::TrayInput {
+            .tray(quartz_core::core::app::coordinator::TrayInput {
                 now_ms: jiff::Timestamp::now().as_millisecond(),
                 opening: self.ui.opening(),
                 hooks_degraded: self.hooks == foreground::HookHealth::Degraded,
@@ -920,7 +918,7 @@ mod tests {
 
     #[test]
     fn offline_web_privacy_keeps_titles_out_of_database_state_logs_and_tray() {
-        use crate::store::capture::test_support::{at, foreground};
+        use quartz_data::store::capture::test_support::{at, foreground};
         use quartz_domain::{capture::*, rules::Field};
         for field in [Field::Domain, Field::TabTitle, Field::BrowserProfile] {
             let log = tempfile::NamedTempFile::new().expect("isolated log");
@@ -950,7 +948,7 @@ mod tests {
                 };
                 assert_eq!(fields.level, CaptureLevel::TitleHidden);
                 assert_eq!(fields.title, None);
-                let publisher = crate::core::app::ports::status::StatusPublisher::new(
+                let publisher = quartz_core::core::app::ports::status::StatusPublisher::new(
                     quartz_protocol::InstanceId("offline-privacy".into()),
                 );
                 publisher.publish_snapshot(
@@ -1032,7 +1030,7 @@ mod tests {
     fn failures_before_core_logging_report_startup_and_error_ui_causes() {
         let errors = [
             RunCoreError::DataDirectory {
-                source: crate::data_directory::ResolveDataDirectoryError,
+                source: quartz_data::ResolveDataDirectoryError,
             },
             RunCoreError::InitLog {
                 source: logging::InitFileLogError::CreateDirectory {
@@ -1113,8 +1111,8 @@ mod tests {
     }
     #[test]
     fn write_completion_preserves_failed_prompt_and_clears_successful_prompt() {
-        use crate::core::app::annotation::{IdleAvailability, MIN_ANNOTATION_IDLE_MS};
-        use crate::store::capture::test_support::at;
+        use quartz_core::core::app::annotation::{IdleAvailability, MIN_ANNOTATION_IDLE_MS};
+        use quartz_data::store::capture::test_support::at;
         use quartz_domain::capture::{AvailabilityEndReason, RowId};
         let mut process = CoreProcess::new();
         let id = RowId::from_persisted(1);
@@ -1134,7 +1132,7 @@ mod tests {
             .expect("idle prompt");
         for succeeded in [false, true] {
             process.coordinator.handle(Event::Annotate {
-                choice: crate::core::app::annotation::AnnotationChoice::Rest,
+                choice: quartz_core::core::app::annotation::AnnotationChoice::Rest,
                 uuid: quartz_protocol::annotations::AnnotationId(
                     "abcdef00-0000-4000-8000-000000000001"
                         .parse()
@@ -1152,13 +1150,13 @@ mod tests {
 
     #[test]
     fn reset_zone_queues_version_refresh() {
-        let mut fixture = crate::store::query::test_support::QueryFixture::new(0);
+        let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(0);
         let snapshots =
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")
                 .snapshots();
-        let crate::persistence::version_dispatch::VersionChannel { publisher, port } =
-            crate::persistence::version_dispatch::VersionPublisher::open(
+        let quartz_core::persistence::version_dispatch::VersionChannel { publisher, port } =
+            quartz_core::persistence::version_dispatch::VersionPublisher::open(
                 &mut fixture.store,
                 snapshots,
             )
@@ -1174,7 +1172,7 @@ mod tests {
         process.refresh_logical_day(&status, RefreshLogicalDay::ResetZone);
         assert!(matches!(
             publisher.requests.try_recv().expect("refresh command"),
-            crate::persistence::version_dispatch::VersionCommand::Refresh
+            quartz_core::persistence::version_dispatch::VersionCommand::Refresh
         ));
     }
 }

@@ -1,6 +1,6 @@
 //! Process-specific write diagnostics.
 use crate::core::autostart::AccessAutostartError;
-pub(crate) use quartz_data::store::diagnostics::{AutostartFailure, DataFailure, WriteFailure};
+pub(crate) use quartz_data::store::{AutostartFailure, DataFailure, WriteFailure};
 pub(crate) trait WriteFailureExt {
     fn autostart(error: &AccessAutostartError) -> Self;
     fn run_title_purge(error: &super::data::RunTitlePurgeError) -> Self;

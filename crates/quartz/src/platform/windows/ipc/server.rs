@@ -4,9 +4,11 @@ use super::{
     CheckPeerError, CreatePipeSecurityError, PipeName, ProcessIdentity, security::PipeSecurity,
     win32_error::Win32ErrorCode,
 };
-pub(crate) use crate::ipc::connection::ConnectionTimeouts;
-use crate::ipc::{ConnectionSession, Services, connection::Connection, registry::RegistryHandle};
 use crossbeam_channel::{Receiver, bounded};
+pub(crate) use quartz_core::ipc::connection::ConnectionTimeouts;
+use quartz_core::ipc::{
+    ConnectionSession, Services, connection::Connection, registry::RegistryHandle,
+};
 use snafu::{Report, ResultExt, Snafu};
 use std::{
     io,
@@ -42,7 +44,7 @@ const SHUTDOWN_FLUSH_POLL: Duration = Duration::from_millis(10);
 enum ServerMessage {
     Control(quartz_protocol::ControlOp),
     TargetControl {
-        connection: crate::ipc::registry::ConnectionId,
+        connection: quartz_core::ipc::registry::ConnectionId,
         body: quartz_protocol::ControlBody,
     },
     #[cfg(test)]
@@ -186,7 +188,7 @@ impl PipeServer {
     }
     pub(crate) fn target_control(
         &self,
-        connection: crate::ipc::registry::ConnectionId,
+        connection: quartz_core::ipc::registry::ConnectionId,
         op: quartz_protocol::ControlOp,
     ) {
         self.target_control_body(
@@ -199,7 +201,7 @@ impl PipeServer {
     }
     pub(crate) fn target_control_body(
         &self,
-        connection: crate::ipc::registry::ConnectionId,
+        connection: quartz_core::ipc::registry::ConnectionId,
         body: quartz_protocol::ControlBody,
     ) {
         if let Err(error) = self
@@ -378,7 +380,7 @@ impl IoThread {
             life: life.clone(),
         }
     }
-    async fn flush_shutdown(&self, outboxes: &[crate::ipc::outbox::OutboxHandle]) {
+    async fn flush_shutdown(&self, outboxes: &[quartz_core::ipc::outbox::OutboxHandle]) {
         if self.connections.is_empty() {
             return;
         }
@@ -659,8 +661,8 @@ impl Slot {
             Err(error) => Err(error),
         }
         .map(|peer| match peer {
-            quartz_pipe::PeerExecutable::Quartz => crate::ipc::AllowedRoles::Quartz,
-            quartz_pipe::PeerExecutable::Host => crate::ipc::AllowedRoles::Host,
+            quartz_pipe::PeerExecutable::Quartz => quartz_core::ipc::AllowedRoles::Quartz,
+            quartz_pipe::PeerExecutable::Host => quartz_core::ipc::AllowedRoles::Host,
         });
         match peer {
             Ok(allowed) => {
@@ -671,7 +673,7 @@ impl Slot {
                     services: self.services.clone(),
                     registry: self.registry.clone(),
                     timeouts: self.timeouts,
-                    peer_pid: crate::ipc::ProcessId::new(pid),
+                    peer_pid: quartz_core::ProcessId::new(pid),
                 })
                 .run(read, write, &mut session, hello_deadline)
                 .await
@@ -766,8 +768,8 @@ impl AsyncWrite for PipeTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ipc::StatusPublisher;
     use futures_util::{SinkExt, StreamExt};
+    use quartz_core::ipc::StatusPublisher;
     use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
     use tokio_util::codec::Framed;
 
@@ -784,7 +786,8 @@ mod tests {
             .build()
             .expect("production-size blocking pool");
         runtime.block_on(async {
-            let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
+            let database =
+                quartz_core::persistence::query_dispatch::test_support::TestDatabase::start();
             let pool = Arc::new(AuthenticationPool::new());
             let mut releases = Vec::new();
             let mut tasks = Vec::new();
@@ -812,7 +815,7 @@ mod tests {
                 TEST_RECONNECT_TIMEOUT,
                 database
                     .port
-                    .read_rules(crate::rules::read::ReadRequest::Tree(
+                    .read_rules(quartz_data::rules::read::ReadRequest::Tree(
                         quartz_protocol::rules::RuleSetsTreeRequest {
                             kind: quartz_protocol::rules::RuleKind::Privacy,
                         },
@@ -872,9 +875,9 @@ mod tests {
             services: fixture.slot.services.clone(),
             registry: fixture.slot.registry.clone(),
             timeouts: ConnectionTimeouts::default(),
-            peer_pid: crate::ipc::ProcessId::new(1),
+            peer_pid: quartz_core::ProcessId::new(1),
         };
-        let mut client = crate::ipc::connection::tests::MemoryClient::connect(
+        let mut client = quartz_core::ipc::connection::tests::MemoryClient::connect(
             connection,
             quartz_protocol::HelloRole::Cli,
         )
@@ -1091,15 +1094,17 @@ mod tests {
 
     struct TestSlot {
         slot: Slot,
-        _queries: crossbeam_channel::Receiver<crate::persistence::query_dispatch::QueryCommand>,
-        _database: crate::persistence::query_dispatch::test_support::TestDatabase,
+        _queries:
+            crossbeam_channel::Receiver<quartz_core::persistence::query_dispatch::QueryCommand>,
+        _database: quartz_core::persistence::query_dispatch::test_support::TestDatabase,
         _status: StatusPublisher,
     }
     fn slot() -> TestSlot {
         let suffix = windows::core::GUID::new().expect("test pipe suffix");
         let publisher = StatusPublisher::new(quartz_protocol::InstanceId(format!("{suffix:?}")));
-        let channel = crate::persistence::query_dispatch::QueryChannel::new();
-        let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
+        let channel = quartz_core::persistence::query_dispatch::QueryChannel::new();
+        let database =
+            quartz_core::persistence::query_dispatch::test_support::TestDatabase::start();
         let received = database.versions.clone();
         TestSlot {
             _queries: channel.receiver,
@@ -1111,21 +1116,21 @@ mod tests {
                     received.clone(),
                     Arc::new(|_| Ok(())),
                     publisher.browser_streams(),
-                    crate::ipc::browser::BrowserCapturePort::noop(),
+                    quartz_core::ipc::browser::BrowserCapturePort::noop(),
                 ),
                 services: Services {
                     selfreg: None,
-                    icons: crate::app_icons::IconPort::unavailable(),
+                    icons: quartz_core::IconPort::unavailable(),
                     summary: None,
-                    timed: crate::ipc::TimedPolicyPort::unavailable(),
+                    timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
                     queries: channel.port,
-                    writes: crate::ipc::WriteChannel::new().port,
+                    writes: quartz_core::ipc::WriteChannel::new().port,
                     versions: received,
                     status: publisher.subscribe(),
                     browser_streams: publisher.browser_streams(),
-                    browser: crate::ipc::browser::BrowserCapturePort::noop(),
+                    browser: quartz_core::ipc::browser::BrowserCapturePort::noop(),
                     browser_hosts:
-                        crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
+                        quartz_core::core::browser_hosts::test_support::in_memory_browser_hosts(),
                     ui: Arc::new(|_| Ok(())),
                 },
                 listener: Arc::new(PipeListener {

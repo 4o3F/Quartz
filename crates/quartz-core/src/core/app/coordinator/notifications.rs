@@ -16,7 +16,7 @@ pub struct Content {
     pub chain: String,
     pub task_started: Option<i64>,
     pub occurred: i64,
-    pub observation: Option<crate::store::selfreg::notice::Observation>,
+    pub observation: Option<quartz_data::store::selfreg::notice::Observation>,
 }
 impl std::fmt::Debug for Content {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

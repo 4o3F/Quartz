@@ -1,6 +1,6 @@
 //! A single lazy worker for shell extraction and a bounded persistent icon cache.
 
-use crate::{data_directory::DataDirectory, store::ReadOnlyStore};
+use quartz_data::{DataDirectory, store::ReadOnlyStore};
 use quartz_protocol::{ErrorKind, ProtocolError, app_icon::AppIconResponse, query::ApplicationId};
 use sha2::{Digest as _, Sha256};
 use std::{
@@ -350,7 +350,7 @@ pub(crate) mod tests {
     }
     #[test]
     fn icon_source_reads_an_isolated_database_without_capture_queries() {
-        let fixture = crate::store::query::test_support::QueryFixture::new(2);
+        let fixture = quartz_data::store::test_support::query::QueryFixture::new(2);
         let directory = DataDirectory::new(fixture.directory.path());
         let mut reader = ReadOnlyStore::open_icons(&directory.database()).expect("icon reader");
         let source = reader

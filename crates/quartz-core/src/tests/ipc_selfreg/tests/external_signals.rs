@@ -1,9 +1,9 @@
 use super::*;
-use crate::store::selfreg::test_support::SelfregTestSupport;
 use crate::{
     ipc::selfreg::{focus::protocol_error, signal::Request as ExternalRequest},
     selfreg_external::{self as external, crypto::SecretKey},
 };
+use quartz_data::store::selfreg::test_support::SelfregTestSupport;
 use quartz_domain::capture::MonoInstant;
 
 struct Harness {
@@ -459,7 +459,7 @@ async fn authentication_scope_rate_and_disabled_errors_follow_the_required_order
         data.data.enabled = false;
         data.data
             .store
-            .set_selfreg_enabled(crate::store::selfreg::Enablement::Disabled)
+            .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Disabled)
             .expect("disable");
     }
     let valid = signature(

@@ -1,5 +1,5 @@
-use crate::data_directory::DataDirectory;
-use quartz_data::store::{OpenStoreError, StartupStoreFailure, migrations};
+use quartz_data::DataDirectory;
+use quartz_data::store::{ApplyMigrationError, OpenStoreError, StartupStoreFailure};
 use std::path::PathBuf;
 #[test]
 fn startup_failure_preserves_versions_and_backup_through_the_ui_report() {
@@ -21,7 +21,7 @@ fn startup_failure_preserves_versions_and_backup_through_the_ui_report() {
         backup: backup.clone(),
         from_version: "14".into(),
         to_version: "15".into(),
-        source: Box::new(migrations::ApplyMigrationError::UnregisteredSql),
+        source: Box::new(ApplyMigrationError::UnregisteredSql),
     };
     let StartupStoreFailure::MigrationFailed {
         backup: actual,

@@ -1,12 +1,12 @@
-use crate::store::query::test_support::QueryFixture;
 use quartz_data::store::test_support as fixtures;
+use quartz_data::store::test_support::query::QueryFixture;
 use quartz_protocol::ErrorKind;
 #[test]
 fn write_failures_log_typed_causes_without_user_content() {
     use crate::persistence::dispatch::WriteRequest;
     use std::io::{Read, Seek};
     let mut fixture = QueryFixture::new(0);
-    let mut registry = crate::rules::registry::RegistryShell::open(
+    let mut registry = quartz_data::rules::registry::RegistryShell::open(
         &mut fixture.store,
         quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
     )
@@ -63,7 +63,7 @@ fn broken_annotation_storage_invariants_return_internal_and_log_safe_causes() {
     }
     for fault in [Fault::DanglingCategory, Fault::MissingWrittenRow] {
         let mut fixture = QueryFixture::new(0);
-        let mut registry = crate::rules::registry::RegistryShell::open(
+        let mut registry = quartz_data::rules::registry::RegistryShell::open(
             &mut fixture.store,
             quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
         )

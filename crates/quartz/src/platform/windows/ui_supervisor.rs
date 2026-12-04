@@ -1,10 +1,9 @@
 //! Main-thread UI process launches, registration, deadlines, and exit observation.
 
 use super::{ports::MainWake, process, process::PowerSourceWindowsExt};
-use crate::{
-    core::app::ports::ConnectionId,
-    ipc::registry::UiPeer,
-    ui_state::{ExitUi, LaunchIntent, PowerSource, RegisterUi, UiControl, UiState},
+use quartz_core::{
+    ExitUi, LaunchIntent, PowerSource, RegisterUi, UiControl, UiState,
+    core::app::ports::ConnectionId, ipc::registry::UiPeer,
 };
 use quartz_protocol::settings::{PrewarmSettings, ResidentEnabled};
 use std::time::{Duration, Instant};
@@ -154,7 +153,7 @@ impl UiProcessSupervisor {
                 .get(..MAIN_WAKE_HANDLE_COUNT)
                 .expect("main wake handle")
         };
-        let wait = crate::core::app::coordinator::next_wait(
+        let wait = quartz_core::core::app::coordinator::next_wait(
             logical_day_wait,
             self.ui.prewarm_wait(now),
             self.ui.resident_wait(now),
@@ -217,7 +216,7 @@ mod tests {
             supervisor.register(
                 ConnectionId::for_test(1),
                 UiPeer {
-                    pid: crate::process_id::ProcessId::new(std::process::id()),
+                    pid: quartz_core::ProcessId::new(std::process::id()),
                     state,
                 },
                 now,
@@ -322,7 +321,7 @@ mod tests {
         supervisor.register(
             ConnectionId::for_test(1),
             UiPeer {
-                pid: crate::process_id::ProcessId::new(child.id()),
+                pid: quartz_core::ProcessId::new(child.id()),
                 state: quartz_protocol::UiState::Prewarming,
             },
             now,

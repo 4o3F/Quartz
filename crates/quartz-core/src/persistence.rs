@@ -3,21 +3,21 @@
 #[cfg(any(windows, test, feature = "test-support"))]
 mod categories;
 #[cfg(any(windows, test, feature = "test-support"))]
-pub mod data;
+pub(crate) mod data;
 #[cfg(any(windows, test, feature = "test-support"))]
-pub mod diagnostics;
+pub(crate) mod diagnostics;
 #[cfg(any(windows, test, feature = "test-support"))]
 pub mod dispatch;
 pub mod query_dispatch;
 pub(crate) mod query_runner;
 mod queue;
 #[cfg(any(windows, test, feature = "test-support"))]
-pub mod settings;
+pub(crate) mod settings;
 pub mod version_dispatch;
 use queue::TransactionPlan;
 pub(crate) use queue::WriteQueue;
 
-use crate::store::{
+use quartz_data::store::{
     Store,
     capture::{
         CaptureKeys, CaptureStartup, ExecuteCaptureBatchError, RecoverCaptureError, RunMetadata,

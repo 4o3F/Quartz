@@ -1,16 +1,16 @@
 use crate::persistence::{CheckpointCollection, Persistence, PersistenceState};
-use crate::store::capture::*;
-use crate::store::enums;
-use crate::store::enums::IntegerCode;
-use crate::store::identifiers::TableName;
-use crate::store::test_support::capture as fixtures;
+use quartz_data::store::capture::*;
+
 use domain::*;
+use quartz_data::store::IntegerCode;
+use quartz_data::store::TableName;
+use quartz_data::store::test_support::capture as fixtures;
 use quartz_domain::calendar::DayStartOffset;
 use quartz_domain::capture as domain;
 use std::collections::BTreeSet;
 
 use crate::persistence::test_support::CaptureFixture as Fixture;
-use crate::store::capture::test_support::*;
+use quartz_data::store::capture::test_support::*;
 
 #[test]
 fn review_persists_resolved_content_in_new_window_generation() {
@@ -467,7 +467,7 @@ fn recovery_closes_each_row_at_its_confirmation_and_splits_midnight() {
         effects
             .facts
             .iter()
-            .filter(|fact| fact.key.source.0 == enums::DataSource::Availability.code())
+            .filter(|fact| fact.key.source.0 == quartz_data::store::DataSource::Availability.code())
             .map(|fact| fact.key.day.0)
             .collect::<Vec<_>>(),
         vec![0, 1]
@@ -481,11 +481,11 @@ fn recovery_closes_each_row_at_its_confirmation_and_splits_midnight() {
     assert_eq!(masks.len(), 2);
     assert_eq!(
         masks.first().expect("fixture element 0").end_reason,
-        Some(enums::AvailabilityEndReason::MidnightSplit)
+        Some(quartz_data::store::AvailabilityEndReason::MidnightSplit)
     );
     assert_eq!(
         masks.get(1).expect("fixture element 1").end_reason,
-        Some(enums::AvailabilityEndReason::CrashRecovered)
+        Some(quartz_data::store::AvailabilityEndReason::CrashRecovered)
     );
     assert!(
         masks
@@ -493,7 +493,10 @@ fn recovery_closes_each_row_at_its_confirmation_and_splits_midnight() {
             .all(|row| row.confirmed_utc_ms.is_none() && row.confirmed_mono_ms.is_none())
     );
     let run = fixtures::first_run(&mut fixture.store).expect("run");
-    assert_eq!(run.end_reason, Some(enums::RunEndReason::CrashRecovered));
+    assert_eq!(
+        run.end_reason,
+        Some(quartz_data::store::RunEndReason::CrashRecovered)
+    );
     assert!(run.confirmed_utc_ms.is_none());
     let versions = fixtures::availability_version_dates(&mut fixture.store).expect("versions");
     assert_eq!(versions, vec![0, 1]);
@@ -746,13 +749,13 @@ fn database_failure_retains_batches_then_writes_loss_before_new_facts() {
     assert_eq!(gaps.len(), 2);
     assert_eq!(
         gaps.first().expect("fixture element 0").reason,
-        enums::GapReason::DatabaseError
+        quartz_data::store::GapReason::DatabaseError
     );
     assert_eq!(gaps.first().expect("fixture element 0").start_mono_ms, 0);
     assert_eq!(gaps.first().expect("fixture element 0").end_mono_ms, 100);
     assert_eq!(
         gaps.get(1).expect("fixture element 1").reason,
-        enums::GapReason::DatabaseError
+        quartz_data::store::GapReason::DatabaseError
     );
     assert_eq!(
         gaps.get(1).expect("fixture element 1").start_mono_ms,
@@ -776,7 +779,7 @@ fn database_failure_retains_batches_then_writes_loss_before_new_facts() {
             .first()
             .expect("fixture element 0")
             .end_reason,
-        Some(enums::IntervalEndReason::CaptureGap)
+        Some(quartz_data::store::IntervalEndReason::CaptureGap)
     );
     assert_eq!(
         fixtures::titles_count(&mut fixture.store).expect("dictionary"),
@@ -852,14 +855,14 @@ fn availability_bulk_split_preserves_idle_evidence_and_exception() {
         && row.threshold_ms == Some(100)
         && row.policy_version == 9));
     assert!(rows[..100].iter().all(|row| row.exception.is_none()
-        && row.end_reason == Some(enums::AvailabilityEndReason::MidnightSplit)));
+        && row.end_reason == Some(quartz_data::store::AvailabilityEndReason::MidnightSplit)));
     assert_eq!(
         rows.get(100).expect("fixture element 100").exception,
-        Some(enums::IdleException::KeepAlive)
+        Some(quartz_data::store::IdleException::KeepAlive)
     );
     assert_eq!(
         rows.get(100).expect("fixture element 100").end_reason,
-        Some(enums::AvailabilityEndReason::Resumed)
+        Some(quartz_data::store::AvailabilityEndReason::Resumed)
     );
 }
 
@@ -897,7 +900,7 @@ fn queue_capacity_discards_whole_batch_and_persists_identity_free_gap() {
     assert_eq!(gaps.len(), 1);
     assert_eq!(
         gaps.first().expect("fixture element 0").reason,
-        enums::GapReason::WriteQueueOverload
+        quartz_data::store::GapReason::WriteQueueOverload
     );
     assert_eq!(gaps.first().expect("fixture element 0").start_mono_ms, 0);
     assert_eq!(gaps.first().expect("fixture element 0").end_mono_ms, 100);
@@ -1004,7 +1007,7 @@ fn crash_recovery_preserves_open_foreground_and_idle_confirmations() {
     let rows = fixture.intervals();
     assert_eq!(
         rows.first().expect("fixture element 0").end_reason,
-        Some(enums::IntervalEndReason::CrashRecovered)
+        Some(quartz_data::store::IntervalEndReason::CrashRecovered)
     );
     assert_eq!(
         rows.first().expect("fixture element 0").end_utc_ms,
@@ -1028,7 +1031,7 @@ fn crash_recovery_preserves_open_foreground_and_idle_confirmations() {
     let idle = fixtures::first_availability(&mut fixture.store).expect("idle row");
     assert_eq!(
         idle.end_reason,
-        Some(enums::AvailabilityEndReason::CrashRecovered)
+        Some(quartz_data::store::AvailabilityEndReason::CrashRecovered)
     );
     assert_eq!(idle.end_mono_ms, Some(200_000));
     assert_eq!(idle.last_input_utc_ms, Some(0));
@@ -1038,7 +1041,7 @@ fn crash_recovery_preserves_open_foreground_and_idle_confirmations() {
     let segment = fixtures::first_segment(&mut fixture.store).expect("closed segment");
     assert_eq!(
         segment.end_reason,
-        Some(enums::ClockEndReason::CrashRecovered)
+        Some(quartz_data::store::ClockEndReason::CrashRecovered)
     );
     assert!(segment.confirmed_utc_ms.is_none() && segment.confirmed_mono_ms.is_none());
     let StartedCapture { mut core, step } =
@@ -1164,7 +1167,7 @@ fn closed_fact_commits_within_batch_deadline_and_advances_open_confirmation() {
     );
     assert_eq!(
         rows.first().expect("fixture element 0").end_reason,
-        Some(enums::IntervalEndReason::Switch)
+        Some(quartz_data::store::IntervalEndReason::Switch)
     );
     assert_eq!(
         rows.first().expect("fixture element 0").confirmed_mono_ms,
@@ -1231,7 +1234,7 @@ fn startup_decode_failure_is_classified_as_startup_and_rolls_back_recovery() {
         source:
             LoadCaptureStartupError::Setting {
                 source:
-                    crate::store::settings::AccessSettingError::Json {
+                    quartz_data::store::AccessSettingError::Json {
                         key: actual_key, ..
                     },
             },
@@ -1239,10 +1242,7 @@ fn startup_decode_failure_is_classified_as_startup_and_rolls_back_recovery() {
     else {
         panic!("expected startup setting error: {error:?}");
     };
-    assert_eq!(
-        actual_key,
-        crate::store::settings::SettingKey::MidnightDeadline
-    );
+    assert_eq!(actual_key, quartz_data::store::SettingKey::MidnightDeadline);
     assert!(
         fixture
             .intervals()
@@ -1418,8 +1418,14 @@ fn restored_audible_deadline_waits_for_fresh_foreground_evidence() {
     fixture.persist(at(200_005), foreground(3, "fresh browser"));
     fixture.persist(at(200_006), CaptureEvent::Idle(idle_sample(200_006)));
     let idle = fixtures::first_idle_interval(&mut fixture.store).expect("fresh audible evidence");
-    assert_eq!(idle.end_reason, Some(enums::AvailabilityEndReason::Resumed));
-    assert_eq!(idle.exception, Some(enums::IdleException::Audible));
+    assert_eq!(
+        idle.end_reason,
+        Some(quartz_data::store::AvailabilityEndReason::Resumed)
+    );
+    assert_eq!(
+        idle.exception,
+        Some(quartz_data::store::IdleException::Audible)
+    );
 }
 
 #[test]
@@ -1455,7 +1461,7 @@ fn restored_privacy_value_applies_until_expiration_and_clears_atomically() {
             .last()
             .expect("private foreground")
             .capture_level,
-        enums::CaptureLevel::TitleHidden
+        quartz_data::store::CaptureLevel::TitleHidden
     );
     fixture.persist(at(100), CaptureEvent::Wake);
     fixture.persist(at(101), foreground(3, "allowed"));
@@ -1465,7 +1471,7 @@ fn restored_privacy_value_applies_until_expiration_and_clears_atomically() {
             .last()
             .expect("fresh foreground")
             .capture_level,
-        enums::CaptureLevel::Full
+        quartz_data::store::CaptureLevel::Full
     );
     assert_eq!(
         fixtures::timed_policies_count_by_kind_privacy(&mut fixture.store)
@@ -1527,7 +1533,7 @@ fn policy_scope_upserts_applications_and_restores_identity_after_display_rename(
 #[test]
 fn clock_confirmation_invalidates_query_versions_before_first_foreground_fact() {
     let mut fixture = Fixture::new(at(0));
-    let range = crate::query::input::QueryRange {
+    let range = quartz_data::query::input::QueryRange {
         start: 0,
         end: 60_000,
     };
@@ -1535,7 +1541,7 @@ fn clock_confirmation_invalidates_query_versions_before_first_foreground_fact() 
     fixture.persist(at(59_000), CaptureEvent::Wake);
     assert!(fixture.intervals().is_empty());
     let after = fixture.store.version_state().expect("confirmed versions");
-    let before = crate::query::versions::VersionState::from_stored(
+    let before = quartz_data::query::versions::VersionState::from_stored(
         before,
         quartz_domain::rules::registry::SnapshotHashes {
             classification: quartz_domain::rules::ContentHash::of("classification-test"),
@@ -1546,7 +1552,7 @@ fn clock_confirmation_invalidates_query_versions_before_first_foreground_fact() 
     .expect("version state")
     .digest(range)
     .expect("digest");
-    let after = crate::query::versions::VersionState::from_stored(
+    let after = quartz_data::query::versions::VersionState::from_stored(
         after,
         quartz_domain::rules::registry::SnapshotHashes {
             classification: quartz_domain::rules::ContentHash::of("classification-test"),
@@ -1597,7 +1603,7 @@ fn offline_web_privacy_never_interns_the_browser_title() {
         let rows = fixture.intervals();
         let browser = rows
             .iter()
-            .find(|row| row.kind == enums::IntervalKind::Window)
+            .find(|row| row.kind == quartz_data::store::IntervalKind::Window)
             .expect("browser interval");
         assert_eq!(browser.start_utc_ms, 10);
         assert!(rows.iter().all(|row| row.title_id.is_none()));
@@ -1691,9 +1697,12 @@ fn uninitialized_startup_discard_repairs_only_the_uncommitted_range() {
 }
 
 impl Fixture {
-    fn query_utc(&mut self, request: crate::query::QueryRequest) -> crate::query::QueryResponse {
+    fn query_utc(
+        &mut self,
+        request: quartz_data::query::QueryRequest,
+    ) -> quartz_data::query::QueryResponse {
         let mut reader = self.store.take_query_reader();
-        let mut job = crate::query::QueryJob::start_in_zone(
+        let mut job = quartz_data::query::QueryJob::start_in_zone(
             &mut reader,
             request,
             self.rules.clone(),
@@ -1711,12 +1720,12 @@ impl Fixture {
         response
     }
     fn query_day_utc(&mut self, date: &str) -> quartz_protocol::query::QueryDayResponse {
-        let response = self.query_utc(crate::query::QueryRequest::Day(
+        let response = self.query_utc(quartz_data::query::QueryRequest::Day(
             quartz_protocol::query::QueryDayRequest {
                 local_date: date.parse().expect("date"),
             },
         ));
-        let crate::query::QueryResponse::Day(day) = response else {
+        let quartz_data::query::QueryResponse::Day(day) = response else {
             panic!("day response")
         };
         day
@@ -1835,7 +1844,7 @@ fn suspended_intervening_day_loads_owning_clock_and_counts_offline_wall_time() {
         day.metrics.active_ms,
         i64::try_from(HOUR_MS * 2).expect("duration")
     );
-    let response = fixture.query_utc(crate::query::QueryRequest::SegmentDetail(
+    let response = fixture.query_utc(quartz_data::query::QueryRequest::SegmentDetail(
         quartz_protocol::query::QuerySegmentDetailRequest {
             start_utc_ms: sampled("2025-01-01T22:00:00Z", 0)
                 .utc
@@ -1849,7 +1858,7 @@ fn suspended_intervening_day_loads_owning_clock_and_counts_offline_wall_time() {
             window_instance: None,
         },
     ));
-    let crate::query::QueryResponse::SegmentDetail(detail) = response else {
+    let quartz_data::query::QueryResponse::SegmentDetail(detail) = response else {
         panic!("detail response")
     };
     assert!(detail.intervals.iter().any(|segment| matches!(&segment.activity, quartz_protocol::query::Activity::Stopped { reasons } if reasons.contains(&quartz_protocol::query::QueryStopReason::Suspended) && reasons.contains(&quartz_protocol::query::QueryStopReason::Locked))));
@@ -1888,7 +1897,7 @@ fn backward_jump_before_old_segment_start_remains_queryable() {
         day.metrics.active_ms,
         i64::try_from(HOUR_MS + HOUR_MS / 2).expect("duration")
     );
-    let response = fixture.query_utc(crate::query::QueryRequest::SegmentDetail(
+    let response = fixture.query_utc(quartz_data::query::QueryRequest::SegmentDetail(
         quartz_protocol::query::QuerySegmentDetailRequest {
             start_utc_ms: start.utc.get().as_millisecond(),
             end_utc_ms: sampled("2025-01-02T11:00:00Z", 0)
@@ -1899,7 +1908,7 @@ fn backward_jump_before_old_segment_start_remains_queryable() {
             window_instance: None,
         },
     ));
-    let crate::query::QueryResponse::SegmentDetail(detail) = response else {
+    let quartz_data::query::QueryResponse::SegmentDetail(detail) = response else {
         panic!("detail response")
     };
     let active: Vec<_> = detail
@@ -1953,7 +1962,7 @@ impl LockBeforeSleep {
         );
         fixture.persist(resumed, foreground(1, "resumed"));
         fixture.persist(shutdown, CaptureEvent::Shutdown);
-        let request = crate::query::QueryRequest::SegmentDetail(
+        let request = quartz_data::query::QueryRequest::SegmentDetail(
             quartz_protocol::query::QuerySegmentDetailRequest {
                 start_utc_ms: start.utc.get().as_millisecond(),
                 end_utc_ms: shutdown.utc.get().as_millisecond(),
@@ -1961,7 +1970,7 @@ impl LockBeforeSleep {
                 window_instance: None,
             },
         );
-        let crate::query::QueryResponse::SegmentDetail(stopped) =
+        let quartz_data::query::QueryResponse::SegmentDetail(stopped) =
             fixture.query_utc(request.clone())
         else {
             panic!("detail")
@@ -2029,7 +2038,8 @@ impl LockBeforeSleep {
                 resumed.utc,
             )
             .expect("offline activity covering lock and sleep");
-        let crate::query::QueryResponse::SegmentDetail(annotated) = fixture.query_utc(request)
+        let quartz_data::query::QueryResponse::SegmentDetail(annotated) =
+            fixture.query_utc(request)
         else {
             panic!("detail")
         };
@@ -2075,7 +2085,7 @@ impl LockBeforeSleep {
         let mut date = start_date;
         let mut active_ms = 0;
         loop {
-            let calendar = crate::query::calendar::DayCalendar::in_zone(
+            let calendar = quartz_data::query::calendar::DayCalendar::in_zone(
                 date,
                 DayStartOffset::MIDNIGHT,
                 jiff::tz::TimeZone::UTC,
@@ -2133,7 +2143,7 @@ fn lock_before_sleep_across_midnight_conserves_stopped_and_offline_durations() {
 
 #[test]
 fn confirmations_only_invalidate_new_availability_coverage() {
-    use crate::store::versions::{UtcDay, VersionKey, VersionSource};
+    use quartz_data::store::{UtcDay, VersionKey, VersionSource};
     let mut fixture = Fixture::new(at(0));
     fixture.ready(at(0));
     fixture.persist(
@@ -2146,7 +2156,7 @@ fn confirmations_only_invalidate_new_availability_coverage() {
     fixture.persist(at(2 * DAY + 10), CaptureEvent::Wake);
     let changes = fixture.store.take_committed_versions();
     let historical = VersionKey {
-        source: VersionSource(enums::DataSource::Availability.code()),
+        source: VersionSource(quartz_data::store::DataSource::Availability.code()),
         day: UtcDay(0),
     };
     assert!(
@@ -2361,7 +2371,7 @@ fn browser_foreground(handle: u64, exe_name: &str, title: &str) -> CaptureEvent 
     }
 }
 
-fn insert_chrome_stream(store: &mut crate::store::Store) -> BrowserStreamRef {
+fn insert_chrome_stream(store: &mut quartz_data::store::Store) -> BrowserStreamRef {
     let profile: quartz_protocol::Uuid = "a286737e-3855-43cb-98ee-c366344372d0"
         .parse()
         .expect("profile uuid");
@@ -2440,7 +2450,7 @@ fn web_interval_open_checkpoint_close_round_trips_with_interned_domain_and_title
     assert_eq!(webs.first().expect("fixture element 0").web_level, 1);
     assert_eq!(
         webs.first().expect("fixture element 0").tab_title_status,
-        enums::TitleStatus::Ok
+        quartz_data::store::TitleStatus::Ok
     );
     assert_eq!(
         webs.first().expect("fixture element 0").privacy_rule_id,
@@ -2596,7 +2606,7 @@ fn web_interval_domain_only_retains_domain_without_persisting_tab_title() {
     assert_eq!(webs.first().expect("fixture element 0").tab_title_id, None);
     assert_eq!(
         webs.first().expect("fixture element 0").tab_title_status,
-        enums::TitleStatus::Redacted
+        quartz_data::store::TitleStatus::Redacted
     );
     assert_eq!(
         webs.first()
@@ -2674,10 +2684,9 @@ fn crash_recovery_settles_open_web_interval_at_confirmation_and_bumps_web_day_ve
     assert_eq!(opened.startup.next_run, RunId::new(2));
     let effects = fixture.store.take_committed_versions();
     assert!(
-        effects
-            .facts
-            .iter()
-            .any(|fact| fact.key.source.0 == enums::DataSource::Web.code() && fact.key.day.0 == 0),
+        effects.facts.iter().any(|fact| fact.key.source.0
+            == quartz_data::store::DataSource::Web.code()
+            && fact.key.day.0 == 0),
         "crash recovery must bump web day versions"
     );
 
@@ -2748,10 +2757,9 @@ fn settle_persisted_rows_on_gap_closes_open_web_interval_with_gap_reason() {
     assert!(result.failure().is_none(), "{:?}", result.failure());
     let effects = fixture.store.take_committed_versions();
     assert!(
-        effects
-            .facts
-            .iter()
-            .any(|fact| fact.key.source.0 == enums::DataSource::Web.code() && fact.key.day.0 == 0),
+        effects.facts.iter().any(|fact| fact.key.source.0
+            == quartz_data::store::DataSource::Web.code()
+            && fact.key.day.0 == 0),
         "gap settlement must bump web day versions"
     );
 
@@ -2772,6 +2780,6 @@ fn settle_persisted_rows_on_gap_closes_open_web_interval_with_gap_reason() {
             .first()
             .expect("fixture element 0")
             .end_reason,
-        Some(enums::IntervalEndReason::CaptureGap)
+        Some(quartz_data::store::IntervalEndReason::CaptureGap)
     );
 }

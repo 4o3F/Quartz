@@ -259,6 +259,67 @@ function location(path: string, code: string, offset: number): string {
   return `${path}:${code.slice(0, offset).split("\n").length}`;
 }
 
+/** Expand a use tree into source paths, keeping the source name of aliases. */
+function usePaths(tree: string): string[][] {
+  const tokens = tree.match(/\w+|::|[{},*]/g) ?? [];
+  let cursor = 0;
+  function branch(parent: string[]): string[][] {
+    const path = [...parent];
+    while (cursor < tokens.length) {
+      const token = tokens[cursor++];
+      if (token === "{") {
+        const paths: string[][] = [];
+        while (cursor < tokens.length && tokens[cursor] !== "}") {
+          paths.push(...branch(path));
+          if (tokens[cursor] === ",") cursor++;
+        }
+        cursor++;
+        return paths;
+      }
+      if (token === "," || token === "}") {
+        cursor--;
+        break;
+      }
+      if (token === "as") {
+        cursor++;
+        break;
+      }
+      if (token !== "::" && token !== "self") path.push(token);
+    }
+    return [path];
+  }
+  return branch([]);
+}
+
+/** G2: crate roots export contract items rather than foreign module aliases. */
+function moduleRemappingViolations(path: string, code: string): string[] {
+  if (!/^crates\/[^/]+\/src\/(?:lib|main)\.rs$/.test(path)) return [];
+  const violations: string[] = [];
+  const declarations = /\bpub(?:\s*\([^)]*\))?\s+use\s+([^;]+);/g;
+  let depth = 0;
+  let offset = 0;
+  for (const match of code.matchAll(declarations)) {
+    for (; offset < match.index; offset++) {
+      if (code[offset] === "{") depth++;
+      if (code[offset] === "}") depth--;
+    }
+    if (depth !== 0) continue;
+    if (
+      usePaths(match[1]).some((parts) =>
+        /^quartz_\w+$/.test(parts[0] ?? "") &&
+        /^(?:[a-z_]\w*|\*)$/.test(parts.at(-1) ?? "")
+      )
+    ) {
+      violations.push(
+        `${
+          location(path, code, match.index)
+        }: crate roots must not re-export foreign modules (G2)`,
+      );
+    }
+  }
+  return violations;
+}
+
 /** Scan crate boundaries, GPUI-free models and core production IPC references. */
 export function sourceViolations(sources: readonly RustSource[]): string[] {
   const violations: string[] = [];
@@ -269,6 +330,7 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
     const crate = /^crates\/([^/]+)\/src\/.*\.rs$/.exec(source.path)?.[1];
     if (!crate) continue;
     const code = rustCode(source.content);
+    violations.push(...moduleRemappingViolations(source.path, code));
     const forbidden: { pattern: RegExp; reason: string }[] = [];
     if (source.path.startsWith("crates/quartz-ui/src/model/")) {
       forbidden.push({
@@ -381,7 +443,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, P3).",
+    "Architecture checks passed (dependencies, source references, P3, G2).",
   );
 }
 

@@ -1,14 +1,14 @@
 //! Deterministic capture workloads persisted through the production capture writer.
 
-use crate::{
-    data_directory::DataDirectory,
-    simulation::{SimulationPath, ValidateSimulationError},
+use crate::simulation::{SimulationPath, ValidateSimulationError};
+use clap::ValueEnum;
+use quartz_data::{
+    DataDirectory,
     store::{
         self, ReadOnlyStore, Store,
         capture::{CaptureKeys, RunMetadata, WindowsSessionId},
     },
 };
-use clap::ValueEnum;
 use quartz_domain::capture::limits::UTC_DAY_MS;
 use quartz_domain::capture::{
     self as capture, AppIdentity, AvailabilityEndReason, AvailabilityReason, CaptureGap,
@@ -133,16 +133,14 @@ pub(crate) enum GenerateDataError {
     #[snafu(display("could not open simulation for validation: {source}"))]
     Read { source: store::OpenStoreError },
     #[snafu(display("{source}"))]
-    Check {
-        source: store::facts::ReadFactsError,
-    },
+    Check { source: store::ReadFactsError },
     #[snafu(display("could not write progress or inspect simulation size: {source}"))]
     Output { source: io::Error },
     #[snafu(display("simulation count is outside its supported integer range: {source}"))]
     Count { source: TryFromIntError },
     #[snafu(display("could not register simulation browser stream: {source}"))]
     BrowserStream {
-        source: store::browser::UpsertBrowserStreamError,
+        source: store::UpsertBrowserStreamError,
     },
     #[snafu(display("days must be positive"))]
     Days,

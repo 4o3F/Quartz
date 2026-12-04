@@ -1,11 +1,11 @@
 //! Capture fixture backed by the process persistence queue.
-use crate::data_directory::DataDirectory;
 use crate::persistence::{CheckpointCollection, Persistence};
-use crate::store::capture::test_support::{at, foreground, metadata};
-use crate::store::capture::*;
+use quartz_data::DataDirectory;
+use quartz_data::store::capture::test_support::{at, foreground, metadata};
+use quartz_data::store::capture::*;
 use quartz_data::store::{
     Store,
-    rows::{IntervalsRow, WebIntervalsRow},
+    test_support::{IntervalsRow, WebIntervalsRow},
 };
 use quartz_domain::capture::*;
 use quartz_domain::rules::registry::{RegistryState, RuleRegistry};

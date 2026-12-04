@@ -47,7 +47,7 @@ pub(super) fn validate_precedent_text(
 }
 
 fn precedent_bytes(text: &str) -> Result<usize, Error> {
-    Ok(crate::query::JsonBytes::measure(&text)? + PRECEDENT_RECORD_OVERHEAD_BYTES)
+    Ok(quartz_data::query::JsonBytes::measure(&text)? + PRECEDENT_RECORD_OVERHEAD_BYTES)
 }
 
 fn reject() -> Error {
@@ -572,11 +572,11 @@ impl Selfreg {
     }
     pub fn preview_focus(
         &mut self,
-        store: &mut crate::store::Store,
-        registry: &crate::rules::registry::RegistryShell,
+        store: &mut quartz_data::store::Store,
+        registry: &quartz_data::rules::registry::RegistryShell,
         request: wire::selfreg::FocusPreviewAllowRequest,
         context: &common::Context,
-    ) -> Result<crate::query::selfreg_preview::Input, Error> {
+    ) -> Result<quartz_data::query::selfreg_preview::Input, Error> {
         let current = self.snapshot()?;
         if request.expected_version.0 != current.last_event_id as u64 {
             return Err(Error::VersionConflict {
@@ -629,7 +629,7 @@ impl Selfreg {
         if rule.is_some() && request.scope == wire::selfreg::PrecedentScope::TextOnly {
             return Err(reject());
         }
-        let range = crate::query::input::QueryRange {
+        let range = quartz_data::query::input::QueryRange {
             start: context
                 .at
                 .get()
@@ -674,7 +674,7 @@ impl Selfreg {
                 ready: ready.clone(),
             },
         );
-        Ok(crate::query::selfreg_preview::Input {
+        Ok(quartz_data::query::selfreg_preview::Input {
             rule,
             rules,
             range,

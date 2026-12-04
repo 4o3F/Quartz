@@ -1,10 +1,8 @@
 //! Platform context for settings reads admitted through the query channel.
 
 use super::diagnostics::{WriteFailure, WriteFailureExt};
-use crate::{
-    core::autostart::AutostartPort, persistence::query_dispatch::QueryPort,
-    query::read::SettingsReadContext,
-};
+use crate::{core::autostart::AutostartPort, persistence::query_dispatch::QueryPort};
+use quartz_data::query::read::SettingsReadContext;
 use quartz_protocol::settings::EffectiveUiSettings;
 use std::sync::Arc;
 
@@ -32,8 +30,8 @@ mod tests {
     use crate::{
         core::autostart::test_support::{FakeRegistryFault, in_memory_autostart},
         persistence::query_dispatch::QueryChannel,
-        query::read::ReadRequest,
     };
+    use quartz_data::query::read::ReadRequest;
     use quartz_protocol::ErrorKind;
 
     #[test]
@@ -64,7 +62,7 @@ mod tests {
     #[test]
     fn settings_get_full_query_channel_reports_busy_before_reading_registry() {
         let channel = QueryChannel::new();
-        channel.saturate(crate::query::QueryRequest::Day(
+        channel.saturate(quartz_data::query::QueryRequest::Day(
             quartz_protocol::query::QueryDayRequest {
                 local_date: "2025-01-02".parse().expect("date"),
             },

@@ -1,9 +1,9 @@
 //! Category wire conversion and database-actor execution.
 
 use super::dispatch::WriteResponse;
-use crate::{
+use quartz_data::{
     query::read::{category_entity, category_error},
-    store::{Store, categories::ExecuteCategoryCommandError},
+    store::{ExecuteCategoryCommandError, Store},
 };
 use quartz_domain::categories::{self as domain, CategoryArchiveState};
 use quartz_protocol::{self as wire, ProtocolError};
@@ -87,7 +87,7 @@ impl CategoryRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_directory::DataDirectory;
+    use quartz_data::DataDirectory;
     use quartz_domain::categories::IncludeArchivedCategories;
     use quartz_protocol::ErrorKind;
 

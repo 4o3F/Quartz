@@ -1,4 +1,4 @@
-use crate::core::app::{
+use quartz_core::core::app::{
     SelfregAction, SelfregAdmissionError, SelfregPort,
     selfreg::{Snapshot, hotkeys::HotkeyRequest},
 };

@@ -1,13 +1,11 @@
 //! IPC self-regulation integration tests using the signal command.
 
 use crate::core::app::selfreg::calls::error;
-use crate::ipc::selfreg::{ReadRequest, focus};
-use crate::{
-    core::app::{
-        SelfregPort,
-        selfreg::{Snapshot, calls::view},
-    },
-    store::{Store, selfreg as storage},
+use crate::core::app::{
+    SelfregPort,
+    selfreg::{Snapshot, calls::view},
 };
+use crate::ipc::selfreg::{ReadRequest, focus};
+use quartz_data::store::{Store, selfreg as storage};
 
 mod tests;

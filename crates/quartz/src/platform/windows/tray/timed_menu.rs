@@ -1,10 +1,8 @@
 //! Timed menu sections and semantic commands from 07 §1.3.
 
 use super::icon::{Menu, ShowTrayMenuError, TrayMenuItem};
-use crate::{
-    core::app::ports::timed::{TimedCommand, TimedDeadline},
-    platform::windows::WideString,
-};
+use crate::platform::windows::WideString;
+use quartz_core::core::app::ports::timed::{TimedCommand, TimedDeadline};
 use quartz_i18n::{Language, MessageKey};
 use std::time::Duration;
 use windows::{

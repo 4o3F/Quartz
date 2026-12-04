@@ -5,10 +5,8 @@ use quartz_domain::capture::limits::UTC_DAY_MS;
 mod locale;
 mod memory;
 
-use crate::{
-    simulation::{SimulationPath, ValidateSimulationError},
-    store::{self, ReadOnlyStore, facts::RangeRowCounts},
-};
+use crate::simulation::{SimulationPath, ValidateSimulationError};
+use quartz_data::store::{self, RangeRowCounts, ReadOnlyStore};
 use snafu::{ResultExt, Snafu};
 use std::{
     hint,
@@ -59,22 +57,20 @@ pub(crate) enum BenchQueryError {
     #[snafu(display("{source}"))]
     Path { source: ValidateSimulationError },
     #[snafu(display("could not seed builtin categories"))]
-    SeedCategories {
-        source: store::categories::SeedCategoriesError,
-    },
+    SeedCategories { source: store::SeedCategoriesError },
     #[snafu(display("could not open simulation read-only: {source}"))]
     Open { source: store::OpenStoreError },
     #[snafu(display("{source}"))]
-    Read {
-        source: store::facts::ReadFactsError,
-    },
+    Read { source: store::ReadFactsError },
     #[snafu(display("simulation database has no closed runs"))]
     Empty,
     #[snafu(display("could not run query pipeline: {source}"))]
-    Query { source: crate::query::RunQueryError },
+    Query {
+        source: quartz_data::query::RunQueryError,
+    },
     #[snafu(display("could not load simulation rule snapshot: {source}"))]
     Rules {
-        source: crate::store::rules::LoadRulesError,
+        source: quartz_data::store::rules::LoadRulesError,
     },
     #[snafu(display("could not build simulation rule snapshot: {source}"))]
     Registry {
@@ -84,11 +80,11 @@ pub(crate) enum BenchQueryError {
     Temporary { source: io::Error },
     #[snafu(display("could not install benchmark builtin data: {source}"))]
     Builtins {
-        source: crate::rules::registry::OpenRegistryShellError,
+        source: quartz_data::rules::registry::OpenRegistryShellError,
     },
     #[snafu(display("could not prepare classification workload: {source}"))]
     Workload {
-        source: Box<crate::store::facts::PrepareClassificationWorkloadError>,
+        source: Box<quartz_data::store::PrepareClassificationWorkloadError>,
     },
     #[snafu(display("prepared database has no builtin classification set"))]
     MissingClassification,
@@ -96,7 +92,7 @@ pub(crate) enum BenchQueryError {
     EmptyWebWorkload,
     #[snafu(display("could not install website benchmark rules: {source}"))]
     WebsiteRules {
-        source: Box<crate::rules::registry::RunRegistryCommandError>,
+        source: Box<quartz_data::rules::registry::RunRegistryCommandError>,
     },
     #[snafu(display("benchmark day has no visible document identity"))]
     MissingDocument,
@@ -265,7 +261,7 @@ impl<'path> BenchQuery<'path> {
         let mut copies = Vec::new();
         for workload in ClassificationWorkload::ALL {
             let directory =
-                crate::data_directory::DataDirectory::new(temporary.path().join(workload.label()));
+                quartz_data::DataDirectory::new(temporary.path().join(workload.label()));
             Self::prepare_workload(path.as_path(), &directory, workload)?;
             copies.push((workload, directory));
         }
@@ -278,7 +274,7 @@ impl<'path> BenchQuery<'path> {
     }
     fn prepare_workload(
         source: &Path,
-        directory: &crate::data_directory::DataDirectory,
+        directory: &quartz_data::DataDirectory,
         workload: ClassificationWorkload,
     ) -> Result<(), BenchQueryError> {
         std::fs::create_dir_all(directory.as_path()).context(TemporarySnafu)?;
@@ -290,11 +286,11 @@ impl<'path> BenchQuery<'path> {
         original
             .copy_simulation(&directory.database())
             .context(OpenSnafu)?;
-        let mut store = crate::store::Store::open(directory).context(OpenSnafu)?;
+        let mut store = quartz_data::store::Store::open(directory).context(OpenSnafu)?;
         store.seed_categories().context(SeedCategoriesSnafu)?;
         let now = quartz_domain::capture::UtcInstant::try_from(0).expect("benchmark UTC origin");
-        let mut registry =
-            crate::rules::registry::RegistryShell::open(&mut store, now).context(BuiltinsSnafu)?;
+        let mut registry = quartz_data::rules::registry::RegistryShell::open(&mut store, now)
+            .context(BuiltinsSnafu)?;
         store
             .use_classification_workload()
             .map_err(|source| BenchQueryError::Workload {
@@ -416,7 +412,7 @@ impl<'path> BenchQuery<'path> {
         idle: memory::PrivateBytes,
         output: &mut impl Write,
     ) -> Result<ReadOnlyStore, BenchQueryError> {
-        use crate::query::QueryRequest;
+        use quartz_data::query::QueryRequest;
         use quartz_protocol::query::{
             MillisecondsPerPixel, QueryDayRequest, QueryPendingAwayRequest, QueryTimelineRequest,
             TimelineDetail,
@@ -426,20 +422,21 @@ impl<'path> BenchQuery<'path> {
         )
         .context(RegistrySnafu)?;
         let rules = registry.snapshots().load();
-        let zone = crate::query::RunQueryError::system_time_zone(jiff::tz::TimeZone::try_system)
-            .context(QuerySnafu)?;
+        let zone =
+            quartz_data::query::RunQueryError::system_time_zone(jiff::tz::TimeZone::try_system)
+                .context(QuerySnafu)?;
         let local_date = jiff::Timestamp::from_millisecond(from)
-            .map_err(crate::query::RunQueryError::from)
+            .map_err(quartz_data::query::RunQueryError::from)
             .context(QuerySnafu)?
             .to_zoned_datetime(zone.clone())
             .date();
         let offset = reader
             .query_settings()
-            .map_err(crate::query::RunQueryError::from)
+            .map_err(quartz_data::query::RunQueryError::from)
             .context(QuerySnafu)?
             .day_start_offset;
         let calendar =
-            crate::query::calendar::DayCalendar::in_zone(local_date, offset, zone.clone())
+            quartz_data::query::calendar::DayCalendar::in_zone(local_date, offset, zone.clone())
                 .context(QuerySnafu)?;
         if self.scope == BenchQueryScope::Range {
             writeln!(
@@ -505,7 +502,7 @@ impl<'path> BenchQuery<'path> {
             days.push(QueryRequest::Day(QueryDayRequest { local_date: date }));
             date = date
                 .tomorrow()
-                .map_err(crate::query::RunQueryError::from)
+                .map_err(quartz_data::query::RunQueryError::from)
                 .context(QuerySnafu)?;
         }
         workloads.push(PipelineWorkload {
@@ -520,13 +517,13 @@ impl<'path> BenchQuery<'path> {
             .context(ReadSnafu)?
             .ok_or(BenchQueryError::Empty)?;
         let last_capture_date = jiff::Timestamp::from_millisecond(extent.to_utc_ms - 1)
-            .map_err(crate::query::RunQueryError::from)
+            .map_err(quartz_data::query::RunQueryError::from)
             .context(QuerySnafu)?
             .to_zoned_datetime(zone.clone())
             .date();
         let document_date = date
             .yesterday()
-            .map_err(crate::query::RunQueryError::from)
+            .map_err(quartz_data::query::RunQueryError::from)
             .context(QuerySnafu)?
             .min(last_capture_date);
         let prepared = self.document_workload(reader, document_date, rules.clone(), output)?;
@@ -535,7 +532,9 @@ impl<'path> BenchQuery<'path> {
             reader,
             PipelineWorkload {
                 name: "pipeline.entity.document",
-                requests: vec![crate::query::QueryRequest::EntityDetail(prepared.request)],
+                requests: vec![quartz_data::query::QueryRequest::EntityDetail(
+                    prepared.request,
+                )],
             },
             rules,
             idle,
@@ -559,13 +558,13 @@ impl<'path> BenchQuery<'path> {
             }
             let end_date = start_date
                 .checked_add(jiff::Span::new().days(scenario.days()))
-                .map_err(crate::query::RunQueryError::from)
+                .map_err(quartz_data::query::RunQueryError::from)
                 .context(QuerySnafu)?;
             reader = self.measure_workload(
                 reader,
                 PipelineWorkload {
                     name: scenario.name(),
-                    requests: vec![crate::query::QueryRequest::Range(
+                    requests: vec![quartz_data::query::QueryRequest::Range(
                         quartz_protocol::query::QueryRangeRequest {
                             start_date,
                             end_date,
@@ -618,7 +617,7 @@ impl<'path> BenchQuery<'path> {
                 for _ in 0..days {
                     end_date = end_date
                         .tomorrow()
-                        .map_err(crate::query::RunQueryError::from)
+                        .map_err(quartz_data::query::RunQueryError::from)
                         .context(QuerySnafu)?;
                 }
                 // The mapped browser remains unclassified and has visible documents.
@@ -638,7 +637,7 @@ impl<'path> BenchQuery<'path> {
                         reader,
                         PipelineWorkload {
                             name,
-                            requests: vec![crate::query::QueryRequest::Unclassified(
+                            requests: vec![quartz_data::query::QueryRequest::Unclassified(
                                 QueryUnclassifiedRequest {
                                     start_date,
                                     end_date,
@@ -664,7 +663,7 @@ impl<'path> BenchQuery<'path> {
         idle: memory::PrivateBytes,
         output: &mut impl Write,
     ) -> Result<ReadOnlyStore, BenchQueryError> {
-        use crate::query::QueryJob;
+        use quartz_data::query::QueryJob;
         let name = workload.name;
         let mut samples = Vec::new();
         let mut encoded_bytes = 0;
@@ -689,7 +688,7 @@ impl<'path> BenchQuery<'path> {
                     memory.observe(memory::PrivateBytes::sample()?);
                     if let Some(response) = response {
                         let encoded = serde_json::to_vec(&response)
-                            .map_err(crate::query::RunQueryError::from)
+                            .map_err(quartz_data::query::RunQueryError::from)
                             .context(QuerySnafu)?;
                         memory.observe(memory::PrivateBytes::sample()?);
                         hint::black_box(encoded);
@@ -706,7 +705,7 @@ impl<'path> BenchQuery<'path> {
             last_pages.clear();
             memory.observe(memory::PrivateBytes::sample()?);
             let started = Instant::now();
-            let mut combined = crate::query::timing::QueryTimings::default();
+            let mut combined = quartz_data::query::timing::QueryTimings::default();
             encoded_bytes = 0;
             for query in &workload.requests {
                 let mut snapshot_reader = Some(reader);
@@ -723,7 +722,7 @@ impl<'path> BenchQuery<'path> {
                 completed.timings.read += prepare;
                 let encode = Instant::now();
                 let bytes = serde_json::to_vec(&completed.response)
-                    .map_err(crate::query::RunQueryError::from)
+                    .map_err(quartz_data::query::RunQueryError::from)
                     .context(QuerySnafu)?;
                 encoded_bytes += bytes.len();
                 if hash_enabled {
@@ -775,7 +774,7 @@ impl<'path> BenchQuery<'path> {
         rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         output: &mut impl Write,
     ) -> Result<DocumentWorkload, BenchQueryError> {
-        use crate::query::{QueryJob, QueryRequest, QueryResponse};
+        use quartz_data::query::{QueryJob, QueryRequest, QueryResponse};
         use quartz_protocol::query::{DetailEntity, QueryDayRequest, QueryEntityDetailRequest};
         let mut slot = Some(reader);
         let completed = QueryJob::start(
@@ -833,7 +832,7 @@ struct DocumentWorkload {
 #[derive(Debug)]
 struct PipelineWorkload {
     name: &'static str,
-    requests: Vec<crate::query::QueryRequest>,
+    requests: Vec<quartz_data::query::QueryRequest>,
 }
 #[derive(Debug, Default)]
 struct StageSamples {
@@ -844,7 +843,7 @@ struct StageSamples {
     page_encode: Vec<std::time::Duration>,
 }
 impl StageSamples {
-    fn push(&mut self, timings: crate::query::timing::QueryTimings) {
+    fn push(&mut self, timings: quartz_data::query::timing::QueryTimings) {
         self.read.push(timings.read);
         self.slice.push(timings.slice);
         self.classify.push(timings.classify);
@@ -883,10 +882,8 @@ impl StageSamples {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        data_directory::DataDirectory,
-        generate_data::{GenerateData, Profile},
-    };
+    use crate::generate_data::{GenerateData, Profile};
+    use quartz_data::DataDirectory;
     /// Runs the release range benchmark without starting the core or any UI process.
     #[cfg(windows)]
     #[test]
@@ -945,7 +942,7 @@ mod tests {
         let temporary = tempfile::tempdir().expect("temporary directory");
         let empty = temporary.path().join("empty.db");
         std::fs::File::create(&empty).expect("reserve empty simulation");
-        crate::store::Store::create_simulation(&empty)
+        quartz_data::store::Store::create_simulation(&empty)
             .expect("empty simulation")
             .finish_simulation();
         assert!(matches!(
@@ -1004,9 +1001,9 @@ mod tests {
             )
             .expect("registry");
             let mut slot = Some(reader);
-            let completed = crate::query::QueryJob::start(
+            let completed = quartz_data::query::QueryJob::start(
                 &mut slot,
-                crate::query::QueryRequest::Timeline(
+                quartz_data::query::QueryRequest::Timeline(
                     quartz_protocol::query::QueryTimelineRequest {
                         start_utc_ms: extent.from_utc_ms,
                         end_utc_ms: extent.to_utc_ms,
@@ -1022,7 +1019,7 @@ mod tests {
             .expect("comparison query")
             .run_measured()
             .expect("comparison result");
-            let crate::query::QueryResponse::Timeline(response) = completed.response else {
+            let quartz_data::query::QueryResponse::Timeline(response) = completed.response else {
                 panic!("timeline")
             };
             let active = |segment: &&quartz_protocol::query::TimelineSegment| {
@@ -1083,9 +1080,9 @@ mod tests {
             .expect("source database")
             .copy_simulation(&isolated.database())
             .expect("copy source");
-        let mut store = crate::store::Store::open(&isolated).expect("copied store");
+        let mut store = quartz_data::store::Store::open(&isolated).expect("copied store");
         store.seed_categories().expect("builtin categories");
-        let shell = crate::rules::registry::RegistryShell::open(
+        let shell = quartz_data::rules::registry::RegistryShell::open(
             &mut store,
             quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
         )
@@ -1120,16 +1117,17 @@ mod tests {
             )
             .expect("range benchmark");
         let mut reader = store.take_query_reader();
-        let request =
-            crate::query::QueryRequest::Timeline(quartz_protocol::query::QueryTimelineRequest {
+        let request = quartz_data::query::QueryRequest::Timeline(
+            quartz_protocol::query::QueryTimelineRequest {
                 start_utc_ms: extent.from_utc_ms,
                 end_utc_ms: extent.to_utc_ms,
                 detail: quartz_protocol::query::TimelineDetail::App,
                 ms_per_pixel: quartz_protocol::query::MillisecondsPerPixel(
                     std::num::NonZeroU64::MIN,
                 ),
-            });
-        let completed = crate::query::QueryJob::start(
+            },
+        );
+        let completed = quartz_data::query::QueryJob::start(
             &mut reader,
             request,
             shell.snapshots().load(),
@@ -1138,7 +1136,7 @@ mod tests {
         .expect("mapped query")
         .run_measured()
         .expect("mapped result");
-        let crate::query::QueryResponse::Timeline(response) = completed.response else {
+        let quartz_data::query::QueryResponse::Timeline(response) = completed.response else {
             panic!("timeline");
         };
         assert!(
@@ -1157,7 +1155,7 @@ mod tests {
             matches!(
                 store.use_classification_workload(),
                 Err(
-                    crate::store::facts::PrepareClassificationWorkloadError::MissingApplication { .. }
+                    quartz_data::store::PrepareClassificationWorkloadError::MissingApplication { .. }
                 )
             ),
             "missing simulation identities are explicit errors"

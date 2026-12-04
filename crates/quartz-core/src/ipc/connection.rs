@@ -59,9 +59,9 @@ enum PendingReply<'connection> {
     BrowserHosts(crate::core::browser_hosts::BrowserHostsStatusFuture<'connection>),
     Icon(oneshot::Receiver<quartz_protocol::app_icon::AppIconResponse>),
     Selfreg(super::selfreg::PendingCall),
-    Read(oneshot::Receiver<Result<crate::query::read::ReadResponse, ProtocolError>>),
+    Read(oneshot::Receiver<Result<quartz_data::query::read::ReadResponse, ProtocolError>>),
     Write(oneshot::Receiver<Result<crate::persistence::dispatch::WriteResponse, ProtocolError>>),
-    Query(oneshot::Receiver<Result<crate::query::QueryResponse, ProtocolError>>),
+    Query(oneshot::Receiver<Result<quartz_data::query::QueryResponse, ProtocolError>>),
     Rules(crate::persistence::query_dispatch::RuleReadReply),
     Subscribe(oneshot::Receiver<Result<(), super::outbox::QueueFrameError>>),
     Unsubscribe(oneshot::Receiver<()>),
@@ -547,23 +547,23 @@ impl Connection {
         id: quartz_protocol::RequestId,
         outbox: &super::outbox::OutboxHandle,
         progress_clock: &ProgressClockConfig,
-    ) -> crate::query::progress::ProgressSink {
+    ) -> quartz_data::query::progress::ProgressSink {
         if session.role() != Some(quartz_protocol::Role::Ui) {
-            return crate::query::progress::ProgressSink::disabled();
+            return quartz_data::query::progress::ProgressSink::disabled();
         }
         #[cfg(any(test, feature = "test-support"))]
         if let Some(clock) = &progress_clock.clock {
-            return crate::query::progress::ProgressSink::with_clock(
+            return quartz_data::query::progress::ProgressSink::with_clock(
                 id,
                 outbox.clone(),
                 std::sync::Arc::clone(clock),
-                crate::query::progress::PROGRESS_FIRST_DELAY,
-                crate::query::progress::PROGRESS_INTERVAL,
+                quartz_data::query::progress::PROGRESS_FIRST_DELAY,
+                quartz_data::query::progress::PROGRESS_INTERVAL,
             );
         }
         #[cfg(not(any(test, feature = "test-support")))]
         let _ = progress_clock;
-        crate::query::progress::ProgressSink::new(id, outbox.clone())
+        quartz_data::query::progress::ProgressSink::new(id, outbox.clone())
     }
     fn admit_request<'connection>(
         &'connection self,
@@ -748,7 +748,7 @@ pub(crate) mod tests {
         assert_eq!(response.effective, system);
         assert_eq!(response.autostart, AutostartEnabled::Enabled);
         assert!(response.selfreg.is_some());
-        let read_bytes = serde_json::to_vec(&crate::query::read::ReadResponse::Settings(
+        let read_bytes = serde_json::to_vec(&quartz_data::query::read::ReadResponse::Settings(
             response.clone(),
         ))
         .expect("read bytes");
@@ -923,7 +923,7 @@ pub(crate) mod tests {
         let database = TestDatabase::start();
         let status =
             StatusPublisher::new(quartz_protocol::InstanceId("ordered-subscriptions".into()));
-        let mut fixture = crate::store::query::test_support::QueryFixture::new(1);
+        let mut fixture = quartz_data::store::test_support::query::QueryFixture::new(1);
         let snapshots =
             quartz_domain::rules::registry::RuleRegistry::from_state(Default::default())
                 .expect("rules")

@@ -101,3 +101,8 @@ pub fn annotation_count(
         .count()
         .get_result(&mut store.writer)?)
 }
+
+pub use super::query::test_support as query;
+pub use super::rows::{IntervalsRow, WebIntervalsRow};
+
+pub use super::data::test_support as data;

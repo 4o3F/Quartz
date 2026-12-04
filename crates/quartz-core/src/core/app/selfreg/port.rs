@@ -22,7 +22,7 @@ pub struct SelfregPublication {
     pub reset_notices: Vec<selfreg::toast::ResetNotice>,
     pub toast_observations: std::collections::BTreeMap<
         quartz_domain::selfreg::signal::RequestId,
-        crate::store::selfreg::notice::Observation,
+        quartz_data::store::selfreg::notice::Observation,
     >,
     pub review: Option<selfreg::toast::Activation>,
     pub settings: quartz_protocol::settings::SelfregSettings,
@@ -171,7 +171,7 @@ pub enum SelfregAction {
     Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
     HotkeyHint,
     Execute(Box<selfreg::Request>),
-    SetEnabled(crate::store::selfreg::Enablement),
+    SetEnabled(quartz_data::store::selfreg::Enablement),
     OpenReview,
     Monitor(Box<selfreg::MonitorCandidate>),
 }
@@ -184,7 +184,7 @@ pub(in crate::core::app) enum AdmittedSelfregAction {
     Hotkey(Box<selfreg::hotkeys::HotkeyRequest>),
     HotkeyHint,
     Execute(Box<selfreg::Request>),
-    SetEnabled(crate::store::selfreg::Enablement),
+    SetEnabled(quartz_data::store::selfreg::Enablement),
     OpenReview,
     Monitor(Box<selfreg::MonitorCandidate>),
 }
@@ -193,7 +193,7 @@ pub enum SelfregResponse {
     Handled,
     Receipt(selfreg::Receipt),
     State {
-        mode: crate::store::selfreg::Enablement,
+        mode: quartz_data::store::selfreg::Enablement,
         version: i64,
     },
 }

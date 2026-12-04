@@ -11,8 +11,8 @@ use crate::core::{
     sources::ClockReader,
 };
 use crate::persistence::WriteQueue;
-use crate::store::capture::CaptureStartup;
 use crossbeam_channel::{Receiver, Sender, TrySendError, select_biased};
+use quartz_data::store::capture::CaptureStartup;
 use quartz_domain::{
     capture::{
         BrowserAudible, BrowserFamily, BrowserFocus, BrowserSnapshot, BrowserStreamKey,
@@ -664,7 +664,7 @@ fn browser_observation(input: BrowserInput) -> ObservedEvent {
 }
 
 fn browser_stream_ref(
-    stream_id: crate::store::browser::BrowserStreamRowId,
+    stream_id: quartz_data::store::BrowserStreamRowId,
     kind: quartz_protocol::browser::BrowserKind,
 ) -> BrowserStreamRef {
     BrowserStreamRef {
@@ -1136,7 +1136,7 @@ mod tests {
         };
         let port = ingress.timed_port(
             Arc::new(TestClock(at(10))),
-            crate::query::calendar::DayStartOffset::MIDNIGHT,
+            quartz_data::query::calendar::DayStartOffset::MIDNIGHT,
         );
         port.call(TimedCommand::Pause(TimedDeadline::UtcMillis(100)))
             .expect("pause admitted");
@@ -1342,7 +1342,7 @@ mod tests {
         use crate::core::app::browser_input::{
             BrowserInput, BrowserStreamClosed, BrowserStreamKey as WireStreamKey,
         };
-        use crate::store::browser::BrowserStreamRowId;
+        use quartz_data::store::BrowserStreamRowId;
         use quartz_protocol as wire;
 
         let run = RunId::new(1);

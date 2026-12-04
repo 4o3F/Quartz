@@ -1,11 +1,11 @@
 //! Local-calendar-day capture inspection for acceptance tooling.
 
-use crate::{
-    data_directory::DataDirectory,
-    store::{ReadOnlyStore, facts::ReadFactsError},
-};
 use clap::ValueEnum;
 use jiff::{civil::Date, tz::TimeZone};
+use quartz_data::{
+    DataDirectory,
+    store::{ReadFactsError, ReadOnlyStore},
+};
 #[cfg(any(windows, test))]
 use quartz_pipe::{CallCoreError, CoreClient};
 use quartz_protocol::facts::FactRecord;
@@ -57,7 +57,7 @@ pub(crate) enum DumpDayError {
 
     #[snafu(display("could not resolve production data directory: {source}"))]
     Directory {
-        source: crate::data_directory::ResolveDataDirectoryError,
+        source: quartz_data::ResolveDataDirectoryError,
     },
     #[snafu(display("could not interpret date or local time zone: {source}"))]
     Date { source: jiff::Error },
@@ -67,7 +67,7 @@ pub(crate) enum DumpDayError {
     DateFormat,
     #[snafu(display("could not open capture database: {source}"))]
     Open {
-        source: crate::store::OpenStoreError,
+        source: quartz_data::store::OpenStoreError,
     },
     #[snafu(display("{source}"))]
     Read { source: ReadFactsError },
@@ -312,7 +312,7 @@ impl<'date> DumpDay<'date> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{
+    use quartz_data::store::{
         Store,
         capture::{CaptureKeys, RunMetadata, WindowsSessionId},
     };
@@ -734,7 +734,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn paged_pipe_dump_matches_offline_bytes() {
-        let fixture = crate::store::query::test_support::QueryFixture::new(800);
+        let fixture = quartz_data::store::test_support::query::QueryFixture::new(800);
         let mut reader =
             ReadOnlyStore::open_facts(&DataDirectory::new(fixture.directory.path()).database())
                 .expect("temporary offline reader");
@@ -777,37 +777,38 @@ mod tests {
                 .seed_categories()
                 .expect("builtin categories for query server");
             let database =
-                crate::persistence::query_dispatch::test_support::TestDatabase::with_fixture(
-                    crate::store::query::test_support::QueryFixture {
+                quartz_core::persistence::query_dispatch::test_support::TestDatabase::with_fixture(
+                    quartz_data::store::test_support::query::QueryFixture {
                         store,
                         directory,
                         start: 0,
                         count: 0,
                     },
                 );
-            let status =
-                crate::ipc::StatusPublisher::new(quartz_protocol::InstanceId("dump-test".into()));
+            let status = quartz_core::ipc::StatusPublisher::new(quartz_protocol::InstanceId(
+                "dump-test".into(),
+            ));
             let name =
                 PipeName::for_test(windows::core::GUID::new().expect("unique dump test pipe"));
             let server = PipeServer::start(PipeServerConfig {
-                shutdown_timeout: crate::core::app::SHUTDOWN_TIMEOUT,
+                shutdown_timeout: quartz_core::core::app::SHUTDOWN_TIMEOUT,
                 owner: ProcessIdentity::current().expect("test identity"),
                 name: name.clone(),
                 timeouts: Default::default(),
-                services: crate::ipc::Services {
+                services: quartz_core::ipc::Services {
                     selfreg: None,
-                    icons: crate::app_icons::IconPort::unavailable(),
+                    icons: quartz_core::IconPort::unavailable(),
                     summary: None,
                     queries: database.port.clone(),
                     versions: database.versions.clone(),
-                    writes: crate::ipc::WriteChannel::new().port,
+                    writes: quartz_core::ipc::WriteChannel::new().port,
                     status: status.subscribe(),
                     browser_streams: status.browser_streams(),
-                    browser: crate::ipc::browser::BrowserCapturePort::noop(),
+                    browser: quartz_core::ipc::browser::BrowserCapturePort::noop(),
                     browser_hosts:
-                        crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
+                        quartz_core::core::browser_hosts::test_support::in_memory_browser_hosts(),
                     ui: std::sync::Arc::new(|_| Ok(())),
-                    timed: crate::ipc::TimedPolicyPort::unavailable(),
+                    timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
                 },
             })
             .expect("in-process pipe server");

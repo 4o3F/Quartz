@@ -1,5 +1,5 @@
 use super::activation::{Action, Activation};
-use crate::store::selfreg::notice::Observation;
+use quartz_data::store::selfreg::notice::Observation;
 use quartz_i18n::{Language, MessageArgument, MessageKey, duration::DurationFormatter};
 use std::time::Duration;
 
@@ -126,7 +126,7 @@ pub(super) fn violation(target: &Activation, content: &Content<'_>, language: La
 }
 
 pub(super) fn reset(
-    notice: &crate::core::app::selfreg::toast::ResetNotice,
+    notice: &quartz_core::core::app::selfreg::toast::ResetNotice,
     language: Language,
 ) -> String {
     let title = MessageKey::new("toast.selfreg.reset.title")
@@ -189,7 +189,7 @@ mod tests {
     }
     #[test]
     fn reset_notice_uses_design_copy_escapes_names_and_is_silent() {
-        let notice = crate::core::app::selfreg::toast::ResetNotice {
+        let notice = quartz_core::core::app::selfreg::toast::ResetNotice {
             object: "20000000-0000-0000-0000-000000000001"
                 .parse()
                 .expect("object"),
@@ -204,7 +204,7 @@ mod tests {
         let english = reset(&notice, Language::English);
         assert!(english.contains("Next task starts at #1, generation 4."));
         let escaped = reset(
-            &crate::core::app::selfreg::toast::ResetNotice {
+            &quartz_core::core::app::selfreg::toast::ResetNotice {
                 name: "<&>".into(),
                 ..notice
             },

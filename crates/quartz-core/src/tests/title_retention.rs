@@ -1,12 +1,12 @@
 use crate::persistence::data::purge_expired_titles_in_zone;
 use crate::persistence::test_support::CaptureFixture as Fixture;
-use crate::store::data::PurgeTitlesSummary;
 use jiff::tz::TimeZone;
+use quartz_data::store::PurgeTitlesSummary;
 use quartz_protocol::settings::TitleRetention;
 
 #[test]
 fn title_retention_forever_is_a_noop_and_configured_days_purges_expired_titles() {
-    use crate::store::{
+    use quartz_data::store::{
         ReadOnlyStore,
         capture::test_support::{at, foreground},
     };

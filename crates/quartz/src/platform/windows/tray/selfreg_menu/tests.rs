@@ -1,6 +1,6 @@
 use super::*;
-use crate::core::app::coordinator::tray::indicator;
-use crate::core::app::selfreg::{self, Snapshot, tray::TrayRequest};
+use quartz_core::core::app::coordinator::tray::indicator;
+use quartz_core::core::app::selfreg::{self, Snapshot, tray::TrayRequest};
 use quartz_domain::selfreg::common;
 use quartz_domain::selfreg::signal::{RequestId, SignalSource, UtcMillis};
 use std::sync::Arc;
@@ -85,7 +85,7 @@ impl Fixture {
             version: self.snapshot.last_event_id,
             snapshot: Some(Arc::new(self.snapshot.clone())),
             pending_count,
-            intent: crate::core::app::SelfregIntent::Snapshot,
+            intent: quartz_core::core::app::SelfregIntent::Snapshot,
         }
     }
     fn model(&self, now: i64) -> Model {
@@ -162,7 +162,7 @@ fn disabled_is_empty_and_pending_review_is_the_first_row() {
     assert_eq!(target.version, fixture.snapshot.last_event_id);
     assert_eq!(
         indicator(Some(&fixture.publication())).badge(),
-        crate::tray_tooltip::SelfregBadge::Review
+        quartz_core::SelfregBadge::Review
     );
 }
 
@@ -246,7 +246,7 @@ fn reservation_stages_and_open_completion_map_to_tray_sourced_commands() {
     fixture.tray(Action::Start, 2000);
     assert_eq!(
         indicator(Some(&fixture.publication())).badge(),
-        crate::tray_tooltip::SelfregBadge::Focus
+        quartz_core::SelfregBadge::Focus
     );
     fixture.tray(Action::Complete, 3000);
     assert_eq!(fixture.snapshot.ctdp.nodes(&object(1)).expect("nodes"), 1);

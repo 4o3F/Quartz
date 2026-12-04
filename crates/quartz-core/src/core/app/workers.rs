@@ -14,20 +14,23 @@ use super::{
         selfreg_runtime::SelfregRuntime,
     },
 };
+use crate::persistence::OpenedPersistence;
 use crate::{
     core::{
         foreground::CreateForeground,
         sources::{ClockReader, ReadClockError},
     },
     persistence::Persistence,
+};
+use crossbeam_channel::{Receiver, Sender, bounded};
+use quartz_data::store::capture::CaptureStartup;
+use quartz_data::{
     rules::registry::{OpenRegistryShellError, RegistryShell},
     store::{
         Store,
         capture::{RecoverCaptureError, RunMetadata},
     },
 };
-use crate::{persistence::OpenedPersistence, store::capture::CaptureStartup};
-use crossbeam_channel::{Receiver, Sender, bounded};
 use quartz_domain::capture::{
     CaptureCore, CaptureStep, RunEndReason, StartCaptureError, StartedCapture, Timestamp, limits,
 };
@@ -44,12 +47,14 @@ pub enum StartWorkersError {
     Recover { source: RecoverCaptureError },
     #[snafu(display("could not seed builtin categories"))]
     SeedCategories {
-        source: crate::store::categories::SeedCategoriesError,
+        source: quartz_data::store::SeedCategoriesError,
     },
     #[snafu(display("could not open registry"))]
     Registry { source: OpenRegistryShellError },
     #[snafu(display("could not initialize query versions"))]
-    Query { source: crate::query::RunQueryError },
+    Query {
+        source: quartz_data::query::RunQueryError,
+    },
     #[snafu(display("could not read capture startup clock"))]
     Clock { source: ReadClockError },
     #[snafu(display("could not start capture core"))]

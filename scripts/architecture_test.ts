@@ -24,6 +24,53 @@ function metadata(
   };
 }
 
+Deno.test("G2 rejects foreign module re-exports at crate roots", () => {
+  for (const root of ["lib", "main"]) {
+    for (
+      const declaration of [
+        "pub(crate) use quartz_data::{query, store};",
+        "pub use quartz_data::store;",
+        "pub use quartz_data::store as Storage;",
+        "pub(super) use quartz_data::{store::{self as storage, Store}};",
+        "pub use {quartz_data::{query, store::Store}};",
+        "pub use ::quartz_data::store::*;",
+        "#[cfg(test)]\npub(crate) use quartz_data::store;",
+        "pub use quartz_data::*;",
+      ]
+    ) {
+      const path = `crates/quartz-core/src/${root}.rs`;
+      const line = declaration.startsWith("#[cfg") ? 2 : 1;
+      equal(sourceViolations([{ path, content: declaration }]), [
+        `${path}:${line}: crate roots must not re-export foreign modules (G2)`,
+      ]);
+    }
+  }
+});
+
+Deno.test("G2 accepts contract items, local exports and ordinary imports", () => {
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-core/src/lib.rs",
+      content: `use quartz_data::{query, store};
+pub use quartz_data::{Store, store::ReadOnlyStore};
+pub use quartz_data::store::{Store as Database, ReadOnlyStore};
+pub use quartz_data::store::Store as store;
+pub use crate::persistence::Persistence;
+pub use persistence::{self, Persistence};
+mod nested { pub use quartz_data::store; }
+// pub use quartz_data::store;
+const TEXT: &str = "pub use quartz_data::query;";
+const RAW: &str = r#"pub use quartz_data::store;"#;
+/* pub use quartz_data::{query, store}; */
+`,
+    }, {
+      path: "crates/quartz-core/src/persistence.rs",
+      content: "pub(crate) use quartz_data::store;",
+    }]),
+    [],
+  );
+});
+
 Deno.test("architecture rejects forbidden normal, build and dev dependencies", () => {
   for (const kind of [null, "build", "dev"] as const) {
     equal(

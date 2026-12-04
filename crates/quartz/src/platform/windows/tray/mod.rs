@@ -11,8 +11,8 @@ use icon::{AddTrayIconError, TrayIcon, TrayMenuItem, UpdateTrayTooltipError};
 use snafu::{ResultExt, Snafu};
 use window::{CoreEvent, CreateCoreWindowError, Window};
 
-pub(super) use crate::core::app::coordinator::tray::{TrayIconState, TrayState};
-pub(super) use crate::tray_tooltip::TrayTooltip;
+pub(super) use quartz_core::TrayTooltip;
+pub(super) use quartz_core::core::app::coordinator::tray::{TrayIconState, TrayState};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum TrayCommand {
     Selfreg(selfreg_menu::Command),
@@ -21,8 +21,8 @@ pub(super) enum TrayCommand {
     Fatal(window::CallbackFailure),
     OpenUi,
     Hover,
-    Annotate(crate::core::app::annotation::AnnotationChoice),
-    Timed(crate::core::app::ports::timed::TimedCommand),
+    Annotate(quartz_core::core::app::annotation::AnnotationChoice),
+    Timed(quartz_core::core::app::ports::timed::TimedCommand),
     Exit,
     EndSession,
     Deadline(quartz_domain::capture::Timestamp),
@@ -46,16 +46,16 @@ pub(super) struct UpdateTrayStateError {
 
 #[derive(Default)]
 pub(super) struct TrayContent {
-    pub selfreg: Option<crate::core::app::SelfregPublication>,
-    pub summary: Option<std::sync::Arc<crate::tray_summary::TraySummary>>,
+    pub selfreg: Option<quartz_core::core::app::SelfregPublication>,
+    pub summary: Option<std::sync::Arc<quartz_core::TraySummary>>,
     pub foreground: Option<quartz_protocol::state::ForegroundState>,
     pub browser_count: usize,
-    pub idle: Option<crate::core::app::annotation::IdlePeriod>,
+    pub idle: Option<quartz_core::core::app::annotation::IdlePeriod>,
 }
 pub(super) struct Tray {
     // Fields drop in declaration order, removing the icon before its callback window.
     icon: TrayIcon,
-    summary: Option<crate::core::app::ports::summary::SummaryPort>,
+    summary: Option<quartz_core::core::app::ports::summary::SummaryPort>,
     state: TrayState,
     hotkeys: super::hotkeys::Hotkeys<super::hotkeys::WindowsPort>,
     window: Window,
@@ -94,7 +94,7 @@ impl Tray {
     }
     pub(super) fn attach_summary(
         &mut self,
-        summary: crate::core::app::ports::summary::SummaryPort,
+        summary: quartz_core::core::app::ports::summary::SummaryPort,
     ) {
         self.summary = Some(summary);
     }
@@ -104,7 +104,7 @@ impl Tray {
     pub(super) fn sync_hotkeys(
         &mut self,
         settings: &quartz_protocol::settings::SelfregSettings,
-        snapshot: Option<&crate::core::app::selfreg::Snapshot>,
+        snapshot: Option<&quartz_core::core::app::selfreg::Snapshot>,
     ) -> Vec<quartz_protocol::settings::HotkeyRegistration> {
         self.hotkeys.sync(settings, snapshot)
     }
@@ -115,8 +115,8 @@ impl Tray {
         &self,
         message: super::hotkeys::Message,
         uuid: quartz_domain::selfreg::signal::RequestId,
-        port: &crate::core::app::SelfregPort,
-    ) -> Result<(), crate::core::app::SelfregAdmissionError> {
+        port: &quartz_core::core::app::SelfregPort,
+    ) -> Result<(), quartz_core::core::app::SelfregAdmissionError> {
         self.hotkeys.dispatch(message, uuid, port)
     }
     pub(super) fn raw_window(&self) -> windows::Win32::Foundation::HWND {
@@ -125,7 +125,7 @@ impl Tray {
     pub(super) fn attach_capture(&self, ingress: super::sources::SystemIngress) {
         self.window.attach_capture(ingress);
     }
-    pub(super) fn attach_commands(&self, commands: crate::core::app::MainReceiver) {
+    pub(super) fn attach_commands(&self, commands: quartz_core::core::app::MainReceiver) {
         self.window.attach_commands(commands);
     }
     pub(super) fn take_terminal(&self) -> Option<CoreEvent> {

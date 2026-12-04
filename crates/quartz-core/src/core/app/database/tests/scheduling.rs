@@ -12,7 +12,7 @@ use std::{sync::Arc, time::Duration};
 
 #[test]
 fn slow_failure_uses_completion_clock_and_leaves_other_channels_serviceable() {
-    use crate::store::capture::test_support::{Inspection, at};
+    use quartz_data::store::capture::test_support::{Inspection, at};
     use quartz_domain::capture::{
         CaptureCore, CaptureEvent, CaptureInput, RunId, SessionStatus, StopChange, StopReason,
     };
@@ -120,7 +120,7 @@ fn slow_failure_uses_completion_clock_and_leaves_other_channels_serviceable() {
     fixture.database.queries = queries.receiver;
     let reply = queries
         .port
-        .submit_rule_read(crate::rules::read::ReadRequest::Tree(
+        .submit_rule_read(quartz_data::rules::read::ReadRequest::Tree(
             quartz_protocol::rules::RuleSetsTreeRequest {
                 kind: quartz_protocol::rules::RuleKind::Privacy,
             },

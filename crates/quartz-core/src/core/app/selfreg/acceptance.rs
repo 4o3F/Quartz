@@ -1,9 +1,7 @@
 use super::*;
-use crate::store::selfreg::test_support::SelfregTestSupport;
-use crate::{
-    ipc::selfreg::ReadRequest,
-    store::{Store, query::test_support::QueryFixture, selfreg::Enablement},
-};
+use crate::ipc::selfreg::ReadRequest;
+use quartz_data::store::selfreg::test_support::SelfregTestSupport;
+use quartz_data::store::{Store, selfreg::Enablement, test_support::query::QueryFixture};
 
 use quartz_domain::capture::{CaptureCore, CaptureEvent, CaptureInput, MonoInstant, Timestamp};
 use quartz_domain::selfreg::common;
@@ -313,7 +311,7 @@ impl Harness {
             .expect("prepare preview");
         let mut reader = self.data.store.take_query_reader();
         let mut job =
-            crate::query::selfreg_preview::Job::start(&mut reader, input).expect("preview");
+            quartz_data::query::selfreg_preview::Job::start(&mut reader, input).expect("preview");
         let ready = job.ready();
         let response = loop {
             if let Some(response) = job.advance().expect("batch") {
@@ -1469,7 +1467,7 @@ fn selfreg_evidence_resolves_numeric_uuid_and_list_targets_and_rejects_stale_ite
     let mut h = Harness::new(Enablement::Enabled);
     h.at = format!(
         "{}T12:00:00Z",
-        crate::store::query::test_support::FIXTURE_DATE
+        quartz_data::store::test_support::query::FIXTURE_DATE
     )
     .parse::<jiff::Timestamp>()
     .expect("fixture noon")

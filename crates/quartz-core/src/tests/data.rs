@@ -1,9 +1,9 @@
-use crate::store::selfreg::test_support::SelfregTestSupport;
+use quartz_data::store::selfreg::test_support::SelfregTestSupport;
 
-use quartz_data::store::data::test_support::{
+use quartz_data::store::CaptureLevel;
+use quartz_data::store::test_support::data::{
     insert_closed_interval, open_test_store, seed_parents,
 };
-use quartz_data::store::enums::CaptureLevel;
 use quartz_domain::selfreg::common;
 use quartz_domain::{
     capture::{UtcInstant, limits::UTC_DAY_MS},
@@ -11,11 +11,8 @@ use quartz_domain::{
 };
 #[test]
 fn delete_subject_marks_selfreg_evidence_redacted_and_appends_history_marker() {
-    use crate::{
-        core::app::selfreg::{Command, Request, Selfreg},
-        rules::registry::RegistryShell,
-        store::selfreg as storage,
-    };
+    use crate::core::app::selfreg::{Command, Request, Selfreg};
+    use quartz_data::{rules::registry::RegistryShell, store::selfreg as storage};
     use quartz_domain::selfreg::{
         ctdp,
         signal::{

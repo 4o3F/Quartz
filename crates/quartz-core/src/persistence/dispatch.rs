@@ -2,8 +2,8 @@
 
 use super::{categories::CategoryRequest, data::DataRequest, diagnostics::WriteFailure};
 use crate::persistence::diagnostics::WriteFailureExt;
-use crate::store::{Store, annotations::ExecuteAnnotationWritesError};
 use crossbeam_channel::{Receiver, Sender, bounded};
+use quartz_data::store::{ExecuteAnnotationWritesError, Store};
 use quartz_domain::capture::UtcInstant;
 use quartz_protocol::{ErrorKind, ProtocolError};
 use tokio::sync::oneshot;
@@ -19,7 +19,7 @@ pub enum WriteResponse {
     DataBackup(quartz_protocol::data::BackupEntry),
     DataCompact(quartz_protocol::data::DataCompactResponse),
     DataDeleteRange(quartz_protocol::data::DataDeleteRangeResponse),
-    BrowserStreamRegistered(crate::store::browser::BrowserStreamRowId),
+    BrowserStreamRegistered(quartz_data::store::BrowserStreamRowId),
     Accepted(quartz_protocol::status::AcceptedBody),
 }
 impl WriteRequest {
@@ -27,7 +27,7 @@ impl WriteRequest {
         op: quartz_protocol::Op,
         body: serde_json::Value,
     ) -> Result<Self, serde_json::Error> {
-        use crate::rules::write::RuleMutation;
+        use quartz_data::rules::write::RuleMutation;
         let request = match op {
             quartz_protocol::Op::RulesTextImport => serde_json::from_value(body)
                 .map(RuleMutation::Import)
@@ -86,7 +86,7 @@ impl WriteRequest {
         store: &mut Store,
         now: UtcInstant,
         settings: Option<&PreparedSettings>,
-        registry: &mut crate::rules::registry::RegistryShell,
+        registry: &mut quartz_data::rules::registry::RegistryShell,
     ) -> Result<WriteResponse, ProtocolError> {
         let result = match self {
             Self::Rules(request) => {
@@ -106,7 +106,7 @@ impl WriteRequest {
                     .upsert_browser_stream(hello.browser, &hello.profile_instance_id, now)
                     .map(WriteResponse::BrowserStreamRegistered)
                     .map_err(|error| {
-                        let crate::store::browser::UpsertBrowserStreamError::Database { source } =
+                        let quartz_data::store::UpsertBrowserStreamError::Database { source } =
                             error;
                         WriteFailure::database(&source).into_protocol_error()
                     });
@@ -117,7 +117,7 @@ impl WriteRequest {
                 let updated = store
                     .update_settings(update)
                     .map_err(|error| WriteFailure::setting(&error).into_protocol_error())?;
-                if updated.retention_changed == crate::store::settings::RetentionChange::Changed
+                if updated.retention_changed == quartz_data::store::RetentionChange::Changed
                     && updated.title_retention != quartz_protocol::settings::TitleRetention::Forever
                 {
                     // The setting is committed; a failed purge is retried at the next
@@ -193,7 +193,7 @@ pub const WRITE_CHANNEL_CAPACITY: usize = 8;
 /// User writes executed serially by the database loop after capture commits.
 #[derive(Debug)]
 pub enum WriteRequest {
-    Rules(crate::rules::write::RuleMutation),
+    Rules(quartz_data::rules::write::RuleMutation),
     SettingsSet(quartz_protocol::settings::SettingsSetRequest),
     Annotations(AnnotationWrite),
     Categories(CategoryRequest),
@@ -226,7 +226,7 @@ pub enum AnnotationWrite {
     Delete(quartz_protocol::annotations::AnnotationsDeleteRequest),
 }
 #[cfg(any(test, feature = "test-support"))]
-pub use crate::store::versions::TestCommit;
+pub use quartz_data::store::TestCommit;
 #[derive(Clone)]
 pub struct CompletionWake(std::sync::Arc<dyn Fn(bool) + Send + Sync>);
 impl std::fmt::Debug for CompletionWake {
@@ -481,10 +481,10 @@ mod tests {
     #[test]
     fn settings_set_registry_precedes_database_and_is_retained_on_database_failure() {
         let directory = tempfile::tempdir().expect("database directory");
-        let data = crate::data_directory::DataDirectory::new(directory.path());
+        let data = quartz_data::DataDirectory::new(directory.path());
         let mut store = Store::open(&data).expect("store");
         store.seed_categories().expect("categories");
-        let mut registry_shell = crate::rules::registry::RegistryShell::open(
+        let mut registry_shell = quartz_data::rules::registry::RegistryShell::open(
             &mut store,
             UtcInstant::try_from(0).expect("UTC"),
         )
@@ -525,10 +525,8 @@ mod tests {
     }
     #[test]
     fn dispatch_reads_use_query_channel_when_write_queue_is_full() {
-        use crate::{
-            persistence::query_dispatch::{QueryChannel, QueryCommand},
-            query::read::ReadResponse,
-        };
+        use crate::persistence::query_dispatch::{QueryChannel, QueryCommand};
+        use quartz_data::query::read::ReadResponse;
         let writes = WriteChannel::new();
         let mut pending = Vec::new();
         for _ in 0..WRITE_CHANNEL_CAPACITY {
@@ -542,10 +540,10 @@ mod tests {
             );
         }
         let directory = tempfile::tempdir().expect("database directory");
-        let mut store = Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
-            .expect("store");
+        let mut store =
+            Store::open(&quartz_data::DataDirectory::new(directory.path())).expect("store");
         store.seed_categories().expect("categories");
-        let registry = crate::rules::registry::RegistryShell::open(
+        let registry = quartz_data::rules::registry::RegistryShell::open(
             &mut store,
             UtcInstant::try_from(0).expect("UTC"),
         )
@@ -600,10 +598,10 @@ mod tests {
     #[test]
     fn rule_requests_execute_through_registry_without_actor_special_cases() {
         let directory = tempfile::tempdir().expect("isolated rules");
-        let mut store = Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
-            .expect("store");
+        let mut store =
+            Store::open(&quartz_data::DataDirectory::new(directory.path())).expect("store");
         store.seed_categories().expect("categories");
-        let mut registry = crate::rules::registry::RegistryShell::open(
+        let mut registry = quartz_data::rules::registry::RegistryShell::open(
             &mut store,
             UtcInstant::try_from(0).expect("UTC"),
         )

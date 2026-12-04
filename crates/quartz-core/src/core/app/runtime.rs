@@ -11,14 +11,14 @@ use super::{
         timed::TimedPolicyPort,
     },
 };
+use crate::core::{
+    foreground::CreateForeground,
+    sources::{ClockReader, ReadClockError},
+};
 #[cfg(any(windows, test, feature = "test-support"))]
 use crate::logging::DataDirectoryLogExt;
-use crate::{
-    core::{
-        foreground::CreateForeground,
-        sources::{ClockReader, ReadClockError},
-    },
-    data_directory::DataDirectory,
+use quartz_data::{
+    DataDirectory,
     store::{
         self, Store,
         capture::{RunMetadata, WindowsSessionId},
@@ -75,7 +75,9 @@ pub enum StartCoreError {
     #[snafu(display("could not read logical-day startup clock"))]
     ReadClock { source: ReadClockError },
     #[snafu(display("could not resolve logical day"))]
-    ResolveLogicalDay { source: crate::query::RunQueryError },
+    ResolveLogicalDay {
+        source: quartz_data::query::RunQueryError,
+    },
     #[snafu(display("could not open core database"))]
     OpenStore {
         source: Box<store::OpenStoreError>,
@@ -84,9 +86,7 @@ pub enum StartCoreError {
     #[snafu(display("could not load installation identity"))]
     LoadDeviceId { source: store::LoadDeviceIdError },
     #[snafu(display("could not load UI settings"))]
-    LoadSettings {
-        source: store::settings::AccessSettingError,
-    },
+    LoadSettings { source: store::AccessSettingError },
     #[snafu(display("could not start capture workers"))]
     StartWorkers { source: StartWorkersError },
     #[snafu(display("could not start core pipe server"))]

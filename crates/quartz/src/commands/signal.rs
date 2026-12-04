@@ -1,9 +1,9 @@
-use crate::selfreg_external::{
+use clap::{Args, ValueEnum};
+use hmac::Mac;
+use quartz_core::selfreg_external::{
     auth::mac,
     crypto::{SecretKey, SecretProvider, wipe},
 };
-use clap::{Args, ValueEnum};
-use hmac::Mac;
 use quartz_protocol as wire;
 use serde_json::json;
 use snafu::Snafu;
@@ -88,7 +88,7 @@ pub(crate) enum Error {
     Core { source: quartz_pipe::CallCoreError },
     #[snafu(display("could not generate signal request identity"))]
     Random {
-        source: crate::selfreg_external::crypto::CryptoError,
+        source: quartz_core::selfreg_external::crypto::CryptoError,
     },
     #[snafu(display("could not read current time"))]
     Clock,

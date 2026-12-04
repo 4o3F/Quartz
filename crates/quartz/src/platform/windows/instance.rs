@@ -22,7 +22,8 @@ use windows::{
 };
 
 use super::{WideString, handle::OwnedHandle};
-use crate::{data_directory::DataDirectory, instance_name::UserSid};
+use quartz_core::UserSid;
+use quartz_data::DataDirectory;
 
 /// Failures while identifying the current user and acquiring the core instance guards.
 #[derive(Debug, Snafu)]

@@ -17,10 +17,9 @@ use crate::{
         CheckpointCollection, Persistence, PersistenceOutcome, PersistenceResult, PersistenceState,
         QueueShutdown,
     },
-    rules::registry::RegistryShell,
-    store::Store,
 };
 use crossbeam_channel::Receiver;
+use quartz_data::{rules::registry::RegistryShell, store::Store};
 use quartz_domain::capture::{MonoInstant, Timestamp};
 use std::{
     sync::Arc,
@@ -406,7 +405,7 @@ mod tests {
     use super::*;
     use crate::core::app::database::tests::Fixture;
     use crate::persistence::query_dispatch::QueryChannel;
-    use crate::query::{QueryRequest, QueryResponse};
+    use quartz_data::query::{QueryRequest, QueryResponse};
     use quartz_protocol::{
         query::{QueryRangeRequest, QueryRangeResponse, RangeBucket, RangeDimension},
         state::{HourCycle, LocaleSettings, Weekday},

@@ -6,7 +6,6 @@ mod simulation;
 
 use clap::{Parser, Subcommand};
 use quartz_core::logging;
-use quartz_data::{data_directory, query, rules, store};
 use snafu::{ResultExt, Snafu};
 use std::{path::PathBuf, process::ExitCode};
 

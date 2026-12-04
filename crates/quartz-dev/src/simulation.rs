@@ -1,6 +1,6 @@
 //! Validates offline simulation paths against the production data directory.
 
-use crate::data_directory::DataDirectory;
+use quartz_data::DataDirectory;
 use snafu::{ResultExt, Snafu};
 use std::{
     fs,
@@ -11,7 +11,7 @@ use std::{
 pub(crate) enum ValidateSimulationError {
     #[snafu(display("could not resolve production data directory: {source}"))]
     Directory {
-        source: crate::data_directory::ResolveDataDirectoryError,
+        source: quartz_data::ResolveDataDirectoryError,
     },
     #[snafu(display("could not resolve simulation path: {source}"))]
     Resolve { source: std::io::Error },

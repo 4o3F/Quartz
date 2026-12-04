@@ -1,6 +1,6 @@
 use super::*;
-use crate::selfreg_external::{self as external, AuthTime};
 use clap::Parser;
+use quartz_core::selfreg_external::{self as external, AuthTime};
 use quartz_domain::capture::MonoInstant;
 const SOURCE: &str = "10000000-0000-0000-0000-000000000001";
 const OBJECT: &str = "20000000-0000-0000-0000-000000000001";
@@ -193,7 +193,7 @@ fn every_payload_is_constructed_without_connecting_to_a_pipe() {
 fn cli_signatures_are_accepted_by_e1_and_tampered_bodies_are_rejected() {
     let directory = tempfile::tempdir().expect("directory");
     let mut store =
-        crate::store::Store::open(&crate::data_directory::DataDirectory::new(directory.path()))
+        quartz_data::store::Store::open(&quartz_data::DataDirectory::new(directory.path()))
             .expect("store");
     let mut registry =
         external::Registry::new(crate::platform::windows::dpapi::WindowsSecrets).expect("registry");

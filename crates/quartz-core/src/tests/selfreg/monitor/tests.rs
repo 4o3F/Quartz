@@ -30,7 +30,7 @@ fn running_fixture(
     observability: ctdp::Observability,
 ) -> (
     crate::persistence::test_support::CaptureFixture,
-    crate::rules::registry::RegistryShell,
+    quartz_data::rules::registry::RegistryShell,
     super::super::Selfreg,
 ) {
     use super::super::{Command, Request, Selfreg};
@@ -38,10 +38,11 @@ fn running_fixture(
     fixture.store.seed_categories().expect("categories");
     fixture
         .store
-        .set_selfreg_enabled(crate::store::selfreg::Enablement::Enabled)
+        .set_selfreg_enabled(quartz_data::store::selfreg::Enablement::Enabled)
         .expect("enable");
-    let mut registry = crate::rules::registry::RegistryShell::open(&mut fixture.store, at(0).utc)
-        .expect("registry");
+    let mut registry =
+        quartz_data::rules::registry::RegistryShell::open(&mut fixture.store, at(0).utc)
+            .expect("registry");
     let mut service = Selfreg::load(&mut fixture.store.selfreg()).expect("service");
     let definition = ctdp::ChainDefinition {
         version: 1,

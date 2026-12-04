@@ -2,8 +2,8 @@
 
 use super::server::StartPipeServerError;
 use super::*;
-use crate::ipc::{StatusPublisher, UiCommand};
 use crossbeam_channel::{Receiver, bounded};
+use quartz_core::ipc::{StatusPublisher, UiCommand};
 use quartz_pipe::CallCoreError;
 use quartz_protocol::{
     Envelope, ErrorKind, HelloRole, MAX_FRAME_LEN, Op, PROTOCOL_VERSION, ProtocolError, RequestId,
@@ -19,7 +19,7 @@ struct Fixture {
     name: PipeName,
     status: StatusPublisher,
     commands: Receiver<UiCommand>,
-    database: crate::persistence::query_dispatch::test_support::TestDatabase,
+    database: quartz_core::persistence::query_dispatch::test_support::TestDatabase,
 }
 impl Fixture {
     fn new() -> Self {
@@ -30,35 +30,37 @@ impl Fixture {
     }
     fn with_query_port(
         timeouts: server::ConnectionTimeouts,
-        query_port: Option<crate::persistence::query_dispatch::QueryPort>,
+        query_port: Option<quartz_core::persistence::query_dispatch::QueryPort>,
     ) -> Self {
-        let database = crate::persistence::query_dispatch::test_support::TestDatabase::start();
+        let database =
+            quartz_core::persistence::query_dispatch::test_support::TestDatabase::start();
         let suffix = windows::core::GUID::new().expect("unique pipe suffix");
         let name = PipeName::for_test(suffix);
         let status = StatusPublisher::new(quartz_protocol::InstanceId(format!("{suffix:?}")));
         let (commands, received) = bounded(8);
-        let port: crate::ipc::UiPort = Arc::new(move |command| {
+        let port: quartz_core::ipc::UiPort = Arc::new(move |command| {
             commands
                 .try_send(command)
-                .map_err(|_| crate::ipc::QueueUiError)
+                .map_err(|_| quartz_core::ipc::QueueUiError)
         });
         let server = PipeServer::start(server::PipeServerConfig {
-            shutdown_timeout: crate::core::app::SHUTDOWN_TIMEOUT,
+            shutdown_timeout: quartz_core::core::app::SHUTDOWN_TIMEOUT,
             owner: ProcessIdentity::current().expect("identity"),
             name: name.clone(),
             timeouts,
-            services: crate::ipc::Services {
+            services: quartz_core::ipc::Services {
                 selfreg: None,
-                icons: crate::app_icons::IconPort::unavailable(),
+                icons: quartz_core::IconPort::unavailable(),
                 summary: None,
-                timed: crate::ipc::TimedPolicyPort::unavailable(),
+                timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
                 queries: query_port.unwrap_or_else(|| database.port.clone()),
-                writes: crate::ipc::WriteChannel::new().port,
+                writes: quartz_core::ipc::WriteChannel::new().port,
                 versions: database.versions.clone(),
                 status: status.subscribe(),
                 browser_streams: status.browser_streams(),
-                browser: crate::ipc::browser::BrowserCapturePort::noop(),
-                browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
+                browser: quartz_core::ipc::browser::BrowserCapturePort::noop(),
+                browser_hosts:
+                    quartz_core::core::browser_hosts::test_support::in_memory_browser_hosts(),
                 ui: port,
             },
         })
@@ -74,7 +76,7 @@ impl Fixture {
     fn cli(&self) -> CoreClient {
         CoreClient::connect_named(&self.name, HelloRole::Cli).expect("cli handshake")
     }
-    fn ui_registration(&self) -> crate::ipc::registry::ConnectionId {
+    fn ui_registration(&self) -> quartz_core::ipc::registry::ConnectionId {
         let UiCommand::Registered {
             connection, pid, ..
         } = self
@@ -86,7 +88,7 @@ impl Fixture {
         };
         assert_eq!(
             pid,
-            crate::ipc::ProcessId::new(std::process::id()),
+            quartz_core::ProcessId::new(std::process::id()),
             "pipe transport reports verified peer PID"
         );
         connection
@@ -178,7 +180,7 @@ fn handshake_status_and_ui_open_delivery() {
     else {
         panic!("expected UI registration")
     };
-    assert_eq!(pid, crate::ipc::ProcessId::new(std::process::id()));
+    assert_eq!(pid, quartz_core::ProcessId::new(std::process::id()));
     assert_eq!(state, quartz_protocol::UiState::Starting);
     assert_eq!(
         ui.request(Op::UiFirstFrame, &json!({}))
@@ -315,24 +317,25 @@ fn silent_client_does_not_block_another_client_or_shutdown() {
 #[test]
 fn first_instance_refuses_an_occupied_name() {
     let fixture = Fixture::new();
-    let port: crate::ipc::UiPort = Arc::new(|_| Ok(()));
+    let port: quartz_core::ipc::UiPort = Arc::new(|_| Ok(()));
     let result = PipeServer::start(server::PipeServerConfig {
-        shutdown_timeout: crate::core::app::SHUTDOWN_TIMEOUT,
+        shutdown_timeout: quartz_core::core::app::SHUTDOWN_TIMEOUT,
         owner: ProcessIdentity::current().expect("identity"),
         name: fixture.name.clone(),
         timeouts: server::ConnectionTimeouts::default(),
-        services: crate::ipc::Services {
+        services: quartz_core::ipc::Services {
             selfreg: None,
-            icons: crate::app_icons::IconPort::unavailable(),
+            icons: quartz_core::IconPort::unavailable(),
             summary: None,
-            timed: crate::ipc::TimedPolicyPort::unavailable(),
+            timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
             queries: fixture.database.port.clone(),
-            writes: crate::ipc::WriteChannel::new().port,
+            writes: quartz_core::ipc::WriteChannel::new().port,
             versions: fixture.database.versions.clone(),
             status: fixture.status.subscribe(),
             browser_streams: fixture.status.browser_streams(),
-            browser: crate::ipc::browser::BrowserCapturePort::noop(),
-            browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
+            browser: quartz_core::ipc::browser::BrowserCapturePort::noop(),
+            browser_hosts: quartz_core::core::browser_hosts::test_support::in_memory_browser_hosts(
+            ),
             ui: port,
         },
     });
@@ -451,9 +454,9 @@ fn state_event(client: &mut CoreClient) -> quartz_protocol::state::StateSnapshot
 }
 fn publish_change(publisher: &StatusPublisher, change: u64) {
     let persistence = if change.is_multiple_of(2) {
-        crate::persistence::PersistenceState::Ready
+        quartz_core::persistence::PersistenceState::Ready
     } else {
-        crate::persistence::PersistenceState::Failed { commands: 1 }
+        quartz_core::persistence::PersistenceState::Failed { commands: 1 }
     };
     publisher.publish(None, persistence);
 }
@@ -481,7 +484,10 @@ fn publish_large_foreground(publisher: &StatusPublisher, change: u64) {
         },
     });
     publisher.publish_foreground(Some(view));
-    publisher.publish(Some(&tracking), crate::persistence::PersistenceState::Ready);
+    publisher.publish(
+        Some(&tracking),
+        quartz_core::persistence::PersistenceState::Ready,
+    );
 }
 
 #[test]
@@ -545,36 +551,36 @@ impl ProcessPrivateBytes {
     }
 }
 struct StressClock(std::time::Instant);
-impl crate::core::sources::ClockReader for StressClock {
+impl quartz_core::core::sources::ClockReader for StressClock {
     fn read(
         &self,
-    ) -> Result<quartz_domain::capture::Timestamp, crate::core::sources::ReadClockError> {
-        Ok(crate::store::capture::test_support::at(
+    ) -> Result<quartz_domain::capture::Timestamp, quartz_core::core::sources::ReadClockError> {
+        Ok(quartz_data::store::capture::test_support::at(
             u64::try_from(self.0.elapsed().as_millis()).expect("stress clock"),
         ))
     }
 }
 struct StressResolver;
-impl crate::core::foreground::ForegroundResolve for StressResolver {
+impl quartz_core::core::foreground::ForegroundResolve for StressResolver {
     fn resolve(
         &mut self,
-        _snapshot: crate::core::foreground::Snapshot,
-    ) -> crate::core::foreground::Resolution {
-        crate::core::foreground::Resolution::Review
+        _snapshot: quartz_core::core::foreground::Snapshot,
+    ) -> quartz_core::core::foreground::Resolution {
+        quartz_core::core::foreground::Resolution::Review
     }
 }
 struct SlowClientRun;
 impl SlowClientRun {
     fn run(duration: std::time::Duration) {
-        use crate::core::{
+        use quartz_core::core::{
             app::{MainCommand, ObservedEvent, Workers},
             sources::ClockReader,
         };
-        use crate::store::capture::test_support::{Inspection, metadata};
+        use quartz_data::store::capture::test_support::{Inspection, metadata};
         use quartz_domain::capture::*;
         let temporary = tempfile::tempdir().expect("slow-client isolated database");
         let store =
-            crate::store::Store::open(&crate::data_directory::DataDirectory::new(temporary.path()))
+            quartz_data::store::Store::open(&quartz_data::DataDirectory::new(temporary.path()))
                 .expect("slow-client store");
         let clock = Arc::new(StressClock(std::time::Instant::now()));
         let workers = Workers::start(
@@ -583,7 +589,7 @@ impl SlowClientRun {
             clock.clone(),
             Arc::new(|| {}),
             Box::new(|| Ok(Box::new(StressResolver))),
-            crate::core::app::ports::DatabasePlatformPorts::for_test(),
+            quartz_core::core::app::ports::DatabasePlatformPorts::for_test(),
         )
         .expect("real capture and database workers");
         let observe = |event| {
@@ -609,7 +615,7 @@ impl SlowClientRun {
         while inspection.open_clock_count() == 0 {
             check_workers();
             assert!(
-                initializing.elapsed() < crate::core::app::SHUTDOWN_TIMEOUT,
+                initializing.elapsed() < quartz_core::core::app::SHUTDOWN_TIMEOUT,
                 "capture startup did not commit"
             );
             std::thread::sleep(STRESS_PUBLISH_INTERVAL);
@@ -627,7 +633,7 @@ impl SlowClientRun {
         while inspection.pause_count() == 0 {
             check_workers();
             assert!(
-                initializing.elapsed() < crate::core::app::SHUTDOWN_TIMEOUT,
+                initializing.elapsed() < quartz_core::core::app::SHUTDOWN_TIMEOUT,
                 "initial capture pause did not commit"
             );
             std::thread::sleep(STRESS_PUBLISH_INTERVAL);
@@ -636,22 +642,23 @@ impl SlowClientRun {
         let name = PipeName::for_test(windows::core::GUID::new().expect("stress pipe"));
         let status = StatusPublisher::new(quartz_protocol::InstanceId("slow-client-test".into()));
         let server = PipeServer::start(server::PipeServerConfig {
-            shutdown_timeout: crate::core::app::SHUTDOWN_TIMEOUT,
+            shutdown_timeout: quartz_core::core::app::SHUTDOWN_TIMEOUT,
             owner: ProcessIdentity::current().expect("stress identity"),
             name: name.clone(),
             timeouts: server::ConnectionTimeouts::default(),
-            services: crate::ipc::Services {
+            services: quartz_core::ipc::Services {
                 selfreg: None,
-                icons: crate::app_icons::IconPort::unavailable(),
+                icons: quartz_core::IconPort::unavailable(),
                 summary: None,
-                timed: crate::ipc::TimedPolicyPort::unavailable(),
+                timed: quartz_core::ipc::TimedPolicyPort::unavailable(),
                 queries: workers.queries.clone(),
                 writes: workers.writes.clone(),
                 versions: workers.versions.clone(),
                 status: status.subscribe(),
                 browser_streams: status.browser_streams(),
-                browser: crate::ipc::browser::BrowserCapturePort::noop(),
-                browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
+                browser: quartz_core::ipc::browser::BrowserCapturePort::noop(),
+                browser_hosts:
+                    quartz_core::core::browser_hosts::test_support::in_memory_browser_hosts(),
                 ui: Arc::new(|_| Ok(())),
             },
         })
@@ -704,13 +711,13 @@ impl SlowClientRun {
                 assert_eq!(metrics.len(), 2, "stalled reader remains connected");
                 for metric in metrics {
                     queued_peak = queued_peak.max(metric.peak);
-                    assert!(metric.queued <= crate::ipc::outbox::SEND_BUFFER_LIMIT);
-                    assert!(metric.peak <= crate::ipc::outbox::SEND_BUFFER_LIMIT);
+                    assert!(metric.queued <= quartz_core::ipc::outbox::SEND_BUFFER_LIMIT);
+                    assert!(metric.peak <= quartz_core::ipc::outbox::SEND_BUFFER_LIMIT);
                 }
                 peak = peak.max(ProcessPrivateBytes::sample());
                 assert!(
                     peak.saturating_sub(baseline)
-                        <= crate::ipc::outbox::SEND_BUFFER_LIMIT + PRIVATE_BYTES_SLACK,
+                        <= quartz_core::ipc::outbox::SEND_BUFFER_LIMIT + PRIVATE_BYTES_SLACK,
                     "process growth exceeded send budget plus 32 MiB slack"
                 );
                 // Recheck after the probes: the database may have committed while they ran.
@@ -720,7 +727,7 @@ impl SlowClientRun {
                     break;
                 }
                 assert!(
-                    submitted.elapsed() < crate::core::app::SHUTDOWN_TIMEOUT,
+                    submitted.elapsed() < quartz_core::core::app::SHUTDOWN_TIMEOUT,
                     "capture write stopped committing after {committed} measured commits: {pauses} persisted pauses"
                 );
                 std::thread::sleep(STRESS_PUBLISH_INTERVAL);
@@ -744,7 +751,7 @@ impl SlowClientRun {
             "duration={:?} commits={committed} commit_p95={p95:?} queued_peak={queued_peak} private_baseline={baseline} private_peak={peak} private_growth={} private_limit={}",
             started.elapsed(),
             peak.saturating_sub(baseline),
-            crate::ipc::outbox::SEND_BUFFER_LIMIT + PRIVATE_BYTES_SLACK
+            quartz_core::ipc::outbox::SEND_BUFFER_LIMIT + PRIVATE_BYTES_SLACK
         );
         drop(slow);
         drop(cli);
@@ -851,7 +858,7 @@ fn flooding_unread_responses_closes_only_the_slow_connection() {
             .server
             .metrics()
             .iter()
-            .all(|metric| metric.peak <= crate::ipc::outbox::SEND_BUFFER_LIMIT)
+            .all(|metric| metric.peak <= quartz_core::ipc::outbox::SEND_BUFFER_LIMIT)
     );
 }
 
@@ -952,7 +959,7 @@ fn cli_queries_temporary_database_over_pipe() {
 }
 #[test]
 fn overloaded_database_returns_busy_over_pipe() {
-    let channel = crate::persistence::query_dispatch::QueryChannel::new();
+    let channel = quartz_core::persistence::query_dispatch::QueryChannel::new();
     channel.saturate(quartz_data::query::QueryRequest::Day(
         quartz_protocol::query::QueryDayRequest {
             local_date: "2025-01-02".parse().expect("date"),
@@ -994,11 +1001,11 @@ fn day_subscription_pushes_latest_committed_version_after_throttle() {
         "day push must stay pending during the throttle interval"
     );
     fixture.database.append();
-    std::thread::sleep(crate::ipc::outbox::DAY_PUSH_INTERVAL);
+    std::thread::sleep(quartz_core::ipc::outbox::DAY_PUSH_INTERVAL);
     let Envelope::Event(event) = ui.read_envelope().expect("committed day push") else {
         panic!("day event")
     };
-    assert!(received_at.elapsed() >= crate::ipc::outbox::DAY_PUSH_INTERVAL);
+    assert!(received_at.elapsed() >= quartz_core::ipc::outbox::DAY_PUSH_INTERVAL);
     assert_eq!(event.topic, quartz_protocol::topic::Topic::Day(first.date));
     let changed: quartz_protocol::query::DayChanged =
         serde_json::from_value(event.body).expect("day changed body");
@@ -1017,12 +1024,12 @@ fn day_subscription_pushes_latest_committed_version_after_throttle() {
 
 #[test]
 fn core_runtime_with_fake_ports_flushes_shutdown_over_test_pipe() {
-    use crate::core::{
+    use quartz_core::core::{
         app::{CoreRuntime, ObservedEvent, PlatformPorts, RuntimeExit},
         foreground::{ForegroundResolve, Resolution, Snapshot},
         sources::{ClockReader, ReadClockError},
     };
-    use crate::store::capture::{
+    use quartz_data::store::capture::{
         WindowsSessionId,
         test_support::{Inspection, at},
     };
@@ -1044,7 +1051,7 @@ fn core_runtime_with_fake_ports_flushes_shutdown_over_test_pipe() {
     let name = PipeName::for_test(windows::core::GUID::new().expect("unique pipe name"));
     let server_name = name.clone();
     let runtime = CoreRuntime::start(
-        &crate::data_directory::DataDirectory::new(temporary.path()),
+        &quartz_data::DataDirectory::new(temporary.path()),
         PlatformPorts {
             wake: Arc::new(|| {}),
             ui_wake: Arc::new(|_| Ok(())),
@@ -1064,13 +1071,14 @@ fn core_runtime_with_fake_ports_flushes_shutdown_over_test_pipe() {
             }),
             language: quartz_i18n::Language::English,
             locale: None,
-            database: crate::core::app::ports::DatabasePlatformPorts::for_test(),
+            database: quartz_core::core::app::ports::DatabasePlatformPorts::for_test(),
             icon_extractor: Box::new(|_, _| None),
-            autostart: crate::core::autostart::test_support::in_memory_autostart(
+            autostart: quartz_core::core::autostart::test_support::in_memory_autostart(
                 r"C:\Quartz\quartz.exe",
             )
             .0,
-            browser_hosts: crate::core::browser_hosts::test_support::in_memory_browser_hosts(),
+            browser_hosts: quartz_core::core::browser_hosts::test_support::in_memory_browser_hosts(
+            ),
         },
     )
     .expect("start runtime with isolated named pipe");
@@ -1096,7 +1104,7 @@ fn core_runtime_with_fake_ports_flushes_shutdown_over_test_pipe() {
         .shutdown(RuntimeExit::UserExit)
         .expect("joined core runtime");
     assert!(
-        stopping.elapsed() < crate::core::app::SHUTDOWN_TIMEOUT,
+        stopping.elapsed() < quartz_core::core::app::SHUTDOWN_TIMEOUT,
         "runtime shutdown completes within budget"
     );
     let Envelope::Event(event) = reader.join().expect("UI reader joined") else {

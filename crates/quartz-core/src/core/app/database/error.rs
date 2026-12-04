@@ -9,7 +9,7 @@ use quartz_domain::capture::AdvanceTimeError;
 pub enum RunDatabaseLoopError {
     #[snafu(display("could not refresh committed category references"))]
     RefreshReferences {
-        source: crate::store::rules::LoadRulesError,
+        source: quartz_data::store::rules::LoadRulesError,
     },
     #[snafu(display("could not read database worker clock"))]
     Clock { source: ReadClockError },
@@ -22,7 +22,9 @@ pub enum RunDatabaseLoopError {
     #[snafu(display("{source}"))]
     Stalled { source: FlushWritesError },
     #[snafu(display("query connection could not be returned to the database loop"))]
-    Query { source: crate::query::RunQueryError },
+    Query {
+        source: quartz_data::query::RunQueryError,
+    },
     #[snafu(display("could not shut down database worker"))]
     Shutdown { source: Box<ShutdownDatabaseError> },
     #[snafu(display("could not initialize selfreg state"))]
@@ -54,7 +56,7 @@ pub enum ShutdownDatabaseError {
     Publish { source: SendMainCommandError },
     #[snafu(display("database final transaction failed"))]
     Flush {
-        source: crate::store::capture::ExecuteCaptureBatchError,
+        source: quartz_data::store::capture::ExecuteCaptureBatchError,
     },
     #[snafu(display("database retained failed writes at shutdown"))]
     RetainedWrites,

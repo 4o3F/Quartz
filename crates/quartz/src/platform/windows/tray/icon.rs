@@ -15,7 +15,7 @@ use windows::Win32::{
 };
 
 use super::window::{AppMessage, Window};
-use crate::tray_tooltip::{FormatTrayTooltipError, TrayTooltipText};
+use quartz_core::{FormatTrayTooltipError, TrayTooltipText};
 
 // A single notification icon is identified by this ID together with its window handle.
 const ICON_ID: u32 = 1;
@@ -159,7 +159,7 @@ impl TrayMenuItem {
 
 #[derive(Clone, PartialEq, Eq)]
 struct Presentation {
-    badge: crate::tray_tooltip::SelfregBadge,
+    badge: quartz_core::SelfregBadge,
     icon: super::TrayIconState,
     tooltip: TrayTooltipText,
     appearance: super::variants::TrayAppearance,
@@ -198,10 +198,7 @@ pub(super) struct TrayIcon {
     registration: TrayRegistration,
     language: quartz_i18n::Language,
     icons: super::variants::IconCache,
-    last_icon: (
-        crate::tray_mark::TrayBase,
-        crate::tray_tooltip::SelfregBadge,
-    ),
+    last_icon: (quartz_core::TrayBase, quartz_core::SelfregBadge),
     presentation: PresentationCache,
     window: windows::Win32::Foundation::HWND,
 }
@@ -226,8 +223,8 @@ impl TrayIcon {
     ) -> Result<Self, AddTrayIconError> {
         let mut icons = super::variants::IconCache::for_window(window.raw());
         let initial_icon = (
-            crate::tray_mark::TrayBase::Recording,
-            crate::tray_tooltip::SelfregBadge::None,
+            quartz_core::TrayBase::Recording,
+            quartz_core::SelfregBadge::None,
         );
         let icon = icons
             .icon(initial_icon.0, initial_icon.1)
@@ -322,17 +319,17 @@ impl TrayIcon {
             (Some(summary), tooltip) => summary
                 .status_tooltip(tooltip, selfreg.as_deref(), self.language)
                 .unwrap_or_else(|| {
-                    if tooltip == crate::tray_tooltip::TrayTooltip::Ready {
+                    if tooltip == quartz_core::TrayTooltip::Ready {
                         summary.tooltip(self.content.foreground.as_ref(), now, self.language)
                     } else {
-                        crate::tray_summary::TrayText::truncate(&format!(
+                        quartz_core::TrayText::truncate(&format!(
                             "Quartz · {}\n{}",
                             tooltip.text(self.language),
                             summary.summary_text("tray.today_duration", self.language)
                         ))
                     }
                 }),
-            (None, tooltip) => crate::tray_summary::TrayText::truncate(&match selfreg {
+            (None, tooltip) => quartz_core::TrayText::truncate(&match selfreg {
                 Some(line) => format!("{}\n{line}", tooltip.text(self.language)),
                 None => tooltip.text(self.language),
             }),
@@ -345,7 +342,7 @@ impl TrayIcon {
             tooltip,
             appearance: self.icons.appearance(),
         };
-        let base = crate::tray_mark::TrayBase::from(state.icon);
+        let base = quartz_core::TrayBase::from(state.icon);
         let badge = state.badge;
         let mut applied = None;
         let icons = &mut self.icons;
@@ -384,11 +381,8 @@ impl TrayIcon {
         // SAFETY: Creates an empty, uniquely owned menu without pointer arguments.
         let menu =
             Menu(unsafe { WindowsAndMessaging::CreatePopupMenu() }.context(CreatePopupMenuSnafu)?);
-        let paused = matches!(
-            state.tooltip,
-            crate::tray_tooltip::TrayTooltip::Paused { .. }
-        )
-        .then_some(state.tooltip);
+        let paused = matches!(state.tooltip, quartz_core::TrayTooltip::Paused { .. })
+            .then_some(state.tooltip);
         menu.append_summary(&self.content, paused, self.language)?;
         let selfreg = super::selfreg_menu::Model::build(
             self.content.selfreg.as_ref(),
@@ -458,7 +452,7 @@ mod tests {
 
     #[test]
     fn tray_icon_state_maps_to_phase_base_and_combines_with_badges() {
-        use crate::tray_mark::TrayBase;
+        use quartz_core::TrayBase;
         for (state, expected) in [
             (super::super::TrayIconState::Normal, TrayBase::Recording),
             (super::super::TrayIconState::Grey, TrayBase::Paused),
@@ -504,7 +498,7 @@ mod tests {
             tooltip: TrayTooltipText::try_from("").expect("empty tooltip"),
             appearance: super::super::variants::TrayAppearance {
                 side: 16,
-                theme: crate::tray_mark::TaskbarTheme::Dark,
+                theme: quartz_core::TaskbarTheme::Dark,
             },
         };
         let mut calls = 0;
@@ -539,7 +533,7 @@ mod tests {
         let light = Presentation {
             appearance: super::super::variants::TrayAppearance {
                 side: 16,
-                theme: crate::tray_mark::TaskbarTheme::Light,
+                theme: quartz_core::TaskbarTheme::Light,
             },
             ..warning
         };

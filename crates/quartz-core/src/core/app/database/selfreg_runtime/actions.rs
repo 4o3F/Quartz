@@ -68,7 +68,7 @@ impl SelfregRuntime {
         &mut self,
         database: &mut DatabaseContext<'_>,
     ) -> Result<common::Context, app::selfreg::Error> {
-        use crate::query::{RunQueryError, calendar::DayCalendar};
+        use quartz_data::query::{RunQueryError, calendar::DayCalendar};
         use quartz_domain::selfreg::signal::UtcMillis;
         let at = database
             .now()
@@ -80,7 +80,7 @@ impl SelfregRuntime {
                 .store
                 .day_start_offset()
                 .map_err(|source| app::selfreg::Error::Storage {
-                    source: crate::store::selfreg::Error::Setting { source },
+                    source: quartz_data::store::selfreg::Error::Setting { source },
                 })?;
         let zone = RunQueryError::system_time_zone(jiff::tz::TimeZone::try_system)
             .map_err(|source| app::selfreg::Error::Context { source })?;
@@ -103,10 +103,10 @@ impl SelfregRuntime {
         activation: app::selfreg::toast::Activation,
         database: &mut DatabaseContext<'_>,
     ) -> Result<(app::SelfregResponse, Option<app::SelfregPublication>), app::selfreg::Error> {
-        use crate::store::selfreg::Enablement;
         use app::{
             AdmittedSelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg,
         };
+        use quartz_data::store::selfreg::Enablement;
         let Some(service) = &self.selfreg else {
             tracing::info!("ignored toast activation while selfreg is disabled");
             return Ok((SelfregResponse::Handled, None));
@@ -197,10 +197,10 @@ impl SelfregRuntime {
         action: app::AdmittedSelfregAction,
         database: &mut DatabaseContext<'_>,
     ) -> Result<(app::SelfregResponse, Option<app::SelfregPublication>), app::selfreg::Error> {
-        use crate::store::selfreg::Enablement;
         use app::{
             AdmittedSelfregAction, SelfregIntent, SelfregPublication, SelfregResponse, selfreg,
         };
+        use quartz_data::store::selfreg::Enablement;
         match action {
             AdmittedSelfregAction::Tray(request) => {
                 let snapshot = self
@@ -230,7 +230,7 @@ impl SelfregRuntime {
             AdmittedSelfregAction::Hotkey(request) => {
                 let settings = database.store.selfreg_settings().map_err(|source| {
                     selfreg::Error::Storage {
-                        source: crate::store::selfreg::Error::Setting { source },
+                        source: quartz_data::store::selfreg::Error::Setting { source },
                     }
                 })?;
                 let snapshot = self
@@ -291,7 +291,7 @@ impl SelfregRuntime {
             AdmittedSelfregAction::PolicyEvaluate(call) => {
                 let calls::policy::EvaluateCall { request, reply } = *call;
                 let result = self.selfreg_context(database).and_then(|context| {
-                    let zone = crate::query::RunQueryError::system_time_zone(
+                    let zone = quartz_data::query::RunQueryError::system_time_zone(
                         jiff::tz::TimeZone::try_system,
                     )
                     .map_err(|source| selfreg::Error::PolicyQuery { source })?;

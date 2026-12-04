@@ -1,6 +1,6 @@
 //! Main-thread system observation, session registration and one-shot scheduling.
 
-use crate::core::{
+use quartz_core::core::{
     app::{CaptureSender, CloseCaptureError, ObserveCaptureError, ObservedEvent, ShutdownPort},
     sources::{
         ClockReader, ClockSample, InputSample, PowerNotice, ReadClockError, SessionAttempt,
@@ -521,8 +521,8 @@ mod tests {
                 Ok(())
             }
         }
-        let at = crate::store::capture::test_support::at(10);
-        let fresh = crate::store::capture::test_support::at(20);
+        let at = quartz_data::store::capture::test_support::at(10);
+        let fresh = quartz_data::store::capture::test_support::at(20);
         let mut operations = FakeDeadlines {
             arms: Vec::new(),
             foreground: Vec::new(),

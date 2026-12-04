@@ -1,6 +1,6 @@
 //! Input-desktop comparison without switching the calling thread's desktop.
 
-use crate::core::foreground::Desktop;
+use quartz_core::core::foreground::Desktop;
 use windows::Win32::{
     Foundation::{ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, HANDLE},
     System::{

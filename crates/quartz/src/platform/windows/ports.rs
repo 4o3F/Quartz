@@ -4,10 +4,8 @@ use super::{
     CreateDeviceIdSnafu, CreateInstanceIdSnafu, ReadSessionIdSnafu, RunCoreError, foreground, ipc,
     locale, sources, tray,
 };
-use crate::{
-    core::app::{CallPlatformPortError, CorePipe, PipePorts, PlatformPorts},
-    store::capture::WindowsSessionId,
-};
+use quartz_core::core::app::{CallPlatformPortError, CorePipe, PipePorts, PlatformPorts};
+use quartz_data::store::capture::WindowsSessionId;
 use snafu::ResultExt;
 use std::{
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -111,7 +109,7 @@ pub(super) trait PlatformPortsWindowsExt: Sized {
     fn windows(
         system_language: quartz_i18n::Language,
         wake: &MainWake,
-        data_directory: &crate::data_directory::DataDirectory,
+        data_directory: &quartz_data::DataDirectory,
     ) -> Result<Self, RunCoreError>;
 }
 
@@ -120,7 +118,7 @@ impl PlatformPortsWindowsExt for PlatformPorts {
     fn windows(
         system_language: quartz_i18n::Language,
         wake: &MainWake,
-        data_directory: &crate::data_directory::DataDirectory,
+        data_directory: &quartz_data::DataDirectory,
     ) -> Result<Self, RunCoreError> {
         let proposed_device_id = quartz_protocol::Uuid::new_v4().context(CreateDeviceIdSnafu)?;
         let session_id = sources::SystemMessage::session_id().context(ReadSessionIdSnafu)?;
@@ -164,7 +162,7 @@ impl PlatformPortsWindowsExt for PlatformPorts {
 impl CorePipe for ipc::PipeServer {
     fn target_control_body(
         &self,
-        connection: crate::core::app::ports::ConnectionId,
+        connection: quartz_core::core::app::ports::ConnectionId,
         body: quartz_protocol::ControlBody,
     ) {
         self.target_control_body(connection, body);
@@ -172,7 +170,7 @@ impl CorePipe for ipc::PipeServer {
 
     fn target_control(
         &self,
-        connection: crate::core::app::ports::ConnectionId,
+        connection: quartz_core::core::app::ports::ConnectionId,
         op: quartz_protocol::ControlOp,
     ) {
         self.target_control(connection, op);

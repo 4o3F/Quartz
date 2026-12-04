@@ -37,8 +37,7 @@ impl BootstrapDiagnostic {
         }
     }
     fn open_log() -> io::Result<std::fs::File> {
-        let directory =
-            crate::data_directory::DataDirectory::resolve().map_err(io::Error::other)?;
+        let directory = quartz_data::DataDirectory::resolve().map_err(io::Error::other)?;
         Self::open_log_in(&directory.as_path().join("logs"))
     }
     fn open_log_in(logs: &std::path::Path) -> io::Result<std::fs::File> {

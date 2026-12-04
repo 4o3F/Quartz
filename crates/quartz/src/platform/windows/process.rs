@@ -11,10 +11,7 @@ use windows::{
 };
 
 use super::handle::OwnedHandle;
-use crate::{
-    process_id::ProcessId,
-    ui_state::{LaunchIntent, PowerSource},
-};
+use quartz_core::{LaunchIntent, PowerSource, ProcessId};
 
 /// Failures while resolving the executable and creating the UI child.
 #[derive(Debug, Snafu)]
@@ -128,7 +125,7 @@ impl UiProcess {
     }
 }
 
-impl crate::ui_state::UiProcess for UiProcess {
+impl quartz_core::UiProcess for UiProcess {
     fn pid(&self) -> ProcessId {
         self.pid
     }

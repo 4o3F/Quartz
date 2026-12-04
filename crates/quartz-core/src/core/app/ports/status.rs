@@ -2,7 +2,8 @@
 
 pub use super::logical_day::RefreshLogicalDay;
 use super::{LogicalDay, logical_day::RefreshLogicalDayError};
-use crate::{core::sources::ClockReader, query::calendar::DayStartOffset};
+use crate::core::sources::ClockReader;
+use quartz_data::query::calendar::DayStartOffset;
 use quartz_domain::capture::{CaptureState, SessionReadiness, StopReason as CaptureStop};
 use quartz_protocol::{
     CoreVersion, InstanceId,
@@ -213,7 +214,7 @@ impl StatusPublisher {
         };
         let next = match self.pending_offset.get() {
             Some(offset) => zone()
-                .map_err(crate::query::RunQueryError::from)
+                .map_err(quartz_data::query::RunQueryError::from)
                 .and_then(|zone| LogicalDay::in_zone(now, offset, zone))
                 .map(Some),
             None if self.logical_day.borrow().is_due(now) => {
