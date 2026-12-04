@@ -1,60 +1,31 @@
 //! The application shell: title bar, navigation, pages and the right-hand details panel (07 section 2).
 
-mod adjudicate_panel;
-mod annotation_editor;
 mod app_icons;
 mod calendar;
-mod categories;
 mod charts;
-mod details;
-mod details_more;
 mod live;
-mod live_details;
 mod nav;
 mod page_lifecycle;
-mod pending;
-mod policy_tree;
+mod pages;
 #[cfg(feature = "preview")]
 mod preview;
 mod progress;
-mod ranking;
-mod rule_editor;
-mod rule_import;
-mod rules;
-mod rules_host;
-mod rules_screen;
-mod rules_state;
-mod selfreg;
-mod selfreg_host;
-mod selfreg_screen;
-mod settings;
-mod settings_host;
-mod settings_screen;
 mod side_panel;
-mod stat_grid;
 mod synced_input;
-mod timeline;
-mod today;
-mod today_host;
-mod today_screen;
-mod today_state;
-mod unclassified;
-mod week;
-mod week_host;
-mod week_screen;
 
 #[cfg(any(test, feature = "preview"))]
 use crate::model::Details;
 
 #[cfg(feature = "preview")]
-use gpui_kit::{ScrollHandle, StatefulInteractiveElement as _, prelude::FluentBuilder as _};
+use gpui_kit::ScrollHandle;
+#[cfg(feature = "preview")]
+use gpui_kit::StatefulInteractiveElement as _;
+#[cfg(feature = "preview")]
+use gpui_kit::prelude::FluentBuilder as _;
 
 use std::rc::Rc;
 
-use selfreg_screen::SelfRegScreen;
-use settings_screen::SettingsScreen;
-use today_screen::TodayScreen;
-use week_screen::WeekScreen;
+use crate::app::shell::pages::{settings::SettingsScreen, week::WeekScreen};
 
 use gpui_kit::{
     AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -195,7 +166,7 @@ pub(crate) struct ShellInit {
 enum PanelContent {
     #[cfg(any(test, feature = "preview"))]
     Fixture(Details),
-    Live(live_details::LivePanel),
+    Live(crate::app::shell::pages::today::live_details::LivePanel),
 }
 #[derive(Debug)]
 struct OpenDetails {
@@ -229,22 +200,22 @@ pub(crate) struct AppShell {
     templates_gallery: bool,
     #[cfg(feature = "preview")]
     preview_scroll: Option<ScrollHandle>,
-    today_layers: today_host::TodayLayers,
+    today_layers: crate::app::shell::pages::today::host::TodayLayers,
     formatter: Formatter,
     tokens: Rc<Tokens>,
     page: Page,
     nav: NavLayout,
     text_scale: LiveTextScale,
     settings_screen: Entity<SettingsScreen>,
-    settings_layers: settings_host::SettingsLayers,
+    settings_layers: crate::app::shell::pages::settings::host::SettingsLayers,
     selfreg_enabled: Option<bool>,
     side_panel: Option<side_panel::SidePanel>,
     placement: PanelPlacement,
     root_focus: FocusHandle,
-    rules_layers: rules_host::RulesLayers,
-    categories: Entity<categories::CategoryStore>,
+    rules_layers: crate::app::shell::pages::rules::host::RulesLayers,
+    categories: Entity<crate::app::shell::pages::categories::CategoryStore>,
     week_screen: Entity<WeekScreen>,
-    selfreg_layers: selfreg_host::SelfRegLayers,
+    selfreg_layers: crate::app::shell::pages::selfreg::host::SelfRegLayers,
 }
 
 impl AppShell {
@@ -256,17 +227,20 @@ impl AppShell {
             this.refresh_text_scale(cx);
         })
         .detach();
-        let today_state = today_state::TodayState::new(init.day, init.details, init.range);
+        let today_state = crate::app::shell::pages::today::state::TodayState::new(
+            init.day,
+            init.details,
+            init.range,
+        );
         let side_panel = today_state
-            .details
-            .as_ref()
-            .map(|_| side_panel::SidePanel::Details);
+            .has_details()
+            .then_some(side_panel::SidePanel::Details);
         let (settings_screen, settings_layers) = Self::new_settings(
-            settings_screen::SettingsContext {
+            crate::app::shell::pages::settings::SettingsContext {
                 formatter: init.formatter,
                 tokens: init.tokens.clone(),
                 text_scale: init.text_scale.current(),
-                today: today_state.day.date(),
+                today: today_state.date(),
                 first_weekday: None,
                 hour_cycle: None,
                 mode: cx.theme().mode,
@@ -274,24 +248,25 @@ impl AppShell {
             cx,
         );
         let week_screen = Self::new_week(
-            week_screen::WeekContext {
+            crate::app::shell::pages::week::WeekContext {
                 formatter: init.formatter,
                 tokens: init.tokens.clone(),
                 text_scale: init.text_scale.current(),
-                today: today_state.day.date(),
+                today: today_state.date(),
                 first_weekday: None,
                 mode: cx.theme().mode,
             },
             cx,
         );
         let app_icons = cx.new(app_icons::AppIcons::new);
-        let categories = cx.new(|cx| categories::CategoryStore::new(init.formatter, cx));
+        let categories = cx
+            .new(|cx| crate::app::shell::pages::categories::CategoryStore::new(init.formatter, cx));
         let rules_layers = Self::new_rules(
-            rules_screen::RulesContext {
+            crate::app::shell::pages::rules::RulesContext {
                 formatter: init.formatter,
                 tokens: init.tokens.clone(),
                 text_scale: init.text_scale.current(),
-                today: today_state.day.date(),
+                today: today_state.date(),
                 mode: cx.theme().mode,
             },
             app_icons.clone(),
@@ -299,7 +274,7 @@ impl AppShell {
             cx,
         );
         let selfreg_layers = Self::new_selfreg(
-            selfreg_screen::SelfRegContext {
+            crate::app::shell::pages::selfreg::SelfRegContext {
                 formatter: init.formatter,
                 tokens: init.tokens.clone(),
                 text_scale: init.text_scale.current(),
@@ -309,7 +284,7 @@ impl AppShell {
         );
         let today_layers = Self::new_today(
             today_state,
-            today_screen::TodayContext {
+            crate::app::shell::pages::today::TodayContext {
                 formatter: init.formatter,
                 tokens: init.tokens.clone(),
                 text_scale: init.text_scale.current(),

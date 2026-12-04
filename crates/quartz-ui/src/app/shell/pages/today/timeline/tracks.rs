@@ -1,0 +1,498 @@
+use super::*;
+
+impl TodayScreen {
+    pub(in crate::app::shell::pages::today) fn block_hover(
+        &self,
+        target: HoverTarget,
+    ) -> BlockHover {
+        if self.state.hover.is_some_and(|hover| hover.target == target) {
+            BlockHover::Hovered
+        } else {
+            BlockHover::Idle
+        }
+    }
+
+    pub(in crate::app::shell::pages::today) fn with_hover<E>(
+        &self,
+        element: E,
+        target: HoverTarget,
+        layer: &LayerCx<'_>,
+    ) -> E
+    where
+        E: gpui_kit::StatefulInteractiveElement,
+    {
+        element
+            .on_mouse_move(layer.listen(move |this, event: &MouseMoveEvent, _, cx| {
+                this.move_pointer_gesture(event, cx);
+                if event.pressed_button.is_none() {
+                    this.set_hover(target, event.position, cx);
+                }
+                cx.stop_propagation();
+            }))
+            .on_hover(layer.listen(move |this, hovered: &bool, _, cx| {
+                if !*hovered {
+                    this.clear_hover(target, cx);
+                }
+            }))
+    }
+
+    pub(in crate::app::shell::pages::today) fn main_track(
+        &self,
+        ui: &Widgets<'_>,
+        measure: &TextMeasure<'_>,
+        geometry: &PlotGeometry,
+        layer: &LayerCx<'_>,
+    ) -> Div {
+        let view = self.state.view();
+        let mut intervals = Vec::new();
+        for (index, block) in self.state.day.main_track().iter().enumerate() {
+            let span = block.span();
+            let Some(placement) = view.place(span) else {
+                continue;
+            };
+            let pixels = geometry.grid.place(placement);
+            let target = HoverTarget::MainBlock(span.start());
+            let body = block_body(ui, self.block_hover(target), pixels);
+            let is_active_block = matches!(block, MainBlock::Active { .. });
+            let body = match block {
+                MainBlock::Active { category, .. } => {
+                    ui.category_mark(body, self.state.day.category(*category).color)
+                }
+                MainBlock::State(state) => self.state_block(ui, measure, body, state, pixels),
+            };
+            let tile = tile(("main-block", index), pixels)
+                .child(body)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    layer.listen(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                        this.start_pointer_gesture(event, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .when(
+                    matches!(
+                        self.state.day.source(),
+                        crate::app::shell::DaySource::Live(_)
+                    ) && is_active_block,
+                    |tile| {
+                        tile.on_mouse_down(
+                            MouseButton::Right,
+                            layer.listen(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                                this.open_span_classify_menu(span, event.position, cx);
+                                cx.stop_propagation();
+                            }),
+                        )
+                    },
+                )
+                .on_click(layer.listen(move |this, event: &ClickEvent, window, cx| {
+                    this.select_tile(event, DetailsSubject::MainBlock(span), window, cx)
+                }));
+            intervals.push(Interval {
+                placement: pixels,
+                duration: span.duration(),
+                item: self.with_hover(tile, target, layer),
+            });
+        }
+        div()
+            .relative()
+            .h(Self::track_height(ui))
+            .children(RowTiles::arrange(intervals).into_paint_order())
+    }
+
+    /// A state block styled per 11 section 3.4.
+    pub(in crate::app::shell::pages::today) fn state_block(
+        &self,
+        ui: &Widgets<'_>,
+        measure: &TextMeasure<'_>,
+        body: Div,
+        state: &StateBlock,
+        block: PixelPlacement,
+    ) -> Div {
+        let palette = ui.palette;
+        let metrics = ui.metrics;
+        let body = match state.kind {
+            StateKind::Idle { preceding, .. } => {
+                let color = preceding.map_or(palette.status_neutral, |id| {
+                    palette.category(self.state.day.category(id).color)
+                });
+                body.bg(ui.state_color(color, metrics.opacity.idle))
+                    .child(idle_hatch(ui))
+            }
+            StateKind::Locked | StateKind::Sleep | StateKind::CoreStopped => {
+                let label = if state.kind == StateKind::Locked {
+                    self.formatter.text(Msg::TimelineLocked)
+                } else {
+                    self.formatter.state_name(state.kind)
+                };
+                ui.block_text(
+                    body.bg(palette.fill_subtle_hover),
+                    Self::track_height(ui),
+                    measure.fit_block_label(block, BLOCK_TEXT_PADDING, &label, &label),
+                    palette.text_secondary,
+                )
+                .italic()
+            }
+            kind @ (StateKind::NoForeground | StateKind::Excluded | StateKind::CollectionGap) => {
+                let name = self.formatter.state_name(kind);
+                let full = self.formatter.text_with(
+                    Msg::TimelineStateLabel,
+                    &[
+                        Arg::State.with(&name),
+                        Arg::Duration.with(&self.formatter.duration(state.span.duration())),
+                    ],
+                );
+                ui.block_text(
+                    body.bg(
+                        if palette.contrast == crate::app::tokens::ContrastMode::High {
+                            palette.status_neutral
+                        } else {
+                            ui.state_color(palette.status_neutral, metrics.opacity.neutral_state)
+                        },
+                    ),
+                    Self::track_height(ui),
+                    measure.fit_block_label(block, BLOCK_TEXT_PADDING, &name, &full),
+                    palette.text_primary,
+                )
+            }
+        };
+        let body = body.when(
+            palette.contrast == crate::app::tokens::ContrastMode::High,
+            |body| {
+                let foreground = palette.text_primary;
+                body.child(
+                    gpui_kit::canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            window.paint_quad(gpui_kit::outline(
+                                bounds,
+                                foreground,
+                                Default::default(),
+                            ))
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            },
+        );
+        body.when(state.clock == ClockAnomaly::Detected, |body| {
+            body.child(
+                div()
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .right(px(0.))
+                    .h(metrics.timeline.clock_mark_height)
+                    .bg(palette.status_caution),
+            )
+        })
+    }
+
+    pub(in crate::app::shell::pages::today) fn lane_row(
+        &self,
+        ui: &Widgets<'_>,
+        _measure: &TextMeasure<'_>,
+        view: View,
+        geometry: &PlotGeometry,
+        lane: &Lane,
+        layer: &LayerCx<'_>,
+    ) -> Div {
+        let mut intervals = Vec::new();
+        for segment in self.state.day.lane_segments(lane) {
+            let Some(placement) = view.place(segment.span) else {
+                continue;
+            };
+            let pixels = geometry.grid.place(placement);
+            let id = segment.id;
+            let target = HoverTarget::Segment(id);
+            let tile = tile(("segment", id.get()), pixels)
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    layer.listen(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                        this.start_pointer_gesture(event, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .when(
+                    matches!(
+                        self.state.day.source(),
+                        crate::app::shell::DaySource::Live(_)
+                    ),
+                    |tile| {
+                        tile.on_mouse_down(
+                            MouseButton::Right,
+                            layer.listen(move |this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                                this.open_segment_classify_menu(id, event.position, cx);
+                                cx.stop_propagation();
+                            }),
+                        )
+                    },
+                )
+                .on_click(layer.listen(move |this, event: &ClickEvent, window, cx| {
+                    this.select_tile(event, DetailsSubject::Segment(id), window, cx);
+                }))
+                .child(ui.category_mark(
+                    block_body(ui, self.block_hover(target), pixels),
+                    self.state.day.category(segment.category).color,
+                ));
+            intervals.push(Interval {
+                placement: pixels,
+                duration: segment.duration(),
+                item: self.with_hover(tile, target, layer),
+            });
+        }
+        for (index, block) in self.state.day.main_track().iter().enumerate() {
+            let MainBlock::State(state) = block else {
+                continue;
+            };
+            if !matches!(state.kind, StateKind::Idle { .. })
+                || !self
+                    .state
+                    .day
+                    .lane_segments(lane)
+                    .any(|segment| segment.span.end() == state.span.start())
+            {
+                continue;
+            }
+            let Some(placement) = view.place(state.span) else {
+                continue;
+            };
+            let pixels = geometry.grid.place(placement);
+            let target = HoverTarget::MainBlock(state.span.start());
+            let body = self.state_block(
+                ui,
+                _measure,
+                block_body(ui, self.block_hover(target), pixels),
+                state,
+                pixels,
+            );
+            intervals.push(Interval {
+                placement: pixels,
+                duration: state.span.duration(),
+                item: self.with_hover(
+                    tile(("lane-idle", index), pixels).child(body),
+                    target,
+                    layer,
+                ),
+            });
+        }
+        div()
+            .relative()
+            .mt(ui.metrics.timeline.lane_gap)
+            .h(Self::lane_height(ui))
+            .children(RowTiles::arrange(intervals).into_paint_order())
+    }
+
+    pub(in crate::app::shell) fn render_tooltip(
+        &self,
+        ui: &Widgets<'_>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let hover = self.state.hover?;
+        let body = match hover.target {
+            HoverTarget::Segment(id) => self.segment_tooltip(
+                ui,
+                self.state
+                    .day
+                    .segment(id)
+                    .expect("hover targets are segments of the day shown"),
+                cx,
+            ),
+            HoverTarget::MainBlock(start) => self.block_tooltip(
+                ui,
+                self.state
+                    .day
+                    .main_block_at(start)
+                    .expect("hover targets are main blocks of the day shown"),
+                cx,
+            ),
+        };
+        let span = match hover.target {
+            HoverTarget::Segment(id) => self.state.day.segment(id).map(|segment| segment.span),
+            HoverTarget::MainBlock(start) => {
+                self.state.day.main_block_at(start).map(MainBlock::span)
+            }
+        };
+        let anchor = span
+            .and_then(|span| {
+                self.state
+                    .plot_origin_x
+                    .zip(self.state.plot_width)
+                    .map(|(origin, width)| {
+                        point(
+                            px(origin + self.state.view().fraction(span.start()).max(0.) * width),
+                            self.state.plot_origin_y.unwrap_or(hover.position.y)
+                                + Self::axis_height(ui)
+                                + Self::track_height(ui)
+                                + ui.metrics.space.s,
+                        )
+                    })
+            })
+            .unwrap_or(hover.position);
+        Some(
+            anchored()
+                .position(anchor)
+                .snap_to_window_with_margin(ui.metrics.space.s)
+                .child(
+                    ui.flyout()
+                        .min_w(px(TOOLTIP_MIN_WIDTH))
+                        .max_w(px(TOOLTIP_MAX_WIDTH))
+                        .p(ui.metrics.space.m)
+                        .flex()
+                        .flex_col()
+                        .gap(ui.metrics.space.xs)
+                        .text_color(ui.palette.text_primary)
+                        .child(body),
+                )
+                .into_any_element(),
+        )
+    }
+
+    pub(in crate::app::shell::pages::today) fn segment_tooltip(
+        &self,
+        ui: &Widgets<'_>,
+        segment: &Segment,
+        cx: &Context<Self>,
+    ) -> Div {
+        let p = ui.palette;
+        let app = self.state.day.app(segment.app);
+        let category = self.state.day.category(segment.category);
+        div()
+            .flex()
+            .flex_col()
+            .gap(ui.metrics.space.xs)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(ui.metrics.space.s)
+                    .child(self.application_icon(
+                        ui,
+                        self.state.day.protocol_app(app.id),
+                        app.glyph.into(),
+                        Density::Compact,
+                        p.text_primary,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .ramp(ui, Ramp::BodyStrong)
+                            .child(app.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(p.text_secondary)
+                            .tabular_figures()
+                            .child(self.formatter.duration(segment.duration())),
+                    ),
+            )
+            .children(segment.domain.as_deref().map(|domain| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(ui.metrics.space.s)
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(p.text_secondary)
+                    .child(ui.icon(IconName::Globe, Density::Compact, p.text_secondary))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .whitespace_normal()
+                            .child(self.formatter.rank_label(&domain_label(domain))),
+                    )
+            }))
+            .children(segment.visible_title().map(|title| {
+                div()
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(p.text_secondary)
+                    .truncate()
+                    .child(title.to_owned())
+            }))
+            .child(
+                div()
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(p.text_tertiary)
+                    .tabular_figures()
+                    .child(format!(
+                        "{} – {}",
+                        self.clock_label(segment.span.start()),
+                        self.clock_label(segment.span.end())
+                    )),
+            )
+            .child(
+                div()
+                    .h(ui.metrics.layout.divider)
+                    .my(ui.metrics.space.xxs)
+                    .bg(p.stroke_divider),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(ui.metrics.space.xs)
+                    .ramp(ui, Ramp::Caption)
+                    .text_color(p.text_secondary)
+                    .child(ui.category_mark(ui.swatch(p.category(category.color)), category.color))
+                    .child(self.formatter.category_name(&category.name))
+                    .child(self.formatter.classification(
+                        &self.state.day,
+                        &segment.source,
+                        SourceText::WithCategory(&category.name),
+                    )),
+            )
+    }
+
+    pub(in crate::app::shell::pages::today) fn block_tooltip(
+        &self,
+        ui: &Widgets<'_>,
+        block: &MainBlock,
+        cx: &Context<Self>,
+    ) -> Div {
+        if matches!(block, MainBlock::Active { .. })
+            && let Some(segment) = self
+                .state
+                .day
+                .lanes()
+                .iter()
+                .flat_map(|lane| self.state.day.lane_segments(lane))
+                .find(|segment| segment.span.start() == block.span().start())
+        {
+            return self.segment_tooltip(ui, segment, cx);
+        }
+        let head = match block {
+            MainBlock::Active { category, .. } => self.category_chip(ui, *category),
+            MainBlock::State(state) => div()
+                .ramp(ui, Ramp::BodyStrong)
+                .child(self.formatter.state_name(state.kind)),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(ui.metrics.space.xs)
+            .child(head)
+            .child(self.span_row(ui, block.span()))
+    }
+
+    pub(in crate::app::shell::pages::today) fn span_row(
+        &self,
+        ui: &Widgets<'_>,
+        span: TimeSpan,
+    ) -> Div {
+        div()
+            .flex()
+            .flex_row()
+            .justify_between()
+            .ramp(ui, Ramp::Caption)
+            .text_color(ui.palette.text_primary)
+            .child(format!(
+                "{} – {}",
+                self.clock_label(span.start()),
+                self.clock_label(span.end())
+            ))
+            .child(self.formatter.duration(span.duration()))
+    }
+}

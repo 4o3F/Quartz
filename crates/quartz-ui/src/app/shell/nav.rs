@@ -6,10 +6,10 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 
-use super::{AppShell, Page};
 use crate::{
     app::{
         metrics::{Density, Ramp},
+        shell::{AppShell, Page},
         widgets::{RampExt as _, Widgets},
     },
     layout::{NavLayout, PanelState, ShellLayout},
@@ -38,7 +38,7 @@ impl AppShell {
             .pb(space.xs)
             .gap(space.xxs)
             .when(
-                shell.shows_nav_toggle(if self.today_page().read(cx).state.details.is_some() {
+                shell.shows_nav_toggle(if self.today_page().read(cx).has_details() {
                     PanelState::Open
                 } else {
                     PanelState::Closed
@@ -134,13 +134,7 @@ impl AppShell {
                 )
             })
             .when(page == Page::SelfReg, |item| {
-                let count = self
-                    .selfreg_page()
-                    .read(cx)
-                    .selfreg
-                    .snapshot
-                    .as_ref()
-                    .map_or(0, |snapshot| snapshot.pending_count);
+                let count = self.selfreg_page().read(cx).pending_count();
                 item.when(count > 0, |item| {
                     item.child(
                         div()

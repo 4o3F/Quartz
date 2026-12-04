@@ -64,6 +64,9 @@ export interface RustSource {
   content: string;
 }
 
+/** G3 counts physical source lines, including comments, tests and blank lines. */
+export const shellFileLineCap = 1200;
+
 const storageDependencies = [
   "diesel",
   "diesel_migrations",
@@ -329,6 +332,17 @@ export function sourceViolations(sources: readonly RustSource[]): string[] {
   for (const source of sources) {
     const crate = /^crates\/([^/]+)\/src\/.*\.rs$/.exec(source.path)?.[1];
     if (!crate) continue;
+    if (source.path.startsWith("crates/quartz-ui/src/app/shell/")) {
+      const lines = source.content.length === 0
+        ? 0
+        : source.content.split("\n").length -
+          Number(source.content.endsWith("\n"));
+      if (lines > shellFileLineCap) {
+        violations.push(
+          `${source.path}: ${lines} lines exceed shell file cap ${shellFileLineCap} (G3; split by sub-view)`,
+        );
+      }
+    }
     const code = rustCode(source.content);
     violations.push(...moduleRemappingViolations(source.path, code));
     const forbidden: { pattern: RegExp; reason: string }[] = [];
@@ -443,7 +457,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    "Architecture checks passed (dependencies, source references, P3, G2).",
+    "Architecture checks passed (dependencies, source references, P3, G2, G3).",
   );
 }
 

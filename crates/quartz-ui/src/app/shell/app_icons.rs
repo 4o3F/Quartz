@@ -1,5 +1,4 @@
 //! Visible application icons, requested once and decoded once per UI session.
-use super::{rules_screen::RulesScreen, today_screen::TodayScreen};
 use crate::app::{metrics::Density, widgets::Widgets};
 use gpui_kit::{
     AnyElement, Context, Div, Hsla, Image, ImageFormat, IntoElement as _, ParentElement as _,
@@ -12,7 +11,7 @@ use std::{
 };
 
 /// At most one request is active, with a small queue of icons that have been painted.
-const MAX_PENDING: usize = 64;
+pub(super) const MAX_PENDING: usize = 64;
 #[derive(Debug)]
 pub(super) struct AppIcons {
     view: WeakEntity<AppIcons>,
@@ -126,38 +125,8 @@ impl AppIcons {
         .detach();
     }
 }
-impl TodayScreen {
-    pub(super) fn application_icon(
-        &self,
-        ui: &Widgets<'_>,
-        id: Option<ApplicationId>,
-        fallback: IconName,
-        density: Density,
-        color: Hsla,
-        cx: &Context<Self>,
-    ) -> Div {
-        self.app_icons
-            .read(cx)
-            .application_icon(ui, id, fallback, density, color)
-    }
-}
-impl RulesScreen {
-    pub(super) fn application_icon(
-        &self,
-        ui: &Widgets<'_>,
-        id: Option<ApplicationId>,
-        fallback: IconName,
-        density: Density,
-        color: Hsla,
-        cx: &Context<Self>,
-    ) -> Div {
-        self.app_icons
-            .read(cx)
-            .application_icon(ui, id, fallback, density, color)
-    }
-}
 
-fn icon_content(
+pub(super) fn icon_content(
     ui: &Widgets<'_>,
     image: Option<Arc<RenderImage>>,
     fallback: IconName,
@@ -168,7 +137,7 @@ fn icon_content(
     let content = icon_element(ui, image, fallback, density, color);
     div().size(size).flex_shrink_0().child(content)
 }
-fn icon_element(
+pub(super) fn icon_element(
     ui: &Widgets<'_>,
     image: Option<Arc<RenderImage>>,
     fallback: IconName,
@@ -184,10 +153,7 @@ fn icon_element(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        app::{runtime::ThemeBundle, widgets::Widgets},
-        text_scale::TextScale,
-    };
+    use crate::{app::runtime::ThemeBundle, text_scale::TextScale};
     #[test]
     fn icon_loading_none_and_preview_render_the_existing_glyph() {
         let theme = ThemeBundle::embedded().expect("theme");

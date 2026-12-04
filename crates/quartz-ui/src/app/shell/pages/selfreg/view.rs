@@ -1,0 +1,480 @@
+mod chain_card;
+mod chain_panel;
+mod forms;
+mod render;
+#[cfg(test)]
+mod tests;
+
+pub(in crate::app::shell) use crate::model::selfreg::policies::Evaluation;
+pub(in crate::app::shell) use crate::model::selfreg::policies::PolicyForm;
+pub(in crate::app::shell) use crate::model::selfreg::policies::PolicyPanel;
+use crate::model::selfreg::policies::{PolicyWrite, logical_day};
+use crate::{
+    app::shell::{Page, pages::selfreg::SelfRegScreen},
+    format::Msg,
+    link::{Link, LoadDataError},
+    model::selfreg::chains::{
+        self, Effect, FocusAction, FocusWrite, PageConnection, ReservationMode, TaskMode,
+        focus_available, object_id, reservation_activity,
+    },
+};
+pub(in crate::app::shell) use forms::Field;
+pub(in crate::app::shell) use forms::Form;
+use gpui_kit::{
+    AppContext as _, Context, Entity, Task, Window,
+    component::input::{InputEvent, InputState, TextareaState},
+};
+use quartz_protocol as wire;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::app::shell) enum Tab {
+    #[default]
+    Focus,
+    Policies,
+}
+#[derive(Debug, Default)]
+pub(in crate::app::shell) struct View {
+    pub tab: Tab,
+    #[cfg(feature = "preview")]
+    pub preview: Option<crate::app::preview::FocusPreviewState>,
+    #[cfg(feature = "preview")]
+    pub preview_task_at: Option<i64>,
+    #[cfg(feature = "preview")]
+    pub policy_preview_state: Option<crate::app::preview::PolicyPreviewState>,
+    pub group_name_input: Option<Entity<InputState>>,
+    pub freeze_until_input: Option<Entity<InputState>>,
+    pub freeze_reason_input: Option<Entity<InputState>>,
+    pub start_flyout: Option<wire::selfreg::ProtocolObjectId>,
+    pub menu: Option<wire::selfreg::ProtocolObjectId>,
+    pub form: Option<Form>,
+    pub inputs: BTreeMap<Field, Entity<InputState>>,
+    pub marker: Option<Entity<TextareaState>>,
+    pub goals: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
+    pub counts: BTreeMap<wire::selfreg::ProtocolObjectId, Entity<InputState>>,
+    pub open_review: Option<wire::selfreg::FocusSuspectRef>,
+    pub policy_preview: Option<Task<()>>,
+    pub policy_expiry: Option<Task<()>>,
+    pub leave: Option<Page>,
+    pub dirty: bool,
+}
+impl View {
+    pub fn is_focus_preview(&self) -> bool {
+        #[cfg(feature = "preview")]
+        {
+            self.preview.is_some()
+        }
+        #[cfg(not(feature = "preview"))]
+        {
+            false
+        }
+    }
+    pub fn is_policy_preview(&self) -> bool {
+        #[cfg(feature = "preview")]
+        {
+            self.policy_preview_state.is_some()
+        }
+        #[cfg(not(feature = "preview"))]
+        {
+            false
+        }
+    }
+}
+#[derive(Debug)]
+pub(in crate::app::shell) enum Write {
+    Focus(FocusWrite),
+    Policy(PolicyWrite),
+}
+impl Write {
+    pub(in crate::app::shell) async fn execute(
+        self,
+        link: &Link,
+    ) -> Result<wire::selfreg::SelfregReceipt, LoadDataError> {
+        match self {
+            Self::Focus(write) => match write {
+                FocusWrite::Save(r) => link.focus_save_chain(*r).await,
+                FocusWrite::Start(r) => link.focus_start(r).await,
+                FocusWrite::Reserve(r) => link.focus_reserve(r).await,
+                FocusWrite::Immediate(r) => link.focus_immediate(r).await,
+                FocusWrite::Complete(r) => link.focus_complete(r).await,
+                FocusWrite::Abandon(r) => link.focus_abandon(r).await,
+                FocusWrite::Report(r) => link.focus_report(r).await.map(|r| r.receipt),
+            },
+            Self::Policy(write) => match write {
+                PolicyWrite::PolicyCreate(r) => link.policy_create(r).await,
+                PolicyWrite::PolicyUpdate(r) => link.policy_update(r).await,
+                PolicyWrite::GroupCreate(r) => link.policy_group_create(r).await,
+                PolicyWrite::GroupRelightMember(r) => link.policy_group_relight_member(r).await,
+                PolicyWrite::Strengthen(r) => link.policy_strengthen(r).await,
+                PolicyWrite::Freeze(r) => link.policy_freeze(r).await,
+                PolicyWrite::Unfreeze(r) => link.policy_unfreeze(r).await,
+                PolicyWrite::Light(r) => link.policy_light(r).await,
+                PolicyWrite::Extinguish(r) => link.policy_extinguish(r).await,
+                PolicyWrite::Settle(r) => link.policy_settle(r).await,
+            },
+        }
+    }
+}
+impl SelfRegScreen {
+    pub(in crate::app::shell) fn open_selfreg_page(&mut self, cx: &mut Context<Self>) {
+        if !self.selfreg_visible() {
+            return;
+        }
+        let effect = self.selfreg.open_page(if self.link.is_some() {
+            PageConnection::Available
+        } else {
+            PageConnection::Unavailable
+        });
+        self.run_focus_effect(effect, cx);
+    }
+
+    pub(in crate::app::shell) fn run_focus_effect(
+        &mut self,
+        effect: Effect,
+        cx: &mut Context<Self>,
+    ) {
+        match effect {
+            Effect::None => {}
+            Effect::RefreshReviewTarget => self.finish_review_target(),
+            Effect::SendWrite(write) => self.run_selfreg_write(Write::Focus(write), cx),
+            Effect::ReloadPage => {
+                if self.active {
+                    self.open_selfreg_page(cx);
+                }
+            }
+            Effect::LoadPage(load) => {
+                let Some(link) = self.link.clone() else {
+                    return;
+                };
+                cx.spawn(async move |this, cx| {
+                    let result =
+                        load_page(&link, load.day.clone(), load.after, load.policy_after).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if !this.selfreg_visible() {
+                            return;
+                        }
+                        let loaded = result.is_ok();
+                        let Some(effect) = this.selfreg.apply_page_loaded(&load, result, now())
+                        else {
+                            return;
+                        };
+                        this.run_focus_effect(effect, cx);
+                        if loaded {
+                            this.close_unavailable_settlement(cx);
+                        }
+                        let effect = this.selfreg.finish_page_load();
+                        this.run_focus_effect(effect, cx);
+                        if this.active
+                            && this.selfreg_write_ready()
+                            && this.selfreg.page_error.is_none()
+                            && let Some(group) =
+                                this.selfreg.policies.pending_group_extinguish.take()
+                        {
+                            this.preview_extinguish(group, cx);
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+                cx.notify();
+            }
+        }
+    }
+    pub(in crate::app::shell) fn run_selfreg_write(
+        &mut self,
+        write: Write,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.selfreg_write_ready() {
+            return;
+        }
+        let Some(link) = self.link.clone() else {
+            return;
+        };
+        let chain_commit =
+            matches!(&write, Write::Focus(write) if matches!(write, FocusWrite::Save(_)));
+        let created = match &write {
+            Write::Policy(write) => write.created_object(),
+            Write::Focus(_) => None,
+        };
+        let policy_commit = matches!(&write, Write::Policy(write) if write.is_form_save());
+        let instance = self.selfreg.instance.clone();
+        if !self.selfreg.begin_write() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let result = write.execute(&link).await;
+            let _ = this.update(cx, |this, cx| {
+                if !this.selfreg.accept_write_completion(&instance) {
+                    return;
+                }
+                if !this.selfreg_visible() {
+                    return;
+                }
+                let effect = this.selfreg.finish_write(result);
+                if matches!(effect, Effect::ReloadPage) {
+                    if let Some(form) = &mut this.selfreg_view.form {
+                        match form {
+                            Form::Chain(form) => {
+                                if created.as_ref() == Some(&form.id) {
+                                    form.existing = true;
+                                }
+                                if created.as_ref() == Some(&form.reservation_id) {
+                                    form.reservation_existing = true;
+                                }
+                            }
+                            Form::Policy(form) => {
+                                if created.as_ref() == Some(&form.id) {
+                                    form.existing = true;
+                                }
+                            }
+                        }
+                    }
+                    if (policy_commit || chain_commit)
+                        && this.side_panel
+                            == Some(crate::app::shell::side_panel::SidePanel::SelfregForm)
+                    {
+                        this.set_panel(None, cx);
+                    }
+                    if policy_commit {
+                        this.selfreg_view.dirty = false;
+                        this.selfreg_view.form = None;
+                        this.selfreg_view.inputs.clear();
+                        this.selfreg_view.marker = None;
+                    }
+                    if chain_commit {
+                        this.selfreg_view.form = None;
+                        this.selfreg_view.inputs.clear();
+                        this.selfreg_view.dirty = false;
+                    }
+                    this.close_policy_panel(cx);
+                    this.open_selfreg_page(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    pub(in crate::app::shell) fn perform_focus(
+        &mut self,
+        object: &wire::selfreg::ProtocolObjectId,
+        action: FocusAction,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.selfreg_visible() {
+            return;
+        }
+        if let Some(id) = request_uuid() {
+            let effect = self.selfreg.apply_focus(object, action, id);
+            self.run_focus_effect(effect, cx);
+        }
+    }
+    pub(in crate::app::shell) fn edit_chain(
+        &mut self,
+        object: Option<&wire::selfreg::ProtocolObjectId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selfreg.busy || !self.selfreg_visible() {
+            return;
+        }
+        let Some(reservation_id) = object_uuid() else {
+            return;
+        };
+        let Some(form) = self.selfreg.chain_form(
+            object,
+            reservation_id,
+            if object.is_none() {
+                object_uuid()
+            } else {
+                None
+            },
+        ) else {
+            return;
+        };
+        self.show_selfreg_form(Form::Chain(Box::new(form)), window, cx);
+    }
+    pub(in crate::app::shell) fn show_selfreg_form(
+        &mut self,
+        form: Form,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.open_side_panel(crate::app::shell::side_panel::SidePanel::SelfregForm, cx) {
+            return;
+        }
+        self.selfreg_view.inputs.clear();
+        self.selfreg_view.marker = None;
+        {
+            let textarea_field = if matches!(form, Form::Chain(_)) {
+                Field::Marker
+            } else {
+                Field::Description
+            };
+            let input = cx.new(|cx| TextareaState::new(window, cx));
+            input.update(cx, |input, cx| {
+                input.set_value(form.field(textarea_field).to_owned(), window, cx)
+            });
+            cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change)
+                    && let Some(form) = &mut this.selfreg_view.form
+                {
+                    form.set_field(textarea_field, input.read(cx).value().to_string());
+                    this.selfreg_view.dirty = true;
+                    this.selfreg.validation = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.selfreg_view.marker = Some(input);
+        }
+        self.selfreg.validation = None;
+        self.selfreg_view.dirty = false;
+        let fields = match &form {
+            Form::Chain(_) => vec![
+                Field::Name,
+                Field::Marker,
+                Field::Duration,
+                Field::UnitType,
+                Field::Arities,
+                Field::StageOne,
+                Field::StageTwo,
+                Field::PerCount,
+            ],
+            Form::Policy(_) => vec![
+                Field::Name,
+                Field::Description,
+                Field::RuleName,
+                Field::RuleVersion,
+                Field::StrengthDescription,
+            ],
+        };
+        for field in fields {
+            let input = cx.new(|cx| InputState::new(window, cx));
+            input.update(cx, |input, cx| {
+                input.set_value(form.field(field).to_owned(), window, cx)
+            });
+            cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    if let Some(form) = &mut this.selfreg_view.form {
+                        form.set_field(field, input.read(cx).value().to_string());
+                        this.selfreg_view.dirty = true;
+                        this.selfreg.validation = None;
+                    }
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.selfreg_view.inputs.insert(field, input);
+        }
+        self.selfreg_view.form = Some(form);
+        cx.notify();
+    }
+    pub(in crate::app::shell) fn save_chain_form(&mut self, cx: &mut Context<Self>) {
+        let Some(Form::Chain(form)) = &self.selfreg_view.form else {
+            return;
+        };
+        let Some(uuid) = request_uuid() else {
+            return;
+        };
+        let effect = self.selfreg.save_chain(form, uuid);
+        self.run_focus_effect(effect, cx);
+        cx.notify();
+    }
+    pub(in crate::app::shell) fn sync_selfreg_inputs(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.active || !self.selfreg_visible() {
+            return;
+        }
+        for state in &self.selfreg.chains {
+            let id = object_id(state).clone();
+            if !self.selfreg_view.goals.contains_key(&id) {
+                let input = cx.new(|cx| {
+                    InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregGoal))
+                });
+                let object = id.clone();
+                cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        this.selfreg
+                            .goal_values
+                            .insert(object.clone(), input.read(cx).value().to_string());
+                    }
+                })
+                .detach();
+                self.selfreg_view.goals.insert(id.clone(), input);
+            }
+            if let wire::selfreg::FocusDefinitionView::Reservation { definition } =
+                &state.definition
+                && definition.per_count_ms.is_some()
+                && !self.selfreg_view.counts.contains_key(&id)
+            {
+                let input = cx.new(|cx| {
+                    InputState::new(window, cx).placeholder(self.formatter.text(Msg::SelfregCount))
+                });
+                input.update(cx, |state, cx| state.set_value("1", window, cx));
+                let object = id.clone();
+                self.selfreg.count_values.insert(id.clone(), "1".into());
+                cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        this.selfreg
+                            .count_values
+                            .insert(object.clone(), input.read(cx).value().to_string());
+                        cx.notify();
+                    }
+                })
+                .detach();
+                self.selfreg_view.counts.insert(id, input);
+            }
+        }
+    }
+}
+pub(in crate::app::shell) fn now() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
+}
+pub(in crate::app::shell) fn request_uuid() -> Option<wire::selfreg::SelfregRequestUuid> {
+    wire::Uuid::new_v4()
+        .ok()
+        .map(wire::selfreg::SelfregRequestUuid)
+}
+pub(in crate::app::shell) fn object_uuid() -> Option<wire::selfreg::ProtocolObjectId> {
+    request_uuid().map(|id| wire::selfreg::ProtocolObjectId(id.0))
+}
+async fn load_page(
+    link: &Link,
+    day_value: wire::selfreg::SelfregLogicalDayView,
+    after: Option<wire::selfreg::SelfregEventId>,
+    policy_after: Option<wire::selfreg::SelfregEventId>,
+) -> Result<wire::selfreg::SelfregPageResponse, LoadDataError> {
+    let mut page = link
+        .selfreg_page(wire::selfreg::SelfregPageRequest {
+            logical_day: logical_day(&day_value),
+            after,
+            policy_after,
+        })
+        .await?;
+    while let Some(after) = page.history.next.take() {
+        let next = link
+            .focus_history(wire::selfreg::FocusHistoryRequest {
+                object: None,
+                after: Some(after),
+                limit: None,
+            })
+            .await?;
+        chains::append_history_page(&mut page.history, next);
+    }
+    while let Some(after) = page.policy_history.next.take() {
+        let next = link
+            .policy_history(wire::selfreg::PolicyHistoryRequest {
+                object: None,
+                after: Some(after),
+                limit: None,
+            })
+            .await?;
+        chains::append_history_page(&mut page.policy_history, next);
+    }
+    Ok(page)
+}

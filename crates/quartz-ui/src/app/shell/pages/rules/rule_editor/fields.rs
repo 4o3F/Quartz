@@ -1,0 +1,548 @@
+use super::*;
+
+impl RulesScreen {
+    pub(in crate::app::shell::pages::rules) fn render_editor_header(
+        &self,
+        ui: &Widgets<'_>,
+        session: &RuleEditorSession,
+        cx: &Context<Self>,
+    ) -> Div {
+        let space = &ui.metrics.space;
+        let palette = ui.palette;
+        let busy = session.saving == MutationActivity::Busy;
+        let title = match &session.mode {
+            RuleEditorMode::EditExisting { key, .. } => self.formatter.text_with(
+                Msg::RulesEditorTitleEdit,
+                &[Arg::Name.with(
+                    self.state
+                        .rules
+                        .tree()
+                        .and_then(|tree| tree.find(key))
+                        .map_or(key.as_str(), |node| node.name.as_str()),
+                )],
+            ),
+            RuleEditorMode::CreateNew { .. } => self.formatter.text(Msg::RulesEditorTitleNew),
+        };
+
+        let close_btn = if busy {
+            ui.disabled_button(
+                "rule-editor-close",
+                Density::Compact,
+                ButtonContent::Icon(IconName::ArrowLeft),
+            )
+        } else {
+            ui.subtle_button(
+                "rule-editor-close",
+                Density::Compact,
+                ButtonContent::Icon(IconName::ArrowLeft),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.request_close_rule_editor(cx);
+            }))
+        };
+
+        div()
+            .flex()
+            .items_center()
+            .gap(space.s)
+            .child(close_btn)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Subtitle)
+                            .text_color(palette.text_primary)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(self.formatter.text(Msg::RulesEditorFormat)),
+                    ),
+            )
+    }
+
+    pub(in crate::app::shell::pages::rules) fn render_editor_notices(
+        &self,
+        ui: &Widgets<'_>,
+        session: &RuleEditorSession,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
+        let space = &ui.metrics.space;
+        let mut notices = Vec::new();
+
+        if matches!(session.leave_confirm, LeaveConfirmation::Pending { .. }) {
+            let colors = ui.info_bar_colors(InfoBarStyle::Critical);
+            notices.push(
+                ui.card()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(space.s)
+                    .p(space.m)
+                    .bg(colors.background)
+                    .border_color(colors.border)
+                    .text_color(colors.foreground)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(space.s)
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(ui.icon(IconName::TriangleAlert, Density::Compact, colors.icon))
+                            .child(
+                                div()
+                                    .ramp(ui, Ramp::BodyStrong)
+                                    .child(self.formatter.text(Msg::RulesEditorUnsavedPrompt)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(space.s)
+                            .child(
+                                ui.accent_button(
+                                    "rule-editor-unsaved-discard",
+                                    Density::Compact,
+                                    ButtonContent::Label(
+                                        self.formatter.text(Msg::RulesEditorUnsavedDiscard),
+                                    ),
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.confirm_leave_rule_editor(cx);
+                                    },
+                                )),
+                            )
+                            .child(
+                                ui.button(
+                                    "rule-editor-unsaved-stay",
+                                    Density::Compact,
+                                    ButtonContent::Label(
+                                        self.formatter.text(Msg::RulesEditorUnsavedStay),
+                                    ),
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.cancel_leave_rule_editor(cx);
+                                    },
+                                )),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        if let Some(error) = &session.save_error {
+            let msg = match error.code() {
+                LoadDataErrorCode::Protocol(ErrorKind::RuleSetReadOnly { .. }) => {
+                    Msg::RulesMutationFailedReadonly
+                }
+                LoadDataErrorCode::Protocol(ErrorKind::RuleSetIdentity {
+                    field: RuleSetIdentityField::Kind,
+                    ..
+                }) => Msg::RulesEditorSaveFailedIdentityKind,
+                LoadDataErrorCode::Protocol(ErrorKind::RuleSetIdentity {
+                    field: RuleSetIdentityField::Parent,
+                    ..
+                }) => Msg::RulesEditorSaveFailedIdentityParent,
+                LoadDataErrorCode::Protocol(ErrorKind::Busy) => Msg::DayBusy,
+                _ => Msg::RulesEditorSaveFailedGeneric,
+            };
+            let colors = ui.info_bar_colors(InfoBarStyle::Critical);
+            notices.push(
+                ui.card()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(space.s)
+                    .p(space.m)
+                    .bg(colors.background)
+                    .border_color(colors.border)
+                    .text_color(colors.foreground)
+                    .child(ui.icon(IconName::TriangleAlert, Density::Compact, colors.icon))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .gap(space.xxs)
+                            .child(div().ramp(ui, Ramp::Body).child(self.formatter.text(msg)))
+                            .child(
+                                div()
+                                    .ramp(ui, Ramp::Caption)
+                                    .font(ui.mono_font())
+                                    .text_color(colors.secondary)
+                                    .child(error.code().to_string()),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        notices
+    }
+
+    pub(in crate::app::shell::pages::rules) fn render_editor_load_failed(
+        &self,
+        ui: &Widgets<'_>,
+        error: &LoadDataError,
+        cx: &Context<Self>,
+    ) -> Div {
+        let space = &ui.metrics.space;
+        div()
+            .flex()
+            .flex_col()
+            .gap(space.s)
+            .p(space.s)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(space.s)
+                    .child(ui.icon(
+                        IconName::TriangleAlert,
+                        Density::Standard,
+                        ui.palette.status_caution,
+                    ))
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Body)
+                            .text_color(ui.palette.text_primary)
+                            .child(self.formatter.text(if error.is_busy() {
+                                Msg::DayBusy
+                            } else {
+                                Msg::RulesEditorLoadFailed
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .ramp(ui, Ramp::Caption)
+                    .font(ui.mono_font())
+                    .text_color(ui.palette.text_tertiary)
+                    .child(error.code().to_string()),
+            )
+            .child(
+                div().child(
+                    ui.button(
+                        "rule-editor-retry-load",
+                        Density::Compact,
+                        ButtonContent::Label(self.formatter.text(Msg::RetryDay)),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.retry_rule_editor_load(cx))),
+                ),
+            )
+    }
+
+    pub(in crate::app::shell::pages::rules) fn render_editor_ready_body(
+        &self,
+        ui: &Widgets<'_>,
+        session: &RuleEditorSession,
+        cx: &Context<Self>,
+    ) -> Div {
+        let space = &ui.metrics.space;
+        let palette = ui.palette;
+        let busy = session.saving == MutationActivity::Busy;
+
+        let create_fields = match &session.mode {
+            RuleEditorMode::CreateNew {
+                key,
+                kind,
+                parent,
+                key_error,
+                ..
+            } => Some(self.render_create_metadata_fields(
+                ui,
+                key,
+                *kind,
+                parent.as_deref(),
+                *key_error,
+                busy,
+                cx,
+            )),
+            RuleEditorMode::EditExisting { .. } => None,
+        };
+
+        let text_control = match &self.state.rule_editor_text_input.state {
+            Some(editor_state) => Editor::new(editor_state)
+                .px(px(0.))
+                .py(space.xs)
+                .ramp(ui, Ramp::Body)
+                .h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
+                .font(ui.mono_font())
+                .disabled(busy)
+                .into_any_element(),
+            None => div()
+                .w_full()
+                .h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
+                .p(space.s)
+                .rounded(ui.metrics.radius.control)
+                .bg(palette.fill_card_secondary)
+                .border_1()
+                .border_color(palette.stroke_control)
+                .font(ui.mono_font())
+                .ramp(ui, Ramp::Caption)
+                .text_color(palette.text_secondary)
+                .child(session.text().to_owned())
+                .into_any_element(),
+        };
+        let text_control = div()
+            .relative()
+            .w_full()
+            .h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
+            .min_h(px(EDITOR_TEXTAREA_HEIGHT) * ui.text_scale.for_gpui())
+            .flex_shrink_0()
+            .child(text_control)
+            .child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(EDITOR_FOCUS_BORDER_HEIGHT))
+                    .bg(palette.accent_fill),
+            );
+
+        let validation_section = self.render_validation_state(ui, &session.validation);
+        let action_bar = self.render_editor_action_bar(ui, session, cx);
+        let preview_section =
+            self.render_preview_state(ui, &session.preview, session.preview_range, cx);
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(space.m)
+            .children(create_fields)
+            .child(text_control)
+            .child(validation_section)
+            .children(preview_section)
+            .child(action_bar)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "renders all metadata controls for create mode from disjoint borrowed fields"
+    )]
+    pub(in crate::app::shell::pages::rules) fn render_create_metadata_fields(
+        &self,
+        ui: &Widgets<'_>,
+        key: &str,
+        kind: RuleKind,
+        selected_parent: Option<&str>,
+        key_error: Option<ValidateRuleSetKeyError>,
+        busy: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let space = &ui.metrics.space;
+        let palette = ui.palette;
+
+        let kind_control = ui.segmented(
+            "rule-editor-kind",
+            [
+                Segment {
+                    id: "rule-editor-kind-classification",
+                    label: self.formatter.text(Msg::RulesKindClassification),
+                    value: RuleKind::Classification,
+                },
+                Segment {
+                    id: "rule-editor-kind-extraction",
+                    label: self.formatter.text(Msg::RulesKindExtraction),
+                    value: RuleKind::Extraction,
+                },
+                Segment {
+                    id: "rule-editor-kind-privacy",
+                    label: self.formatter.text(Msg::RulesKindPrivacy),
+                    value: RuleKind::Privacy,
+                },
+            ]
+            .into_iter()
+            .chain((kind == RuleKind::PolicyCheck).then(|| Segment {
+                id: "rule-editor-kind-policy",
+                label: self.formatter.text(Msg::PolicyRuleKind),
+                value: RuleKind::PolicyCheck,
+            })),
+            kind,
+            |next_kind| {
+                cx.listener(move |this, _, _, cx| {
+                    this.set_rule_editor_kind(next_kind, cx);
+                })
+            },
+        );
+
+        let key_control = match (&self.state.rule_editor_key_input.state, busy) {
+            (Some(input_state), false) => Input::new(input_state)
+                .ramp(ui, Ramp::Body)
+                .into_any_element(),
+            _ => div()
+                .w_full()
+                .min_h(ui.metrics.density(Density::Standard).control_height)
+                .px(space.s)
+                .py(space.xs)
+                .rounded(ui.metrics.radius.control)
+                .bg(palette.fill_control_disabled)
+                .border_1()
+                .border_color(palette.stroke_control)
+                .font(ui.mono_font())
+                .ramp(ui, Ramp::Body)
+                .text_color(palette.text_disabled)
+                .child(key.to_owned())
+                .into_any_element(),
+        };
+
+        let key_error_line = key_error.map(|error| {
+            let msg = match error {
+                ValidateRuleSetKeyError::Empty => Msg::RulesEditorKeyErrorEmpty,
+                ValidateRuleSetKeyError::MissingUserPrefix => Msg::RulesEditorKeyErrorPrefix,
+                ValidateRuleSetKeyError::MissingSlug => Msg::RulesEditorKeyErrorMissingSlug,
+                ValidateRuleSetKeyError::InvalidCharacters => Msg::RulesEditorKeyErrorInvalidChars,
+                ValidateRuleSetKeyError::AlreadyExists => Msg::RulesEditorKeyErrorExists,
+            };
+            div()
+                .ramp(ui, Ramp::Caption)
+                .text_color(palette.status_critical)
+                .child(self.formatter.text(msg))
+        });
+
+        let parent_options = self
+            .state
+            .rules
+            .tree()
+            .map_or_else(Vec::new, |tree| valid_parents_for_kind(tree, kind));
+
+        let none_selected = selected_parent.is_none();
+        let none_label = self.formatter.text(Msg::RulesEditorParentNone);
+        let none_button = if busy {
+            ui.disabled_button(
+                "rule-editor-parent-none",
+                Density::Compact,
+                ButtonContent::Label(none_label),
+            )
+        } else if none_selected {
+            ui.accent_button(
+                "rule-editor-parent-none",
+                Density::Compact,
+                ButtonContent::Label(none_label),
+            )
+        } else {
+            ui.button(
+                "rule-editor-parent-none",
+                Density::Compact,
+                ButtonContent::Label(none_label),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.set_rule_editor_parent(None, cx);
+            }))
+        };
+
+        let parent_buttons = parent_options
+            .into_iter()
+            .enumerate()
+            .map(|(index, option)| {
+                let is_selected = selected_parent == Some(option.key.as_str());
+                let clamped = option.depth.min(MAX_PARENT_INDENT_DEPTH);
+                let indent =
+                    f32::from(u16::try_from(clamped).unwrap_or(0)) * PARENT_PICKER_INDENT_STEP;
+                let suffix = match option.source {
+                    RuleSetSource::Builtin => self.formatter.text(Msg::RulesSourceBuiltin),
+                    RuleSetSource::User => self.formatter.text(Msg::RulesSourceUser),
+                };
+                let label = format!("{} ({suffix})", option.key);
+                let parent_key = option.key;
+                let button = if busy {
+                    ui.disabled_button(
+                        ("rule-editor-parent-opt", index),
+                        Density::Compact,
+                        ButtonContent::Label(label),
+                    )
+                } else if is_selected {
+                    ui.accent_button(
+                        ("rule-editor-parent-opt", index),
+                        Density::Compact,
+                        ButtonContent::Label(label),
+                    )
+                } else {
+                    ui.button(
+                        ("rule-editor-parent-opt", index),
+                        Density::Compact,
+                        ButtonContent::Label(label),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_rule_editor_parent(Some(parent_key.clone()), cx);
+                    }))
+                };
+                div().pl(px(indent)).child(button)
+            });
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(space.s)
+            .p(space.m)
+            .rounded(ui.metrics.radius.control)
+            .bg(palette.fill_card_secondary)
+            .border_1()
+            .border_color(palette.stroke_card)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(space.xs)
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(self.formatter.text(Msg::RulesEditorKindLabel)),
+                    )
+                    .child(kind_control),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(space.xs)
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(self.formatter.text(Msg::RulesEditorKeyLabel)),
+                    )
+                    .child(key_control)
+                    .children(key_error_line),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(space.xs)
+                    .child(
+                        div()
+                            .ramp(ui, Ramp::Caption)
+                            .text_color(palette.text_secondary)
+                            .child(self.formatter.text(Msg::RulesEditorParentLabel)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(space.xs)
+                            .child(none_button)
+                            .children(parent_buttons),
+                    ),
+            )
+    }
+}

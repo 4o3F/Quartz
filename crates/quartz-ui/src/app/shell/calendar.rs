@@ -1,5 +1,4 @@
 //! A small CalendarDatePicker flyout: the component calendar does not expose day-cell styling.
-use super::TodayScreen;
 use crate::{
     app::{
         metrics::{Density, Ramp},
@@ -18,16 +17,16 @@ use jiff::{
 };
 
 /// Approved today-states.html CalendarDatePicker dimensions, in logical pixels.
-const FLYOUT_WIDTH: f32 = 300.;
-const HEADER_HEIGHT: f32 = 40.;
-const WEEKDAY_HEIGHT: f32 = 28.;
-const DAY_ROW_HEIGHT: f32 = 38.;
-const DAY_CIRCLE_SIZE: f32 = 34.;
-const TODAY_RING_WIDTH: f32 = 1.5;
+pub(super) const FLYOUT_WIDTH: f32 = 300.;
+pub(super) const HEADER_HEIGHT: f32 = 40.;
+pub(super) const WEEKDAY_HEIGHT: f32 = 28.;
+pub(super) const DAY_ROW_HEIGHT: f32 = 38.;
+pub(super) const DAY_CIRCLE_SIZE: f32 = 34.;
+pub(super) const TODAY_RING_WIDTH: f32 = 1.5;
 /// Seven weekdays in the Gregorian calendar used by jiff.
-const DAYS_PER_WEEK: i8 = 7;
+pub(super) const DAYS_PER_WEEK: i8 = 7;
 /// Align the flyout below the date picker after the previous-day button (today-states.html).
-const FLYOUT_LEFT: f32 = 40.;
+pub(super) const FLYOUT_LEFT: f32 = 40.;
 #[derive(Debug, Clone, Copy)]
 pub(super) enum MonthDirection {
     Previous,
@@ -132,96 +131,7 @@ impl CalendarMonth {
             .collect()
     }
 }
-impl TodayScreen {
-    pub(super) fn current_logical_today(&self) -> jiff::civil::Date {
-        self.day_snapshot()
-            .map(|snapshot| snapshot.logical_date)
-            .unwrap_or_else(|| self.state.day.date())
-    }
 
-    /// Uses the core locale for both the calendar and the Week page.
-    pub(super) fn effective_first_weekday(&self) -> Option<Weekday> {
-        self.day_snapshot()
-            .and_then(|snapshot| snapshot.locale)
-            .map(|locale| crate::model::weekday_from_protocol(locale.first_day_of_week))
-    }
-
-    pub(super) fn toggle_calendar(&mut self, cx: &mut Context<Self>) {
-        if self
-            .day_snapshot()
-            .and_then(|snapshot| snapshot.locale)
-            .is_none()
-        {
-            return;
-        }
-        self.state.calendar = match self.state.calendar {
-            None => Some(CalendarMonth::new(self.state.day.date())),
-            Some(_) => None,
-        };
-        self.state.hover = None;
-        cx.notify();
-    }
-
-    fn move_calendar_target(
-        &mut self,
-        _: CalendarTarget,
-        direction: MonthDirection,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(month) = self.state.calendar else {
-            return;
-        };
-        let Some(today) = self.day_snapshot().map(|snapshot| snapshot.logical_date) else {
-            return;
-        };
-        if let Some(next) = month.step(direction, today) {
-            self.state.calendar = Some(next);
-            cx.notify();
-        }
-    }
-
-    fn select_calendar_date(&mut self, _: CalendarTarget, date: Date, cx: &mut Context<Self>) {
-        self.select_date(date, cx);
-        self.state.calendar = None;
-        cx.notify();
-    }
-
-    fn dismiss_calendar(&mut self, _: CalendarTarget, cx: &mut Context<Self>) {
-        self.state.calendar = None;
-        cx.notify();
-    }
-
-    pub(super) fn render_calendar(
-        &self,
-        ui: &Widgets<'_>,
-        cx: &Context<Self>,
-    ) -> Option<AnyElement> {
-        let month = self.state.calendar?;
-        let snapshot = self.day_snapshot()?;
-        let locale = snapshot.locale?;
-        let first_weekday = crate::model::weekday_from_protocol(locale.first_day_of_week);
-        let today = snapshot.logical_date;
-        Some(render_calendar_popover(
-            self.formatter,
-            ui,
-            CalendarPopover {
-                month,
-                selected: Some(self.state.day.date()),
-                today,
-                max_selectable: today,
-                first_weekday,
-                left: FLYOUT_LEFT,
-                target: CalendarTarget::TodayDate,
-            },
-            cx,
-            CalendarActions {
-                move_month: Self::move_calendar_target,
-                select: Self::select_calendar_date,
-                dismiss: Self::dismiss_calendar,
-            },
-        ))
-    }
-}
 #[derive(Debug)]
 pub(super) struct CalendarActions<V: 'static> {
     pub(super) move_month: fn(&mut V, CalendarTarget, MonthDirection, &mut Context<V>),

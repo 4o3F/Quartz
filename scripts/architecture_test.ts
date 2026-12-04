@@ -4,6 +4,7 @@ import {
   dependencyViolations,
   dependencyWhitelist,
   readRustSources,
+  shellFileLineCap,
   sourceViolations,
 } from "./architecture.ts";
 import { repository } from "./common.ts";
@@ -13,6 +14,61 @@ function equal(actual: unknown, expected: unknown): void {
     throw new Error(`${JSON.stringify(actual)} != ${JSON.stringify(expected)}`);
   }
 }
+
+Deno.test("G3 accepts the cap and rejects oversized nested shell files", () => {
+  const path = "crates/quartz-ui/src/app/shell/pages/today/timeline.rs";
+  for (const ending of ["", "\n", "\r\n"]) {
+    equal(
+      sourceViolations([{
+        path,
+        content: Array(shellFileLineCap).fill("// view").join("\n") + ending,
+      }]),
+      [],
+    );
+    equal(
+      sourceViolations([{
+        path,
+        content: Array(shellFileLineCap + 1).fill("// view").join("\n") +
+          ending,
+      }]),
+      [
+        `${path}: ${
+          shellFileLineCap + 1
+        } lines exceed shell file cap ${shellFileLineCap} (G3; split by sub-view)`,
+      ],
+    );
+  }
+});
+
+Deno.test("G3 covers tests and preview without exemptions and leaves other paths alone", () => {
+  for (const name of ["preview.rs", "preview/tests.rs", "pages/rules/mod.rs"]) {
+    const path = `crates/quartz-ui/src/app/shell/${name}`;
+    equal(
+      sourceViolations([{
+        path,
+        content: "\n".repeat(shellFileLineCap + 1),
+      }]),
+      [
+        `${path}: ${
+          shellFileLineCap + 1
+        } lines exceed shell file cap ${shellFileLineCap} (G3; split by sub-view)`,
+      ],
+    );
+  }
+  equal(
+    sourceViolations([{
+      path: "crates/quartz-ui/src/model/today.rs",
+      content: "\n".repeat(shellFileLineCap + 1),
+    }, {
+      path: "crates/quartz-ui/src/app/shellfish/view.rs",
+      content: "\n".repeat(shellFileLineCap + 1),
+    }, {
+      path: "crates/quartz-ui/src/app/shell/pages/today/empty.rs",
+      content: "",
+    }]),
+    [],
+  );
+});
 
 function metadata(
   name: string,
