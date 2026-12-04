@@ -934,7 +934,7 @@ pub(crate) mod tests {
         .expect("versions");
         let mut connection = connection(&database, &status);
         connection.services.versions = versions.port.clone();
-        connection.registry = connection.services.start_registry();
+        connection.registry = crate::ipc::start_registry(&connection.services);
         let mut client = MemoryClient::connect(
             connection,
             HelloRole::Ui {
@@ -1169,7 +1169,7 @@ pub(crate) mod tests {
         let mut services = connection(&database, &status).services;
         services.ui =
             Arc::new(move |command| send.try_send(command).map_err(|_| crate::ipc::QueueUiError));
-        let registry = services.start_registry();
+        let registry = crate::ipc::start_registry(&services);
         const VERIFIED_PID: ProcessId = ProcessId::new(42);
         let make_connection = || Connection {
             services: services.clone(),

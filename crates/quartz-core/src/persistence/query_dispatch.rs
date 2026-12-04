@@ -1,5 +1,6 @@
 //! Non-blocking I/O-to-database query admission with asynchronous replies.
 
+use super::settings::SettingsReadInputs;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use quartz_data::query::{QueryRequest, QueryResponse, progress::ProgressSink};
 use quartz_protocol::{ErrorKind, ProtocolError};
@@ -16,7 +17,7 @@ pub enum QueryCommand {
     },
     Read {
         request: quartz_data::query::read::ReadRequest,
-        settings: Option<quartz_data::query::read::SettingsReadContext>,
+        settings: Option<SettingsReadInputs>,
         reply: oneshot::Sender<Result<quartz_data::query::read::ReadResponse, ProtocolError>>,
     },
     Run(QueryWork),
@@ -47,9 +48,8 @@ impl QueryWork {
         }
     }
 }
-type SettingsReader = std::sync::Arc<
-    dyn Fn() -> Result<quartz_data::query::read::SettingsReadContext, ProtocolError> + Send + Sync,
->;
+type SettingsReader =
+    std::sync::Arc<dyn Fn() -> Result<SettingsReadInputs, ProtocolError> + Send + Sync>;
 #[derive(Clone)]
 pub struct QueryPort {
     sender: Sender<QueryCommand>,
@@ -102,10 +102,7 @@ impl QueryPort {
     /// Supplies platform values for settings reads without adding a platform dependency.
     pub fn with_settings_reader(
         mut self,
-        read: impl Fn() -> Result<quartz_data::query::read::SettingsReadContext, ProtocolError>
-        + Send
-        + Sync
-        + 'static,
+        read: impl Fn() -> Result<SettingsReadInputs, ProtocolError> + Send + Sync + 'static,
     ) -> Self {
         self.settings = Some(std::sync::Arc::new(read));
         self

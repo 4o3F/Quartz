@@ -79,6 +79,68 @@ fn settings_typed_fields_preserve_authorization_before_validation() {
 }
 
 #[test]
+fn settings_positional_shape_is_checked_before_authorization() {
+    let publisher =
+        crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("settings-shape".into()));
+    let status = publisher.subscribe();
+    for role in [
+        ReadyRole::Cli,
+        ReadyRole::Ui {
+            state: UiState::Visible,
+        },
+    ] {
+        assert!(matches!(
+            ready(role.clone()).receive(
+                request(1, Op::SettingsSet, serde_json::json!([])),
+                &status.borrow().status
+            ),
+            Action::Write { .. }
+        ));
+        for body in [
+            serde_json::Value::Null,
+            serde_json::json!(false),
+            serde_json::json!([null, null, null, null, null, null, null, null, null]),
+        ] {
+            assert_eq!(
+                ready(role.clone())
+                    .receive(request(1, Op::SettingsSet, body), &status.borrow().status)
+                    .reply()
+                    .outcome,
+                ResponseOutcome::Err {
+                    error: ProtocolError::new(ErrorKind::BadRequest)
+                }
+            );
+        }
+    }
+    let action = ready(ReadyRole::Ui {
+        state: UiState::Visible,
+    })
+    .receive(
+        request(
+            1,
+            Op::SettingsSet,
+            serde_json::json!([{}, true, "90d", {}, {}, "en", "h24", "monday"]),
+        ),
+        &status.borrow().status,
+    );
+    let Action::Write {
+        request: crate::persistence::dispatch::WriteRequest::SettingsSet(settings),
+        ..
+    } = action
+    else {
+        panic!("valid positional settings update");
+    };
+    assert_eq!(
+        settings.first_day_of_week,
+        Some(quartz_schema::settings::FirstDayOfWeekSetting::Monday)
+    );
+    assert_eq!(
+        settings.title_retention,
+        Some(quartz_schema::settings::TitleRetention::Days90)
+    );
+}
+
+#[test]
 fn positional_settings_body_enforces_selfreg_authorization() {
     let publisher =
         crate::ipc::StatusPublisher::new(quartz_schema::InstanceId("positional-settings".into()));

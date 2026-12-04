@@ -394,7 +394,7 @@ impl IoThread {
         tokio::time::sleep_until(deadline).await;
     }
     async fn serve(mut self, pipes: Vec<NamedPipeServer>) {
-        let registry = self.services.start_registry();
+        let registry = quartz_core::ipc::start_registry(&self.services);
         let (life, state) = watch::channel(ServerLife::Serving);
         let mut slots = JoinSet::new();
         for pipe in pipes {

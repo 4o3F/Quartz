@@ -249,23 +249,8 @@ impl CaptureLoop {
             } else {
                 observed_at
             };
-            match observation {
-                Observation::Event(event)
-                    if matches!(
-                        event.event,
-                        CaptureEvent::SetTimedState(_)
-                            | CaptureEvent::CancelTimedPolicy(_)
-                            | CaptureEvent::BrowserStreamClosed { .. }
-                    ) =>
-                {
-                    self.pending_control = Some(event);
-                }
-                Observation::Browser(input @ BrowserInput::StreamClosed(_)) => {
-                    self.pending_control = Some(browser_observation(input));
-                }
-                Observation::Event(_)
-                | Observation::Foreground(_)
-                | Observation::Browser(BrowserInput::State { .. }) => {}
+            if let Some(control) = Self::overload_control(observation) {
+                self.pending_control = Some(control);
             }
             self.discard_observations();
             self.step(
@@ -333,26 +318,35 @@ impl CaptureLoop {
         self.discard_remaining = self.observed.len();
         self.drain_discarded();
     }
+    fn overload_control(observation: Observation) -> Option<ObservedEvent> {
+        match observation {
+            Observation::Event(event)
+                if matches!(
+                    event.event,
+                    CaptureEvent::SetTimedState(_)
+                        | CaptureEvent::CancelTimedPolicy(_)
+                        | CaptureEvent::BrowserStreamClosed { .. }
+                ) =>
+            {
+                Some(event)
+            }
+            Observation::Browser(input @ BrowserInput::StreamClosed(_)) => {
+                Some(browser_observation(input))
+            }
+            Observation::Event(_)
+            | Observation::Foreground(_)
+            | Observation::Browser(BrowserInput::State { .. }) => None,
+        }
+    }
     fn drain_discarded(&mut self) {
         // Retain one control at a time; the remaining commands stay in the bounded ingress.
         while self.pending_control.is_none() && self.discard_remaining > 0 {
             self.discard_remaining -= 1;
-            match self.observed.try_recv() {
-                Ok(Observation::Event(event))
-                    if matches!(
-                        event.event,
-                        CaptureEvent::SetTimedState(_)
-                            | CaptureEvent::CancelTimedPolicy(_)
-                            | CaptureEvent::BrowserStreamClosed { .. }
-                    ) =>
-                {
-                    self.pending_control = Some(event);
-                }
-                Ok(Observation::Browser(input @ BrowserInput::StreamClosed(_))) => {
-                    self.pending_control = Some(browser_observation(input));
-                }
-                Ok(_) | Err(_) => {}
-            }
+            self.pending_control = self
+                .observed
+                .try_recv()
+                .ok()
+                .and_then(Self::overload_control);
         }
     }
     fn feedback(&mut self, feedback: Feedback) -> Result<(), RunCaptureLoopError> {

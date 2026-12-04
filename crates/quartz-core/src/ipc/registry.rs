@@ -5,23 +5,26 @@ use super::{
     browser::{BrowserCapturePort, BrowserStreamKey},
     outbox::{OutboxHandle, QueueFrameError},
 };
-use futures_util::{StreamExt, stream::FuturesUnordered};
+mod subscriptions;
 use quartz_data::store::BrowserStreamRowId;
 use quartz_protocol::{ControlBody, ControlOp, Response, Role};
-use quartz_schema::topic::{Subscribe, Topic};
+use quartz_schema::topic::Subscribe;
+#[cfg(test)]
+use quartz_schema::topic::Topic;
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::BTreeMap,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
 };
+#[cfg(test)]
+use subscriptions::RECONCILE_RETRY;
+use subscriptions::SubscriptionReconciler;
 use tokio::sync::{mpsc, oneshot, watch};
 
 /// Bounded registry commands on the existing I/O runtime (01 §6, 04 §7).
 const REGISTRY_MAILBOX_CAPACITY: usize = 64;
-/// Reconciliation failures retry after one second without blocking registry controls.
-const RECONCILE_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub use crate::core::app::ports::ConnectionId;
 
@@ -124,29 +127,16 @@ impl RegistryHandle {
             mailbox,
             next_id: Arc::new(AtomicU64::new(0)),
         };
-        let updates = selfreg
-            .as_ref()
-            .map(|port| port.changes())
-            .unwrap_or_else(|| watch::channel(()).1);
         let logical_date = status.borrow().logical_date();
         tokio::spawn(
             ConnectionRegistry {
-                selfreg,
-                selfreg_updates: updates,
-                selfreg_in_flight: FuturesUnordered::new(),
-                selfreg_dirty: false,
-                selfreg_retry: ReconcileVersions::Current,
-                selfreg_date: logical_date,
+                subscriptions: SubscriptionReconciler::new(selfreg, versions, logical_date),
                 receiver,
                 ui,
                 status,
-                versions,
                 browser_streams,
                 browser,
                 connections: BTreeMap::new(),
-                pending: VecDeque::new(),
-                versions_in_flight: FuturesUnordered::new(),
-                reconciliation: ReconcileVersions::Current,
             }
             .run(),
         );
@@ -298,11 +288,6 @@ enum StateSubscription {
     Absent,
     Subscribed,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum VersionPublisher {
-    Active,
-    Stopped,
-}
 struct Connection {
     selfreg: Option<Arc<quartz_schema::selfreg::SelfregSnapshot>>,
     role: Role,
@@ -327,74 +312,16 @@ impl Connection {
     }
 }
 struct ConnectionRegistry {
-    selfreg: Option<crate::core::app::SelfregPort>,
-    selfreg_updates: watch::Receiver<()>,
-    selfreg_in_flight: FuturesUnordered<SelfregFlight>,
-    selfreg_dirty: bool,
-    selfreg_retry: ReconcileVersions,
-    selfreg_date: quartz_schema::topic::LocalDate,
+    subscriptions: SubscriptionReconciler,
     ui: UiPort,
     receiver: mpsc::Receiver<RegistryMessage>,
     status: watch::Receiver<PublishedStatus>,
-    versions: crate::persistence::version_dispatch::VersionPort,
     browser_streams: BrowserStreamsHandle,
     browser: BrowserCapturePort,
     connections: BTreeMap<ConnectionId, Connection>,
-    pending: VecDeque<SubscriptionChange>,
-    versions_in_flight: FuturesUnordered<VersionFlight>,
-    reconciliation: ReconcileVersions,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ReconcileVersions {
-    Current,
-    Required,
-    RetryAt(tokio::time::Instant),
-}
-struct PendingSubscription {
-    selfreg_snapshot: Option<Arc<quartz_schema::selfreg::SelfregSnapshot>>,
-    id: ConnectionId,
-    subscription: Subscribe,
-    response: Response,
-    reply: oneshot::Sender<Result<(), QueueFrameError>>,
-}
-enum SubscriptionChange {
-    Subscribe(PendingSubscription),
-    Unsubscribe {
-        id: ConnectionId,
-        subscription: quartz_schema::topic::Unsubscribe,
-        reply: oneshot::Sender<()>,
-    },
-}
-enum VersionAction {
-    Subscribe(PendingSubscription),
-    Reconcile,
-}
-struct VersionCompletion {
-    action: VersionAction,
-    result: Result<
-        crate::persistence::version_dispatch::PublishedVersions,
-        quartz_protocol::ProtocolError,
-    >,
-}
-type VersionFlight = std::pin::Pin<Box<dyn std::future::Future<Output = VersionCompletion> + Send>>;
-
-type SelfregFlight = std::pin::Pin<
-    Box<
-        dyn std::future::Future<
-                Output = (
-                    Option<PendingSubscription>,
-                    Result<
-                        Arc<quartz_schema::selfreg::SelfregSnapshot>,
-                        quartz_protocol::ProtocolError,
-                    >,
-                ),
-            > + Send,
-    >,
->;
-
 impl ConnectionRegistry {
     async fn run(mut self) {
-        let mut publisher = VersionPublisher::Active;
         loop {
             let mut removed_days = std::collections::BTreeSet::new();
             let mut removed_browsers = Vec::new();
@@ -420,160 +347,22 @@ impl ConnectionRegistry {
                 }
                 self.publish_browser_streams();
             }
-            self.prune_days(removed_days);
-            self.advance_subscriptions();
-            self.refresh_selfreg();
-            let reconciliation = self.reconciliation;
-            let selfreg_retry = self.selfreg_retry;
+            self.subscriptions
+                .prune_days(removed_days, &self.connections);
+            self.subscriptions
+                .advance_subscriptions(&mut self.connections, &self.status);
+            self.subscriptions
+                .refresh_selfreg(&mut self.connections, &self.status);
             tokio::select! {
-                changed = self.selfreg_updates.changed(), if self.selfreg.is_some() => {
-                    if changed.is_ok() { self.selfreg_dirty = true; }
-                }
-                completed = self.selfreg_in_flight.next(), if !self.selfreg_in_flight.is_empty() => {
-                    let (pending, result) = completed.expect("selfreg read exists");
-                    self.complete_selfreg(pending, result);
-                }
-                () = Self::wait_reconciliation(selfreg_retry) => { self.selfreg_retry = ReconcileVersions::Current; }
-                () = Self::wait_reconciliation(reconciliation) => { self.reconciliation = ReconcileVersions::Required; }
-                completed = self.versions_in_flight.next(), if !self.versions_in_flight.is_empty() => {
-                    let completed = completed.expect("version request exists");
-                    self.complete_versions(completed);
+                event = self.subscriptions.next_event() => {
+                    self.subscriptions.complete(event, &mut self.connections, &self.status);
                 }
                 message = self.receiver.recv() => match message { Some(message) => self.receive(message), None => return },
                 changed = self.status.changed() => {
                     if let Err(error) = changed { tracing::debug!(%error, "main status publisher stopped"); return; }
                     self.publish_state();
                     let date = self.status.borrow().logical_date();
-                    if date != self.selfreg_date { self.selfreg_date = date; self.selfreg_dirty = true; }
-                }
-                changed = self.versions.updates.changed(), if publisher == VersionPublisher::Active => {
-                    match changed {
-                        Ok(()) => self.update_days(),
-                        Err(error) => {
-                            tracing::debug!(%error, "day version publisher stopped");
-                            publisher = VersionPublisher::Stopped;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    fn request_selfreg(&mut self, pending: Option<PendingSubscription>) {
-        let request =
-            super::selfreg::ReadRequest::Snapshot(self.status.borrow().status.instance_id.clone());
-        let submitted = self
-            .selfreg
-            .as_ref()
-            .ok_or_else(|| quartz_protocol::ProtocolError::new(quartz_protocol::ErrorKind::Busy))
-            .and_then(|port| port.read(request));
-        self.selfreg_in_flight.push(Box::pin(async move {
-            let result = match submitted {
-                Ok(reply) => reply
-                    .await
-                    .unwrap_or_else(|_| {
-                        Err(quartz_protocol::ProtocolError::new(
-                            quartz_protocol::ErrorKind::Internal,
-                        ))
-                    })
-                    .and_then(|body| match body {
-                        crate::core::app::selfreg::calls::ReadResponse::Snapshot(snapshot) => {
-                            Ok(snapshot)
-                        }
-                        _ => Err(quartz_protocol::ProtocolError::new(
-                            quartz_protocol::ErrorKind::Internal,
-                        )),
-                    }),
-                Err(error) => Err(error),
-            };
-            (pending, result)
-        }));
-    }
-    fn refresh_selfreg(&mut self) {
-        if self.selfreg_retry == ReconcileVersions::Current
-            && self.selfreg_dirty
-            && self.selfreg_in_flight.is_empty()
-            && self.pending.is_empty()
-            && self
-                .connections
-                .values()
-                .any(|connection| connection.selfreg.is_some())
-        {
-            self.selfreg_dirty = false;
-            self.request_selfreg(None);
-        }
-    }
-    fn complete_selfreg(
-        &mut self,
-        pending: Option<PendingSubscription>,
-        result: Result<
-            Arc<quartz_schema::selfreg::SelfregSnapshot>,
-            quartz_protocol::ProtocolError,
-        >,
-    ) {
-        match (pending, result) {
-            (Some(mut pending), Ok(snapshot)) => {
-                pending.selfreg_snapshot = Some(snapshot);
-                self.pending
-                    .push_front(SubscriptionChange::Subscribe(pending));
-            }
-            (Some(pending), Err(error)) => {
-                let result = self
-                    .connections
-                    .get(&pending.id)
-                    .ok_or(QueueFrameError::Closed)
-                    .and_then(|connection| {
-                        connection.outbox.response(Response {
-                            id: pending.response.id,
-                            outcome: quartz_protocol::ResponseOutcome::Err { error },
-                        })
-                    });
-                let _ = pending.reply.send(result);
-            }
-            (None, Ok(snapshot)) => {
-                for connection in self
-                    .connections
-                    .values_mut()
-                    .filter(|connection| connection.selfreg.is_some())
-                {
-                    if connection.selfreg.as_ref() != Some(&snapshot) {
-                        connection.outbox.selfreg(Arc::clone(&snapshot));
-                        connection.selfreg = Some(Arc::clone(&snapshot));
-                    }
-                }
-            }
-            (None, Err(error)) if error.kind == quartz_protocol::ErrorKind::Busy => {
-                self.selfreg_dirty = true;
-                self.selfreg_retry = ReconcileVersions::RetryAt(
-                    tokio::time::Instant::now() + super::outbox::STATE_PUSH_INTERVAL,
-                );
-            }
-            (None, Err(_)) => {
-                for connection in self
-                    .connections
-                    .values()
-                    .filter(|connection| connection.selfreg.is_some())
-                {
-                    connection.outbox.close();
-                }
-            }
-        }
-    }
-    fn update_days(&mut self) {
-        // Copy only the subscribed-date digests before delivering to connection outboxes.
-        let state = self.versions.updates.borrow().clone();
-        for connection in self.connections.values_mut() {
-            for (date, latest) in &mut connection.days {
-                match state.days.get(date) {
-                    Some(changed) => {
-                        if changed.versions != latest.versions {
-                            connection.outbox.day(changed.clone());
-                            *latest = changed.clone();
-                        }
-                    }
-                    None => {
-                        tracing::error!(%date, "subscribed day missing from version publication");
-                        connection.outbox.close();
-                    }
+                    self.subscriptions.logical_date_changed(date);
                 }
             }
         }
@@ -660,7 +449,8 @@ impl ConnectionRegistry {
                         self.browser.send_closed(peer.stream_id, peer.key);
                         self.publish_browser_streams();
                     }
-                    self.prune_days(connection.days.into_keys().collect());
+                    self.subscriptions
+                        .prune_days(connection.days.into_keys().collect(), &self.connections);
                 }
             }
             RegistryMessage::Subscribe {
@@ -669,24 +459,16 @@ impl ConnectionRegistry {
                 response,
                 reply,
             } => {
-                self.queue_change(SubscriptionChange::Subscribe(PendingSubscription {
-                    selfreg_snapshot: None,
-                    id,
-                    subscription,
-                    response,
-                    reply,
-                }));
+                self.subscriptions
+                    .subscribe(id, subscription, response, reply, &self.connections);
             }
             RegistryMessage::Unsubscribe {
                 id,
                 subscription,
                 reply,
             } => {
-                self.queue_change(SubscriptionChange::Unsubscribe {
-                    id,
-                    subscription,
-                    reply,
-                });
+                self.subscriptions
+                    .unsubscribe(id, subscription, reply, &self.connections);
             }
             RegistryMessage::TargetControl { connection, body } => {
                 match self
@@ -728,261 +510,8 @@ impl ConnectionRegistry {
                 }
             }
         }
-        self.advance_subscriptions();
-    }
-    fn queue_change(&mut self, change: SubscriptionChange) {
-        // Waiting for a digest must not turn the bounded mailbox into an unbounded backlog.
-        if self.pending.len() < REGISTRY_MAILBOX_CAPACITY {
-            self.pending.push_back(change);
-            return;
-        }
-        match change {
-            SubscriptionChange::Subscribe(pending) => {
-                let result = self
-                    .connections
-                    .get(&pending.id)
-                    .ok_or(QueueFrameError::Closed)
-                    .and_then(|connection| {
-                        connection.outbox.response(Response {
-                            id: pending.response.id,
-                            outcome: quartz_protocol::ResponseOutcome::Err {
-                                error: quartz_protocol::ProtocolError::new(
-                                    quartz_protocol::ErrorKind::Busy,
-                                ),
-                            },
-                        })
-                    });
-                let _ = pending.reply.send(result);
-            }
-            SubscriptionChange::Unsubscribe { id, .. } => {
-                if let Some(connection) = self.connections.get(&id) {
-                    connection.outbox.close();
-                }
-            }
-        }
-    }
-    fn desired_dates(&self) -> BTreeSet<quartz_schema::topic::LocalDate> {
-        self.connections
-            .values()
-            .flat_map(|connection| connection.days.keys().copied())
-            .collect()
-    }
-    fn request_versions(
-        &mut self,
-        dates: BTreeSet<quartz_schema::topic::LocalDate>,
-        action: VersionAction,
-    ) {
-        let submitted = self.versions.submit_days(dates);
-        self.versions_in_flight.push(Box::pin(async move {
-            let result = match submitted {
-                Ok(received) => received.await.unwrap_or_else(|_| {
-                    Err(quartz_protocol::ProtocolError::new(
-                        quartz_protocol::ErrorKind::Internal,
-                    ))
-                }),
-                Err(error) => Err(error),
-            };
-            VersionCompletion { result, action }
-        }));
-    }
-
-    async fn wait_reconciliation(state: ReconcileVersions) {
-        match state {
-            ReconcileVersions::RetryAt(at) => tokio::time::sleep_until(at).await,
-            ReconcileVersions::Current | ReconcileVersions::Required => {
-                std::future::pending().await
-            }
-        }
-    }
-    fn advance_subscriptions(&mut self) {
-        while self.versions_in_flight.is_empty() && self.selfreg_in_flight.is_empty() {
-            if self.reconciliation == ReconcileVersions::Required {
-                self.reconciliation = ReconcileVersions::Current;
-                self.request_versions(self.desired_dates(), VersionAction::Reconcile);
-                return;
-            }
-            let Some(change) = self.pending.pop_front() else {
-                return;
-            };
-            match change {
-                SubscriptionChange::Subscribe(subscription) => {
-                    let Some(connection) = self.connections.get(&subscription.id) else {
-                        let _ = subscription.reply.send(Err(QueueFrameError::Closed));
-                        continue;
-                    };
-                    if connection.outbox.is_closed() {
-                        let _ = subscription.reply.send(Err(QueueFrameError::Closed));
-                        continue;
-                    }
-                    if subscription.subscription.topics.contains(&Topic::Selfreg) {
-                        if connection.role != Role::Ui {
-                            let result = connection.outbox.response(Response {
-                                id: subscription.response.id,
-                                outcome: quartz_protocol::ResponseOutcome::Err {
-                                    error: quartz_protocol::ProtocolError::new(
-                                        quartz_protocol::ErrorKind::Forbidden,
-                                    ),
-                                },
-                            });
-                            let _ = subscription.reply.send(result);
-                            continue;
-                        }
-                        if subscription.selfreg_snapshot.is_none() {
-                            self.request_selfreg(Some(subscription));
-                            return;
-                        }
-                    }
-                    let mut dates = self.desired_dates();
-                    let needs_days =
-                        subscription
-                            .subscription
-                            .topics
-                            .iter()
-                            .any(|topic| match topic {
-                                Topic::Day(date) => !dates.contains(date),
-                                _ => false,
-                            });
-                    if needs_days {
-                        dates.extend(subscription.subscription.topics.iter().filter_map(|topic| {
-                            match topic {
-                                Topic::Day(date) => Some(*date),
-                                _ => None,
-                            }
-                        }));
-                        self.request_versions(dates, VersionAction::Subscribe(subscription));
-                        return;
-                    }
-                    let prepared = self.versions.updates.borrow().clone();
-                    self.complete_subscription(subscription, Ok(prepared));
-                }
-                SubscriptionChange::Unsubscribe {
-                    id,
-                    subscription,
-                    reply,
-                } => {
-                    if let Some(connection) = self.connections.get_mut(&id) {
-                        for topic in subscription.topics {
-                            match topic {
-                                Topic::State => connection.state = StateSubscription::Absent,
-                                Topic::Day(date) => {
-                                    if connection.days.remove(&date).is_some() {
-                                        self.reconciliation = ReconcileVersions::Required;
-                                    }
-                                }
-                                Topic::Selfreg => connection.selfreg = None,
-                                Topic::Control => {}
-                            }
-                            connection.outbox.unsubscribe(topic);
-                        }
-                    }
-                    // Shared dates do not need another database turn.
-                    if self.reconciliation == ReconcileVersions::Required {
-                        let published = self.versions.updates.borrow();
-                        if self.desired_dates().iter().eq(published.days.keys()) {
-                            self.reconciliation = ReconcileVersions::Current;
-                        }
-                    }
-                    let _ = reply.send(());
-                }
-            }
-        }
-    }
-    fn complete_versions(&mut self, completed: VersionCompletion) {
-        match completed.action {
-            VersionAction::Subscribe(subscription) => {
-                self.complete_subscription(subscription, completed.result)
-            }
-            VersionAction::Reconcile => {
-                if let Err(error) = completed.result {
-                    tracing::warn!(?error, "could not reconcile day version subscriptions");
-                    self.reconciliation =
-                        ReconcileVersions::RetryAt(tokio::time::Instant::now() + RECONCILE_RETRY);
-                }
-            }
-        }
-    }
-    fn complete_subscription(
-        &mut self,
-        pending: PendingSubscription,
-        prepared: Result<
-            crate::persistence::version_dispatch::PublishedVersions,
-            quartz_protocol::ProtocolError,
-        >,
-    ) {
-        let result = self.install_subscription(&pending, prepared);
-        if result.is_err() {
-            // The publisher may have installed candidate dates before response admission failed.
-            self.reconciliation = ReconcileVersions::Required;
-        }
-        if pending.reply.send(result).is_err() {
-            tracing::debug!("subscriber left before registry acknowledgement");
-        }
-    }
-    fn install_subscription(
-        &mut self,
-        pending: &PendingSubscription,
-        prepared: Result<
-            crate::persistence::version_dispatch::PublishedVersions,
-            quartz_protocol::ProtocolError,
-        >,
-    ) -> Result<(), QueueFrameError> {
-        let connection = self
-            .connections
-            .get_mut(&pending.id)
-            .ok_or(QueueFrameError::Closed)?;
-        let prepared = match prepared {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                return connection.outbox.response(Response {
-                    id: pending.response.id,
-                    outcome: quartz_protocol::ResponseOutcome::Err { error },
-                });
-            }
-        };
-        let days = pending
-            .subscription
-            .topics
-            .iter()
-            .filter_map(|topic| match topic {
-                Topic::Day(date) => Some(*date),
-                _ => None,
-            })
-            .map(|date| {
-                prepared
-                    .days
-                    .get(&date)
-                    .cloned()
-                    .ok_or(QueueFrameError::Closed)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        connection.outbox.response(pending.response.clone())?;
-        if let Some(snapshot) = &pending.selfreg_snapshot {
-            if connection.selfreg.is_none() {
-                connection.outbox.selfreg(Arc::clone(snapshot));
-            }
-            connection.selfreg = Some(Arc::clone(snapshot));
-            self.selfreg_dirty = true;
-        }
-        for changed in days {
-            if let std::collections::btree_map::Entry::Vacant(entry) =
-                connection.days.entry(changed.date)
-            {
-                connection.outbox.day(changed.clone());
-                entry.insert(changed);
-            }
-        }
-        if pending.subscription.topics.contains(&Topic::State)
-            && connection.state == StateSubscription::Absent
-        {
-            connection.state = StateSubscription::Subscribed;
-            connection.outbox.state(self.status.borrow().snapshot());
-        }
-        Ok(())
-    }
-    fn prune_days(&mut self, removed_days: BTreeSet<quartz_schema::topic::LocalDate>) {
-        if !removed_days.is_subset(&self.desired_dates()) {
-            self.reconciliation = ReconcileVersions::Required;
-        }
+        self.subscriptions
+            .advance_subscriptions(&mut self.connections, &self.status);
     }
     fn publish_browser_streams(&self) {
         let mut streams: Vec<_> = self
@@ -1014,6 +543,7 @@ impl ConnectionRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::StreamExt;
     /// Bounds the barrier when a regression waits for an unserviced database command.
     const TEST_BARRIER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -1198,22 +728,17 @@ mod tests {
             };
             let (_sender, receiver) = mpsc::channel(REGISTRY_MAILBOX_CAPACITY);
             let mut registry = ConnectionRegistry {
-                selfreg: None,
-                selfreg_updates: watch::channel(()).1,
-                selfreg_in_flight: FuturesUnordered::new(),
-                selfreg_dirty: false,
-                selfreg_retry: ReconcileVersions::Current,
-                selfreg_date: status.subscribe().borrow().logical_date(),
+                subscriptions: SubscriptionReconciler::new(
+                    None,
+                    channel.port,
+                    status.subscribe().borrow().logical_date(),
+                ),
                 receiver,
                 ui: Arc::new(|_| Ok(())),
                 status: status.subscribe(),
-                versions: channel.port,
                 browser_streams: status.browser_streams(),
                 browser: BrowserCapturePort::noop(),
                 connections: BTreeMap::new(),
-                pending: VecDeque::new(),
-                versions_in_flight: FuturesUnordered::new(),
-                reconciliation: ReconcileVersions::Current,
             };
             for id in [ConnectionId::for_test(1), ConnectionId::for_test(2)] {
                 registry.connections.insert(

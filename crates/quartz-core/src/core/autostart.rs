@@ -1,7 +1,7 @@
 //! Windows login autostart port and exact-match command evaluation (01 §8).
 
+use crate::core::app::ports::{AccessAutostartError, AutostartPort};
 use quartz_schema::settings::AutostartEnabled;
-use snafu::Snafu;
 use std::fmt;
 
 /// CLI flag appended to the quoted executable path in the Windows Run value (01 §8).
@@ -13,31 +13,6 @@ pub(crate) fn format_run_command(exe_path: &str) -> String {
     format!("\"{exe_path}\" {AUTOSTART_FLAG}")
 }
 
-/// Typed failures when reading or updating the Windows autostart registration.
-#[derive(Debug, Snafu)]
-pub enum AccessAutostartError {
-    #[snafu(display("could not resolve current executable path for autostart"))]
-    ResolveExecutable { source: std::io::Error },
-    #[snafu(display("current executable path is not valid UTF-8"))]
-    EncodeExecutablePath,
-    #[snafu(display("could not read autostart registry value"))]
-    ReadRegistry {
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-    #[snafu(display("could not write autostart registry value"))]
-    WriteRegistry {
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-    #[snafu(display("could not delete autostart registry value"))]
-    DeleteRegistry {
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-    #[snafu(display("autostart registry value length exceeds platform bounds"))]
-    ConvertRegistryLength { source: std::num::TryFromIntError },
-    #[snafu(display("autostart registry value is not valid UTF-16"))]
-    DecodeRegistryValue { source: std::string::FromUtf16Error },
-}
-
 /// Low-level access to the `Quartz` string value under `HKCU\...\Run`.
 pub trait RunKeyRegistry: Send + Sync {
     /// Returns the stored `REG_SZ` string, or `None` when the key/value is absent or non-string.
@@ -46,14 +21,6 @@ pub trait RunKeyRegistry: Send + Sync {
     fn write_quartz_value(&self, command: &str) -> Result<(), AccessAutostartError>;
     /// Deletes the `Quartz` value; a missing key or missing value succeeds.
     fn delete_quartz_value(&self) -> Result<(), AccessAutostartError>;
-}
-
-/// Core-facing autostart port injected via `PlatformPorts`.
-pub trait AutostartPort: Send + Sync {
-    /// Reads current autostart status directly from the registry.
-    fn state(&self) -> Result<AutostartEnabled, AccessAutostartError>;
-    /// Enables or disables autostart for the current executable and returns the new state.
-    fn set(&self, desired: AutostartEnabled) -> Result<AutostartEnabled, AccessAutostartError>;
 }
 
 /// Evaluates and updates the Run key entry against the current executable path.

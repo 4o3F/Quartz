@@ -2219,7 +2219,7 @@ fn categories_ipc_retries_and_day_subscription_emit_only_real_changes() {
         .build()
         .expect("I/O runtime");
     io.block_on(async {
-        let registry = services.start_registry();
+        let registry = crate::ipc::start_registry(&services);
         let mut cli = AnnotationClient::connect(services.clone(), registry.clone(), Role::Cli).await;
         for op in [Op::CategoriesList, Op::CategoriesCreate, Op::CategoriesUpdate, Op::CategoriesReorder, Op::CategoriesArchive] {
             cli.send(2, op, serde_json::json!({})).await;
@@ -2292,7 +2292,7 @@ fn annotations_ipc_writes_retry_permissions_busy_and_day_push() {
         .build()
         .expect("I/O runtime");
     io.block_on(async {
-        let registry = services.start_registry();
+        let registry = crate::ipc::start_registry(&services);
         let uuid = "00000000-0000-4000-8000-000000000001";
         let date: quartz_schema::topic::LocalDate = "2025-01-02".parse().expect("date");
         let range = quartz_data::query::calendar::DayCalendar::new(
@@ -2578,7 +2578,7 @@ fn settings_ipc_commits_before_reply_and_updates_tray_and_state_through_ui_port(
         .build()
         .expect("settings I/O runtime");
     io.block_on(async {
-        let registry = services.start_registry();
+        let registry = crate::ipc::start_registry(&services);
         let mut ui = AnnotationClient::connect(services.clone(), registry.clone(), Role::Ui).await;
         let mut subscriber = AnnotationClient::connect(services.clone(), registry.clone(), Role::Ui).await;
         subscriber.send(2, Op::Subscribe, serde_json::json!({"topics":["state"]})).await;
@@ -2712,7 +2712,7 @@ fn timed_ipc_admits_typed_capture_events_and_reports_busy_and_invalid_deadlines(
         .build()
         .expect("I/O runtime");
     io.block_on(async {
-        let registry = services.start_registry();
+        let registry = crate::ipc::start_registry(&services);
         let port = services.timed.clone();
         let mut ui = AnnotationClient::connect(services, registry.clone(), Role::Ui).await;
         ui.send(2, Op::TrackingPause, serde_json::json!({"until_utc_ms":10})).await;
@@ -2848,7 +2848,7 @@ fn annotations_lost_response_retries_after_core_restart_without_duplicate_or_sec
                 .recv_timeout(RUNTIME_TEST_TIMEOUT)
                 .expect("runtime services");
             io.block_on(async {
-                let registry = services.start_registry();
+                let registry = crate::ipc::start_registry(&services);
                 let mut ui = AnnotationClient::connect(services, registry, Role::Ui).await;
                 if phase == RestartPhase::BeforeRestart && kind == AnnotationKind::ActiveOverride {
                     let mut original = writer.clone();
@@ -3186,7 +3186,7 @@ fn changing_title_retention_setting_triggers_immediate_purge_and_publishes_versi
         .build()
         .expect("retention I/O runtime");
     io.block_on(async {
-        let registry = services.start_registry();
+        let registry = crate::ipc::start_registry(&services);
         let mut subscriber =
             AnnotationClient::connect(services.clone(), registry.clone(), Role::Ui).await;
         subscriber
@@ -3471,7 +3471,7 @@ fn browser_hello_persists_stream_lists_in_status_forwards_state_and_disconnect_e
         .build()
         .expect("browser I/O runtime");
     io.block_on(async {
-        let registry = services.start_registry();
+        let registry = crate::ipc::start_registry(&services);
         let mut ui = AnnotationClient::connect(services.clone(), registry.clone(), Role::Ui).await;
         let mut subscriber =
             AnnotationClient::connect(services.clone(), registry.clone(), Role::Ui).await;
@@ -3685,7 +3685,7 @@ fn browser_second_connection_for_same_profile_replaces_and_closes_first() {
         .build()
         .expect("browser replacement I/O runtime");
     io.block_on(async {
-        let registry = services.start_registry();
+        let registry = crate::ipc::start_registry(&services);
         let mut ui = AnnotationClient::connect(services.clone(), registry.clone(), Role::Ui).await;
 
         let first = BrowserTestClient::connect(

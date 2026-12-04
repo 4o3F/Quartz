@@ -1,10 +1,29 @@
 //! Platform context for settings reads admitted through the query channel.
 
 use super::diagnostics::{WriteFailure, WriteFailureExt};
-use crate::{core::autostart::AutostartPort, persistence::query_dispatch::QueryPort};
+use crate::{core::app::ports::AutostartPort, persistence::query_dispatch::QueryPort};
 use quartz_data::query::read::SettingsReadContext;
-use quartz_schema::settings::EffectiveUiSettings;
+use quartz_schema::settings::{AutostartEnabled, EffectiveUiSettings, HotkeyRegistration};
 use std::sync::Arc;
+
+/// Platform values sampled at query admission; hotkey status is read at execution.
+#[derive(Debug)]
+pub struct SettingsReadInputs {
+    system: EffectiveUiSettings,
+    autostart: AutostartEnabled,
+}
+impl SettingsReadInputs {
+    pub(crate) fn into_context(
+        self,
+        hotkey_status: Vec<HotkeyRegistration>,
+    ) -> SettingsReadContext {
+        SettingsReadContext {
+            system: self.system,
+            autostart: self.autostart,
+            hotkey_status,
+        }
+    }
+}
 
 /// Configures settings reads with the same system defaults and autostart port as writes.
 pub fn query_port(
@@ -16,11 +35,7 @@ pub fn query_port(
         let autostart = autostart
             .state()
             .map_err(|error| WriteFailure::autostart(&error).into_protocol_error())?;
-        Ok(SettingsReadContext {
-            system,
-            autostart,
-            hotkey_status: Vec::new(),
-        })
+        Ok(SettingsReadInputs { system, autostart })
     })
 }
 

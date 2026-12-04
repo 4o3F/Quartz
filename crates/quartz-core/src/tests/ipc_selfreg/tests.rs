@@ -243,7 +243,7 @@ fn connection(
         ui: Arc::new(|_| Ok(())),
         timed: crate::ipc::TimedPolicyPort::unavailable(),
     };
-    let registry = services.start_registry();
+    let registry = crate::ipc::start_registry(&services);
     Connection {
         services,
         registry,

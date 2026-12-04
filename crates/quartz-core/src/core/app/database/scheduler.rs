@@ -225,15 +225,14 @@ impl DatabaseLoop {
             }
             QueryCommand::Read {
                 request,
-                mut settings,
+                settings,
                 reply,
             } => {
                 if reply.is_closed() {
                     return Ok(());
                 }
-                if let Some(settings) = &mut settings {
-                    settings.hotkey_status = self.selfreg.hotkey_status();
-                }
+                let settings =
+                    settings.map(|inputs| inputs.into_context(self.selfreg.hotkey_status()));
                 let _ = reply.send(request.execute(
                     crate::QUERY_LIMITS.max_response_bytes,
                     &mut self.store,

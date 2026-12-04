@@ -29,19 +29,18 @@ pub use crate::core::app::ports::{Services, UiCommand, UiPort};
 pub use crate::core::app::ports::{status::StatusPublisher, timed::TimedPolicyPort};
 pub use session::{AllowedRoles, ConnectionSession};
 
-impl Services {
-    pub fn start_registry(&self) -> registry::RegistryHandle {
-        if let Some(task) = &self.summary {
-            task.clone()
-                .start(self.queries.clone(), self.versions.clone());
-        }
-        registry::RegistryHandle::start_with_selfreg(
-            self.status.clone(),
-            self.versions.clone(),
-            self.ui.clone(),
-            self.browser_streams.clone(),
-            self.browser.clone(),
-            self.selfreg.clone(),
-        )
+/// Starts the registry and optional summary task on the current I/O runtime.
+pub fn start_registry(services: &Services) -> registry::RegistryHandle {
+    if let Some(task) = &services.summary {
+        task.clone()
+            .start(services.queries.clone(), services.versions.clone());
     }
+    registry::RegistryHandle::start_with_selfreg(
+        services.status.clone(),
+        services.versions.clone(),
+        services.ui.clone(),
+        services.browser_streams.clone(),
+        services.browser.clone(),
+        services.selfreg.clone(),
+    )
 }

@@ -193,7 +193,7 @@ pub struct WriteCommand {
 #[derive(Clone)]
 pub struct PreparedSettings {
     pub system: quartz_schema::settings::EffectiveUiSettings,
-    pub notify: crate::ipc::UiPort,
+    pub notify: crate::core::app::ports::UiPort,
     pub autostart: quartz_schema::settings::AutostartEnabled,
 }
 impl std::fmt::Debug for PreparedSettings {
@@ -207,8 +207,8 @@ impl std::fmt::Debug for PreparedSettings {
 #[derive(Clone)]
 pub struct SettingsPorts {
     pub system: quartz_schema::settings::EffectiveUiSettings,
-    pub notify: crate::ipc::UiPort,
-    pub autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
+    pub notify: crate::core::app::ports::UiPort,
+    pub autostart: std::sync::Arc<dyn crate::core::app::ports::AutostartPort>,
 }
 impl std::fmt::Debug for SettingsPorts {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -286,8 +286,8 @@ impl WritePort {
     pub fn with_settings(
         mut self,
         system: quartz_schema::settings::EffectiveUiSettings,
-        notify: crate::ipc::UiPort,
-        autostart: std::sync::Arc<dyn crate::core::autostart::AutostartPort>,
+        notify: crate::core::app::ports::UiPort,
+        autostart: std::sync::Arc<dyn crate::core::app::ports::AutostartPort>,
     ) -> Self {
         self.settings = Some(SettingsPorts {
             system,
@@ -585,7 +585,7 @@ mod tests {
                 crate::QUERY_LIMITS.max_response_bytes,
                 &mut store,
                 &registry,
-                settings,
+                settings.map(|inputs| inputs.into_context(Vec::new())),
             ));
             let response = reply
                 .try_recv()
