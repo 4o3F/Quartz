@@ -1,10 +1,10 @@
+use super::fact_sweep::FactSweepDriver;
 use super::{
     RunQueryError,
     classification::{Classifier, QueryCategoryRef},
     input::QueryRange,
     pipeline::{Activity, DerivedSegments, Pipeline, QUERY_BATCH_ROWS},
 };
-use super::{fact_sweep::FactSweepDriver, timing::QueryTimer};
 use crate::store::{ReadOnlyStore, query::ReadSnapshot, selfreg::TaskWindow};
 use quartz_domain::rules::registry::RuleSnapshot;
 use quartz_domain::{
@@ -139,20 +139,14 @@ impl Job {
             return self.checked_response().map(Some);
         }
         match std::mem::replace(&mut self.stage, Stage::Complete) {
-            Stage::Scan(mut driver) => {
-                if let Some(derived) = driver.advance(
-                    &mut self.snapshot,
-                    self.scan,
-                    true,
-                    &mut QueryTimer::disabled(),
-                )? {
-                    self.stage = Stage::Evaluate {
+            Stage::Scan(driver) => {
+                self.stage = match driver.step(&mut self.snapshot, self.scan, true)? {
+                    std::ops::ControlFlow::Continue(driver) => Stage::Scan(driver),
+                    std::ops::ControlFlow::Break(derived) => Stage::Evaluate {
                         derived: Box::new(derived.primary),
                         cursor: 0,
-                    };
-                } else {
-                    self.stage = Stage::Scan(driver);
-                }
+                    },
+                };
             }
             Stage::Evaluate { derived, cursor } => {
                 let end = (cursor + QUERY_BATCH_ROWS).min(derived.segments.len());

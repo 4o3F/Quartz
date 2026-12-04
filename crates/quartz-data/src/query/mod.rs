@@ -17,6 +17,8 @@ mod pending_away;
 pub mod pipeline;
 pub mod progress;
 mod range;
+mod resumable;
+pub use resumable::ResumableQuery;
 pub mod read;
 pub mod selfreg;
 pub mod selfreg_preview;
@@ -220,9 +222,14 @@ enum Stage {
         limit: usize,
     },
     FinalizeFacts(Box<facts::FinalizeFacts>),
-    Scan(Box<FactSweepDriver>),
+    Scan(Box<ScanState>),
     Aggregate(Box<AggregateState>),
     Complete,
+}
+#[derive(Debug)]
+struct ScanState {
+    driver: FactSweepDriver,
+    output: Aggregation,
 }
 #[derive(Debug)]
 struct AggregateState {
@@ -234,28 +241,33 @@ struct AggregateState {
 #[derive(Debug)]
 enum Aggregation {
     Day(DayAccumulator),
-    Unclassified(UnclassifiedAccumulator),
-    Range(RangeAccumulator),
+    Unclassified {
+        groups: UnclassifiedAccumulator,
+        calendar: DayWalker,
+    },
+    Range {
+        groups: RangeAccumulator,
+        calendar: DayWalker,
+    },
     PendingAway(pending_away::PendingAwayAccumulator),
-    Timeline(TimelineProjection),
-    SegmentDetail(SegmentDetailProjection),
+    Timeline {
+        projection: TimelineProjection,
+        request: QueryTimelineRequest,
+    },
+    SegmentDetail {
+        projection: SegmentDetailProjection,
+        request: QuerySegmentDetailRequest,
+    },
     EntityDetail(EntityDetailAccumulator),
 }
 #[derive(Debug)]
 pub struct QueryJob {
     limits: QueryLimits,
     snapshot: ReadSnapshot,
-    request: QueryRequest,
     range: QueryRange,
     reference_range: QueryRange,
-    entity: Option<EntitySelection>,
     versions: QueryVersions,
-    calendar: Option<DayCalendar>,
-    entity_calendar: Option<EntityCalendar>,
     scan_range: QueryRange,
-    day_walker: Option<DayWalker>,
-    unclassified: Option<UnclassifiedAccumulator>,
-    range_accumulator: Option<RangeAccumulator>,
     web_read: Option<WebPurpose>,
     #[cfg(test)]
     web_read_batches: usize,
@@ -335,7 +347,7 @@ impl QueryJob {
             limits,
             &mut snapshot,
             &request,
-            rules.hashes(),
+            rules,
             zone,
             read_first_weekday,
         ) {
@@ -344,37 +356,13 @@ impl QueryJob {
                 snapshot,
                 range: prepared.range,
                 reference_range: prepared.reference_range,
-                entity: prepared.entity,
                 versions: prepared.versions,
-                range_accumulator: prepared.range_accumulator,
-                calendar: prepared.calendar,
-                entity_calendar: prepared.entity_calendar,
                 scan_range: prepared.scan_range,
-                day_walker: prepared.day_walker,
-                unclassified: match &request {
-                    QueryRequest::Unclassified(request) => {
-                        Some(UnclassifiedAccumulator::new(request))
-                    }
-                    _ => None,
-                },
                 web_read,
                 #[cfg(test)]
                 web_read_batches: 0,
                 progress: progress::ProgressSink::disabled(),
-                stage: if let Some(read) = prepared.annotations {
-                    Stage::Annotations(Box::new(read))
-                } else if let Some((after, limit)) = prepared.facts {
-                    Stage::Facts {
-                        ordered: facts::OrderedFacts::new(after),
-                        limit,
-                    }
-                } else {
-                    Stage::Scan(Box::new(FactSweepDriver::new(Pipeline::new(
-                        prepared.scan_range,
-                        classification::Classifier::new(rules, prepared.categories),
-                    ))))
-                },
-                request,
+                stage: prepared.stage,
             }),
             Err(error) => {
                 *reader = Some(
@@ -390,7 +378,7 @@ impl QueryJob {
         limits: QueryLimits,
         snapshot: &mut ReadSnapshot,
         request: &QueryRequest,
-        rule_hashes: &quartz_domain::rules::registry::SnapshotHashes,
+        rules: std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot>,
         zone: jiff::tz::TimeZone,
         read_first_weekday: impl FnOnce() -> Result<quartz_schema::state::Weekday, ()>,
     ) -> Result<PreparedQuery, RunQueryError> {
@@ -413,85 +401,84 @@ impl QueryJob {
         };
         snapshot.begin()?;
         let settings = snapshot.settings()?;
-        let calendar = match request {
-            QueryRequest::Day(day) => Some(DayCalendar::in_zone(
-                day.local_date,
-                settings.day_start_offset,
-                zone.clone(),
-            )?),
-            _ => None,
-        };
-        let entity_calendar = match request {
-            QueryRequest::EntityDetail(detail) => Some(EntityCalendar::in_zone(
-                detail.local_date,
-                settings.day_start_offset,
-                zone.clone(),
-            )?),
-            _ => None,
-        };
-        let mut day_walker = match request {
+        let mut first_weekday = None;
+        let (range, mut prepared) = match request {
+            QueryRequest::Day(day) => {
+                let calendar =
+                    DayCalendar::in_zone(day.local_date, settings.day_start_offset, zone.clone())?;
+                (calendar.range, PreparedOutput::Day(calendar))
+            }
+            QueryRequest::EntityDetail(detail) => {
+                let calendar = EntityCalendar::in_zone(
+                    detail.local_date,
+                    settings.day_start_offset,
+                    zone.clone(),
+                )?;
+                (calendar.range, PreparedOutput::EntityDetail(calendar))
+            }
             QueryRequest::Unclassified(request) => {
                 if request.search.as_ref().is_some_and(|search| {
                     search.chars().count() > quartz_schema::query::UNCLASSIFIED_MAX_SEARCH_SCALARS
                 }) {
                     return Err(RunQueryError::InvalidUnclassifiedRequest);
                 }
-                Some(DayWalker::new(
+                let calendar = DayWalker::new(
                     request.start_date,
                     request.end_date,
                     settings.day_start_offset,
                     zone.clone(),
-                )?)
+                )?;
+                (
+                    calendar.range,
+                    PreparedOutput::Unclassified {
+                        calendar,
+                        groups: UnclassifiedAccumulator::new(request),
+                    },
+                )
             }
-            QueryRequest::Range(request) => Some(DayWalker::new(
-                request.start_date,
-                request.end_date,
-                settings.day_start_offset,
-                zone.clone(),
-            )?),
-            _ => None,
-        };
-        let first_weekday = match request {
-            QueryRequest::Range(request)
-                if request.bucket == quartz_schema::query::RangeBucket::Week =>
-            {
-                Some(FirstWeekday::resolve(
-                    snapshot.first_day_of_week()?,
-                    read_first_weekday,
-                )?)
+            QueryRequest::Range(request) => {
+                let calendar = DayWalker::new(
+                    request.start_date,
+                    request.end_date,
+                    settings.day_start_offset,
+                    zone.clone(),
+                )?;
+                if request.bucket == quartz_schema::query::RangeBucket::Week {
+                    first_weekday = Some(FirstWeekday::resolve(
+                        snapshot.first_day_of_week()?,
+                        read_first_weekday,
+                    )?);
+                }
+                let groups = RangeAccumulator::new(request, first_weekday)?;
+                (calendar.range, PreparedOutput::Range { calendar, groups })
             }
-            _ => None,
-        };
-        let mut range_accumulator = match request {
-            QueryRequest::Range(request) => Some(RangeAccumulator::new(request, first_weekday)?),
-            _ => None,
-        };
-        let range = match request {
-            QueryRequest::Unclassified(_) | QueryRequest::Range(_) => {
-                day_walker.as_ref().expect("range calendar").range
-            }
-            QueryRequest::Day(_) => calendar.as_ref().expect("day calendar").range,
-            QueryRequest::PendingAway(away) => DayCalendar::range_in_zone(
-                away.local_date,
-                settings.day_start_offset,
-                zone.clone(),
-            )?,
-            QueryRequest::Facts(facts) => QueryRange {
-                start: facts
-                    .local_date
-                    .to_zoned_datetime(zone.clone())?
-                    .timestamp()
-                    .as_millisecond(),
-                end: facts
-                    .local_date
-                    .tomorrow()?
-                    .to_zoned_datetime(zone.clone())?
-                    .timestamp()
-                    .as_millisecond(),
-            },
-            QueryRequest::EntityDetail(_) => {
-                entity_calendar.as_ref().expect("entity calendar").range
-            }
+            QueryRequest::PendingAway(away) => (
+                DayCalendar::range_in_zone(
+                    away.local_date,
+                    settings.day_start_offset,
+                    zone.clone(),
+                )?,
+                PreparedOutput::PendingAway,
+            ),
+            QueryRequest::Facts(request) => (
+                QueryRange {
+                    start: request
+                        .local_date
+                        .to_zoned_datetime(zone.clone())?
+                        .timestamp()
+                        .as_millisecond(),
+                    end: request
+                        .local_date
+                        .tomorrow()?
+                        .to_zoned_datetime(zone.clone())?
+                        .timestamp()
+                        .as_millisecond(),
+                },
+                PreparedOutput::Facts {
+                    after: request.after,
+                    limit: facts.ok_or(RunQueryError::InvalidFactsRequest)?.1,
+                },
+            ),
             QueryRequest::SegmentDetail(detail) => {
                 detail
                     .end_utc_ms
@@ -502,26 +489,37 @@ impl QueryJob {
                     .map_err(|_| RunQueryError::InvalidDetailRange)?;
                 jiff::Timestamp::from_millisecond(detail.end_utc_ms)
                     .map_err(|_| RunQueryError::InvalidDetailRange)?;
-                QueryRange {
-                    start: detail.start_utc_ms,
-                    end: detail.end_utc_ms,
-                }
+                (
+                    QueryRange {
+                        start: detail.start_utc_ms,
+                        end: detail.end_utc_ms,
+                    },
+                    PreparedOutput::SegmentDetail(detail.clone()),
+                )
             }
-            QueryRequest::Annotations(request) => QueryRange {
-                start: request.start_utc_ms,
-                end: request.end_utc_ms,
-            },
-            QueryRequest::Timeline(timeline) => QueryRange {
-                start: timeline.start_utc_ms,
-                end: timeline.end_utc_ms,
-            },
+            QueryRequest::Annotations(request) => (
+                QueryRange {
+                    start: request.start_utc_ms,
+                    end: request.end_utc_ms,
+                },
+                PreparedOutput::Annotations,
+            ),
+            QueryRequest::Timeline(request) => (
+                QueryRange {
+                    start: request.start_utc_ms,
+                    end: request.end_utc_ms,
+                },
+                PreparedOutput::Timeline(request.clone()),
+            ),
         };
-        if day_walker.is_none()
-            && (range.start >= range.end
-                || range
-                    .end
-                    .checked_sub(range.start)
-                    .is_none_or(|duration| duration > MAX_QUERY_RANGE_MS))
+        if !matches!(
+            prepared,
+            PreparedOutput::Range { .. } | PreparedOutput::Unclassified { .. }
+        ) && (range.start >= range.end
+            || range
+                .end
+                .checked_sub(range.start)
+                .is_none_or(|duration| duration > MAX_QUERY_RANGE_MS))
         {
             return Err(RunQueryError::InvalidRange);
         }
@@ -577,7 +575,7 @@ impl QueryJob {
                     .map(|fact| (fact.key, fact.version))
                     .collect(),
                 settings,
-                rule_hashes: rule_hashes.clone(),
+                rule_hashes: rules.hashes().clone(),
                 time_zone: zone.clone(),
             }
             .digest(reference_range)?;
@@ -607,8 +605,11 @@ impl QueryJob {
             }),
             _ => None,
         };
-        if let Some(accumulator) = &mut range_accumulator {
-            let calendar = day_walker.as_ref().expect("range calendar");
+        if let PreparedOutput::Range {
+            groups: accumulator,
+            calendar,
+        } = &mut prepared
+        {
             let reference = quartz_schema::query::ReferenceRange {
                 start_utc_ms: reference_range.start,
                 end_utc_ms: reference_range.end,
@@ -623,35 +624,91 @@ impl QueryJob {
             };
             accumulator.start_output(response, reference, reference_versions);
         }
-        let annotations = match request {
-            QueryRequest::Annotations(_) => Some(annotations::AnnotationRead::new(
-                limits.max_response_bytes,
-                versions.clone(),
-            )?),
-            _ => None,
-        };
-        let categories = if annotations.is_some() || facts.is_some() {
+        let stored_only = matches!(
+            prepared,
+            PreparedOutput::Annotations | PreparedOutput::Facts { .. }
+        );
+        let categories = if stored_only {
             Vec::new()
         } else {
             snapshot.categories()?
         };
-        let scan_range = match &mut day_walker {
-            Some(calendar) => calendar.next_range().expect("validated nonempty dates"),
-            None => range,
+        let mut scan_range = range;
+        let output = match prepared {
+            PreparedOutput::Annotations => {
+                return Ok(PreparedQuery {
+                    stage: Stage::Annotations(Box::new(annotations::AnnotationRead::new(
+                        limits.max_response_bytes,
+                        versions.clone(),
+                    )?)),
+                    scan_range,
+                    range,
+                    reference_range,
+                    versions,
+                });
+            }
+            PreparedOutput::Facts { after, limit } => {
+                return Ok(PreparedQuery {
+                    stage: Stage::Facts {
+                        ordered: facts::OrderedFacts::new(after),
+                        limit,
+                    },
+                    scan_range,
+                    range,
+                    reference_range,
+                    versions,
+                });
+            }
+            PreparedOutput::Day(calendar) => Aggregation::Day(DayAccumulator::new(calendar)),
+            PreparedOutput::Unclassified {
+                groups,
+                mut calendar,
+            } => {
+                scan_range = calendar
+                    .next_range()
+                    .ok_or(RunQueryError::InvalidRangeRequest)?;
+                Aggregation::Unclassified { groups, calendar }
+            }
+            PreparedOutput::Range {
+                groups,
+                mut calendar,
+            } => {
+                scan_range = calendar
+                    .next_range()
+                    .ok_or(RunQueryError::InvalidRangeRequest)?;
+                Aggregation::Range { groups, calendar }
+            }
+            PreparedOutput::PendingAway => {
+                Aggregation::PendingAway(pending_away::PendingAwayAccumulator::default())
+            }
+            PreparedOutput::Timeline(request) => Aggregation::Timeline {
+                projection: TimelineProjection::default(),
+                request,
+            },
+            PreparedOutput::SegmentDetail(request) => Aggregation::SegmentDetail {
+                projection: SegmentDetailProjection::default(),
+                request,
+            },
+            PreparedOutput::EntityDetail(calendar) => {
+                Aggregation::EntityDetail(EntityDetailAccumulator::new(
+                    entity.ok_or(RunQueryError::InvalidDocumentRef)?,
+                    calendar,
+                ))
+            }
         };
+        let stage = Stage::Scan(Box::new(ScanState {
+            driver: FactSweepDriver::new(Pipeline::new(
+                scan_range,
+                classification::Classifier::new(rules, categories),
+            )),
+            output,
+        }));
         Ok(PreparedQuery {
-            annotations,
-            facts,
+            stage,
             scan_range,
-            day_walker,
-            range_accumulator,
-            categories,
             range,
             reference_range,
-            entity,
             versions,
-            calendar,
-            entity_calendar,
         })
     }
     /// Attaches a per-request progress sink for UI-initiated multi-day queries.
@@ -659,16 +716,18 @@ impl QueryJob {
         self.progress = progress;
         self
     }
-    fn report_progress(&mut self, done: u32, total: u32) {
-        let groups = self.unclassified.as_ref();
-        let calendar = self.day_walker.as_ref();
+    fn report_progress(&mut self, output: &Aggregation, done: u32, total: u32) {
+        let partial = match output {
+            Aggregation::Unclassified { groups, calendar } => Some((groups, calendar)),
+            _ => None,
+        };
         let versions = &self.versions;
         let reference_range = quartz_schema::query::ReferenceRange {
             start_utc_ms: self.range.start,
             end_utc_ms: self.range.end,
         };
         self.progress.report_with(done, total, || {
-            let (groups, calendar) = (groups?, calendar?);
+            let (groups, calendar) = partial?;
             let (items, truncated) = groups.partial_items(reference_range, versions).ok()?;
             let page = quartz_schema::query::QueryUnclassifiedResponse {
                 time_zone: calendar.time_zone.clone(),
@@ -741,7 +800,8 @@ impl QueryJob {
                 }
                 Ok(Some(QueryResponse::Facts(finalizer.finish())))
             }
-            Stage::Scan(mut driver) => {
+            Stage::Scan(state) => {
+                let ScanState { mut driver, output } = *state;
                 #[cfg(test)]
                 if driver.reading_web() {
                     self.web_read_batches += 1;
@@ -753,41 +813,10 @@ impl QueryJob {
                     timer,
                 )?
                 else {
-                    self.stage = Stage::Scan(driver);
+                    self.stage = Stage::Scan(Box::new(ScanState { driver, output }));
                     return Ok(None);
                 };
                 let derived = derived.primary;
-                let output = match &self.request {
-                    QueryRequest::Range(_) => Aggregation::Range(
-                        self.range_accumulator.take().expect("range fold retained"),
-                    ),
-                    QueryRequest::Unclassified(_) => Aggregation::Unclassified(
-                        self.unclassified.take().expect("daily fold retained"),
-                    ),
-                    QueryRequest::Annotations(_) | QueryRequest::Facts(_) => {
-                        unreachable!("stored entities bypass aggregation")
-                    }
-                    QueryRequest::Day(_) => Aggregation::Day(DayAccumulator::new(
-                        self.calendar.take().expect("day calendar retained"),
-                    )),
-                    QueryRequest::PendingAway(_) => {
-                        Aggregation::PendingAway(pending_away::PendingAwayAccumulator::default())
-                    }
-                    QueryRequest::SegmentDetail(_) => {
-                        Aggregation::SegmentDetail(SegmentDetailProjection::default())
-                    }
-                    QueryRequest::EntityDetail(_) => {
-                        Aggregation::EntityDetail(EntityDetailAccumulator::new(
-                            self.entity.take().expect("validated entity retained"),
-                            self.entity_calendar
-                                .take()
-                                .expect("entity calendar retained"),
-                        ))
-                    }
-                    QueryRequest::Timeline(_) => {
-                        Aggregation::Timeline(TimelineProjection::default())
-                    }
-                };
                 self.stage = Stage::Aggregate(Box::new(AggregateState {
                     segments: derived.segments,
                     cursor: 0,
@@ -805,37 +834,39 @@ impl QueryJob {
                 } = *state;
                 timer.measure(QueryStage::Aggregate, || {
                     let end = (cursor + QUERY_BATCH_ROWS).min(segments.len());
-                    for segment in &segments[cursor..end] {
+                    for segment in segments
+                        .get(cursor..end)
+                        .ok_or(RunQueryError::AdvanceQueryError)?
+                    {
                         match &mut output {
-                            Aggregation::Range(range) => range.push(segment, &facts),
+                            Aggregation::Range { groups, .. } => groups.push(segment, &facts),
                             Aggregation::Day(day) => day.push(segment, &facts),
-                            Aggregation::Unclassified(groups) => groups.push(segment, &facts),
+                            Aggregation::Unclassified { groups, .. } => {
+                                groups.push(segment, &facts)
+                            }
                             Aggregation::PendingAway(away) => away.push(segment),
-                            Aggregation::SegmentDetail(detail) => {
-                                let QueryRequest::SegmentDetail(request) = &self.request else {
-                                    unreachable!("segment detail aggregation")
-                                };
-                                detail.push(segment, &facts, request);
-                            }
+                            Aggregation::SegmentDetail {
+                                projection,
+                                request,
+                            } => projection.push(segment, &facts, request),
                             Aggregation::EntityDetail(detail) => detail.push(segment, &facts),
-                            Aggregation::Timeline(timeline) => {
-                                let QueryRequest::Timeline(request) = &self.request else {
-                                    unreachable!("timeline aggregation")
-                                };
-                                timeline.push(
-                                    segment,
-                                    &facts,
-                                    request.detail,
-                                    request.ms_per_pixel.0.get(),
-                                );
-                            }
+                            Aggregation::Timeline {
+                                projection,
+                                request,
+                            } => projection.push(
+                                segment,
+                                &facts,
+                                request.detail,
+                                request.ms_per_pixel.0.get(),
+                            ),
                         }
                     }
                     cursor = end;
-                });
+                    Ok::<(), RunQueryError>(())
+                })?;
                 if cursor < segments.len() {
                     if let Aggregation::EntityDetail(detail) = &output {
-                        self.report_progress(detail.completed_days(), detail.total_days());
+                        self.report_progress(&output, detail.completed_days(), detail.total_days());
                     }
                     self.stage = Stage::Aggregate(Box::new(AggregateState {
                         segments,
@@ -845,27 +876,28 @@ impl QueryJob {
                     }));
                     return Ok(None);
                 }
-                let next_day = self.day_walker.as_mut().and_then(|walker| {
+                let calendar = match &mut output {
+                    Aggregation::Unclassified { calendar, .. }
+                    | Aggregation::Range { calendar, .. } => Some(calendar),
+                    _ => None,
+                };
+                let next_day = calendar.and_then(|walker| {
                     let done = walker.completed_days();
                     let total = walker.total_days();
                     let range = walker.next_range()?;
                     Some((walker.date, range, done, total))
                 });
                 if let Some((next_date, range, done, total)) = next_day {
-                    match output {
-                        Aggregation::Unclassified(groups) => self.unclassified = Some(groups),
-                        Aggregation::Range(mut groups) => {
-                            timer.measure(QueryStage::Aggregate, || groups.next_day(next_date))?;
-                            self.range_accumulator = Some(groups);
-                        }
-                        _ => unreachable!("daily scan aggregation"),
+                    if let Aggregation::Range { groups, .. } = &mut output {
+                        timer.measure(QueryStage::Aggregate, || groups.next_day(next_date))?;
                     }
                     self.scan_range = range;
                     self.snapshot.restart_scan();
-                    self.stage = Stage::Scan(Box::new(FactSweepDriver::new(
-                        facts.into_pipeline(range, segments),
-                    )));
-                    self.report_progress(done, total);
+                    self.report_progress(&output, done, total);
+                    self.stage = Stage::Scan(Box::new(ScanState {
+                        driver: FactSweepDriver::new(facts.into_pipeline(range, segments)),
+                        output,
+                    }));
                     return Ok(None);
                 }
                 let response =
@@ -879,11 +911,10 @@ impl QueryJob {
     }
     fn finish_aggregation(&self, output: Aggregation) -> Result<QueryResponse, RunQueryError> {
         Ok(match output {
-            Aggregation::Range(groups) => {
+            Aggregation::Range { groups, .. } => {
                 QueryResponse::Range(groups.finish(self.limits.max_response_bytes)?)
             }
-            Aggregation::Unclassified(groups) => {
-                let calendar = self.day_walker.as_ref().expect("fold calendar");
+            Aggregation::Unclassified { groups, calendar } => {
                 let reference_range = quartz_schema::query::ReferenceRange {
                     start_utc_ms: self.range.start,
                     end_utc_ms: self.range.end,
@@ -953,7 +984,9 @@ impl QueryJob {
                     truncated,
                 })
             }
-            Aggregation::SegmentDetail(detail) => {
+            Aggregation::SegmentDetail {
+                projection: detail, ..
+            } => {
                 let (mut intervals, mut evidence) = detail.finish();
                 let mut truncated = evidence.len() > 128;
                 evidence.truncate(128);
@@ -982,7 +1015,7 @@ impl QueryJob {
             Aggregation::EntityDetail(detail) => {
                 QueryResponse::EntityDetail(detail.finish(self.versions.clone()))
             }
-            Aggregation::Timeline(projection) => {
+            Aggregation::Timeline { projection, .. } => {
                 let mut segments = projection.into_segments();
                 let mut truncated = false;
                 if segments.len() > TIMELINE_MAX_SEGMENTS {
@@ -1088,18 +1121,32 @@ pub struct CompletedQuery {
 
 #[derive(Debug)]
 struct PreparedQuery {
-    annotations: Option<annotations::AnnotationRead>,
-    facts: Option<(Option<quartz_schema::facts::FactsCursor>, usize)>,
+    stage: Stage,
     scan_range: QueryRange,
-    day_walker: Option<DayWalker>,
-    range_accumulator: Option<RangeAccumulator>,
-    categories: Vec<quartz_domain::categories::Category>,
     range: QueryRange,
     reference_range: QueryRange,
-    entity: Option<EntitySelection>,
     versions: QueryVersions,
-    calendar: Option<DayCalendar>,
-    entity_calendar: Option<EntityCalendar>,
+}
+#[derive(Debug)]
+enum PreparedOutput {
+    Annotations,
+    Facts {
+        after: Option<quartz_schema::facts::FactsCursor>,
+        limit: usize,
+    },
+    Day(DayCalendar),
+    Unclassified {
+        groups: UnclassifiedAccumulator,
+        calendar: DayWalker,
+    },
+    Range {
+        groups: RangeAccumulator,
+        calendar: DayWalker,
+    },
+    PendingAway,
+    Timeline(QueryTimelineRequest),
+    SegmentDetail(QuerySegmentDetailRequest),
+    EntityDetail(EntityCalendar),
 }
 
 #[cfg(test)]

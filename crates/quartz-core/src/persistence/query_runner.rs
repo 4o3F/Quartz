@@ -1,62 +1,70 @@
 //! Resumable query ownership and reply delivery on the database thread.
 use super::query_dispatch::QueryWork;
-use quartz_data::query::{QueryJob, QueryResponse, RunQueryError};
+use quartz_data::query::{QueryJob, QueryResponse, ResumableQuery, RunQueryError};
 use quartz_data::store::Store;
 use quartz_protocol::{ErrorKind, ProtocolError};
 
 #[derive(Default)]
 pub struct QueryRunner {
-    active: Option<ActiveJob>,
+    active: Option<Box<dyn ActiveJob>>,
 }
-enum ActiveJob {
-    Query(RunningQuery),
-    Focus(Box<RunningFocus>),
-    Policy(Box<RunningPolicy>),
+trait ActiveJob: Send {
+    fn step(
+        self: Box<Self>,
+        store: &mut Store,
+    ) -> Result<Option<Box<dyn ActiveJob>>, RunQueryError>;
 }
-type FinishPolicy = Box<
-    dyn Fn(
-            Vec<quartz_data::query::selfreg::Suggestion>,
-        ) -> Result<quartz_schema::selfreg::PolicyEvaluateResponse, ProtocolError>
-        + Send,
->;
-struct RunningPolicy {
-    job: quartz_data::query::selfreg::PolicyCheckJob,
-    finish: FinishPolicy,
-    reply: tokio::sync::oneshot::Sender<
-        Result<quartz_schema::selfreg::PolicyEvaluateResponse, ProtocolError>,
-    >,
+type FinishQuery<R, T> = Box<dyn Fn(R) -> Result<T, ProtocolError> + Send>;
+struct RunningQuery<R, T> {
+    job: Box<dyn ResumableQuery<Output = R>>,
+    finish: FinishQuery<R, T>,
+    reply: tokio::sync::oneshot::Sender<Result<T, ProtocolError>>,
+    ready: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    log_errors: bool,
 }
-struct RunningFocus {
-    job: quartz_data::query::selfreg_preview::Job,
-    reply: tokio::sync::oneshot::Sender<
-        Result<quartz_schema::selfreg::FocusPreviewAllowResponse, ProtocolError>,
-    >,
-}
-struct RunningQuery {
-    job: RunningJob,
-    reply: tokio::sync::oneshot::Sender<Result<QueryResponse, ProtocolError>>,
+impl<R: 'static, T: Send + 'static> ActiveJob for RunningQuery<R, T> {
+    fn step(
+        mut self: Box<Self>,
+        store: &mut Store,
+    ) -> Result<Option<Box<dyn ActiveJob>>, RunQueryError> {
+        let result = if self.reply.is_closed() {
+            Some(Err(ProtocolError::new(ErrorKind::Internal)))
+        } else {
+            match self.job.step() {
+                Ok(Some(response)) => Some((self.finish)(response)),
+                Ok(None) => None,
+                Err(error) => {
+                    if self.log_errors {
+                        tracing::warn!(%error, "could not compute query");
+                    }
+                    Some(Err(super::data_error::query_error(&error)))
+                }
+            }
+        };
+        let Some(result) = result else {
+            return Ok(Some(self));
+        };
+        match self.job.return_reader() {
+            Ok(reader) => store.return_query_reader(reader),
+            Err(error) => {
+                let _ = self
+                    .reply
+                    .send(Err(ProtocolError::new(ErrorKind::Internal)));
+                return Err(error.recover_reader(store));
+            }
+        }
+        if result.is_ok()
+            && let Some(ready) = self.ready
+        {
+            ready.store(true, std::sync::atomic::Ordering::Release);
+        }
+        let _ = self.reply.send(result);
+        Ok(None)
+    }
 }
 struct StartedQuery {
-    result: Result<RunningJob, RunQueryError>,
+    result: Result<Box<dyn ResumableQuery<Output = QueryResponse>>, RunQueryError>,
     reply: tokio::sync::oneshot::Sender<Result<QueryResponse, ProtocolError>>,
-}
-enum RunningJob {
-    Query(Box<QueryJob>),
-    Preview(Box<quartz_data::query::preview::PreviewJob>),
-}
-impl RunningJob {
-    fn advance(&mut self) -> Result<Option<QueryResponse>, RunQueryError> {
-        match self {
-            Self::Query(job) => job.advance(),
-            Self::Preview(job) => job.advance(),
-        }
-    }
-    fn finish(self) -> Result<quartz_data::store::ReadOnlyStore, RunQueryError> {
-        match self {
-            Self::Query(job) => job.finish(),
-            Self::Preview(job) => job.finish(),
-        }
-    }
 }
 impl QueryRunner {
     pub fn is_running(&self) -> bool {
@@ -75,11 +83,13 @@ impl QueryRunner {
             Result<quartz_schema::selfreg::PolicyEvaluateResponse, ProtocolError>,
         >,
     ) {
-        self.active = Some(ActiveJob::Policy(Box::new(RunningPolicy {
-            job,
+        self.active = Some(Box::new(RunningQuery {
+            job: Box::new(job),
             finish: Box::new(finish),
             reply,
-        })));
+            ready: None,
+            log_errors: false,
+        }));
     }
     pub fn start_focus(
         &mut self,
@@ -100,7 +110,14 @@ impl QueryRunner {
             input,
         ) {
             Ok(job) => {
-                self.active = Some(ActiveJob::Focus(Box::new(RunningFocus { job, reply })));
+                let ready = Some(job.ready());
+                self.active = Some(Box::new(RunningQuery {
+                    job: Box::new(job),
+                    finish: Box::new(Ok),
+                    reply,
+                    ready,
+                    log_errors: false,
+                }));
             }
             Err(error) => {
                 if let Some(reader) = reader {
@@ -158,7 +175,10 @@ impl QueryRunner {
                     rules,
                     read_first_weekday,
                 )
-                .map(|job| RunningJob::Query(Box::new(job.with_progress(progress))));
+                .map(|job| {
+                    Box::new(job.with_progress(progress))
+                        as Box<dyn ResumableQuery<Output = QueryResponse>>
+                });
                 StartedQuery { result, reply }
             }
             QueryWork::Preview {
@@ -173,12 +193,23 @@ impl QueryRunner {
                     request,
                     registry,
                 )
-                .map(|job| RunningJob::Preview(Box::new(job.with_progress(progress))));
+                .map(|job| {
+                    Box::new(job.with_progress(progress))
+                        as Box<dyn ResumableQuery<Output = QueryResponse>>
+                });
                 StartedQuery { result, reply }
             }
         };
         match result {
-            Ok(job) => self.active = Some(ActiveJob::Query(RunningQuery { job, reply })),
+            Ok(job) => {
+                self.active = Some(Box::new(RunningQuery {
+                    job,
+                    finish: Box::new(Ok),
+                    reply,
+                    ready: None,
+                    log_errors: true,
+                }))
+            }
             Err(error) => {
                 if let Some(reader) = reader {
                     store.return_query_reader(reader);
@@ -197,93 +228,8 @@ impl QueryRunner {
         let Some(active) = self.active.take() else {
             return Ok(());
         };
-        match active {
-            ActiveJob::Policy(mut policy) => {
-                let result = if policy.reply.is_closed() {
-                    Some(Err(ProtocolError::new(ErrorKind::Internal)))
-                } else {
-                    match policy.job.advance() {
-                        Ok(Some(suggestions)) => Some((policy.finish)(suggestions)),
-                        Ok(None) => None,
-                        Err(error) => Some(Err(super::data_error::query_error(&error))),
-                    }
-                };
-                if let Some(result) = result {
-                    match policy.job.finish() {
-                        Ok(reader) => store.return_query_reader(reader),
-                        Err(error) => {
-                            let _ = policy
-                                .reply
-                                .send(Err(ProtocolError::new(ErrorKind::Internal)));
-                            return Err(error.recover_reader(store));
-                        }
-                    }
-                    let _ = policy.reply.send(result);
-                } else {
-                    self.active = Some(ActiveJob::Policy(policy));
-                }
-                Ok(())
-            }
-            ActiveJob::Focus(mut focus) => {
-                let result = if focus.reply.is_closed() {
-                    Some(Err(ProtocolError::new(ErrorKind::Internal)))
-                } else {
-                    match focus.job.advance() {
-                        Ok(Some(response)) => Some(Ok(response)),
-                        Ok(None) => None,
-                        Err(error) => Some(Err(super::data_error::query_error(&error))),
-                    }
-                };
-                if let Some(result) = result {
-                    let ready = focus.job.ready();
-                    match focus.job.finish() {
-                        Ok(reader) => store.return_query_reader(reader),
-                        Err(error) => {
-                            let _ = focus
-                                .reply
-                                .send(Err(ProtocolError::new(ErrorKind::Internal)));
-                            return Err(error.recover_reader(store));
-                        }
-                    }
-                    if result.is_ok() {
-                        ready.store(true, std::sync::atomic::Ordering::Release);
-                    }
-                    let _ = focus.reply.send(result);
-                } else {
-                    self.active = Some(ActiveJob::Focus(focus));
-                }
-                Ok(())
-            }
-            ActiveJob::Query(mut active) => {
-                let result = if active.reply.is_closed() {
-                    Some(Err(ProtocolError::new(ErrorKind::Internal)))
-                } else {
-                    match active.job.advance() {
-                        Ok(Some(response)) => Some(Ok(response)),
-                        Ok(None) => None,
-                        Err(error) => {
-                            tracing::warn!(%error, "could not compute query");
-                            Some(Err(super::data_error::query_error(&error)))
-                        }
-                    }
-                };
-                if let Some(result) = result {
-                    match active.job.finish() {
-                        Ok(reader) => store.return_query_reader(reader),
-                        Err(source) => {
-                            let _ = active
-                                .reply
-                                .send(Err(ProtocolError::new(ErrorKind::Internal)));
-                            return Err(source.recover_reader(store));
-                        }
-                    }
-                    let _ = active.reply.send(result);
-                } else {
-                    self.active = Some(ActiveJob::Query(active));
-                }
-                Ok(())
-            }
-        }
+        self.active = active.step(store)?;
+        Ok(())
     }
 }
 
@@ -301,6 +247,18 @@ mod tests {
         query::QueryRequest, rules::registry::RegistryShell,
         store::test_support::query::QueryFixture,
     };
+
+    fn fixture_rules(
+        fixture: &mut QueryFixture,
+    ) -> std::sync::Arc<quartz_domain::rules::registry::RuleSnapshot> {
+        RegistryShell::open(
+            &mut fixture.store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("registry")
+        .snapshots()
+        .load()
+    }
 
     #[test]
     fn rejected_preparation_replies_and_leaves_reader_usable() {
@@ -382,5 +340,168 @@ mod tests {
             .expect("cancelled query skipped");
         assert!(!runner.is_running());
         fixture.store.return_query_reader(reader);
+    }
+    #[test]
+    fn cancelled_active_query_returns_the_reader() {
+        let mut fixture = QueryFixture::new(8);
+        let registry = RegistryShell::open(
+            &mut fixture.store,
+            quartz_domain::capture::UtcInstant::try_from(0).expect("UTC"),
+        )
+        .expect("registry");
+        let channel = QueryChannel::new();
+        let reply = channel
+            .port
+            .submit(fixture.request_day())
+            .expect("query admitted");
+        let mut runner = QueryRunner::default();
+        let super::super::query_dispatch::QueryCommand::Run(work) =
+            channel.receiver.try_recv().expect("queued query")
+        else {
+            panic!("query work");
+        };
+        runner
+            .start(&mut fixture.store, work, &registry, || {
+                Ok(quartz_schema::state::Weekday::Monday)
+            })
+            .expect("start");
+        runner.step(&mut fixture.store).expect("first batch");
+        assert!(runner.is_running());
+        drop(reply);
+        runner.step(&mut fixture.store).expect("cancel");
+        assert!(!runner.is_running());
+        let reader = fixture
+            .store
+            .take_query_reader()
+            .expect("reader returned after cancellation");
+        fixture.store.return_query_reader(reader);
+    }
+
+    #[test]
+    fn policy_completion_preserves_callback_errors_and_cancellation_skips_callback() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        for cancelled in [false, true] {
+            let mut fixture = QueryFixture::new(1);
+            let rules = fixture_rules(&mut fixture);
+            let mut reader = fixture.store.take_query_reader();
+            let day = quartz_domain::selfreg::common::LogicalDay {
+                date: jiff::civil::date(2026, 1, 1),
+                start: quartz_domain::selfreg::signal::UtcMillis::new(1_767_225_600_000),
+                end: quartz_domain::selfreg::signal::UtcMillis::new(1_767_312_000_000),
+            };
+            let job = quartz_data::query::selfreg::PolicyCheckJob::start(
+                &mut reader,
+                day,
+                jiff::tz::TimeZone::UTC,
+                rules,
+                Vec::new(),
+            )
+            .expect("policy job");
+            let called = Arc::new(AtomicBool::new(false));
+            let observed = called.clone();
+            let (reply, receiver) = tokio::sync::oneshot::channel();
+            let mut receiver = Some(receiver);
+            let mut runner = QueryRunner::default();
+            runner.start_policy_job(
+                job,
+                move |_| {
+                    observed.store(true, Ordering::Relaxed);
+                    Err(ProtocolError::new(ErrorKind::Busy))
+                },
+                reply,
+            );
+            if cancelled {
+                drop(receiver.take());
+            }
+            for _ in 0..100 {
+                if !runner.is_running() {
+                    break;
+                }
+                runner.step(&mut fixture.store).expect("policy step");
+            }
+            assert!(!runner.is_running());
+            assert_eq!(called.load(Ordering::Relaxed), !cancelled);
+            if let Some(mut receiver) = receiver {
+                assert_eq!(
+                    receiver
+                        .try_recv()
+                        .expect("reply")
+                        .expect_err("callback error")
+                        .kind,
+                    ErrorKind::Busy
+                );
+            }
+            let reader = fixture
+                .store
+                .take_query_reader()
+                .expect("policy reader returned");
+            fixture.store.return_query_reader(reader);
+        }
+    }
+
+    #[test]
+    fn focus_ready_requires_success_and_reader_return() {
+        use quartz_schema::selfreg as wire;
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        for cancelled in [false, true] {
+            let mut fixture = QueryFixture::new(0);
+            let ready = Arc::new(AtomicBool::new(false));
+            let input = quartz_data::query::selfreg_preview::Input {
+                rule: None,
+                rules: fixture_rules(&mut fixture),
+                range: quartz_data::query::input::QueryRange {
+                    start: fixture.start,
+                    end: fixture.start + 1000,
+                },
+                windows: Vec::new(),
+                ready: ready.clone(),
+                response: wire::FocusPreviewAllowResponse {
+                    token: wire::SelfregPreviewToken("token".to_owned()),
+                    version: wire::SelfregVersion(1),
+                    generation: wire::ChainGeneration(0),
+                    text: "Allowed".to_owned(),
+                    scope: wire::PrecedentScope::Application,
+                    days: 30,
+                    matched_duration_ms: 0,
+                    capped_duration_ms: 0,
+                    matched_tasks: 0,
+                    matched_segments: 0,
+                    missing_facts: 0,
+                    applications: Vec::new(),
+                    domains: Vec::new(),
+                    application_summaries: Vec::new(),
+                    domain_summaries: Vec::new(),
+                    samples: Vec::new(),
+                    truncated: false,
+                },
+            };
+            let (reply, receiver) = tokio::sync::oneshot::channel();
+            let mut receiver = Some(receiver);
+            let mut runner = QueryRunner::default();
+            runner
+                .start_focus(&mut fixture.store, input, reply)
+                .expect("focus start");
+            if cancelled {
+                drop(receiver.take());
+            }
+            assert!(!ready.load(Ordering::Acquire));
+            runner.step(&mut fixture.store).expect("focus step");
+            assert!(!runner.is_running());
+            assert_eq!(ready.load(Ordering::Acquire), !cancelled);
+            if let Some(mut receiver) = receiver {
+                assert!(receiver.try_recv().expect("reply").is_ok());
+            }
+            let reader = fixture
+                .store
+                .take_query_reader()
+                .expect("focus reader returned");
+            fixture.store.return_query_reader(reader);
+        }
     }
 }

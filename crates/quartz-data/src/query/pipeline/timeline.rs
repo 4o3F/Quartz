@@ -1,0 +1,206 @@
+//! Timeline projection and adjacent segment merging.
+
+use super::arena::{Activity, CategorySource, DerivedSegment, SegmentFacts};
+use crate::query::{classification::QueryCategoryRef, documents::DocumentIdentity};
+use quartz_domain::{capture::StopReason, facts::Foreground};
+use quartz_schema::query::{QueryStopReason, TimelineDetail, TimelineSegment};
+
+#[derive(Debug, Default)]
+pub struct TimelineProjection {
+    segments: Vec<TimelineSegment>,
+    last_identity: Option<DocumentIdentity>,
+    last_title: Option<String>,
+}
+#[cfg(test)]
+std::thread_local! { pub(in crate::query) static PROJECTED_SEGMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+impl TimelineProjection {
+    pub fn project(
+        segment: &DerivedSegment,
+        facts: &SegmentFacts,
+        detail: TimelineDetail,
+    ) -> TimelineSegment {
+        #[cfg(test)]
+        PROJECTED_SEGMENTS.update(|count| count + 1);
+        TimelineSegment {
+            domain: (detail != TimelineDetail::Category)
+                .then(|| facts.display_domain(segment))
+                .flatten()
+                .map(str::to_owned),
+            extraction: (detail != TimelineDetail::Category).then(|| facts.extraction(segment)),
+            document_ref: None,
+            start_utc_ms: segment.span.start_utc_ms,
+            end_utc_ms: segment.span.end_utc_ms,
+            duration_ms: segment.span.duration_ms,
+            clock_segment_id: segment.clock_segment_id,
+            activity: match &segment.activity {
+                Activity::Active => quartz_schema::query::Activity::Active,
+                Activity::ActiveOverride(annotation) => {
+                    quartz_schema::query::Activity::ActiveOverride {
+                        annotation: annotation.clone(),
+                    }
+                }
+                Activity::OfflineActivity(annotation) => {
+                    quartz_schema::query::Activity::OfflineActivity {
+                        annotation: annotation.clone(),
+                    }
+                }
+                Activity::Idle => quartz_schema::query::Activity::Idle,
+                Activity::NoForeground => quartz_schema::query::Activity::NoForeground,
+                Activity::Excluded => quartz_schema::query::Activity::Excluded,
+                Activity::CoreOffline => quartz_schema::query::Activity::Stopped {
+                    reasons: vec![QueryStopReason::CoreOffline],
+                },
+                Activity::Stopped { reasons } => quartz_schema::query::Activity::Stopped {
+                    reasons: reasons
+                        .iter()
+                        .map(|reason| match reason {
+                            StopReason::Locked => QueryStopReason::Locked,
+                            StopReason::Disconnected => QueryStopReason::Disconnected,
+                            StopReason::Suspended => QueryStopReason::Suspended,
+                            StopReason::Paused => QueryStopReason::Paused,
+                        })
+                        .collect(),
+                },
+                Activity::Gap { reason } => quartz_schema::query::Activity::Gap { reason: *reason },
+            },
+            category: facts.category(segment).clone(),
+            category_source: match &segment.category_source {
+                CategorySource::Unclassified => quartz_schema::query::CategorySource::Unclassified,
+                CategorySource::Annotation(annotation) => {
+                    quartz_schema::query::CategorySource::Annotation {
+                        annotation: annotation.clone(),
+                    }
+                }
+                CategorySource::Rule(rule) => quartz_schema::query::CategorySource::Rule {
+                    rule: rule
+                        .as_str()
+                        .parse()
+                        .expect("domain revision satisfies wire grammar"),
+                },
+            },
+            app: if detail == TimelineDetail::Category {
+                None
+            } else {
+                facts.app(segment).map(SegmentFacts::project_app)
+            },
+            window_instance: if detail != TimelineDetail::Category
+                && matches!(
+                    segment.activity,
+                    Activity::Active | Activity::ActiveOverride(_)
+                ) {
+                facts
+                    .foreground(segment)
+                    .and_then(Foreground::visible_window_instance)
+                    .map(|id| {
+                        quartz_schema::query::WindowInstanceRef::from_stored_id(
+                            quartz_schema::facts::WindowInstanceId(id.0),
+                        )
+                    })
+            } else {
+                None
+            },
+            title: if detail == TimelineDetail::Raw {
+                facts
+                    .foreground(segment)
+                    .and_then(|row| row.visible_title())
+                    .map(str::to_owned)
+            } else {
+                None
+            },
+        }
+    }
+    pub(crate) fn push(
+        &mut self,
+        segment: &DerivedSegment,
+        facts: &SegmentFacts,
+        detail: TimelineDetail,
+        pixel_ms: u64,
+    ) {
+        self.push_projected(
+            Self::project(segment, facts, detail),
+            segment,
+            facts,
+            detail,
+            pixel_ms,
+        );
+    }
+    fn push_projected(
+        &mut self,
+        current: TimelineSegment,
+        segment: &DerivedSegment,
+        facts: &SegmentFacts,
+        detail: TimelineDetail,
+        pixel_ms: u64,
+    ) {
+        let identity = DocumentIdentity::from_segment(&current);
+        let raw_title = facts
+            .foreground(segment)
+            .and_then(Foreground::visible_title);
+        let same_identity = self.last_identity == identity;
+        let same_title = self.last_title.as_deref() == raw_title;
+        self.last_identity = identity;
+        self.last_title = raw_title.map(str::to_owned);
+        if let Some(last) = self.segments.last_mut()
+            && Self::can_merge(
+                last,
+                &current,
+                detail,
+                pixel_ms,
+                same_identity,
+                same_title,
+                self.last_identity.is_some(),
+            )
+        {
+            if last.category_source != current.category_source {
+                last.category_source = quartz_schema::query::CategorySource::Mixed;
+            }
+            last.extraction = current.extraction;
+            last.end_utc_ms = current.end_utc_ms;
+            last.duration_ms = last
+                .duration_ms
+                .checked_add(current.duration_ms)
+                .expect("adjacent slices stay within one clock segment");
+            return;
+        }
+        self.segments.push(current);
+    }
+    fn can_merge(
+        last: &TimelineSegment,
+        current: &TimelineSegment,
+        detail: TimelineDetail,
+        pixel_ms: u64,
+        same_identity: bool,
+        same_title: bool,
+        has_identity: bool,
+    ) -> bool {
+        last.end_utc_ms == current.start_utc_ms
+            && last.clock_segment_id == current.clock_segment_id
+            && last.activity == current.activity
+            && last.category.id() == current.category.id()
+            && (last.category_source == current.category_source
+                || (detail == TimelineDetail::Category
+                    && !matches!(
+                        last.category_source,
+                        quartz_schema::query::CategorySource::Annotation { .. }
+                    )
+                    && !matches!(
+                        current.category_source,
+                        quartz_schema::query::CategorySource::Annotation { .. }
+                    )))
+            && last.domain == current.domain
+            && last.app == current.app
+            && last.window_instance == current.window_instance
+            && (detail == TimelineDetail::Category || same_identity)
+            && (detail != TimelineDetail::Raw
+                || (same_title && last.extraction == current.extraction))
+            && (detail != TimelineDetail::App || has_identity || same_title)
+            && ((detail == TimelineDetail::App
+                && current.window_instance.is_some()
+                && has_identity)
+                || u64::try_from(current.end_utc_ms - last.start_utc_ms)
+                    .is_ok_and(|width| width < pixel_ms))
+    }
+    pub(crate) fn into_segments(self) -> Vec<TimelineSegment> {
+        self.segments
+    }
+}

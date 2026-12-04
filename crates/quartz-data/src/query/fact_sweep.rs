@@ -46,6 +46,19 @@ impl FactSweepDriver {
         matches!(self.stage, Stage::Web)
     }
 
+    /// Retains a pending scan or yields its derived facts after a bounded turn.
+    pub(super) fn step(
+        mut self: Box<Self>,
+        snapshot: &mut ReadSnapshot,
+        range: QueryRange,
+        read_web: bool,
+    ) -> Result<std::ops::ControlFlow<SweepOutput, Box<Self>>, RunQueryError> {
+        match self.advance(snapshot, range, read_web, &mut QueryTimer::disabled())? {
+            Some(output) => Ok(std::ops::ControlFlow::Break(output)),
+            None => Ok(std::ops::ControlFlow::Continue(self)),
+        }
+    }
+
     /// Advances exactly one read batch, stage transition, or bounded sweep.
     pub(super) fn advance(
         &mut self,

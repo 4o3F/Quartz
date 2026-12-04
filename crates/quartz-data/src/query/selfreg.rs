@@ -1,3 +1,4 @@
+use super::fact_sweep::FactSweepDriver;
 use super::{
     RunQueryError,
     classification::{Classifier, QueryCategoryRef},
@@ -7,7 +8,6 @@ use super::{
     },
     web::{WebPurpose, needs_web_rows},
 };
-use super::{fact_sweep::FactSweepDriver, timing::QueryTimer};
 use crate::store::{ReadOnlyStore, query::ReadSnapshot};
 use jiff::{
     civil::{Date, Time},
@@ -564,14 +564,10 @@ impl PolicyCheckJob {
     }
     pub fn advance(&mut self) -> Result<Option<Vec<Suggestion>>, RunQueryError> {
         match std::mem::replace(&mut self.stage, Stage::Complete) {
-            Stage::Scan(mut driver) => {
-                if let Some(derived) = driver.advance(
-                    &mut self.snapshot,
-                    self.day.range,
-                    self.read_web,
-                    &mut QueryTimer::disabled(),
-                )? {
-                    self.stage = Stage::Index(Box::new(Analysis {
+            Stage::Scan(driver) => {
+                self.stage = match driver.step(&mut self.snapshot, self.day.range, self.read_web)? {
+                    std::ops::ControlFlow::Continue(driver) => Stage::Scan(driver),
+                    std::ops::ControlFlow::Break(derived) => Stage::Index(Box::new(Analysis {
                         derived: derived.primary,
                         requests: std::mem::take(&mut self.requests),
                         first_active: None,
@@ -579,10 +575,8 @@ impl PolicyCheckJob {
                         cursor: 0,
                         current: None,
                         results: Vec::new(),
-                    }));
-                } else {
-                    self.stage = Stage::Scan(driver);
-                }
+                    })),
+                };
             }
             Stage::Index(mut analysis) => {
                 let end = analysis

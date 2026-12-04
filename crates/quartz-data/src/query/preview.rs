@@ -7,7 +7,6 @@ use super::{
     fact_sweep::FactSweepDriver,
     input::QueryRange,
     pipeline::{DerivedSegment, Pipeline, QUERY_BATCH_ROWS, SegmentFacts},
-    timing::QueryTimer,
     web::{WebPurpose, needs_web_rows},
 };
 use crate::budget::fit_preview_response;
@@ -345,24 +344,20 @@ impl PreviewJob {
     }
     pub fn advance(&mut self) -> Result<Option<QueryResponse>, RunQueryError> {
         match std::mem::replace(&mut self.stage, Stage::Complete) {
-            Stage::Scan(mut driver) => {
-                if let Some(derived) = driver.advance(
-                    &mut self.snapshot,
-                    self.current,
-                    self.read_web,
-                    &mut QueryTimer::disabled(),
-                )? {
-                    let before = derived.primary;
-                    let after = derived.peer.ok_or(RunQueryError::InvalidRuleEntry)?;
-                    self.stage = Stage::Analyze(Box::new(AnalyzeDay {
-                        before: before.segments.into_iter(),
-                        after: after.segments.into_iter(),
-                        before_facts: before.facts,
-                        after_facts: after.facts,
-                    }));
-                } else {
-                    self.stage = Stage::Scan(driver);
-                }
+            Stage::Scan(driver) => {
+                self.stage = match driver.step(&mut self.snapshot, self.current, self.read_web)? {
+                    std::ops::ControlFlow::Continue(driver) => Stage::Scan(driver),
+                    std::ops::ControlFlow::Break(derived) => {
+                        let before = derived.primary;
+                        let after = derived.peer.ok_or(RunQueryError::InvalidRuleEntry)?;
+                        Stage::Analyze(Box::new(AnalyzeDay {
+                            before: before.segments.into_iter(),
+                            after: after.segments.into_iter(),
+                            before_facts: before.facts,
+                            after_facts: after.facts,
+                        }))
+                    }
+                };
             }
             Stage::Analyze(mut day) => {
                 for _ in 0..QUERY_BATCH_ROWS {
